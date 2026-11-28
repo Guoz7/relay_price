@@ -528,7 +528,82 @@ def compute_station_scores(stations, by_station, intel, run_stats, cfg, probe_ma
 
 
 SEARCH_INDEX = "search-index.json"
+STATION_INDEX = "station-index.json"
 FLAGSHIP_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "gpt-6-astra", "gpt-6.1-sol", "deepseek-v4.1-flash", "gemini-4-carbon")
+
+
+def build_station_index(
+    stations: dict[str, dict[str, Any]],
+    by_station: dict[str, list[P.Quote]],
+    closed_stations: dict[str, dict[str, Any]],
+    cx: dict[str, Any],
+) -> dict[str, Any]:
+    """Compact display-only station analysis index for instant lookup by name/domain (zero forbidden raw config keys)."""
+    ensure_ctags(stations, by_station, cx.get("intel"))
+    intel = cx.get("intel") or {}
+    stab_map = cx.get("stab") or {}
+    run_stats = cx.get("run_stats") or {}
+    cm_map = cx.get("cm") or {}
+    monitored = bool(cx.get("monitored"))
+    rows: list[dict[str, Any]] = []
+    for dom in CP.rank_order(stations):
+        st = stations[dom]
+        sc: S.StationScore = st["score"]
+        it = intel.get(dom) or {}
+        m = cm_map.get(dom) or st.get("cm") or {}
+        stab = {**SI.default_stability(), **(stab_map.get(dom) or {})}
+        rs = merged_run_stats(st, dom, run_stats)
+        up = _uptime_pct(st, dom, run_stats)
+        groups = st.get("groups") or []
+        sel_groups = [g for g in groups if g.get("selectable") and not g.get("welfare")]
+        cav_groups = [g for g in sel_groups if g.get("caveats")]
+        greens, warns = CM.verdict_tags(
+            stage=sc.stage,
+            failed=bool(sc.cap_reason and sc.stage == 2),
+            age_days=it.get("domain_age_days"),
+            ups=int(stab.get("ups") or 0),
+            sharp=int(stab.get("sharp_events") or 0),
+            monitored=monitored,
+            cache_cov=st.get("cache_read_coverage"),
+            attempts=int(rs["attempts"]),
+            successes=int(rs["successes"]),
+            caveat_groups=len(cav_groups),
+            consecutive_failures=int(st.get("consecutive_failures") or 0),
+            shared_host=it.get("shared_host"),
+        )
+        name = str(st.get("display_name") or dom)[:32]
+        entry: dict[str, Any] = {
+            "d": dom,
+            "n": None if name == dom else name,
+            "sc": CP._s(sc.total, 3),
+            "g": sc.grade,
+            "st": CP._stage(sc),
+            "pct": None if sc.percentile is None else int(round(sc.percentile)),
+            "hl": CM.price_headline(m),
+            "off": CP._s(m.get("off_pct"), 3),
+            "chp": None if m.get("cheaper_pct") is None else int(round(m["cheaper_pct"])),
+            "age": int(it["domain_age_days"]) if isinstance(it.get("domain_age_days"), (int, float)) else None,
+            "up": round(up, 1) if up is not None else None,
+            "stab": int(stab.get("stability_score", 100)),
+            "mc": int(st.get("parsed") or len({q.model for q in by_station.get(dom, [])})),
+            "gc": len(sel_groups),
+            "cg": len(cav_groups),
+            "ep": "".join(CP.EP_CODES[e] for e in (st.get("endpoints") or []) if e in CP.EP_CODES),
+            "ok": greens[:4],
+            "wn": [[t, c] for t, c in warns[:4]],
+            "tg": [t["label"] for t in (st.get("ctags") or [])[:5] if t.get("label")],
+            "fs": [[c[0], c[1], c[2]] for c in CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)],
+        }
+        aliases = [a for a in (st.get("aliases") or []) if a and a != dom]
+        if aliases:
+            entry["al"] = aliases[:4]
+        if it.get("shared_host"):
+            entry["sh"] = str(it["shared_host"])
+        if stab.get("label") and int(stab.get("stability_score", 100)) < 100:
+            entry["sl"] = str(stab["label"])
+        rows.append(entry)
+    closed = [[d, int(st.get("http_status") or 0)] for d, st in sorted(closed_stations.items())]
+    return {"v": 1, "flagships": list(FLAGSHIP_MODELS), "rows": rows, "closed": closed}
 
 
 def _lane_min_input(qs: list[P.Quote], lane: str) -> dict[str, float]:
@@ -707,7 +782,7 @@ class Site:
             f'<p>没有经过真实调用实测的站点最高只给 B 级（74 分），实测达标才能拿到 A / S 级。价格按站点公开只读接口、分组倍率与公开充值比例换算，未计入卡密折扣与活动；请以站点实时页面为准，大额充值前先小额测试。</p>'
             f'<p>本页生成于 {fmt_cst(self.now)}（北京时间）· <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/en/">English</a> · <a href="/changes.xml">RSS</a> · <a href="/sitemap.xml">Sitemap</a></p>'
         )
-        search_ph = "Search models, e.g. claude-sonnet-5-5 / gpt-6-astra" if is_en else "搜模型，如 deepseek-v4.1-flash / claude-sonnet-5-5"
+        search_ph = "Search relays or models, e.g. aiberm / claude-sonnet-5-5" if is_en else "搜中转站名或模型，如 老张 / deepseek-v4.1-flash"
         doc = f"""<!doctype html>
 <html lang="{E(lang)}">
 <head>
@@ -1338,6 +1413,8 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         })
     idx.sort(key=lambda x: -x["n"])
     write(DIST / SEARCH_INDEX, json.dumps(idx, ensure_ascii=False, separators=(",", ":")))
+    st_idx = build_station_index(stations, by_station, closed_stations, cx)
+    write(DIST / STATION_INDEX, json.dumps(st_idx, ensure_ascii=False, separators=(",", ":")))
     _log(f"station config changes this run: {sum(len(v) for v in config_log.values())}")
     build_seo_files(site, model_pages, stations, len(closed_stations))
     export_readme.export_github_readme(
@@ -1349,7 +1426,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     inow = str(cfg.get("indexnow_key") or "").strip()
     if inow:
         write(DIST / f"{inow}.txt", inow + "\n")
-    write(DIST / "_headers", f"/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n")
+    write(DIST / "_headers", f"/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600\n/{STATION_INDEX}\n  Cache-Control: public, max-age=600\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n")
     site.flush()
     _log("flushed HTML, swapping dist")
     swap_dist(DIST, final_dist)
@@ -2797,11 +2874,12 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
   <h1>{E(cfg.get('site_tagline', site.name))}</h1>
   <p class="lead">收录 <b>{len(stations)}</b> 家公开报价站（另含 {len(closed_stations)} 家闭源档案）与 <b>{len(model_pages)}</b> 个型号。展开多分组价差、支持协议与 7:2:1 缓存成本；未实测站点统一封顶 B 级（74 分）{f"，当前已有 {n_stage2} 家通过 Stage 2 实测认证" if n_stage2 else ""}。更新于 {E(fmt_cst(latest))}。</p>
   <div class="search big" role="search">
-    <input id="q2" type="search" placeholder="输入模型名，回车直达推荐页，如 claude-sonnet-5-5 / deepseek-v4.1-flash" autocomplete="off" aria-label="搜索模型">
+    <input id="q2" type="search" placeholder="输入中转站名、域名或模型名，如 老张 / aiberm.com / claude-sonnet-5-5" autocomplete="off" aria-label="搜索中转站或模型">
     <div id="sug2" class="sug" hidden></div>
   </div>
+  <div id="home-sa" class="home-sa" hidden aria-live="polite"></div>
   <div class="tool-strip">
-    <a class="tool-card info" href="/verify/"><b>LLM 模型真伪与智商抽检 →</b><span>动态种子现场出题：签名回传与篡改负检、工具与缓存真伪，加测状态机、逻辑推理、复合指令与长文多跳（支持本机脚本）</span></a>
+    <a class="tool-card info" href="/verify/"><b>查中转站分析 &amp; 上传 Key 测模型 →</b><span>输入站名或网址秒看靠谱度分析；粘贴/上传 API Key 自动拉取可用模型，一键批量测速防掉包，并支持 L1–L3 深度验真</span></a>
     <a class="tool-card ok" href="/calc/"><b>月度成本算账与主备选站 →</b><span>对比官网直连 vs 常规中转 vs 80/20 混合路由，自动搭配 1 主 + 1 备独立站点</span></a>
     <a class="tool-card" href="/stations/"><b>站点高级档案与排行 →</b><span>查看 30 日价格稳定性、域名注册时长、全球流量榜排名与 GitHub 实测评价</span></a>
   </div>
@@ -2852,7 +2930,7 @@ def build_seo_files(site: Site, model_pages, stations, n_stage0: int) -> None:
         for p, lm, pr in sorted(site.urls, key=lambda x: -x[2])
     )
     write(DIST / "sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap.9">{urls}</urlset>\n'.replace("sitemap.9", "sitemap/0.9"))
-    write(DIST / "robots.txt", f"User-agent: *\nAllow: /\nDisallow: /data/\nDisallow: /{SEARCH_INDEX}\n\nSitemap: {site.url('/sitemap.xml')}\n")
+    write(DIST / "robots.txt", f"User-agent: *\nAllow: /\nDisallow: /data/\nDisallow: /{SEARCH_INDEX}\nDisallow: /{STATION_INDEX}\n\nSitemap: {site.url('/sitemap.xml')}\n")
     lines = [
         f"# {site.name}", "", f"> {site.cfg['description']}", "",
         f"数据更新时间：{fmt_cst(site.now)}（北京时间）。收录 {len(stations)} 家公开报价站、{n_stage0} 家 Stage 0 仅建档闭源站、{len(model_pages)} 个型号。",
@@ -2864,7 +2942,7 @@ def build_seo_files(site: Site, model_pages, stations, n_stage0: int) -> None:
     lines += [
         "", "## 主要页面",
         f"- [月度成本算账器与主备选站助手]({site.url('/calc/')})：官方直连 vs 常规中转 vs 80/20 混合路由，自动给出 1 主 + 1 备站点组合",
-        f"- [LLM 模型真伪鉴别与协议自测工具]({site.url('/verify/')})：支持在线无状态边缘接口（POST /api/verify）与本机脚本，L1/L2/L3 三档动态种子抽检，分别给出真伪特征分与智商保真分",
+        f"- [中转站体检分析 & 上传 Key 测模型]({site.url('/verify/')})：输入站名/域名看体检分析（未收录支持 POST /api/analyze 实时抓取），上传/粘贴 API Key 自动拉取可用模型、一键批量测速防掉包，并支持 L1/L2/L3 深度真伪与智商抽检",
         f"- [中转站靠谱度排行]({site.url('/stations/')})：「省钱 vs 靠谱」分布图 + 按使用场景 / 选站偏好筛选与勾选对比",
         f"- [中转站并排对比]({site.url('/compare/')})：2–4 家站点的靠谱分、约官网几折、注册门槛与 6 大热门模型价格逐行对齐，支持「只看差异项」与 ?s=域名1,域名2 分享链接（仅在线查看，不提供批量下载）",
         f"- [全部模型]({site.url('/models/')})",

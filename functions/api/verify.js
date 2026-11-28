@@ -1571,6 +1571,258 @@ export function parseChecks(raw, tier = DEFAULT_TIER) {
   return Object.prototype.hasOwnProperty.call(TIERS, tier) ? TIERS[tier].slice() : [];
 }
 
+// ------------------------------------------------------------------ Key model discovery & quick probe
+
+const MAX_DISCOVER_BYTES = 524288; // 512 KB (relays with 300+ models)
+const MAX_DISCOVER_MODELS = 500;
+const NON_CHAT_MODEL_RE = /(?:^|[-_/:])(embed|embedding|rerank|whisper|tts|speech|audio|transcribe|moderation|dall-e|imagen|midjourney|flux|sdxl|stable-diffusion|sora|kling|veo|runway|luma|pika|minimax-h|cogvideo|wanx|seedance|gpt-image|image-gen|ocr|bge-|text-embedding)/i;
+const RECOMMENDED_PATTERNS = [
+  { fam: "claude", re: /^claude-(?:sonnet-5|opus-5|fable-5|sonnet-4|opus-4|3[.-]7-sonnet|3[.-]5-sonnet)/i },
+  { fam: "gpt", re: /^(?:gpt-6(?:\.1)?-(?:astra|sol)|gpt-5(?:\.\d)?|gpt-4\.1|gpt-4o|o[34]-mini)(?:$|-)/i },
+  { fam: "deepseek", re: /^deepseek-(?:v4(?:\.1)?|v3(?:\.\d)?|r1|chat|reasoner)/i },
+  { fam: "gemini", re: /^gemini-(?:4|3\.\d|2\.5)-(?:carbon|pro|flash)/i },
+];
+
+export function classifyDiscoveredModel(id) {
+  const s = String(id || "").toLowerCase().trim();
+  const tail = s.replace(/^models\//, "").split("/").pop() || s;
+  const testable = !NON_CHAT_MODEL_RE.test(tail);
+  let fam = "other";
+  if (!testable) fam = "media";
+  else if (tail.includes("claude") || tail.includes("fable")) fam = "claude";
+  else if (/^(?:gpt-|chatgpt-|o[134](?:-|$)|codex)/.test(tail)) fam = "gpt";
+  else if (tail.includes("deepseek")) fam = "deepseek";
+  else if (tail.includes("gemini") || tail.includes("gemma")) fam = "gemini";
+  return { fam, testable };
+}
+
+export function parseDiscoveredModels(data, limit = MAX_DISCOVER_MODELS) {
+  const rawList = [];
+  if (Array.isArray(data)) {
+    rawList.push(...data);
+  } else if (data && typeof data === "object") {
+    if (Array.isArray(data.data)) rawList.push(...data.data);
+    else if (data.data && typeof data.data === "object" && Array.isArray(data.data.data)) rawList.push(...data.data.data);
+    else if (Array.isArray(data.models)) rawList.push(...data.models);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const item of rawList) {
+    let rawId = "";
+    let owner = "";
+    if (typeof item === "string") {
+      rawId = item.trim();
+    } else if (item && typeof item === "object") {
+      rawId = String(item.id || item.name || item.model || "").trim();
+      owner = String(item.owned_by || item.provider || "").trim().slice(0, 40);
+    }
+    if (!rawId) continue;
+    const cleanId = rawId.replace(/^models\//, "");
+    if (!isValidModel(cleanId) || seen.has(cleanId)) continue;
+    seen.add(cleanId);
+    const { fam, testable } = classifyDiscoveredModel(cleanId);
+    out.push({ id: cleanId, fam, owner: owner || null, testable });
+  }
+  const famRank = { claude: 0, gpt: 1, deepseek: 2, gemini: 3, other: 4, media: 5 };
+  out.sort((a, b) => (famRank[a.fam] - famRank[b.fam]) || a.id.localeCompare(b.id));
+  const truncated = out.length > limit;
+  return { models: truncated ? out.slice(0, limit) : out, total: out.length, truncated };
+}
+
+export function pickRecommendedModels(models, maxCount = 6) {
+  const testable = (models || []).filter((m) => m && m.testable);
+  if (!testable.length) return [];
+  const chosen = [];
+  const used = new Set();
+  const add = (id) => {
+    if (id && !used.has(id) && chosen.length < maxCount) {
+      used.add(id);
+      chosen.push(id);
+    }
+  };
+  // Pass 1: pick one flagship from each major family via canonical preference
+  const exactPreferred = [
+    "claude-sonnet-5-5", "gpt-6-astra", "deepseek-v4.1-flash", "gemini-4-carbon",
+    "claude-opus-5-5", "gpt-6.1-sol", "gpt-5.4", "claude-sonnet-4-6", "claude-sonnet-4-5",
+    "gpt-4o", "deepseek-chat", "deepseek-r1", "gemini-2.5-pro", "gemini-3.8-flash",
+  ];
+  const byLower = new Map(testable.map((m) => [m.id.toLowerCase(), m.id]));
+  for (const pref of exactPreferred) {
+    if (byLower.has(pref)) add(byLower.get(pref));
+  }
+  // Pass 2: pattern match per missing major family
+  for (const { fam, re } of RECOMMENDED_PATTERNS) {
+    if (chosen.length >= maxCount) break;
+    if (chosen.some((id) => classifyDiscoveredModel(id).fam === fam)) continue;
+    const hit = testable.find((m) => m.fam === fam && re.test(m.id.split("/").pop() || m.id));
+    if (hit) add(hit.id);
+  }
+  // Pass 3: fill remaining slots with diverse families (prefer shortest clean IDs)
+  for (const fam of ["claude", "gpt", "deepseek", "gemini", "other"]) {
+    if (chosen.length >= maxCount) break;
+    if (chosen.some((id) => classifyDiscoveredModel(id).fam === fam)) continue;
+    const cands = testable.filter((m) => m.fam === fam && !used.has(m.id)).sort((a, b) => a.id.length - b.id.length);
+    if (cands.length) add(cands[0].id);
+  }
+  for (const m of testable) {
+    if (chosen.length >= maxCount) break;
+    add(m.id);
+  }
+  return chosen;
+}
+
+export function diagnoseQuickProbe(fp) {
+  if (!fp) return { ok: false, diagnosis: "检测异常（无返回）" };
+  const ev = fp.evidence || {};
+  const st = ev.http_status;
+  if (fp.status === "pass") return { ok: true, diagnosis: "可用 · 模型回显一致" };
+  if (fp.status === "warn") {
+    if (ev.echo_ok === false) return { ok: true, diagnosis: `可调用，但回显为 ${ev.returned_model || "未知"}（疑似别名或替换）` };
+    if (ev.math_ok === false) return { ok: true, diagnosis: "可调用，但简单算术未按要求作答" };
+    return { ok: true, diagnosis: "可调用，但部分协议字段与原生不完全一致" };
+  }
+  if (st === 401) return { ok: false, diagnosis: "Key 无效、格式错误或已过期（HTTP 401）" };
+  if (st === 402) return { ok: false, diagnosis: "账号余额不足或额度已用尽（HTTP 402）" };
+  if (st === 403) return { ok: false, diagnosis: "当前 Key 分组无权调用此模型或被 WAF 拦截（HTTP 403）" };
+  if (st === 404) return { ok: false, diagnosis: "站点无此模型或不支持该协议路径（HTTP 404）" };
+  if (st === 429) return { ok: false, diagnosis: "触发上游限流或并发受限（HTTP 429）" };
+  if (st >= 500) return { ok: false, diagnosis: `上游渠道故障或网关超时（HTTP ${st}）` };
+  if (st === 0) return { ok: false, diagnosis: "请求超时或网络不可达" };
+  if (ev.error) return { ok: false, diagnosis: `调用失败（HTTP ${st || "?"}）` };
+  return { ok: false, diagnosis: fp.summary || "模型响应异常" };
+}
+
+async function fetchModelsEndpoint(url, headers, apiKey, timeoutMs = 12000) {
+  const t0 = Date.now();
+  try {
+    const resp = await fetch(url, {
+      method: "GET",
+      redirect: "error",
+      headers: { Accept: "application/json", "User-Agent": "RelayPriceVerify/1.1 (+https://agentied.work/verify/)", ...headers },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = redact(await readBounded(resp, MAX_DISCOVER_BYTES), apiKey);
+    const ms = Date.now() - t0;
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw_text: text.slice(0, 260) };
+    }
+    return { ok: resp.ok, status: resp.status, ms, data };
+  } catch (err) {
+    const msg = String((err && err.message) || err);
+    const why = /redirect/i.test(msg) ? `redirect blocked (${msg})` : msg;
+    return { ok: false, status: 0, ms: Date.now() - t0, data: { error: redact(why, apiKey).slice(0, 220) } };
+  }
+}
+
+async function discoverModels(base, apiKey, requested = "auto") {
+  const attempts = [];
+  if (requested === "anthropic") {
+    attempts.push({ name: "anthropic:/v1/models", url: `${base}/v1/models`, hdrs: authHeaders("anthropic", apiKey) });
+    attempts.push({ name: "openai:/v1/models", url: `${base}/v1/models`, hdrs: authHeaders("openai", apiKey) });
+  } else if (requested === "gemini") {
+    attempts.push({ name: "gemini:/v1beta/models", url: `${base}/v1beta/models`, hdrs: authHeaders("gemini", apiKey) });
+    attempts.push({ name: "openai:/v1/models", url: `${base}/v1/models`, hdrs: authHeaders("openai", apiKey) });
+  } else {
+    attempts.push({ name: "openai:/v1/models", url: `${base}/v1/models`, hdrs: authHeaders("openai", apiKey) });
+    attempts.push({ name: "anthropic:/v1/models", url: `${base}/v1/models`, hdrs: authHeaders("anthropic", apiKey) });
+    attempts.push({ name: "gemini:/v1beta/models", url: `${base}/v1beta/models`, hdrs: authHeaders("gemini", apiKey) });
+  }
+  let last = null;
+  for (const att of attempts) {
+    const r = await fetchModelsEndpoint(att.url, att.hdrs, apiKey);
+    last = { ...r, endpoint: att.name };
+    if (r.ok) {
+      const parsed = parseDiscoveredModels(r.data);
+      if (parsed.models.length > 0 || att === attempts[attempts.length - 1]) {
+        const famCounts = {};
+        for (const m of parsed.models) famCounts[m.fam] = (famCounts[m.fam] || 0) + 1;
+        return {
+          action: "discover",
+          checked_at: new Date().toISOString(),
+          base_url: base,
+          ok: true,
+          http_status: r.status,
+          ms: r.ms,
+          endpoint_used: att.name,
+          total: parsed.total,
+          truncated: parsed.truncated,
+          family_counts: famCounts,
+          recommended: pickRecommendedModels(parsed.models, 6),
+          models: parsed.models,
+          disclaimer: "模型目录来自该 Key 实时返回的只读列表；本接口不保存或记录任何 API Key。",
+        };
+      }
+    }
+    if (r.status === 401 || r.status === 402) break;
+  }
+  const st = last ? last.status : 0;
+  let errMsg = `拉取模型目录失败（HTTP ${st || "网络错误"}）`;
+  if (st === 401) errMsg = "API Key 无效或已过期（HTTP 401），请核对 Key 是否完整";
+  else if (st === 402) errMsg = "账号余额不足或额度耗尽（HTTP 402）";
+  else if (st === 403) errMsg = "站点拒绝访问 /v1/models（HTTP 403，可能是 WAF 拦截或令牌权限受限），可手动输入模型名直接测试";
+  else if (st === 404) errMsg = "该站点未开启 /v1/models 列表接口（HTTP 404），可直接在下方输入模型名实测";
+  else if (st === 0) errMsg = "无法连接该站点（超时、证书错误或存在 30x 跳转）";
+  return {
+    action: "discover",
+    checked_at: new Date().toISOString(),
+    base_url: base,
+    ok: false,
+    http_status: st,
+    ms: last ? last.ms : 0,
+    endpoint_used: last ? last.endpoint : null,
+    total: 0,
+    truncated: false,
+    family_counts: {},
+    recommended: [],
+    models: [],
+    error: errMsg,
+    detail: last && last.data ? errSnippet(last) : null,
+  };
+}
+
+async function runQuickProbe(ctx, requested) {
+  let protocol = detectProtocol(ctx.model, requested);
+  let fallback = null;
+  let fp = await runFingerprint(ctx, protocol);
+  const st0 = fp && fp.evidence && fp.evidence.http_status;
+  if (requested === "auto" && protocol !== "openai" && fp.status === "fail" && (st0 === 404 || st0 === 405 || st0 === 400)) {
+    const prev = protocol;
+    const retry = await runFingerprint(ctx, "openai");
+    if (retry.status !== "fail" || (retry.evidence && retry.evidence.http_status && retry.evidence.http_status !== 404)) {
+      fallback = { from: prev, to: "openai", reason: `${prev} 端点返回 HTTP ${st0}，已自动切到 OpenAI Chat 兼容协议` };
+      protocol = "openai";
+      fp = retry;
+    }
+  }
+  const ev = fp.evidence || {};
+  const tel = fp.telemetry || {};
+  const diag = diagnoseQuickProbe(fp);
+  return {
+    action: "quick_probe",
+    checked_at: new Date().toISOString(),
+    base_url: ctx.base,
+    model: ctx.model,
+    protocol,
+    protocol_fallback: fallback,
+    ok: diag.ok,
+    status: fp.status,
+    http_status: ev.http_status ?? 200,
+    ttfb_ms: tel.ttfb_ms ?? null,
+    total_ms: tel.total_ms ?? fp.ms ?? null,
+    output_tokens: tel.output_tokens ?? null,
+    tok_per_sec: tel.tok_per_sec ?? null,
+    returned_model: ev.returned_model ?? null,
+    echo_ok: ev.echo_ok ?? null,
+    math_ok: ev.math_ok ?? null,
+    diagnosis: diag.diagnosis,
+    summary: fp.summary,
+    error: ev.error || null,
+  };
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -1582,11 +1834,13 @@ export async function onRequestGet() {
     source: "https://github.com/Guoz7/relay_price",
     privacy: "Stateless edge verification. API keys are forwarded in-memory only and never logged, stored or echoed.",
     method: "POST",
+    actions: ["verify", "discover", "quick_probe"],
     tiers: TIERS,
     request_schema: {
+      action: "optional: verify (default) | discover (list Key's available models) | quick_probe (1-call fast model check)",
       base_url: "https://example-relay.com",
       api_key: "sk-...",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-5 (required for verify and quick_probe)",
       protocol: PROTOCOLS.join(" | "),
       tier: Object.keys(TIERS).join(" | "),
       checks: ALL_CHECKS,
@@ -1606,9 +1860,12 @@ export async function onRequestPost(context) {
     return jsonRes({ error: "请求体必须是合法 JSON" }, 400);
   }
   if (!body || typeof body !== "object") return jsonRes({ error: "请求体必须是 JSON 对象" }, 400);
+  const action = String(body.action || "verify").trim().toLowerCase();
+  if (!["verify", "discover", "quick_probe"].includes(action)) {
+    return jsonRes({ error: "action 仅支持 verify / discover / quick_probe" }, 400);
+  }
   const base = normalizeBaseUrl(body.base_url);
   const apiKey = String(body.api_key || "").trim();
-  const model = String(body.model || "").trim();
   const requested = String(body.protocol || "auto");
   if (!base) {
     return jsonRes({ error: "base_url 必须是公网 HTTPS 域名（默认 443 端口；出于 SSRF 安全限制禁止内网、裸 IP 与自定义端口）" }, 400);
@@ -1616,8 +1873,24 @@ export async function onRequestPost(context) {
   if (!apiKey || apiKey.length < 6 || apiKey.length > 512) {
     return jsonRes({ error: "请提供用于本次检测的 API Key（建议使用小额临时 Key，本接口不存日志）" }, 400);
   }
-  if (!isValidModel(model)) return jsonRes({ error: "请填写有效的目标模型名（字母、数字与 . _ - : / @）" }, 400);
   if (!PROTOCOLS.includes(requested)) return jsonRes({ error: `protocol 仅支持 ${PROTOCOLS.join(" / ")}` }, 400);
+
+  if (action === "discover") {
+    const res = await discoverModels(base, apiKey, requested);
+    return jsonRes(res, 200);
+  }
+
+  const model = String(body.model || "").trim();
+  if (!isValidModel(model)) return jsonRes({ error: "请填写有效的目标模型名（字母、数字与 . _ - : / @）" }, 400);
+
+  if (action === "quick_probe") {
+    const seed = body.seed == null ? randomSeed() : normalizeSeed(body.seed);
+    if (seed === null) return jsonRes({ error: "seed 必须是 0–4294967295 之间的整数" }, 400);
+    const ctx = { base, apiKey, model, seed, contextTokens: EDGE_CONTEXT_TOKENS.def, calls: 0 };
+    const res = await runQuickProbe(ctx, requested);
+    return jsonRes(res, 200);
+  }
+
   const tierRaw = body.tier == null || body.tier === "" ? null : String(body.tier);
   if (tierRaw !== null && !Object.prototype.hasOwnProperty.call(TIERS, tierRaw)) {
     return jsonRes({ error: `tier 仅支持 ${Object.keys(TIERS).join(" / ")}` }, 400);

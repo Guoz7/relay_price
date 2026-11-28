@@ -1,12 +1,18 @@
-"""Interactive LLM Model Authenticity & Intelligence Verifier page (/verify/).
+"""Interactive Relay Station Analyzer & API Key Model Testing Workbench (/verify/).
 
-Offers two transparent modes:
-1. Online verification via the stateless Cloudflare Pages Function (/api/verify — zero key storage/logging).
-   The page runs `fingerprint` first (fail-fast on dead key / URL / model), then the remaining checks in
-   batches of 3 with one shared seed, and aggregates `auth_score` / `iq_score` with the same formula as the API
-   (functions/api/verify.js `summarize`).
-2. Local open-source CLI command generator (`python tools/verify_model.py --tier ...` — API key never leaves
-   the machine; optional `--reference-url` differential testing on the same seed).
+Unifies three workflows in one zero-storage consumer workbench:
+1. Station Analysis by Name / Domain / URL:
+   - Instant lookup in `/station-index.json` across all indexed & closed stations (grade, score,
+     official-price discount, domain age / shared-host PSL warning, uptime, price stability, tags, flagships).
+   - Live on-demand analysis via stateless Cloudflare Pages Function (`POST /api/analyze`) for any unlisted URL.
+2. API Key Upload / Paste -> Auto Model Discovery & Multi-Model Batch Testing:
+   - Client-side `.txt` / `.env` / `.json` file parser & smart config paste (original file never uploaded).
+   - `POST /api/verify` (`action: "discover"`) queries `/v1/models` to list every model the Key can call.
+   - `POST /api/verify` (`action: "quick_probe"`) concurrently tests up to 12 selected models for real
+     connectivity, latency (TTFB / total ms), tok/s, model echo anti-swap, and plain-Chinese error diagnosis.
+3. Single-Model Deep Authenticity & Anti-Downgrade Verification (L1 / L2 / L3):
+   - Full 8-check suite (`auth_score` + `iq_score` via `/api/verify`) and local zero-upload CLI generator
+     (`python tools/verify_model.py --tier ...`).
 """
 
 from __future__ import annotations
@@ -81,89 +87,181 @@ def _steps() -> str:
 
 BODY_HEAD = """
 <section class="hero sm">
-  <p class="eyebrow">模型验真 · 防套壳降智 · 动态挑战 · 智商抽检</p>
-  <h1>LLM 模型真伪与智商保真鉴别工具</h1>
-  <p class="lead">延迟和可用率在多数中转站上都能看到，买家真正看不见的是两件事：<b>模型是不是真的</b>（假模型、静默替换、伪造签名、剥离缓存），以及<b>智商有没有被偷偷降档</b>（换成弱模型或量化版、剥离推理档、静默截断上下文）。本工具每次用随机种子现场生成全新挑战，按 <b>真伪特征分</b> 与 <b>智商保真分</b> 两条线独立打分，任何一条不及格都直接判定异常，不会被低延迟“平均掉”。</p>
+  <p class="eyebrow">中转站体检分析 · 上传 Key 测模型 · 防套壳降智抽检</p>
+  <h1>中转站分析与 API Key 模型实测工作台</h1>
+  <p class="lead">买中转前先查两件事：<b>① 输入站名或网址看体检分析</b>（靠谱度、约官网几折、开站资历、托管/暗涨/混池风险，未收录站支持实时抓取）；<b>② 上传或粘贴测试 Key 实测模型</b>（自动拉取该 Key 实际可用模型，一键批量测速防掉包，并可对任意模型做真伪特征 + 智商保真深度抽检）。</p>
 </section>
 
 <section class="verify-box" id="verify-app">
-  <div class="verify-tabs" role="tablist" aria-label="检测模式">
-    <button type="button" class="btn sm primary" data-vtab="online" role="tab" aria-selected="true">在线一键验真（Cloudflare 边缘无状态转发）</button>
-    <button type="button" class="btn sm" data-vtab="local" role="tab" aria-selected="false">本机开源脚本验真（Key 完全不离本机）</button>
+  <div class="wb-stage" id="sa-section">
+    <div class="wb-head">
+      <span class="sec-num" aria-hidden="true">01</span>
+      <div>
+        <h2>查中转站分析</h2>
+        <p class="muted">输入中转站中文名、英文名或域名立即看体检结论；数据库未收录的站点，可直接点「实时在线体检」。</p>
+      </div>
+    </div>
+    <div class="sa-bar">
+      <div class="search sa-search" role="search">
+        <input id="sa-input" type="search" placeholder="输入中转站名或网址，如 老张 / Aiberm / PackyAPI / https://api.example.com" autocomplete="off" aria-label="输入中转站名称或网址">
+        <div id="sa-sug" class="sug" hidden></div>
+      </div>
+      <button type="button" class="btn primary" id="sa-live-btn">实时在线体检</button>
+    </div>
+    <p class="muted sa-msg" id="sa-status" role="status" aria-live="polite">输入站名即可从站内档案秒出分析并自动填入下方接口地址；未收录域名可点「实时在线体检」现抓公开报价与风险信号。</p>
+    <div id="sa-card" class="sa-card" hidden></div>
   </div>
 
-  <div class="v-tiers" role="group" aria-label="检测档位">"""
+  <div class="wb-stage" id="kv-section">
+    <div class="wb-head">
+      <span class="sec-num" aria-hidden="true">02</span>
+      <div>
+        <h2>上传 / 粘贴 API Key，批量测试中转站模型</h2>
+        <p class="muted">支持直接粘贴 Key 或上传 <code>.txt</code> / <code>.env</code> / <code>.json</code> 配置文件（原文件仅在浏览器本地解析，绝不上传或存储 Key）。</p>
+      </div>
+    </div>
+
+    <div class="kv-grid">
+      <label>中转站 Base URL
+        <input id="v-url" type="url" placeholder="https://api.example.com" autocomplete="off" inputmode="url">
+      </label>
+      <label>测试用 API Key（支持粘贴多行 <code>BASE_URL + KEY</code> 自动识别）
+        <span class="kv-key-wrap">
+          <input id="v-key" type="password" placeholder="sk-... 或直接粘贴 .env / 配置文本" autocomplete="new-password" spellcheck="false">
+          <button type="button" class="btn sm" id="v-key-eye" aria-label="显示或隐藏 API Key">显示</button>
+        </span>
+      </label>
+    </div>
+
+    <div class="kv-upload" id="v-dropzone">
+      <div class="kv-upload-left">
+        <label class="btn sm kv-file-btn" for="v-key-file">上传 Key 文件（.txt / .env / .json）</label>
+        <input id="v-key-file" type="file" accept=".txt,.env,.json,.cfg,.conf,.ini,.md,text/plain,application/json" hidden>
+        <span class="muted">或把配置文件拖到这里 · 自动提取接口地址与 Key，仅在本地内存解析</span>
+      </div>
+      <div class="kv-upload-acts">
+        <button type="button" class="btn primary" id="v-discover-btn">拉取 Key 可用模型</button>
+        <button type="button" class="btn" id="v-batch-run">一键批量测试选中模型</button>
+        <button type="button" class="btn sm" id="v-batch-stop" hidden>停止批量测试</button>
+      </div>
+    </div>
+    <p class="muted kv-msg" id="v-key-msg" role="status" aria-live="polite">隐私保障：边缘函数仅内存转发、绝不落盘、记录或回显 API Key；建议使用小额临时 Key 测试。</p>
+
+    <div id="v-disc-wrap" class="kv-disc" hidden>
+      <div class="kv-disc-bar">
+        <b id="v-disc-summary">已拉取可用模型</b>
+        <div class="kv-disc-ops">
+          <button type="button" class="btn sm" id="v-pick-rec">选推荐主力</button>
+          <button type="button" class="btn sm" id="v-pick-vis">选当前筛选（最多 12 个）</button>
+          <button type="button" class="btn sm" id="v-pick-none">清空</button>
+        </div>
+      </div>
+      <div class="kv-disc-filters">
+        <div class="kv-fams" id="v-disc-fams" role="group" aria-label="按模型系列筛选"></div>
+        <input id="v-disc-filter" type="search" placeholder="筛选模型名，如 sonnet / gpt-6 / deepseek" autocomplete="off" aria-label="筛选可用模型">
+      </div>
+      <div id="v-disc-grid" class="kv-disc-grid"></div>
+    </div>
+
+    <div id="v-batch-wrap" class="kv-batch" hidden>
+      <div class="v-prog" aria-hidden="true"><i id="v-batch-bar"></i></div>
+      <div class="kv-batch-head">
+        <div id="v-batch-summary">准备开始批量实测…</div>
+        <button type="button" class="btn sm" id="v-batch-copy" hidden>复制批量实测报告（Markdown）</button>
+      </div>
+      <div class="tbl-wrap">
+        <table class="plain kv-tbl">
+          <thead><tr><th>模型 ID</th><th>实测状态与诊断</th><th>协议</th><th>首字 / 总耗时</th><th>吞吐</th><th>防掉包回显</th><th>深度验真</th></tr></thead>
+          <tbody id="v-batch-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="wb-stage" id="deep-section">
+    <div class="wb-head">
+      <span class="sec-num" aria-hidden="true">03</span>
+      <div>
+        <h2>单模型深度真伪与防降智抽检（L1 / L2 / L3）</h2>
+        <p class="muted">每次用随机种子现场生成全新挑战，按 <b>真伪特征分</b>（签名篡改负检、工具、缓存）与 <b>智商保真分</b>（状态机、逻辑推理、复合指令、长文多跳）双线独立打分。</p>
+      </div>
+    </div>
+
+    <div class="verify-tabs" role="tablist" aria-label="检测模式">
+      <button type="button" class="btn sm primary" data-vtab="online" role="tab" aria-selected="true">在线一键验真（Cloudflare 边缘无状态转发）</button>
+      <button type="button" class="btn sm" data-vtab="local" role="tab" aria-selected="false">本机开源脚本验真（Key 完全不离本机）</button>
+    </div>
+
+    <div class="v-tiers" role="group" aria-label="检测档位">"""
 
 BODY_FORM = """</div>
 
-  <div class="calc-grid" style="margin-top:12px">
-    <label>中转站 Base URL<input id="v-url" type="url" placeholder="https://api.example.com" autocomplete="off" inputmode="url"></label>
-    <label>目标模型 ID<input id="v-model" type="text" value="claude-sonnet-5-5" list="v-models" autocomplete="off" spellcheck="false"></label>
-    <label>底层协议<select id="v-proto">
-      <option value="auto">自动匹配（Claude→Anthropic，GPT-6→Responses，Gemini→原生）</option>
-      <option value="anthropic">Anthropic 原生（/v1/messages）</option>
-      <option value="openai-response">OpenAI Responses（/v1/responses）</option>
-      <option value="openai">OpenAI Chat（/v1/chat/completions）</option>
-      <option value="gemini">Gemini 原生（/v1beta/models/…:generateContent）</option>
-    </select></label>
-  </div>
-  <div class="v-chips" role="group" aria-label="常用模型快捷选择"><span class="muted">常用：</span>"""
+    <div class="calc-grid" style="margin-top:12px">
+      <label>目标模型 ID（也可在上方点任意模型的「深度验真 →」）<input id="v-model" type="text" value="claude-sonnet-5-5" list="v-models" autocomplete="off" spellcheck="false"></label>
+      <label>底层协议<select id="v-proto">
+        <option value="auto">自动匹配（Claude→Anthropic，GPT-6→Responses，Gemini→原生）</option>
+        <option value="anthropic">Anthropic 原生（/v1/messages）</option>
+        <option value="openai-response">OpenAI Responses（/v1/responses）</option>
+        <option value="openai">OpenAI Chat（/v1/chat/completions）</option>
+        <option value="gemini">Gemini 原生（/v1beta/models/…:generateContent）</option>
+      </select></label>
+    </div>
+    <div class="v-chips" role="group" aria-label="常用模型快捷选择"><span class="muted">常用：</span>"""
 
 BODY_MID = """<small class="muted" id="v-proto-hint" aria-live="polite"></small></div>
 
-  <datalist id="v-models">
-    <option value="claude-sonnet-5-5">
-    <option value="claude-opus-5-5">
-    <option value="claude-fable-5-2">
-    <option value="gpt-6-astra">
-    <option value="gpt-6.1-sol">
-    <option value="gpt-5.4">
-    <option value="deepseek-v4.1-flash">
-    <option value="deepseek-v4-pro">
-    <option value="gemini-4-carbon">
-  </datalist>
+    <datalist id="v-models">
+      <option value="claude-sonnet-5-5">
+      <option value="claude-opus-5-5">
+      <option value="claude-fable-5-2">
+      <option value="gpt-6-astra">
+      <option value="gpt-6.1-sol">
+      <option value="gpt-5.4">
+      <option value="deepseek-v4.1-flash">
+      <option value="deepseek-v4-pro">
+      <option value="gemini-4-carbon">
+    </datalist>
 
-  <div class="v-checks">"""
+    <div class="v-checks">"""
 
 BODY_PANES = """</div>
-  <div class="v-opts">
-    <label>随机种子（留空则每次随机；填写后可复现同一套挑战）<input id="v-seed" type="text" inputmode="numeric" placeholder="随机" autocomplete="off" spellcheck="false"></label>
-    <label id="v-ctx-wrap">长文多跳上下文 token（在线 4,000–28,000）<input id="v-ctx" type="number" min="4000" max="28000" step="1000" value="12000"></label>
-  </div>
-
-  <div id="v-pane-online">
-    <div class="v-key-row">
-      <label style="flex:1">测试用 API Key（建议使用小额临时 Key；边缘函数仅内存转发、绝不落盘、记录或回显）
-        <input id="v-key" type="password" placeholder="sk-..." autocomplete="new-password" spellcheck="false">
-      </label>
-      <button type="button" class="btn primary" id="v-run">开始鉴别</button>
+    <div class="v-opts">
+      <label>随机种子（留空则每次随机；填写后可复现同一套挑战）<input id="v-seed" type="text" inputmode="numeric" placeholder="随机" autocomplete="off" spellcheck="false"></label>
+      <label id="v-ctx-wrap">长文多跳上下文 token（在线 4,000–28,000）<input id="v-ctx" type="number" min="4000" max="28000" step="1000" value="12000"></label>
     </div>
-    <p class="muted" id="v-status" role="status" aria-live="polite">先跑协议指纹（Key / URL / 模型不可用时立即停止，不浪费 token），其余项每批 3 个并行。token 与费用为粗估（按约 ¥10 / 百万 token），实际以中转站账单为准。代码完全开源：<a href="https://github.com/Guoz7/relay_price/blob/main/functions/api/verify.js" target="_blank" rel="noopener">functions/api/verify.js</a>。</p>
-    <div class="v-progress" id="v-progress" hidden>
-      <div class="v-prog" aria-hidden="true"><i id="v-prog-bar"></i></div>
-      <ol class="v-steps" id="v-steps">"""
+
+    <div id="v-pane-online">
+      <div class="v-key-row">
+        <p class="muted" id="v-deep-target" style="flex:1;margin:0">将使用上方第 02 步填写的 Base URL 与 API Key 执行单模型深度抽检。</p>
+        <button type="button" class="btn primary" id="v-run">开始深度鉴别</button>
+      </div>
+      <p class="muted" id="v-status" role="status" aria-live="polite">先跑协议指纹（Key / URL / 模型不可用时立即停止，不浪费 token），其余项每批 3 个并行。token 与费用为粗估（按约 ¥10 / 百万 token），实际以中转站账单为准。代码完全开源：<a href="https://github.com/Guoz7/relay_price/blob/main/functions/api/verify.js" target="_blank" rel="noopener">functions/api/verify.js</a>。</p>
+      <div class="v-progress" id="v-progress" hidden>
+        <div class="v-prog" aria-hidden="true"><i id="v-prog-bar"></i></div>
+        <ol class="v-steps" id="v-steps">"""
 
 BODY_TAIL = r"""</ol>
+      </div>
     </div>
-  </div>
 
-  <div id="v-pane-local" hidden>
-    <p class="muted">如果你不希望测试 Key 经过任何云端转发，直接复制下方命令在本机运行零依赖开源脚本（<a href="https://github.com/Guoz7/relay_price/blob/main/tools/verify_model.py" target="_blank" rel="noopener">tools/verify_model.py</a>，挑战生成器、判分器与在线版逐项同步）。本机版长文多跳最高支持 64,000 token；加上 <code>--reference-url</code> 与 <code>--reference-key</code> 后，会用<b>同一个种子</b>对官方端点做差分对照。</p>
-    <div class="codebox">
-      <pre id="v-cli"></pre>
-      <button type="button" class="btn sm copy" id="v-copy-cli">复制命令</button>
+    <div id="v-pane-local" hidden>
+      <p class="muted">如果你不希望测试 Key 经过任何云端转发，直接复制下方命令在本机运行零依赖开源脚本（<a href="https://github.com/Guoz7/relay_price/blob/main/tools/verify_model.py" target="_blank" rel="noopener">tools/verify_model.py</a>，挑战生成器、判分器与在线版逐项同步）。本机版长文多跳最高支持 64,000 token；加上 <code>--reference-url</code> 与 <code>--reference-key</code> 后，会用<b>同一个种子</b>对官方端点做差分对照。</p>
+      <div class="codebox">
+        <pre id="v-cli"></pre>
+        <button type="button" class="btn sm copy" id="v-copy-cli">复制命令</button>
+      </div>
     </div>
-  </div>
 
-  <div id="v-result" hidden>
-    <div class="v-gauges" id="v-gauges"></div>
-    <div class="v-verdict" id="v-verdict"></div>
-    <div id="v-cards"></div>
-    <div class="v-actions">
-      <button type="button" class="btn sm" id="v-copy-md">复制 Markdown 验真报告（可贴社区 / 纠错）</button>
-      <a class="btn sm" id="v-review-link" href="https://github.com/Guoz7/relay_price/issues/new/choose" target="_blank" rel="noopener">把本次实测提交为站点评价 →</a>
+    <div id="v-result" hidden>
+      <div class="v-gauges" id="v-gauges"></div>
+      <div class="v-verdict" id="v-verdict"></div>
+      <div id="v-cards"></div>
+      <div class="v-actions">
+        <button type="button" class="btn sm" id="v-copy-md">复制 Markdown 验真报告（可贴社区 / 纠错）</button>
+        <a class="btn sm" id="v-review-link" href="https://github.com/Guoz7/relay_price/issues/new/choose" target="_blank" rel="noopener">把本次实测提交为站点评价 →</a>
+      </div>
+      <details class="groups"><summary>查看完整原始 JSON 证据</summary><div class="codebox"><pre id="v-raw"></pre></div></details>
     </div>
-    <details class="groups"><summary>查看完整原始 JSON 证据</summary><div class="codebox"><pre id="v-raw"></pre></div></details>
   </div>
 </section>
 
@@ -184,26 +282,56 @@ BODY_TAIL = r"""</ol>
     <li><b>复合指令遵从</b>：4 条可程序判定的约束同时成立（动态键名、精确数量、禁用字母、长度单调），报告具体哪一条被破坏。</li>
     <li><b>长文多跳追踪</b>（仅 L3）：在约 12,000 token 的日志里，于约 15% / 52% / 87% 深度埋入 3 跳指针链，并混入诱饵链；同时比对上游返回的 prompt_tokens 与估算值，识别静默截断或 token 虚增。</li>
   </ul>
-  <h2>开放验真 API</h2>
-  <p>POST <code>/api/verify</code> 支持 <code>tier</code>（<code>l1_auth</code> / <code>l2_iq</code> / <code>l3_deep</code>）、<code>checks</code>、<code>seed</code> 与 <code>context_tokens</code>，<code>GET https://agentied.work/api/verify</code> 查看 Schema。仅接受公网 HTTPS 域名的 443 端口，禁止裸 IP、内网域名与 30x 跳转，零留存、无状态。</p>
+  <h2>开放分析与验真 API</h2>
+  <p><code>POST /api/analyze</code> 支持对任意公网 HTTPS 中转域名做只读体检（<code>GET /api/analyze</code> 查看 Schema）；<code>POST /api/verify</code> 支持 <code>action: "discover"</code>（拉取 Key 可用模型）、<code>action: "quick_probe"</code>（单模型极速连通与防掉包探测）及 <code>verify</code>（L1/L2/L3 全套抽检，<code>GET https://agentied.work/api/verify</code> 查看 Schema）。所有接口均禁止裸 IP、内网域名与 30x 跳转，零留存、无状态。</p>
 </section>
 <script>
 (function(){
+  "use strict";
   var params = new URLSearchParams(location.search);
+  var saIn = document.getElementById('sa-input');
+  var saSug = document.getElementById('sa-sug');
+  var saLiveBtn = document.getElementById('sa-live-btn');
+  var saStatus = document.getElementById('sa-status');
+  var saCard = document.getElementById('sa-card');
+
   var urlIn = document.getElementById('v-url');
   var modIn = document.getElementById('v-model');
   var proIn = document.getElementById('v-proto');
   var keyIn = document.getElementById('v-key');
+  var keyEye = document.getElementById('v-key-eye');
+  var keyFile = document.getElementById('v-key-file');
+  var dropZone = document.getElementById('v-dropzone');
+  var keyMsg = document.getElementById('v-key-msg');
+  var discBtn = document.getElementById('v-discover-btn');
+  var batchBtn = document.getElementById('v-batch-run');
+  var batchStop = document.getElementById('v-batch-stop');
+  var discWrap = document.getElementById('v-disc-wrap');
+  var discSummary = document.getElementById('v-disc-summary');
+  var discFams = document.getElementById('v-disc-fams');
+  var discFilter = document.getElementById('v-disc-filter');
+  var discGrid = document.getElementById('v-disc-grid');
+  var batchWrap = document.getElementById('v-batch-wrap');
+  var batchBar = document.getElementById('v-batch-bar');
+  var batchSummary = document.getElementById('v-batch-summary');
+  var batchCopy = document.getElementById('v-batch-copy');
+  var batchBody = document.getElementById('v-batch-body');
+
   var seedIn = document.getElementById('v-seed');
   var ctxIn = document.getElementById('v-ctx');
   var ctxWrap = document.getElementById('v-ctx-wrap');
   var runBtn = document.getElementById('v-run');
   var stEl = document.getElementById('v-status');
   var hint = document.getElementById('v-proto-hint');
+  var deepTarget = document.getElementById('v-deep-target');
+
   if(params.get('base_url')) urlIn.value = params.get('base_url');
   if(params.get('model')) modIn.value = params.get('model');
   if(params.get('protocol')) proIn.value = params.get('protocol');
 
+  var FLAGSHIPS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6-astra', 'gpt-6.1-sol', 'deepseek-v4.1-flash', 'gemini-4-carbon'];
+  var EP_NAMES = {a:'Claude Code / Anthropic', o:'OpenAI Chat / Cherry Studio', r:'Codex 新版接口', g:'Gemini 原生', i:'AI 生图', v:'AI 视频', e:'Embedding'};
+  var FAM_LABELS = {all:'全部', claude:'Claude', gpt:'GPT / Codex', deepseek:'DeepSeek', gemini:'Gemini', other:'其他对话', media:'生图/语音/向量'};
   var IQ = ['iq_trace', 'iq_logic', 'iq_constraints', 'context_hop'];
   var FAIL_FAST_HTTP = [0, 401, 402, 403, 404];
   var LABELS = {anthropic:'Anthropic 原生', 'openai-response':'OpenAI Responses', openai:'OpenAI Chat', gemini:'Gemini 原生'};
@@ -254,6 +382,618 @@ BODY_TAIL = r"""</ol>
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)); }
   function isIq(id){ return IQ.indexOf(id) >= 0; }
+  function money(v){
+    if(v == null || !isFinite(v)) return '—';
+    if(v >= 1) return '¥' + (+Number(v).toFixed(2));
+    if(v >= 0.01) return '¥' + (+Number(v).toFixed(4));
+    return '¥' + (+Number(v).toFixed(6));
+  }
+  function maskKey(k){
+    var s = String(k||'').trim();
+    if(s.length <= 8) return '****';
+    return s.slice(0, 4) + '••••' + s.slice(-4);
+  }
+  function extractHost(raw){
+    var s = String(raw||'').trim();
+    if(!s) return '';
+    try {
+      var u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : ('https://' + s));
+      return u.hostname.toLowerCase();
+    } catch(e){ return ''; }
+  }
+  function looksLikeDomain(s){
+    var h = extractHost(s);
+    return Boolean(h && h.indexOf('.') > 0 && /^[a-z0-9.-]+$/.test(h));
+  }
+  function fmtAge(days, sh){
+    if(sh) return ['托管域名 (*.' + sh + ')', 'danger'];
+    if(days == null || !isFinite(days)) return ['未知', ''];
+    if(days < 90) return [Math.round(days) + ' 天（新站预警）', 'warn'];
+    if(days < 365) return [Math.round(days / 30) + ' 个月', ''];
+    return [(days / 365).toFixed(1) + ' 年', 'ok'];
+  }
+  function copy(text, btn, label, done){
+    var ok = function(){ btn.textContent = done; btn.classList.add('done'); setTimeout(function(){ btn.textContent = label; btn.classList.remove('done'); }, 1600); };
+    if(navigator.clipboard && window.isSecureContext){ navigator.clipboard.writeText(text).then(ok, function(){ btn.textContent = '请手动复制'; }); }
+    else { btn.textContent = '请手动复制'; }
+  }
+
+  // ---------- Stage 1: Station lookup & live analysis
+  var stData = null, stLoading = null;
+  function loadStations(){
+    if(stData) return Promise.resolve(stData);
+    if(!stLoading){
+      stLoading = fetch('/station-index.json').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+        stData = d && Array.isArray(d.rows) ? d : {flagships: FLAGSHIPS, rows: [], closed: []};
+        return stData;
+      }, function(){
+        stData = {flagships: FLAGSHIPS, rows: [], closed: []};
+        return stData;
+      });
+    }
+    return stLoading;
+  }
+  function matchStations(query, doc){
+    var raw = String(query||'').trim().toLowerCase();
+    if(!raw) return [];
+    var host = extractHost(raw);
+    var out = [];
+    (doc.rows || []).forEach(function(r){
+      var d = String(r.d||'').toLowerCase(), n = String(r.n||'').toLowerCase();
+      var als = (r.al || []).map(function(x){ return String(x).toLowerCase(); });
+      var sc = -1;
+      if(d === raw || d === host || n === raw || als.indexOf(raw) >= 0 || als.indexOf(host) >= 0) sc = 1000;
+      else if(n && n.indexOf(raw) === 0) sc = 750;
+      else if(d.indexOf(raw) === 0 || (host && d.indexOf(host) === 0)) sc = 700;
+      else if(n && n.indexOf(raw) > 0) sc = 500;
+      else if(d.indexOf(raw) >= 0 || als.some(function(a){ return a.indexOf(raw) >= 0; })) sc = 420;
+      if(sc >= 0) out.push([sc + (Number(r.sc)||0) / 100, {kind:'priced', row:r}]);
+    });
+    (doc.closed || []).forEach(function(c){
+      var d = String(c[0]||'').toLowerCase();
+      var sc = -1;
+      if(d === raw || d === host) sc = 900;
+      else if(d.indexOf(raw) === 0) sc = 600;
+      else if(d.indexOf(raw) >= 0) sc = 320;
+      if(sc >= 0) out.push([sc, {kind:'closed', d:c[0], http:c[1]}]);
+    });
+    out.sort(function(a, b){ return b[0] - a[0]; });
+    return out.slice(0, 10).map(function(x){ return x[1]; });
+  }
+  function renderStationCard(item, live){
+    saCard.hidden = false;
+    var fnames = (stData && stData.flagships) || FLAGSHIPS;
+    if(item && item.kind === 'closed'){
+      var domC = item.d;
+      urlIn.value = 'https://' + domC;
+      syncUi();
+      saCard.innerHTML =
+        '<div class="sa-top"><div><span class="badge warn">仅建档 · 闭源/WAF</span> <h3>'+esc(domC)+'</h3> <small class="muted">HTTP '+esc(item.http)+'</small></div>'
+        + '<div class="sa-acts"><a class="btn sm" href="/site/'+encodeURIComponent(domC)+'/">查看建档页 →</a>'
+        + '<button type="button" class="btn sm" data-sa-live="'+esc(domC)+'">实时复查公开接口</button></div></div>'
+        + '<p class="sa-hl">该站未公开价格接口（HTTP '+esc(item.http)+'），无法自动核验报价与分组倍率。</p>'
+        + '<ul class="sa-pts"><li class="vp warn">你可以直接在下方第 02 步粘贴或上传该站 API Key，实测真实可用模型、响应速度和防掉包回显。</li></ul>';
+      saStatus.textContent = '已自动填入 https://' + domC + '，可直接上传或粘贴 API Key 实测模型。';
+      return;
+    }
+    var isLive = Boolean(live);
+    var dom = isLive ? live.domain : item.d;
+    var name = isLive ? (live.display_name || dom) : (item.n || dom);
+    var baseUrl = isLive ? live.base_url : ('https://' + dom);
+    urlIn.value = baseUrl;
+    syncUi();
+
+    var headBadge = '';
+    if(isLive){
+      var lv = live.verdict_level === 'ok' ? 'ok' : (live.verdict_level === 'danger' ? 'danger' : 'warn');
+      headBadge = '<span class="badge '+lv+'">在线实时体检</span>';
+    } else {
+      var stTxt = item.st === 2 ? '已实测认证' : (item.st === 3 ? '实测未达标' : '未实测最高 B 级');
+      headBadge = '<span class="gr g'+esc(item.g)+'">'+esc(item.g)+'</span> <b class="sa-score">'+esc(item.sc)+' 分</b> <span class="badge'+(item.st===2?' ok':(item.st===3?' danger':''))+'">'+stTxt+'</span>';
+      if(item.pct != null) headBadge += ' <small class="muted">超过全网 '+item.pct+'% 站点</small>';
+    }
+
+    var kpis = '';
+    if(isLive){
+      var latTxt = live.status_ms != null ? (live.status_ms + ' ms') : (live.pricing_ms != null ? (live.pricing_ms + ' ms') : '—');
+      kpis = '<div class="sa-kpis">'
+        + '<div><small>公网连通与延迟</small><b class="'+(live.reachable?'ok':'danger')+'">'+(live.reachable ? ('在线 · ' + latTxt) : '不可达')+'</b></div>'
+        + '<div><small>域名托管检查</small><b class="'+(live.shared_host?'danger':'ok')+'">'+(live.shared_host ? ('托管子域 *.' + esc(live.shared_host)) : '独立域名')+'</b></div>'
+        + '<div><small>主流价相对官网</small><b>'+esc(live.discount_text || '—')+'</b></div>'
+        + '<div><small>公开模型 / 分组</small><b>'+esc(live.model_count)+' 款 / '+esc(live.group_count)+' 组</b></div>'
+        + '</div>';
+    } else {
+      var ag = fmtAge(item.age, item.sh);
+      var upCls = item.up == null ? '' : (item.up >= 95 ? 'ok' : (item.up >= 80 ? 'warn' : 'danger'));
+      var stCls = item.stab >= 90 ? 'ok' : (item.stab >= 70 ? 'warn' : 'danger');
+      kpis = '<div class="sa-kpis">'
+        + '<div><small>开站资历 / 域名</small><b class="'+ag[1]+'">'+esc(ag[0])+'</b></div>'
+        + '<div><small>近 30 天在线率</small><b class="'+upCls+'">'+(item.up == null ? '观测中' : (item.up + '%'))+'</b></div>'
+        + '<div><small>防暗涨稳定性</small><b class="'+stCls+'">'+item.stab+' / 100'+(item.sl ? ' · ' + esc(item.sl) : '')+'</b></div>'
+        + '<div><small>在售型号 / 分组</small><b>'+item.mc+' 款 / '+item.gc+' 组'+(item.cg ? '（含 '+item.cg+' 特殊组）' : '')+'</b></div>'
+        + '</div>';
+    }
+
+    var greens = isLive ? (live.greens || []) : (item.ok || []);
+    var warns = isLive ? (live.warns || []) : (item.wn || []);
+    var pts = greens.map(function(t){ return '<li class="vp ok">'+esc(t)+'</li>'; }).join('')
+      + warns.map(function(w){ return '<li class="vp '+esc(w[1]||'warn')+'">'+esc(w[0])+'</li>'; }).join('');
+
+    var tags = isLive ? (live.tags || []) : (item.tg || []);
+    var tagsHtml = tags.length ? '<div class="sa-tags"><span class="muted">实用标签：</span>' + tags.map(function(t){ return '<span class="ptag info">'+esc(t)+'</span>'; }).join('') + '</div>' : '';
+
+    var eps = String((isLive ? live.endpoints : item.ep) || '').split('').filter(function(c){ return EP_NAMES[c]; });
+    var epHtml = eps.length ? '<div class="sa-tags"><span class="muted">支持协议：</span>' + eps.map(function(c){ return '<span class="pill">'+esc(EP_NAMES[c])+'</span>'; }).join('') + '</div>' : '';
+
+    var fs = isLive ? (live.flagships || []) : (item.fs || []);
+    var fsHtml = fs.length ? '<div class="sa-fs"><span class="muted">常规主力价（¥ / 百万 token，输入 / 输出）：</span>'
+      + fs.map(function(r){ return '<span class="pill"><em>'+esc(fnames[r[0]]||('#'+r[0]))+'</em>'+money(r[1])+' / '+money(r[2])+'</span>'; }).join('') + '</div>' : '';
+
+    var acts = isLive
+      ? '<a class="btn sm" href="/submit/">提交收录该站 →</a>'
+      : '<a class="btn sm" href="/site/'+encodeURIComponent(dom)+'/">完整 30 天档案 →</a><button type="button" class="btn sm" data-sa-live="'+esc(dom)+'">实时刷新接口</button>';
+
+    saCard.innerHTML =
+      '<div class="sa-top"><div class="sa-title">'+headBadge+' <h3>'+esc(name)+'</h3> <code class="muted">'+esc(dom)+'</code></div><div class="sa-acts">'+acts+'</div></div>'
+      + '<p class="sa-hl">'+esc((isLive ? live.headline : item.hl) || '已完成公开接口分析')+'</p>'
+      + kpis
+      + (pts ? '<ul class="sa-pts">'+pts+'</ul>' : '')
+      + tagsHtml + epHtml + fsHtml
+      + '<div class="sa-foot"><span class="muted">已自动填入接口地址 <code>'+esc(baseUrl)+'</code> → 下方粘贴或上传 API Key 即可拉取模型并实测</span><a class="btn sm primary" href="#kv-section">去上传 Key 测模型 ↓</a></div>';
+    saStatus.textContent = (isLive ? '实时体检完成：' : '已加载站内档案分析：') + name + '（' + dom + '），接口地址已自动填入下方。';
+  }
+
+  function runLiveAnalyze(target){
+    var raw = String(target || saIn.value || urlIn.value || '').trim();
+    if(!raw){ saStatus.textContent = '请先输入中转站域名或网址（如 api.example.com）。'; saIn.focus(); return; }
+    if(!looksLikeDomain(raw)){
+      loadStations().then(function(doc){
+        var hits = matchStations(raw, doc);
+        if(hits.length){
+          var first = hits[0];
+          renderStationCard(first.kind === 'closed' ? first : first.row, null);
+          saSug.hidden = true;
+        } else {
+          saStatus.textContent = '站内未搜到名为「' + raw + '」的中转站；若要实时在线体检，请输入完整域名或网址（如 https://api.example.com）。';
+        }
+      });
+      return;
+    }
+    saLiveBtn.disabled = true;
+    saLiveBtn.textContent = '体检中…';
+    saStatus.textContent = '正在实时读取 ' + raw + ' 的公开 /api/status 与 /api/pricing 接口…';
+    fetch('/api/analyze', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({target: raw})
+    }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
+      .then(function(res){
+        saLiveBtn.disabled = false; saLiveBtn.textContent = '实时在线体检';
+        if(!res.ok || res.data.error){
+          saStatus.textContent = '在线体检未完成：' + (res.data.error || ('HTTP ' + res.status));
+          return;
+        }
+        renderStationCard(null, res.data);
+      }, function(err){
+        saLiveBtn.disabled = false; saLiveBtn.textContent = '实时在线体检';
+        saStatus.textContent = '实时体检请求失败（本地静态预览不含边缘函数，请在线上 agentied.work 使用）：' + err;
+      });
+  }
+
+  var saSel = -1, saItems = [];
+  function renderSaSug(){
+    var q = saIn.value.trim();
+    if(!q){ saSug.hidden = true; return; }
+    loadStations().then(function(doc){
+      saItems = matchStations(q, doc);
+      saSel = saItems.length ? 0 : -1;
+      var html = saItems.map(function(it, i){
+        if(it.kind === 'closed'){
+          return '<button type="button" data-sai="'+i+'" class="'+(i===saSel?'on':'')+'"><span><b>'+esc(it.d)+'</b> <small>仅建档 · HTTP '+esc(it.http)+'</small></span><span class="badge warn">闭源/WAF</span></button>';
+        }
+        var r = it.row;
+        var disc = r.off != null ? (r.off < 10 ? '不到1折' : (r.off < 95 ? ((r.off/10).toFixed(1)+'折') : (r.off <= 105 ? '近官网价' : (r.off/100).toFixed(1)+'倍'))) : '';
+        return '<button type="button" data-sai="'+i+'" class="'+(i===saSel?'on':'')+'"><span><span class="gr g'+esc(r.g)+'">'+esc(r.g)+'</span> <b>'+esc(r.n||r.d)+'</b> <small>'+esc(r.d)+'</small></span><span class="p">'+r.sc+'分'+(disc?' · '+disc:'')+'</span></button>';
+      }).join('');
+      if(looksLikeDomain(q)){
+        html += '<button type="button" data-salive="1" class="'+(saItems.length?'':'on')+'"><span>🔍 实时在线体检 <code>'+esc(extractHost(q))+'</code></span><span class="p">现抓公开接口 →</span></button>';
+      } else if(!html){
+        html = '<div class="empty">站内暂未找到该名称；可直接输入该站域名/网址（如 https://xxx.com）点「实时在线体检」</div>';
+      }
+      saSug.innerHTML = html;
+      saSug.hidden = false;
+    });
+  }
+  saIn.addEventListener('focus', function(){ loadStations(); if(saIn.value.trim()) renderSaSug(); });
+  saIn.addEventListener('input', renderSaSug);
+  saIn.addEventListener('keydown', function(e){
+    var btns = saSug.querySelectorAll('button');
+    if(e.key === 'ArrowDown' && btns.length){ saSel = Math.min(saSel + 1, btns.length - 1); btns.forEach(function(b,i){ b.classList.toggle('on', i===saSel); }); e.preventDefault(); }
+    else if(e.key === 'ArrowUp' && btns.length){ saSel = Math.max(saSel - 1, 0); btns.forEach(function(b,i){ b.classList.toggle('on', i===saSel); }); e.preventDefault(); }
+    else if(e.key === 'Enter'){
+      e.preventDefault();
+      if(!saSug.hidden && btns[saSel]){ btns[saSel].click(); }
+      else { runLiveAnalyze(saIn.value); }
+    } else if(e.key === 'Escape'){ saSug.hidden = true; }
+  });
+  saSug.addEventListener('click', function(e){
+    var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+    if(!btn) return;
+    saSug.hidden = true;
+    if(btn.dataset.salive){ runLiveAnalyze(saIn.value); return; }
+    var it = saItems[Number(btn.dataset.sai)];
+    if(!it) return;
+    saIn.value = it.kind === 'closed' ? it.d : (it.row.n || it.row.d);
+    renderStationCard(it.kind === 'closed' ? it : it.row, null);
+  });
+  saCard.addEventListener('click', function(e){
+    var btn = e.target && e.target.closest ? e.target.closest('button[data-sa-live]') : null;
+    if(btn) runLiveAnalyze(btn.dataset.saLive);
+  });
+  saLiveBtn.addEventListener('click', function(){ runLiveAnalyze(saIn.value); });
+  document.addEventListener('click', function(e){ if(!saSug.contains(e.target) && e.target !== saIn) saSug.hidden = true; });
+
+  // ---------- Stage 2: Client-side Key file / config parser, Model discovery & Batch probe
+  function parseKeyConfig(raw){
+    var text = String(raw || '').trim();
+    var out = {api_key: '', base_url: '', model: ''};
+    if(!text) return out;
+    // 1. Try JSON config (Cherry Studio, Claude Code settings.json, custom JSON)
+    if(text[0] === '{' || text[0] === '['){
+      try {
+        var obj = JSON.parse(text);
+        var walk = function(node, depth){
+          if(!node || typeof node !== 'object' || depth > 5) return;
+          if(Array.isArray(node)){ node.forEach(function(x){ walk(x, depth + 1); }); return; }
+          Object.keys(node).forEach(function(k){
+            var v = node[k], kl = k.toLowerCase();
+            if(typeof v === 'string'){
+              var vs = v.trim();
+              if(!out.api_key && /(?:api[_-]?key|auth[_-]?token|secret|^key$|^token$)/i.test(kl) && vs.length >= 8 && !/\s/.test(vs)) out.api_key = vs;
+              if(!out.base_url && /(?:base[_-]?url|api[_-]?host|api[_-]?base|endpoint|^url$|^host$)/i.test(kl) && /^https?:\/\//i.test(vs)) out.base_url = vs;
+              if(!out.model && /^model(?:_id|_name)?$/i.test(kl) && vs.length <= 100) out.model = vs;
+            } else if(v && typeof v === 'object'){ walk(v, depth + 1); }
+          });
+        };
+        walk(obj, 0);
+      } catch(e){}
+    }
+    // 2. Try .env / key=value lines
+    var lines = text.split(/\r?\n/);
+    lines.forEach(function(line){
+      var m = /^\s*(?:export\s+)?([A-Za-z0-9_.-]+)\s*[:=]\s*["']?([^"'\s#]+)["']?/.exec(line);
+      if(!m) return;
+      var k = m[1].toLowerCase(), v = m[2].trim();
+      if(!out.api_key && /(?:api_key|auth_token|api-key|apikey|token)/i.test(k) && v.length >= 8) out.api_key = v;
+      if(!out.base_url && /(?:base_url|api_base|api_host|endpoint|url)/i.test(k) && /^https?:\/\//i.test(v)) out.base_url = v;
+      if(!out.model && /^(?:default_)?model$/i.test(k)) out.model = v;
+    });
+    // 3. Fallback regex extraction for raw pasted URL + sk-... key
+    if(!out.base_url){
+      var um = /https:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:\/[^\s"'`<>]*)?/.exec(text);
+      if(um) out.base_url = um[0].replace(/[),;]+$/, '');
+    }
+    if(!out.api_key){
+      var km = /\b((?:sk|cr|rk|pk|ak|key|ai|api)[-_][A-Za-z0-9._-]{10,200})\b/.exec(text);
+      if(km) out.api_key = km[1];
+    }
+    if(!out.api_key && lines.length === 1 && !/\s/.test(text) && text.length >= 8 && !/^https?:\/\//i.test(text)){
+      out.api_key = text;
+    }
+    return out;
+  }
+
+  function applyParsedConfig(text, sourceLabel, autoDiscover){
+    var parsed = parseKeyConfig(text);
+    if(!parsed.api_key && !parsed.base_url){
+      keyMsg.textContent = '未能从' + sourceLabel + '中识别出有效 API Key 或网址，请确认包含 sk-... 密钥或 BASE_URL。';
+      return false;
+    }
+    var notes = [];
+    if(parsed.api_key){ keyIn.value = parsed.api_key; notes.push('API Key（' + maskKey(parsed.api_key) + '）'); }
+    if(parsed.base_url){
+      urlIn.value = parsed.base_url;
+      notes.push('接口地址（' + extractHost(parsed.base_url) + '）');
+      lookupOrPromptDomain(parsed.base_url, false);
+    }
+    if(parsed.model){ modIn.value = parsed.model; notes.push('模型（' + parsed.model + '）'); }
+    syncUi();
+    keyMsg.textContent = '已在本地浏览器从' + sourceLabel + '提取：' + notes.join(' + ') + '（原文件未上传）。';
+    if(autoDiscover && urlIn.value.trim() && keyIn.value.trim()){
+      runDiscover(false);
+    }
+    return true;
+  }
+
+  function lookupOrPromptDomain(urlOrDom, triggerLive){
+    var host = extractHost(urlOrDom);
+    if(!host) return;
+    loadStations().then(function(doc){
+      var hits = matchStations(host, doc);
+      var exact = hits.find(function(h){
+        if(h.kind === 'closed') return h.d.toLowerCase() === host;
+        return h.row.d.toLowerCase() === host || (h.row.al || []).some(function(a){ return a.toLowerCase() === host; });
+      });
+      if(exact){
+        saIn.value = exact.kind === 'closed' ? exact.d : (exact.row.n || exact.row.d);
+        renderStationCard(exact.kind === 'closed' ? exact : exact.row, null);
+      } else if(triggerLive){
+        saIn.value = urlOrDom;
+        runLiveAnalyze(urlOrDom);
+      } else {
+        saIn.value = host;
+        saStatus.textContent = '已识别域名 ' + host + '（站内暂未收录，可点上方「实时在线体检」立即分析该站）。';
+      }
+    });
+  }
+
+  keyEye.addEventListener('click', function(){
+    var show = keyIn.type === 'password';
+    keyIn.type = show ? 'text' : 'password';
+    keyEye.textContent = show ? '隐藏' : '显示';
+  });
+  keyIn.addEventListener('paste', function(e){
+    var clip = (e.clipboardData || window.clipboardData) && (e.clipboardData || window.clipboardData).getData('text');
+    if(clip && (/[\r\n]/.test(clip) || clip.trim()[0] === '{' || /https?:\/\//i.test(clip))){
+      e.preventDefault();
+      applyParsedConfig(clip, '粘贴内容', false);
+    }
+  });
+  function handleFile(file){
+    if(!file) return;
+    if(file.size > 512 * 1024){ keyMsg.textContent = '文件超过 512 KB，请上传纯文本 Key / .env / JSON 配置文件。'; return; }
+    var reader = new FileReader();
+    reader.onload = function(){ applyParsedConfig(String(reader.result || ''), '文件「' + file.name + '」', true); };
+    reader.onerror = function(){ keyMsg.textContent = '读取本地文件失败，请直接粘贴 API Key。'; };
+    reader.readAsText(file);
+  }
+  keyFile.addEventListener('change', function(){ if(keyFile.files && keyFile.files[0]) handleFile(keyFile.files[0]); keyFile.value = ''; });
+  ['dragenter', 'dragover'].forEach(function(ev){
+    dropZone.addEventListener(ev, function(e){ e.preventDefault(); dropZone.classList.add('is-drag'); });
+  });
+  ['dragleave', 'drop'].forEach(function(ev){
+    dropZone.addEventListener(ev, function(e){ e.preventDefault(); dropZone.classList.remove('is-drag'); });
+  });
+  dropZone.addEventListener('drop', function(e){
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+
+  // Discovered models state
+  var discModels = [], discRec = [], discSelected = {}, activeFam = 'all';
+  var batchRunning = false, batchAbort = false, lastBatch = null;
+
+  function selectedModelIds(){
+    return Object.keys(discSelected).filter(function(k){ return discSelected[k]; });
+  }
+  function syncBatchBtnLabel(){
+    var n = selectedModelIds().length;
+    batchBtn.textContent = n ? ('一键批量测试选中模型（' + n + ' 个）') : '一键批量测试常用主力模型';
+  }
+  function filteredDiscModels(){
+    var kw = discFilter.value.trim().toLowerCase();
+    return discModels.filter(function(m){
+      if(activeFam !== 'all' && m.fam !== activeFam) return false;
+      if(kw && m.id.toLowerCase().indexOf(kw) < 0) return false;
+      return true;
+    });
+  }
+  function renderDiscGrid(){
+    var list = filteredDiscModels();
+    var recSet = {};
+    discRec.forEach(function(id){ recSet[id] = true; });
+    if(!list.length){
+      discGrid.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:6px 0">当前筛选下没有匹配的模型。</p>';
+      syncBatchBtnLabel();
+      return;
+    }
+    discGrid.innerHTML = list.slice(0, 200).map(function(m){
+      var chk = discSelected[m.id] ? ' checked' : '';
+      var recTag = recSet[m.id] ? ' <span class="badge ok">主力</span>' : (!m.testable ? ' <span class="badge">非对话</span>' : '');
+      return '<label class="kv-mitem'+(discSelected[m.id]?' on':'')+'"><input type="checkbox" data-dm="'+esc(m.id)+'"'+chk+'><code>'+esc(m.id)+'</code>'+recTag+'</label>';
+    }).join('') + (list.length > 200 ? '<p class="muted" style="grid-column:1/-1;margin:4px 0">仅展示前 200 项，请用上方搜索框缩小范围。</p>' : '');
+    syncBatchBtnLabel();
+  }
+  function renderDiscFams(counts, total){
+    var order = ['all', 'claude', 'gpt', 'deepseek', 'gemini', 'other', 'media'];
+    discFams.innerHTML = order.filter(function(f){ return f === 'all' || counts[f]; }).map(function(f){
+      var c = f === 'all' ? total : counts[f];
+      return '<button type="button" class="chip-btn" data-dfam="'+f+'" aria-pressed="'+(f===activeFam?'true':'false')+'">'+esc(FAM_LABELS[f]||f)+' <small>'+c+'</small></button>';
+    }).join('');
+  }
+  discFams.addEventListener('click', function(e){
+    var b = e.target && e.target.closest ? e.target.closest('button[data-dfam]') : null;
+    if(!b) return;
+    activeFam = b.dataset.dfam;
+    all('#v-disc-fams button').forEach(function(x){ x.setAttribute('aria-pressed', x===b ? 'true' : 'false'); });
+    renderDiscGrid();
+  });
+  discFilter.addEventListener('input', renderDiscGrid);
+  discGrid.addEventListener('change', function(e){
+    var inp = e.target;
+    if(!inp || !inp.dataset.dm) return;
+    if(inp.checked && selectedModelIds().length >= 12){
+      inp.checked = false;
+      keyMsg.textContent = '单次批量测试最多选择 12 个模型，避免浪费 token 与触发限流。';
+      return;
+    }
+    discSelected[inp.dataset.dm] = inp.checked;
+    if(inp.parentElement) inp.parentElement.classList.toggle('on', inp.checked);
+    syncBatchBtnLabel();
+  });
+  document.getElementById('v-pick-rec').addEventListener('click', function(){
+    discSelected = {};
+    discRec.slice(0, 6).forEach(function(id){ discSelected[id] = true; });
+    renderDiscGrid();
+  });
+  document.getElementById('v-pick-vis').addEventListener('click', function(){
+    discSelected = {};
+    filteredDiscModels().filter(function(m){ return m.testable; }).slice(0, 12).forEach(function(m){ discSelected[m.id] = true; });
+    renderDiscGrid();
+  });
+  document.getElementById('v-pick-none').addEventListener('click', function(){
+    discSelected = {};
+    renderDiscGrid();
+  });
+
+  function runDiscover(autoBatch){
+    var base_url = urlIn.value.trim(), api_key = keyIn.value.trim();
+    if(!base_url || !api_key){
+      keyMsg.textContent = '请先填写中转站 Base URL（可在第 01 步搜站名自动填入）和 API Key。';
+      return;
+    }
+    discBtn.disabled = true; discBtn.textContent = '拉取模型中…';
+    keyMsg.textContent = '正在用你的 Key 请求该站 /v1/models 可用模型列表…';
+    fetch('/api/verify', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'discover', base_url: base_url, api_key: api_key, protocol: proIn.value})
+    }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
+      .then(function(res){
+        discBtn.disabled = false; discBtn.textContent = '重新拉取可用模型';
+        if(!res.ok || !res.data || !res.data.ok){
+          keyMsg.textContent = (res.data && res.data.error) || ('拉取模型失败（HTTP ' + res.status + '）');
+          return;
+        }
+        var d = res.data;
+        discModels = d.models || [];
+        discRec = d.recommended || [];
+        discSelected = {};
+        discRec.slice(0, 6).forEach(function(id){ discSelected[id] = true; });
+        activeFam = 'all';
+        discWrap.hidden = false;
+        discSummary.textContent = '该 Key 共发现 ' + d.total + ' 个模型（' + d.ms + 'ms · ' + (d.endpoint_used || '/v1/models') + '）'
+          + (discRec.length ? '，已自动勾选 ' + Math.min(6, discRec.length) + ' 个主力模型' : '');
+        renderDiscFams(d.family_counts || {}, discModels.length);
+        renderDiscGrid();
+        if(discRec.length) { modIn.value = discRec[0]; syncUi(); }
+        keyMsg.textContent = '已拉取 ' + d.total + ' 个可用模型！可直接点「一键批量测试选中模型」测速与防掉包检测。';
+        if(autoBatch && discRec.length) runBatchProbe();
+      }, function(err){
+        discBtn.disabled = false; discBtn.textContent = '拉取 Key 可用模型';
+        keyMsg.textContent = '拉取模型请求失败（本地静态预览不含边缘函数，请在 agentied.work 线上使用）：' + err;
+      });
+  }
+  discBtn.addEventListener('click', function(){ runDiscover(false); });
+
+  function cssEsc(s){ return window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'); }
+  function renderBatchRow(id, state, res){
+    var tr = document.querySelector('#v-batch-body tr[data-bm="'+cssEsc(id)+'"]');
+    if(!tr) return;
+    if(state === 'running'){
+      tr.innerHTML = '<td><code>'+esc(id)+'</code></td><td><span class="badge">测试中…</span></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>';
+      return;
+    }
+    if(!res){
+      tr.innerHTML = '<td><code>'+esc(id)+'</code></td><td><span class="badge">已取消</span></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>';
+      return;
+    }
+    var badge = res.ok
+      ? (res.status === 'pass' ? '<span class="badge ok">可用</span>' : '<span class="badge warn">存疑</span>')
+      : '<span class="badge danger">失败</span>';
+    var lat = (res.ttfb_ms != null ? (res.ttfb_ms + ' / ') : '') + (res.total_ms != null ? (res.total_ms + ' ms') : '—');
+    var tps = res.tok_per_sec != null ? (res.tok_per_sec + ' tok/s') : '—';
+    var echo = res.returned_model
+      ? (res.echo_ok ? '<span class="badge ok">一致</span> <small>'+esc(res.returned_model)+'</small>' : '<span class="badge warn">不符</span> <small>'+esc(res.returned_model)+'</small>')
+      : '<span class="muted">—</span>';
+    tr.innerHTML =
+      '<td><code>'+esc(id)+'</code></td>'
+      + '<td>'+badge+' '+esc(res.diagnosis || res.error || '')+'</td>'
+      + '<td><small>'+esc(LABELS[res.protocol] || res.protocol || '—')+'</small></td>'
+      + '<td class="n">'+esc(lat)+'</td>'
+      + '<td class="n">'+esc(tps)+'</td>'
+      + '<td>'+echo+'</td>'
+      + '<td><button type="button" class="btn sm" data-deep-model="'+esc(id)+'">深度验真 →</button></td>';
+  }
+
+  function runBatchProbe(){
+    if(batchRunning) return;
+    var base_url = urlIn.value.trim(), api_key = keyIn.value.trim();
+    if(!base_url || !api_key){
+      keyMsg.textContent = '请先填写中转站 Base URL 和测试用 API Key。';
+      return;
+    }
+    var targets = selectedModelIds();
+    if(!targets.length){
+      targets = QUICK_MODELS.slice(0, 5);
+      keyMsg.textContent = '尚未拉取模型列表，先对 5 个常见主力模型发起连通与防掉包快检…';
+    }
+    targets = targets.slice(0, 12);
+    batchRunning = true; batchAbort = false;
+    batchBtn.disabled = true; batchStop.hidden = false; batchCopy.hidden = true;
+    batchWrap.hidden = false; batchBar.style.width = '0%';
+    batchBody.innerHTML = targets.map(function(id){
+      return '<tr data-bm="'+esc(id)+'"><td><code>'+esc(id)+'</code></td><td><span class="muted">排队中…</span></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>';
+    }).join('');
+    var done = 0, idx = 0, outs = [];
+    batchSummary.textContent = '正在并行实测 ' + targets.length + ' 个模型（每次并发 3 个，每模型仅 1 次极低耗探针）…';
+
+    function next(){
+      if(batchAbort || idx >= targets.length) return Promise.resolve();
+      var id = targets[idx++];
+      renderBatchRow(id, 'running', null);
+      return fetch('/api/verify', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'quick_probe', base_url: base_url, api_key: api_key, model: id, protocol: proIn.value})
+      }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
+        .then(function(res){
+          done++; batchBar.style.width = Math.round(done / targets.length * 100) + '%';
+          var rec = res.ok && res.data && !res.data.error ? res.data : {model: id, ok: false, status: 'fail', diagnosis: (res.data && res.data.error) || ('HTTP ' + res.status)};
+          outs.push(rec);
+          renderBatchRow(id, 'done', rec);
+          return next();
+        }, function(err){
+          done++; batchBar.style.width = Math.round(done / targets.length * 100) + '%';
+          var rec = {model: id, ok: false, status: 'fail', diagnosis: '请求异常：' + err};
+          outs.push(rec);
+          renderBatchRow(id, 'done', rec);
+          return next();
+        });
+    }
+
+    var workers = [];
+    for(var w = 0; w < Math.min(3, targets.length); w++) workers.push(next());
+    Promise.all(workers).then(function(){
+      batchRunning = false; batchBtn.disabled = false; batchStop.hidden = true;
+      var okList = outs.filter(function(x){ return x.ok; });
+      var echoOk = okList.filter(function(x){ return x.echo_ok === true; }).length;
+      var lats = okList.map(function(x){ return x.total_ms; }).filter(function(v){ return typeof v === 'number'; });
+      var avgMs = lats.length ? Math.round(lats.reduce(function(a,b){ return a+b; }, 0) / lats.length) : null;
+      lastBatch = {base_url: base_url, checked_at: new Date().toISOString(), total: outs.length, ok: okList.length, echo_ok: echoOk, avg_ms: avgMs, results: outs};
+      var clsBadge = okList.length === outs.length && outs.length > 0 ? 'ok' : (okList.length > 0 ? 'warn' : 'danger');
+      batchSummary.innerHTML = '<span class="badge '+clsBadge+'">可用 ' + okList.length + ' / ' + outs.length + '</span> '
+        + (avgMs != null ? ('平均耗时 <b>' + avgMs + ' ms</b> · ') : '')
+        + (okList.length ? ('防掉包回显一致 <b>' + echoOk + '/' + okList.length + '</b> · ') : '')
+        + '<span class="muted">点右侧任意模型的「深度验真 →」可测 Thinking 签名防篡改与智商防降级</span>';
+      batchCopy.hidden = false;
+      keyMsg.textContent = (batchAbort ? '已手动停止批量测试：' : '批量测试完成：') + okList.length + '/' + outs.length + ' 个模型可用。';
+    });
+  }
+  batchBtn.addEventListener('click', runBatchProbe);
+  batchStop.addEventListener('click', function(){ batchAbort = true; batchStop.disabled = true; });
+  batchBody.addEventListener('click', function(e){
+    var btn = e.target && e.target.closest ? e.target.closest('button[data-deep-model]') : null;
+    if(!btn) return;
+    modIn.value = btn.dataset.deepModel;
+    syncUi();
+    var sec = document.getElementById('deep-section');
+    if(sec && sec.scrollIntoView) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+    runBtn.focus();
+  });
+  batchCopy.addEventListener('click', function(){
+    if(!lastBatch) return;
+    var lines = [
+      '### 中转站 API Key 批量模型实测报告（API 比价雷达）',
+      '- 站点：`'+lastBatch.base_url+'` ｜ 可用：**'+lastBatch.ok+'/'+lastBatch.total+'**'
+        + (lastBatch.avg_ms != null ? (' ｜ 平均耗时：'+lastBatch.avg_ms+'ms') : '')
+        + (lastBatch.ok ? (' ｜ 模型回显一致：'+lastBatch.echo_ok+'/'+lastBatch.ok) : ''),
+    ];
+    lastBatch.results.forEach(function(r){
+      lines.push('- ['+(r.ok ? (r.status==='pass'?'OK':'WARN') : 'FAIL')+'] `'+r.model+'`：'+(r.diagnosis||'')+(r.total_ms!=null?'（'+r.total_ms+'ms'+(r.tok_per_sec!=null?' · '+r.tok_per_sec+' tok/s':'')+'）':'')+(r.returned_model?' · 回显 `'+r.returned_model+'`':''));
+    });
+    lines.push('- 实测时间：' + lastBatch.checked_at + ' ｜ 工具地址：https://agentied.work/verify/');
+    copy(lines.join('\n'), this, '复制批量实测报告（Markdown）', '已复制 Markdown');
+  });
+
+  // ---------- Stage 3: Single-model deep L1/L2/L3 verifier (100% compatible)
   function detect(m){
     m = String(m||'').toLowerCase().split('/').pop();
     if(m.indexOf('claude')>=0 || m.indexOf('fable')>=0) return 'anthropic';
@@ -287,6 +1027,10 @@ BODY_TAIL = r"""</ol>
     ctxWrap.hidden = !hop;
     hint.textContent = proIn.value === 'auto' && m ? ('将使用 ' + LABELS[detect(m)] + ' 协议') : '';
     var u = (urlIn.value || 'https://api.example.com').trim();
+    if(deepTarget){
+      deepTarget.innerHTML = '当前目标：<code>'+esc(u)+'</code> · 模型 <code>'+esc(m||'claude-sonnet-5-5')+'</code>'
+        + (keyIn.value.trim() ? (' · Key <code>'+esc(maskKey(keyIn.value))+'</code>') : ' · <span class="warn">请先在上方第 02 步填写或上传 API Key</span>');
+    }
     var sel = tier ? ('--tier ' + tier) : ('--checks ' + (selectedChecks().join(',') || 'fingerprint'));
     var seed = seedValue();
     var lines = ['python tools/verify_model.py', '  --base-url "'+u+'"', '  --api-key "$YOUR_API_KEY"',
@@ -296,7 +1040,7 @@ BODY_TAIL = r"""</ol>
     document.getElementById('v-cli').textContent = lines.join(' \\\n')
       + '\n\n# 可选差分对照（同一种子对比官方端点）：\n#   --reference-url https://api.anthropic.com --reference-key "$OFFICIAL_KEY"';
   }
-  [urlIn, modIn, proIn, seedIn, ctxIn].forEach(function(el){ el.addEventListener('input', syncUi); el.addEventListener('change', syncUi); });
+  [urlIn, modIn, proIn, keyIn, seedIn, ctxIn].forEach(function(el){ el.addEventListener('input', syncUi); el.addEventListener('change', syncUi); });
   all('input[name=vchk]').forEach(function(el){ el.addEventListener('change', syncUi); });
   all('button[data-vmodel]').forEach(function(b){
     b.addEventListener('click', function(){ modIn.value = b.dataset.vmodel; syncUi(); modIn.focus(); });
@@ -321,11 +1065,6 @@ BODY_TAIL = r"""</ol>
     });
   });
 
-  function copy(text, btn, label, done){
-    var ok = function(){ btn.textContent = done; btn.classList.add('done'); setTimeout(function(){ btn.textContent = label; btn.classList.remove('done'); }, 1600); };
-    if(navigator.clipboard && window.isSecureContext){ navigator.clipboard.writeText(text).then(ok, function(){ btn.textContent = '请手动复制'; }); }
-    else { btn.textContent = '请手动复制'; }
-  }
   document.getElementById('v-copy-cli').addEventListener('click', function(){
     copy(document.getElementById('v-cli').textContent, this, '复制命令', '已复制');
   });
@@ -475,7 +1214,7 @@ BODY_TAIL = r"""</ol>
   runBtn.addEventListener('click', function(){
     var base_url = urlIn.value.trim(), api_key = keyIn.value.trim(), model = modIn.value.trim();
     var checks = selectedChecks();
-    if(!base_url || !api_key || !model){ stEl.textContent = '请先填写 Base URL、测试 API Key 和目标模型名。'; return; }
+    if(!base_url || !api_key || !model){ stEl.textContent = '请先在上方第 02 步填写 Base URL、测试 API Key，并选择目标模型名。'; return; }
     if(!checks.length){ stEl.textContent = '请至少勾选一项检测。'; return; }
     var seed = seedValue();
     if(typeof seed === 'number' && isNaN(seed)){ stEl.textContent = '随机种子必须是 0–4294967295 之间的整数，或留空。'; seedIn.focus(); return; }
@@ -565,6 +1304,25 @@ BODY_TAIL = r"""</ol>
     lines.push('- 检测时间：' + d.checked_at + ' ｜ 工具地址：https://agentied.work/verify/');
     copy(lines.join('\n'), this, '复制 Markdown 验真报告（可贴社区 / 纠错）', '已复制 Markdown');
   });
+
+  // Auto-init from URL query (?station=..., ?q=..., ?base_url=..., ?live=1)
+  var initSt = params.get('station') || params.get('q') || params.get('base_url') || '';
+  if(initSt){
+    saIn.value = initSt;
+    if(params.get('live') === '1' && looksLikeDomain(initSt)){
+      runLiveAnalyze(initSt);
+    } else {
+      loadStations().then(function(doc){
+        var hits = matchStations(initSt, doc);
+        if(hits.length){
+          var first = hits[0];
+          renderStationCard(first.kind === 'closed' ? first : first.row, null);
+        } else if(looksLikeDomain(initSt)){
+          runLiveAnalyze(initSt);
+        }
+      });
+    }
+  }
 })();
 </script>"""
 
@@ -572,21 +1330,21 @@ BODY_TAIL = r"""</ol>
 def build_verify(site: Any) -> None:
     body = BODY_HEAD + _tiers() + BODY_FORM + _chips() + BODY_MID + _checks() + BODY_PANES + _steps() + BODY_TAIL
     faq = [
+        {"@type": "Question", "name": "怎么查询一个 AI API 中转站靠不靠谱？",
+         "acceptedAnswer": {"@type": "Answer", "text": "在 agentied.work/verify/ 第 01 步直接输入中转站中文名、英文名或域名即可秒出体检分析（靠谱评分、约官网几折、开站资历、是否使用公共托管子域、近 30 天在线率与防暗涨稳定性）；未收录站点支持点击「实时在线体检」现抓公开接口分析。"}},
+        {"@type": "Question", "name": "上传 API Key 测试中转站模型安全吗？会存储我的 Key 吗？",
+         "acceptedAnswer": {"@type": "Answer", "text": "安全。上传的 .txt / .env / .json 配置文件 100% 在浏览器本地解析，原文件绝不上传；在线检测由开源 Cloudflare Pages Function 在内存中无状态转发、不存日志、不落盘，上游报错中的 Key 也会被自动抹除。建议使用小额临时 Key，或切到本机脚本模式运行 tools/verify_model.py。"}},
         {"@type": "Question", "name": "怎么判断 AI API 中转站是不是假模型或套壳降智？",
-         "acceptedAnswer": {"@type": "Answer", "text": "不要直接问模型身份。应分两条线核验：真伪特征（原生协议指纹、Anthropic Thinking 签名两轮回传与篡改签名负向校验、动态 Tool-Calling、两轮 Prompt Cache 实测命中）与智商保真（随机生成的状态机执行追踪、唯一解逻辑推理、复合指令遵从和长上下文多跳追踪），两条线任一不及格即判定异常。"}},
+         "acceptedAnswer": {"@type": "Answer", "text": "先用批量快检实测你的 Key 实际能调用哪些模型、耗时吞吐和模型回显是否一致；再对主力模型跑 L2/L3 深度抽检，按真伪特征分（Anthropic Thinking 签名回传与篡改签名负向校验、动态工具、两轮缓存）与智商保真分（状态机、唯一解逻辑题、复合指令、长文多跳）双线判定，任一不及格直接判异常。"}},
         {"@type": "Question", "name": "什么是篡改签名负向校验？",
          "acceptedAnswer": {"@type": "Answer", "text": "把 Claude 返回的 thinking signature 改动 8 个字符后回传。原生 Anthropic 上游会以 400 拒绝；若仍正常回答，说明签名没有被校验，链路大概率是伪造或转译的。"}},
-        {"@type": "Question", "name": "检测题目开源了，中转站会不会只对检测题走官方通道？",
-         "acceptedAnswer": {"@type": "Answer", "text": "每次检测都由随机种子现场生成全新题目（算术、工具名、条款库、状态机程序、逻辑题与长文指针链），没有固定提示词可供识别；判分全部是程序化精确比对，不依赖大模型当裁判。"}},
-        {"@type": "Question", "name": "在 agentied.work/verify/ 输入测试 API Key 安全吗？",
-         "acceptedAnswer": {"@type": "Answer", "text": "在线模式由开源 Cloudflare Pages Function 在内存中无状态转发、不存日志、不落盘，上游报错中的 Key 也会被抹除；更注重隐私的开发者可切换至「本机开源脚本验真」，直接在本机运行 tools/verify_model.py，Key 完全不离开本机。"}},
     ]
     site.page(
         "/verify/",
-        "LLM 模型真伪与智商保真鉴别工具（防套壳 / 防降智 / Thinking 签名 / 长文防截断）",
-        "在线或本机一键检测 AI API 中转站：真伪特征分（Thinking 签名防篡改、协议指纹、动态工具调用、缓存真命中）与智商保真分（状态机追踪、唯一解逻辑题、复合指令、长文多跳），随机种子动态出题，任一不及格直接判异常。",
+        "中转站分析与 API Key 模型实测（查站靠谱度 / 上传 Key 测模型 / 防套壳降智）",
+        "输入任意中转站名或网址秒看靠谱度分析（未收录支持在线实时体检）；粘贴或上传 API Key 自动拉取可用模型，一键批量测速防掉包，并支持 L1/L2/L3 深度真伪与智商抽检。",
         body,
-        crumbs=[("模型验真", "/verify/")],
+        crumbs=[("中转站体检 & 测模型", "/verify/")],
         ld=[{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq}],
-        priority=0.9,
+        priority=0.95,
     )

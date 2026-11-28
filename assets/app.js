@@ -10,12 +10,20 @@
     try { localStorage.setItem("theme", next); } catch (e) {}
   });
 
-  // ---------- search
-  var idx = null, loading = null;
+  // ---------- unified search (relays + models) & inline homepage station analyzer
+  var idx = null, loading = null, stIdx = null, stLoading = null;
   function load() {
     if (idx) return Promise.resolve(idx);
-    if (!loading) loading = fetch("/search-index.json").then(function (r) { return r.json(); }).then(function (d) { idx = d; return d; });
+    if (!loading) loading = fetch("/search-index.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (d) { idx = Array.isArray(d) ? d : []; return idx; }, function () { idx = []; return idx; });
     return loading;
+  }
+  function loadStations() {
+    if (stIdx) return Promise.resolve(stIdx);
+    if (!stLoading) stLoading = fetch("/station-index.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      stIdx = d && Array.isArray(d.rows) ? d : { flagships: [], rows: [], closed: [] };
+      return stIdx;
+    }, function () { stIdx = { flagships: [], rows: [], closed: [] }; return stIdx; });
+    return stLoading;
   }
   function norm(s) { return String(s || "").toLowerCase().replace(/[\s_]+/g, "-"); }
   function money(v) {
@@ -34,44 +42,171 @@
     if (parts.length > 1 && parts.every(function (p) { return m.indexOf(p) >= 0; })) return 100 + item.n;
     return -1;
   }
+  function extractHost(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+    try { return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : ("https://" + s)).hostname.toLowerCase(); }
+    catch (e) { return ""; }
+  }
+  function looksLikeDomain(s) {
+    var h = extractHost(s);
+    return Boolean(h && h.indexOf(".") > 0 && /^[a-z0-9.-]+$/.test(h));
+  }
+  function scoreStation(r, raw, host) {
+    var d = String(r.d || "").toLowerCase(), n = String(r.n || "").toLowerCase();
+    var als = (r.al || []).map(function (x) { return String(x).toLowerCase(); });
+    if (d === raw || d === host || n === raw || als.indexOf(raw) >= 0 || als.indexOf(host) >= 0) return 1200 + (Number(r.sc) || 0) / 100;
+    if (n && n.indexOf(raw) === 0) return 850 + (Number(r.sc) || 0) / 100;
+    if (d.indexOf(raw) === 0 || (host && d.indexOf(host) === 0)) return 800 + (Number(r.sc) || 0) / 100;
+    if (n && n.indexOf(raw) > 0) return 560 + (Number(r.sc) || 0) / 100;
+    if (d.indexOf(raw) >= 0 || als.some(function (a) { return a.indexOf(raw) >= 0; })) return 450 + (Number(r.sc) || 0) / 100;
+    return -1;
+  }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function bind(input, box) {
+  function shortDisc(off) {
+    if (off == null || !isFinite(off) || off <= 0) return "";
+    if (off < 10) return "不到1折";
+    if (off < 95) return (off / 10).toFixed(1) + "折";
+    if (off <= 105) return "近官网价";
+    return (off / 100).toFixed(1) + "倍";
+  }
+  function renderHomeStation(item, flagships) {
+    var box = document.getElementById("home-sa");
+    if (!box) return;
+    box.hidden = false;
+    if (item.kind === "closed") {
+      var d0 = item.d;
+      box.innerHTML =
+        '<div class="sa-top"><div class="sa-title"><span class="badge warn">仅建档 · HTTP ' + esc(item.http) + '</span> <h3>' + esc(d0) + '</h3></div>'
+        + '<div class="sa-acts"><a class="btn sm primary" href="/verify/?station=' + encodeURIComponent(d0) + '#kv-section">上传 Key 实测模型 →</a>'
+        + '<a class="btn sm" href="/site/' + encodeURIComponent(d0) + '/">建档页</a>'
+        + '<button type="button" class="btn sm" id="home-sa-close" aria-label="收起分析">×</button></div></div>'
+        + '<p class="sa-hl">该站未公开报价接口（HTTP ' + esc(item.http) + '），无法自动核验价格；可直接上传小额 Key 实测可用模型与防掉包。</p>';
+      return;
+    }
+    var r = item.row, name = r.n || r.d;
+    var stTxt = r.st === 2 ? "已实测认证" : (r.st === 3 ? "实测未达标" : "未实测最高 B 级");
+    var ageTxt = r.sh ? ("托管域名 (*." + r.sh + ")") : (r.age == null ? "未知" : (r.age < 90 ? (r.age + " 天 · 新站") : (r.age < 365 ? (Math.round(r.age / 30) + " 个月") : ((r.age / 365).toFixed(1) + " 年"))));
+    var pts = (r.ok || []).slice(0, 3).map(function (t) { return '<li class="vp ok">' + esc(t) + "</li>"; }).join("")
+      + (r.wn || []).slice(0, 3).map(function (w) { return '<li class="vp ' + esc(w[1] || "warn") + '">' + esc(w[0]) + "</li>"; }).join("");
+    var fs = (r.fs || []).slice(0, 4).map(function (f) {
+      return '<span class="pill"><em>' + esc((flagships || [])[f[0]] || ("#" + f[0])) + "</em>" + money(f[1]) + " / " + money(f[2]) + "</span>";
+    }).join("");
+    box.innerHTML =
+      '<div class="sa-top"><div class="sa-title"><span class="gr g' + esc(r.g) + '">' + esc(r.g) + '</span> <b class="sa-score">' + esc(r.sc) + ' 分</b> '
+      + '<span class="badge' + (r.st === 2 ? " ok" : (r.st === 3 ? " danger" : "")) + '">' + stTxt + '</span> <h3>' + esc(name) + '</h3> <code class="muted">' + esc(r.d) + '</code></div>'
+      + '<div class="sa-acts"><a class="btn sm primary" href="/verify/?station=' + encodeURIComponent(r.d) + '#kv-section">上传 Key 测这家站 →</a>'
+      + '<a class="btn sm" href="/site/' + encodeURIComponent(r.d) + '/">完整档案 →</a>'
+      + '<button type="button" class="btn sm" id="home-sa-close" aria-label="收起分析">×</button></div></div>'
+      + '<p class="sa-hl">' + esc(r.hl || "") + '</p>'
+      + '<div class="sa-kpis">'
+      + '<div><small>建站资历 / 域名</small><b class="' + (r.sh ? "danger" : (r.age >= 365 ? "ok" : "")) + '">' + esc(ageTxt) + '</b></div>'
+      + '<div><small>近 30 天在线</small><b>' + (r.up == null ? "观测中" : (r.up + "%")) + '</b></div>'
+      + '<div><small>防暗涨稳定性</small><b>' + esc(r.stab) + ' / 100</b></div>'
+      + '<div><small>在售型号 / 分组</small><b>' + esc(r.mc) + ' 款 / ' + esc(r.gc) + ' 组</b></div>'
+      + '</div>'
+      + (pts ? '<ul class="sa-pts">' + pts + '</ul>' : "")
+      + (fs ? '<div class="sa-fs"><span class="muted">常规主力价（¥ / 百万 token）：</span>' + fs + '</div>' : "");
+  }
+  var homeSaBox = document.getElementById("home-sa");
+  if (homeSaBox) homeSaBox.addEventListener("click", function (e) {
+    if (e.target && e.target.id === "home-sa-close") homeSaBox.hidden = true;
+  });
+
+  function bind(input, box, inlineHome) {
     if (!input || !box) return;
-    var sel = -1, results = [];
+    var sel = -1, items = [];
     function render() {
-      var q = norm(input.value.trim());
+      var raw = input.value.trim();
+      var q = norm(raw);
       if (!q) { box.hidden = true; return; }
-      load().then(function (d) {
-        results = d.map(function (it) { return [score(it, q), it]; })
+      var rawLow = raw.toLowerCase(), host = extractHost(raw);
+      Promise.all([load(), loadStations()]).then(function (pair) {
+        var md = pair[0], sd = pair[1];
+        var stHits = [];
+        (sd.rows || []).forEach(function (r) {
+          var s = scoreStation(r, rawLow, host);
+          if (s >= 0) stHits.push([s, { type: "station", kind: "priced", row: r, href: "/verify/?station=" + encodeURIComponent(r.d) }]);
+        });
+        (sd.closed || []).forEach(function (c) {
+          var d = String(c[0] || "").toLowerCase();
+          var s = (d === rawLow || d === host) ? 950 : (d.indexOf(rawLow) === 0 ? 640 : (d.indexOf(rawLow) >= 0 ? 340 : -1));
+          if (s >= 0) stHits.push([s, { type: "station", kind: "closed", d: c[0], http: c[1], href: "/verify/?station=" + encodeURIComponent(c[0]) }]);
+        });
+        stHits.sort(function (a, b) { return b[0] - a[0]; });
+        var mHits = md.map(function (it) { return [score(it, q), { type: "model", item: it, href: "/model/" + it.s + "/" }]; })
           .filter(function (x) { return x[0] >= 0; })
-          .sort(function (a, b) { return b[0] - a[0]; }).slice(0, 12).map(function (x) { return x[1]; });
-        sel = results.length ? 0 : -1;
-        box.innerHTML = results.length ? results.map(function (it, i) {
-          var p = it.p != null ? money(it.p) + " / " + money(it.o) : (it.c != null ? money(it.c) + "/次" : "");
-          return '<a href="/model/' + it.s + '/" class="' + (i === sel ? "on" : "") + '"><span><code>' + esc(it.m) +
-            '</code> <small>' + it.n + ' 家</small></span><span class="p">' + p + "</span></a>";
-        }).join("") : '<div class="empty">没有找到，换个关键词试试，如 "flash"、"sonnet"</div>';
+          .sort(function (a, b) { return b[0] - a[0]; });
+
+        var topSt = stHits.slice(0, 6).map(function (x) { return x[1]; });
+        var topM = mHits.slice(0, Math.max(4, 10 - topSt.length)).map(function (x) { return x[1]; });
+        items = topSt.concat(topM);
+        if (looksLikeDomain(raw) && !topSt.some(function (x) { return (x.kind === "closed" ? x.d : x.row.d) === host; })) {
+          items.unshift({ type: "live", host: host, href: "/verify/?station=" + encodeURIComponent(host) + "&live=1" });
+        }
+        sel = items.length ? 0 : -1;
+        if (!items.length) {
+          box.innerHTML = '<div class="empty">未找到匹配的中转站或模型；输入完整域名（如 api.example.com）可实时在线体检</div>';
+          box.hidden = false;
+          return;
+        }
+        box.innerHTML = items.map(function (it, i) {
+          var on = i === sel ? " on" : "";
+          if (it.type === "live") {
+            return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge info">在线体检</span> <code>' + esc(it.host) + '</code> <small>未收录站点，现抓公开接口分析</small></span><span class="p">立即体检 →</span></a>';
+          }
+          if (it.type === "station") {
+            if (it.kind === "closed") {
+              return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge warn">建档站</span> <b>' + esc(it.d) + '</b> <small>HTTP ' + esc(it.http) + ' 未公开价格</small></span><span class="p">查看分析 / 测 Key</span></a>';
+            }
+            var r = it.row, disc = shortDisc(r.off);
+            return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="gr g' + esc(r.g) + '">' + esc(r.g) + '</span> <b>' + esc(r.n || r.d) + '</b> <small>' + esc(r.d) + '</small></span><span class="p">' + r.sc + '分' + (disc ? " · " + disc : "") + " · 分析</span></a>";
+          }
+          var m = it.item;
+          var p = m.p != null ? money(m.p) + " / " + money(m.o) : (m.c != null ? money(m.c) + "/次" : "");
+          return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge">模型</span> <code>' + esc(m.m) + '</code> <small>' + m.n + ' 家</small></span><span class="p">' + p + "</span></a>";
+        }).join("");
         box.hidden = false;
       });
     }
     function mark() {
-      var as = box.querySelectorAll("a");
-      for (var i = 0; i < as.length; i++) as[i].className = i === sel ? "on" : "";
+      var as = box.querySelectorAll("a.sug-it");
+      for (var i = 0; i < as.length; i++) as[i].classList.toggle("on", i === sel);
     }
-    input.addEventListener("focus", function () { load(); if (input.value) render(); });
+    function activate(it, e) {
+      if (!it) return;
+      if (inlineHome && it.type === "station") {
+        if (e) e.preventDefault();
+        box.hidden = true;
+        input.value = it.kind === "closed" ? it.d : (it.row.n || it.row.d);
+        renderHomeStation(it, stIdx && stIdx.flagships);
+        return;
+      }
+      if (!e) location.href = it.href;
+    }
+    box.addEventListener("click", function (e) {
+      var a = e.target && e.target.closest ? e.target.closest("a.sug-it") : null;
+      if (!a) return;
+      var it = items[Number(a.dataset.si)];
+      activate(it, e);
+    });
+    input.addEventListener("focus", function () { load(); loadStations(); if (input.value) render(); });
     input.addEventListener("input", render);
     input.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowDown") { sel = Math.min(sel + 1, results.length - 1); mark(); e.preventDefault(); }
+      if (e.key === "ArrowDown") { sel = Math.min(sel + 1, items.length - 1); mark(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); mark(); e.preventDefault(); }
-      else if (e.key === "Enter" && results[sel]) { location.href = "/model/" + results[sel].s + "/"; }
+      else if (e.key === "Enter" && items[sel]) { activate(items[sel], e); if (!inlineHome || items[sel].type !== "station") location.href = items[sel].href; }
       else if (e.key === "Escape") { box.hidden = true; }
     });
     document.addEventListener("click", function (e) { if (!box.contains(e.target) && e.target !== input) box.hidden = true; });
   }
-  bind(document.getElementById("q"), document.getElementById("sug"));
-  bind(document.getElementById("q2"), document.getElementById("sug2"));
+  bind(document.getElementById("q"), document.getElementById("sug"), false);
+  bind(document.getElementById("q2"), document.getElementById("sug2"), true);
   var qp = new URLSearchParams(location.search).get("q");
-  if (qp) { var i2 = document.getElementById("q2") || document.getElementById("q"); if (i2) { i2.value = qp; i2.focus(); i2.dispatchEvent(new Event("input")); } }
+  if (qp && !document.getElementById("sa-input")) {
+    var i2 = document.getElementById("q2") || document.getElementById("q");
+    if (i2) { i2.value = qp; i2.focus(); i2.dispatchEvent(new Event("input")); }
+  }
   if (location.pathname === "/" && document.getElementById("q2") && matchMedia("(min-width: 861px)").matches) document.getElementById("q2").focus();
 
   // ---------- sortable tables (rows may have a trailing .sub detail row)

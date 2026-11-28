@@ -223,6 +223,20 @@ def check_files() -> list[str]:
         errs.append("calc/index.html: inline calc-data missing")
     if not (DIST / "search-index.json").exists():
         errs.append("search-index.json missing")
+    st_idx = DIST / "station-index.json"
+    if not st_idx.exists():
+        errs.append("station-index.json missing")
+    else:
+        blob = st_idx.read_text(encoding="utf-8")
+        for bad in CMP_FORBIDDEN_RAW:
+            if bad in blob:
+                errs.append(f"station-index.json exposes {bad}")
+        try:
+            sdoc = json.loads(blob)
+            if not isinstance(sdoc, dict) or not isinstance(sdoc.get("rows"), list):
+                errs.append("station-index.json: missing rows list")
+        except ValueError as e:
+            errs.append(f"station-index.json invalid ({e})")
     errs += check_zero_download(DIST)
     errs += check_plain_language(DIST)
     errs += check_fonts(DIST)
