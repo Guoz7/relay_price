@@ -5,7 +5,8 @@
  * - Never logs, persists, or echoes back user-supplied `api_key` (upstream bodies are redacted before parsing).
  * - Strict HTTPS + public hostname SSRF guard: blocks loopback / RFC1918 / link-local names, every IP literal
  *   form (dotted, integer, octal, hex, IPv6), userinfo, wildcard-DNS rebinding hosts and any non-443 port.
- * - Upstream fetches use `redirect: "error"` (no 30x hop to an internal target) with bounded timeouts and a
+ * - Upstream fetches use `redirect: "manual"` (Cloudflare Workers does not accept `"error"`) and immediately
+ *   reject any 3xx status (no 30x hop to an internal target or credential leak) with bounded timeouts and a
  *   64 KB response cap.
  *
  * Anti-gaming: every request derives fresh challenges from a seeded Mulberry32 PRNG (a random seed per request,
@@ -1136,12 +1137,16 @@ async function callUpstream(url, headers, payload, apiKey, timeoutMs = 24000) {
   try {
     const resp = await fetch(url, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: { "Content-Type": "application/json", "User-Agent": "RelayPriceVerify/1.1 (+https://agentied.work/verify/)", ...headers },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const ttfb = Date.now() - t0;
+    if (resp.status >= 300 && resp.status < 400) {
+      try { if (resp.body) await resp.body.cancel(); } catch {}
+      return { ok: false, status: 0, ms: Date.now() - t0, ttfb_ms: ttfb, data: { error: `redirect blocked (HTTP ${resp.status})` }, headers: {} };
+    }
     const text = redact(await readBounded(resp, MAX_UPSTREAM_BYTES), apiKey);
     const ms = Date.now() - t0;
     let data;
@@ -1697,10 +1702,14 @@ async function fetchModelsEndpoint(url, headers, apiKey, timeoutMs = 12000) {
   try {
     const resp = await fetch(url, {
       method: "GET",
-      redirect: "error",
+      redirect: "manual",
       headers: { Accept: "application/json", "User-Agent": "RelayPriceVerify/1.1 (+https://agentied.work/verify/)", ...headers },
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (resp.status >= 300 && resp.status < 400) {
+      try { if (resp.body) await resp.body.cancel(); } catch {}
+      return { ok: false, status: 0, ms: Date.now() - t0, data: { error: `redirect blocked (HTTP ${resp.status})` } };
+    }
     const text = redact(await readBounded(resp, MAX_DISCOVER_BYTES), apiKey);
     const ms = Date.now() - t0;
     let data = null;

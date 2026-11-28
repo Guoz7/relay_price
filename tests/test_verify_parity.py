@@ -332,7 +332,8 @@ class VerifyParityTests(unittest.TestCase):
 
     def test_js_source_hardening_markers(self):
         src = JS_SRC.read_text(encoding="utf-8")
-        self.assertIn('redirect: "error"', src)
+        self.assertIn('redirect: "manual"', src)
+        self.assertNotIn('redirect: "error"', src)
         self.assertNotIn("console.log", src)
         self.assertNotIn("api_key: apiKey", src)
         r = subprocess.run([NODE, "--check", str(JS_SRC)], capture_output=True, text=True)
@@ -682,7 +683,7 @@ await run('forge', { base_url: 'https://forge.test', tier: 'l1_auth' });
 await run('dead', { base_url: 'https://dead.test', tier: 'l2_iq', context_tokens: 999999 });
 await run('custom', { base_url: 'https://relay.test', checks: ['iq_logic', 'fingerprint'] });
 await run('default', { base_url: 'https://relay.test' });
-out.all_redirect_error = seen.every((s) => s.redirect === 'error');
+out.all_redirect_manual = seen.every((s) => s.redirect === 'manual');
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -715,7 +716,7 @@ class VerifyEdgeFunctionTests(unittest.TestCase):
         for k in ("bad_proto", "bad_model", "bad_tier", "bad_seed", "bad_seed_str"):
             self.assertEqual(out[k], 400, k)
         self.assertEqual(out["upstream_calls_for_rejected"], 0)
-        self.assertTrue(out["all_redirect_error"])
+        self.assertTrue(out["all_redirect_manual"])
 
     def test_l1_auth_tier(self):
         rep, by_id = self._report("l1")

@@ -341,6 +341,48 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(res["bare"]["api_key"], "sk-barekey1234567890")
         self.assertEqual(res["bare"]["base_url"], "")
 
+    def test_cloudflare_redirect_manual_and_ssrf_hop_guard(self):
+        # Verify zero `redirect: "error"` (Cloudflare Workers throws TypeError!) and safe 30x handling
+        for rel in ("functions/api/analyze.js", "functions/api/verify.js"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn('redirect: "error"', src, f"{rel} must use redirect: manual for Cloudflare Workers")
+            self.assertIn('redirect: "manual"', src, f"{rel} missing redirect: manual")
+        res = self._run_node(r"""
+import * as A from './analyze.mjs';
+import * as V from './verify.mjs';
+
+const SECRET = 'sk-redirect-secret-12345678';
+globalThis.fetch = async (url, opts) => {
+  if (opts.redirect !== 'manual') throw new Error('Expected redirect: manual');
+  if (url === 'https://hop.good.test/api/status') {
+    return new Response(null, { status: 301, headers: { location: 'https://www.hop.good.test/api/status' } });
+  }
+  if (url === 'https://www.hop.good.test/api/status') {
+    return new Response(JSON.stringify({ data: { system_name: 'HopOK', price: 1 } }), { status: 200 });
+  }
+  if (url === 'https://hop.good.test/api/pricing') {
+    return new Response(JSON.stringify({ data: [{ model_name: 'gpt-6-astra', quota_type: 0, model_ratio: 1, completion_ratio: 5, enable_groups: ['default'] }], group_ratio: { default: 1 } }), { status: 200 });
+  }
+  if (url.includes('hop.evil.test')) {
+    return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/latest/meta-data/' } });
+  }
+  if (url.includes('redir.verify.test')) {
+    return new Response(null, { status: 302, headers: { location: 'https://attacker.example/steal' } });
+  }
+  return new Response('nope', { status: 404 });
+};
+
+const okHop = await (await A.onRequestPost({ request: new Request('https://agentied.work/api/analyze', { method: 'POST', body: JSON.stringify({ target: 'hop.good.test' }) }) })).json();
+const evilHop = await (await A.onRequestPost({ request: new Request('https://agentied.work/api/analyze', { method: 'POST', body: JSON.stringify({ target: 'hop.evil.test' }) }) })).json();
+const verifyRedirRaw = await (await V.onRequestPost({ request: new Request('https://agentied.work/api/verify', { method: 'POST', body: JSON.stringify({ action: 'discover', base_url: 'https://redir.verify.test', api_key: SECRET }) }) })).text();
+process.stdout.write(JSON.stringify({ okHop, evilHop, verifyRedir: JSON.parse(verifyRedirRaw), leaked: verifyRedirRaw.includes(SECRET) }));
+""")
+        self.assertTrue(res["okHop"]["reachable"])
+        self.assertEqual(res["okHop"]["display_name"], "HopOK")
+        self.assertFalse(res["evilHop"]["reachable"])
+        self.assertFalse(res["verifyRedir"]["ok"])
+        self.assertFalse(res["leaked"])
+
 
 if __name__ == "__main__":
     unittest.main()

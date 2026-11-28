@@ -529,8 +529,10 @@ BODY_TAIL = r"""</ol>
     var fsHtml = fs.length ? '<div class="sa-fs"><span class="muted">常规主力价（¥ / 百万 token，输入 / 输出）：</span>'
       + fs.map(function(r){ return '<span class="pill"><em>'+esc(fnames[r[0]]||('#'+r[0]))+'</em>'+money(r[1])+' / '+money(r[2])+'</span>'; }).join('') + '</div>' : '';
 
+    var inDb = Boolean(stData && (stData.rows || []).some(function(r){ return r.d && r.d.toLowerCase() === dom.toLowerCase(); }));
     var acts = isLive
-      ? '<a class="btn sm" href="/submit/">提交收录该站 →</a>'
+      ? (inDb ? '<a class="btn sm" href="/site/'+encodeURIComponent(dom)+'/">完整 30 天档案 →</a><button type="button" class="btn sm" data-sa-live="'+esc(dom)+'">再次实时刷新</button>'
+              : '<a class="btn sm" href="/submit/">提交收录该站 →</a><button type="button" class="btn sm" data-sa-live="'+esc(dom)+'">再次实时刷新</button>')
       : '<a class="btn sm" href="/site/'+encodeURIComponent(dom)+'/">完整 30 天档案 →</a><button type="button" class="btn sm" data-sa-live="'+esc(dom)+'">实时刷新接口</button>';
 
     saCard.innerHTML =
@@ -545,14 +547,17 @@ BODY_TAIL = r"""</ol>
 
   function runLiveAnalyze(target){
     var raw = String(target || saIn.value || urlIn.value || '').trim();
-    if(!raw){ saStatus.textContent = '请先输入中转站域名或网址（如 api.example.com）。'; saIn.focus(); return; }
+    if(!raw){ saStatus.textContent = '请先输入中转站名称、域名或网址（如 老张 / api.example.com）。'; saIn.focus(); return; }
     if(!looksLikeDomain(raw)){
       loadStations().then(function(doc){
         var hits = matchStations(raw, doc);
         if(hits.length){
           var first = hits[0];
-          renderStationCard(first.kind === 'closed' ? first : first.row, null);
+          var dom = first.kind === 'closed' ? first.d : first.row.d;
           saSug.hidden = true;
+          runLiveAnalyze(dom);
+        } else if(looksLikeDomain(urlIn.value)){
+          runLiveAnalyze(urlIn.value);
         } else {
           saStatus.textContent = '站内未搜到名为「' + raw + '」的中转站；若要实时在线体检，请输入完整域名或网址（如 https://api.example.com）。';
         }

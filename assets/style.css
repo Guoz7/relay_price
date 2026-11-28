@@ -779,9 +779,10 @@ table.rank td.pr small{display:block;font-size:11.5px}
 .wb-head h2{margin:0;font-size:19px}
 .wb-head p{margin:4px 0 0;font-size:13.5px}
 .sa-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
-.sa-search{flex:1 1 320px;max-width:none}
+.sa-bar .sa-search{order:0;flex:1 1 240px;max-width:none;min-width:0}
+.sa-bar .btn{flex:0 0 auto}
 .sa-msg{margin:8px 0 0;font-size:13px}
-.sa-card,.home-sa{margin:14px 0 4px;padding:16px 18px;border:1px solid var(--line2);border-left:4px solid var(--accent);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);animation:fade-up .22s ease-out both}
+.sa-card,.home-sa{margin:14px 0 4px;padding:16px 18px;border:1px solid var(--line2);border-left:4px solid var(--accent);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);animation:fade-up .22s ease-out both;min-width:0;overflow-wrap:anywhere}
 .home-sa{text-align:left;max-width:780px;margin:14px auto 4px}
 .sa-card[hidden],.home-sa[hidden]{display:none}
 .sa-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
@@ -799,8 +800,8 @@ table.rank td.pr small{display:block;font-size:11.5px}
 .sa-tags,.sa-fs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 0;font-size:12.5px}
 .sa-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px}
 .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}
-.kv-grid>label{display:grid;gap:5px;font-size:13px;font-weight:600;color:var(--ink2)}
-.kv-grid input{font:inherit;font-weight:400;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;width:100%}
+.kv-grid>label{display:grid;gap:5px;font-size:13px;font-weight:600;color:var(--ink2);min-width:0}
+.kv-grid input{font:inherit;font-weight:400;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;width:100%;min-width:0}
 .kv-grid input:focus-visible,.kv-disc-filters input:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-bg);border-color:var(--accent)}
 .kv-key-wrap{display:flex;gap:6px;align-items:stretch}
 .kv-key-wrap input{flex:1;min-width:0}
@@ -834,6 +835,9 @@ table.rank td.pr small{display:block;font-size:11.5px}
 @media (max-width:480px){
   .sa-kpis{grid-template-columns:1fr}
   .kv-disc-grid{grid-template-columns:1fr}
+  .kv-disc-filters input{min-width:0;width:100%;flex:1 1 100%}
+  .v-group{flex:1 1 100%;min-width:0}
+  .v-opts label{flex:1 1 100%;min-width:0}
 }
 @media (prefers-reduced-motion:reduce){
   .sa-card,.home-sa{animation:none}

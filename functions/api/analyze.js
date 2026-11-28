@@ -6,7 +6,8 @@
  * - Strict HTTPS + public hostname SSRF guard matching functions/api/verify.js: blocks loopback, RFC1918,
  *   link-local, IP literals (dotted, integer, octal, hex, IPv6), userinfo, wildcard-DNS rebinding hosts
  *   and any non-443 port.
- * - Upstream fetches use `redirect: "error"` with strict timeouts and bounded byte caps.
+ * - Upstream fetches use `redirect: "manual"` (Cloudflare Workers compatible), permitting at most one
+ *   SSRF-validated public HTTPS redirect hop, with strict timeouts and bounded byte caps.
  */
 
 const CORS_HEADERS = {
@@ -679,18 +680,35 @@ async function readBounded(resp, limit) {
   return new TextDecoder().decode(buf);
 }
 
-async function fetchPublicJson(url, maxBytes, timeoutMs) {
+async function fetchPublicJson(url, maxBytes, timeoutMs, hopsLeft = 1) {
   const t0 = Date.now();
   try {
     const resp = await fetch(url, {
       method: "GET",
-      redirect: "error",
+      redirect: "manual",
       headers: {
         Accept: "application/json, text/plain, */*",
         "User-Agent": "RelayPriceAnalyze/1.0 (+https://agentied.work/verify/)",
       },
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers.get("location");
+      try { if (resp.body) await resp.body.cancel(); } catch {}
+      if (!loc || hopsLeft <= 0) {
+        return { ok: false, status: 0, ms: Date.now() - t0, data: null, error: `目标存在 30x 跳转（HTTP ${resp.status}）` };
+      }
+      let nextUrl;
+      try {
+        nextUrl = new URL(loc, url);
+      } catch {
+        return { ok: false, status: 0, ms: Date.now() - t0, data: null, error: "跳转地址无效（安全策略已拦截）" };
+      }
+      if (!normalizeBaseUrl(nextUrl.origin)) {
+        return { ok: false, status: 0, ms: Date.now() - t0, data: null, error: "目标跳转到受限地址（安全策略已拦截）" };
+      }
+      return fetchPublicJson(nextUrl.toString(), maxBytes, Math.max(2000, timeoutMs - (Date.now() - t0)), hopsLeft - 1);
+    }
     const text = await readBounded(resp, maxBytes);
     const ms = Date.now() - t0;
     let data = null;
@@ -702,7 +720,7 @@ async function fetchPublicJson(url, maxBytes, timeoutMs) {
     return { ok: resp.ok && data !== null, status: resp.status, ms, data, error: resp.ok ? (data ? null : "响应非标准 JSON") : `HTTP ${resp.status}` };
   } catch (err) {
     const msg = String((err && err.message) || err);
-    const why = /redirect/i.test(msg) ? "目标存在 30x 跳转（安全策略已拦截）" : (/abort|timeout/i.test(msg) ? "请求超时" : msg.slice(0, 120));
+    const why = /abort|timeout/i.test(msg) ? "请求超时" : msg.slice(0, 120);
     return { ok: false, status: 0, ms: Date.now() - t0, data: null, error: why };
   }
 }
