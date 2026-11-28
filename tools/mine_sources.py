@@ -35,12 +35,16 @@ DATA = R.DATA
 CANDS = DATA / "mine-candidates.json"
 CACHE_A = DATA / "mine-cache-a.json"  # last station-link mining result, reused with --reuse-a
 STATION_PATHS = ("/api/status", "/api/notice", "/api/about", "/api/home_page_content")
-GITHUB_LISTS = [  # newer public GitHub navigation / awesome lists (checked 2026-11-27), in addition to the hub DB
+GITHUB_LISTS = [  # newer public GitHub navigation / awesome lists (checked 2026-11-29), in addition to the hub DB
     "boyan0928/ai-welfare-hub", "wynx1123/ai-welfare-hub", "panxunying/ai-coding-welfare", "Q-shuang-dot/ai-coding-welfare",
     "1sh1ro/ai-api-zhongzhuan", "jliushi/ai-relay", "tokenforfree/free-llm", "liumowan/Free-API", "findbestapi/ai-member-prices",
     "apizhongzhuanzhan/apizhongzhuanzhan.github.io", "Leo-sail/bullrouteAPI", "hanzohanzhe/Grandet", "Joss-fml/awesome-ai-api-relay",
     "deverzh/ai-api-proxy-list", "LiaBrio/ai-api-hub", "xxx-x-x/OmwAI_Lab", "ZerouterAI/ai-zhongzhuan",
     "yangqi1309134997-coder/free-model-links", "cjmarklll/token-harbor", "gpt5free/free2ai-relay-065", "kirito8/free-newapi",
+    "zzsting88/relayAPI", "Folkbench/folkbench", "mn-api/awesome-ai-proxy", "liuda30201/AI-Coding",
+    "peter123023/awesome-claude-api", "cuihuan/awesome-ai-gateway", "bubblevv/ai-api-gongyi-nav", "bnlbnf/relaywatch",
+    "howardpen9/awesome-ai-api-proxy", "Han-maker-wp/awesome-ai-api-hub", "daheiai/awesome-api-proxy",
+    "open-free-llm-api/awesome-freellm-apis",
 ]
 GITHUB_QUERIES = ["中转站 api", "公益站 new-api", "api中转 导航", "ai api relay list", "awesome api proxy"]
 SEARCH_KEEP = re.compile(r"中转|公益|导航|比价|relay|proxy list|api hub|zhongzhuan", re.I)
@@ -308,6 +312,49 @@ def cmd_mine(args: argparse.Namespace) -> None:
           f"{sum(1 for c in cands if 'station_link' in c['sources'])} from station links) in {time.time() - t0:.0f}s")
 
 
+PATH_DOM_RE = re.compile(r"/(?:leaderboard|site|relay|provider)/([a-z0-9][a-z0-9.-]+\.[a-z]{2,})(?:[/<\s\"'?#]|$)", re.I)
+
+
+def extract_import_hosts(text: str, block: set[str] | None = None) -> set[str]:
+    """Extract candidate relay domains from user-supplied text, domain lists, markdown, or saved sitemap.xml."""
+    extra_block = set(block or ())
+    path_hosts = set()
+    for m in PATH_DOM_RE.finditer(text):
+        h = X.norm(m.group(1))
+        if h and h not in extra_block and not X.is_ip(h):
+            path_hosts.add(h)
+    # When the file contains explicit directory/sitemap path domains (e.g. /leaderboard/<dom>),
+    # prefer those and avoid picking up the host site's own root domain from <loc> tags.
+    if path_hosts:
+        loc_hosts = {X.root_of(X.norm(u)) for u in re.findall(r"<loc>\s*https?://([^/\s<]+)", text, re.I)}
+        return X.candidates(" ".join(sorted(path_hosts)), self_roots=loc_hosts, extra_block=extra_block)
+    return X.candidates(text, extra_block=extra_block)
+
+
+def cmd_import(args: argparse.Namespace) -> None:
+    p = Path(args.file)
+    if not p.is_file():
+        sys.exit(f"import file not found: {p}")
+    listed, hub, bad = known_domains()
+    block = bad | set(R.load_config().get("exclude_domains") or [])
+    text = p.read_text(encoding="utf-8", errors="replace")
+    hosts = extract_import_hosts(text, block)
+    label = args.label or f"import:{p.name}"
+    allh = {h: {"directory": {label}} for h in hosts}
+    groups = X.collapse(allh, listed)
+    cands = [
+        {"domain": pref, "hosts": hs, "in_hub": any(h in hub for h in hs), "sources": {"directory": [label]}}
+        for pref, hs in sorted(groups.items())
+    ]
+    out = {
+        "mined_at": R.now_iso(), "elapsed_s": 0, "listed": len(listed), "hub": len(hub),
+        "raw_hosts": len(hosts), "candidates": len(cands), "station_mining": {}, "directory_mining": {"import": label},
+        "items": cands, "listed_hits": {},
+    }
+    CANDS.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"import: {p.name} -> {len(hosts)} hosts -> {len(cands)} new candidate roots (already listed: {len(listed)})")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -321,7 +368,20 @@ def main() -> None:
         s.add_argument("--skip-b", action="store_true", help="skip mining directories")
         s.add_argument("--github-search", action="store_true", help="also use GitHub repository search (10 req/min limit)")
         s.add_argument("--limit", type=int, default=0, help="probe at most N candidates (0 = all)")
+    si = sub.add_parser("import", help="import a local domain list / markdown / saved sitemap.xml into mine-candidates.json")
+    si.add_argument("file", help="path to text/markdown/sitemap.xml file containing relay domains")
+    si.add_argument("--label", default="", help="source label recorded in mine-sources.json")
+    si.add_argument("--probe", action="store_true", help="immediately probe imported candidates")
+    si.add_argument("--workers", type=int, default=32)
+    si.add_argument("--timeout", type=float, default=8.0)
+    si.add_argument("--deadline", type=float, default=600.0)
+    si.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
+    if args.cmd == "import":
+        cmd_import(args)
+        if args.probe:
+            import mine_probe
+            mine_probe.cmd_probe(args)
     if args.cmd in ("mine", "all"):
         cmd_mine(args)
     if args.cmd in ("probe", "all"):

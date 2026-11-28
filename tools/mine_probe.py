@@ -134,7 +134,7 @@ def load_progress(mined_at: str) -> tuple[dict[str, dict[str, Any]], list[dict[s
             if r.get("adopted"):
                 adopted[r["domain"]] = r["adopted"]
                 rejected.pop(r["domain"], None)
-            else:
+            elif r.get("reason") != "整体时限内未完成":
                 rejected[r["domain"]] = {"domain": r["domain"], "reason": r["reason"]}
     return adopted, list(rejected.values())
 

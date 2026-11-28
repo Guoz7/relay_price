@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import mine_extract as X  # noqa: E402
 import mine_probe as MP  # noqa: E402
+import mine_sources as MS  # noqa: E402
 
 
 class ExtractTests(unittest.TestCase):
@@ -80,6 +81,21 @@ class ProbeHelperTests(unittest.TestCase):
                 self.assertEqual([r["domain"] for r in rejected], ["b.com"])
             finally:
                 MP.PROGRESS = old
+
+    def test_extract_import_hosts_sitemap_and_plain(self):
+        xml = (
+            "<urlset>"
+            "<url><loc>https://veridrop.org/leaderboard</loc></url>"
+            "<url><loc>https://veridrop.org/leaderboard/api.alpha-relay.com</loc></url>"
+            "<url><loc>https://veridrop.org/leaderboard/beta-proxy.top</loc></url>"
+            "</urlset>"
+        )
+        got = MS.extract_import_hosts(xml)
+        self.assertEqual(got, {"api.alpha-relay.com", "beta-proxy.top"})
+        self.assertNotIn("veridrop.org", got)
+
+        plain = "https://gamma.ai/v1\ndelta-api.cn\nhttps://github.com/foo/bar"
+        self.assertEqual(MS.extract_import_hosts(plain), {"gamma.ai", "delta-api.cn"})
 
 
 if __name__ == "__main__":
