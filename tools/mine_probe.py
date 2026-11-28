@@ -52,15 +52,17 @@ def alt_urls(dom: str, first: dict[str, Any]) -> list[str]:
     root = X.root_of(dom)
     alive = first.get("status_http") is not None or first.get("pricing_http") is not None
     if not alive:
-        return [f"https://api.{root}/api/pricing"] if not dom.startswith("api.") else []
+        return [f"https://api.{root}/api/pricing", f"https://api.{root}/api/v1/model-plaza"] if not dom.startswith("api.") else []
     out = []
     hint = public_origin((first.get("status") or {}).get("server_address"))
     if hint and urllib.parse.urlsplit(hint).hostname not in (dom, "www." + dom):
         out.append(hint + "/api/pricing")
+    out.append(f"https://{dom}/api/v1/model-plaza")
     out.append(f"https://{dom}/api/public/pricing")
     for h in (f"api.{root}", f"www.{root}", root):
         if h != dom:
             out.append(f"https://{h}/api/pricing")
+            out.append(f"https://{h}/api/v1/model-plaza")
     out.append(f"http://{dom}/api/pricing")
     return list(dict.fromkeys(out))
 
@@ -95,7 +97,7 @@ def reason_of(res: dict[str, Any]) -> str:
     return "无法连接（DNS/TLS/拒绝连接）"
 
 
-def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = None) -> dict[str, Any]:
+def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = None, check_gateway: bool = True) -> dict[str, Any]:
     first = R.fetch_one(dom, ua, timeout)
     tried = [first.get("pricing_url")]
     best = first
@@ -103,10 +105,11 @@ def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = Non
         urls = alt_urls(dom, first)
         seen = set(tried) | set(urls)
         for h in (extra_hosts or [])[:4]:
-            u = f"https://{h}/api/pricing"
-            if h != dom and u not in seen:
-                seen.add(u)
-                urls.append(u)
+            for suffix in ("/api/pricing", "/api/v1/model-plaza"):
+                u = f"https://{h}{suffix}"
+                if h != dom and u not in seen:
+                    seen.add(u)
+                    urls.append(u)
         for u in urls:
             r = R.fetch_one(dom, ua, timeout, u)
             tried.append(u)
@@ -114,7 +117,10 @@ def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = Non
                 best = r
                 break
     n = priced_quotes(dom, best) if best.get("pricing") is not None else 0
-    return {"domain": dom, "res": best, "first": first, "tried": tried, "quotes": n}
+    gw = None
+    if n < MIN_QUOTES and check_gateway:
+        gw = R.verify_gateway(dom, ua, timeout, first_res=first, extra_hosts=extra_hosts)
+    return {"domain": dom, "res": best, "first": first, "tried": tried, "quotes": n, "gateway": gw}
 
 
 def save_snapshot(dom: str, res: dict[str, Any], run_at: str) -> None:
@@ -126,9 +132,10 @@ def save_snapshot(dom: str, res: dict[str, Any], run_at: str) -> None:
         json.dump(snap, fh, ensure_ascii=False, separators=(",", ":"))
 
 
-def load_progress(mined_at: str) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+def load_progress(mined_at: str) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Results already recorded for this candidate set (same mined_at)."""
     adopted: dict[str, dict[str, Any]] = {}
+    stage0: dict[str, dict[str, Any]] = {}
     rejected: dict[str, dict[str, Any]] = {}
     if PROGRESS.exists():
         for line in PROGRESS.read_text(encoding="utf-8").splitlines():
@@ -140,10 +147,15 @@ def load_progress(mined_at: str) -> tuple[dict[str, dict[str, Any]], list[dict[s
                 continue
             if r.get("adopted"):
                 adopted[r["domain"]] = r["adopted"]
+                stage0.pop(r["domain"], None)
                 rejected.pop(r["domain"], None)
+            elif r.get("stage0"):
+                if r["domain"] not in adopted:
+                    stage0[r["domain"]] = r["stage0"]
+                    rejected.pop(r["domain"], None)
             elif r.get("reason") != "整体时限内未完成":
                 rejected[r["domain"]] = {"domain": r["domain"], "reason": r["reason"]}
-    return adopted, list(rejected.values())
+    return adopted, stage0, list(rejected.values())
 
 
 def recover_orphans(cands: list[str], seeds: set[str]) -> dict[str, dict[str, Any]]:
@@ -163,8 +175,15 @@ def recover_orphans(cands: list[str], seeds: set[str]) -> dict[str, dict[str, An
     return out
 
 
-def record(fh, mined_at: str, domain: str, adopted: dict[str, Any] | None = None, reason: str | None = None) -> None:
-    fh.write(json.dumps({"mined_at": mined_at, "domain": domain, "adopted": adopted, "reason": reason}, ensure_ascii=False) + "\n")
+def record(
+    fh,
+    mined_at: str,
+    domain: str,
+    adopted: dict[str, Any] | None = None,
+    reason: str | None = None,
+    stage0: dict[str, Any] | None = None,
+) -> None:
+    fh.write(json.dumps({"mined_at": mined_at, "domain": domain, "adopted": adopted, "stage0": stage0, "reason": reason}, ensure_ascii=False) + "\n")
     fh.flush()
 
 
@@ -173,16 +192,16 @@ def cmd_probe(args: argparse.Namespace) -> None:
     mined = json.loads(CANDS.read_text(encoding="utf-8"))
     seeds = set(R.read_seeds())
     all_cands = [c["domain"] for c in mined["items"]]
-    adopted, rejected = load_progress(mined["mined_at"])
+    adopted, stage0, rejected = load_progress(mined["mined_at"])
     orphans = recover_orphans(all_cands, seeds)
     adopted.update(orphans)
-    done = set(adopted) | {r["domain"] for r in rejected}
+    done = set(adopted) | set(stage0) | {r["domain"] for r in rejected}
     listed = seeds | {f.name[:-8] for f in R.RAW.glob("*.json.gz")}
-    by_dom = {c["domain"]: c for c in mined["items"] if c["domain"] not in seeds or c["domain"] in adopted}
+    by_dom = {c["domain"]: c for c in mined["items"] if c["domain"] not in seeds or c["domain"] in adopted or c["domain"] in stage0}
     items = [c for c in mined["items"] if c["domain"] not in listed and c["domain"] not in done]
     if args.limit:
         items = items[: args.limit]
-    print(f"probe: {len(items)} to probe; resumed {len(adopted)} adopted ({len(orphans)} recovered from data/raw), "
+    print(f"probe: {len(items)} to probe; resumed {len(adopted)} adopted ({len(orphans)} recovered), {len(stage0)} stage0, "
           f"{len(rejected)} rejected (deadline {args.deadline:.0f}s)", flush=True)
     run_at = R.now_iso()
     t0 = time.time()
@@ -204,6 +223,9 @@ def cmd_probe(args: argparse.Namespace) -> None:
                 save_snapshot(d, res, run_at)
                 adopted[d] = {"pricing_url": res.get("pricing_url"), "system": res.get("system"), "quotes": p["quotes"]}
                 record(fh, mined["mined_at"], d, adopted=adopted[d])
+            elif p.get("gateway"):
+                stage0[d] = p["gateway"]
+                record(fh, mined["mined_at"], d, stage0=stage0[d])
             elif res.get("pricing") is not None:
                 rejected.append({"domain": d, "reason": f"价格接口可读但有效报价少于 {MIN_QUOTES} 条"})
                 record(fh, mined["mined_at"], d, reason=rejected[-1]["reason"])
@@ -211,20 +233,42 @@ def cmd_probe(args: argparse.Namespace) -> None:
                 rejected.append({"domain": d, "reason": reason_of(p["first"])})
                 record(fh, mined["mined_at"], d, reason=rejected[-1]["reason"])
             if i % 50 == 0 or i == len(futs):
-                print(f"  {i}/{len(futs)} adopted={len(adopted)} {time.time() - t0:.0f}s", flush=True)
-    write_results(mined, by_dom, adopted, rejected, run_at, time.time() - t0)
+                print(f"  {i}/{len(futs)} adopted={len(adopted)} stage0={len(stage0)} {time.time() - t0:.0f}s", flush=True)
+    write_results(mined, by_dom, adopted, rejected, run_at, time.time() - t0, stage0=stage0)
 
 
-def write_results(mined, by_dom, adopted, rejected, run_at: str, elapsed: float) -> None:
+def write_results(
+    mined, by_dom, adopted, rejected, run_at: str, elapsed: float, *, stage0: dict[str, dict[str, Any]] | None = None
+) -> None:
+    stage0 = stage0 or {}
     endpoints = R.load_endpoints()
     for d, a in adopted.items():
         if a["pricing_url"] != f"https://{d}/api/pricing":
             endpoints[d] = a["pricing_url"]
     R.ENDPOINTS.write_text(json.dumps(endpoints, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-    new_seeds = sorted(set(adopted) - set(R.read_seeds()))  # idempotent: a resumed run never duplicates seeds
-    if new_seeds:
+    existing_seeds = set(R.read_seeds())
+    new_seeds = sorted(set(adopted) - existing_seeds)
+    new_stage0 = sorted(set(stage0) - existing_seeds - set(adopted))
+    if new_seeds or new_stage0:
         with R.SEEDS.open("a", encoding="utf-8") as fh:
-            fh.write(f"# --- mine_sources {run_at} ---\n" + "\n".join(new_seeds) + "\n")
+            if new_seeds:
+                fh.write(f"# --- mine_sources {run_at} ---\n" + "\n".join(new_seeds) + "\n")
+            if new_stage0:
+                fh.write(f"# --- stage0_verified {run_at} ---\n" + "\n".join(new_stage0) + "\n")
+    if stage0:
+        state = json.loads(R.STATE.read_text(encoding="utf-8")) if R.STATE.exists() else {}
+        for d, gw in stage0.items():
+            if d in adopted:
+                continue
+            st = state.setdefault(d, {})
+            st["last_attempt_at"] = run_at
+            st["last_pricing_http"] = gw.get("http_status") or 404
+            st["last_gateway_ok"] = True
+            st["last_system"] = gw.get("system")
+            st["last_gateway_url"] = gw.get("gateway_url")
+            if gw.get("site_name"):
+                st["last_site_name"] = gw["site_name"]
+        R.STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
     # discovery sources per mined domain (all candidates, so intel.py can count independent listings)
     srcs = json.loads(SOURCES.read_text(encoding="utf-8")) if SOURCES.exists() else {}
     hits = [(c["domain"], c["sources"]) for c in mined["items"]] + list((mined.get("listed_hits") or {}).items())
@@ -244,18 +288,22 @@ def write_results(mined, by_dom, adopted, rejected, run_at: str, elapsed: float)
         for labs in c["sources"].values():
             src_count.update(labs)
     report = {
-        "run_at": run_at, "elapsed_s": round(elapsed), "candidates": len(by_dom), "adopted": len(adopted),
+        "run_at": run_at, "elapsed_s": round(elapsed), "candidates": len(by_dom),
+        "adopted": len(adopted), "stage0_adopted": len(stage0),
         "adopted_by_origin": dict(Counter(origin(d) for d in adopted)),
         "candidates_by_origin": dict(Counter(origin(d) for d in by_dom)),
         "adopted_in_hub_before": sum(1 for d in adopted if by_dom.get(d, {}).get("in_hub")),
         "systems": dict(Counter(a["system"] for a in adopted.values())),
+        "stage0_systems": dict(Counter(g.get("system") for g in stage0.values())),
         "alt_endpoints": sum(1 for d, a in adopted.items() if a["pricing_url"] != f"https://{d}/api/pricing"),
         "reject_reasons": dict(Counter(r["reason"] for r in rejected).most_common()),
         "top_sources_by_candidates": src_count.most_common(25),
         "adopted_sources": {d: by_dom.get(d, {}).get("sources", {}) for d in sorted(adopted)},
         "adopted_detail": adopted,
+        "stage0_detail": stage0,
         "rejected": sorted(rejected, key=lambda r: r["domain"]),
     }
     LAST.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"probe done: adopted {len(adopted)} of {len(by_dom)}; systems {report['systems']}; "
+    print(f"probe done: adopted {len(adopted)} + stage0 {len(stage0)} of {len(by_dom)}; "
+          f"systems {report['systems']}; stage0_systems {report['stage0_systems']}; "
           f"reasons {list(report['reject_reasons'].items())[:6]}")

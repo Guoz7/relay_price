@@ -201,6 +201,96 @@ def select_hot_domains(domains: list[str], state: dict[str, Any], top_n: int) ->
     return sorted(domains, key=rank)[:top_n]
 
 
+def _sub2api_status(origin: str, ua: str, timeout: float) -> dict[str, Any] | None:
+    """Read-only fetch of Sub2API `/api/v1/settings/public` mapped to slim status keys."""
+    code, body, _ = _get(f"{origin}/api/v1/settings/public", ua, timeout)
+    if code != 200 or not body:
+        return None
+    j = _json(body)
+    if not (isinstance(j, dict) and j.get("code") == 0 and isinstance(j.get("data"), dict)):
+        return None
+    d = j["data"]
+    out: dict[str, Any] = {"system_name": str(d.get("site_name") or "Sub2API")[:40]}
+    if d.get("version"):
+        out["version"] = str(d["version"])[:40]
+    for src_k, dst_k in (("email_verify_enabled", "email_verification"), ("turnstile_enabled", "turnstile_check"),
+                         ("github_oauth_enabled", "github_oauth"), ("linuxdo_oauth_enabled", "linuxdo_oauth")):
+        if src_k in d and isinstance(d[src_k], bool):
+            out[dst_k] = d[src_k]
+    return out
+
+
+_GATEWAY_ERR_RE = __import__("re").compile(
+    r"api_key|invalid_api_key|API_KEY_REQUIRED|Invalid token|Token is missing|No API key|"
+    r"AUTH_MISSING|unauthorized|无效的令牌|new_api_error|rix_api_error|authentication_error",
+    __import__("re").I,
+)
+
+
+def _detect_v1_system(body_str: str, default: str = "api-gateway") -> str:
+    low = body_str.lower()
+    if "new_api_error" in low:
+        return "new-api"
+    if "rix_api_error" in low:
+        return "rix-api"
+    if "api_key_required" in low:
+        return "sub2api"
+    return default
+
+
+def verify_gateway(
+    domain: str,
+    ua: str,
+    timeout: float,
+    first_res: dict[str, Any] | None = None,
+    extra_hosts: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Confirm whether a non-priced domain is a real live AI API relay (for Stage 0 archive)."""
+    first_res = first_res or {}
+    pr_code = first_res.get("pricing_http")
+    st_code = first_res.get("status_http")
+    st_obj = first_res.get("status")
+    if pr_code in (401, 403):
+        return {
+            "system": "new-api" if isinstance(st_obj, dict) else "waf-or-closed",
+            "gateway_url": f"https://{domain}",
+            "http_status": pr_code,
+            "site_name": str((st_obj or {}).get("system_name") or "")[:40] or None,
+        }
+    if st_code == 200 and isinstance(st_obj, dict) and any(k in st_obj for k in ("system_name", "version", "quota_per_unit", "price")):
+        return {
+            "system": "new-api",
+            "gateway_url": f"https://{domain}",
+            "http_status": pr_code or 404,
+            "site_name": str(st_obj.get("system_name") or "")[:40] or None,
+        }
+    t_gw = min(float(timeout), 5.0)
+    hosts = list(dict.fromkeys([*(extra_hosts or [])[:3], domain, f"api.{domain}"]))
+    for h in hosts:
+        if not h:
+            continue
+        sub_st = _sub2api_status(f"https://{h}", ua, t_gw)
+        if sub_st is not None:
+            return {
+                "system": "sub2api",
+                "gateway_url": f"https://{h}",
+                "http_status": 404 if pr_code in (None, 404) else pr_code,
+                "site_name": sub_st.get("system_name"),
+            }
+        mc, mb, _ = _get(f"https://{h}/v1/models", ua, t_gw)
+        if mc in (200, 401, 403) and mb:
+            bs = mb[:1000].decode("utf-8", errors="replace")
+            mj = _json(mb)
+            if isinstance(mj, dict) and (_GATEWAY_ERR_RE.search(bs) or isinstance(mj.get("data"), list)):
+                return {
+                    "system": _detect_v1_system(bs),
+                    "gateway_url": f"https://{h}",
+                    "http_status": mc,
+                    "site_name": None,
+                }
+    return None
+
+
 def fetch_one(
     domain: str,
     ua: str,
@@ -231,8 +321,18 @@ def fetch_one(
     system = None
     pj = _json(pr_body) if pr_body else None
     ad = adapters.adapt(pj) if pj is not None else None
+    if ad is None and pr_code == 404 and not auth and pricing_url == f"https://{domain}/api/pricing":
+        pc2, pb2, pe2 = _get(f"{origin}/api/v1/model-plaza", ua, timeout)
+        pj2 = _json(pb2) if pb2 else None
+        ad2 = adapters.adapt(pj2) if pj2 is not None else None
+        if ad2 is not None:
+            ad = ad2
+            pr_code, pr_body, pr_err = pc2, pb2, pe2
+            pricing_url = f"{origin}/api/v1/model-plaza"
     if ad is not None:
         pricing, st_override, system = ad
+        if system == "sub2api" and not status:
+            status = _sub2api_status(origin, ua, timeout) or status
         if st_override:
             status = {**(status or {}), **st_override}
         real_topup = auth.get("real_topup_cny_per_usd")
@@ -408,6 +508,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 st["last_success_at"] = res["fetched_at"]
                 st["consecutive_failures"] = 0
                 st["last_error"] = None
+                st.pop("last_gateway_ok", None)
                 snap = {
                     "domain": d,
                     "fetched_at": res["fetched_at"],
@@ -425,6 +526,17 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 fail += 1
                 st["consecutive_failures"] = int(st.get("consecutive_failures") or 0) + 1
                 st["last_error"] = res.get("pricing_error") or res.get("status_error") or "unknown"
+                if res.get("pricing_http") in (401, 403):
+                    st["last_gateway_ok"] = True
+                elif st.get("last_gateway_ok"):
+                    gw_host = urlsplit(str(st.get("last_gateway_url") or "")).hostname
+                    gw = verify_gateway(d, ua, timeout, first_res=res, extra_hosts=[gw_host] if gw_host else None)
+                    if gw:
+                        st["last_gateway_ok"] = True
+                        st["last_system"] = gw.get("system") or st.get("last_system")
+                        st["last_gateway_url"] = gw.get("gateway_url") or st.get("last_gateway_url")
+                        if gw.get("site_name"):
+                            st["last_site_name"] = gw["site_name"]
             log.append({k: res.get(k) for k in ("domain", "status_http", "pricing_http", "pricing_error", "elapsed_ms")} | {"ok": res.get("pricing") is not None})
             if i % 25 == 0 or i == len(domains):
                 print(f"  {i}/{len(domains)}  ok={ok} fail={fail}  {time.time() - t0:.0f}s", flush=True)

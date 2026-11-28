@@ -249,7 +249,7 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
 
 
 def load_closed_stations(cfg: dict[str, Any], priced_stations: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Stage 0 archive entries for 401/403 login-gated or WAF-protected stations (no pricing, no rank)."""
+    """Stage 0 archive entries for login-gated, WAF-protected, or live-verified non-public-pricing relays."""
     exclude = set(cfg.get("exclude_domains") or [])
     taken = set(priced_stations.keys())
     for st in priced_stations.values():
@@ -260,14 +260,19 @@ def load_closed_stations(cfg: dict[str, Any], priced_stations: dict[str, dict[st
         if dom in taken or dom in exclude:
             continue
         code = st.get("last_pricing_http")
-        if code not in (401, 403):
+        gw_ok = bool(st.get("last_gateway_ok"))
+        if code not in (401, 403) and not gw_ok:
             continue
+        name = str(st.get("last_site_name") or "").strip() or dom
         out[dom] = {
             "domain": dom,
-            "display_name": dom,
-            "http_status": code,
+            "display_name": name[:32],
+            "http_status": code if code is not None else 404,
             "status_http": st.get("last_status_http"),
-            "last_error": st.get("last_error") or f"HTTP {code}",
+            "gateway_ok": gw_ok,
+            "system": st.get("last_system"),
+            "gateway_url": st.get("last_gateway_url"),
+            "last_error": st.get("last_error") or (f"HTTP {code}" if code else "仅 API 网关"),
             "last_attempt_at": parse_dt(st.get("last_attempt_at")),
         }
     return out
@@ -2314,24 +2319,43 @@ def build_station_pages(
 
 
 def build_closed_station_pages(site: Site, closed_stations: dict[str, dict[str, Any]]) -> None:
-    """Stage 0 archive pages for 401/403 closed stations (never ranked or compared)."""
+    """Stage 0 archive pages for non-public-pricing / closed / live-gateway stations (never ranked or compared)."""
+    sys_labels = {
+        "sub2api": "Sub2API",
+        "new-api": "New API",
+        "rix-api": "Rix API",
+        "api-gateway": "兼容 OpenAI 网关",
+        "waf-or-closed": "鉴权 / WAF 拦截",
+    }
     for dom, st in closed_stations.items():
         code = st["http_status"]
-        reason = "接口要求登录鉴权（HTTP 401）" if code == 401 else "接口开启了访问拦截或 WAF（HTTP 403）"
+        sys_txt = sys_labels.get(str(st.get("system") or ""), "")
+        sys_badge = f' <span class="badge info">{E(sys_txt)}</span>' if sys_txt else ""
+        gw_url = str(st.get("gateway_url") or f"https://{dom}")
+        if code == 401:
+            reason = "价格页要求登录鉴权（HTTP 401）"
+        elif code == 403:
+            reason = "接口开启访问拦截或 WAF（HTTP 403）"
+        elif st.get("gateway_ok"):
+            reason = "已核验 API 网关存活（未开放匿名价格）"
+        else:
+            reason = f"未公开匿名报价（HTTP {code}）"
+        name = st.get("display_name") or dom
         body = f"""
 <section class="hero sm">
   <p class="eyebrow">站点档案 · {E(S.STAGE_LABELS[0])}</p>
-  <h1>{E(dom)} 靠谱吗？ <small>仅建档 · 未公开报价</small></h1>
-  <p class="lead">{stage_badge(0)} <span class="badge warn">{E(reason)}</span></p>
+  <h1>{E(name)} 靠谱吗？ <small>仅建档 · 未公开报价</small></h1>
+  <p class="lead">{stage_badge(0)}{sys_badge} <span class="badge warn">{E(reason)}</span></p>
+  <p class="st-meta"><a class="btn sm primary" href="/verify/?station={E(dom)}#kv-section">上传我的 Key 测这家站 →</a>{site.ext_link(dom, "访问原站 →")}</p>
 </section>
 <div class="callout">
-  <p><b>为什么这里没有评分和比价表？</b> 本站只采集站点匿名公开的只读价格接口，绝不登录、不破解也不绕过验证码/WAF。最近一次只读探测（{E(fmt_cst(st.get("last_attempt_at")))} 北京时间）返回 <code>HTTP {code}</code>，因此按 <b>Stage 0</b> 仅保留基础档案，不参与信誉评分与模型比价。</p>
-  <p>访问原站：{site.ext_link(dom)} · 如果你是该站站长，可按 <a href="/submit/">收录与 WAF 放行说明</a> 开放只读价格接口后自动升级至 Stage 1。</p>
+  <p><b>为什么这里没有公开价目表？</b> 本站只采集匿名只读公开价格接口，绝不登录或绕过验证码/WAF。最近一次巡检（{E(fmt_cst(st.get("last_attempt_at")))} 北京时间）确认 <code>{E(gw_url)}</code> 属于 <b>{E(sys_txt or '中转站')}</b>，但未开放匿名报价，因此按 <b>Stage 0</b> 保留基础档案，不参与价格对比和榜单评分。</p>
+  <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station={E(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>
 </div>"""
         site.page(
             f"/site/{dom}/",
-            f"{dom} 靠谱吗？站点档案（未公开报价 · Stage 0）",
-            f"{dom} AI API 中转站基础档案：最近只读探测返回 HTTP {code}（未公开匿名报价），当前为 Stage 0 仅建档状态，不参与评分与比价。",
+            f"{name} 靠谱吗？站点档案（未公开报价 · Stage 0）",
+            f"{name}（{dom}）AI API 中转站基础档案：{reason}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。",
             body,
             crumbs=[("站点排行", "/stations/"), (dom, f"/site/{dom}/")],
             lastmod=st.get("last_attempt_at") or site.now,
@@ -2564,8 +2588,8 @@ def build_indexes(
             for d, st in sorted(closed_stations.items())
         )
         closed_html = (
-            f'<details class="groups"><summary>Stage 0 · 仅建档未公开报价的站点（{len(closed_stations)} 家 401/403 闭源或 WAF 拦截站）</summary>'
-            f'<p class="muted">以下站点因登录鉴权（401）或访问拦截（403）无法读取公开价格，不参与评分与比价；站长可前往 <a href="/submit/">提交收录</a> 开放只读接口。</p>'
+            f'<details class="groups"><summary>Stage 0 · 仅建档未公开报价的站点（{len(closed_stations)} 家闭源 / Sub2API 未开广场 / 仅 API 网关站）</summary>'
+            f'<p class="muted">以下站点已核验为存活中转站（或返回 401/403 登录与 WAF 拦截），因未开放匿名价格接口不参与比价排行；均已建档并支持前往 <a href="/verify/">验真台</a> 上传 Key 实测可用模型。站长可前往 <a href="/submit/">提交收录</a> 开放只读接口。</p>'
             f'<div class="tbl-wrap"><table class="plain"><thead><tr><th>站点域名</th><th>只读探测状态</th><th>最近尝试</th></tr></thead><tbody>{c_rows}</tbody></table></div></details>'
         )
     site.page(

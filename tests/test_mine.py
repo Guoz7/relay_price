@@ -48,7 +48,10 @@ class ProbeHelperTests(unittest.TestCase):
             self.assertIsNone(MP.public_origin(bad))
 
     def test_alt_urls_dead_host(self):
-        self.assertEqual(MP.alt_urls("foo.com", {}), ["https://api.foo.com/api/pricing"])
+        self.assertEqual(
+            MP.alt_urls("foo.com", {}),
+            ["https://api.foo.com/api/pricing", "https://api.foo.com/api/v1/model-plaza"],
+        )
         self.assertEqual(MP.alt_urls("api.foo.com", {}), [])
 
     def test_alt_urls_alive_host_uses_public_hint_only(self):
@@ -76,8 +79,9 @@ class ProbeHelperTests(unittest.TestCase):
                 MP.record(buf, "run1", "b.com", reason="HTTP 500")
                 MP.record(buf, "run0", "c.com", reason="stale run")
                 MP.PROGRESS.write_text(buf.getvalue() + "not json\n", encoding="utf-8")
-                adopted, rejected = MP.load_progress("run1")
+                adopted, stage0, rejected = MP.load_progress("run1")
                 self.assertEqual(set(adopted), {"a.com"})
+                self.assertEqual(stage0, {})
                 self.assertEqual([r["domain"] for r in rejected], ["b.com"])
             finally:
                 MP.PROGRESS = old
@@ -105,10 +109,34 @@ class ProbeHelperTests(unittest.TestCase):
                 tried.append(url or f"https://{dom}/api/pricing")
                 return {"pricing": None, "status_http": None, "pricing_http": None}
             MP.R.fetch_one = fake_fetch
-            MP.probe("foo.vg", "ua", 1.0, extra_hosts=["ai.foo.vg", "foo.vg"])
+            MP.probe("foo.vg", "ua", 1.0, extra_hosts=["ai.foo.vg", "foo.vg"], check_gateway=False)
             self.assertIn("https://ai.foo.vg/api/pricing", tried)
+            self.assertIn("https://ai.foo.vg/api/v1/model-plaza", tried)
         finally:
             MP.R.fetch_one = old_fetch
+
+    def test_verify_gateway_detects_sub2api_and_v1(self):
+        old_get = MP.R._get
+        try:
+            def fake_sub(url, ua, timeout, extra_headers=None):
+                if url.endswith("/api/v1/settings/public"):
+                    return 200, b'{"code":0,"data":{"site_name":"V-API","version":"0.2"}}', None
+                return 404, b"", "HTTP 404"
+            MP.R._get = fake_sub
+            gw = MP.R.verify_gateway("sub2.test", "ua", 1.0, first_res={"pricing_http": 404})
+            self.assertEqual(gw["system"], "sub2api")
+            self.assertEqual(gw["site_name"], "V-API")
+
+            def fake_v1(url, ua, timeout, extra_headers=None):
+                if url.endswith("/v1/models"):
+                    return 401, b'{"error":{"message":"Invalid token","type":"rix_api_error"}}', None
+                return 404, b"", "HTTP 404"
+            MP.R._get = fake_v1
+            gw2 = MP.R.verify_gateway("rix.test", "ua", 1.0, first_res={"pricing_http": 404})
+            self.assertEqual(gw2["system"], "rix-api")
+            self.assertEqual(gw2["http_status"], 401)
+        finally:
+            MP.R._get = old_get
 
 
 if __name__ == "__main__":

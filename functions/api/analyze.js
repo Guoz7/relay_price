@@ -284,6 +284,118 @@ export function adaptPricing(j) {
       status_override: curCode === "CNY" ? { price: 1.0 } : null,
     };
   }
+
+  // 5. Sub2API /api/v1/model-plaza (Schema B nested groups[].models & Schema A top-level models[])
+  if (Array.isArray(d.groups) && d.groups.some((g) => g && Array.isArray(g.models) && g.models.length)) {
+    const gr = {};
+    const ug = {};
+    const byModel = {};
+    for (const g of d.groups) {
+      if (!g || typeof g !== "object") continue;
+      const gname = String(g.name || g.id || "default").trim() || "default";
+      const mult = num(g.rate_multiplier);
+      const r = mult != null && mult >= 0 ? mult : 1.0;
+      gr[gname] = r;
+      ug[gname] = String(g.description || "").trim();
+      for (const m of g.models || []) {
+        if (!m || typeof m !== "object") continue;
+        const name = String(m.name || m.model_id || "").trim();
+        const pr = m.pricing && typeof m.pricing === "object" ? m.pricing : null;
+        if (!name || !pr) continue;
+        const mode = String(pr.billing_mode || "token").toLowerCase();
+        const ipTok = num(pr.input_price);
+        const opTok = num(pr.output_price);
+        const crTok = num(pr.cache_read_price);
+        const reqP = num(pr.per_request_price);
+        const imgOut = num(pr.image_output_price);
+        let entry = null;
+        if (mode === "token" && ipTok != null && ipTok > 0) {
+          const inUsd = ipTok * 1e6;
+          const outUsd = opTok != null && opTok >= 0 ? opTok * 1e6 : inUsd;
+          entry = {
+            type: 0,
+            price: inUsd / 2.0,
+            group_ratio: r,
+            completion_ratio: inUsd > 0 ? outUsd / inUsd : 1.0,
+            ...(crTok != null && crTok >= 0 && inUsd > 0 ? { cache_hits_ratio: (crTok * 1e6) / inUsd } : {}),
+          };
+        } else {
+          const callP = reqP != null && reqP > 0 ? reqP : imgOut;
+          if (callP != null && callP > 0) entry = { type: 1, price: callP, group_ratio: r };
+        }
+        if (!entry) continue;
+        if (!byModel[name]) byModel[name] = { model_name: name, quota_type: entry.type, enable_groups: [], group_price: {} };
+        if (!byModel[name].group_price[gname]) byModel[name].enable_groups.push(gname);
+        byModel[name].group_price[gname] = entry;
+      }
+    }
+    const rows = Object.values(byModel);
+    if (rows.length) {
+      return { adapter: "sub2api", data: rows, group_ratio: gr, usable_group: ug, status_override: { system_name: "Sub2API" } };
+    }
+  }
+  if (Array.isArray(d.groups) && Array.isArray(d.models) && d.models.some((m) => m && "model_id" in m)) {
+    const gr = {};
+    const ug = {};
+    const idToGroup = {};
+    for (const g of d.groups) {
+      if (!g || typeof g !== "object") continue;
+      const name = String(g.name || g.id || "").trim();
+      if (!name) continue;
+      if (g.id != null) idToGroup[g.id] = name;
+      const mult = num(g.rate_multiplier);
+      gr[name] = mult != null && mult >= 0 ? mult : 1.0;
+      if (g.description) ug[name] = String(g.description).trim();
+    }
+    const byModel = {};
+    for (const m of d.models) {
+      if (!m || typeof m !== "object") continue;
+      const st = String(m.status || "active").toLowerCase();
+      if (st && st !== "active" && st !== "enabled") continue;
+      const name = String(m.model_id || m.display_name || "").trim();
+      if (!name) continue;
+      const g = String(m.group_name || idToGroup[m.group_id] || "default").trim() || "default";
+      const mult = gr[g] ?? 1.0;
+      const ptype = String(m.pricing_type || "token").toLowerCase();
+      const ip = num(m.input_price);
+      const op = num(m.output_price);
+      const cr = num(m.cache_read_price);
+      const reqP = num(m.request_price);
+      const imgP = num(m.image_price);
+      let entry = null;
+      if (ptype === "token" && ip != null && ip > 0) {
+        entry = {
+          type: 0,
+          price: ip / 2.0,
+          group_ratio: mult,
+          completion_ratio: op != null && op >= 0 ? op / ip : 1.0,
+          ...(cr != null && cr >= 0 ? { cache_hits_ratio: cr / ip } : {}),
+        };
+      } else {
+        const callP = reqP != null && reqP > 0 ? reqP : imgP;
+        if (callP != null && callP > 0) entry = { type: 1, price: callP, group_ratio: mult };
+      }
+      if (!entry) continue;
+      if (!(g in gr)) gr[g] = mult;
+      if (!(g in ug)) ug[g] = "";
+      if (!byModel[name]) {
+        byModel[name] = { model_name: name, quota_type: entry.type, enable_groups: [], group_price: {} };
+      }
+      if (!byModel[name].group_price[g]) byModel[name].enable_groups.push(g);
+      byModel[name].group_price[g] = entry;
+    }
+    const rows = Object.values(byModel);
+    if (rows.length) {
+      const curCode = String((d.config && d.config.default_currency) || "USD").toUpperCase();
+      return {
+        adapter: "sub2api",
+        data: rows,
+        group_ratio: gr,
+        usable_group: ug,
+        status_override: { system_name: "Sub2API", quota_display_type: curCode },
+      };
+    }
+  }
   return null;
 }
 
@@ -760,10 +872,29 @@ export async function onRequestPost(context) {
     return jsonRes({ error: "请输入有效的公网 HTTPS 域名或网址（默认 443 端口；出于 SSRF 安全限制禁止内网、裸 IP 与自定义端口）" }, 400);
   }
   const domain = new URL(base).hostname.toLowerCase();
-  const [statusRes, pricingRes] = await Promise.all([
+  let [statusRes, pricingRes] = await Promise.all([
     fetchPublicJson(`${base}/api/status`, MAX_STATUS_BYTES, STATUS_TIMEOUT_MS),
     fetchPublicJson(`${base}/api/pricing`, MAX_PRICING_BYTES, PRICING_TIMEOUT_MS),
   ]);
+  if ((!pricingRes.ok || !adaptPricing(pricingRes.data)) && pricingRes.status === 404) {
+    const [subStatus, plazaRes] = await Promise.all([
+      statusRes.ok ? Promise.resolve(statusRes) : fetchPublicJson(`${base}/api/v1/settings/public`, MAX_STATUS_BYTES, STATUS_TIMEOUT_MS),
+      fetchPublicJson(`${base}/api/v1/model-plaza`, MAX_PRICING_BYTES, PRICING_TIMEOUT_MS),
+    ]);
+    if (subStatus && subStatus.ok && subStatus.data && !statusRes.ok) {
+      const sd = subStatus.data.data && typeof subStatus.data.data === "object" ? subStatus.data.data : subStatus.data;
+      statusRes = {
+        ...subStatus,
+        data: {
+          system_name: sd.site_name || "Sub2API",
+          email_verification: sd.email_verify_enabled,
+          turnstile_check: sd.turnstile_enabled,
+          version: sd.version,
+        },
+      };
+    }
+    if (plazaRes.ok && adaptPricing(plazaRes.data)) pricingRes = plazaRes;
+  }
   const analysis = extractLiveAnalysis(domain, base, statusRes, pricingRes);
   return jsonRes(analysis, 200);
 }

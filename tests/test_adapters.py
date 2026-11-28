@@ -49,6 +49,95 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(qs[0].input_cny, 0.2)
         self.assertAlmostEqual(qs[0].output_cny, 1.2)
 
+    def test_sub2api(self):
+        j = {
+            "code": 0,
+            "message": "success",
+            "data": {
+                "config": {"enabled": True, "default_currency": "CNY"},
+                "groups": [
+                    {"id": 1, "name": "Claude_官方", "rate_multiplier": 0.8, "description": "官方原生"},
+                    {"id": 2, "name": "生图组", "rate_multiplier": 1.0},
+                ],
+                "models": [
+                    {
+                        "model_id": "claude-sonnet-5-5",
+                        "group_id": 1,
+                        "group_name": "Claude_官方",
+                        "input_price": 2.0,
+                        "output_price": 10.0,
+                        "cache_read_price": 0.1,
+                        "cache_creation_price": 2.5,
+                        "pricing_type": "token",
+                        "status": "active",
+                    },
+                    {
+                        "model_id": "gpt-image-2",
+                        "group_id": 2,
+                        "group_name": "生图组",
+                        "image_price": 0.04,
+                        "pricing_type": "image",
+                        "status": "active",
+                    },
+                ],
+            },
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "sub2api")
+        self.assertEqual(st["system_name"], "Sub2API")
+        qs, _ = P.normalize_station("sub2.test", pr, {"price": 1.0, **st})
+        c = next(q for q in qs if q.model == "claude-sonnet-5-5")
+        self.assertAlmostEqual(c.input_cny, 1.6)
+        self.assertAlmostEqual(c.output_cny, 8.0)
+        self.assertAlmostEqual(c.cache_cny, 0.08)
+        img = next(q for q in qs if q.model == "gpt-image-2")
+        self.assertEqual(img.kind, "call")
+        self.assertAlmostEqual(img.call_cny, 0.04)
+
+    def test_sub2api_nested_groups_schema_b(self):
+        j = {
+            "code": 0,
+            "data": {
+                "groups": [
+                    {
+                        "id": 25,
+                        "name": "0.06 ChatGPT-福利",
+                        "platform": "openai",
+                        "rate_multiplier": 0.06,
+                        "description": "轻量 GPT",
+                        "models": [
+                            {
+                                "name": "gpt-5.4-mini",
+                                "platform": "openai",
+                                "pricing": {
+                                    "billing_mode": "token",
+                                    "input_price": 7.5e-7,
+                                    "output_price": 4.5e-6,
+                                    "cache_read_price": 7.5e-8,
+                                },
+                            },
+                            {
+                                "name": "gpt-image-2",
+                                "platform": "openai",
+                                "pricing": {"billing_mode": "per_request", "per_request_price": 0.04},
+                            },
+                        ],
+                    }
+                ]
+            },
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "sub2api")
+        qs, _ = P.normalize_station("sub2b.test", pr, {"price": 1.0, **st})
+        m = next(q for q in qs if q.model == "gpt-5.4-mini")
+        self.assertAlmostEqual(m.input_cny, 0.75 * 0.06, places=5)
+        self.assertAlmostEqual(m.output_cny, 4.5 * 0.06, places=5)
+        self.assertAlmostEqual(m.cache_cny, 0.075 * 0.06, places=6)
+        self.assertEqual(m.endpoints, ["openai"])
+        img = next(q for q in qs if q.model == "gpt-image-2")
+        self.assertEqual(img.kind, "call")
+        self.assertAlmostEqual(img.call_cny, 0.04 * 0.06, places=5)
+
     def test_unknown_returns_none(self):
         self.assertIsNone(A.adapt({"data": None, "group_ratio": {"a": 1}}))
         self.assertIsNone(A.adapt("<html>"))
