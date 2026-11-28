@@ -530,7 +530,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                     st["last_gateway_ok"] = True
                 elif st.get("last_gateway_ok"):
                     gw_host = urlsplit(str(st.get("last_gateway_url") or "")).hostname
-                    gw = verify_gateway(d, ua, timeout, first_res=res, extra_hosts=[gw_host] if gw_host else None)
+                    gw = verify_gateway(d, ua, args.timeout, first_res=res, extra_hosts=[gw_host] if gw_host else None)
                     if gw:
                         st["last_gateway_ok"] = True
                         st["last_system"] = gw.get("system") or st.get("last_system")

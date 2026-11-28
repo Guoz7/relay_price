@@ -138,6 +138,35 @@ class ProbeHelperTests(unittest.TestCase):
         finally:
             MP.R._get = old_get
 
+    def test_cmd_fetch_stage0_gateway_refresh(self):
+        import argparse
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_raw, old_runs, old_state, old_data, old_ep = MP.R.RAW, MP.R.RUNS, MP.R.STATE, MP.R.DATA, MP.R.ENDPOINTS
+            old_get = MP.R._get
+            try:
+                MP.R.DATA = root
+                MP.R.RAW = root / "raw"
+                MP.R.RUNS = root / "runs"
+                MP.R.STATE = root / "stations-state.json"
+                MP.R.ENDPOINTS = root / "endpoints.json"
+                MP.R.STATE.write_text(json.dumps({"gw.test": {"last_gateway_ok": True, "last_gateway_url": "https://api.gw.test"}}), encoding="utf-8")
+                def fake_get(url, ua, timeout, extra_headers=None):
+                    if "api.gw.test/v1/models" in url:
+                        return 401, b'{"error":{"message":"Invalid token","type":"new_api_error"}}', None
+                    return 404, b"", "HTTP 404"
+                MP.R._get = fake_get
+                args = argparse.Namespace(only=["gw.test"], top=0, workers=1, timeout=2.0, deadline=5.0)
+                MP.R.cmd_fetch(args)
+                st = json.loads(MP.R.STATE.read_text(encoding="utf-8"))["gw.test"]
+                self.assertTrue(st["last_gateway_ok"])
+                self.assertEqual(st["last_system"], "new-api")
+            finally:
+                MP.R.RAW, MP.R.RUNS, MP.R.STATE, MP.R.DATA, MP.R.ENDPOINTS = old_raw, old_runs, old_state, old_data, old_ep
+                MP.R._get = old_get
+
 
 if __name__ == "__main__":
     unittest.main()
