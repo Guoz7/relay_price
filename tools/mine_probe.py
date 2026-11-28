@@ -95,12 +95,19 @@ def reason_of(res: dict[str, Any]) -> str:
     return "无法连接（DNS/TLS/拒绝连接）"
 
 
-def probe(dom: str, ua: str, timeout: float) -> dict[str, Any]:
+def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = None) -> dict[str, Any]:
     first = R.fetch_one(dom, ua, timeout)
     tried = [first.get("pricing_url")]
     best = first
     if first.get("pricing") is None:
-        for u in alt_urls(dom, first):
+        urls = alt_urls(dom, first)
+        seen = set(tried) | set(urls)
+        for h in (extra_hosts or [])[:4]:
+            u = f"https://{h}/api/pricing"
+            if h != dom and u not in seen:
+                seen.add(u)
+                urls.append(u)
+        for u in urls:
             r = R.fetch_one(dom, ua, timeout, u)
             tried.append(u)
             if r.get("pricing") is not None:
@@ -182,7 +189,7 @@ def cmd_probe(args: argparse.Namespace) -> None:
     with PROGRESS.open("a", encoding="utf-8") as fh, R.nowait_pool(args.workers) as ex:
         for d, a in orphans.items():
             record(fh, mined["mined_at"], d, adopted=a)
-        futs = {ex.submit(probe, c["domain"], ua, args.timeout): c["domain"] for c in items}
+        futs = {ex.submit(probe, c["domain"], ua, args.timeout, c.get("hosts")): c["domain"] for c in items}
         for i, fut in enumerate(R.safe_completed(futs, args.deadline), 1):
             d = futs[fut]
             try:

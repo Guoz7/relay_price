@@ -97,6 +97,19 @@ class ProbeHelperTests(unittest.TestCase):
         plain = "https://gamma.ai/v1\ndelta-api.cn\nhttps://github.com/foo/bar"
         self.assertEqual(MS.extract_import_hosts(plain), {"gamma.ai", "delta-api.cn"})
 
+    def test_probe_tries_extra_hosts(self):
+        tried = []
+        old_fetch = MP.R.fetch_one
+        try:
+            def fake_fetch(dom, ua, timeout, url=None):
+                tried.append(url or f"https://{dom}/api/pricing")
+                return {"pricing": None, "status_http": None, "pricing_http": None}
+            MP.R.fetch_one = fake_fetch
+            MP.probe("foo.vg", "ua", 1.0, extra_hosts=["ai.foo.vg", "foo.vg"])
+            self.assertIn("https://ai.foo.vg/api/pricing", tried)
+        finally:
+            MP.R.fetch_one = old_fetch
+
 
 if __name__ == "__main__":
     unittest.main()
