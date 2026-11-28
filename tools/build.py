@@ -41,6 +41,7 @@ import consumer as CM  # noqa: E402
 import dashboard as DB  # noqa: E402
 import en_page  # noqa: E402
 import export_readme  # noqa: E402
+import model_showcase as MSH  # noqa: E402
 import model_specs as MS  # noqa: E402
 import pricing as P  # noqa: E402
 import probes  # noqa: E402
@@ -1653,12 +1654,14 @@ def build_model_pages(site: Site, model_pages, stations, cfg, specs: dict[str, d
                 f'{alt_tbl}</details>'
             )
         variants = sorted({q.model for q in rows})
+        board_html = MSH.model_detail_board(canon, mp, specs.get(canon), cfg)
         spec_html = _spec_bar(specs.get(canon), rec or cheap, cfg)
         body = f"""
 <section class="hero sm">
   <p class="eyebrow">{E(fam_label)} · {mp['n']} 家站点 · 更新于 {E(fmt_cst(mp['lastmod']))}</p>
   <h1>{E(canon)} API 中转推荐与价格对比</h1>
   <p class="lead">常规按量最低价：<strong>{E(cheap_txt)}</strong>。推荐区已自动隔离自称 Kiro/逆向/特惠及低于中位价 0.25× 的未实测极低价分组。</p>
+  {board_html}
   {spec_html}
   {kpis}
 </section>
@@ -2986,14 +2989,27 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
     latest = max(st["fetched_at"] for st in stations.values())
     fresh_24h = sum(1 for st in stations.values() if not is_stale(st, cfg, site.now))
     n_stage2 = sum(1 for st in stations.values() if st["score"].stage == 2 and not st["score"].cap_reason)
+    showcase_html = MSH.home_showcase(model_pages, specs, cfg, FLAGSHIP_MODELS)
     matrix_html = _flagship_matrix(model_pages, stations, specs, cfg, site.now)
     desc = cfg["description"]
+    sec_num = 0
+
+    def _next_sec() -> str:
+        nonlocal sec_num
+        sec_num += 1
+        return f"{sec_num:02d}"
+
+    sec_showcase = (
+        f'<section class="sec-block">'
+        f'{DB.section_head(_next_sec(), "主流模型怎么选 · 优势图形看板", "不懂参数直接看图：按使用目的点一下，卡片自动换算成「聊 100 轮 / 读万字文 / 写代码 1 小时」花费", "sec-showcase", "<a class=\"more\" href=\"/scenes/\">按软件选站 →</a>")}'
+        f'{showcase_html}</section>'
+    ) if showcase_html else ""
     sec_matrix = (
         f'<section class="sec-block">'
-        f'{DB.section_head("01", "6 大旗舰模型实时比价", "人民币 / 百万 token · 对比官网原价与全网中位，右侧可秒级现抓核对", "sec-matrix", "<a class=\"more\" href=\"/compare/\">并排对比 →</a>")}'
+        f'{DB.section_head(_next_sec(), "6 大旗舰模型实时比价", "人民币 / 百万 token · 对比官网原价与全网中位，右侧可秒级现抓核对", "sec-matrix", "<a class=\"more\" href=\"/compare/\">并排对比 →</a>")}'
         f'{matrix_html}</section>'
     ) if matrix_html else ""
-    s_hot, s_chg, s_top = ("02", "03", "04") if matrix_html else ("01", "02", "03")
+    s_hot, s_chg, s_top = _next_sec(), _next_sec(), _next_sec()
     body = f"""
 {DB.fav_bar()}
 <section class="hero">
@@ -3011,6 +3027,7 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
   </div>
   <div class="chips">{fam_nav}</div>
 </section>
+{sec_showcase}
 {sec_matrix}
 <section class="sec-block">
   {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 已剔除超 48h 未同步及逆向/特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}

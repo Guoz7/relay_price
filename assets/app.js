@@ -916,4 +916,26 @@
         btn.textContent = "核价失败 · 重试";
       });
   });
+
+  // ---------- Consumer Model Advantage Board scenario tabs
+  var msWrap = document.getElementById("model-showcase");
+  if (msWrap) {
+    var msTabs = Array.prototype.slice.call(msWrap.querySelectorAll("button[data-ms-tab]"));
+    var msCards = Array.prototype.slice.call(msWrap.querySelectorAll(".ms-card"));
+    msWrap.addEventListener("click", function (e) {
+      var tab = e.target && e.target.closest ? e.target.closest("button[data-ms-tab]") : null;
+      if (!tab) return;
+      var want = tab.getAttribute("data-ms-tab") || "all";
+      msTabs.forEach(function (b) {
+        var on = b === tab;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      msCards.forEach(function (c) {
+        if (want === "all") { c.hidden = false; return; }
+        var tags = (c.getAttribute("data-ms-tags") || "").split(/\s+/);
+        c.hidden = tags.indexOf(want) < 0;
+      });
+    });
+  }
 })();

@@ -1,0 +1,644 @@
+"""Consumer-friendly visual model advantage dashboard (zero dependencies, pure inline SVG).
+
+Renders:
+1. Homepage showcase section (`home_showcase`): interactive scenario filter tabs +
+   6 flagship visual advantage cards with inline SVG 4-bar capability meters,
+   official-vs-relay visual cost bar, and plain-Chinese real-task cost translation
+   computed live from current standard-lane CNY quotes.
+2. Model detail hero board (`model_detail_board`): inline SVG 5-axis capability
+   radar chart (or media visual card for image/video models) + "适合谁用 / 避坑提醒"
+   + live 3-task plain-Chinese cost board ("聊 100 轮 / 读万字文 / 写代码 1 小时").
+
+All colours resolve to CSS custom properties in assets/style.css so both light
+and dark themes render crisply with zero external assets or chart libraries.
+"""
+from __future__ import annotations
+
+import math
+from html import escape
+from typing import Any
+
+import model_specs as MS
+import pricing as P
+
+
+def _e(s: Any) -> str:
+    return escape(str(s), quote=True)
+
+
+def _n(x: float) -> str:
+    v = round(float(x), 1)
+    return str(int(v)) if v == int(v) else f"{v:g}"
+
+
+SCENARIO_TABS: tuple[tuple[str, str], ...] = (
+    ("all", "全部主力"),
+    ("code", "写代码 / Agent"),
+    ("write", "写作 / 翻译"),
+    ("longdoc", "读论文 / 长文档"),
+    ("budget", "极省钱"),
+    ("reason", "深度推理"),
+)
+
+# 5-axis order for the model detail radar chart; first 4 (with value swapped in) for homepage cards
+RADAR_AXES: tuple[tuple[str, str], ...] = (
+    ("code", "写代码"),
+    ("reason", "深度推理"),
+    ("write", "中文写作"),
+    ("longdoc", "长文吞吐"),
+    ("value", "省钱指数"),
+)
+
+CARD_BAR_AXES: tuple[tuple[str, str], ...] = (
+    ("code", "写代码"),
+    ("reason", "深度推理"),
+    ("write", "中文写作"),
+    ("value", "省钱指数"),
+)
+
+# Curated consumer positioning profiles for flagship & top popular models.
+# Base scores are capability guides (0-100); `value` is recomputed live from actual CNY prices.
+CURATED_PROFILES: dict[str, dict[str, Any]] = {
+    "claude-sonnet-5-5": {
+        "label": "Claude Sonnet 5.5",
+        "role": "程序员首选",
+        "tone": "claude",
+        "tagline": "改大项目代码最稳，中文表达自然不生硬，编程工具默认主力",
+        "scenarios": ("code", "write", "longdoc"),
+        "scores": {"code": 96, "reason": 89, "write": 95, "longdoc": 90, "value": 76},
+        "best_for": ("写大项目 / 改 Bug / 重构", "Claude Code / Cursor 日常主力", "中文长文润色与自然对话"),
+        "avoid": "纯闲聊或简单翻译用它略贵，换 DeepSeek 能省 80% 以上。",
+    },
+    "claude-opus-5-5": {
+        "label": "Claude Opus 5.5",
+        "role": "难题压轴",
+        "tone": "claude",
+        "tagline": "啃复杂系统架构和疑难 Bug 最强，代价是单价偏高",
+        "scenarios": ("code", "reason", "write"),
+        "scores": {"code": 99, "reason": 96, "write": 97, "longdoc": 91, "value": 64},
+        "best_for": ("攻坚架构设计 / 疑难排查", "高要求深度写作与审校", "多文件复杂 Agent 长链路"),
+        "avoid": "日常问答和小改代码性价比低，建议主力用 Sonnet、遇难题再切 Opus。",
+    },
+    "gpt-6-astra": {
+        "label": "GPT-6 Astra",
+        "role": "深度推理王",
+        "tone": "gpt",
+        "tagline": "数学逻辑与复杂决策拉满，官网极贵但中转价差最大",
+        "scenarios": ("reason", "code", "longdoc"),
+        "scores": {"code": 94, "reason": 98, "write": 90, "longdoc": 92, "value": 72},
+        "best_for": ("复杂数学 / 算法 / 逻辑推演", "科研分析与高难方案决策", "多步骤工具调用与规划"),
+        "avoid": "官网直连极贵且超长上下文加价明显；日常轻任务不必动用重炮。",
+    },
+    "gpt-6.1-sol": {
+        "label": "GPT-6.1 Sol",
+        "role": "全能均衡",
+        "tone": "gpt",
+        "tagline": "响应快、各项无明显短板，办公写文案与改代码都不挑活",
+        "scenarios": ("code", "write", "budget"),
+        "scores": {"code": 90, "reason": 88, "write": 91, "longdoc": 89, "value": 88},
+        "best_for": ("日常办公 / 润色 / 信息整理", "性价比写代码与自动化脚本", "高频多轮对话与翻译"),
+        "avoid": "遇到极深架构难题不如 Opus / Astra，超大文档需留意站点长文加价。",
+    },
+    "deepseek-v4.1-flash": {
+        "label": "DeepSeek V4.1 Flash",
+        "role": "性价比王",
+        "tone": "deepseek",
+        "tagline": "国产白菜价主力，写中文、翻译、日常聊天和轻代码几乎不心疼",
+        "scenarios": ("budget", "write", "code", "longdoc"),
+        "scores": {"code": 85, "reason": 86, "write": 93, "longdoc": 88, "value": 99},
+        "best_for": ("高频日常问答 / 批量翻译", "中文公众号 / 报告起草", "低成本自动化批处理与轻代码"),
+        "avoid": "超复杂跨文件前端/工程重构稳定性弱于 Claude Sonnet/Opus。",
+    },
+    "gemini-4-carbon": {
+        "label": "Gemini 4 Carbon",
+        "role": "长文多模态",
+        "tone": "gemini",
+        "tagline": "百万级超长文档 + 看图读表能力突出，整本财报论文一次喂进去",
+        "scenarios": ("longdoc", "reason", "write"),
+        "scores": {"code": 88, "reason": 91, "write": 88, "longdoc": 98, "value": 82},
+        "best_for": ("整篇论文 / 财报 / 合同精读", "看图识表 / 截图解析", "多资料汇总对比与资料研究"),
+        "avoid": "单次最大输出相对克制，写超长工程代码文件通常不如 Claude 顺手。",
+    },
+    "claude-haiku-5-5": {
+        "label": "Claude Haiku 5.5",
+        "role": "极速轻量",
+        "tone": "claude",
+        "tagline": "Claude 家族里的轻量快枪手，响应极快、价格只有 Sonnet 的零头",
+        "scenarios": ("budget", "write"),
+        "scores": {"code": 78, "reason": 76, "write": 85, "longdoc": 84, "value": 95},
+        "best_for": ("快速客服 / 分类 / 摘要", "高频低延迟对话与草稿", "作为 Agent 里的便宜子任务模型"),
+        "avoid": "复杂推理和大项目重构能力有限，重要代码建议交给 Sonnet。",
+    },
+    "claude-fable-5-2": {
+        "label": "Claude Fable 5.2",
+        "role": "旗舰高阶",
+        "tone": "claude",
+        "tagline": "面向高难推理与长文创作的高阶旗舰，适合极高容错成本的专业任务",
+        "scenarios": ("reason", "code", "write"),
+        "scores": {"code": 98, "reason": 97, "write": 96, "longdoc": 92, "value": 52},
+        "best_for": ("极高难度推理与代码审计", "专业长文创作与深度研究", "关键生产决策辅助"),
+        "avoid": "成本很高，不适合做日常闲聊或批量简单文本处理。",
+    },
+    "gemini-3.8-flash": {
+        "label": "Gemini 3.8 Flash",
+        "role": "省钱长文",
+        "tone": "gemini",
+        "tagline": "超便宜又带大上下文和多模态，批量读文档和看图非常划算",
+        "scenarios": ("budget", "longdoc"),
+        "scores": {"code": 79, "reason": 80, "write": 82, "longdoc": 93, "value": 96},
+        "best_for": ("批量长文档摘要 / 信息抽取", "低成本图片文字解析", "高频日常问答与轻度辅助"),
+        "avoid": "深度逻辑推理与复杂代码能力弱于主力旗舰。",
+    },
+}
+
+FAMILY_FALLBACKS: dict[str, dict[str, Any]] = {
+    "claude": {
+        "role": "编程写作系",
+        "tone": "claude",
+        "tagline": "Anthropic Claude 系列，普遍擅长代码工程、指令遵循与自然中文表达",
+        "scores": {"code": 88, "reason": 84, "write": 90, "longdoc": 84, "value": 74},
+        "best_for": ("代码编写与重构", "自然流畅的中文写作", "工具调用与多轮协作"),
+        "avoid": "中转站常混有低价逆向分组，生产使用建议选常规按量组并核对缓存价。",
+    },
+    "gpt": {
+        "role": "通用全能系",
+        "tone": "gpt",
+        "tagline": "OpenAI GPT 系列，生态兼容性最好，覆盖日常办公、推理与开发全场景",
+        "scores": {"code": 86, "reason": 86, "write": 86, "longdoc": 82, "value": 78},
+        "best_for": ("日常问答 / 办公写作", "通用代码与工具调用", "几乎所有客户端开箱即用"),
+        "avoid": "高阶旗舰档单价偏高，高频日常使用建议挑选轻中量型号或关注中转折扣。",
+    },
+    "deepseek": {
+        "role": "国产省钱系",
+        "tone": "deepseek",
+        "tagline": "DeepSeek 系列，主打极高性价比、强中文语感与不错的数学代码能力",
+        "scores": {"code": 83, "reason": 85, "write": 91, "longdoc": 82, "value": 96},
+        "best_for": ("高频中文写作与翻译", "极致省钱的日常对话与批处理", "性价比较高的代码与推理辅助"),
+        "avoid": "部分旧版或精简版不支持看图；选站时留意是否支持缓存读进一步省钱。",
+    },
+    "gemini": {
+        "role": "长文多模态",
+        "tone": "gemini",
+        "tagline": "Google Gemini 系列，以大上下文吞吐和图片/文档多模态理解见长",
+        "scores": {"code": 82, "reason": 84, "write": 83, "longdoc": 94, "value": 85},
+        "best_for": ("长文档 / PDF / 资料精读", "截图、图表等多模态理解", "大上下文信息汇总"),
+        "avoid": "部分中转站走兼容转换层可能丢失原生多模态细节，看图场景建议先实测。",
+    },
+    "qwen": {
+        "role": "中文实用系",
+        "tone": "deepseek",
+        "tagline": "通义千问 Qwen 系列，中文理解扎实、调用成本友好，适合国内业务与日常助手",
+        "scores": {"code": 82, "reason": 82, "write": 89, "longdoc": 82, "value": 92},
+        "best_for": ("中文文案与电商/办公内容", "低成本业务自动化调用", "代码与多语言翻译辅助"),
+        "avoid": "不同尺寸版本能力差异较大，选型时请核对具体参数规模与上下文长度。",
+    },
+    "grok": {
+        "role": "直率推理系",
+        "tone": "gpt",
+        "tagline": "xAI Grok 系列，风格直接、推理响应快，适合开放式问答与信息分析",
+        "scores": {"code": 83, "reason": 86, "write": 82, "longdoc": 82, "value": 80},
+        "best_for": ("直接不绕弯的问答分析", "逻辑推理与技术排查", "轻量英文/双语资料解读"),
+        "avoid": "中文细腻文风与代码生态适配略弱于 Claude/DeepSeek。",
+    },
+    "other": {
+        "role": "特色型号",
+        "tone": "neutral",
+        "tagline": "按站点公开报价收录的特色模型，建议结合下方规格与站点报价按需选用",
+        "scores": {"code": 75, "reason": 75, "write": 78, "longdoc": 76, "value": 82},
+        "best_for": ("特定业务或生态兼容需求", "对比多站差价与可用分组", "按实际测试效果灵活切换"),
+        "avoid": "小众模型各站映射与计费差异较大，大额充值前建议先小额实测。",
+    },
+}
+
+MEDIA_KEYWORDS = ("image", "flux", "dall", "midjourney", "mj-", "ideogram", "recraft", "sdxl", "kling", "sora", "veo", "runway", "luma", "vidu", "minimax-h", "hailuo", "wan2", "seedance", "jimeng", "tts", "whisper", "speech", "audio")
+
+
+def _is_media(canon: str, family: str, cheap: P.Quote | None) -> bool:
+    low = canon.lower()
+    if family in ("image", "video", "audio"):
+        return True
+    if cheap and cheap.kind == "call":
+        return True
+    return any(k in low for k in MEDIA_KEYWORDS)
+
+
+def fmt_task_cny(v: float | None) -> str:
+    """Ordinary-person CNY formatter for real-world task costs."""
+    if v is None or v < 0:
+        return "—"
+    if v == 0:
+        return "¥0"
+    if v < 0.005:
+        return "不到 1 分"
+    if v < 0.1:
+        return f"约 {v * 100:.1f} 分"
+    if v < 10:
+        return f"¥{v:.2f}"
+    if v < 100:
+        return f"¥{v:.1f}"
+    return f"¥{v:.0f}"
+
+
+def compute_value_score(in_cny: float | None, out_cny: float | None, fallback: int = 75) -> int:
+    """Monotonic 20-99 cost-effectiveness index derived live from 3:1 CNY mix price."""
+    if in_cny is None or in_cny < 0:
+        return fallback
+    o = out_cny if (out_cny is not None and out_cny >= 0) else in_cny * 4.0
+    mix_cny = (3.0 * in_cny + o) / 4.0
+    if mix_cny <= 0.05:
+        return 99
+    raw = 95.0 - 24.0 * math.log10(max(0.1, mix_cny) / 0.2)
+    return int(round(max(20.0, min(99.0, raw))))
+
+
+def real_task_costs(
+    in_cny: float | None,
+    out_cny: float | None,
+    cache_cny: float | None = None,
+) -> dict[str, float | None]:
+    """Translate per-1M-token CNY prices into 3 concrete consumer task budgets.
+
+    - chat100: 100 turns casual chat (0.15M input + 0.03M output)
+    - doc10k:  reading/translating one 10k-Chinese-char article (0.02M input + 0.006M output)
+    - code1h:  1 hour coding agent session (0.35M cache read + 0.10M input + 0.05M output;
+               if cache_cny unavailable, falls back to 0.45M input + 0.05M output)
+    """
+    if in_cny is None or in_cny < 0:
+        return {"chat100": None, "doc10k": None, "code1h": None}
+    o = out_cny if (out_cny is not None and out_cny >= 0) else in_cny
+    chat100 = 0.15 * in_cny + 0.03 * o
+    doc10k = 0.02 * in_cny + 0.006 * o
+    if cache_cny is not None and cache_cny >= 0:
+        code1h = 0.35 * cache_cny + 0.10 * in_cny + 0.05 * o
+    else:
+        code1h = 0.45 * in_cny + 0.05 * o
+    return {"chat100": chat100, "doc10k": doc10k, "code1h": code1h}
+
+
+def profile_for(canon: str, family: str, sp: dict[str, Any] | None, cheap: P.Quote | None) -> dict[str, Any]:
+    """Return a clean consumer profile dict (never mutates module constants)."""
+    sp = sp or {}
+    base = CURATED_PROFILES.get(canon)
+    curated = base is not None
+    if not base:
+        base = FAMILY_FALLBACKS.get(family, FAMILY_FALLBACKS["other"])
+    scores = dict(base["scores"])
+    # Reflect real spec capabilities on fallback models
+    if not curated:
+        ctx = sp.get("context")
+        if isinstance(ctx, (int, float)):
+            if ctx >= 900_000:
+                scores["longdoc"] = max(scores["longdoc"], 93)
+            elif ctx <= 65_536:
+                scores["longdoc"] = min(scores["longdoc"], 68)
+        if sp.get("reasoning") is True:
+            scores["reason"] = min(95, max(scores["reason"], 86))
+        elif sp.get("reasoning") is False:
+            scores["reason"] = min(scores["reason"], 72)
+    if cheap and cheap.kind == "token" and cheap.input_cny is not None:
+        scores["value"] = compute_value_score(cheap.input_cny, cheap.output_cny, scores["value"])
+    return {
+        "label": base.get("label") or canon,
+        "role": base["role"],
+        "tone": base["tone"],
+        "tagline": base["tagline"],
+        "scenarios": tuple(base.get("scenarios") or ()),
+        "scores": scores,
+        "best_for": tuple(base["best_for"]),
+        "avoid": base["avoid"],
+        "curated": curated,
+    }
+
+
+# ---------------------------------------------------------------- inline SVGs
+def brand_icon_svg(tone: str, is_media: bool = False) -> str:
+    """Lightweight geometric vector emblem (zero trademark logos, pure theme-aware SVG)."""
+    if is_media:
+        inner = (
+            '<rect x="4" y="6" width="24" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/>'
+            '<circle cx="11.5" cy="12.5" r="2.2" fill="currentColor"/>'
+            '<path d="M6.5 22.5l6-6 4.5 4.2 3.5-3.2 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+        )
+    elif tone == "claude":
+        inner = (
+            '<path d="M16 5v22M5 16h22M8.2 8.2l15.6 15.6M23.8 8.2L8.2 23.8" '
+            'stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>'
+            '<circle cx="16" cy="16" r="3.2" fill="var(--surface)" stroke="currentColor" stroke-width="2"/>'
+        )
+    elif tone == "gpt":
+        inner = (
+            '<polygon points="16,4.5 26,10.2 26,21.8 16,27.5 6,21.8 6,10.2" '
+            'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>'
+            '<circle cx="16" cy="16" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/>'
+        )
+    elif tone == "deepseek":
+        inner = (
+            '<path d="M5 18c2.8-5.2 6.8-8 11-8 5.2 0 8.6 3.1 11 6-2.4 2.9-5.8 6-11 6-4.2 0-8.2-2.8-11-4z" '
+            'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>'
+            '<circle cx="19" cy="15.5" r="2.2" fill="currentColor"/>'
+        )
+    elif tone == "gemini":
+        inner = (
+            '<path d="M16 4c1.6 7 5 10.4 12 12-7 1.6-10.4 5-12 12-1.6-7-5-10.4-12-12 7-1.6 10.4-5 12-12z" '
+            'fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'
+        )
+    else:
+        inner = (
+            '<circle cx="16" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="2.2"/>'
+            '<circle cx="16" cy="16" r="3.5" fill="currentColor"/>'
+        )
+    return f'<svg class="ms-ico" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">{inner}</svg>'
+
+
+def mini_bars_svg(scores: dict[str, int], label: str) -> str:
+    """Compact 4-row horizontal capability graphic for homepage showcase cards."""
+    w, h = 256, 88
+    lx, bx, bw, rx = 0, 56, 166, 254
+    parts: list[str] = []
+    summary_bits: list[str] = []
+    for i, (key, cn) in enumerate(CARD_BAR_AXES):
+        val = max(0, min(100, int(scores.get(key, 75))))
+        y = 14 + i * 20
+        fw = max(6.0, bw * val / 100.0)
+        hi = " ms-hi" if val >= 92 else ""
+        parts.append(
+            f'<text class="ms-bl" x="{lx}" y="{y + 3}">{_e(cn)}</text>'
+            f'<rect class="ms-bt" x="{bx}" y="{y - 5}" width="{bw}" height="8" rx="4"/>'
+            f'<rect class="ms-bf{hi}" x="{bx}" y="{y - 5}" width="{_n(fw)}" height="8" rx="4"/>'
+            f'<text class="ms-bv" x="{rx}" y="{y + 3}" text-anchor="end">{val}</text>'
+        )
+        summary_bits.append(f"{cn}{val}")
+    summary = f"{label}能力指数：" + "、".join(summary_bits)
+    return (
+        f'<svg class="ch ms-bars" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(summary)}">'
+        f'<title>{_e(summary)}</title>{"".join(parts)}</svg>'
+    )
+
+
+def cost_compare_svg(relay_task: float | None, off_task: float | None, task_label: str = "聊 100 轮") -> str:
+    """Visual 2-bar cost contrast: official direct price vs cheapest standard relay."""
+    if relay_task is None or off_task is None or off_task <= 0 or relay_task <= 0:
+        return ""
+    w, h = 256, 44
+    bx, bw = 56, 132
+    mx = max(off_task, relay_task)
+    ow = max(8.0, bw * (off_task / mx))
+    rw = max(6.0, bw * (relay_task / mx))
+    save_pct = (1.0 - relay_task / off_task) * 100.0
+    save_txt = f"省 {save_pct:.0f}%" if save_pct >= 5 else ("近官网价" if save_pct >= -5 else f"贵 {-save_pct:.0f}%")
+    summary = f"{task_label}花费对比：官网 {fmt_task_cny(off_task)}，中转最低 {fmt_task_cny(relay_task)}（{save_txt}）"
+    body = (
+        f'<text class="ms-bl" x="0" y="14">官网直连</text>'
+        f'<rect class="ms-bo" x="{bx}" y="6" width="{_n(ow)}" height="8" rx="4"/>'
+        f'<text class="ms-bv muted-t" x="254" y="14" text-anchor="end">{_e(fmt_task_cny(off_task))}</text>'
+        f'<text class="ms-bl" x="0" y="34">中转最低</text>'
+        f'<rect class="ms-br" x="{bx}" y="26" width="{_n(rw)}" height="8" rx="4"/>'
+        f'<text class="ms-bv ok-t" x="254" y="34" text-anchor="end">{_e(fmt_task_cny(relay_task))}</text>'
+    )
+    return (
+        f'<svg class="ch ms-cbar" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(summary)}">'
+        f'<title>{_e(summary)}</title>{body}</svg>'
+    )
+
+
+def model_radar_svg(scores: dict[str, int], name: str) -> str:
+    """5-axis capability pentagon radar chart for /model/<slug>/ hero dashboard."""
+    w, h = 308, 232
+    cx, cy, rad = 154.0, 118.0, 66.0
+    n = len(RADAR_AXES)
+
+    def pt(i: int, v: float, r: float = rad) -> tuple[float, float]:
+        a = -math.pi / 2 + 2 * math.pi * i / n
+        rr = r * max(0.0, min(100.0, v)) / 100.0
+        return cx + rr * math.cos(a), cy + rr * math.sin(a)
+
+    def poly(vals: list[float]) -> str:
+        return " ".join(f"{_n(x)},{_n(y)}" for x, y in (pt(i, v) for i, v in enumerate(vals)))
+
+    rings = "".join(f'<polygon class="gl" points="{poly([lv] * n)}"/>' for lv in (33, 66, 100))
+    spokes = "".join(f"M{_n(cx)} {_n(cy)}L{_n(x)} {_n(y)}" for x, y in (pt(i, 100) for i in range(n)))
+    vals = [max(0, min(100, int(scores.get(k, 75)))) for k, _ in RADAR_AXES]
+    body = rings + f'<path class="gl" d="{spokes}"/>'
+    body += f'<polygon class="ms-poly" points="{poly([float(v) for v in vals])}"/>'
+    dots: list[str] = []
+    texts: list[str] = []
+    for i, ((_k, cn), v) in enumerate(zip(RADAR_AXES, vals)):
+        x, y = pt(i, float(v))
+        dots.append(f'<circle class="ms-dot" cx="{_n(x)}" cy="{_n(y)}" r="3.4"/>')
+        lx, ly = pt(i, 100.0, rad + 16.0)
+        if i == 0:
+            ly -= 5
+            anchor = "middle"
+        elif i in (2, 3):
+            ly += 8
+            anchor = "start" if lx > cx else "end"
+        elif lx > cx:
+            anchor = "start"
+        else:
+            anchor = "end"
+        texts.append(
+            f'<text class="ms-rl" x="{_n(lx)}" y="{_n(ly + 3)}" text-anchor="{anchor}">'
+            f'{_e(cn)} <tspan class="ms-rv">{v}</tspan></text>'
+        )
+    summary = f"{name} 五维优势雷达图：" + "，".join(f"{cn} {v}" for (_k, cn), v in zip(RADAR_AXES, vals))
+    return (
+        f'<svg class="ch ms-radar" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(summary)}">'
+        f'<title>{_e(summary)}</title>{body}{"".join(dots)}{"".join(texts)}</svg>'
+    )
+
+
+def _spec_chips(sp: dict[str, Any] | None) -> str:
+    sp = sp or {}
+    bits: list[str] = []
+    ctx = sp.get("context")
+    if isinstance(ctx, (int, float)) and ctx > 0:
+        bits.append(f"{MS.fmt_ctx(int(ctx))} 上下文")
+    if sp.get("reasoning"):
+        bits.append("深度思考")
+    if sp.get("vision"):
+        bits.append("可看图")
+    if sp.get("tool_call"):
+        bits.append("支持工具")
+    return "".join(f'<span class="ms-sp">{_e(b)}</span>' for b in bits[:4])
+
+
+def _min_std_cache(mp: dict[str, Any]) -> float | None:
+    caches = [
+        q.cache_cny for q in mp.get("rows") or []
+        if q.kind == "token" and q.lane == "standard" and not (q.free or q.welfare or q.anomaly)
+        and q.cache_cny is not None and q.cache_cny >= 0
+    ]
+    return min(caches) if caches else None
+
+
+def _save_badge(relay_v: float | None, off_v: float | None) -> str:
+    if not (relay_v and off_v and relay_v > 0 and off_v > 0):
+        return ""
+    pct = (1.0 - relay_v / off_v) * 100.0
+    if pct >= 15:
+        return f'<span class="badge ok">省 {pct:.0f}%</span>'
+    if pct <= -10:
+        return f'<span class="badge warn">高于官网</span>'
+    return '<span class="badge">近官网价</span>'
+
+
+# ---------------------------------------------------------------- homepage showcase
+def home_showcase(
+    model_pages: dict[str, Any],
+    specs: dict[str, dict[str, Any]],
+    cfg: dict[str, Any],
+    flagships: tuple[str, ...],
+) -> str:
+    """Interactive consumer Model Advantage Board for `/` (returns '' if no flagships indexed)."""
+    rate = float(cfg.get("usd_cny_rate", 7.25))
+    cards: list[str] = []
+    for canon in flagships:
+        mp = model_pages.get(canon)
+        if not mp:
+            continue
+        sp = specs.get(canon) or {}
+        cheap: P.Quote | None = mp.get("cheap") or mp.get("rec")
+        prof = profile_for(canon, mp.get("family") or P.classify_family(canon), sp, cheap)
+        in_cny = cheap.input_cny if (cheap and cheap.kind == "token") else None
+        out_cny = cheap.output_cny if (cheap and cheap.kind == "token") else None
+        cache_cny = _min_std_cache(mp)
+        rel_tasks = real_task_costs(in_cny, out_cny, cache_cny)
+
+        off_in = sp["in_usd"] * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
+        off_out = sp["out_usd"] * rate if isinstance(sp.get("out_usd"), (int, float)) and sp["out_usd"] > 0 else None
+        off_cache = sp["cache_usd"] * rate if isinstance(sp.get("cache_usd"), (int, float)) and sp["cache_usd"] >= 0 else None
+        off_tasks = real_task_costs(off_in, off_out, off_cache)
+
+        save_tag = _save_badge(rel_tasks["chat100"], off_tasks["chat100"])
+        cmp_svg = cost_compare_svg(rel_tasks["chat100"], off_tasks["chat100"], "聊 100 轮")
+        tags_attr = " ".join(prof["scenarios"])
+        best_pills = "".join(f'<span class="ms-use">{_e(b)}</span>' for b in prof["best_for"][:2])
+        spec_html = _spec_chips(sp)
+        cost_strip = (
+            '<div class="ms-tasks">'
+            f'<div title="按 15 万输入 + 3 万输出估算，采用当前常规按量最低价"><span>聊 100 轮</span><b>{_e(fmt_task_cny(rel_tasks["chat100"]))}</b></div>'
+            f'<div title="按 2 万输入 + 6 千输出估算（约 1 万汉字长文）"><span>读万字文</span><b>{_e(fmt_task_cny(rel_tasks["doc10k"]))}</b></div>'
+            f'<div title="按 50 万 token 编程对话估算（70% 缓存读 + 20% 输入 + 10% 输出）"><span>写代码 1 小时</span><b>{_e(fmt_task_cny(rel_tasks["code1h"]))}</b></div>'
+            '</div>'
+        )
+        cards.append(
+            f'<article class="ms-card tone-{_e(prof["tone"])}" data-ms-tags="{_e(tags_attr)}">'
+            f'<div class="ms-top">'
+            f'<div class="ms-id">{brand_icon_svg(prof["tone"])}'
+            f'<div><h3><a href="/model/{_e(mp["slug"])}/">{_e(prof["label"])}</a></h3>'
+            f'<span class="ms-role">{_e(prof["role"])}</span></div></div>'
+            f'{save_tag}</div>'
+            f'<p class="ms-tag">{_e(prof["tagline"])}</p>'
+            f'{mini_bars_svg(prof["scores"], prof["label"])}'
+            f'<div class="ms-uses">{best_pills}</div>'
+            f'{cmp_svg}'
+            f'{cost_strip}'
+            f'<div class="ms-foot"><div class="ms-specs">{spec_html}</div>'
+            f'<a class="ms-go" href="/model/{_e(mp["slug"])}/">看 {mp["n"]} 家报价 →</a></div>'
+            f'</article>'
+        )
+    if not cards:
+        return ""
+    tabs = "".join(
+        f'<button type="button" class="ms-tab{" on" if k == "all" else ""}" '
+        f'data-ms-tab="{_e(k)}" aria-pressed="{"true" if k == "all" else "false"}">{_e(lbl)}</button>'
+        for k, lbl in SCENARIO_TABS
+    )
+    return (
+        '<div class="ms-wrap" id="model-showcase">'
+        f'<div class="ms-tabs" role="group" aria-label="按使用目的筛选主力模型">{tabs}</div>'
+        f'<div class="ms-grid">{"".join(cards)}</div>'
+        '<p class="ms-note muted">花费按当前常规按量最低价实时换算（聊 100 轮≈18万 token；读万字文≈2.6万 token；写代码 1 小时≈50万 token 含 70% 缓存）；能力条为基于公开规格与主流定位的选型参考。</p>'
+        '</div>'
+    )
+
+
+# ---------------------------------------------------------------- model detail hero board
+def model_detail_board(
+    canon: str,
+    mp: dict[str, Any],
+    sp: dict[str, Any] | None,
+    cfg: dict[str, Any],
+) -> str:
+    """Consumer-friendly visual advantage dashboard for `/model/<slug>/`."""
+    sp = sp or {}
+    rate = float(cfg.get("usd_cny_rate", 7.25))
+    family = mp.get("family") or P.classify_family(canon)
+    cheap: P.Quote | None = mp.get("cheap") or mp.get("rec")
+    is_media = _is_media(canon, family, cheap)
+
+    if is_media:
+        call_cny = cheap.call_cny if (cheap and cheap.kind == "call") else None
+        per_10 = fmt_task_cny(call_cny * 10) if call_cny is not None else "—"
+        per_100 = fmt_task_cny(call_cny * 100) if call_cny is not None else "—"
+        per_1 = fmt_task_cny(call_cny) if call_cny is not None else "—"
+        kind_lbl = "视频生成模型" if family == "video" else ("语音 / 音频模型" if family == "audio" else "生图 / 视觉模型")
+        return (
+            '<div class="ms-hero tone-media">'
+            '<div class="ms-hero-media">'
+            f'{brand_icon_svg("media", is_media=True)}'
+            f'<div><span class="ms-role">{_e(kind_lbl)}</span>'
+            f'<p class="ms-hero-lead">按次计费更直观：不需要算 token，看单次出图/出片成本即可。</p></div>'
+            '</div>'
+            '<div class="ms-hero-costs">'
+            f'<div><small>生成 1 次（常规最低）</small><b>{_e(per_1)}</b></div>'
+            f'<div><small>连做 10 次</small><b>{_e(per_10)}</b></div>'
+            f'<div><small>批量做 100 次</small><b>{_e(per_100)}</b></div>'
+            '</div>'
+            '<p class="ms-avoid"><b>避坑提醒：</b>生图/视频类不同分辨率和时长差价极大，使用前请点开下方表格分组说明核对尺寸与是否按次包干。</p>'
+            '</div>'
+        )
+
+    prof = profile_for(canon, family, sp, cheap)
+    in_cny = cheap.input_cny if (cheap and cheap.kind == "token") else None
+    out_cny = cheap.output_cny if (cheap and cheap.kind == "token") else None
+    cache_cny = _min_std_cache(mp)
+    rel_tasks = real_task_costs(in_cny, out_cny, cache_cny)
+
+    off_in = sp["in_usd"] * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
+    off_out = sp["out_usd"] * rate if isinstance(sp.get("out_usd"), (int, float)) and sp["out_usd"] > 0 else None
+    off_cache = sp["cache_usd"] * rate if isinstance(sp.get("cache_usd"), (int, float)) and sp["cache_usd"] >= 0 else None
+    off_tasks = real_task_costs(off_in, off_out, off_cache)
+
+    radar = model_radar_svg(prof["scores"], prof["label"])
+    best_lis = "".join(f'<li>{_e(x)}</li>' for x in prof["best_for"])
+    src_note = (
+        "能力画像基于公开规格与主流实测定位整理" if prof["curated"]
+        else "能力画像按所属系列与公开规格估算，供普通选型参考"
+    )
+
+    def _tile(title: str, tip: str, key: str) -> str:
+        rv, ov = rel_tasks[key], off_tasks[key]
+        off_s = f'<small class="muted">官网约 {_e(fmt_task_cny(ov))}</small>' if ov is not None else ""
+        return (
+            f'<div title="{_e(tip)}"><span>{_e(title)}</span>'
+            f'<b>{_e(fmt_task_cny(rv))}</b>{off_s}</div>'
+        )
+
+    cache_tip = (
+        "按 50 万 token 编程对话估算（含 70% 缓存读，采用当前常规最低价）" if cache_cny is not None
+        else "按 50 万 token 编程对话估算（当前无公开缓存价，按常规输入/输出估算）"
+    )
+    tiles = (
+        _tile("日常聊 100 轮", "按 15 万输入 + 3 万输出估算，采用当前常规最低价", "chat100")
+        + _tile("读 / 译万字文", "按 2 万输入 + 6 千输出估算（约 1 万汉字长文）", "doc10k")
+        + _tile("写代码 1 小时", cache_tip, "code1h")
+    )
+    save_tag = _save_badge(rel_tasks["chat100"], off_tasks["chat100"])
+    return (
+        f'<div class="ms-hero tone-{_e(prof["tone"])}">'
+        f'<div class="ms-hero-left">{radar}</div>'
+        '<div class="ms-hero-right">'
+        f'<div class="ms-hero-head">{brand_icon_svg(prof["tone"])}'
+        f'<span class="ms-role">{_e(prof["role"])}</span>{save_tag}</div>'
+        f'<p class="ms-hero-lead">{_e(prof["tagline"])}</p>'
+        f'<div class="ms-fit"><b>最适合拿来做：</b><ul>{best_lis}</ul></div>'
+        f'<p class="ms-avoid"><b>避坑提醒：</b>{_e(prof["avoid"])}</p>'
+        '<div class="ms-cost-box">'
+        '<div class="ms-cost-h"><b>普通人花费换算</b><small class="muted">按常规最低价实时算</small></div>'
+        f'<div class="ms-hero-costs">{tiles}</div>'
+        '</div>'
+        f'<p class="ms-note muted">{_e(src_note)}；省钱指数按当前全网常规最低价实时计算。</p>'
+        '</div>'
+        '</div>'
+    )
