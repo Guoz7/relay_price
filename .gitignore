@@ -6,6 +6,7 @@ data/history/
 data/fetch-runs/
 data/probe-runs/
 data/probe-targets.local.json
+data/auth-targets.local.json
 data/*.log
 data/*.err
 data/alt-probe.json

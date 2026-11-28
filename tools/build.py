@@ -98,6 +98,19 @@ def ago(dt: datetime | None, now: datetime) -> str:
     return f"{int(s // 86400)} 天前"
 
 
+def ago_short(dt: datetime | None, now: datetime) -> str:
+    if not dt:
+        return "—"
+    s = max(0.0, (now - dt).total_seconds())
+    if s < 180:
+        return "刚刚"
+    if s < 3600:
+        return f"{int(s // 60)}m前"
+    if s < 86400:
+        return f"{int(s // 3600)}h前"
+    return f"{int(s // 86400)}天前"
+
+
 def money(v: float | None, cur: str = "¥") -> str:
     if v is None:
         return "—"
@@ -319,8 +332,10 @@ def price_key(q: P.Quote, cfg: dict[str, Any]) -> tuple:
 
 
 def is_stale(st: dict[str, Any], cfg: dict[str, Any], now: datetime) -> bool:
+    if int(st.get("consecutive_failures") or 0) >= 3:
+        return True
     f = st.get("fetched_at")
-    return bool(f and now - f > timedelta(days=int(cfg.get("stale_days", 7))))
+    return bool(f and now - f > timedelta(days=int(cfg.get("stale_days", 2))))
 
 
 def is_reliable_rec(q: P.Quote, st: dict[str, Any], cfg: dict[str, Any], now: datetime) -> bool:
@@ -1394,7 +1409,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     _log(f"compare inline data {CP.gz_size(cmp_payload) / 1024:.1f} KB gzipped ({len(cmp_payload['rows'])} stations)")
     CP.build_compare(site, cmp_payload)
     en_page.build_en(site, model_pages, stations, specs, len(closed_stations), helpers)
-    build_home(site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes)
+    build_home(site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs=specs)
     site.page("/404.html", "页面不存在", "页面不存在",
               '<section class="hero sm"><h1>页面不存在</h1><p class="lead">试试顶部搜索框，或 <a href="/scenes/">按场景选站</a> / <a href="/models/">浏览全部模型</a>。</p></section>', noindex=True)
     _log(f"rendered {len(site._pending)} HTML pages in memory, flushing to disk")
@@ -2837,11 +2852,99 @@ def build_about(site: Site, cfg: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------- home
-def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes) -> None:
+def _short_disc_badge(cny_in: float | None, off_in: float | None) -> str:
+    if not (cny_in and off_in and cny_in > 0 and off_in > 0):
+        return ""
+    pct = cny_in / off_in * 100.0
+    if pct < 10:
+        txt, cls = "<1折", "ok"
+    elif pct < 95:
+        txt, cls = f"{pct / 10:.1f}折", "ok" if pct < 60 else ""
+    elif pct <= 105:
+        txt, cls = "近官网", ""
+    else:
+        txt, cls = f"{pct / 100:.1f}x", "warn"
+    return f'<span class="badge {cls} card-disc">{txt}</span>'
+
+
+def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], specs: dict[str, Any], cfg: dict[str, Any], now: datetime) -> str:
+    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rows = []
+    for idx_i, canon in enumerate(FLAGSHIP_MODELS):
+        mp = model_pages.get(canon)
+        if not mp:
+            continue
+        sp = specs.get(canon) or {}
+        off_in = sp.get("in_usd") * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
+        off_out = sp.get("out_usd") * rate if isinstance(sp.get("out_usd"), (int, float)) and sp["out_usd"] > 0 else None
+        off_txt = f"{money(off_in)} / {money(off_out)}" if off_in is not None else "—"
+
+        std_tok = [q for q in mp["rows"] if q.kind == "token" and q.lane == "standard" and not (q.free or q.welfare or q.anomaly) and q.input_cny is not None]
+        med_in = mp.get("median_in")
+        outs = sorted(q.output_cny for q in std_tok if q.output_cny is not None)
+        med_out = outs[len(outs) // 2] if outs else None
+        med_txt = f"{money(med_in)} / {money(med_out)}" if med_in is not None else "—"
+
+        caches = [q.cache_cny for q in std_tok if q.cache_cny is not None and q.cache_cny >= 0]
+        min_cache = min(caches) if caches else None
+        cache_txt = ("免费" if min_cache == 0 else money(min_cache)) if min_cache is not None else "—"
+
+        r, c = mp["rec"], mp["cheap"]
+        if c and c.kind == "token" and c.input_cny is not None:
+            disc = _short_disc_badge(c.input_cny, off_in)
+            cheap_txt = f'<b>{money(c.input_cny)}</b> / {money(c.output_cny)} {disc}'
+        else:
+            cheap_txt = "—"
+
+        if r and r.domain in stations:
+            st = stations[r.domain]
+            sc = st["score"]
+            conf = '<span class="badge ok">实扣核验</span>' if (sc.stage == 2 and not sc.cap_reason) else '<span class="badge">公开价</span>'
+            fresh = ago_short(st.get("fetched_at"), now)
+            rec_in = r.input_cny if r.kind == "token" else r.call_cny
+            rec_cell = (
+                f'{grade_badge(sc.total)} <a href="/site/{E(r.domain)}/">{E(st["display_name"][:14])}</a> '
+                f'<small>{money(rec_in)} · {E(fresh)}</small> {conf}'
+            )
+            chk_btn = (
+                f'<button type="button" class="btn sm live-chk" data-live-check="{E(r.domain)}" '
+                f'data-live-idx="{idx_i}" data-live-in="{rec_in if rec_in is not None else ""}">实时核价</button>'
+            )
+        else:
+            rec_cell = '<span class="muted">—</span>'
+            chk_btn = '<span class="muted">—</span>'
+
+        rows.append(
+            f'<tr>'
+            f'<td class="mn"><a href="/model/{mp["slug"]}/"><code>{E(canon)}</code></a> <small>{mp["n"]}家</small></td>'
+            f'<td class="n muted">{off_txt}</td>'
+            f'<td class="n">{med_txt}</td>'
+            f'<td class="n hl">{cheap_txt}</td>'
+            f'<td class="n">{cache_txt}</td>'
+            f'<td class="fx-rec">{rec_cell}</td>'
+            f'<td class="fx-op">{chk_btn}</td>'
+            f'</tr>'
+        )
+    if not rows:
+        return ""
+    return (
+        '<div class="tbl-wrap"><table class="plain fx-tbl">'
+        '<thead><tr><th>旗舰模型</th><th class="n">官网原价 (入/出)</th><th class="n">全网中位</th>'
+        '<th class="n">常规最低 (相对官网)</th><th class="n">缓存读最低</th><th>常规推荐站 · 鲜活度</th><th>实时核价</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table></div>'
+    )
+
+
+def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs: dict[str, Any] | None = None) -> None:
+    specs = specs or {}
+    rate = float(cfg.get("usd_cny_rate", 7.25))
     hot = sorted(model_pages.items(), key=lambda kv: -kv[1]["n"])[: int(cfg.get("hot_models_count", 24))]
     cards = []
     for canon, mp in hot:
         r, c = mp["rec"], mp["cheap"]
+        sp = specs.get(canon) or {}
+        off_in = sp.get("in_usd") * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
+        disc = _short_disc_badge(c.input_cny, off_in) if (c and c.kind == "token" and c.input_cny is not None) else ""
         rec_name = stations[r.domain]["display_name"] if r else ""
         rec = (f'<div class="rc">{grade_badge(r.score)} <span title="{E(rec_name)}">推荐 {E(rec_name)}</span> '
                f'<small>{money(r.input_cny if r.kind == "token" else r.call_cny)}{"" if r.kind == "token" else "/次"}</small></div>') if r else ""
@@ -2853,69 +2956,82 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
                  f'<span class="pr-p"><b>{money(c.output_cny)}</b><small>输出</small></span>')
         else:
             p = f'<span class="pr-k">最低</span><span class="pr-p"><b>{money(c.call_cny)}</b><small>/次</small></span>'
-        cards.append(f'<a class="card" href="/model/{mp["slug"]}/"><code title="{E(canon)}">{E(canon)}</code>{rec}<div class="pr">{p}</div><div class="meta">{mp["n"]} 家站点</div></a>')
+        caches = [q.cache_cny for q in mp["rows"] if q.kind == "token" and q.lane == "standard" and not (q.free or q.welfare or q.anomaly) and q.cache_cny is not None and q.cache_cny > 0]
+        meta_bits = [f'{mp["n"]} 家']
+        if caches:
+            meta_bits.append(f'缓 {money(min(caches))}')
+        if mp.get("lastmod"):
+            meta_bits.append(ago_short(mp["lastmod"], site.now))
+        cards.append(
+            f'<a class="card" href="/model/{mp["slug"]}/">'
+            f'<div class="card-h"><code title="{E(canon)}">{E(canon)}</code>{disc}</div>'
+            f'{rec}<div class="pr">{p}</div><div class="meta">{" · ".join(meta_bits)}</div></a>'
+        )
     fam_nav = " ".join(f'<a class="chip" href="/family/{f}/">{E(P.FAMILY_LABELS.get(f, f))} <small>{len(fam_models[f])}</small></a>' for f in fam_order)
-    scene_cards = "".join(
-        f'<a class="card scene-card" href="/scenes/{sc["slug"]}/"><b>{E(sc["name"])}</b><p class="muted">{E(sc.get("card") or sc["tagline"])}</p></a>'
-        for sc in scenes.SCENES
-    )
-    recent = sorted([c for c in changes if c["type"] in ("down", "up", "new")], key=lambda x: x.get("run_at") or "", reverse=True)[:8]
+    scene_links = " ".join(f'<a class="chip" href="/scenes/{sc["slug"]}/">{E(sc["name"])}</a>' for sc in scenes.SCENES)
     canon_slug = {c: mp["slug"] for c, mp in model_pages.items()}
-    chg = "".join(
-        f'<li><span class="badge {CHG_LABEL[c["type"]][1]}">{CHG_LABEL[c["type"]][0]}</span> '
-        f'{E((stations.get(c["domain"]) or {}).get("display_name") or c["domain"])} · '
-        + (f'<a href="/model/{canon_slug[P.canonical_model(c["model"])]}/"><code>{E(c["model"])}</code></a>' if P.canonical_model(c["model"]) in canon_slug else f'<code>{E(c["model"])}</code>')
-        + f' <small>{_chg_price(c.get("old"))} → {_chg_price(c.get("new"))}</small></li>'
-        for c in recent
-    )
+
+    def _chg_items(types: tuple[str, ...], limit: int = 8) -> str:
+        items = sorted([c for c in changes if c["type"] in types], key=lambda x: x.get("run_at") or "", reverse=True)[:limit]
+        return "".join(
+            f'<li><span class="badge {CHG_LABEL[c["type"]][1]}">{CHG_LABEL[c["type"]][0]}</span> '
+            f'{E((stations.get(c["domain"]) or {}).get("display_name") or c["domain"])} · '
+            + (f'<a href="/model/{canon_slug[P.canonical_model(c["model"])]}/"><code>{E(c["model"])}</code></a>' if P.canonical_model(c["model"]) in canon_slug else f'<code>{E(c["model"])}</code>')
+            + f' <small>{_chg_price(c.get("old"))} → {_chg_price(c.get("new"))}</small></li>'
+            for c in items
+        )
+
+    chg_down = _chg_items(("down", "new"), 7)
+    chg_up = _chg_items(("up",), 7)
     latest = max(st["fetched_at"] for st in stations.values())
+    fresh_24h = sum(1 for st in stations.values() if not is_stale(st, cfg, site.now))
     n_stage2 = sum(1 for st in stations.values() if st["score"].stage == 2 and not st["score"].cap_reason)
+    matrix_html = _flagship_matrix(model_pages, stations, specs, cfg, site.now)
     desc = cfg["description"]
+    sec_matrix = (
+        f'<section class="sec-block">'
+        f'{DB.section_head("01", "6 大旗舰模型实时比价", "人民币 / 百万 token · 对比官网原价与全网中位，右侧可秒级现抓核对", "sec-matrix", "<a class=\"more\" href=\"/compare/\">并排对比 →</a>")}'
+        f'{matrix_html}</section>'
+    ) if matrix_html else ""
+    s_hot, s_chg, s_top = ("02", "03", "04") if matrix_html else ("01", "02", "03")
     body = f"""
 {DB.fav_bar()}
 <section class="hero">
   <h1>{E(cfg.get('site_tagline', site.name))}</h1>
-  <p class="lead">收录 <b>{len(stations)}</b> 家公开报价站（另含 {len(closed_stations)} 家闭源档案）与 <b>{len(model_pages)}</b> 个型号。展开多分组价差、支持协议与 7:2:1 缓存成本；未实测站点统一封顶 B 级（74 分）{f"，当前已有 {n_stage2} 家通过 Stage 2 实测认证" if n_stage2 else ""}。更新于 {E(fmt_cst(latest))}。</p>
+  <p class="hero-meta"><b>{fresh_24h}</b>/{len(stations)} 家 48h 鲜活报价 · <b>{len(model_pages)}</b> 个型号 · <b>{len(closed_stations)}</b> 家闭源建档{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
   <div class="search big" role="search">
     <input id="q2" type="search" placeholder="输入中转站名、域名或模型名，如 老张 / aiberm.com / claude-sonnet-5-5" autocomplete="off" aria-label="搜索中转站或模型">
     <div id="sug2" class="sug" hidden></div>
   </div>
   <div id="home-sa" class="home-sa" hidden aria-live="polite"></div>
   <div class="tool-strip">
-    <a class="tool-card info" href="/verify/"><b>查中转站分析 &amp; 上传 Key 测模型 →</b><span>输入站名或网址秒看靠谱度分析；粘贴/上传 API Key 自动拉取可用模型，一键批量测速防掉包，并支持 L1–L3 深度验真</span></a>
-    <a class="tool-card ok" href="/calc/"><b>月度成本算账与主备选站 →</b><span>对比官网直连 vs 常规中转 vs 80/20 混合路由，自动搭配 1 主 + 1 备独立站点</span></a>
-    <a class="tool-card" href="/stations/"><b>站点高级档案与排行 →</b><span>查看 30 日价格稳定性、域名注册时长、全球流量榜排名与 GitHub 实测评价</span></a>
+    <a class="tool-card info" href="/verify/"><b>查中转站分析 &amp; 上传 Key 测模型 →</b><span>查靠谱度 · 自动拉模型 · 测速防掉包 · 实扣核价</span></a>
+    <a class="tool-card ok" href="/calc/"><b>月度成本算账 →</b><span>官网 vs 中转 vs 80/20 混合路由</span></a>
+    <a class="tool-card" href="/stations/"><b>靠谱度排行 &amp; 对比 →</b><span>省钱 vs 靠谱分布图 · 多站逐行比价</span></a>
   </div>
   <div class="chips">{fam_nav}</div>
 </section>
+{sec_matrix}
 <section class="sec-block">
-  {DB.section_head("01", "热门模型实时低价", "常规按量推荐 + 常规最低价（每百万 token · 人民币），已隔离逆向与特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a>')}
+  {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 已剔除超 48h 未同步及逆向/特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}
   <div class="cards">{''.join(cards)}</div>
+  <div class="chips" style="margin-top:14px"><span class="muted" style="align-self:center;font-size:13px">按软件选站：</span>{scene_links}</div>
 </section>
 <section class="sec-block">
-  {DB.section_head("02", "按你的场景选站", "写代码、日常聊天、Codex 还是生图？按你在用的软件直接看对应的常规推荐与真实缓存成本", "sec-scenes", '<a class="more" href="/scenes/">全部场景 →</a><a class="more" href="/calc/">月度成本算账 →</a>')}
-  <div class="cards scene-cards">{scene_cards}</div>
-</section>
-<section class="sec-block">
-  {DB.section_head("03", "近期调价动态", "每次刷新自动比对上一版公开价目，涨价、降价和上新一目了然", "sec-changes", '<a class="more" href="/changes/">全部调价 →</a>')}
+  {DB.section_head(s_chg, "最新调价监控", "每次刷新自动比对上一版报价", "sec-changes", '<a class="more" href="/changes/">全部调价 →</a>')}
   <div class="two">
   <div class="plain-card">
-    <h3>最新调价</h3>
-    {('<ul class="chg">' + chg + '</ul>') if chg else '<p class="muted">已建立当前版本快照，下一次刷新后显示调价记录。</p>'}
+    <h3>最新降价 / 上新</h3>
+    {('<ul class="chg">' + chg_down + '</ul>') if chg_down else '<p class="muted">本轮暂无降价或上新记录。</p>'}
   </div>
   <div class="plain-card">
-    <h3>怎么避开低价坑站</h3>
-    <ul class="tips">
-      <li><b>未实测不发 A/S 牌</b>：仅有公开数据的站点封顶 Stage 1（B 级 74 分），真金白银探针连续达标才解锁 A/S。</li>
-      <li><b>常规区隔离逆向/特惠组</b>：自称 Kiro/Cursor/逆向/特惠及未核实极端低价不进常规 Top 3，展开行内分组可看全貌。</li>
-      <li><b>按真实协议与缓存算账</b>：一键筛选 Anthropic / Responses 协议，切换 7:2:1 编程缓存成本。</li>
-    </ul>
-    <p><a href="/about/">完整评分方法与利益披露 →</a></p>
+    <h3>最新涨价预警</h3>
+    {('<ul class="chg">' + chg_up + '</ul>') if chg_up else '<p class="muted">本轮暂无涨价预警。</p>'}
   </div>
   </div>
 </section>
 <section class="sec-block">
-  {DB.section_head("04", "综合靠谱 Top 10", "按在线、资历、价格透明、防暗涨等七维公开信号综合打分，未实测站最高 B 级", "sec-top", '<a class="more" href="/stations/">完整排行 →</a>')}
+  {DB.section_head(s_top, "综合靠谱 Top 10", "七维公开信号综合打分，未实测最高 B 级", "sec-top", '<a class="more" href="/stations/">完整排行 →</a>')}
   {station_rank_table(stations, {}, site.now, limit=10, compact=True)}
 </section>"""
     site.page(

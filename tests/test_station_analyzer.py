@@ -13,8 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+import adapters  # noqa: E402
 import build as B  # noqa: E402
 import pricing as P  # noqa: E402
+import refresh as RF  # noqa: E402
 import scoring as S  # noqa: E402
 import verify_dist as VD  # noqa: E402
 import verify_page as VP  # noqa: E402
@@ -138,6 +140,52 @@ class StationIndexAndUiTests(unittest.TestCase):
         self.assertIn("minmax(260px,1fr)", css)
         self.assertIn(".card{display:flex;flex-direction:column;min-width:0;overflow:hidden", css)
         self.assertNotIn("inset:-18px -24px auto", css)
+
+    def test_openrouter_adapter_freshness_and_flagship_matrix(self):
+        # OpenRouter per-token USD adapter
+        or_raw = {"data": [{"id": "anthropic/claude-sonnet-4.5", "pricing": {
+            "prompt": "0.000003", "completion": "0.000015", "input_cache_read": "0.0000003", "input_cache_write": "0.00000375",
+        }}]}
+        ad = adapters.adapt(or_raw)
+        self.assertIsNotNone(ad)
+        pr, st_ov, sys_name = ad
+        self.assertEqual(sys_name, "openrouter")
+        self.assertEqual(st_ov["price"], 7.25)
+        row = pr["data"][0]
+        self.assertAlmostEqual(row["model_ratio"], 1.5, places=6)
+        self.assertAlmostEqual(row["completion_ratio"], 5.0, places=6)
+        self.assertAlmostEqual(row["cache_ratio"], 0.1, places=6)
+        self.assertAlmostEqual(row["create_cache_ratio"], 1.25, places=6)
+
+        # Freshness rule: consecutive_failures >= 3 -> stale even if timestamp recent
+        self.assertTrue(B.is_stale({"fetched_at": NOW, "consecutive_failures": 3}, {"stale_days": 2}, NOW))
+        self.assertFalse(B.is_stale({"fetched_at": NOW, "consecutive_failures": 1}, {"stale_days": 2}, NOW))
+
+        # Hot domain selector keeps healthy domains ahead of failing ones
+        hot = RF.select_hot_domains(["bad.com", "good.com", "never.com"], {
+            "bad.com": {"last_success_at": "2026-11-28T00:00:00Z", "consecutive_failures": 5},
+            "good.com": {"last_success_at": "2026-11-28T10:00:00Z", "consecutive_failures": 0},
+        }, 2)
+        self.assertEqual(hot[0], "good.com")
+
+        # Dense homepage flagship matrix & zero static textbook prose
+        site = DummySite()
+        dims = [S.Dim(k, 80.0, "ok") for k in S.DIM_ORDER]
+        sc = S.station_score(dims, S.DEFAULT_STATION_WEIGHTS, attempts=10)
+        S.assign_percentiles([sc])
+        st = {"display_name": "Aiberm", "score": sc, "fetched_at": NOW, "parsed": 5, "groups": [], "endpoints": ["anthropic"]}
+        q = P.Quote(domain="aiberm.com", model="claude-sonnet-5-5", canonical="claude-sonnet-5-5", family="claude",
+                    kind="token", group="default", group_ratio=1.0, group_desc="", input_cny=3.0, output_cny=15.0, cache_cny=0.3)
+        mp = {"claude-sonnet-5-5": {"slug": "claude-sonnet-5-5", "rows": [q], "n": 120, "family": "claude",
+                                    "rec": q, "cheap": q, "median_in": 4.0, "indexed": True, "lastmod": NOW}}
+        specs = {"claude-sonnet-5-5": {"in_usd": 2.0, "out_usd": 10.0}}
+        B.build_home(site, site.cfg, mp, {"aiberm.com": st}, {}, [], {}, [], specs=specs)
+        body = site.pages["/"]["body"]
+        self.assertIn("6 大旗舰模型实时比价", body)
+        self.assertIn("data-live-check=", body)
+        self.assertIn("最新降价 / 上新", body)
+        self.assertIn("最新涨价预警", body)
+        self.assertNotIn("怎么避开低价坑站", body)
 
 
 class EdgeFunctionsNodeTests(unittest.TestCase):
@@ -390,6 +438,67 @@ process.stdout.write(JSON.stringify({ okHop, evilHop, verifyRedir: JSON.parse(ve
         self.assertFalse(res["evilHop"]["reachable"])
         self.assertFalse(res["verifyRedir"]["ok"])
         self.assertFalse(res["leaked"])
+
+    def test_verify_js_billing_probe_delta_and_drift(self):
+        res = self._run_node(r"""
+import * as V from './verify.mjs';
+
+const SECRET = 'sk-billing-probe-secret-123456';
+let usageReads = 0;
+globalThis.fetch = async (url, opts) => {
+  if (opts.redirect !== 'manual') throw new Error('must be manual');
+  if (url.includes('/v1/dashboard/billing/usage')) {
+    usageReads++;
+    // Before: 100.00 cents ($1.00); After: 100.014 cents ($1.00014 => delta $0.00014)
+    return new Response(JSON.stringify({ total_usage: usageReads === 1 ? 100.0 : 100.014 }), { status: 200 });
+  }
+  if (url.includes('/v1/dashboard/billing/subscription')) {
+    return new Response(JSON.stringify({ hard_limit_usd: 10.0 }), { status: 200 });
+  }
+  if (url.endsWith('/api/status')) {
+    return new Response(JSON.stringify({ data: { price: 1.0 } }), { status: 200 });
+  }
+  if (url.endsWith('/api/pricing')) {
+    // claude-sonnet-5-5: model_ratio=1.5 -> $3/1M in, completion_ratio=5 -> $15/1M out
+    return new Response(JSON.stringify({
+      data: [{ model_name: 'claude-sonnet-5-5', quota_type: 0, model_ratio: 1.5, completion_ratio: 5, enable_groups: ['default'] }],
+      group_ratio: { default: 1.0 },
+    }), { status: 200 });
+  }
+  if (url.endsWith('/v1/messages')) {
+    const ans = String(V.buildChallenge('fingerprint', 77).answer);
+    // Expected: 20/1e6 * 3 + 5/1e6 * 15 = 0.00006 + 0.000075 = $0.000135 -> charged $0.00014 (+3.7% ok!)
+    return new Response(JSON.stringify({
+      id: 'msg_01AbCdEfGh123',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-sonnet-5-5',
+      content: [{ type: 'text', text: ans }],
+      usage: { input_tokens: 20, output_tokens: 5 },
+    }), { status: 200 });
+  }
+  return new Response('not found', { status: 404 });
+};
+
+const raw = await (await V.onRequestPost({
+  request: new Request('https://agentied.work/api/verify', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'billing_probe', base_url: 'https://bill.relay.test', api_key: SECRET, model: 'claude-sonnet-5-5', seed: 77 }),
+  }),
+})).text();
+const over = V.computeBillingDrift({ beforeCents: 0, afterCents: 0.03, inTokens: 20, outTokens: 5, displayedInUsd: 3, displayedOutUsd: 15, topupPrice: 1 });
+process.stdout.write(JSON.stringify({ bp: JSON.parse(raw), leaked: raw.includes(SECRET), over }));
+""")
+        bp = res["bp"]
+        self.assertTrue(bp["ok"])
+        self.assertTrue(bp["billing_api_supported"])
+        self.assertEqual(bp["level"], "ok")
+        self.assertAlmostEqual(bp["charged_usd"], 0.00014, places=6)
+        self.assertAlmostEqual(bp["expected_usd"], 0.000135, places=6)
+        self.assertLess(abs(bp["drift_pct"]), 10.0)
+        self.assertFalse(res["leaked"])
+        self.assertEqual(res["over"]["level"], "danger")
+        self.assertGreater(res["over"]["drift_pct"], 100.0)
 
 
 if __name__ == "__main__":

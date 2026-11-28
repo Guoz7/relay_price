@@ -121,7 +121,47 @@ def public_schema(j: Any) -> Result | None:
     return {"data": rows, "group_ratio": {}, "usable_group": {}}, status, f"public-schema-{cur.lower()}"
 
 
-ADAPTERS = (newapi, voapi, legacy_ratio_maps, public_schema)
+def openrouter(j: Any) -> Result | None:
+    """OpenRouter public model feed (`https://openrouter.ai/api/v1/models`): per-token USD prompt/completion/cache."""
+    arr = j.get("data") if isinstance(j, dict) else None
+    if not (isinstance(arr, list) and arr and isinstance(arr[0], dict) and "id" in arr[0] and isinstance(arr[0].get("pricing"), dict)):
+        return None
+    rows = []
+    for m in arr:
+        if not isinstance(m, dict) or not m.get("id") or not isinstance(m.get("pricing"), dict):
+            continue
+        pr = m["pricing"]
+        p_tok = _num(pr.get("prompt"))
+        c_tok = _num(pr.get("completion"))
+        if p_tok is None or p_tok < 0:
+            continue
+        in_usd = p_tok * 1_000_000.0
+        out_usd = (c_tok * 1_000_000.0) if (c_tok is not None and c_tok >= 0) else in_usd
+        cr_tok = _num(pr.get("input_cache_read"))
+        cw_tok = _num(pr.get("input_cache_write"))
+        if in_usd == 0 and out_usd == 0:
+            continue
+        mr = in_usd / 2.0
+        comp = (out_usd / in_usd) if in_usd > 0 else 1.0
+        row: dict[str, Any] = {
+            "model_name": str(m["id"]),
+            "quota_type": 0,
+            "model_ratio": mr,
+            "completion_ratio": comp,
+            "enable_groups": ["default"],
+        }
+        if cr_tok is not None and cr_tok >= 0 and in_usd > 0:
+            row["cache_ratio"] = (cr_tok * 1_000_000.0) / in_usd
+        if cw_tok is not None and cw_tok > 0 and in_usd > 0:
+            row["create_cache_ratio"] = (cw_tok * 1_000_000.0) / in_usd
+        rows.append(row)
+    if not rows:
+        return None
+    status = {"system_name": "OpenRouter", "price": 7.25, "usd_exchange_rate": 7.25, "quota_display_type": "USD", "quota_per_unit": 500000}
+    return {"data": rows, "group_ratio": {"default": 1.0}, "usable_group": {"default": "官方按量 (USD)"}}, status, "openrouter"
+
+
+ADAPTERS = (newapi, voapi, legacy_ratio_maps, public_schema, openrouter)
 
 
 def adapt(j: Any) -> Result | None:

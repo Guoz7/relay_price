@@ -41,6 +41,7 @@ SEEDS = ROOT / "seeds.txt"
 STATE = DATA / "stations-state.json"
 RUNS = DATA / "fetch-runs"
 ENDPOINTS = DATA / "endpoints.json"  # domain -> pricing URL when it is not https://<domain>/api/pricing
+AUTH_TARGETS = DATA / "auth-targets.local.json"  # local-only (.gitignored) authenticated targets (never committed)
 HUB_DB = ROOT.parent / "priceai-research" / "data" / "relay-hub.sqlite3"
 CONFIG = ROOT / "config.json"
 
@@ -124,8 +125,11 @@ def cmd_seed_from_hub(args: argparse.Namespace) -> None:
     print(f"seeds: {len(existing)} existing + {len(extra)} new from hub = {len(existing) + len(extra)}")
 
 
-def _get(url: str, ua: str, timeout: float) -> tuple[int | None, bytes, str | None]:
-    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "application/json"})
+def _get(url: str, ua: str, timeout: float, extra_headers: dict[str, str] | None = None) -> tuple[int | None, bytes, str | None]:
+    hdrs = {"User-Agent": ua, "Accept": "application/json"}
+    if extra_headers:
+        hdrs.update(extra_headers)
+    req = urllib.request.Request(url, headers=hdrs)
     ctx = ssl.create_default_context()
     try:
         deadline = time.time() + timeout * 4  # hard cap for slow-drip responses
@@ -159,17 +163,70 @@ def load_endpoints() -> dict[str, str]:
     return json.loads(ENDPOINTS.read_text(encoding="utf-8")) if ENDPOINTS.exists() else {}
 
 
-def fetch_one(domain: str, ua: str, timeout: float, pricing_url: str | None = None) -> dict[str, Any]:
-    pricing_url = pricing_url or f"https://{domain}/api/pricing"
+def load_auth_targets() -> dict[str, dict[str, Any]]:
+    """Optional secret-free-at-rest auth config (local gitignored file or RELAY_AUTH_TARGETS_JSON env var).
+
+    Format: {domain: {access_token, user_id?, cookie?, pricing_url?, real_topup_cny_per_usd?}}
+    Credentials are sent in HTTP headers only and NEVER written into snapshots, logs or dist/.
+    """
+    raw = os.environ.get("RELAY_AUTH_TARGETS_JSON", "").strip()
+    doc: Any = None
+    if raw:
+        try:
+            doc = json.loads(raw)
+        except ValueError:
+            doc = None
+    elif AUTH_TARGETS.exists():
+        try:
+            doc = json.loads(AUTH_TARGETS.read_text(encoding="utf-8"))
+        except ValueError:
+            doc = None
+    if not isinstance(doc, dict):
+        return {}
+    return {norm_domain(k): v for k, v in doc.items() if norm_domain(k) and isinstance(v, dict)}
+
+
+def select_hot_domains(domains: list[str], state: dict[str, Any], top_n: int) -> list[str]:
+    """Pick the top N active stations for fast hourly refresh (recently healthy & earliest-seeded first)."""
+    if top_n <= 0 or top_n >= len(domains):
+        return domains
+    seed_pos = {d: i for i, d in enumerate(domains)}
+
+    def rank(d: str) -> tuple:
+        st = state.get(d) or {}
+        fails = int(st.get("consecutive_failures") or 0)
+        has_ok = 0 if st.get("last_success_at") else 1
+        return (has_ok, 0 if fails == 0 else (1 if fails < 3 else 2), seed_pos.get(d, 999999))
+
+    return sorted(domains, key=rank)[:top_n]
+
+
+def fetch_one(
+    domain: str,
+    ua: str,
+    timeout: float,
+    pricing_url: str | None = None,
+    auth: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    auth = auth or {}
+    pricing_url = auth.get("pricing_url") or pricing_url or f"https://{domain}/api/pricing"
     sp = urlsplit(pricing_url)
     origin = f"{sp.scheme}://{sp.netloc}"
+    extra: dict[str, str] = {}
+    if auth.get("access_token"):
+        tok = str(auth["access_token"]).strip()
+        extra["Authorization"] = tok if tok.lower().startswith("bearer ") else f"Bearer {tok}"
+    if auth.get("user_id") is not None and str(auth["user_id"]).strip():
+        extra["New-Api-User"] = str(auth["user_id"]).strip()
+    if auth.get("cookie"):
+        extra["Cookie"] = str(auth["cookie"]).strip()
     t0 = time.time()
     st_code, st_body, st_err = _get(f"{origin}/api/status", ua, timeout)
     status = None
     sj = _json(st_body) if st_body else None
     if isinstance(sj, dict):
         status = sj.get("data") if isinstance(sj.get("data"), dict) else sj
-    pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout)
+    pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra) if extra else _get(pricing_url, ua, timeout)
     pricing = None
     system = None
     pj = _json(pr_body) if pr_body else None
@@ -178,6 +235,9 @@ def fetch_one(domain: str, ua: str, timeout: float, pricing_url: str | None = No
         pricing, st_override, system = ad
         if st_override:
             status = {**(status or {}), **st_override}
+        real_topup = auth.get("real_topup_cny_per_usd")
+        if isinstance(real_topup, (int, float)) and not isinstance(real_topup, bool) and 0.05 <= real_topup <= 20.0:
+            status = {**(status or {}), "price": float(real_topup), "verified_topup_cny": True}
     elif pr_code == 200 and not pr_err:
         if pj is None:
             pr_err = "非 JSON 响应"  # usually an HTML page (SPA fallback) served on /api/pricing
@@ -316,13 +376,21 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     RAW.mkdir(parents=True, exist_ok=True)
     RUNS.mkdir(parents=True, exist_ok=True)
     state: dict[str, Any] = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+    auth_targets = load_auth_targets()
+    top_n = int(getattr(args, "top", 0) or 0)
+    if not args.only and top_n > 0:
+        hot = select_hot_domains(domains, state, top_n)
+        for d in auth_targets:
+            if d in domains and d not in hot:
+                hot.append(d)
+        domains = hot
     run_at = now_iso()
     ok = fail = 0
     log: list[dict[str, Any]] = []
     t0 = time.time()
     endpoints = load_endpoints()
     with nowait_pool(args.workers) as ex:
-        futs = {ex.submit(fetch_one, d, ua, args.timeout, endpoints.get(d)): d for d in domains}
+        futs = {ex.submit(fetch_one, d, ua, args.timeout, endpoints.get(d), auth_targets.get(d)): d for d in domains}
         for i, fut in enumerate(safe_completed(futs, args.deadline), 1):
             d = futs[fut]
             try:
@@ -466,6 +534,7 @@ def main() -> None:
     s.set_defaults(func=cmd_seed_from_hub)
     f = sub.add_parser("fetch")
     f.add_argument("--only", nargs="*")
+    f.add_argument("--top", type=int, default=0, help="refresh only top N active stations (fast hourly mode)")
     f.add_argument("--workers", type=int, default=24)
     f.add_argument("--timeout", type=float, default=10.0)
     f.set_defaults(func=cmd_fetch)

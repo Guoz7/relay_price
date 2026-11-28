@@ -867,4 +867,53 @@
     if (gh) gh.addEventListener("click", function (e) { if (gh.getAttribute("aria-disabled")) e.preventDefault(); });
     copyBtn.addEventListener("click", function () { copyText(out.textContent, copyBtn, copyLabel); });
   }
+
+  // ---------- 1-click inline live price check via POST /api/analyze
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("button[data-live-check]") : null;
+    if (!btn || btn.disabled) return;
+    var dom = btn.getAttribute("data-live-check");
+    var fIdx = btn.getAttribute("data-live-idx");
+    var snapIn = parseFloat(btn.getAttribute("data-live-in") || "");
+    if (!dom) return;
+    btn.disabled = true;
+    btn.textContent = "核价中…";
+    fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: dom })
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        var td = btn.parentElement;
+        if (!res.ok || !res.data || !res.data.reachable) {
+          btn.disabled = false;
+          btn.textContent = "不可达 · 重试";
+          return;
+        }
+        var d = res.data;
+        var ms = d.pricing_ms || d.status_ms || 0;
+        var hit = null;
+        if (fIdx !== null && fIdx !== "" && Array.isArray(d.flagships)) {
+          var want = Number(fIdx);
+          d.flagships.forEach(function (row) { if (row[0] === want) hit = row; });
+        }
+        var html = "";
+        if (hit && isFinite(snapIn) && snapIn > 0) {
+          var diffPct = Math.abs((hit[1] - snapIn) / snapIn) * 100;
+          if (diffPct <= 3) {
+            html = '<span class="badge ok">✓ 实时一致</span> <small>' + ms + 'ms</small>';
+          } else {
+            html = '<span class="badge warn">实时 ' + money(hit[1]) + '</span> <small>' + (hit[1] > snapIn ? "涨" : "降") + Math.round(diffPct) + '%</small>';
+          }
+        } else if (hit) {
+          html = '<span class="badge ok">实时 ' + money(hit[1]) + '</span> <small>' + ms + 'ms</small>';
+        } else {
+          html = '<span class="badge ok">✓ 在线</span> <small>' + d.model_count + '款 · ' + ms + 'ms</small>';
+        }
+        if (td) td.innerHTML = html;
+      }, function () {
+        btn.disabled = false;
+        btn.textContent = "核价失败 · 重试";
+      });
+  });
 })();

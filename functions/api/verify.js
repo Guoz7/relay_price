@@ -1821,6 +1821,7 @@ async function runQuickProbe(ctx, requested) {
     http_status: ev.http_status ?? 200,
     ttfb_ms: tel.ttfb_ms ?? null,
     total_ms: tel.total_ms ?? fp.ms ?? null,
+    input_tokens: inputTokens(protocol, { usage: ev.usage, usageMetadata: ev.usage }),
     output_tokens: tel.output_tokens ?? null,
     tok_per_sec: tel.tok_per_sec ?? null,
     returned_model: ev.returned_model ?? null,
@@ -1829,6 +1830,210 @@ async function runQuickProbe(ctx, requested) {
     diagnosis: diag.diagnosis,
     summary: fp.summary,
     error: ev.error || null,
+  };
+}
+
+// ------------------------------------------------------------------ real billing-drift probe (pre/post usage delta)
+
+function billingDateRange() {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const tomorrow = new Date(now.getTime() + 86400000);
+  const end = tomorrow.toISOString().slice(0, 10);
+  return { start: `${y}-${m}-01`, end };
+}
+
+async function fetchBillingJson(url, apiKey, timeoutMs = 8000) {
+  try {
+    const resp = await fetch(url, {
+      method: "GET",
+      redirect: "manual",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "User-Agent": "RelayPriceVerify/1.1 (+https://agentied.work/verify/)",
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      try { if (resp.body) await resp.body.cancel(); } catch {}
+      return { ok: false, status: 0, data: null };
+    }
+    const text = redact(await readBounded(resp, 32768), apiKey);
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = null; }
+    return { ok: resp.ok && data !== null, status: resp.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+async function fetchPublicRates(base, model) {
+  const getPub = async (u, cap) => {
+    try {
+      const resp = await fetch(u, {
+        method: "GET",
+        redirect: "manual",
+        headers: { Accept: "application/json", "User-Agent": "RelayPriceVerify/1.1 (+https://agentied.work/verify/)" },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!resp.ok || (resp.status >= 300 && resp.status < 400)) return null;
+      return JSON.parse(await readBounded(resp, cap));
+    } catch { return null; }
+  };
+  const [stRaw, prRaw] = await Promise.all([
+    getPub(`${base}/api/status`, 65536),
+    getPub(`${base}/api/pricing`, 786432),
+  ]);
+  const st = stRaw && typeof stRaw === "object" ? (stRaw.data && typeof stRaw.data === "object" ? stRaw.data : stRaw) : {};
+  const p = Number(st.price);
+  const topupPrice = Number.isFinite(p) && p >= 0.05 && p <= 20 ? p : null;
+  let arr = prRaw && typeof prRaw === "object" ? prRaw.data : null;
+  let gr = (prRaw && prRaw.group_ratio) || {};
+  if (arr && typeof arr === "object" && !Array.isArray(arr) && Array.isArray(arr.data)) {
+    gr = arr.group_ratio || gr;
+    arr = arr.data;
+  }
+  if (!Array.isArray(arr)) return { topup_price: topupPrice, in_usd: null, out_usd: null, group: null };
+  const want = String(model || "").toLowerCase();
+  const row = arr.find((x) => x && String(x.model_name || "").toLowerCase() === want);
+  if (!row) return { topup_price: topupPrice, in_usd: null, out_usd: null, group: null };
+  const groups = Array.isArray(row.enable_groups) && row.enable_groups.length ? row.enable_groups : ["default"];
+  const g = groups.includes("default") ? "default" : groups[0];
+  const gRatio = Number(gr[g]);
+  const mult = Number.isFinite(gRatio) && gRatio > 0 ? gRatio : 1.0;
+  let inUsd = null, outUsd = null;
+  if (typeof row.billing_expr === "string" && row.billing_expr.trim()) {
+    const pm = /\bp\s*\*\s*([0-9]+(?:\.[0-9]+)?)/.exec(row.billing_expr);
+    const cm = /\bc\s*\*\s*([0-9]+(?:\.[0-9]+)?)/.exec(row.billing_expr);
+    if (pm) inUsd = Number(pm[1]) * mult;
+    if (cm) outUsd = Number(cm[1]) * mult;
+  }
+  if (inUsd == null && Number(row.quota_type || 0) === 0) {
+    const mr = Number(row.model_ratio);
+    const cr = Number(row.completion_ratio);
+    if (Number.isFinite(mr) && mr > 0 && mr !== 37.5) {
+      inUsd = mr * 2.0 * mult;
+      outUsd = inUsd * (Number.isFinite(cr) && cr > 0 ? cr : 1.0);
+    }
+  }
+  return { topup_price: topupPrice, in_usd: inUsd, out_usd: outUsd ?? inUsd, group: g };
+}
+
+export function computeBillingDrift({ beforeCents, afterCents, inTokens, outTokens, displayedInUsd, displayedOutUsd, topupPrice }) {
+  const hasUsageApi = typeof beforeCents === "number" && Number.isFinite(beforeCents)
+    && typeof afterCents === "number" && Number.isFinite(afterCents) && afterCents >= beforeCents;
+  const chargedUsd = hasUsageApi ? Math.round(((afterCents - beforeCents) / 100) * 1e8) / 1e8 : null;
+  const hasPublic = typeof displayedInUsd === "number" && displayedInUsd > 0
+    && typeof inTokens === "number" && inTokens >= 0;
+  const outRate = typeof displayedOutUsd === "number" && displayedOutUsd > 0 ? displayedOutUsd : displayedInUsd;
+  const expectedUsd = hasPublic
+    ? Math.round((((inTokens || 0) * displayedInUsd + (outTokens || 0) * (outRate || 0)) / 1e6) * 1e8) / 1e8
+    : null;
+  const driftPct = (chargedUsd != null && expectedUsd != null && expectedUsd > 0)
+    ? Math.round(((chargedUsd - expectedUsd) / expectedUsd) * 1000) / 10
+    : null;
+  const chargedCny = (chargedUsd != null && typeof topupPrice === "number")
+    ? Math.round(chargedUsd * topupPrice * 1e8) / 1e8
+    : null;
+  const expectedCny = (expectedUsd != null && typeof topupPrice === "number")
+    ? Math.round(expectedUsd * topupPrice * 1e8) / 1e8
+    : null;
+  const totalTok = (inTokens || 0) + (outTokens || 0);
+  const impliedBlendedUsdPer1M = (chargedUsd != null && chargedUsd > 0 && totalTok > 0)
+    ? Math.round((chargedUsd / totalTok) * 1e6 * 1000) / 1000
+    : null;
+
+  let level = "warn";
+  let verdict = "该站未开放令牌余额接口（/v1/dashboard/billing/usage），仅返回本次调用实际 token 与标价估算。";
+  if (hasUsageApi) {
+    if (chargedUsd === 0) {
+      level = "warn";
+      verdict = "调用后账面余额未扣减（可能为免费体验组、异步延迟结算，或短请求扣费低于最小显示精度）。";
+    } else if (driftPct != null) {
+      if (Math.abs(driftPct) <= 15) {
+        level = "ok";
+        verdict = `账实一致：本笔实扣与公开默认标价偏差 ${driftPct >= 0 ? "+" : ""}${driftPct}%（短请求受额度取整影响属正常范围）。`;
+      } else if (driftPct > 15) {
+        level = "danger";
+        verdict = `实扣高于公开默认标价 +${driftPct}%：该 Key 分组倍率可能高于默认组，或存在最低扣费/隐藏加价，请核对账单。`;
+      } else {
+        level = "ok";
+        verdict = `实扣低于公开默认标价 ${driftPct}%：当前 Key 绑定了低于默认倍率的优惠分组。`;
+      }
+    } else {
+      level = "ok";
+      verdict = `已测出真实账面扣费 $${chargedUsd.toFixed(6)}（站点未公开该模型默认标价或闭源，可用此实扣反推单价）。`;
+    }
+  }
+  return {
+    billing_api_supported: hasUsageApi,
+    charged_usd: chargedUsd,
+    charged_cny: chargedCny,
+    expected_usd: expectedUsd,
+    expected_cny: expectedCny,
+    drift_pct: driftPct,
+    implied_blended_usd_per_1m: impliedBlendedUsdPer1M,
+    level,
+    verdict,
+  };
+}
+
+async function runBillingProbe(ctx, requested) {
+  const { start, end } = billingDateRange();
+  const usageUrl = `${ctx.base}/v1/dashboard/billing/usage?start_date=${start}&end_date=${end}`;
+  const subUrl = `${ctx.base}/v1/dashboard/billing/subscription`;
+  const [before, sub, pub] = await Promise.all([
+    fetchBillingJson(usageUrl, ctx.apiKey),
+    fetchBillingJson(subUrl, ctx.apiKey),
+    fetchPublicRates(ctx.base, ctx.model),
+  ]);
+  const quick = await runQuickProbe(ctx, requested);
+  if (!quick.ok) {
+    return {
+      action: "billing_probe",
+      checked_at: new Date().toISOString(),
+      base_url: ctx.base,
+      model: ctx.model,
+      ok: false,
+      level: "danger",
+      verdict: `模型探测未通过，无法核价：${quick.diagnosis}`,
+      quick,
+    };
+  }
+  if (before.ok) await new Promise((r) => setTimeout(r, 250));
+  const after = before.ok ? await fetchBillingJson(usageUrl, ctx.apiKey) : { ok: false, data: null };
+  const beforeCents = before.ok && typeof before.data.total_usage === "number" ? before.data.total_usage : null;
+  const afterCents = after.ok && typeof after.data.total_usage === "number" ? after.data.total_usage : null;
+  const hardLimit = sub.ok && typeof sub.data.hard_limit_usd === "number" ? sub.data.hard_limit_usd : null;
+  const remainUsd = (hardLimit != null && afterCents != null) ? Math.round((hardLimit - afterCents / 100) * 10000) / 10000 : null;
+  const drift = computeBillingDrift({
+    beforeCents,
+    afterCents,
+    inTokens: quick.input_tokens,
+    outTokens: quick.output_tokens,
+    displayedInUsd: pub.in_usd,
+    displayedOutUsd: pub.out_usd,
+    topupPrice: pub.topup_price,
+  });
+  return {
+    action: "billing_probe",
+    checked_at: new Date().toISOString(),
+    base_url: ctx.base,
+    model: ctx.model,
+    protocol: quick.protocol,
+    ok: true,
+    input_tokens: quick.input_tokens,
+    output_tokens: quick.output_tokens,
+    total_ms: quick.total_ms,
+    returned_model: quick.returned_model,
+    echo_ok: quick.echo_ok,
+    hard_limit_usd: hardLimit,
+    remaining_usd: remainUsd,
+    public_rates: pub,
+    ...drift,
+    disclaimer: "单次短请求实扣可能受额度整数取整或最低扣费影响；实付人民币口径仍以真实充值订单为准。本接口不保存任何 API Key。",
   };
 }
 
@@ -1843,13 +2048,13 @@ export async function onRequestGet() {
     source: "https://github.com/Guoz7/relay_price",
     privacy: "Stateless edge verification. API keys are forwarded in-memory only and never logged, stored or echoed.",
     method: "POST",
-    actions: ["verify", "discover", "quick_probe"],
+    actions: ["verify", "discover", "quick_probe", "billing_probe"],
     tiers: TIERS,
     request_schema: {
-      action: "optional: verify (default) | discover (list Key's available models) | quick_probe (1-call fast model check)",
+      action: "optional: verify (default) | discover (list Key's available models) | quick_probe (1-call fast model check) | billing_probe (pre/post balance delta vs public pricing)",
       base_url: "https://example-relay.com",
       api_key: "sk-...",
-      model: "claude-sonnet-5-5 (required for verify and quick_probe)",
+      model: "claude-sonnet-5-5 (required for verify, quick_probe and billing_probe)",
       protocol: PROTOCOLS.join(" | "),
       tier: Object.keys(TIERS).join(" | "),
       checks: ALL_CHECKS,
@@ -1870,8 +2075,8 @@ export async function onRequestPost(context) {
   }
   if (!body || typeof body !== "object") return jsonRes({ error: "请求体必须是 JSON 对象" }, 400);
   const action = String(body.action || "verify").trim().toLowerCase();
-  if (!["verify", "discover", "quick_probe"].includes(action)) {
-    return jsonRes({ error: "action 仅支持 verify / discover / quick_probe" }, 400);
+  if (!["verify", "discover", "quick_probe", "billing_probe"].includes(action)) {
+    return jsonRes({ error: "action 仅支持 verify / discover / quick_probe / billing_probe" }, 400);
   }
   const base = normalizeBaseUrl(body.base_url);
   const apiKey = String(body.api_key || "").trim();
@@ -1892,11 +2097,11 @@ export async function onRequestPost(context) {
   const model = String(body.model || "").trim();
   if (!isValidModel(model)) return jsonRes({ error: "请填写有效的目标模型名（字母、数字与 . _ - : / @）" }, 400);
 
-  if (action === "quick_probe") {
+  if (action === "quick_probe" || action === "billing_probe") {
     const seed = body.seed == null ? randomSeed() : normalizeSeed(body.seed);
     if (seed === null) return jsonRes({ error: "seed 必须是 0–4294967295 之间的整数" }, 400);
     const ctx = { base, apiKey, model, seed, contextTokens: EDGE_CONTEXT_TOKENS.def, calls: 0 };
-    const res = await runQuickProbe(ctx, requested);
+    const res = action === "billing_probe" ? await runBillingProbe(ctx, requested) : await runQuickProbe(ctx, requested);
     return jsonRes(res, 200);
   }
 

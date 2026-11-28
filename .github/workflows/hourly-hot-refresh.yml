@@ -1,0 +1,62 @@
+name: Hourly Hot-Station Refresh & Deploy
+
+on:
+  schedule:
+    - cron: "30 * * * *" # 每小时第 30 分钟快速刷新 Top 150 活跃热站并发布
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+jobs:
+  hot-refresh-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore rolling snapshot & run history cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw
+            data/history
+            data/fetch-runs
+          key: snapshots-hot-${{ github.run_id }}
+          restore-keys: |
+            snapshots-hot-
+            snapshots-
+
+      - name: Refresh Top 150 active stations (fast hourly mode)
+        env:
+          RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
+        run: python tools/refresh.py fetch --top 150 --workers 32 --timeout 8 --deadline 240
+
+      - name: Build static site
+        run: python tools/build.py
+
+      - name: Verify generated dist/
+        run: python tools/verify_dist.py
+
+      - name: Deploy dist/ to Cloudflare Pages (agentied.work)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            npx --yes wrangler pages deploy dist --project-name=relay-price --branch=main --commit-dirty=true
+          else
+            echo "Cloudflare secrets not configured; skipping Pages deploy."
+          fi

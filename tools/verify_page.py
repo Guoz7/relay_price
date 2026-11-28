@@ -142,10 +142,12 @@ BODY_HEAD = """
       <div class="kv-upload-acts">
         <button type="button" class="btn primary" id="v-discover-btn">拉取 Key 可用模型</button>
         <button type="button" class="btn" id="v-batch-run">一键批量测试选中模型</button>
+        <button type="button" class="btn" id="v-billing-btn">实扣核价（查标价偏差）</button>
         <button type="button" class="btn sm" id="v-batch-stop" hidden>停止批量测试</button>
       </div>
     </div>
     <p class="muted kv-msg" id="v-key-msg" role="status" aria-live="polite">隐私保障：边缘函数仅内存转发、绝不落盘、记录或回显 API Key；建议使用小额临时 Key 测试。</p>
+    <div id="v-billing-wrap" hidden></div>
 
     <div id="v-disc-wrap" class="kv-disc" hidden>
       <div class="kv-disc-bar">
@@ -305,6 +307,8 @@ BODY_TAIL = r"""</ol>
   var keyMsg = document.getElementById('v-key-msg');
   var discBtn = document.getElementById('v-discover-btn');
   var batchBtn = document.getElementById('v-batch-run');
+  var billingBtn = document.getElementById('v-billing-btn');
+  var billingWrap = document.getElementById('v-billing-wrap');
   var batchStop = document.getElementById('v-batch-stop');
   var discWrap = document.getElementById('v-disc-wrap');
   var discSummary = document.getElementById('v-disc-summary');
@@ -973,6 +977,44 @@ BODY_TAIL = r"""</ol>
     });
   }
   batchBtn.addEventListener('click', runBatchProbe);
+  billingBtn.addEventListener('click', function(){
+    var base_url = urlIn.value.trim(), api_key = keyIn.value.trim();
+    var pick = selectedModelIds();
+    var model = (pick.length ? pick[0] : (modIn.value.trim() || QUICK_MODELS[0]));
+    if(!base_url || !api_key){ keyMsg.textContent = '请先填写中转站 Base URL 和测试用 API Key。'; return; }
+    billingBtn.disabled = true; billingBtn.textContent = '实扣核价中…';
+    keyMsg.textContent = '正在对比 ' + model + ' 请求前后的令牌账面余额差分与公开标价…';
+    fetch('/api/verify', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'billing_probe', base_url: base_url, api_key: api_key, model: model, protocol: proIn.value})
+    }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
+      .then(function(res){
+        billingBtn.disabled = false; billingBtn.textContent = '实扣核价（查标价偏差）';
+        if(!res.ok || !res.data){ keyMsg.textContent = '实扣核价未完成（HTTP ' + res.status + '）'; return; }
+        var d = res.data;
+        billingWrap.hidden = false;
+        var clsB = d.level === 'ok' ? 'ok' : (d.level === 'danger' ? 'danger' : 'warn');
+        var chgTxt = d.charged_usd != null ? ('$' + Number(d.charged_usd).toFixed(6) + (d.charged_cny != null ? (' / ¥' + Number(d.charged_cny).toFixed(6)) : '')) : '接口未开放';
+        var expTxt = d.expected_usd != null ? ('$' + Number(d.expected_usd).toFixed(6) + (d.expected_cny != null ? (' / ¥' + Number(d.expected_cny).toFixed(6)) : '')) : '未公开标价';
+        var driftTxt = d.drift_pct != null ? ((d.drift_pct >= 0 ? '+' : '') + d.drift_pct + '%') : '—';
+        var remTxt = d.remaining_usd != null ? ('$' + d.remaining_usd) : '—';
+        billingWrap.innerHTML =
+          '<div class="bp-card '+clsB+'">'
+          + '<div><span class="badge '+clsB+'">实扣核价 · '+esc(d.model)+'</span> <b>'+esc(d.verdict||'')+'</b></div>'
+          + '<div class="bp-kpis">'
+          + '<div><small>本笔实际扣费（余额差分）</small><b>'+esc(chgTxt)+'</b></div>'
+          + '<div><small>公开默认标价估算</small><b>'+esc(expTxt)+'</b></div>'
+          + '<div><small>实扣 vs 标价偏差</small><b>'+esc(driftTxt)+'</b></div>'
+          + '<div><small>本次 Token（入 / 出） · 剩余额度</small><b>'+esc((d.input_tokens??'—')+' / '+(d.output_tokens??'—'))+' · '+esc(remTxt)+'</b></div>'
+          + '</div>'
+          + (d.disclaimer ? '<small class="muted">'+esc(d.disclaimer)+'</small>' : '')
+          + '</div>';
+        keyMsg.textContent = '实扣核价完成：' + (d.verdict || '');
+      }, function(err){
+        billingBtn.disabled = false; billingBtn.textContent = '实扣核价（查标价偏差）';
+        keyMsg.textContent = '实扣核价请求失败：' + err;
+      });
+  });
   batchStop.addEventListener('click', function(){ batchAbort = true; batchStop.disabled = true; });
   batchBody.addEventListener('click', function(e){
     var btn = e.target && e.target.closest ? e.target.closest('button[data-deep-model]') : null;
