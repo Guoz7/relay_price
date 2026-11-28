@@ -54,7 +54,7 @@ jobs:
       - name: Refresh public station pricing (read-only)
         env:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
-        run: python tools/refresh.py fetch --workers 50 --deadline 1400
+        run: python tools/refresh.py fetch --workers 64 --deadline 1800
 
       - name: Sync official model specs & pricing (models.dev + LiteLLM)
         run: python tools/model_specs.py || true
