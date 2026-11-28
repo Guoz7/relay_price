@@ -131,6 +131,14 @@ class StationIndexAndUiTests(unittest.TestCase):
         self.assertIn("查中转站分析", body)
         self.assertIn("上传 Key 测模型", body)
 
+    def test_cards_and_hero_no_text_overflow_rules(self):
+        css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
+        self.assertNotIn(".card .pr{white-space:nowrap", css)
+        self.assertIn(".card .pr{display:flex;flex-wrap:wrap", css)
+        self.assertIn("minmax(260px,1fr)", css)
+        self.assertIn(".card{display:flex;flex-direction:column;min-width:0;overflow:hidden", css)
+        self.assertNotIn("inset:-18px -24px auto", css)
+
 
 class EdgeFunctionsNodeTests(unittest.TestCase):
     def setUp(self):

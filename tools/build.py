@@ -2842,15 +2842,18 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
     cards = []
     for canon, mp in hot:
         r, c = mp["rec"], mp["cheap"]
-        rec = (f'<div class="rc">{grade_badge(r.score)} <span>推荐 {E(stations[r.domain]["display_name"][:16])}</span> '
+        rec_name = stations[r.domain]["display_name"] if r else ""
+        rec = (f'<div class="rc">{grade_badge(r.score)} <span title="{E(rec_name)}">推荐 {E(rec_name)}</span> '
                f'<small>{money(r.input_cny if r.kind == "token" else r.call_cny)}{"" if r.kind == "token" else "/次"}</small></div>') if r else ""
         if c is None:
             p = '<span class="muted">暂无常规人民币报价</span>'
         elif c.kind == "token":
-            p = f'<small>常规最低</small> <b>{money(c.input_cny)}</b><small>输入</small> <b>{money(c.output_cny)}</b><small>输出</small>'
+            p = (f'<span class="pr-k">常规最低</span>'
+                 f'<span class="pr-p"><b>{money(c.input_cny)}</b><small>输入</small></span>'
+                 f'<span class="pr-p"><b>{money(c.output_cny)}</b><small>输出</small></span>')
         else:
-            p = f'<small>最低</small> <b>{money(c.call_cny)}</b><small>/次</small>'
-        cards.append(f'<a class="card" href="/model/{mp["slug"]}/"><code>{E(canon)}</code>{rec}<div class="pr">{p}</div><div class="meta">{mp["n"]} 家站点</div></a>')
+            p = f'<span class="pr-k">最低</span><span class="pr-p"><b>{money(c.call_cny)}</b><small>/次</small></span>'
+        cards.append(f'<a class="card" href="/model/{mp["slug"]}/"><code title="{E(canon)}">{E(canon)}</code>{rec}<div class="pr">{p}</div><div class="meta">{mp["n"]} 家站点</div></a>')
     fam_nav = " ".join(f'<a class="chip" href="/family/{f}/">{E(P.FAMILY_LABELS.get(f, f))} <small>{len(fam_models[f])}</small></a>' for f in fam_order)
     scene_cards = "".join(
         f'<a class="card scene-card" href="/scenes/{sc["slug"]}/"><b>{E(sc["name"])}</b><p class="muted">{E(sc.get("card") or sc["tagline"])}</p></a>'
