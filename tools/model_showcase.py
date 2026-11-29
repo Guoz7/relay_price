@@ -190,6 +190,256 @@ CURATED_PROFILES: dict[str, dict[str, Any]] = {
         "best_for": ("中文业务文案与客服问答", "常规自动化流程与工具调用", "预算敏感的日常生产接入"),
         "avoid": "高阶科研数学推理与极深前端重构不如第一梯队海外旗舰。",
     },
+    "glm-5.3-flash": {
+        "label": "GLM-5.3 Flash",
+        "role": "极速省钱",
+        "tone": "deepseek",
+        "tagline": "OpenRouter 全网 Token 消耗前三的国产极速版，低延迟高并发极省钱",
+        "scenarios": ("budget", "write"),
+        "scores": {"code": 78, "reason": 78, "write": 87, "longdoc": 84, "value": 98},
+        "best_for": ("海量高频问答与自动摘要", "低成本客服与结构化提取", "并发吞吐敏感型应用"),
+        "avoid": "深度逻辑推演与大型项目架构能力有限，难题建议切主力旗舰。",
+    },
+    "gpt-6.2-sol": {
+        "label": "GPT-6.2 Sol",
+        "role": "新款均衡",
+        "tone": "gpt",
+        "tagline": "OpenAI 新代日常主力，推理显著增强的同时比 Astra 更快更省钱",
+        "scenarios": ("code", "write", "reason"),
+        "scores": {"code": 93, "reason": 93, "write": 92, "longdoc": 91, "value": 80},
+        "best_for": ("高性价比复杂办公与分析", "日常编程与自动化 Agent", "均衡速度与准确率的生产场景"),
+        "avoid": "超难科研数学仍略低于 Astra，日常批处理可选更便宜的轻量档。",
+    },
+    "gpt-6-sol": {
+        "label": "GPT-6 Sol",
+        "role": "成熟全能",
+        "tone": "gpt",
+        "tagline": "接入站点最广的通用 GPT 型号之一，稳定兼容各类客户端与插件",
+        "scenarios": ("write", "code", "budget"),
+        "scores": {"code": 88, "reason": 87, "write": 90, "longdoc": 88, "value": 86},
+        "best_for": ("通用对话、翻译与文档整理", "老项目稳定替换与工具调用", "多站比价选择空间极大"),
+        "avoid": "新项目可优先看同价位的 GPT-6.1 Sol 或 6.2 Sol 获得更高能力上限。",
+    },
+    "gpt-6-luna": {
+        "label": "GPT-6 Luna",
+        "role": "OpenAI 轻量",
+        "tone": "gpt",
+        "tagline": "OpenRouter Token 用量榜前列，低延迟高性价比的轻量级 GPT 主力",
+        "scenarios": ("budget", "write"),
+        "scores": {"code": 80, "reason": 79, "write": 86, "longdoc": 85, "value": 95},
+        "best_for": ("高频分类标注、摘要与翻译", "高并发对话与轻量 Agent 节点", "预算有限但必须走 OpenAI 生态"),
+        "avoid": "不适合独立承担复杂跨文件重构或高难数学证明。",
+    },
+    "gpt-6.1-terra": {
+        "label": "GPT-6.1 Terra",
+        "role": "稳健办公",
+        "tone": "gpt",
+        "tagline": "面向通用企业任务与长文处理的稳健型 GPT 档位，输出风格克制规范",
+        "scenarios": ("write", "longdoc"),
+        "scores": {"code": 86, "reason": 87, "write": 89, "longdoc": 90, "value": 84},
+        "best_for": ("长文结构化汇总与公文写作", "企业流程问答与知识库检索", "稳定工具调用"),
+        "avoid": "复杂代码工程通常不如 Claude Sonnet/Opus 或 GPT-6.2 Astra。",
+    },
+    "gpt-5": {
+        "label": "GPT-5",
+        "role": "经典主力",
+        "tone": "gpt",
+        "tagline": "在 Aider Polyglot 等权威编程评测拿下高分的经典全能旗舰，生态极成熟",
+        "scenarios": ("code", "reason", "write"),
+        "scores": {"code": 93, "reason": 92, "write": 90, "longdoc": 89, "value": 82},
+        "best_for": ("成熟项目代码生成与修改", "稳定多步逻辑推理", "广泛适配旧版工具链"),
+        "avoid": "新代 GPT-6.1/6.2 系列在同价位上进一步拉高了上限，可对比后选用。",
+    },
+    "o3": {
+        "label": "OpenAI o3",
+        "role": "专精推理",
+        "tone": "gpt",
+        "tagline": "主打长链深度思考的经典推理模型，擅长竞赛级数学与复杂逻辑拆解",
+        "scenarios": ("reason", "code"),
+        "scores": {"code": 91, "reason": 95, "write": 82, "longdoc": 85, "value": 74},
+        "best_for": ("算法题、数理推导与科学分析", "高难度 Bug 根因定位", "需要严谨分步验证的决策"),
+        "avoid": "思考耗时较长，不适合简单问答、文案润色或即时对话。",
+    },
+    "o4-mini": {
+        "label": "OpenAI o4-mini",
+        "role": "轻量推理",
+        "tone": "gpt",
+        "tagline": "高性价比轻量推理型号，用极低花费换取不错的数学与代码推理能力",
+        "scenarios": ("reason", "budget", "code"),
+        "scores": {"code": 86, "reason": 88, "write": 80, "longdoc": 83, "value": 92},
+        "best_for": ("低成本刷题、脚本编写与数据校验", "批量推理型流水线任务", "预算有限的逻辑辅助"),
+        "avoid": "中文文采和开放式创意写作不是它的强项。",
+    },
+    "claude-fable-5-1": {
+        "label": "Claude Fable 5.1",
+        "role": "高阶创作",
+        "tone": "claude",
+        "tagline": "兼具高深度推理与细腻表达的 Claude 高阶型号，覆盖 1,300+ 中转站",
+        "scenarios": ("write", "reason", "code"),
+        "scores": {"code": 93, "reason": 92, "write": 96, "longdoc": 90, "value": 68},
+        "best_for": ("深度长文写作与专业内容审校", "复杂代码分析与设计文档", "高语感要求的双语创作"),
+        "avoid": "与 Fable 5.2 价格接近时优先看新版 5.2，日常轻问答用 Haiku/DeepSeek 更划算。",
+    },
+    "claude-opus-5": {
+        "label": "Claude Opus 5",
+        "role": "稳健重器",
+        "tone": "claude",
+        "tagline": "全网接入站点数领先的经典 Claude 旗舰，复杂任务表现稳定",
+        "scenarios": ("code", "reason", "write"),
+        "scores": {"code": 95, "reason": 93, "write": 95, "longdoc": 89, "value": 66},
+        "best_for": ("系统架构分析与高要求写作", "多站比价寻找稳定渠道", "已有成熟 Prompt 的生产迁移"),
+        "avoid": "同价位优先评估新一代 Opus 5.5，可获得更强榜单表现。",
+    },
+    "claude-sonnet-5": {
+        "label": "Claude Sonnet 5",
+        "role": "高覆盖主力",
+        "tone": "claude",
+        "tagline": "超 1,500 家站点收录的均衡编程写作模型，价格与能力兼顾",
+        "scenarios": ("code", "write"),
+        "scores": {"code": 93, "reason": 86, "write": 93, "longdoc": 88, "value": 78},
+        "best_for": ("常规工程开发与代码补全", "中文文案起草与润色", "需要极多备用渠道的稳定业务"),
+        "avoid": "若同站已有同价 Sonnet 5.5，建议直接选用 5.5。",
+    },
+    "claude-opus-4-8": {
+        "label": "Claude Opus 4.8",
+        "role": "经典高分",
+        "tone": "claude",
+        "tagline": "LiveBench 无污染评测高分代表，代码工程与指令遵循口碑极佳",
+        "scenarios": ("code", "reason"),
+        "scores": {"code": 94, "reason": 92, "write": 93, "longdoc": 88, "value": 70},
+        "best_for": ("复杂工程排障与严谨代码审查", "遵循长指令集的自动化流程", "稳定替代旧版工作流"),
+        "avoid": "单价不低，简单摘要与闲聊性价比偏弱。",
+    },
+    "claude-opus-4-5": {
+        "label": "Claude Opus 4.5",
+        "role": "SWE 高分",
+        "tone": "claude",
+        "tagline": "SWE-bench Verified 历史单模型高分纪录保持者之一，真实修 Bug 实力过硬",
+        "scenarios": ("code", "reason"),
+        "scores": {"code": 94, "reason": 90, "write": 92, "longdoc": 87, "value": 72},
+        "best_for": ("真实开源仓库 Bug 修复与工程验证", "成熟 Claude Code 工作流", "高质量中文润色"),
+        "avoid": "新版 Opus 5.5 / Sonnet 5.5 在综合推理上更进一步，可按差价灵活选择。",
+    },
+    "gemini-4-hydrogen": {
+        "label": "Gemini 4 Hydrogen",
+        "role": "百万长文",
+        "tone": "gemini",
+        "tagline": "Artificial Analysis 综合前十的 Google 旗舰档，长文档解析与推理兼具",
+        "scenarios": ("longdoc", "reason", "code"),
+        "scores": {"code": 90, "reason": 93, "write": 88, "longdoc": 97, "value": 80},
+        "best_for": ("超长 PDF / 代码仓库整体研读", "多模态图表提取与问答", "兼顾高智与较大吞吐"),
+        "avoid": "高阶编程细粒度改写略逊于 Claude Sonnet/Opus。",
+    },
+    "gemini-4-argon": {
+        "label": "Gemini 4 Argon",
+        "role": "高性价比长文",
+        "tone": "gemini",
+        "tagline": "OpenRouter 信息抽取与角色扮演热门主力，大上下文下保持友好价格",
+        "scenarios": ("longdoc", "budget", "write"),
+        "scores": {"code": 86, "reason": 88, "write": 89, "longdoc": 95, "value": 89},
+        "best_for": ("大批量资料抽取与知识库问答", "长剧情互动对话与创意辅助", "预算友好的长文多模态任务"),
+        "avoid": "极端复杂数学/代码攻坚建议切 Neon 或 Carbon。",
+    },
+    "gemini-3-pro": {
+        "label": "Gemini 3 Pro",
+        "role": "多模态经典",
+        "tone": "gemini",
+        "tagline": "SWE-bench Verified 与多语言榜均有亮眼成绩的成熟多模态长文模型",
+        "scenarios": ("longdoc", "code"),
+        "scores": {"code": 88, "reason": 88, "write": 86, "longdoc": 94, "value": 85},
+        "best_for": ("整篇文档、音视频及图文综合理解", "多语言代码与文档处理", "成熟渠道稳定接入"),
+        "avoid": "同价位可优先对比新一代 Gemini 4 系列。",
+    },
+    "gemini-2.5-pro": {
+        "label": "Gemini 2.5 Pro",
+        "role": "口碑长文",
+        "tone": "gemini",
+        "tagline": "在 Aider Polyglot 拿下 83%+ 高分的经典口碑型号，长文代码理解扎实",
+        "scenarios": ("longdoc", "code", "budget"),
+        "scores": {"code": 88, "reason": 87, "write": 85, "longdoc": 94, "value": 88},
+        "best_for": ("长上下文代码库问答与排障", "高性价比论文与财报阅读", "多站低价备用路由"),
+        "avoid": "最新榜单实力已被 Gemini 4 系列拉开差距。",
+    },
+    "deepseek-v4-pro": {
+        "label": "DeepSeek V4 Pro",
+        "role": "国产深度",
+        "tone": "deepseek",
+        "tagline": "国产高性价比深度思考主力，中文逻辑写作与日常开发开销极低",
+        "scenarios": ("budget", "write", "reason"),
+        "scores": {"code": 86, "reason": 88, "write": 93, "longdoc": 85, "value": 96},
+        "best_for": ("中文深度分析、文章撰写与润色", "低成本代码辅助与数学推导", "国内业务稳定主力"),
+        "avoid": "原生看图多模态支持依赖中转站配置，使用前核对接口能力。",
+    },
+    "deepseek-v4-flash": {
+        "label": "DeepSeek V4 Flash",
+        "role": "极速白菜价",
+        "tone": "deepseek",
+        "tagline": "OpenRouter 请求量榜常客，首字响应快、极低单价适合海量调用",
+        "scenarios": ("budget", "write"),
+        "scores": {"code": 80, "reason": 81, "write": 89, "longdoc": 84, "value": 99},
+        "best_for": ("海量翻译、摘要、标签分类", "个人高频日常问答完全不心疼", "低延迟自动化流水线"),
+        "avoid": "新版 DeepSeek V4.1 Flash 速度与能力更强，优先选 4.1。",
+    },
+    "hy4-flash": {
+        "label": "腾讯混元 HY4 Flash",
+        "role": "国产爆量",
+        "tone": "deepseek",
+        "tagline": "OpenRouter 周调用量稳居前二（30T+/周），中文理解与高并发极具性价比",
+        "scenarios": ("budget", "write"),
+        "scores": {"code": 79, "reason": 80, "write": 90, "longdoc": 85, "value": 98},
+        "best_for": ("高并发中文内容生成与营销文案", "极低成本客服问答与批处理", "需要极快吞吐的轻量业务"),
+        "avoid": "高阶英文科研或大型多文件代码工程建议使用顶级旗舰。",
+    },
+    "hy4": {
+        "label": "腾讯混元 HY4",
+        "role": "开源强将",
+        "tone": "deepseek",
+        "tagline": "Artificial Analysis 开源模型榜前列，中文创作与综合推理兼顾",
+        "scenarios": ("write", "budget", "reason"),
+        "scores": {"code": 84, "reason": 85, "write": 92, "longdoc": 86, "value": 93},
+        "best_for": ("中文报告写作与逻辑梳理", "开源权重生态低成本替代", "常规代码与办公自动化"),
+        "avoid": "支持该型号的中转站数量较 DeepSeek 略少，注意核对可用站。",
+    },
+    "minimax-m3.1-flash": {
+        "label": "MiniMax M3.1 Flash",
+        "role": "高并发对话",
+        "tone": "deepseek",
+        "tagline": "OpenRouter 周榜前十热门国产模型，对话自然流畅、高频调用成本极低",
+        "scenarios": ("budget", "write"),
+        "scores": {"code": 81, "reason": 82, "write": 90, "longdoc": 88, "value": 97},
+        "best_for": ("多轮陪伴对话与角色扮演", "高并发中文文案与轻量 Agent", "极低预算下的日常主力"),
+        "avoid": "极端复杂的数学/系统架构任务建议交由顶级闭源旗舰。",
+    },
+    "kimi-k3": {
+        "label": "Kimi K3",
+        "role": "长文经典",
+        "tone": "deepseek",
+        "tagline": "超千家中转站收录的国产长文本主力，中文资料总结与办公体验扎实",
+        "scenarios": ("longdoc", "write", "budget"),
+        "scores": {"code": 85, "reason": 86, "write": 93, "longdoc": 93, "value": 92},
+        "best_for": ("长篇中文文档精读与摘要", "公文/研报起草与润色", "多站低价渠道丰富"),
+        "avoid": "需要更强编程与推理上限时，优先看升级版 Kimi K3.1 Pro。",
+    },
+    "qwen3.8-27b": {
+        "label": "Qwen3.8 27B",
+        "role": "极速开源",
+        "tone": "deepseek",
+        "tagline": "OpenRouter 生产实测吞吐高达 700+ tok/s，首字延迟极低的轻量开源快枪手",
+        "scenarios": ("budget", "code"),
+        "scores": {"code": 82, "reason": 81, "write": 86, "longdoc": 84, "value": 98},
+        "best_for": ("对延迟极度敏感的实时补全与交互", "低成本批量数据提取与格式化", "轻量中文业务自动化"),
+        "avoid": "参数量级受限，复杂长程规划与深度代码重构不及大型旗舰。",
+    },
+    "grok-4": {
+        "label": "Grok 4",
+        "role": "直率强推理",
+        "tone": "gpt",
+        "tagline": "在 Aider Polyglot 等硬核榜单跻身前列，回答直接少废话、擅长技术排障",
+        "scenarios": ("reason", "code"),
+        "scores": {"code": 90, "reason": 93, "write": 85, "longdoc": 88, "value": 78},
+        "best_for": ("硬核数理推理与开放式技术排查", "直截了当的观点对比与分析", "双语资料快速剖析"),
+        "avoid": "中文文风偏直译感，细腻中文创作不如 Claude 或国产大模型。",
+    },
 }
 
 FAMILY_FALLBACKS: dict[str, dict[str, Any]] = {
@@ -602,6 +852,8 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
     vals = bench.get("vals") if isinstance(bench.get("vals"), dict) else {}
     orr = bench.get("openrouter") if isinstance(bench.get("openrouter"), dict) else {}
     lb = bench.get("livebench") if isinstance(bench.get("livebench"), dict) else {}
+    swe = bench.get("swebench_verified") if isinstance(bench.get("swebench_verified"), dict) else {}
+    aider = bench.get("aider") if isinstance(bench.get("aider"), dict) else {}
 
     cards: list[str] = []
     if aa.get("intelligence_index") is not None:
@@ -620,6 +872,8 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
             sub_bits.append(f'知识准确 {aa["omniscience"]:.1f}')
         if aa.get("speed_tps") is not None:
             sub_bits.append(f'生成 {aa["speed_tps"]:.0f} tok/s')
+        if aa.get("open_weights"):
+            sub_bits.insert(0, "开源权重")
         cards.append(
             '<div class="ms-auth-item">'
             '<div class="ms-auth-k"><span>Artificial Analysis 智力指数</span>'
@@ -655,9 +909,6 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
         if orr.get("weekly_rank") and sh_val is not None and orr.get("weekly_tokens_b"):
             tok_t = float(orr["weekly_tokens_b"]) / 1000.0
             sub_or.append(f'周榜 #{orr["weekly_rank"]}（{tok_t:.1f}T/周）' if tok_t >= 1.0 else f'周榜 #{orr["weekly_rank"]}')
-        if orr.get("p50_throughput_tps"):
-            lat_txt = f' · 首字 {orr["p50_latency_ms"]}ms' if orr.get("p50_latency_ms") else ""
-            sub_or.append(f'生产实测 {orr["p50_throughput_tps"]:.0f} tok/s{lat_txt}')
         cards.append(
             '<div class="ms-auth-item">'
             f'<div class="ms-auth-k"><span>{_e(lbl)}</span><small>{_e(rk_s)}</small></div>'
@@ -666,13 +917,49 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
             + (f'<div class="ms-auth-sub">{" · ".join(_e(x) for x in sub_or[:2])}</div>' if sub_or else "")
             + "</div>"
         )
-    elif orr.get("p50_throughput_tps"):
+
+    if orr.get("p50_throughput_tps"):
         lat_txt = f'首字 {orr["p50_latency_ms"]}ms' if orr.get("p50_latency_ms") else "生产节点"
+        req_s = ""
+        if orr.get("p50_requests") and int(orr["p50_requests"]) >= 10_000:
+            req_m = int(orr["p50_requests"]) / 1_000_000.0
+            req_s = (
+                f'<div class="ms-auth-sub">样本约 {req_m:.1f}M 次生产请求</div>'
+                if req_m >= 1.0 else f'<div class="ms-auth-sub">样本 {int(orr["p50_requests"]):,} 次请求</div>'
+            )
         cards.append(
             '<div class="ms-auth-item">'
             f'<div class="ms-auth-k"><span>OpenRouter 实测速度</span><small>{_e(lat_txt)}</small></div>'
-            f'<div class="ms-auth-v"><b>{orr["p50_throughput_tps"]:.0f}</b><small>tok/s (P50)</small></div>'
-            f'<div class="ms-auth-bar share"><i style="--w:{min(100.0, max(6.0, float(orr["p50_throughput_tps"]) / 4.0)):.1f}%"></i></div>'
+            f'<div class="ms-auth-v"><b>{orr["p50_throughput_tps"]:.0f}</b><small>tok/s (中位)</small></div>'
+            f'<div class="ms-auth-bar share"><i style="--w:{min(100.0, max(6.0, float(orr["p50_throughput_tps"]) / 6.0)):.1f}%"></i></div>'
+            f'{req_s}'
+            "</div>"
+        )
+
+    if swe.get("resolved") is not None:
+        stot = int(swe.get("total_ranked") or 0)
+        srk = f'#{swe["rank"]}' + (f'/{stot}' if stot else "") if swe.get("rank") else ""
+        s_sub = f'评测日期 {swe["date"]}' if swe.get("date") else "单模型真实仓库解决率"
+        cards.append(
+            '<div class="ms-auth-item">'
+            f'<div class="ms-auth-k"><span>SWE-bench Verified</span><small>{_e(srk)}</small></div>'
+            f'<div class="ms-auth-v"><b>{swe["resolved"]:.1f}%</b><small>真实修 Bug 率</small></div>'
+            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(4.0, float(swe["resolved"]))):.1f}%"></i></div>'
+            f'<div class="ms-auth-sub">{_e(s_sub)}</div>'
+            "</div>"
+        )
+
+    if aider.get("pass_rate") is not None:
+        atot = int(aider.get("total_ranked") or 0)
+        ark = f'#{aider["rank"]}' + (f'/{atot}' if atot else "") if aider.get("rank") else ""
+        a_parts = [x for x in (aider.get("variant"), aider.get("date")) if x]
+        a_sub = " · ".join(str(x) for x in a_parts) if a_parts else "多语言代码编辑通过率"
+        cards.append(
+            '<div class="ms-auth-item">'
+            f'<div class="ms-auth-k"><span>Aider Polyglot 编程榜</span><small>{_e(ark)}</small></div>'
+            f'<div class="ms-auth-v"><b>{aider["pass_rate"]:.1f}%</b><small>代码通过率</small></div>'
+            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(4.0, float(aider["pass_rate"]))):.1f}%"></i></div>'
+            f'<div class="ms-auth-sub">{_e(a_sub)}</div>'
             "</div>"
         )
 
@@ -724,9 +1011,11 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
     return (
         '<div class="ms-auth">'
         '<div class="ms-auth-head"><b>权威排行榜与真实市占率</b>'
-        '<span class="ms-auth-src">来源：'
+        '<span class="ms-auth-src">'
+        '<a href="/leaderboard/">完整榜单中心 →</a> · 来源：'
         '<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">Artificial Analysis</a> · '
-        '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter Rankings</a> · '
+        '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter</a> · '
+        '<a href="https://www.swebench.com/" target="_blank" rel="noopener noreferrer">SWE-bench</a> · '
         '<a href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">LiveBench</a>'
         f'{_e(dt_s)}</span></div>'
         f'<div class="ms-auth-grid">{"".join(cards)}</div>'
@@ -795,14 +1084,42 @@ def leaderboard_section(benchmarks_doc: dict[str, Any] | None, model_pages: dict
         _render_col("OpenRouter 开发者消费市占率", "近 30 天各场景 Top 10 消费占比下界", spend_top, "share_pct", "%", prefix="≥", tone="share"),
         _render_col("OpenRouter Token 用量市占率", "近 30 天各场景 Top 10 调用量占比下界", token_top, "share_pct", "%", prefix="≥", tone="vol"),
     ])
+
+    # Compact provider-level market-share contrast bar (Spend leader vs Token volume leader)
+    ms_doc = benchmarks_doc.get("market_share") if isinstance(benchmarks_doc.get("market_share"), dict) else {}
+    ps_rows = ms_doc.get("providers_spend") or []
+    pt_rows = ms_doc.get("providers_tokens") or []
+    prov_html = ""
+    if ps_rows or pt_rows:
+        def _prov_strip(title: str, rows: list[dict[str, Any]], tone: str) -> str:
+            if not rows:
+                return ""
+            top_v = max((float(x.get("share_pct") or 0) for x in rows[:5]), default=1.0) or 1.0
+            items = "".join(
+                f'<li><span class="ms-pv-n">{_e(x["label"])}</span>'
+                f'<span class="ms-lb-track {tone}"><i style="--w:{max(8.0, min(100.0, float(x["share_pct"]) / top_v * 100.0)):.1f}%"></i></span>'
+                f'<b class="ms-pv-v">≥{float(x["share_pct"]):.1f}%</b></li>'
+                for x in rows[:5]
+            )
+            return f'<div class="ms-pv-card"><h3>{_e(title)}</h3><ul class="ms-pv-list">{items}</ul></div>'
+
+        prov_html = (
+            '<div class="ms-pv-grid">'
+            + _prov_strip("厂商格局 · 谁最吸金（OpenRouter 30天消费占比）", ps_rows, "share")
+            + _prov_strip("厂商格局 · 谁用量最大（OpenRouter 30天 Token 占比）", pt_rows, "vol")
+            + "</div>"
+        )
+
     upd = str(benchmarks_doc.get("updated_at") or "")[:10]
     dt_note = f" · 自动同步于 {upd}" if upd else ""
     return (
         f'<div class="ms-lb-grid">{cols}</div>'
+        f'{prov_html}'
         '<p class="ms-note muted">数据源：'
-        '<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">Artificial Analysis LLM Leaderboard</a> · '
-        '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter Rankings（30 天消费与 Token 市占）</a>'
-        f'{_e(dt_note)}；点击模型名可直达全网中转报价。</p>'
+        '<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">Artificial Analysis</a> · '
+        '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter Rankings</a> · '
+        '<a href="/leaderboard/">查看完整 6 榜汇总（含开源榜 / 实测速度榜 / SWE-bench / Aider）→</a>'
+        f'{_e(dt_note)}。</p>'
     )
 
 

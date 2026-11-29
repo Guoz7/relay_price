@@ -37,6 +37,41 @@ OPENROUTER_RANKINGS_URL = "https://openrouter.ai/rankings"
 AA_LEADERBOARD_URL = "https://artificialanalysis.ai/leaderboards/models"
 LIVEBENCH_CONTENTS_URL = "https://api.github.com/repos/LiveBench/livebench.github.io/contents/public"
 LIVEBENCH_RAW_BASE = "https://raw.githubusercontent.com/LiveBench/livebench.github.io/main/public"
+SWEBENCH_URL = "https://raw.githubusercontent.com/SWE-bench/swe-bench.github.io/master/data/leaderboards.json"
+AIDER_POLYGLOT_URL = "https://raw.githubusercontent.com/Aider-AI/aider/main/aider/website/_data/polyglot_leaderboard.yml"
+
+PROVIDER_LABELS_ZH: dict[str, str] = {
+    "anthropic": "Anthropic (Claude)",
+    "openai": "OpenAI (GPT)",
+    "google": "Google (Gemini)",
+    "deepseek": "DeepSeek",
+    "moonshotai": "月之暗面 (Kimi)",
+    "z-ai": "智谱 (GLM)",
+    "tencent": "腾讯混元 (HY)",
+    "minimax": "MiniMax",
+    "qwen": "通义千问 (Qwen)",
+    "alibaba": "阿里通义",
+    "x-ai": "xAI (Grok)",
+    "meta": "Meta",
+    "meta-llama": "Meta (Llama)",
+    "mistralai": "Mistral",
+    "stepfun": "阶跃星辰 (Step)",
+    "bytedance": "字节豆包",
+    "baidu": "百度文心",
+    "nvidia": "NVIDIA",
+    "typesafe": "Typesafe",
+}
+
+MACRO_LABELS_ZH: dict[str, str] = {
+    "software": "编程与软件工程",
+    "data": "数据处理与分析",
+    "information": "问答与资料研究",
+    "writing": "写作翻译润色",
+    "assistance": "对话与事务助手",
+    "creative": "创意与角色扮演",
+    "media": "多模态图/音/视频",
+    "retrieval": "检索与重排",
+}
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -152,12 +187,13 @@ def normalize_base_key(raw: str) -> str:
     # LiveBench style `-thinking-64k-high-effort` / `-xhigh-effort`
     s = re.sub(r"-(?:thinking(?:-\d+k|-auto)?-)?(?:xhigh|high|medium|low)-effort$", "", s)
     s = re.sub(r"-(?:thinking|non-reasoning)$", "", s)
-    # Anthropic Claude family consistently uses hyphenated versions (claude-opus-5-5, claude-fable-5-2)
-    # across Relay Compare's catalog; normalize dot versions for claude-* to match site canonical slugs.
+    # Anthropic Claude family consistently uses `claude-<tier>-<major>-<minor>` (e.g. claude-opus-5-5).
+    # Normalize flipped names like `claude-4-5-opus` / `claude-4-sonnet` and dot versions (`claude-opus-5.5`).
+    s = re.sub(r"^claude-(\d+(?:[.-]\d+)?)-(opus|sonnet|haiku|fable)(?=$|-)", r"claude-\2-\1", s)
+    s = re.sub(r"-preview-\d{2}-\d{2}$", "-preview", s)
     s = _DASH_VER_RE.sub(r"\1\2-\3", s)
     if s.startswith("claude-"):
         s = _DOT_VER_RE.sub(r"\1-\2", s)
-    # GPT/DeepSeek/Qwen/GLM/Gemini dot versions kept intact; normalize kimi k3-1 -> k3.1 if needed
     return s.strip("-.")
 
 
@@ -253,6 +289,7 @@ def parse_openrouter_rankings(html_text: str) -> dict[str, Any]:
     task_spend = queries.get(json.dumps(["rankings", "taskSpend"], sort_keys=True)) or {}
     models_week = queries.get(json.dumps(["rankings", "models", {"view": "week"}], sort_keys=True)) or []
     benchmarks = queries.get(json.dumps(["rankings", "benchmarks"], sort_keys=True)) or {}
+    apps = queries.get(json.dumps(["rankings", "apps"], sort_keys=True)) or {}
 
     return {
         "performance": perf if isinstance(perf, list) else [],
@@ -260,6 +297,7 @@ def parse_openrouter_rankings(html_text: str) -> dict[str, Any]:
         "models_week": models_week if isinstance(models_week, list) else [],
         "aa_data": (benchmarks.get("aaData") or {}) if isinstance(benchmarks, dict) else {},
         "vals_index": ((benchmarks.get("valsIndex") or {}).get("models") or []) if isinstance(benchmarks, dict) else [],
+        "apps": apps if isinstance(apps, dict) else {},
         "model_links": model_links,
     }
 
@@ -332,6 +370,94 @@ def parse_livebench_csv(csv_text: str, categories_json: dict[str, Any] | None = 
     return rows
 
 
+def parse_swebench_json(raw: Any) -> dict[str, list[dict[str, Any]]]:
+    """Parse SWE-bench official `leaderboards.json` (single-model Verified & Multilingual entries only)."""
+    if not isinstance(raw, dict):
+        return {"verified": [], "multilingual": []}
+    boards = raw.get("leaderboards")
+    if not isinstance(boards, list):
+        return {"verified": [], "multilingual": []}
+
+    def _extract(board_name: str) -> list[dict[str, Any]]:
+        target = next((b for b in boards if isinstance(b, dict) and b.get("name") == board_name), None)
+        if not target:
+            return []
+        best: dict[str, dict[str, Any]] = {}
+        for r in target.get("results") or []:
+            if not isinstance(r, dict):
+                continue
+            resolved = r.get("resolved")
+            if not isinstance(resolved, (int, float)) or isinstance(resolved, bool):
+                continue
+            tags = [str(t) for t in (r.get("tags") or []) if isinstance(t, str)]
+            # Only attribute runs that declare exactly 1 Model: tag (avoid multi-model ensemble ambiguity)
+            model_tags = [t.split(":", 1)[1].strip() for t in tags if t.startswith("Model:")]
+            if len(model_tags) != 1 or not model_tags[0]:
+                continue
+            raw_mod = model_tags[0]
+            # Normalize e.g. claude-4-sonnet -> claude-sonnet-4? Keep standard normalize_base_key
+            key = normalize_base_key(raw_mod)
+            if not key:
+                continue
+            sc = round(float(resolved), 1)
+            prev = best.get(key)
+            if prev is None or sc > prev["resolved"]:
+                best[key] = {
+                    "key": key,
+                    "raw_name": raw_mod,
+                    "resolved": sc,
+                    "agent": str(r.get("name") or "")[:64],
+                    "date": str(r.get("date") or "")[:10],
+                }
+        ranked = sorted(best.values(), key=lambda x: (-x["resolved"], x["key"]))
+        for i, item in enumerate(ranked, 1):
+            item["rank"] = i
+        return ranked
+
+    return {
+        "verified": _extract("Verified"),
+        "multilingual": _extract("Multilingual"),
+    }
+
+
+def parse_aider_polyglot(yml_text: str) -> list[dict[str, Any]]:
+    """Zero-dependency parser for Aider's `polyglot_leaderboard.yml` (single-model runs only)."""
+    blocks = re.split(r"(?m)^-\s+", yml_text or "")
+    best: dict[str, dict[str, Any]] = {}
+    for b in blocks[1:]:
+        m_mod = re.search(r"^\s*model:\s*(.+)$", b, re.M)
+        m_p2 = re.search(r"^\s*pass_rate_2:\s*([0-9]+(?:\.[0-9]+)?)", b, re.M)
+        if not m_mod or not m_p2:
+            continue
+        raw_mod = m_mod.group(1).strip().strip("'\"")
+        if not raw_mod or " + " in raw_mod:
+            continue  # skip two-model architect/editor combos
+        m_dt = re.search(r"^\s*dirname:\s*(\d{4}-\d{2}-\d{2})", b, re.M)
+        base_disp, variant = strip_aa_variant(raw_mod)
+        key = normalize_base_key(base_disp)
+        if not key:
+            continue
+        sc = round(float(m_p2.group(1)), 1)
+        prev = best.get(key)
+        if prev is None or sc > prev["pass_rate"]:
+            best[key] = {
+                "key": key,
+                "raw_name": raw_mod,
+                "display": base_disp,
+                "variant": variant,
+                "pass_rate": sc,
+                "date": m_dt.group(1) if m_dt else "",
+            }
+    ranked = sorted(best.values(), key=lambda x: (-x["pass_rate"], x["key"]))
+    for i, item in enumerate(ranked, 1):
+        item["rank"] = i
+    return ranked
+
+
+def _clean_display(name: str) -> str:
+    return re.sub(r"\s+\d{4}$", "", str(name or "").strip()).strip() or str(name or "").strip()
+
+
 def _round(v: Any, nd: int = 2) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
@@ -342,6 +468,8 @@ def build_benchmark_doc(
     or_data: dict[str, Any] | None,
     aa_rows: list[dict[str, Any]] | None,
     lb_rows: list[dict[str, Any]] | None,
+    swe_data: dict[str, list[dict[str, Any]]] | None = None,
+    aider_rows: list[dict[str, Any]] | None = None,
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -451,6 +579,8 @@ def build_benchmark_doc(
             aa_obj["speed_tps"] = rec["speed_tps"]
         if rec["ttft_s"] is not None and rec["ttft_s"] < 600:
             aa_obj["ttft_s"] = rec["ttft_s"]
+        if rec["open_weights"]:
+            aa_obj["open_weights"] = True
         if aa_obj:
             ent["aa"] = aa_obj
         if rec["mapped_slug"]:
@@ -640,6 +770,125 @@ def build_benchmark_doc(
             }
         register_alias(row["raw_name"], k)
 
+    # 5. SWE-bench Verified & Multilingual (single-model runs)
+    swe_data = swe_data or {}
+    swe_ver = swe_data.get("verified") or []
+    swe_ml = swe_data.get("multilingual") or []
+    for row in swe_ver:
+        k = row["key"]
+        ent = ensure_entry(k)
+        ent["swebench_verified"] = {
+            "resolved": row["resolved"],
+            "rank": row["rank"],
+            "total_ranked": len(swe_ver),
+            **({"agent": row["agent"]} if row.get("agent") else {}),
+            **({"date": row["date"]} if row.get("date") else {}),
+        }
+        register_alias(row["raw_name"], k)
+    for row in swe_ml:
+        k = row["key"]
+        ent = ensure_entry(k)
+        ent["swebench_multilingual"] = {
+            "resolved": row["resolved"],
+            "rank": row["rank"],
+            "total_ranked": len(swe_ml),
+            **({"date": row["date"]} if row.get("date") else {}),
+        }
+        register_alias(row["raw_name"], k)
+
+    # 6. Aider Polyglot Coding Benchmark (single-model runs)
+    aider_rows = aider_rows or []
+    for row in aider_rows:
+        k = row["key"]
+        ent = ensure_entry(k)
+        ent.setdefault("display", _clean_display(row.get("display") or k))
+        ent["aider"] = {
+            "pass_rate": row["pass_rate"],
+            "rank": row["rank"],
+            "total_ranked": len(aider_rows),
+            **({"variant": row["variant"]} if row.get("variant") else {}),
+            **({"date": row["date"]} if row.get("date") else {}),
+        }
+        register_alias(row["raw_name"], k)
+
+    # Compute OpenRouter provider-level market share & macro-category breakdown + top apps
+    prov_spend: dict[str, float] = {}
+    prov_tokens: dict[str, float] = {}
+    for mode_key, target_p in (("spend", prov_spend), ("tokens", prov_tokens)):
+        for task in (task_spend.get(mode_key) or {}).get("tasks") or []:
+            if not isinstance(task, dict):
+                continue
+            w = float(task.get("spendShareOfTotal") or 0)
+            for mr in task.get("models") or []:
+                if not isinstance(mr, dict):
+                    continue
+                mslug = str(mr.get("model") or "")
+                sh = float(mr.get("share") or 0)
+                if not mslug or sh <= 0:
+                    continue
+                prov = mslug.split("/", 1)[0].lower() if "/" in mslug else "other"
+                target_p[prov] = target_p.get(prov, 0.0) + w * sh
+
+    def _fmt_prov(d: dict[str, float]) -> list[dict[str, Any]]:
+        items = sorted(d.items(), key=lambda kv: -kv[1])[:10]
+        return [
+            {
+                "provider": p,
+                "label": PROVIDER_LABELS_ZH.get(p, p),
+                "share_pct": round(v * 100, 1),
+                "rank": i,
+            }
+            for i, (p, v) in enumerate(items, 1)
+            if v >= 0.002
+        ]
+
+    def _fmt_macros(mode_key: str) -> list[dict[str, Any]]:
+        mcs = (task_spend.get(mode_key) or {}).get("macroCategories") or []
+        out_m = []
+        for mc in mcs:
+            if not isinstance(mc, dict) or not mc.get("key"):
+                continue
+            sh = float(mc.get("spendShare") or 0)
+            if sh <= 0:
+                continue
+            out_m.append({
+                "key": str(mc["key"]),
+                "label": MACRO_LABELS_ZH.get(str(mc["key"]), str(mc.get("label") or mc["key"])),
+                "share_pct": round(sh * 100, 1),
+            })
+        return sorted(out_m, key=lambda x: -x["share_pct"])
+
+    top_apps: list[dict[str, Any]] = []
+    apps_week = (or_data.get("apps") or {}).get("week") or []
+    if isinstance(apps_week, list):
+        for row in sorted(apps_week, key=lambda x: int(x.get("rank") or 999))[:10]:
+            if not isinstance(row, dict):
+                continue
+            app = row.get("app") if isinstance(row.get("app"), dict) else {}
+            title = str(app.get("title") or app.get("name") or "").strip()
+            if not title:
+                # Fallback from origin_url host if title absent
+                orig = str(app.get("origin_url") or app.get("main_url") or "")
+                m_h = re.search(r"https?://([^/]+)", orig)
+                title = m_h.group(1) if m_h else ""
+            if not title:
+                continue
+            try:
+                tok_t = round(float(row.get("total_tokens") or 0) / 1e12, 2)
+            except (TypeError, ValueError):
+                tok_t = 0.0
+            top_apps.append({
+                "rank": int(row.get("rank") or len(top_apps) + 1),
+                "name": title[:40],
+                "tokens_t": tok_t,
+                "categories": [str(c) for c in (app.get("categories") or [])[:2]],
+            })
+
+    # Clean up trailing 4-digit date tags in model display names
+    for k, ent in models.items():
+        if ent.get("display"):
+            ent["display"] = _clean_display(ent["display"])
+
     # Prune empty shells and populate compact global leaderboards
     models = {k: v for k, v in sorted(models.items()) if v}
     aa_top = [
@@ -649,9 +898,47 @@ def build_benchmark_doc(
             "score": models[k]["aa"]["intelligence_index"],
             "rank": models[k]["aa"]["rank"],
             "variant": models[k]["aa"].get("variant") or "",
+            **({"coding": models[k]["aa"]["coding"]} if models[k]["aa"].get("coding") is not None else {}),
+            **({"hle": models[k]["aa"]["hle"]} if models[k]["aa"].get("hle") is not None else {}),
+            **({"gpqa": models[k]["aa"]["gpqa"]} if models[k]["aa"].get("gpqa") is not None else {}),
+            **({"speed_tps": models[k]["aa"]["speed_tps"]} if models[k]["aa"].get("speed_tps") is not None else {}),
+            **({"open_weights": True} if models[k]["aa"].get("open_weights") else {}),
+            **({"creator": models[k]["creator"]} if models[k].get("creator") else {}),
         }
-        for k in aa_ranked_keys[:10]
+        for k in aa_ranked_keys[:30]
         if k in models and "aa" in models[k]
+    ]
+    aa_open_keys = [k for k in aa_ranked_keys if (models.get(k, {}).get("aa") or {}).get("open_weights")]
+    aa_open_top = [
+        {
+            "key": k,
+            "display": models[k].get("display") or k,
+            "score": models[k]["aa"]["intelligence_index"],
+            "rank": idx_o,
+            "aa_rank": models[k]["aa"]["rank"],
+            "variant": models[k]["aa"].get("variant") or "",
+            **({"creator": models[k]["creator"]} if models[k].get("creator") else {}),
+        }
+        for idx_o, k in enumerate(aa_open_keys[:15], 1)
+    ]
+    or_speed_cands = [
+        (k, m["openrouter"])
+        for k, m in models.items()
+        if isinstance(m.get("openrouter"), dict)
+        and (m["openrouter"].get("p50_throughput_tps") or 0) > 0
+        and int(m["openrouter"].get("p50_requests") or 0) >= 500_000
+    ]
+    or_speed_cands.sort(key=lambda kv: -float(kv[1]["p50_throughput_tps"]))
+    or_speed_top = [
+        {
+            "key": k,
+            "display": models[k].get("display") or k,
+            "tps": round(float(o["p50_throughput_tps"]), 1),
+            "latency_ms": o.get("p50_latency_ms"),
+            "requests": o.get("p50_requests"),
+            "rank": i,
+        }
+        for i, (k, o) in enumerate(or_speed_cands[:15], 1)
     ]
     or_spend_top = [
         {
@@ -660,7 +947,7 @@ def build_benchmark_doc(
             "share_pct": models[k]["openrouter"]["spend_share_min_pct"],
             "rank": models[k]["openrouter"]["spend_rank"],
         }
-        for k, _ in spend_ranked[:10]
+        for k, _ in spend_ranked[:20]
         if k in models and "openrouter" in models[k] and "spend_share_min_pct" in models[k]["openrouter"]
     ]
     or_token_top = [
@@ -670,7 +957,7 @@ def build_benchmark_doc(
             "share_pct": models[k]["openrouter"]["token_share_min_pct"],
             "rank": models[k]["openrouter"]["token_rank"],
         }
-        for k, _ in token_ranked[:10]
+        for k, _ in token_ranked[:20]
         if k in models and "openrouter" in models[k] and "token_share_min_pct" in models[k]["openrouter"]
     ]
     or_weekly_top = [
@@ -681,7 +968,28 @@ def build_benchmark_doc(
             "permaslug": ps,
             "rank": i,
         }
-        for i, (ps, tot, _, _, k) in enumerate(week_rows[:10], 1)
+        for i, (ps, tot, _, _, k) in enumerate(week_rows[:20], 1)
+    ]
+    swebench_top = [
+        {
+            "key": r["key"],
+            "display": (models.get(r["key"]) or {}).get("display") or r["raw_name"],
+            "resolved": r["resolved"],
+            "rank": r["rank"],
+            "date": r.get("date") or "",
+        }
+        for r in swe_ver[:15]
+    ]
+    aider_top = [
+        {
+            "key": r["key"],
+            "display": (models.get(r["key"]) or {}).get("display") or r["display"],
+            "pass_rate": r["pass_rate"],
+            "rank": r["rank"],
+            "variant": r.get("variant") or "",
+            "date": r.get("date") or "",
+        }
+        for r in aider_rows[:15]
     ]
 
     return {
@@ -690,20 +998,36 @@ def build_benchmark_doc(
             "openrouter_rankings": OPENROUTER_RANKINGS_URL,
             "artificial_analysis": AA_LEADERBOARD_URL,
             "livebench": f"https://livebench.ai/ ({lb_ver or 'latest'})",
+            "swebench": "https://www.swebench.com/",
+            "aider_polyglot": "https://aider.chat/docs/leaderboards/",
         },
         "counts": {
             "total_models": len(models),
             "aa_scored": len(aa_ranked_keys),
+            "aa_open_weights": len(aa_open_keys),
             "vals_scored": len(vals_list) if isinstance(vals_list, list) else 0,
             "or_perf": len(or_data.get("performance") or []),
             "or_spend_ranked": len(spend_ranked),
             "livebench": len(lb_rows),
+            "swebench_verified": len(swe_ver),
+            "aider_polyglot": len(aider_rows),
+        },
+        "market_share": {
+            "providers_spend": _fmt_prov(prov_spend),
+            "providers_tokens": _fmt_prov(prov_tokens),
+            "categories_spend": _fmt_macros("spend"),
+            "categories_tokens": _fmt_macros("tokens"),
+            "top_apps": top_apps,
         },
         "leaderboards": {
             "aa_top": aa_top,
+            "aa_open_top": aa_open_top,
             "or_spend_top": or_spend_top,
             "or_token_top": or_token_top,
             "or_weekly_top": or_weekly_top,
+            "or_speed_top": or_speed_top,
+            "swebench_top": swebench_top,
+            "aider_top": aider_top,
         },
         "aliases": dict(sorted(aliases.items())),
         "models": models,
@@ -733,6 +1057,8 @@ def main() -> None:
     or_data = None
     aa_rows: list[dict[str, Any]] = []
     lb_rows: list[dict[str, Any]] = []
+    swe_data: dict[str, list[dict[str, Any]]] = {}
+    aider_rows: list[dict[str, Any]] = []
 
     try:
         or_html = _fetch_text(OPENROUTER_RANKINGS_URL)
@@ -753,10 +1079,22 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         print(f"warn: livebench fetch failed: {e}", file=sys.stderr)
 
-    if not or_data and not aa_rows and not lb_rows:
+    try:
+        swe_raw = json.loads(_fetch_text(SWEBENCH_URL))
+        swe_data = parse_swebench_json(swe_raw)
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: swebench fetch failed: {e}", file=sys.stderr)
+
+    try:
+        aider_txt = _fetch_text(AIDER_POLYGLOT_URL)
+        aider_rows = parse_aider_polyglot(aider_txt)
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: aider polyglot fetch failed: {e}", file=sys.stderr)
+
+    if not or_data and not aa_rows and not lb_rows and not swe_data and not aider_rows:
         sys.exit("error: all benchmark sources failed; keeping previous data/model-benchmarks.json")
 
-    doc = build_benchmark_doc(or_data, aa_rows, lb_rows)
+    doc = build_benchmark_doc(or_data, aa_rows, lb_rows, swe_data, aider_rows)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({"counts": doc["counts"], "out": str(OUT), "size_kb": round(OUT.stat().st_size / 1024, 1)}, ensure_ascii=False))

@@ -41,6 +41,7 @@ import consumer as CM  # noqa: E402
 import dashboard as DB  # noqa: E402
 import en_page  # noqa: E402
 import export_readme  # noqa: E402
+import leaderboard_page  # noqa: E402
 import model_benchmarks as MB  # noqa: E402
 import model_showcase as MSH  # noqa: E402
 import model_specs as MS  # noqa: E402
@@ -794,7 +795,7 @@ class Site:
             '<a href="/about/">Method</a><a href="/submit/">Submit</a><a href="/">中文</a>'
             if is_en else
             '<a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/verify/">验真</a>'
-            '<a href="/stations/">排行</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/changes/">调价</a>'
+            '<a href="/stations/">排行</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a>'
             '<a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a>'
         )
         foot_html = (
@@ -1414,6 +1415,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     scenes.build_scenes(site, model_pages, stations, helpers)
     calc_page.build_calc(site, model_pages, stations, specs, helpers, DIST)
     verify_page.build_verify(site)
+    leaderboard_page.build_leaderboard(site, benchmarks, model_pages, cfg, helpers)
     cmp_payload = CP.stations_payload(stations, by_station, intel, stability_map, now, FLAGSHIP_MODELS)
     _log(f"compare inline data {CP.gz_size(cmp_payload) / 1024:.1f} KB gzipped ({len(cmp_payload['rows'])} stations)")
     CP.build_compare(site, cmp_payload)
@@ -2572,7 +2574,7 @@ def build_indexes(
     fam_nav = " ".join(f'<a class="chip" href="/family/{f}/">{E(P.FAMILY_LABELS.get(f, f))} <small>{len(fam_models[f])}</small></a>' for f in fam_order)
     lb_models_html = MSH.leaderboard_section(benchmarks, model_pages)
     lb_block = (
-        f'<section class="sec-block">{DB.section_head("01", "权威榜单与市场占有率", "Artificial Analysis 实力榜与 OpenRouter 真实调用统计（点击直达中转报价）", "sec-leaderboard")}{lb_models_html}</section>'
+        f'<section class="sec-block">{DB.section_head("01", "权威榜单与市场占有率", "Artificial Analysis 实力榜与 OpenRouter 真实调用统计（点击直达中转报价）", "sec-leaderboard", "<a class=\"more\" href=\"/leaderboard/\">完整 6 榜汇总 →</a>")}{lb_models_html}</section>'
     ) if lb_models_html else ""
     site.page(
         "/models/", "全部模型 API 中转推荐与价格索引",
@@ -3061,7 +3063,7 @@ def build_home(
     ) if showcase_html else ""
     sec_lb = (
         f'<section class="sec-block">'
-        f'{DB.section_head(_next_sec(), "权威榜单与市场占有率", "数据自动同步自 Artificial Analysis 综合评测与 OpenRouter 真实调用统计，点模型名直达全网比价", "sec-leaderboard", "<a class=\"more\" href=\"/models/\">全部模型 →</a>")}'
+        f'{DB.section_head(_next_sec(), "权威榜单与市场占有率", "数据自动同步自 Artificial Analysis 综合评测与 OpenRouter 真实调用统计，点模型名直达全网比价", "sec-leaderboard", "<a class=\"more\" href=\"/leaderboard/\">完整 6 榜汇总 →</a>")}'
         f'{lb_html}</section>'
     ) if lb_html else ""
     sec_matrix = (
