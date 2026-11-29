@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-11-29T19:18:32+00:00",
+ "reduced_at": "2026-11-29T20:19:24+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "aiapipk": 13,
@@ -1825,7 +1825,7 @@
    "domain": "fuelapi.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 4,
+   "history_count": 5,
    "latest_external": [
     {
      "domain": "fuelapi.top",
@@ -1871,13 +1871,13 @@
       "cache_hit_rate": 0.929,
       "iq_passed": 3,
       "iq_total": 3,
-      "uptime_24h": 80.0
+      "uptime_24h": 85.7
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 80.0% · 7d 智商 3/3 · 真缓存命中 93%",
-     "verdict": "suspect",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 85.7% · 7d 智商 3/3 · 真缓存命中 93%",
+     "verdict": "verified_live",
      "verified_at": "2026-11-29T13:36:05+00:00"
     },
     "gpt-6.2-astra": {
@@ -1920,6 +1920,7 @@
    "verdict_timeline": [
     "verified_live",
     "suspect",
+    "verified_live",
     "downgraded"
    ],
    "verified_at": "2026-11-29T15:44:25+00:00"
@@ -2520,7 +2521,7 @@
    "domain": "lt-api.site",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "lt-api.site",
@@ -2566,8 +2567,9 @@
    "source_type": "external_attestation",
    "summary": "AIAPIPK 盲测（gpt-6.2-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 89.5% · 7d 智商 4/4 · 真缓存命中 0%",
    "verdict": "verified_live",
-   "verdict_flipped": false,
+   "verdict_flipped": true,
    "verdict_timeline": [
+    "authentic",
     "verified_live"
    ],
    "verified_at": "2026-11-29T14:27:13+00:00"
@@ -2814,26 +2816,26 @@
    "domain": "one.gptgod.work",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "one.gptgod.work",
-     "event_id": "ac34a370f5f3d69d",
+     "event_id": "dd777f385d865a5a",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
       "iq_passed": 6,
       "iq_total": 6,
-      "uptime_24h": 85.0
+      "uptime_24h": 90.5
      },
      "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 85.0% · 7d 智商 6/6 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 90.5% · 7d 智商 6/6 · 真缓存命中 0%",
      "tier": "external_codex",
-     "verdict": "verified_live",
+     "verdict": "authentic",
      "verified_at": "2026-11-29T09:43:49+00:00"
     }
    ],
@@ -2845,24 +2847,25 @@
       "cache_hit_rate": 0.0,
       "iq_passed": 6,
       "iq_total": 6,
-      "uptime_24h": 85.0
+      "uptime_24h": 90.5
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 85.0% · 7d 智商 6/6 · 真缓存命中 0%",
-     "verdict": "verified_live",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 90.5% · 7d 智商 6/6 · 真缓存命中 0%",
+     "verdict": "authentic",
      "verified_at": "2026-11-29T09:43:49+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 85.0% · 7d 智商 6/6 · 真缓存命中 0%",
-   "verdict": "verified_live",
-   "verdict_flipped": false,
+   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 90.5% · 7d 智商 6/6 · 真缓存命中 0%",
+   "verdict": "authentic",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "verified_live"
+    "verified_live",
+    "authentic"
    ],
    "verified_at": "2026-11-29T09:43:49+00:00"
   },
@@ -4555,13 +4558,13 @@
    "verified_at": "2026-11-29T01:10:12+00:00"
   }
  },
- "total_events": 144,
+ "total_events": 147,
  "verdict_counts": {
-  "authentic": 24,
+  "authentic": 25,
   "downgraded": 4,
   "fake": 4,
   "suspect": 7,
-  "verified_live": 32
+  "verified_live": 31
  },
  "verified_stations": 71
 }
