@@ -41,6 +41,7 @@ import consumer as CM  # noqa: E402
 import dashboard as DB  # noqa: E402
 import en_page  # noqa: E402
 import export_readme  # noqa: E402
+import model_benchmarks as MB  # noqa: E402
 import model_showcase as MSH  # noqa: E402
 import model_specs as MS  # noqa: E402
 import pricing as P  # noqa: E402
@@ -1336,6 +1337,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     intel = psl.sanitize_intel(load_json(DATA / "intel.json", {}))
     probe_map = probes.load_probe_summary(DATA)
     specs = MS.load_model_specs(DATA)
+    benchmarks = MB.load_model_benchmarks(DATA)
     quotes = merge_mirrors(quotes, stations, intel)
     closed_stations = load_closed_stations(cfg, stations)
 
@@ -1376,7 +1378,8 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     for canon, qs in by_model.items():
         rows = dedupe_per_lane(qs)
         n_st = len({q.domain for q in rows})
-        if n_st < min_st:
+        is_known = (canon in specs) or (MB.lookup_benchmark(canon, benchmarks) is not None)
+        if n_st < min_st and not (is_known and n_st >= 1):
             continue
         slug = P.slugify(canon)
         if slug in slug_used and slug_used[slug] != canon:
@@ -1393,12 +1396,12 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
 
     reviews_map = SI.load_reviews(DATA)
     _log(f"scored {len(model_pages)} models, starting page render")
-    build_model_pages(site, model_pages, stations, cfg, specs)
+    build_model_pages(site, model_pages, stations, cfg, specs, benchmarks=benchmarks)
     market_px = flagship_market(by_model, specs, cfg)
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
                         reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx)
     build_closed_station_pages(site, closed_stations)
-    fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx)
+    fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks)
     build_changes(site, changes, stations, model_pages)
     build_about(site, cfg)
     submit_page.build_submit(site, cfg, len(stations), load_json(DATA / "mine-last.json", None), n_stage0=len(closed_stations))
@@ -1415,7 +1418,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     _log(f"compare inline data {CP.gz_size(cmp_payload) / 1024:.1f} KB gzipped ({len(cmp_payload['rows'])} stations)")
     CP.build_compare(site, cmp_payload)
     en_page.build_en(site, model_pages, stations, specs, len(closed_stations), helpers)
-    build_home(site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs=specs)
+    build_home(site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs=specs, benchmarks=benchmarks)
     site.page("/404.html", "页面不存在", "页面不存在",
               '<section class="hero sm"><h1>页面不存在</h1><p class="lead">试试顶部搜索框，或 <a href="/scenes/">按场景选站</a> / <a href="/models/">浏览全部模型</a>。</p></section>', noindex=True)
     _log(f"rendered {len(site._pending)} HTML pages in memory, flushing to disk")
@@ -1589,8 +1592,14 @@ def model_dist_chart(canon: str, std_rows: list[P.Quote], alt_rows: list[P.Quote
     return f'<div class="chart-card">{svg}</div>' if svg else ""
 
 
-def build_model_pages(site: Site, model_pages, stations, cfg, specs: dict[str, dict[str, Any]] | None = None) -> None:
+def build_model_pages(
+    site: Site, model_pages, stations, cfg,
+    specs: dict[str, dict[str, Any]] | None = None,
+    benchmarks: dict[str, Any] | None = None,
+) -> None:
     specs = specs or {}
+    benchmarks = benchmarks or {}
+    bench_upd = str(benchmarks.get("updated_at") or "")[:10]
     now = site.now
     date = fmt_cst(now, False)
     for canon, mp in model_pages.items():
@@ -1659,7 +1668,11 @@ def build_model_pages(site: Site, model_pages, stations, cfg, specs: dict[str, d
                 f'{alt_tbl}</details>'
             )
         variants = sorted({q.model for q in rows})
-        board_html = MSH.model_detail_board(canon, mp, specs.get(canon), cfg)
+        board_html = MSH.model_detail_board(
+            canon, mp, specs.get(canon), cfg,
+            bench=MB.lookup_benchmark(canon, benchmarks),
+            bench_updated=bench_upd,
+        )
         spec_html = _spec_bar(specs.get(canon), rec or cheap, cfg)
         body = f"""
 <section class="hero sm">
@@ -2505,7 +2518,7 @@ def station_rank_table(
     )
 
 
-def model_list(items: list[tuple[str, dict[str, Any]]], stations) -> str:
+def model_list(items: list[tuple[str, dict[str, Any]]], stations, benchmarks: dict[str, Any] | None = None) -> str:
     items = sorted(items, key=lambda x: (-x[1]["n"], x[0]))
     rows = []
     for canon, mp in items:
@@ -2517,15 +2530,18 @@ def model_list(items: list[tuple[str, dict[str, Any]]], stations) -> str:
             cp = f"{money(c.input_cny)} / {money(c.output_cny)}"
         else:
             cp = f"{money(c.call_cny)}/次"
+        b_sort, b_html = MSH.bench_summary_badge(MB.lookup_benchmark(canon, benchmarks))
         rows.append(
             f'<tr><td class="mn" data-v="{E(canon)}"><a href="/model/{mp["slug"]}/"><code>{E(canon)}</code></a></td>'
             f'<td class="n" data-v="{mp["n"]}">{mp["n"]}</td>'
+            f'<td class="st" data-v="{b_sort:.2f}">{b_html}</td>'
             f'<td class="st" data-v="{r.score if r else -1}">{rec}</td>'
             f'<td class="n" data-v="{(main_cny(c, {}) if c else None) or 9e9}">{cp}</td></tr>'
         )
     return (
         '<div class="tbl-wrap"><table class="qt sortable"><thead><tr>'
         '<th data-type="s"><button type="button">型号</button></th><th data-type="n"><button type="button">站点数</button></th>'
+        '<th data-type="n" data-first="desc"><button type="button">权威榜单 / 市占</button></th>'
         '<th data-type="n"><button type="button">常规推荐</button></th>'
         '<th data-type="n"><button type="button">常规最低 输入/输出（每百万）</button></th>'
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
@@ -2534,7 +2550,8 @@ def model_list(items: list[tuple[str, dict[str, Any]]], stations) -> str:
 
 def build_indexes(
     site: Site, model_pages, stations, by_station, closed_stations, cfg, min_st,
-    *, intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None, cx: dict[str, Any] | None = None,
+    *, intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None,
+    cx: dict[str, Any] | None = None, benchmarks: dict[str, Any] | None = None,
 ):
     intel = intel or {}
     stability_map = stability_map or {}
@@ -2549,14 +2566,18 @@ def build_indexes(
         site.page(
             f"/family/{fam}/", f"{label} 系列 API 中转推荐与价格排行",
             f"{label} 系列 {len(items)} 个型号的中转站常规推荐与最低价，按分层信誉与相对价格评分，每日更新。",
-            f'<section class="hero sm"><h1>{E(label)} 系列 API 中转推荐与价格排行</h1><p class="lead">{len(items)} 个型号；「常规推荐」已隔离自称 Kiro/逆向/特惠分组，点型号查看全部分组。</p></section>{model_list(items, stations)}',
+            f'<section class="hero sm"><h1>{E(label)} 系列 API 中转推荐与价格排行</h1><p class="lead">{len(items)} 个型号；「常规推荐」已隔离自称 Kiro/逆向/特惠分组，点型号查看全部分组。</p></section>{model_list(items, stations, benchmarks=benchmarks)}',
             crumbs=[("模型", "/models/"), (label, f"/family/{fam}/")], priority=0.7,
         )
     fam_nav = " ".join(f'<a class="chip" href="/family/{f}/">{E(P.FAMILY_LABELS.get(f, f))} <small>{len(fam_models[f])}</small></a>' for f in fam_order)
+    lb_models_html = MSH.leaderboard_section(benchmarks, model_pages)
+    lb_block = (
+        f'<section class="sec-block">{DB.section_head("01", "权威榜单与市场占有率", "Artificial Analysis 实力榜与 OpenRouter 真实调用统计（点击直达中转报价）", "sec-leaderboard")}{lb_models_html}</section>'
+    ) if lb_models_html else ""
     site.page(
         "/models/", "全部模型 API 中转推荐与价格索引",
-        f"收录 {len(model_pages)} 个模型在 {len(stations)} 家 API 中转站的分层评分与报价，按系列浏览，查看常规推荐与多分组价格。",
-        f'<section class="hero sm"><h1>全部模型</h1><p class="lead">{len(model_pages)} 个型号（至少 {min_st} 家站点有报价）。</p><div class="chips">{fam_nav}</div></section>{model_list(list(model_pages.items()), stations)}',
+        f"收录 {len(model_pages)} 个模型在 {len(stations)} 家 API 中转站的分层评分与报价，按系列浏览，查看权威排行榜与多分组价格。",
+        f'<section class="hero sm"><h1>全部模型</h1><p class="lead">{len(model_pages)} 个型号（默认收录 ≥ {min_st} 家站点型号及公开权威榜单关联型号）。</p><div class="chips">{fam_nav}</div></section>{lb_block}{model_list(list(model_pages.items()), stations, benchmarks=benchmarks)}',
         crumbs=[("模型", "/models/")], priority=0.7,
     )
     w = cfg.get("station_weights") or S.DEFAULT_STATION_WEIGHTS
@@ -2962,7 +2983,11 @@ def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], spec
     )
 
 
-def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs: dict[str, Any] | None = None) -> None:
+def build_home(
+    site: Site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes,
+    specs: dict[str, Any] | None = None,
+    benchmarks: dict[str, Any] | None = None,
+) -> None:
     specs = specs or {}
     rate = float(cfg.get("usd_cny_rate", 7.25))
     hot = sorted(model_pages.items(), key=lambda kv: -kv[1]["n"])[: int(cfg.get("hot_models_count", 24))]
@@ -3013,7 +3038,13 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
     latest = max(st["fetched_at"] for st in stations.values())
     fresh_24h = sum(1 for st in stations.values() if not is_stale(st, cfg, site.now))
     n_stage2 = sum(1 for st in stations.values() if st["score"].stage == 2 and not st["score"].cap_reason)
-    showcase_html = MSH.home_showcase(model_pages, specs, cfg, FLAGSHIP_MODELS)
+    showcase_models = (
+        "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2",
+        "gpt-6-astra", "gpt-6.2-astra", "gpt-6.1-sol",
+        "deepseek-v4.1-flash", "gemini-4-carbon", "kimi-k3.1-pro",
+    )
+    showcase_html = MSH.home_showcase(model_pages, specs, cfg, showcase_models, benchmarks=benchmarks)
+    lb_html = MSH.leaderboard_section(benchmarks, model_pages)
     matrix_html = _flagship_matrix(model_pages, stations, specs, cfg, site.now)
     desc = cfg["description"]
     sec_num = 0
@@ -3028,6 +3059,11 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
         f'{DB.section_head(_next_sec(), "主流模型怎么选 · 优势图形看板", "不懂参数直接看图：按使用目的点一下，卡片自动换算成「聊 100 轮 / 读万字文 / 写代码 1 小时」花费", "sec-showcase", "<a class=\"more\" href=\"/scenes/\">按软件选站 →</a>")}'
         f'{showcase_html}</section>'
     ) if showcase_html else ""
+    sec_lb = (
+        f'<section class="sec-block">'
+        f'{DB.section_head(_next_sec(), "权威榜单与市场占有率", "数据自动同步自 Artificial Analysis 综合评测与 OpenRouter 真实调用统计，点模型名直达全网比价", "sec-leaderboard", "<a class=\"more\" href=\"/models/\">全部模型 →</a>")}'
+        f'{lb_html}</section>'
+    ) if lb_html else ""
     sec_matrix = (
         f'<section class="sec-block">'
         f'{DB.section_head(_next_sec(), "6 大旗舰模型实时比价", "人民币 / 百万 token · 对比官网原价与全网中位，右侧可秒级现抓核对", "sec-matrix", "<a class=\"more\" href=\"/compare/\">并排对比 →</a>")}'
@@ -3052,6 +3088,7 @@ def build_home(site: Site, cfg, model_pages, stations, closed_stations, fam_orde
   <div class="chips">{fam_nav}</div>
 </section>
 {sec_showcase}
+{sec_lb}
 {sec_matrix}
 <section class="sec-block">
   {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 已剔除超 48h 未同步及逆向/特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}

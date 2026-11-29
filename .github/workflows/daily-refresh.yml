@@ -56,8 +56,10 @@ jobs:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
         run: python tools/refresh.py fetch --workers 64 --deadline 1800
 
-      - name: Sync official model specs & pricing (models.dev + LiteLLM)
-        run: python tools/model_specs.py || true
+      - name: Sync official model specs & authoritative leaderboards (non-fatal)
+        run: |
+          python tools/model_benchmarks.py || true
+          python tools/model_specs.py || true
 
       - name: Build static site & sync README rankings
         run: python tools/build.py
@@ -70,7 +72,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md data/stations-state.json data/changes.json data/last-run.json data/intel.json data/model-specs.json
-          for f in data/station-config-state.json data/station-config-changes.json data/timeseries.json.gz; do
+          for f in data/model-benchmarks.json data/station-config-state.json data/station-config-changes.json data/timeseries.json.gz; do
             [ -f "$f" ] && git add "$f"
           done
           if ! git diff --cached --quiet; then

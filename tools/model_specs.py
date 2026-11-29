@@ -25,6 +25,7 @@ OUT = DATA / "model-specs.json"
 
 MODELS_DEV_URL = "https://models.dev/api.json"
 LITELLM_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 
 PREFERRED_PROVIDERS = ("anthropic", "openai", "google", "deepseek", "xai", "alibaba", "zhipu", "moonshot", "minimax", "mistral", "meta")
 
@@ -133,24 +134,86 @@ def normalize_litellm(raw: Any) -> dict[str, dict[str, Any]]:
     return {k: v for k, (_, v) in ranked.items()}
 
 
-def merge_specs(md: dict[str, dict[str, Any]], ll: dict[str, dict[str, Any]], filter_keys: set[str] | None = None) -> dict[str, dict[str, Any]]:
-    keys = set(md.keys()) | set(ll.keys())
+def normalize_openrouter(raw: Any) -> dict[str, dict[str, Any]]:
+    """Normalize public OpenRouter `/api/v1/models` catalog as supplemental official spec source."""
+    items = raw.get("data") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for info in items:
+        if not isinstance(info, dict):
+            continue
+        oid = str(info.get("id") or "").strip().lower()
+        if not oid:
+            continue
+        prov = oid.split("/", 1)[0] if "/" in oid else ""
+        key = oid.rsplit("/", 1)[-1].split(":", 1)[0].strip()
+        if not key:
+            continue
+        pr = info.get("pricing") if isinstance(info.get("pricing"), dict) else {}
+        def _pm(val: Any) -> float | None:
+            try:
+                f = float(val)
+                return _r(f * 1_000_000) if f >= 0 else None
+            except (TypeError, ValueError):
+                return None
+        in_usd = _pm(pr.get("prompt"))
+        out_usd = _pm(pr.get("completion"))
+        cache_usd = _pm(pr.get("input_cache_read"))
+        if in_usd == 0 and out_usd == 0:
+            in_usd = out_usd = None  # don't treat `:free` promotional route as official zero price
+        ctx = info.get("context_length")
+        ctx = int(ctx) if isinstance(ctx, (int, float)) and ctx > 0 else None
+        top_p = info.get("top_provider") if isinstance(info.get("top_provider"), dict) else {}
+        max_out = top_p.get("max_completion_tokens")
+        max_out = int(max_out) if isinstance(max_out, (int, float)) and max_out > 0 else None
+        if in_usd is None and ctx is None:
+            continue
+        arch = info.get("architecture") if isinstance(info.get("architecture"), dict) else {}
+        in_mods = arch.get("input_modalities") if isinstance(arch.get("input_modalities"), list) else []
+        supp = info.get("supported_parameters") if isinstance(info.get("supported_parameters"), list) else []
+        spec = {
+            "provider": prov,
+            "source": "openrouter",
+            "in_usd": in_usd,
+            "out_usd": out_usd,
+            "cache_usd": cache_usd,
+            "context": ctx,
+            "max_output": max_out,
+            "reasoning": "reasoning" in supp or "include_reasoning" in supp,
+            "tool_call": "tools" in supp,
+            "vision": "image" in in_mods,
+            "long_tier": False,
+        }
+        # Prefer first entry (avoid `:free` / `:extended` overwriting canonical base pricing)
+        if key not in out or (out[key].get("in_usd") is None and in_usd is not None):
+            out[key] = spec
+    return out
+
+
+def merge_specs(
+    md: dict[str, dict[str, Any]],
+    ll: dict[str, dict[str, Any]],
+    filter_keys: set[str] | None = None,
+    extra: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    extra = extra or {}
+    keys = set(md.keys()) | set(ll.keys()) | set(extra.keys())
     if filter_keys is not None:
         keys = keys & filter_keys
     out: dict[str, dict[str, Any]] = {}
     for k in sorted(keys):
-        a = md.get(k)
-        b = ll.get(k)
-        if a and b:
-            merged = dict(a)
+        cands = [src.get(k) for src in (md, ll, extra) if src.get(k)]
+        if not cands:
+            continue
+        merged = dict(cands[0])
+        for b in cands[1:]:
             for field in ("in_usd", "out_usd", "cache_usd", "context", "max_output"):
                 if merged.get(field) is None and b.get(field) is not None:
                     merged[field] = b[field]
             for flag in ("reasoning", "tool_call", "vision", "long_tier"):
                 merged[flag] = bool(merged.get(flag) or b.get(flag))
-            out[k] = merged
-        else:
-            out[k] = dict(a or b or {})
+        out[k] = merged
     return out
 
 
@@ -178,7 +241,7 @@ def fmt_ctx(n: int | None) -> str:
 
 
 def main() -> None:
-    md_raw = ll_raw = None
+    md_raw = ll_raw = or_raw = None
     try:
         md_raw = _get_json(MODELS_DEV_URL)
     except Exception as e:  # noqa: BLE001
@@ -187,46 +250,58 @@ def main() -> None:
         ll_raw = _get_json(LITELLM_URL)
     except Exception as e:  # noqa: BLE001
         print(f"warn: litellm fetch failed: {e}", file=sys.stderr)
+    try:
+        or_raw = _get_json(OPENROUTER_MODELS_URL)
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: openrouter models fetch failed: {e}", file=sys.stderr)
     md = normalize_models_dev(md_raw)
     ll = normalize_litellm(ll_raw)
-    # Keep entries that match our live search-index.json (or raw snapshots in CI) so committed JSON stays compact (~220 KB).
+    or_specs = normalize_openrouter(or_raw)
+
+    # Prefer live raw snapshots (+ search-index & benchmarked models) so expanded lower-threshold models keep specs.
+    import gzip
+    import pricing as P
+
+    found: set[str] = set()
+    raw_dir = DATA / "raw"
+    if raw_dir.exists():
+        for f in raw_dir.glob("*.json.gz"):
+            try:
+                with gzip.open(f, "rt", encoding="utf-8") as fh:
+                    snap = json.load(fh)
+                for m in (snap.get("pricing") or {}).get("data") or []:
+                    if isinstance(m, dict) and m.get("model_name"):
+                        found.add(P.canonical_model(str(m["model_name"])))
+            except Exception:  # noqa: BLE001
+                continue
     search_p = ROOT / "dist" / "search-index.json"
-    filt: set[str] | None = None
     if search_p.exists():
         try:
-            filt = {x["m"].lower() for x in json.loads(search_p.read_text(encoding="utf-8")) if isinstance(x, dict) and x.get("m")}
+            found.update(x["m"].lower() for x in json.loads(search_p.read_text(encoding="utf-8")) if isinstance(x, dict) and x.get("m"))
         except Exception:  # noqa: BLE001
-            filt = None
-    if filt is None:
-        import gzip
-        import pricing as P
+            pass
+    bench_p = DATA / "model-benchmarks.json"
+    if bench_p.exists():
+        try:
+            bdoc = json.loads(bench_p.read_text(encoding="utf-8"))
+            if isinstance(bdoc.get("models"), dict):
+                found.update(k.lower() for k in bdoc["models"].keys())
+        except Exception:  # noqa: BLE001
+            pass
+    if not found and OUT.exists():
+        found = set(load_model_specs(DATA).keys())
+    filt: set[str] | None = found or None
 
-        raw_dir = DATA / "raw"
-        found: set[str] = set()
-        if raw_dir.exists():
-            for f in raw_dir.glob("*.json.gz"):
-                try:
-                    with gzip.open(f, "rt", encoding="utf-8") as fh:
-                        snap = json.load(fh)
-                    for m in (snap.get("pricing") or {}).get("data") or []:
-                        if isinstance(m, dict) and m.get("model_name"):
-                            found.add(P.canonical_model(str(m["model_name"])))
-                except Exception:  # noqa: BLE001
-                    continue
-        if found:
-            filt = found
-        elif OUT.exists():
-            filt = set(load_model_specs(DATA).keys()) or None
-    merged = merge_specs(md, ll, filt)
+    merged = merge_specs(md, ll, filt, extra=or_specs)
     doc = {
         "updated_at": datetime.now(timezone.utc).isoformat(),
-        "sources": ["anomalyco/models.dev", "BerriAI/litellm"],
+        "sources": ["anomalyco/models.dev", "BerriAI/litellm", "openrouter.ai/api/v1/models"],
         "count": len(merged),
         "models": merged,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(json.dumps({"models_dev": len(md), "litellm": len(ll), "saved": len(merged), "out": str(OUT)}, ensure_ascii=False))
+    print(json.dumps({"models_dev": len(md), "litellm": len(ll), "openrouter": len(or_specs), "saved": len(merged), "out": str(OUT)}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
