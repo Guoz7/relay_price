@@ -65,10 +65,24 @@ def station_std_prices(qs: Iterable[Any]) -> dict[str, float]:
 
 
 def official_ref(specs: dict[str, dict[str, Any]], rate: float, field: str = "in_usd") -> dict[str, float]:
-    """Official list price in ¥ / 1M tokens (`spec[field] * rate`) for every model with a positive spec price."""
+    """Official list price in ¥ / 1M tokens (native CNY when available, else `spec[field] * rate`)."""
+    import model_specs as MS
+
     out: dict[str, float] = {}
+    c_fld = {"in_usd": "in_cny", "out_usd": "out_cny", "cache_usd": "cache_cny"}.get(field)
     for m, sp in (specs or {}).items():
-        v = (sp or {}).get(field)
+        if not sp:
+            continue
+        if field == "in_usd":
+            v_cny = MS.official_cny(sp, rate)[0]
+            if v_cny is not None and v_cny > 0:
+                out[m] = v_cny
+            continue
+        cv = sp.get(c_fld) if c_fld else None
+        if isinstance(cv, (int, float)) and not isinstance(cv, bool) and cv > 0:
+            out[m] = float(cv)
+            continue
+        v = sp.get(field)
         if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
             out[m] = float(v) * rate
     return out
@@ -106,7 +120,7 @@ def cheaper_percentiles(idx: dict[str, float | None]) -> dict[str, float | None]
 
 
 def compute_metrics(stations: dict[str, dict[str, Any]], by_station: dict[str, list[Any]], specs: dict[str, dict[str, Any]],
-                    rate: float = 7.25, top_n: int = 30) -> dict[str, dict[str, Any]]:
+                    rate: float = 6.67, top_n: int = 30) -> dict[str, dict[str, Any]]:
     """Per-station consumer metrics (see module docstring). Scores are read from `st["score"].total` when present."""
     prices = {dom: station_std_prices(by_station.get(dom, [])) for dom in stations}
     medians = model_medians(prices)
@@ -504,13 +518,14 @@ def model_lanes(by_station: dict[str, list[Any]], models: Iterable[str], wi: flo
 
 
 def official_lane(spec: dict[str, Any] | None, rate: float, wi: float = 3.0, wo: float = 1.0) -> dict[str, float | None]:
-    sp = spec or {}
-    i, o, c = sp.get("in_usd"), sp.get("out_usd"), sp.get("cache_usd")
+    import model_specs as MS
+
+    i, o, c = MS.official_cny(spec, rate)
     ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0  # noqa: E731
     return {
-        "in": i * rate if ok(i) else None,
-        "chat": ((i * wi + (o if ok(o) else i) * wo) / (wi + wo)) * rate if ok(i) else None,
-        "cache": c * rate if ok(c) else None,
+        "in": i if ok(i) else None,
+        "chat": ((i * wi + (o if ok(o) else i) * wo) / (wi + wo)) if ok(i) else None,
+        "cache": c if ok(c) else None,
     }
 
 

@@ -364,7 +364,9 @@ def price_bars(rows: Sequence[dict[str, Any]]) -> str:
             elif mine == 0:
                 badge = '<span class="pb-off ok">免费</span>'
             parts.append(f'<div class="pbar-row"><div class="pbar-h"><b>{E(r["label"])}</b>{badge}</div>'
-                         f'{_cmp_rows(mine, peer, off, r.get("peer_label") or "同行均价")}</div>')
+                         f'{_cmp_rows(mine, peer, off, r.get("peer_label") or "同行均价")}'
+                         + (f'<small class="muted">{E(r["note"])}</small>' if r.get("note") else "")
+                         + '</div>')
         return ("".join(parts) or '<p class="muted">本站热门模型暂未公开这项价格。</p>')
 
     chat = block("chat")

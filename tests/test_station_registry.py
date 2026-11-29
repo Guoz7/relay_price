@@ -146,7 +146,121 @@ class StationRegistryTests(unittest.TestCase):
             SR.extract_verification_code("Verify your email", "Your verification code for Demo 2026 is A7K9P2."),
             "A7K9P2",
         )
+        self.assertEqual(
+            SR.extract_verification_code("【Demo】", "<p>您的验证码如下：&nbsp;<b>A7K9P2</b>，请勿泄露</p>"),
+            "A7K9P2",
+        )
+        self.assertEqual(
+            SR.extract_verification_code("Verify", "Your verification code will expire in 5 minutes. Code: 912485"),
+            "912485",
+        )
         self.assertIsNone(SR.extract_verification_code("Welcome 2026", "<p>See https://demo.cc for 2026 updates.</p>"))
+
+    def test_load_email_observer_supports_email_mcp_token_file(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            tok_f = td_p / "runtime.token"
+            tok_f.write_text("secret_runtime_tok\n", encoding="utf-8")
+            obs_f = td_p / "email-observer.local.json"
+            obs_f.write_text(json.dumps({
+                "mode": "email_mcp",
+                "runtime_url": "http://127.0.0.1:3847",
+                "token_file": str(tok_f),
+                "connection": "qq",
+                "email": "547366488@qq.com",
+                "plus_alias": False,
+            }), encoding="utf-8")
+            old_ef = SR.EMAIL_OBSERVER_FILE
+            SR.EMAIL_OBSERVER_FILE = obs_f
+            try:
+                cfg = SR.load_email_observer()
+            finally:
+                SR.EMAIL_OBSERVER_FILE = old_ef
+            self.assertIsNotNone(cfg)
+            self.assertEqual(cfg["mode"], "email_mcp")
+            self.assertEqual(cfg["folders"], ["INBOX", "Junk"])
+            self.assertEqual(SR._email_mcp_token(cfg), "secret_runtime_tok")
+
+    def test_poll_email_mcp_code_filters_known_uids_and_reads_junk(self):
+        from unittest import mock
+
+        cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "qq",
+            "email": "547366488@qq.com",
+            "folders": ["INBOX", "Junk"],
+        }
+        known = {"INBOX": {"100"}, "Junk": {"200"}}
+
+        def fake_action(_cfg, action, inp, timeout=25.0):
+            if action == "generic_imap.search_emails":
+                if inp["folder"] == "INBOX":
+                    return {"success": True, "data": {"emails": [{"uid": 100, "subject": "Old", "from": "old@x.com"}]}}
+                return {"success": True, "data": {"emails": [
+                    {"uid": 200, "subject": "Old Junk", "from": "noreply@other.com"},
+                    {"uid": 201, "subject": "docode 注册验证码", "from": "noreply@docode.cc"},
+                ]}}
+            if action == "generic_imap.get_email":
+                self.assertEqual(inp, {"folder": "Junk", "uid": 201})
+                return {"success": True, "data": {"subject": "docode 注册验证码", "text": "", "html": "<p>验证码：<b>654321</b></p>"}}
+            return None
+
+        with mock.patch.object(SR, "_email_mcp_action", side_effect=fake_action):
+            code, backups = SR.poll_email_mcp_code(
+                cfg,
+                "547366488@qq.com",
+                "docode.cc",
+                timeout_s=5.0,
+                poll_interval=0.1,
+                known_uids=known,
+                site_name="DoCode",
+                initial_delay=0.0,
+            )
+        self.assertEqual(code, "654321")
+        self.assertEqual(backups, [])
+        self.assertIn("201", known["Junk"])
+
+    def test_onboard_one_email_mcp_sends_password2_and_skips_captcha(self):
+        from unittest import mock
+
+        cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "qq",
+            "email": "547366488@qq.com",
+            "plus_alias": False,
+        }
+        reg_payloads: list[dict] = []
+
+        def fake_req_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                if path.startswith("/api/verification"):
+                    if "cap" in domain:
+                        return 200, {"success": False, "message": "需要完成 Turnstile 验证"}, ""
+                    return 200, {"success": True, "message": ""}, ""
+                if path == "/api/user/register":
+                    reg_payloads.append(dict(payload or {}))
+                    return 200, {"success": True}, ""
+                return 200, {"success": True}, ""
+            return _req
+
+        with mock.patch.object(SR, "_make_station_req", side_effect=fake_req_factory):
+            with mock.patch.object(SR, "poll_email_mcp_code", return_value=("778899", [])):
+                with mock.patch.object(SR, "_complete_observer_onboard", return_value={"domain": "good.cc", "ok": True, "auth_kind": "login", "models": 20, "auth": {"username": "u", "password": "p"}}):
+                    ok_res = SR._onboard_one_email("good.cc", cfg, "UA", 5.0, known_uids={"INBOX": set(), "Junk": set()})
+                    cap_res = SR._onboard_one_email("cap.cc", cfg, "UA", 5.0, known_uids={"INBOX": set(), "Junk": set()})
+        self.assertTrue(ok_res["ok"])
+        self.assertFalse(cap_res["ok"])
+        self.assertIn("skipped_captcha", cap_res["reason"])
+        self.assertEqual(len(reg_payloads), 1)
+        self.assertTrue(reg_payloads[0]["username"].isalnum())
+        self.assertEqual(reg_payloads[0]["password2"], reg_payloads[0]["password"])
+        self.assertEqual(reg_payloads[0]["verification_code"], "778899")
 
     def test_onboard_one_email_happy_and_captcha_skip(self):
         from unittest import mock

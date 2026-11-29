@@ -144,7 +144,7 @@ def build_wizard_payload(
     cfg: dict[str, Any],
 ) -> dict[str, Any]:
     """Build compact JSON payload for homepage 30-second Primary + Backup station wizard."""
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     # Precompute eligible stations once
     pool: list[dict[str, Any]] = []
     for dom, st in stations.items():

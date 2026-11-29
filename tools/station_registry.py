@@ -15,6 +15,7 @@ import argparse
 import csv
 import email as _email_mod
 from email.header import decode_header
+import html as _html_mod
 import http.cookiejar
 import imaplib
 import json
@@ -291,7 +292,13 @@ def _make_station_req(domain: str, ua: str, timeout: float):
         urllib.request.HTTPSHandler(context=R._SSL_CTX),
         urllib.request.HTTPCookieProcessor(cj),
     )
-    hdrs = {"User-Agent": ua, "Content-Type": "application/json", "Accept": "application/json"}
+    hdrs = {
+        "User-Agent": ua,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Origin": f"https://{domain}",
+        "Referer": f"https://{domain}/register",
+    }
 
     def _req(method: str, path: str, payload: dict[str, Any] | None = None, extra: dict[str, str] | None = None) -> tuple[int, Any, str]:
         h = {**hdrs, **(extra or {})}
@@ -388,7 +395,7 @@ def _onboard_one_open(domain: str, ua: str, timeout: float) -> dict[str, Any]:
     for saving into gitignored `data/auth-targets.local.json`.
     """
     _req = _make_station_req(domain, ua, timeout)
-    uname = "radar_" + secrets.token_hex(4)
+    uname = "radar" + secrets.token_hex(4)
     pwd = "Rd!" + secrets.token_hex(8)
     st_r, j_r, err_r = _req("POST", "/api/user/register", {"username": uname, "password": pwd})
     if st_r != 200 or not (isinstance(j_r, dict) and j_r.get("success")):
@@ -402,8 +409,14 @@ _CAPTCHA_HINT_RE = re.compile(r"turnstile|captcha|cf[-_]?turnstile|人机|图形
 _IMAP_LOCK = threading.Lock()
 
 
+_STOP_CODE_WORDS = frozenset({
+    "CODE", "HERE", "YOUR", "THIS", "THAT", "WILL", "WITH", "FROM",
+    "NONE", "NULL", "TRUE", "FAIL", "HTML", "HTTP", "HTTPS", "MAIL",
+})
+
+
 def load_email_observer() -> dict[str, Any] | None:
-    """Load observer IMAP config from `RELAY_EMAIL_OBSERVER_JSON` or gitignored `data/email-observer.local.json`."""
+    """Load observer config from `RELAY_EMAIL_OBSERVER_JSON` or gitignored `data/email-observer.local.json`."""
     raw = os.environ.get("RELAY_EMAIL_OBSERVER_JSON", "").strip()
     doc: Any = None
     if raw:
@@ -415,6 +428,18 @@ def load_email_observer() -> dict[str, Any] | None:
         doc = _load_json(EMAIL_OBSERVER_FILE, None)
     if not isinstance(doc, dict):
         return None
+    mode = str(doc.get("mode") or "imap").strip().lower()
+    if mode == "email_mcp":
+        tok = str(doc.get("token") or "").strip()
+        tok_file = str(doc.get("token_file") or "").strip()
+        has_tok = bool(tok) or (bool(tok_file) and Path(tok_file).is_file())
+        if not (doc.get("runtime_url") and doc.get("email") and has_tok):
+            return None
+        out = dict(doc)
+        out["mode"] = "email_mcp"
+        out.setdefault("connection", "qq")
+        out.setdefault("folders", ["INBOX", "Junk"])
+        return out
     if not (doc.get("imap_host") and doc.get("email") and doc.get("password")):
         return None
     return doc
@@ -437,21 +462,24 @@ def observer_email_for(cfg: dict[str, Any], domain: str, tag: str) -> str:
 
 def extract_verification_code(subject: str, body: str) -> str | None:
     """Extract a 4-8 character verification code from common Chinese/English verification email templates."""
-    plain = re.sub(r"<[^>]+>", " ", f"{subject}\n{body}")
+    cleaned = _html_mod.unescape(f"{subject}\n{body}")
+    cleaned = re.sub(r"<(?:style|script)[^>]*>.*?</(?:style|script)>", " ", cleaned, flags=re.I | re.S)
+    plain = re.sub(r"<[^>]+>", " ", cleaned)
     plain = re.sub(r"https?://\S+", " ", plain)
     plain = re.sub(r"\s+", " ", plain).strip()
     for pat in (
-        r"(?:验证码|校验码|动态码|确认码|verification\s+code|verify\s+code|your\s+code|security\s+code|otp)\s*(?:is|for\s+[^:：]{1,30}\s+is)?[:：\s是为]*([A-Za-z0-9]{4,8})\b",
-        r"\b([0-9]{6})\b(?=\s*(?:有效期|分钟|min|within))",
-        r"(?:code|码)[:：\s]+([0-9]{4,8})\b",
+        r"(?:验证码|校验码|动态码|确认码|verification\s+code|verify\s+code|your\s+code|security\s+code|otp)\s*(?:(?:如下方|如下所示|如下|是|为|is|for\s+[^:：]{1,30}\s+is)\s*)?[:：\s是为]*([A-Za-z0-9]{4,8})(?![A-Za-z0-9])",
+        r"(?<![A-Za-z0-9])([0-9]{6})(?![A-Za-z0-9])(?=\s*(?:有效期|分钟|min|within))",
+        r"(?:code|码)[:：\s]+([0-9]{4,8})(?![A-Za-z0-9])",
     ):
-        m = re.search(pat, plain, re.I)
-        if m:
+        for m in re.finditer(pat, plain, re.I):
             tok = m.group(1).strip()
             if tok.isdigit() and 2020 <= int(tok) <= 2039:
                 continue
+            if tok.isalpha() and (tok.islower() or tok.upper() in _STOP_CODE_WORDS):
+                continue
             return tok
-    for tok in re.findall(r"\b([0-9]{6})\b", plain):
+    for tok in re.findall(r"(?<![A-Za-z0-9])([0-9]{6})(?![A-Za-z0-9])", plain):
         if 202000 <= int(tok) <= 203912:
             continue
         return tok
@@ -543,8 +571,200 @@ def poll_imap_code(
     return None
 
 
-def _onboard_one_email(domain: str, email_cfg: dict[str, Any], ua: str, timeout: float, code_timeout: float = 45.0) -> dict[str, Any]:
-    """Onboard ONE email_only_no_turnstile 401 station via authorized observer IMAP. Strictly aborts on any CAPTCHA."""
+def _email_mcp_token(cfg: dict[str, Any]) -> str:
+    tok = str(cfg.get("token") or "").strip()
+    if tok:
+        return tok
+    tf = str(cfg.get("token_file") or "").strip()
+    if tf:
+        try:
+            return Path(tf).read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+    return ""
+
+
+def _email_mcp_action(
+    cfg: dict[str, Any],
+    action: str,
+    inp: dict[str, Any],
+    timeout: float = 25.0,
+) -> dict[str, Any] | None:
+    """Invoke a local read-only email-mcp runtime action without proxy interference."""
+    tok = _email_mcp_token(cfg)
+    base = str(cfg.get("runtime_url") or "").rstrip("/")
+    if not tok or not base:
+        return None
+    conn = str(cfg.get("connection") or "").strip()
+    url = f"{base}/v1/actions/{action}"
+    if conn:
+        url += f"?connectionName={urllib.parse.quote(conn, safe='')}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"input": inp}).encode("utf-8"),
+        method="POST",
+        headers={"authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            res = json.loads(r.read(2 * 1024 * 1024).decode("utf-8", "replace"))
+        return res if isinstance(res, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _snapshot_email_mcp_uids(cfg: dict[str, Any]) -> dict[str, set[str]]:
+    """Record current visible message IDs/UIDs so only newly arriving codes are inspected."""
+    folders = list(cfg.get("folders") or ["INBOX", "Junk"])
+    conn = str(cfg.get("connection") or "qq").lower()
+    seen: dict[str, set[str]] = {f: set() for f in folders}
+    with _IMAP_LOCK:
+        if conn == "gmail" or cfg.get("action_prefix") == "gmail":
+            res = _email_mcp_action(
+                cfg,
+                "gmail.fetch_emails",
+                {"maxResults": 15, "includeSpamTrash": True, "detail": "metadata"},
+            )
+            msgs = (res or {}).get("data") if isinstance((res or {}).get("data"), list) else ((res or {}).get("data") or {}).get("messages") or []
+            box = seen.setdefault("INBOX", set())
+            for m in msgs:
+                if isinstance(m, dict) and m.get("id"):
+                    box.add(str(m["id"]))
+            return seen
+        for folder in folders:
+            res = _email_mcp_action(cfg, "generic_imap.search_emails", {"folder": folder, "limit": 12})
+            mails = ((res or {}).get("data") or {}).get("emails") or []
+            box = seen.setdefault(folder, set())
+            for m in mails:
+                if isinstance(m, dict) and m.get("uid") is not None:
+                    box.add(str(m["uid"]))
+    return seen
+
+
+def _match_hint_score(hay: str, recip_l: str, dom_l: str, root_lbl: str, site_l: str) -> int:
+    score = 0
+    if "+" in recip_l and recip_l in hay:
+        score += 10
+    if dom_l and dom_l in hay:
+        score += 6
+    if len(root_lbl) >= 4 and root_lbl in hay:
+        score += 3
+    if len(site_l) >= 2 and site_l in hay:
+        score += 2
+    return score
+
+
+def poll_email_mcp_code(
+    cfg: dict[str, Any],
+    recipient_email: str,
+    domain: str,
+    *,
+    timeout_s: float = 24.0,
+    poll_interval: float = 2.0,
+    known_uids: dict[str, set[str]] | None = None,
+    site_name: str = "",
+    initial_delay: float = 2.0,
+) -> tuple[str | None, list[str]]:
+    """Read-only email-mcp poll (`generic_imap` INBOX/Junk or `gmail`) returning (best_code, backups)."""
+    folders = list(cfg.get("folders") or ["INBOX", "Junk"])
+    conn = str(cfg.get("connection") or "qq").lower()
+    is_gmail = conn == "gmail" or cfg.get("action_prefix") == "gmail"
+    recip_l = recipient_email.lower()
+    dom_l = domain.lower()
+    root_lbl = dom_l.rsplit(".", 2)[-2] if dom_l.count(".") >= 1 else dom_l
+    site_l = (site_name or "").strip().lower()
+    if known_uids is None:
+        known_uids = _snapshot_email_mcp_uids(cfg)
+
+    deadline = time.monotonic() + max(4.0, timeout_s)
+    if initial_delay > 0:
+        time.sleep(min(initial_delay, max(0.0, deadline - time.monotonic())))
+
+    while True:
+        found: list[tuple[int, str]] = []
+        with _IMAP_LOCK:
+            if is_gmail:
+                res = _email_mcp_action(
+                    cfg,
+                    "gmail.fetch_emails",
+                    {"maxResults": 10, "includeSpamTrash": True, "detail": "full"},
+                )
+                msgs = (res or {}).get("data") if isinstance((res or {}).get("data"), list) else ((res or {}).get("data") or {}).get("messages") or []
+                box = known_uids.setdefault("INBOX", set())
+                for m in msgs:
+                    if not isinstance(m, dict) or not m.get("id"):
+                        continue
+                    mid = str(m["id"])
+                    if mid in box:
+                        continue
+                    box.add(mid)
+                    subj = str(m.get("subject") or "")
+                    body = str(m.get("text") or m.get("body") or m.get("snippet") or m.get("html") or "")
+                    code = extract_verification_code(subj, body)
+                    if code:
+                        sc = _match_hint_score(f"{m.get('from','')} {subj} {body}".lower(), recip_l, dom_l, root_lbl, site_l)
+                        found.append((sc, code))
+            else:
+                candidates: list[tuple[int, str, dict[str, Any]]] = []
+                for folder in folders:
+                    res = _email_mcp_action(cfg, "generic_imap.search_emails", {"folder": folder, "limit": 10})
+                    mails = ((res or {}).get("data") or {}).get("emails") or []
+                    box = known_uids.setdefault(folder, set())
+                    for m in mails:
+                        if not isinstance(m, dict) or m.get("uid") is None:
+                            continue
+                        uid_str = str(m["uid"])
+                        if uid_str in box:
+                            continue
+                        sc = _match_hint_score(f"{m.get('from','')} {m.get('subject','')}".lower(), recip_l, dom_l, root_lbl, site_l)
+                        candidates.append((sc, folder, m))
+                candidates.sort(key=lambda item: -item[0])
+                for sc_hdr, folder, m in candidates:
+                    known_uids.setdefault(folder, set()).add(str(m["uid"]))
+                    det = _email_mcp_action(cfg, "generic_imap.get_email", {"folder": folder, "uid": m["uid"]})
+                    d = (det or {}).get("data") or {}
+                    subj = str(d.get("subject") or m.get("subject") or "")
+                    body = f"{d.get('text') or ''}\n{d.get('html') or ''}"
+                    code = extract_verification_code(subj, body)
+                    if code:
+                        sc = max(sc_hdr, _match_hint_score(f"{d.get('from','')} {subj} {body}".lower(), recip_l, dom_l, root_lbl, site_l))
+                        found.append((sc, code))
+        if found:
+            found.sort(key=lambda item: -item[0])
+            codes: list[str] = []
+            for _, c in found:
+                if c not in codes:
+                    codes.append(c)
+            return codes[0], codes[1:]
+        rem = deadline - time.monotonic()
+        if rem <= 0.2:
+            break
+        time.sleep(min(poll_interval, rem))
+    return None, []
+
+
+def _onboard_one_email(
+    domain: str,
+    email_cfg: dict[str, Any],
+    ua: str,
+    timeout: float,
+    code_timeout: float = 45.0,
+    *,
+    known_uids: dict[str, set[str]] | None = None,
+    site_name: str = "",
+    refresh_snapshot: bool = False,
+) -> dict[str, Any]:
+    """Onboard ONE email_only_no_turnstile 401 station via authorized observer email. Strictly aborts on any CAPTCHA."""
+    is_mcp = str(email_cfg.get("mode") or "").lower() == "email_mcp"
+    if is_mcp:
+        if known_uids is None:
+            known_uids = _snapshot_email_mcp_uids(email_cfg)
+        elif refresh_snapshot:
+            fresh = _snapshot_email_mcp_uids(email_cfg)
+            for k, vals in fresh.items():
+                known_uids.setdefault(k, set()).update(vals)
+
     _req = _make_station_req(domain, ua, timeout)
     tag = secrets.token_hex(3)
     recip = observer_email_for(email_cfg, domain, tag)
@@ -556,26 +776,66 @@ def _onboard_one_email(domain: str, email_cfg: dict[str, Any], ua: str, timeout:
     if st_v != 200 or not (isinstance(j_v, dict) and j_v.get("success")):
         return {"domain": domain, "ok": False, "step": "verification", "reason": msg_v[:100]}
 
-    code = poll_imap_code(email_cfg, recip, domain, timeout_s=code_timeout)
+    backups: list[str] = []
+    if is_mcp:
+        code, backups = poll_email_mcp_code(
+            email_cfg,
+            recip,
+            domain,
+            timeout_s=code_timeout,
+            known_uids=known_uids,
+            site_name=site_name,
+        )
+    else:
+        code = poll_imap_code(email_cfg, recip, domain, timeout_s=code_timeout)
     if not code:
         return {"domain": domain, "ok": False, "step": "imap_timeout", "reason": "no verification email received in window"}
 
-    uname = "radar_" + secrets.token_hex(4)
+    uname = "radar" + secrets.token_hex(4)
     pwd = "Rd!" + secrets.token_hex(8)
-    st_r, j_r, err_r = _req("POST", "/api/user/register", {
+    reg_payload = {
         "username": uname,
         "password": pwd,
+        "password2": pwd,
         "email": recip,
         "verification_code": code,
-    })
+    }
+    st_r, j_r, err_r = _req("POST", "/api/user/register", reg_payload)
     if st_r != 200 or not (isinstance(j_r, dict) and j_r.get("success")):
         msg_r = str((j_r or {}).get("message") or err_r or f"HTTP {st_r}")[:100]
+        if is_mcp and ("验证码" in msg_r or "code" in msg_r.lower()):
+            retry_code = backups[0] if backups else None
+            if not retry_code:
+                c2, _ = poll_email_mcp_code(
+                    email_cfg,
+                    recip,
+                    domain,
+                    timeout_s=8.0,
+                    poll_interval=2.0,
+                    known_uids=known_uids,
+                    site_name=site_name,
+                    initial_delay=1.5,
+                )
+                if c2 and c2 != code:
+                    retry_code = c2
+            if retry_code:
+                reg_payload["verification_code"] = retry_code
+                st_r, j_r, err_r = _req("POST", "/api/user/register", reg_payload)
+                if not (st_r == 200 and isinstance(j_r, dict) and j_r.get("success")):
+                    msg_r = str((j_r or {}).get("message") or err_r or f"HTTP {st_r}")[:100]
+                    return {"domain": domain, "ok": False, "step": "register", "reason": msg_r}
+                return _complete_observer_onboard(domain, uname, pwd, ua, timeout, _req)
         return {"domain": domain, "ok": False, "step": "register", "reason": msg_r}
     return _complete_observer_onboard(domain, uname, pwd, ua, timeout, _req)
 
 
+def _save_auth_targets(existing: dict[str, Any]) -> None:
+    R.AUTH_TARGETS.parent.mkdir(parents=True, exist_ok=True)
+    R.AUTH_TARGETS.write_text(json.dumps(existing, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+
+
 def cmd_onboard_email(args: argparse.Namespace) -> None:
-    """Batch-onboard `email_only_no_turnstile` 401 stations using an authorized observer IMAP inbox."""
+    """Batch-onboard `email_only_no_turnstile` 401 stations using an authorized observer email inbox."""
     email_cfg = load_email_observer()
     if not email_cfg:
         print(json.dumps({
@@ -596,45 +856,97 @@ def cmd_onboard_email(args: argparse.Namespace) -> None:
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
     audit_doc = _load_json(AUDIT_FILE, {})
     stations = audit_doc.get("stations") or {}
+    sources = _load_json(SOURCES_FILE, {})
+    intel = _load_json(INTEL_FILE, {})
     existing = _load_json(R.AUTH_TARGETS, {})
     if not isinstance(existing, dict):
         existing = {}
+
+    def _prio_key(dom: str) -> tuple[int, int, str]:
+        se = sources.get(dom) or {}
+        n_src = sum(len(v) for v in se.values() if isinstance(v, list)) if isinstance(se, dict) else 0
+        age = (intel.get(dom) or {}).get("domain_age_days")
+        return (-n_src, -int(age) if isinstance(age, (int, float)) else 0, dom)
+
     targets = sorted(
-        d for d, v in stations.items()
-        if isinstance(v, dict) and v.get("gate") == "email_only_no_turnstile" and d not in existing
+        (d for d, v in stations.items() if isinstance(v, dict) and v.get("gate") == "email_only_no_turnstile" and d not in existing),
+        key=_prio_key,
     )
     if args.only:
         want = {R.norm_domain(x) for x in args.only if R.norm_domain(x)}
-        targets = sorted(want - set(existing))
+        targets = sorted(want - set(existing), key=_prio_key)
     if args.limit > 0:
         targets = targets[: args.limit]
     if not targets:
         print(f"onboard-email: 0 new targets (already configured: {len(existing)})")
         return
-    print(f"onboard-email: onboarding {len(targets)} email_only_no_turnstile stations (workers={args.workers})", flush=True)
+
+    is_mcp = str(email_cfg.get("mode") or "").lower() == "email_mcp"
+    single_inbox = is_mcp and not email_cfg.get("plus_alias") and not str(email_cfg.get("catchall_domain") or "").strip()
+    eff_workers = 1 if single_inbox else max(1, args.workers)
+    if single_inbox and args.workers > 1:
+        print(f"onboard-email: single plain inbox mode ({email_cfg.get('connection')}), forcing workers=1", flush=True)
+    print(f"onboard-email: onboarding {len(targets)} email_only_no_turnstile stations (workers={eff_workers}, mode={email_cfg.get('mode', 'imap')})", flush=True)
+
     t0 = time.time()
     ok_list: list[dict[str, Any]] = []
     fail_list: list[dict[str, Any]] = []
-    with R.nowait_pool(args.workers) as ex:
-        futs = {ex.submit(_onboard_one_email, d, email_cfg, ua, args.timeout, args.code_timeout): d for d in targets}
-        for fut in R.safe_completed(futs, args.deadline):
-            d = futs[fut]
+    save_lock = threading.Lock()
+
+    if single_inbox:
+        known_uids = _snapshot_email_mcp_uids(email_cfg)
+        prev_timed_out = False
+        for i, d in enumerate(targets, 1):
+            if args.deadline > 0 and (time.time() - t0) >= args.deadline:
+                print(f"  deadline reached ({args.deadline}s) after {i - 1}/{len(targets)}", flush=True)
+                break
+            st_info = stations.get(d) if isinstance(stations.get(d), dict) else {}
+            sname = str((st_info or {}).get("site_name") or "")
             try:
-                r = fut.result()
+                r = _onboard_one_email(
+                    d,
+                    email_cfg,
+                    ua,
+                    args.timeout,
+                    args.code_timeout,
+                    known_uids=known_uids,
+                    site_name=sname,
+                    refresh_snapshot=prev_timed_out,
+                )
             except Exception as e:  # noqa: BLE001
                 r = {"domain": d, "ok": False, "step": "exception", "reason": type(e).__name__}
+            prev_timed_out = r.get("step") == "imap_timeout"
             if r.get("ok"):
-                existing[d] = r["auth"]
+                with save_lock:
+                    existing[d] = r["auth"]
+                    _save_auth_targets(existing)
                 ok_list.append({k: v for k, v in r.items() if k != "auth"})
+                print(f"  [{i}/{len(targets)}] {d} -> OK ({r['models']} models, {r['auth_kind']})", flush=True)
             else:
                 fail_list.append(r)
-    if ok_list:
-        R.AUTH_TARGETS.parent.mkdir(parents=True, exist_ok=True)
-        R.AUTH_TARGETS.write_text(json.dumps(existing, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+                print(f"  [{i}/{len(targets)}] {d} -> FAIL ({r.get('step')}: {str(r.get('reason'))[:60]})", flush=True)
+    else:
+        with R.nowait_pool(eff_workers) as ex:
+            futs = {ex.submit(_onboard_one_email, d, email_cfg, ua, args.timeout, args.code_timeout): d for d in targets}
+            for fut in R.safe_completed(futs, args.deadline):
+                d = futs[fut]
+                try:
+                    r = fut.result()
+                except Exception as e:  # noqa: BLE001
+                    r = {"domain": d, "ok": False, "step": "exception", "reason": type(e).__name__}
+                if r.get("ok"):
+                    with save_lock:
+                        existing[d] = r["auth"]
+                        _save_auth_targets(existing)
+                    ok_list.append({k: v for k, v in r.items() if k != "auth"})
+                else:
+                    fail_list.append(r)
+
     reasons = Counter(f"{x.get('step')}: {x.get('reason')}" for x in fail_list)
     print(json.dumps({
         "elapsed_s": round(time.time() - t0, 1),
-        "attempted": len(targets),
+        "attempted": len(ok_list) + len(fail_list),
+        "remaining": max(0, len(targets) - len(ok_list) - len(fail_list)),
         "onboarded_ok": len(ok_list),
         "total_auth_targets": len(existing),
         "total_unlocked_models": sum(int(x.get("models") or 0) for x in ok_list),
@@ -715,11 +1027,41 @@ def cmd_verify_auth(args: argparse.Namespace) -> None:
     if not targets:
         print("verify-auth: no targets configured in data/auth-targets.local.json or RELAY_AUTH_TARGETS_JSON")
         return
-    for dom, auth in sorted(targets.items()):
-        res = R.fetch_one(dom, ua, args.timeout, auth=auth)
-        ok = res.get("pricing") is not None
-        n_models = len((res.get("pricing") or {}).get("data") or []) if ok else 0
-        print(f"  {dom}: ok={ok} http={res.get('pricing_http')} system={res.get('system')} models={n_models} err={res.get('pricing_error')}")
+    workers = max(1, int(getattr(args, "workers", 16) or 16))
+    rows: list[tuple[str, bool, Any, Any, int, Any]] = []
+    with R.nowait_pool(workers) as ex:
+        futs = {ex.submit(R.fetch_one, dom, ua, args.timeout, auth=auth): dom for dom, auth in sorted(targets.items())}
+        for fut in R.safe_completed(futs, max(60.0, args.timeout * 8)):
+            dom = futs[fut]
+            try:
+                res = fut.result()
+                ok = res.get("pricing") is not None
+                n_models = len((res.get("pricing") or {}).get("data") or []) if ok else 0
+                rows.append((dom, ok, res.get("pricing_http"), res.get("system"), n_models, res.get("pricing_error")))
+            except Exception as e:  # noqa: BLE001
+                rows.append((dom, False, None, None, 0, type(e).__name__))
+
+    rows.sort(key=lambda r: r[0])
+    failed: list[str] = []
+    total_models = 0
+    for dom, ok, http_code, sysn, n_models, err in rows:
+        if ok:
+            total_models += n_models
+        else:
+            failed.append(dom)
+        print(f"  {dom}: ok={ok} http={http_code} system={sysn} models={n_models} err={err}")
+
+    if getattr(args, "prune_failed", False) and failed and R.AUTH_TARGETS.exists():
+        raw_local = _load_json(R.AUTH_TARGETS, {})
+        if isinstance(raw_local, dict):
+            pruned = [d for d in failed if d in raw_local]
+            for d in pruned:
+                raw_local.pop(d, None)
+            if pruned:
+                _save_auth_targets(raw_local)
+                print(f"verify-auth pruned {len(pruned)} failing targets from {R.AUTH_TARGETS}: {pruned}")
+
+    print(f"verify-auth summary: verified_ok={len(rows) - len(failed)}/{len(rows)} failed={len(failed)} total_models={total_models}")
 
 
 def main() -> None:
@@ -736,7 +1078,9 @@ def main() -> None:
     ex.set_defaults(func=cmd_export)
 
     va = sub.add_parser("verify-auth")
+    va.add_argument("--workers", type=int, default=16)
     va.add_argument("--timeout", type=float, default=10.0)
+    va.add_argument("--prune-failed", action="store_true", help="remove entries that fail pricing check from local auth targets")
     va.set_defaults(func=cmd_verify_auth)
 
     ob = sub.add_parser("onboard-open")

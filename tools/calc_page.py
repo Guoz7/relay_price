@@ -40,7 +40,7 @@ def build_calc(
     dist_dir: Path,
 ) -> None:
     cfg, now = site.cfg, site.now
-    usd_rate = float(cfg.get("usd_cny_rate", 7.25))
+    usd_rate = float(cfg.get("usd_cny_rate", 6.67))
     rank_key = helpers["rank_key"]
     is_reliable_rec = helpers["is_reliable_rec"]
 
@@ -84,9 +84,10 @@ def build_calc(
         if not picks:
             continue
         sp = specs.get(canon) or {}
-        off_in = round(sp["in_usd"] * usd_rate, 4) if isinstance(sp.get("in_usd"), (int, float)) else None
-        off_out = round(sp["out_usd"] * usd_rate, 4) if isinstance(sp.get("out_usd"), (int, float)) else None
-        off_cache = round(sp["cache_usd"] * usd_rate, 4) if isinstance(sp.get("cache_usd"), (int, float)) else None
+        raw_in, raw_out, raw_ca = MS.official_cny(sp, usd_rate)
+        off_in = round(raw_in, 4) if raw_in is not None else None
+        off_out = round(raw_out, 4) if raw_out is not None else None
+        off_cache = round(raw_ca, 4) if raw_ca is not None else None
         payload_models.append({
             "id": canon,
             "slug": mp["slug"],

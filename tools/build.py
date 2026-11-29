@@ -666,7 +666,7 @@ def _lane_min_input(qs: list[P.Quote], lane: str) -> dict[str, float]:
 
 def flagship_market(by_model: dict[str, list[P.Quote]], specs: dict[str, dict[str, Any]], cfg: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Full-market standard-lane input price distribution (one price per station) for each flagship model."""
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     out: dict[str, dict[str, Any]] = {}
     for canon in FLAGSHIP_MODELS:
         qs = by_model.get(canon) or []
@@ -675,9 +675,9 @@ def flagship_market(by_model: dict[str, list[P.Quote]], specs: dict[str, dict[st
             continue
         alt = sorted(_lane_min_input(qs, "promo").values())
         sp = specs.get(canon) or {}
-        off = sp.get("in_usd")
+        off = MS.official_cny(sp, rate)[0]
         out[canon] = {**stats, "alt_median": CH.quantile(alt, .5) if alt else None,
-                      "official": off * rate if isinstance(off, (int, float)) and off > 0 else None}
+                      "official": off if isinstance(off, (int, float)) and off > 0 else None}
     return out
 
 
@@ -1622,7 +1622,7 @@ def sync_tree(src: Path, dst: Path) -> None:
 def _spec_bar(sp: dict[str, Any] | None, ref_quote: P.Quote | None, cfg: dict[str, Any]) -> str:
     if not sp:
         return ""
-    usd_rate = float(cfg.get("usd_cny_rate", 7.25))
+    usd_rate = float(cfg.get("usd_cny_rate", 6.67))
     pills: list[str] = []
     ctx_s = MS.fmt_ctx(sp.get("context"))
     if ctx_s:
@@ -1640,31 +1640,41 @@ def _spec_bar(sp: dict[str, Any] | None, ref_quote: P.Quote | None, cfg: dict[st
         pills.append('<span class="badge warn" title="超过 200K/272K 长上下文时官网按高档加价">超长上下文加价</span>')
 
     price_parts: list[str] = []
+    in_c, out_c, cache_c = MS.official_cny(sp, usd_rate)
     in_u, out_u, cache_u = sp.get("in_usd"), sp.get("out_usd"), sp.get("cache_usd")
-    if isinstance(in_u, (int, float)) and isinstance(out_u, (int, float)) and (in_u > 0 or out_u > 0):
-        in_c, out_c = in_u * usd_rate, out_u * usd_rate
-        p_txt = f'官网参考价 <b>{money(in_u, "$")} / {money(out_u, "$")}</b><small>（约 {money(in_c)} / {money(out_c)} 每百万 token）</small>'
-        if isinstance(cache_u, (int, float)) and cache_u > 0:
-            p_txt += f'<small>· 缓存读 {money(cache_u, "$")}</small>'
+    is_cny = str(sp.get("currency") or "").upper() == "CNY" or isinstance(sp.get("in_cny"), (int, float))
+    if in_c is not None and (out_c is not None or in_c > 0):
+        out_c_eff = out_c if out_c is not None else in_c
+        if is_cny:
+            p_txt = f'官网直连价 <b>{money(in_c)} / {money(out_c_eff)}</b><small> 每百万 token（人民币结算）</small>'
+            if cache_c is not None and cache_c > 0:
+                p_txt += f'<small> · 缓存读 {money(cache_c)}</small>'
+        else:
+            u_str = f'{money(in_u, "$")} / {money(out_u, "$")}' if (isinstance(in_u, (int, float)) and isinstance(out_u, (int, float))) else money(in_c)
+            p_txt = f'官网参考价 <b>{u_str}</b><small>（约 {money(in_c)} / {money(out_c_eff)} 每百万 token）</small>'
+            if isinstance(cache_u, (int, float)) and cache_u > 0:
+                p_txt += f'<small>· 缓存读 {money(cache_u, "$")}</small>'
         price_parts.append(p_txt)
         if ref_quote and ref_quote.kind == "token":
             rel_mix = mix(ref_quote, cfg, "cny")
             wi, wo = float(cfg.get("mix_input_weight", 3)), float(cfg.get("mix_output_weight", 1))
-            off_mix = (in_c * wi + out_c * wo) / (wi + wo)
+            off_mix = (in_c * wi + out_c_eff * wo) / (wi + wo)
             if rel_mix is not None and off_mix > 0:
                 ratio = rel_mix / off_mix
                 bcls = "warn" if (ratio < 0.15 or ratio > 1.05) else "ok"
+                tip = MS.official_label(sp, usd_rate) or f"以 3:1 综合价对比官网直连估算（按 1 USD ≈ ¥{usd_rate:g}）"
                 price_parts.append(
-                    f'<span class="badge {bcls}" title="以 3:1 综合价对比官网直连估算（按 1 USD ≈ ¥{usd_rate:g}）">'
+                    f'<span class="badge {bcls}" title="以 3:1 综合价对比：{E(tip)}">'
                     f'常规推荐约官网 {ratio * 100:.0f}%（{ratio * 10:.1f}折）</span>'
                 )
     if not pills and not price_parts:
         return ""
     price_parts.append('<a href="/calc/">算月度总账 →</a>')
+    src_lbl = MS.official_label(sp, usd_rate) or "技术规格: models.dev / LiteLLM"
     return (
         '<div class="spec-bar">'
         f'<div class="spec-pills">{"".join(pills)}</div>'
-        f'<div class="spec-price">{"".join(price_parts)} <small class="muted">来源: models.dev / LiteLLM</small></div>'
+        f'<div class="spec-price">{"".join(price_parts)} <small class="muted">{E(src_lbl)}</small></div>'
         '</div>'
     )
 
@@ -1673,11 +1683,11 @@ def model_dist_chart(canon: str, std_rows: list[P.Quote], alt_rows: list[P.Quote
                      sp: dict[str, Any] | None, cfg: dict[str, Any]) -> str:
     tok = [q.input_cny for q in std_rows if q.kind == "token" and not q.anomaly and q.input_cny]
     if len(tok) >= 3:
-        off = (sp or {}).get("in_usd")
+        off = MS.official_cny(sp, float(cfg.get("usd_cny_rate", 6.67)))[0]
         alt = [q.input_cny for q in alt_rows if q.lane == "promo" and q.kind == "token" and q.input_cny]
         svg = CH.model_price_dist_svg(
             CH.price_stats(tok),
-            official=off * float(cfg.get("usd_cny_rate", 7.25)) if isinstance(off, (int, float)) and off > 0 else None,
+            official=off if isinstance(off, (int, float)) and off > 0 else None,
             rec=rec.input_cny if (rec and rec.kind == "token") else None,
             alt_median=CH.quantile(alt, .5) if alt else None,
         )
@@ -2172,7 +2182,7 @@ BAR_LABELS = {**TS.LABELS, "gpt-6.1-sol": "GPT-6.1 Sol", "gemini-4-carbon": "Gem
 def consumer_context(stations, by_station, specs, cfg, changes, *, ledger: dict[str, Any] | None = None, intel=None,
                      run_stats=None, stability_map=None, monitored: bool = True) -> dict[str, Any]:
     """Everything the plain-language Layer 1 needs: price anchors, peers, flagship lanes, 30-day ledger and change events."""
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     cm = CM.compute_metrics(stations, by_station, specs or {}, rate)
     for dom, st in stations.items():
         st["cm"] = cm[dom]
@@ -2182,9 +2192,15 @@ def consumer_context(stations, by_station, specs, cfg, changes, *, ledger: dict[
             canon = P.canonical_model(str(c.get("model") or ""))
             if canon in TS.TRACKED:
                 chg[(c["domain"], canon)].append(c)
+    official_notes = {
+        m: MS.official_label((specs or {}).get(m), rate)
+        for m in BAR_MODELS
+        if isinstance((specs or {}).get(m), dict) and (specs or {}).get(m, {}).get("pricing_note")
+    }
     return {
         "cm": cm, "peers": CM.compute_peers(cm), "lanes": CM.model_lanes(by_station, BAR_MODELS),
         "official": {m: CM.official_lane((specs or {}).get(m), rate) for m in BAR_MODELS},
+        "official_notes": official_notes,
         "ledger": ledger or TS.empty_ledger(), "chg": chg, "intel": intel or {}, "run_stats": run_stats or {},
         "stab": stability_map or {}, "monitored": monitored,
     }
@@ -2261,7 +2277,8 @@ def _bar_rows(dom: str, cx: dict[str, Any], peers: list[str]) -> list[dict[str, 
         chat_ref, lbl = CM.peer_reference(lanes, peers, "chat")
         cache_ref, _ = CM.peer_reference(lanes, peers, "cache")
         rows.append({"label": BAR_LABELS.get(canon, canon), "peer_label": lbl,
-                     "chat": (mine["chat"], chat_ref, off.get("chat")), "cache": (mine["cache"], cache_ref, off.get("cache"))})
+                     "chat": (mine["chat"], chat_ref, off.get("chat")), "cache": (mine["cache"], cache_ref, off.get("cache")),
+                     "note": (cx.get("official_notes") or {}).get(canon)})
     return rows[:6]
 
 
@@ -3098,15 +3115,14 @@ def _short_disc_badge(cny_in: float | None, off_in: float | None) -> str:
 
 
 def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], specs: dict[str, Any], cfg: dict[str, Any], now: datetime) -> str:
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     rows = []
     for idx_i, canon in enumerate(FLAGSHIP_MODELS):
         mp = model_pages.get(canon)
         if not mp:
             continue
         sp = specs.get(canon) or {}
-        off_in = sp.get("in_usd") * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
-        off_out = sp.get("out_usd") * rate if isinstance(sp.get("out_usd"), (int, float)) and sp["out_usd"] > 0 else None
+        off_in, off_out, _ = MS.official_cny(sp, rate)
         off_txt = f"{money(off_in)} / {money(off_out)}" if off_in is not None else "—"
 
         std_tok = [q for q in mp["rows"] if q.kind == "token" and q.lane == "standard" and not (q.free or q.welfare or q.anomaly) and q.input_cny is not None]
@@ -3175,13 +3191,13 @@ def build_home(
     verif_map: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     specs = specs or {}
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     hot = sorted(model_pages.items(), key=lambda kv: -kv[1]["n"])[: int(cfg.get("hot_models_count", 24))]
     cards = []
     for canon, mp in hot:
         r, c = mp["rec"], mp["cheap"]
         sp = specs.get(canon) or {}
-        off_in = sp.get("in_usd") * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
+        off_in = MS.official_cny(sp, rate)[0]
         disc = _short_disc_badge(c.input_cny, off_in) if (c and c.kind == "token" and c.input_cny is not None) else ""
         rec_name = stations[r.domain]["display_name"] if r else ""
         rec = (f'<div class="rc">{grade_badge(r.score)} <span title="{E(rec_name)}">推荐 {E(rec_name)}</span> '

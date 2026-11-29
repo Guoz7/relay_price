@@ -24,7 +24,7 @@
   "hide_after_days": 14,
   "mix_input_weight": 3,
   "mix_output_weight": 1,
-  "usd_cny_rate": 7.25,
+  "usd_cny_rate": 6.67,
   "cache_mix_weights": {"cache": 7, "input": 2, "output": 1},
   "hot_models_count": 24,
   "station_weights": {"stability": 18, "longevity": 16, "transparency": 14, "reputation": 12, "latency": 8, "price_stability": 17, "purity_protocol": 15},

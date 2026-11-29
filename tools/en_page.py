@@ -29,7 +29,7 @@ def build_en(
     n_stage0: int,
     helpers: dict[str, Any],
 ) -> None:
-    usd_rate = float(site.cfg.get("usd_cny_rate", 7.25))
+    usd_rate = float(site.cfg.get("usd_cny_rate", 6.67))
     money = helpers["money"]
     grade_badge = helpers["grade_badge"]
 
@@ -41,13 +41,19 @@ def build_en(
         r = mp.get("rec")
         sp = specs.get(canon) or {}
         ctx = MS.fmt_ctx(sp.get("context")) or "—"
-        off_s = f"${sp['in_usd']:g} / ${sp['out_usd']:g}" if (sp.get("in_usd") is not None and sp.get("out_usd") is not None) else "—"
+        off_in_c, off_out_c, _ = MS.official_cny(sp, usd_rate)
+        if sp.get("in_usd") is not None and sp.get("out_usd") is not None and str(sp.get("currency") or "").upper() != "CNY":
+            off_s = f"${sp['in_usd']:g} / ${sp['out_usd']:g}"
+        elif off_in_c is not None and off_out_c is not None:
+            off_s = f"¥{off_in_c:g} / ¥{off_out_c:g}"
+        else:
+            off_s = "—"
         if r and r.input_cny is not None:
             st = stations[r.domain]
             in_usd_eff = r.input_cny / usd_rate
             out_usd_eff = (r.output_cny or r.input_cny) / usd_rate
             rel_s = f"${in_usd_eff:.3g} / ${out_usd_eff:.3g} <small>({money(r.input_cny)} / {money(r.output_cny)})</small>"
-            disc = (in_usd_eff / sp["in_usd"]) if (sp.get("in_usd") and sp["in_usd"] > 0) else None
+            disc = (r.input_cny / off_in_c) if (off_in_c and off_in_c > 0) else None
             disc_cls = "warn" if (disc is not None and (disc < 0.15 or disc > 1.05)) else "ok"
             disc_s = f'<span class="badge {disc_cls}">{disc * 100:.0f}% of official</span>' if disc is not None else "—"
             rec_s = f'<a href="/site/{E(r.domain)}/">{E(st["display_name"])}</a> {grade_badge(r.score)}'

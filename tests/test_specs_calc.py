@@ -164,6 +164,75 @@ class ModelSpecsAndPagesTests(unittest.TestCase):
             r = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, msg=r.stderr)
 
+    def test_first_party_strict_policy_blocks_resellers_and_keeps_metadata(self):
+        md = {
+            "deepseek-v4.1-flash": {"provider": "above", "source": "models.dev", "in_usd": 0.165, "out_usd": 0.66, "cache_usd": 0.0033, "context": 262144, "reasoning": True},
+            "glm-5.3": {"provider": "302ai", "source": "models.dev", "in_usd": 1.4, "out_usd": 4.4, "cache_usd": 0.26, "context": 200000},
+            "kimi-k3": {"provider": "alibaba", "source": "models.dev", "in_usd": 3.0, "out_usd": 15.0, "context": 1000000},
+            "gpt-image-2": {"provider": "poe", "source": "models.dev", "in_usd": 5.05, "out_usd": 30.3, "context": 8000, "vision": True},
+            "gpt-image-2.6-flare": {"provider": "openai", "source": "models.dev", "in_usd": 5.0, "out_usd": None, "vision": True},
+        }
+        ll = {"gpt-image-2.6-sunburst": {"provider": "openai", "source": "litellm", "in_usd": 5.0, "context": 8000}}
+        extra = {"claude-opus-5-5": {"provider": "openrouter", "source": "openrouter", "in_usd": 9.9, "out_usd": 49.9, "context": 1000000}}
+        merged = MS.merge_specs(md, ll, extra=extra)
+        for k in ("deepseek-v4.1-flash", "glm-5.3", "kimi-k3", "gpt-image-2", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "claude-opus-5-5"):
+            self.assertIsNone(merged[k]["in_usd"], msg=k)
+            self.assertIsNone(merged[k].get("in_cny"), msg=k)
+            self.assertFalse(merged[k].get("price_verified"), msg=k)
+        # Non-price technical capabilities preserved
+        self.assertEqual(merged["deepseek-v4.1-flash"]["context"], 262144)
+        self.assertTrue(merged["deepseek-v4.1-flash"]["reasoning"])
+        self.assertTrue(merged["gpt-image-2"]["vision"])
+
+    def test_native_cny_official_prices_and_aliases(self):
+        import consumer as CM
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "official.json"
+            p.write_text(json.dumps({
+                "models": {
+                    "deepseek-v4.1-flash": {
+                        "provider": "deepseek", "vendor_label": "DeepSeek 官网", "currency": "CNY",
+                        "in_cny": 1.0, "out_cny": 4.0, "cache_cny": 0.02,
+                        "in_usd": 0.15, "out_usd": 0.6, "cache_usd": 0.003,
+                        "pricing_note": "空闲时段 ¥1/¥4；高峰 ¥2/¥8",
+                        "aliases": ["deepseek-flash", "deepseek-v4-flash", "deepseek-chat"],
+                    }
+                }
+            }), encoding="utf-8")
+            official = MS.load_official_prices(p)
+
+        md = {"deepseek-v4.1-flash": {"provider": "vancine", "source": "models.dev", "in_usd": 0.24, "out_usd": 0.96, "context": 131072}}
+        merged = MS.merge_specs(md, {}, official=official)
+        for alias in ("deepseek-v4.1-flash", "deepseek-flash", "deepseek-v4-flash", "deepseek-chat"):
+            sp = merged[alias]
+            self.assertEqual(MS.official_cny(sp, 6.67), (1.0, 4.0, 0.02))
+            lane = CM.official_lane(sp, 6.67)
+            self.assertAlmostEqual(lane["chat"], 1.75, places=6)
+            self.assertAlmostEqual(lane["cache"], 0.02, places=6)
+
+        bar_html = B._spec_bar(merged["deepseek-v4.1-flash"], None, {"usd_cny_rate": 6.67})
+        self.assertIn("官网直连价", bar_html)
+        self.assertIn("DeepSeek 官网", bar_html)
+        self.assertIn("高峰 ¥2/¥8", bar_html)
+
+    def test_canonical_dot_dash_and_preview_alias_inheritance(self):
+        md = {
+            "claude-opus-5-5": {"provider": "anthropic", "source": "models.dev", "in_usd": 4.0, "out_usd": 20.0, "cache_usd": 0.2},
+            "claude-opus-5.5": {"provider": "hubris", "source": "models.dev", "in_usd": 6.117, "out_usd": 30.58},
+            "gpt-6.2-astra": {"provider": "openai", "source": "models.dev", "in_usd": 8.0, "out_usd": 40.0, "cache_usd": 0.4},
+            "gpt-6-2-astra": {"provider": "kenari", "source": "models.dev", "in_usd": 9.14, "out_usd": 45.71},
+            "gemini-3.1-pro-preview": {"provider": "google", "source": "models.dev", "in_usd": 2.0, "out_usd": 12.0, "cache_usd": 0.2},
+            "gemini-3.1-pro": {"provider": "poe", "source": "models.dev", "in_usd": 2.0202, "out_usd": 12.1212},
+        }
+        merged = MS.merge_specs(md, {})
+        self.assertEqual(merged["claude-opus-5.5"]["in_usd"], 4.0)
+        self.assertEqual(merged["claude-opus-5.5"]["provider"], "anthropic")
+        self.assertEqual(merged["gpt-6-2-astra"]["in_usd"], 8.0)
+        self.assertEqual(merged["gpt-6-2-astra"]["provider"], "openai")
+        self.assertEqual(merged["gemini-3.1-pro"]["in_usd"], 2.0)
+        self.assertEqual(merged["gemini-3.1-pro"]["provider"], "google")
+
 
 if __name__ == "__main__":
     unittest.main()

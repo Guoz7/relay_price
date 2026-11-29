@@ -1183,7 +1183,7 @@ def home_showcase(
     benchmarks: dict[str, Any] | None = None,
 ) -> str:
     """Interactive consumer Model Advantage Board for `/` (returns '' if no flagships indexed)."""
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     cards: list[str] = []
     for canon in flagships:
         mp = model_pages.get(canon)
@@ -1197,9 +1197,7 @@ def home_showcase(
         cache_cny = _min_std_cache(mp)
         rel_tasks = real_task_costs(in_cny, out_cny, cache_cny)
 
-        off_in = sp["in_usd"] * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
-        off_out = sp["out_usd"] * rate if isinstance(sp.get("out_usd"), (int, float)) and sp["out_usd"] > 0 else None
-        off_cache = sp["cache_usd"] * rate if isinstance(sp.get("cache_usd"), (int, float)) and sp["cache_usd"] >= 0 else None
+        off_in, off_out, off_cache = MS.official_cny(sp, rate)
         off_tasks = real_task_costs(off_in, off_out, off_cache)
 
         save_tag = _save_badge(rel_tasks["chat100"], off_tasks["chat100"])
@@ -1260,7 +1258,7 @@ def model_detail_board(
 ) -> str:
     """Consumer-friendly visual advantage dashboard for `/model/<slug>/`."""
     sp = sp or {}
-    rate = float(cfg.get("usd_cny_rate", 7.25))
+    rate = float(cfg.get("usd_cny_rate", 6.67))
     family = mp.get("family") or P.classify_family(canon)
     cheap: P.Quote | None = mp.get("cheap") or mp.get("rec")
     is_media = _is_media(canon, family, cheap)
@@ -1293,9 +1291,7 @@ def model_detail_board(
     cache_cny = _min_std_cache(mp)
     rel_tasks = real_task_costs(in_cny, out_cny, cache_cny)
 
-    off_in = sp["in_usd"] * rate if isinstance(sp.get("in_usd"), (int, float)) and sp["in_usd"] > 0 else None
-    off_out = sp["out_usd"] * rate if isinstance(sp.get("out_usd"), (int, float)) and sp["out_usd"] > 0 else None
-    off_cache = sp["cache_usd"] * rate if isinstance(sp.get("cache_usd"), (int, float)) and sp["cache_usd"] >= 0 else None
+    off_in, off_out, off_cache = MS.official_cny(sp, rate)
     off_tasks = real_task_costs(off_in, off_out, off_cache)
 
     radar = model_radar_svg(prof["scores"], prof["label"])
