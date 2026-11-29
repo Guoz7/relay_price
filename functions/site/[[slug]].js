@@ -42,8 +42,24 @@ const GENERIC_NAMES = new Set([
   "api", "ai", "ai api", "api hub", "my api", "test", "demo",
 ]);
 
+const VERIF_LABELS = {
+  "authentic": ["验真通过", "ok"],
+  "verified_live": ["实测可用", "ok"],
+  "suspect": ["存在疑点", "warn"],
+  "downgraded": ["疑似降智/缩水", "danger"],
+  "fake": ["核实造假/异常", "danger"],
+};
+const VERIF_SOURCES = {
+  "agentied": "本站探针实测",
+  "hvoyai": "HvoyAI 禾维实测榜",
+  "routerhubs": "RouterHubs 监测",
+  "veridrop": "Veridrop 检测",
+  "aiapipk": "AIAPIPK 评测",
+  "helpaio": "HelpAIO 实测",
+};
+
 function renderStage0Html(dom, rec, meta) {
-  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst]
+  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst, verif?]
   const rawName = String(rec[0] || "").trim();
   const normName = rawName.replace(/[\s_-]+/g, " ").toLowerCase();
   const name = (!rawName || GENERIC_NAMES.has(normName)) ? dom : rawName;
@@ -52,6 +68,19 @@ function renderStage0Html(dom, rec, meta) {
   const gwOk = Boolean(rec[3]);
   const gwUrl = String(rec[4] || ("https://" + dom));
   const lastAt = String(rec[5] || "—");
+  const verif = Array.isArray(rec[6]) ? rec[6] : null;
+  let verifHtml = "";
+  if (verif && verif[0]) {
+    const vm = VERIF_LABELS[verif[0]] || [verif[0], ""];
+    const srcLbl = VERIF_SOURCES[verif[1]] || verif[1] || "外部证明";
+    const dt = String(verif[2] || "");
+    const sum = String(verif[3] || "");
+    const pUrl = String(verif[4] || "");
+    const pLink = (pUrl.startsWith("https://") || pUrl.startsWith("http://"))
+      ? ` <a class="ext" href="${esc(pUrl)}" target="_blank" rel="noopener noreferrer nofollow">查看原证明 →</a>`
+      : "";
+    verifHtml = `<div class="callout"><p><b>最新已存验证证明（按最新保留）：</b> <span class="badge ${esc(vm[1])}">${esc(vm[0])}</span> <b>${esc(srcLbl)}</b>${dt ? ` · ${esc(dt)}` : ""}${pLink}</p><p>${esc(sum)}</p></div>`;
+  }
 
   const sysTxt = SYS_LABELS[sysKey] || "";
   const sysBadge = sysTxt ? ` <span class="badge info">${esc(sysTxt)}</span>` : "";
@@ -105,6 +134,7 @@ function renderStage0Html(dom, rec, meta) {
   <p class="lead"><span class="stage s0">Stage 0 · 仅建档</span>${sysBadge} <span class="badge warn">${esc(reason)}</span></p>
   <p class="st-meta"><a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">上传我的 Key 测这家站 →</a> <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问原站 →</a></p>
 </section>
+${verifHtml}
 <div class="callout">
   <p><b>为什么这里没有公开价目表？</b> 本站只采集匿名只读公开价格接口，绝不登录或绕过验证码/WAF。最近一次巡检（${esc(lastAt)} 北京时间）确认 <code>${esc(gwUrl)}</code> 属于 <b>${esc(sysTxt || "中转站")}</b>，但未开放匿名报价，因此按 <b>Stage 0</b> 保留基础档案，不参与价格对比和榜单评分。</p>
   <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>

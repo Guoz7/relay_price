@@ -53,6 +53,7 @@ import scoring as S  # noqa: E402
 import station_insights as SI  # noqa: E402
 import submit_page  # noqa: E402
 import timeseries as TS  # noqa: E402
+import verifications as V  # noqa: E402
 import verify_page  # noqa: E402
 
 ROOT = TOOLS.parent
@@ -1464,13 +1465,14 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         }
 
     reviews_map = SI.load_reviews(DATA)
-    _log(f"scored {len(model_pages)} models, starting page render")
+    verif_map = V.load_latest(DATA)
+    _log(f"scored {len(model_pages)} models, loaded {len(verif_map)} verified stations, starting page render")
     build_model_pages(site, model_pages, stations, cfg, specs, benchmarks=benchmarks)
     market_px = flagship_market(by_model, specs, cfg)
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
-                        reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx)
-    build_closed_station_pages(site, closed_stations)
-    fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks)
+                        reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx, verif_map=verif_map)
+    build_closed_station_pages(site, closed_stations, verif_map=verif_map)
+    fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks, verif_map=verif_map)
     build_changes(site, changes, stations, model_pages)
     build_about(site, cfg)
     submit_page.build_submit(site, cfg, len(stations), load_json(DATA / "mine-last.json", None), n_stage0=len(closed_stations))
@@ -1796,6 +1798,44 @@ def _meter(pct: int | None, cls: str, label: str) -> str:
     )
 
 
+def _verif_badge(rec: dict[str, Any] | None) -> str:
+    if not rec:
+        return ""
+    v = str(rec.get("verdict") or "")
+    lbl, cls = V.VERDICT_META.get(v, ("已记录", ""))
+    src_lbl = V.SOURCE_LABELS.get(str(rec.get("source_name") or ""), str(rec.get("source_name") or "外部证明"))
+    is_self = rec.get("source_type") == "self_probe"
+    tag = f"自测·{lbl}" if is_self else f"外部·{lbl}"
+    dt = str(rec.get("verified_at") or "")[:10]
+    tip = f"{src_lbl}（{dt}，按最新保留）：{rec.get('summary') or lbl}"
+    return f'<span class="badge {cls}" title="{E(tip)}">{E(tag)}</span>'
+
+
+def _verif_ledger_dl(rec: dict[str, Any] | None) -> str:
+    """Render persisted truth/authenticity proof (latest-wins across self_probe & external_attestation)."""
+    if not rec:
+        return ""
+    v = str(rec.get("verdict") or "")
+    lbl, cls = V.VERDICT_META.get(v, (v, ""))
+    src_name = str(rec.get("source_name") or "")
+    src_lbl = V.SOURCE_LABELS.get(src_name, src_name or "外部证明")
+    dt = str(rec.get("verified_at") or "")[:10]
+    summary = str(rec.get("summary") or lbl)
+    proof_url = str(rec.get("proof_url") or "")
+    link = f' <a class="ext" href="{E(proof_url)}" rel="nofollow noopener" target="_blank">查看原证明 →</a>' if proof_url.startswith(("https://", "http://")) else ""
+    hist_n = int(rec.get("history_count") or 1)
+    flip = ' <span class="badge warn">历史结论曾变化</span>' if rec.get("verdict_flipped") else ""
+    models = list((rec.get("models") or {}).keys())
+    m_line = f'<dt>涉及验证型号</dt><dd>{E("、".join(models[:6]))}{f" 等 {len(models)} 款" if len(models) > 6 else ""}</dd>' if models else ""
+    note = "（外部测评证明与评分严格解耦，不解除未实测 B 级上限；如有更新证明自动取代旧状态，历史留档可溯源）" if rec.get("source_type") != "self_probe" else "（本站独立探针实证，历史记录归档可溯源）"
+    return (
+        f'<dt>最新已存验证</dt><dd><span class="badge {cls}">{E(lbl)}</span>{flip} '
+        f'<b>{E(src_lbl)}</b> · {E(dt)}（共留档 {hist_n} 条，按最新保留）{link}</dd>'
+        f'<dt>最新证明摘要</dt><dd>{E(summary)} <small class="muted">{E(note)}</small></dd>'
+        + m_line
+    )
+
+
 def station_deep_dive(
     dom: str,
     st: dict[str, Any],
@@ -1805,6 +1845,7 @@ def station_deep_dive(
     stab: dict[str, Any] | None,
     revs: list[dict[str, Any]],
     now: datetime | None = None,
+    verif: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """(Section 03 card B 「真伪抽检与社区口碑」, Section 04 raw 防暗涨 + 开站时长 evidence cards).
 
@@ -1921,10 +1962,11 @@ def station_deep_dive(
             '<dt>真伪验真状态</dt><dd>还没有经过 7 天真实调用实测，所以最高只给 B 级（74 分）</dd>'
             '<dt>自己测一测</dt><dd>用你自己的 Key 在验真页抽检：是不是真模型、有没有降智、长文会不会被截断</dd>'
         )
+    verif_dl = _verif_ledger_dl(verif)
     block_auth = (
         '<div class="tc-block">'
         '<h4>模型真伪与降智抽检</h4>'
-        f'<dl class="bkv">{auth_dl}</dl>'
+        f'<dl class="bkv">{auth_dl}{verif_dl}</dl>'
         f'<div class="tc-cta"><a class="btn primary" href="{verify_href}">现场抽检这家站的真伪与智商 →</a></div>'
         '</div>'
     )
@@ -2280,12 +2322,14 @@ def build_station_pages(
     reviews_map: dict[str, list[dict[str, Any]]] | None = None,
     market_dims: dict[str, float] | None = None, market_px: dict[str, dict[str, Any]] | None = None,
     cx: dict[str, Any] | None = None,
+    verif_map: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     now = site.now
     market_px = market_px or {}
     run_stats = run_stats or {}
     stability_map = stability_map or {}
     reviews_map = reviews_map or {}
+    verif_map = verif_map or {}
     chg_by_dom: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c in sorted(changes, key=lambda x: x.get("run_at") or "", reverse=True):
         if len(chg_by_dom[c["domain"]]) < 15:
@@ -2343,7 +2387,7 @@ def build_station_pages(
             oauth_tags.append("支持 Telegram 登录")
 
         trust_html, raw_cards = station_deep_dive(dom, st, qs, it, run_stats.get(dom) or {}, stability_map.get(dom),
-                                                  reviews_map.get(dom) or [], now=now)
+                                                  reviews_map.get(dom) or [], now=now, verif=verif_map.get(dom))
         verdict_html, trend_html, bars_html = consumer_layer1(dom, st, stations, cx) if cx else ("", "", "")
         stage_short = ("已通过真实调用实测" if sc.stage == 2 and not sc.cap_reason else
                        ("实测未达标" if sc.stage == 2 else "仅公开报价"))
@@ -2409,29 +2453,46 @@ def build_station_pages(
         )
 
 
-def build_closed_station_pages(site: Site, closed_stations: dict[str, dict[str, Any]]) -> None:
+def build_closed_station_pages(
+    site: Site,
+    closed_stations: dict[str, dict[str, Any]],
+    *,
+    verif_map: dict[str, dict[str, Any]] | None = None,
+) -> None:
     """Write compact `/stage0-index.json` consumed by Cloudflare Pages Function `functions/site/[[slug]].js`.
 
     Serving Stage 0 archive pages dynamically removes Cloudflare Pages' 20,000 static-file cap
-    while keeping every Stage 0 `/site/<domain>/` URL live with full metadata and `/verify/` CTA.
+    while keeping every Stage 0 `/site/<domain>/` URL live with full metadata, latest persisted
+    verification proof (when available), and `/verify/` CTA.
     """
+    verif_map = verif_map or {}
+    st_entries: dict[str, list[Any]] = {}
+    for dom, st in sorted(closed_stations.items()):
+        rec: list[Any] = [
+            st.get("display_name") or dom,
+            int(st.get("http_status") or 0),
+            str(st.get("system") or ""),
+            1 if st.get("gateway_ok") else 0,
+            str(st.get("gateway_url") or f"https://{dom}"),
+            fmt_cst(st.get("last_attempt_at")),
+        ]
+        vr = verif_map.get(dom)
+        if vr:
+            rec.append([
+                str(vr.get("verdict") or ""),
+                str(vr.get("source_name") or ""),
+                str(vr.get("verified_at") or "")[:10],
+                str(vr.get("summary") or "")[:160],
+                str(vr.get("proof_url") or ""),
+            ])
+        st_entries[dom] = rec
     payload = {
         "built_at": fmt_cst(site.now),
         "asset_ver": site.asset_ver,
         "site_name": site.name,
         "base_url": site.base,
         "count": len(closed_stations),
-        "stations": {
-            dom: [
-                st.get("display_name") or dom,
-                int(st.get("http_status") or 0),
-                str(st.get("system") or ""),
-                1 if st.get("gateway_ok") else 0,
-                str(st.get("gateway_url") or f"https://{dom}"),
-                fmt_cst(st.get("last_attempt_at")),
-            ]
-            for dom, st in sorted(closed_stations.items())
-        },
+        "stations": st_entries,
     }
     write(DIST / "stage0-index.json", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
@@ -2502,10 +2563,12 @@ def station_rank_table(
     stations, by_station, now, limit: int | None = None, compact: bool = False,
     intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None,
     run_stats: dict[str, Any] | None = None,
+    verif_map: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     intel = intel or {}
     stability_map = stability_map or {}
     run_stats = run_stats or {}
+    verif_map = verif_map or {}
     if not compact:
         ensure_ctags(stations, by_station, intel)
     items = sorted(
@@ -2549,8 +2612,9 @@ def station_rank_table(
         fav_attrs = (f' data-dom="{E(dom)}" data-name="{E(str(st["display_name"])[:24])}" data-g="{E(sc.grade)}"'
                      f' data-disc="{E(CM.fmt_discount_short(off))}" data-up="{"" if up is None else f"{up:.0f}"}"')
         name_cell = name_cell.replace('<td class="st" ', f'<td class="st"{fav_attrs} ', 1)
-        if rtags:
-            name_cell = name_cell[:-5] + f'<span class="rtags">{rtags}</span></td>'
+        v_badge = _verif_badge(verif_map.get(dom))
+        if rtags or v_badge:
+            name_cell = name_cell[:-5] + f'<span class="rtags">{v_badge}{rtags}</span></td>'
         up_cell = (f'<td class="n" data-v="{up:.1f}"><span class="sbar {SI.stability_band(up)}" style="--v:{up:.0f}%">{up:.0f}%</span></td>'
                    if up is not None else '<td class="n" data-v="na"><span class="muted">累积中</span></td>')
         rows.append(
@@ -2621,6 +2685,7 @@ def build_indexes(
     site: Site, model_pages, stations, by_station, closed_stations, cfg, min_st,
     *, intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None,
     cx: dict[str, Any] | None = None, benchmarks: dict[str, Any] | None = None,
+    verif_map: dict[str, dict[str, Any]] | None = None,
 ):
     intel = intel or {}
     stability_map = stability_map or {}
@@ -2718,7 +2783,7 @@ def build_indexes(
         + '<div id="st-panel-priced" role="tabpanel" aria-labelledby="st-tab-priced">'
         + '<p class="sec-lead muted">「相对价格」是热门型号价格约为官网价的几折；「防暗涨」越高说明近 30 天越少偷偷涨价；「近 30 天在线」是站内定时巡检能打开接口的比例。数值列首次点击按从高到低排序，未知值始终排在末尾。</p>'
         + facet_bar(len(stations))
-        + station_rank_table(stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats)
+        + station_rank_table(stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats, verif_map=verif_map)
         + compare_bar()
         + '</div>'
         + s0_panel
