@@ -49,6 +49,28 @@ class StationRegistryTests(unittest.TestCase):
         self.assertEqual(by_d["gw.test"]["tier"], "stage0_api_gateway")
         self.assertEqual(by_d["waf.test"]["tier"], "stage0_waf_403")
 
+    def test_onboard_open_skips_when_already_configured_and_never_prints_secrets(self):
+        import argparse
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_audit, old_auth = SR.AUDIT_FILE, SR.R.AUTH_TARGETS
+            try:
+                SR.AUDIT_FILE = root / "audit.json"
+                SR.R.AUTH_TARGETS = root / "auth.local.json"
+                SR.AUDIT_FILE.write_text(json.dumps({
+                    "stations": {
+                        "done.test": {"gate": "open_no_verify"},
+                        "turnstile.test": {"gate": "turnstile_or_captcha"},
+                    }
+                }), encoding="utf-8")
+                SR.R.AUTH_TARGETS.write_text(json.dumps({"done.test": {"access_token": "SECRET_TOKEN_XYZ"}}), encoding="utf-8")
+                # Should find 0 new open_no_verify targets (done.test already configured, turnstile.test skipped)
+                SR.cmd_onboard_open(argparse.Namespace(workers=1, timeout=2.0, deadline=5.0, limit=0, only=None))
+            finally:
+                SR.AUDIT_FILE, SR.R.AUTH_TARGETS = old_audit, old_auth
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.cookiejar
 import json
+import secrets
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -272,6 +276,168 @@ def cmd_export(args: argparse.Namespace) -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
+def _onboard_one_open(domain: str, ua: str, timeout: float) -> dict[str, Any]:
+    """Register ONE user-authorized read-only observer account on an open_no_verify New API 401 station.
+
+    Never bypasses CAPTCHA/Turnstile/WAF/email gates: if the server requests any verification or rejects
+    registration, stops immediately and returns the exact reason. Credentials are returned in-memory only
+    for saving into gitignored `data/auth-targets.local.json`.
+    """
+    cj = http.cookiejar.CookieJar()
+    R._get_opener()
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=R._SSL_CTX),
+        urllib.request.HTTPCookieProcessor(cj),
+    )
+    uname = "radar_" + secrets.token_hex(4)
+    pwd = "Rd!" + secrets.token_hex(8)
+    hdrs = {"User-Agent": ua, "Content-Type": "application/json", "Accept": "application/json"}
+
+    def _req(method: str, path: str, payload: dict[str, Any] | None = None, extra: dict[str, str] | None = None) -> tuple[int, Any, str]:
+        h = {**hdrs, **(extra or {})}
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(f"https://{domain}{path}", data=data, headers=h, method=method)
+        try:
+            with opener.open(req, timeout=timeout) as r:
+                raw = r.read(131072).decode("utf-8", "replace")
+                try:
+                    return r.status, json.loads(raw), ""
+                except ValueError:
+                    return r.status, None, "non-json"
+        except urllib.error.HTTPError as e:
+            raw = ""
+            try:
+                raw = e.read(16384).decode("utf-8", "replace")
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                return e.code, json.loads(raw), f"HTTP {e.code}"
+            except ValueError:
+                return e.code, None, f"HTTP {e.code}"
+        except Exception as e:  # noqa: BLE001
+            return 0, None, type(e).__name__
+
+    # 1. Register observer account (no CAPTCHA/email bypass)
+    st_r, j_r, err_r = _req("POST", "/api/user/register", {"username": uname, "password": pwd})
+    if st_r != 200 or not (isinstance(j_r, dict) and j_r.get("success")):
+        msg = str((j_r or {}).get("message") or err_r or f"HTTP {st_r}")[:100]
+        return {"domain": domain, "ok": False, "step": "register", "reason": msg}
+
+    # 2. Login to obtain user_id + session
+    st_l, j_l, err_l = _req("POST", "/api/user/login", {"username": uname, "password": pwd})
+    if st_l != 200 or not (isinstance(j_l, dict) and j_l.get("success")):
+        msg = str((j_l or {}).get("message") or err_l or f"HTTP {st_l}")[:100]
+        return {"domain": domain, "ok": False, "step": "login", "reason": msg}
+    ldata = j_l.get("data") if isinstance(j_l.get("data"), dict) else {}
+    uobj = ldata.get("user") if isinstance(ldata.get("user"), dict) else ldata
+    uid = uobj.get("id")
+    jwt = str(ldata.get("access_token") or ldata.get("token") or "").strip()
+    extra: dict[str, str] = {}
+    if uid is not None:
+        extra["New-Api-User"] = str(uid)
+    if jwt:
+        extra["Authorization"] = jwt if jwt.lower().startswith("bearer ") else f"Bearer {jwt}"
+
+    # 3. Generate permanent read-only system access_token
+    token = None
+    for m_tok in ("GET", "POST"):
+        st_t, j_t, _ = _req(m_tok, "/api/user/token", None if m_tok == "GET" else {}, extra)
+        if st_t == 200 and isinstance(j_t, dict) and j_t.get("success") and isinstance(j_t.get("data"), str) and len(j_t["data"].strip()) >= 8:
+            token = j_t["data"].strip()
+            break
+
+    auth: dict[str, Any] = {}
+    if token:
+        auth["access_token"] = token
+        if uid is not None:
+            auth["user_id"] = uid
+    elif jwt:
+        auth["access_token"] = jwt
+        if uid is not None:
+            auth["user_id"] = uid
+    else:
+        # Fallback to session cookie header only if server has no /api/user/token
+        cookie_str = "; ".join(f"{c.name}={c.value}" for c in cj)
+        if not cookie_str:
+            return {"domain": domain, "ok": False, "step": "token", "reason": "no access_token or session cookie"}
+        auth["cookie"] = cookie_str
+        if uid is not None:
+            auth["user_id"] = uid
+
+    # 4. Verify live pricing fetch works via refresh.fetch_one with ONLY the stored auth entry
+    res = R.fetch_one(domain, ua, timeout, auth=auth)
+    pr = res.get("pricing")
+    n_models = len((pr or {}).get("data") or []) if isinstance(pr, dict) else 0
+    if pr is None or n_models < 3:
+        # If access_token alone failed (some forks require session cookie on /api/pricing), retry with cookie
+        cookie_str = "; ".join(f"{c.name}={c.value}" for c in cj)
+        if token and cookie_str:
+            auth2 = {"cookie": cookie_str, **({"user_id": uid} if uid is not None else {})}
+            res2 = R.fetch_one(domain, ua, timeout, auth=auth2)
+            pr2 = res2.get("pricing")
+            n2 = len((pr2 or {}).get("data") or []) if isinstance(pr2, dict) else 0
+            if pr2 is not None and n2 >= 3:
+                return {"domain": domain, "ok": True, "auth_kind": "cookie", "models": n2, "system": res2.get("system"), "auth": auth2}
+        return {"domain": domain, "ok": False, "step": "pricing", "reason": f"http={res.get('pricing_http')} models={n_models} err={res.get('pricing_error')}"}
+
+    return {"domain": domain, "ok": True, "auth_kind": "token" if token else "cookie", "models": n_models, "system": res.get("system"), "auth": auth}
+
+
+def cmd_onboard_open(args: argparse.Namespace) -> None:
+    """Concurrently onboard all audited `open_no_verify` 401 stations into gitignored `data/auth-targets.local.json`."""
+    cfg = R.load_config()
+    ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
+    audit_doc = _load_json(AUDIT_FILE, {})
+    stations = audit_doc.get("stations") or {}
+    existing = _load_json(R.AUTH_TARGETS, {})
+    if not isinstance(existing, dict):
+        existing = {}
+    targets = sorted(
+        d for d, v in stations.items()
+        if isinstance(v, dict) and v.get("gate") == "open_no_verify" and d not in existing
+    )
+    if args.only:
+        want = {R.norm_domain(x) for x in args.only if R.norm_domain(x)}
+        targets = sorted(want - set(existing))
+    if args.limit > 0:
+        targets = targets[: args.limit]
+    if not targets:
+        print(f"onboard-open: 0 new open_no_verify targets (already configured: {len(existing)})")
+        return
+    print(f"onboard-open: onboarding {len(targets)} open_no_verify stations (workers={args.workers})", flush=True)
+    t0 = time.time()
+    ok_list: list[dict[str, Any]] = []
+    fail_list: list[dict[str, Any]] = []
+    with R.nowait_pool(args.workers) as ex:
+        futs = {ex.submit(_onboard_one_open, d, ua, args.timeout): d for d in targets}
+        for fut in R.safe_completed(futs, args.deadline):
+            d = futs[fut]
+            try:
+                r = fut.result()
+            except Exception as e:  # noqa: BLE001
+                r = {"domain": d, "ok": False, "step": "exception", "reason": type(e).__name__}
+            if r.get("ok"):
+                existing[d] = r["auth"]
+                ok_list.append({k: v for k, v in r.items() if k != "auth"})
+            else:
+                fail_list.append(r)
+    if ok_list:
+        R.AUTH_TARGETS.parent.mkdir(parents=True, exist_ok=True)
+        R.AUTH_TARGETS.write_text(json.dumps(existing, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    reasons = Counter(f"{x.get('step')}: {x.get('reason')}" for x in fail_list)
+    print(json.dumps({
+        "elapsed_s": round(time.time() - t0, 1),
+        "attempted": len(targets),
+        "onboarded_ok": len(ok_list),
+        "total_auth_targets": len(existing),
+        "token_vs_cookie": dict(Counter(x.get("auth_kind") for x in ok_list)),
+        "total_unlocked_models": sum(int(x.get("models") or 0) for x in ok_list),
+        "onboarded_domains": [(x["domain"], x["models"], x["auth_kind"]) for x in sorted(ok_list, key=lambda z: -z["models"])],
+        "failed_count": len(fail_list),
+        "top_fail_reasons": reasons.most_common(12),
+    }, ensure_ascii=False, indent=2))
+
+
 def cmd_verify_auth(args: argparse.Namespace) -> None:
     """Verify every domain configured in `data/auth-targets.local.json` or `RELAY_AUTH_TARGETS_JSON`."""
     cfg = R.load_config()
@@ -303,6 +469,14 @@ def main() -> None:
     va = sub.add_parser("verify-auth")
     va.add_argument("--timeout", type=float, default=10.0)
     va.set_defaults(func=cmd_verify_auth)
+
+    ob = sub.add_parser("onboard-open")
+    ob.add_argument("--workers", type=int, default=24)
+    ob.add_argument("--timeout", type=float, default=10.0)
+    ob.add_argument("--deadline", type=float, default=180.0)
+    ob.add_argument("--limit", type=int, default=0)
+    ob.add_argument("--only", nargs="*")
+    ob.set_defaults(func=cmd_onboard_open)
 
     args = ap.parse_args()
     args.func(args)
