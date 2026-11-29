@@ -67,9 +67,63 @@ class StationRegistryTests(unittest.TestCase):
                 }), encoding="utf-8")
                 SR.R.AUTH_TARGETS.write_text(json.dumps({"done.test": {"access_token": "SECRET_TOKEN_XYZ"}}), encoding="utf-8")
                 # Should find 0 new open_no_verify targets (done.test already configured, turnstile.test skipped)
-                SR.cmd_onboard_open(argparse.Namespace(workers=1, timeout=2.0, deadline=5.0, limit=0, only=None))
+                SR.cmd_onboard_open(argparse.Namespace(workers=1, timeout=2.0, deadline=5.0, limit=0, only=None, replace_jwt=False))
             finally:
                 SR.AUDIT_FILE, SR.R.AUTH_TARGETS = old_audit, old_auth
+
+    def test_session_fetch_pricing_logs_in_fetches_and_logs_out(self):
+        import io
+        import json
+        from unittest import mock
+
+        calls: list[tuple[str, str, str | None]] = []
+
+        class _FakeResp:
+            def __init__(self, status: int, body: bytes):
+                self.status = status
+                self._bio = io.BytesIO(body)
+
+            def read(self, n: int = -1) -> bytes:
+                return self._bio.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class _FakeOpener:
+            def open(self, req, timeout=10):
+                url = req.full_url
+                method = req.get_method()
+                calls.append((method, url, req.headers.get("Authorization")))
+                if url.endswith("/api/user/login"):
+                    return _FakeResp(200, json.dumps({
+                        "success": True,
+                        "data": {"user": {"id": 42}, "access_token": "eyJ_SHORT_JWT"},
+                    }).encode())
+                if url.endswith("/api/pricing"):
+                    return _FakeResp(200, json.dumps({
+                        "success": True,
+                        "data": [{"model_name": "gpt-6-astra", "quota_type": 0, "model_ratio": 1.0}],
+                    }).encode())
+                if url.endswith("/api/user/logout"):
+                    return _FakeResp(200, b'{"success":true}')
+                return _FakeResp(404, b"{}")
+
+        with mock.patch("urllib.request.build_opener", return_value=_FakeOpener()):
+            code, body, err = SR.R._session_fetch_pricing(
+                "https://v12.test", "https://v12.test/api/pricing", "UA", 5.0, "obs_u", "obs_p"
+            )
+        self.assertEqual(code, 200)
+        self.assertIsNone(err)
+        self.assertIn(b"gpt-6-astra", body)
+        self.assertEqual([c[1] for c in calls], [
+            "https://v12.test/api/user/login",
+            "https://v12.test/api/pricing",
+            "https://v12.test/api/user/logout",
+        ])
+        self.assertEqual(calls[1][2], "Bearer eyJ_SHORT_JWT")
 
 
 if __name__ == "__main__":

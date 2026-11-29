@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import http.cookiejar
 import json
 import sqlite3
 import ssl
@@ -329,6 +330,87 @@ def verify_gateway(
     return None
 
 
+def _session_fetch_pricing(
+    origin: str,
+    pricing_url: str,
+    ua: str,
+    timeout: float,
+    username: str,
+    password: str,
+) -> tuple[int | None, bytes, str | None]:
+    """Login with an observer-only account, fetch pricing, and logout in finally (zero session buildup)."""
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=_SSL_CTX),
+        urllib.request.HTTPCookieProcessor(cj),
+    )
+    base_hdrs = {
+        "User-Agent": ua,
+        "Accept": "application/json, text/plain, */*",
+        "Origin": origin,
+        "Referer": f"{origin}/",
+    }
+    auth_hdrs: dict[str, str] = {}
+    logged_in = False
+    try:
+        lreq = urllib.request.Request(
+            f"{origin}/api/user/login",
+            data=json.dumps({"username": username, "password": password}).encode("utf-8"),
+            headers={**base_hdrs, "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with opener.open(lreq, timeout=timeout) as r:
+                lj = _json(r.read(65536))
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(65536), f"login HTTP {e.code}"
+        except Exception as e:  # noqa: BLE001
+            return None, b"", f"login {type(e).__name__}"
+        if not (isinstance(lj, dict) and lj.get("success")):
+            return 401, b"", "login failed"
+        logged_in = True
+        ldata = lj.get("data") if isinstance(lj.get("data"), dict) else {}
+        uobj = ldata.get("user") if isinstance(ldata.get("user"), dict) else ldata
+        uid = uobj.get("id")
+        jwt = str(ldata.get("access_token") or ldata.get("token") or "").strip()
+        if uid is not None:
+            auth_hdrs["New-Api-User"] = str(uid)
+        if jwt:
+            auth_hdrs["Authorization"] = jwt if jwt.lower().startswith("bearer ") else f"Bearer {jwt}"
+        preq = urllib.request.Request(pricing_url, headers={**base_hdrs, **auth_hdrs})
+        try:
+            with opener.open(preq, timeout=timeout) as r:
+                return r.status, r.read(16 * 1024 * 1024), None
+        except urllib.error.HTTPError as e:
+            body = b""
+            try:
+                body = e.read(65536)
+            except Exception:  # noqa: BLE001
+                pass
+            return e.code, body, f"HTTP {e.code}"
+        except Exception as e:  # noqa: BLE001
+            return None, b"", type(e).__name__
+    finally:
+        if logged_in:
+            lout_to = min(timeout, 4.0)
+            for method in ("POST", "GET"):
+                try:
+                    req = urllib.request.Request(
+                        f"{origin}/api/user/logout",
+                        data=(b"{}" if method == "POST" else None),
+                        headers={**base_hdrs, **auth_hdrs, **({"Content-Type": "application/json"} if method == "POST" else {})},
+                        method=method,
+                    )
+                    with opener.open(req, timeout=lout_to) as r:
+                        r.read(1024)
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code not in (404, 405):
+                        break
+                except Exception:  # noqa: BLE001
+                    break
+
+
 def fetch_one(
     domain: str,
     ua: str,
@@ -348,6 +430,7 @@ def fetch_one(
         extra["New-Api-User"] = str(auth["user_id"]).strip()
     if auth.get("cookie"):
         extra["Cookie"] = str(auth["cookie"]).strip()
+    has_login = bool(str(auth.get("username") or "").strip() and str(auth.get("password") or "").strip())
     t0 = time.time()
     st_code, st_body, st_err = _get(f"{origin}/api/status", ua, timeout)
     status = None
@@ -356,8 +439,16 @@ def fetch_one(
         status = sj.get("data") if isinstance(sj.get("data"), dict) else sj
     if st_code is None and not auth and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
         pr_code, pr_body, pr_err = None, b"", st_err
+    elif not extra and has_login:
+        pr_code, pr_body, pr_err = _session_fetch_pricing(
+            origin, pricing_url, ua, timeout, str(auth["username"]), str(auth["password"])
+        )
     else:
         pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra) if extra else _get(pricing_url, ua, timeout)
+        if pr_code == 401 and has_login:
+            pr_code, pr_body, pr_err = _session_fetch_pricing(
+                origin, pricing_url, ua, timeout, str(auth["username"]), str(auth["password"])
+            )
     pricing = None
     system = None
     pj = _json(pr_body) if pr_body else None

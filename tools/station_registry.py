@@ -338,29 +338,34 @@ def _onboard_one_open(domain: str, ua: str, timeout: float) -> dict[str, Any]:
     if jwt:
         extra["Authorization"] = jwt if jwt.lower().startswith("bearer ") else f"Bearer {jwt}"
 
-    # 3. Generate permanent read-only system access_token
+    # 3. Generate permanent read-only system access_token; if server forbids it (e.g. New API v0.12+ 403),
+    # store observer login credentials so refresh.py can login + fetch + logout cleanly without JWT expiry.
     token = None
-    for m_tok in ("GET", "POST"):
-        st_t, j_t, _ = _req(m_tok, "/api/user/token", None if m_tok == "GET" else {}, extra)
-        if st_t == 200 and isinstance(j_t, dict) and j_t.get("success") and isinstance(j_t.get("data"), str) and len(j_t["data"].strip()) >= 8:
-            token = j_t["data"].strip()
-            break
+    try:
+        for m_tok in ("GET", "POST"):
+            st_t, j_t, _ = _req(m_tok, "/api/user/token", None if m_tok == "GET" else {}, extra)
+            if st_t == 200 and isinstance(j_t, dict) and j_t.get("success") and isinstance(j_t.get("data"), str):
+                cand = j_t["data"].strip()
+                if len(cand) >= 8 and not cand.startswith("eyJ"):
+                    token = cand
+                    break
+    finally:
+        # Close onboarding session so we never leak active sessions on the target station
+        for m_lo in ("POST", "GET"):
+            st_lo, _, _ = _req(m_lo, "/api/user/logout", {} if m_lo == "POST" else None, extra)
+            if st_lo not in (404, 405):
+                break
 
     auth: dict[str, Any] = {}
+    auth_kind = "token"
     if token:
         auth["access_token"] = token
         if uid is not None:
             auth["user_id"] = uid
-    elif jwt:
-        auth["access_token"] = jwt
-        if uid is not None:
-            auth["user_id"] = uid
     else:
-        # Fallback to session cookie header only if server has no /api/user/token
-        cookie_str = "; ".join(f"{c.name}={c.value}" for c in cj)
-        if not cookie_str:
-            return {"domain": domain, "ok": False, "step": "token", "reason": "no access_token or session cookie"}
-        auth["cookie"] = cookie_str
+        auth_kind = "login"
+        auth["username"] = uname
+        auth["password"] = pwd
         if uid is not None:
             auth["user_id"] = uid
 
@@ -369,18 +374,17 @@ def _onboard_one_open(domain: str, ua: str, timeout: float) -> dict[str, Any]:
     pr = res.get("pricing")
     n_models = len((pr or {}).get("data") or []) if isinstance(pr, dict) else 0
     if pr is None or n_models < 3:
-        # If access_token alone failed (some forks require session cookie on /api/pricing), retry with cookie
-        cookie_str = "; ".join(f"{c.name}={c.value}" for c in cj)
-        if token and cookie_str:
-            auth2 = {"cookie": cookie_str, **({"user_id": uid} if uid is not None else {})}
+        # If access_token alone failed on /api/pricing, retry with permanent observer login flow
+        if auth_kind == "token":
+            auth2 = {"username": uname, "password": pwd, **({"user_id": uid} if uid is not None else {})}
             res2 = R.fetch_one(domain, ua, timeout, auth=auth2)
             pr2 = res2.get("pricing")
             n2 = len((pr2 or {}).get("data") or []) if isinstance(pr2, dict) else 0
             if pr2 is not None and n2 >= 3:
-                return {"domain": domain, "ok": True, "auth_kind": "cookie", "models": n2, "system": res2.get("system"), "auth": auth2}
+                return {"domain": domain, "ok": True, "auth_kind": "login", "models": n2, "system": res2.get("system"), "auth": auth2}
         return {"domain": domain, "ok": False, "step": "pricing", "reason": f"http={res.get('pricing_http')} models={n_models} err={res.get('pricing_error')}"}
 
-    return {"domain": domain, "ok": True, "auth_kind": "token" if token else "cookie", "models": n_models, "system": res.get("system"), "auth": auth}
+    return {"domain": domain, "ok": True, "auth_kind": auth_kind, "models": n_models, "system": res.get("system"), "auth": auth}
 
 
 def cmd_onboard_open(args: argparse.Namespace) -> None:
@@ -392,13 +396,21 @@ def cmd_onboard_open(args: argparse.Namespace) -> None:
     existing = _load_json(R.AUTH_TARGETS, {})
     if not isinstance(existing, dict):
         existing = {}
+    def _is_expiring(v: Any) -> bool:
+        if not isinstance(v, dict):
+            return False
+        tok = str(v.get("access_token") or "")
+        return tok.startswith("eyJ") or (bool(v.get("cookie")) and not tok and not v.get("username"))
+
+    replace_jwt = bool(getattr(args, "replace_jwt", False))
     targets = sorted(
         d for d, v in stations.items()
-        if isinstance(v, dict) and v.get("gate") == "open_no_verify" and d not in existing
+        if isinstance(v, dict) and v.get("gate") == "open_no_verify"
+        and (d not in existing or (replace_jwt and _is_expiring(existing.get(d))))
     )
     if args.only:
         want = {R.norm_domain(x) for x in args.only if R.norm_domain(x)}
-        targets = sorted(want - set(existing))
+        targets = sorted(d for d in want if d not in existing or (replace_jwt and _is_expiring(existing.get(d))))
     if args.limit > 0:
         targets = targets[: args.limit]
     if not targets:
@@ -476,6 +488,7 @@ def main() -> None:
     ob.add_argument("--deadline", type=float, default=180.0)
     ob.add_argument("--limit", type=int, default=0)
     ob.add_argument("--only", nargs="*")
+    ob.add_argument("--replace-jwt", action="store_true", help="re-onboard expiring JWT/cookie entries into permanent credentials")
     ob.set_defaults(func=cmd_onboard_open)
 
     args = ap.parse_args()
