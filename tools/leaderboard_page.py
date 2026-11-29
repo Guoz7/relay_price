@@ -1,17 +1,51 @@
-"""Dedicated `/leaderboard/` hub page — authoritative AI model rankings & market share
-side-by-side with live relay CNY pricing (zero dependencies, pure HTML/CSS).
+"""Dedicated `/leaderboard/` hub — High-Density Unified Comparison Table + Progressive Disclosure.
+
+Consolidates all 6 authoritative sources (Artificial Analysis, OpenRouter Rankings,
+Vals AI Index, SWE-bench Verified, Aider Polyglot, LiveBench) into ONE sortable,
+filterable, view-switching master table with expandable `.sub` detail rows,
+followed by 3 native `<details>` folded drawers for secondary market-share tables.
 """
 from __future__ import annotations
 
 from html import escape
 from typing import Any
 
-import dashboard as DB
 import model_benchmarks as MB
 
 
 def _e(s: Any) -> str:
     return escape(str(s), quote=True)
+
+
+def _infer_creator(key: str, raw: str = "") -> str:
+    if raw and raw.strip():
+        return raw.strip()
+    k = (key or "").lower()
+    rules = (
+        (("claude", "fable"), "Anthropic"),
+        (("gpt-", "gpt_", "o1", "o3", "o4", "chatgpt", "codex"), "OpenAI"),
+        (("gemini", "gemma"), "Google"),
+        (("deepseek",), "DeepSeek"),
+        (("kimi", "moonshot"), "Kimi"),
+        (("glm-", "chatglm"), "Z AI"),
+        (("qwen", "qwq"), "Alibaba"),
+        (("hy4", "hunyuan"), "Tencent"),
+        (("minimax", "abab"), "MiniMax"),
+        (("grok",), "xAI"),
+        (("mistral", "codestral", "pixtral", "devstral"), "Mistral"),
+        (("llama", "muse-"), "Meta"),
+        (("nemotron",), "NVIDIA"),
+        (("ernie",), "Baidu"),
+        (("doubao", "seed-"), "ByteDance"),
+        (("step-",), "StepFun"),
+        (("nova-",), "Amazon"),
+        (("command-",), "Cohere"),
+        (("solar-",), "Upstage"),
+    )
+    for prefixes, name in rules:
+        if any(k.startswith(p) or f"-{p}" in k for p in prefixes):
+            return name
+    return ""
 
 
 def _resolve_mp(key: str, model_pages: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
@@ -23,68 +57,56 @@ def _resolve_mp(key: str, model_pages: dict[str, Any]) -> tuple[str | None, dict
     return None, None
 
 
-def _relay_price_cell(mp: dict[str, Any] | None, money_fn) -> tuple[float, str, int]:
+def _relay_price_cell(mp: dict[str, Any] | None, money_fn) -> tuple[str, str, int, bool]:
     if not mp:
-        return (9e9, '<span class="muted">暂无中转报价</span>', 0)
+        return ("na", '<span class="muted">—</span>', 0, False)
     c = mp.get("cheap") or mp.get("rec")
     n = int(mp.get("n") or 0)
     if c is None:
-        return (9e9, '<span class="muted">—</span>', n)
+        return ("na", '<span class="muted">—</span>', n, False)
     if c.kind == "token" and c.input_cny is not None:
-        return (float(c.input_cny), f"{money_fn(c.input_cny)} / {money_fn(c.output_cny)}", n)
+        return (f"{float(c.input_cny):.6f}", f'<span class="lb-px">{money_fn(c.input_cny)} / {money_fn(c.output_cny)}</span>', n, True)
     if c.call_cny is not None:
-        return (float(c.call_cny), f"{money_fn(c.call_cny)}/次", n)
-    return (9e9, '<span class="muted">—</span>', n)
+        return (f"{float(c.call_cny):.6f}", f'<span class="lb-px">{money_fn(c.call_cny)}/次</span>', n, True)
+    return ("na", '<span class="muted">—</span>', n, False)
 
 
-def _bar_list_card(
-    title: str,
-    subtitle: str,
-    rows: list[dict[str, Any]],
-    val_key: str,
-    model_pages: dict[str, Any],
-    money_fn,
-    *,
-    unit: str = "",
-    prefix: str = "",
-    tone: str = "aa",
-    limit: int = 15,
-    extra_fn=None,
-) -> str:
+def _ibar_cell(val: float | None, txt: str, max_v: float, tone: str, cls: str) -> str:
+    if val is None:
+        return f'<td class="n {cls}" data-v="na"><span class="muted">—</span></td>'
+    pct = max(5.0, min(100.0, (float(val) / max(0.01, max_v)) * 100.0))
+    return (
+        f'<td class="n {cls}" data-v="{float(val):.4f}">'
+        f'<div class="lb-cell-bar"><span>{_e(txt)}</span>'
+        f'<span class="lb-mbar {tone}"><i style="--w:{pct:.1f}%"></i></span></div></td>'
+    )
+
+
+def _num_cell(val: float | int | None, txt: str, cls: str) -> str:
+    if val is None:
+        return f'<td class="n {cls}" data-v="na"><span class="muted">—</span></td>'
+    return f'<td class="n {cls}" data-v="{float(val):.4f}">{_e(txt)}</td>'
+
+
+def _fold_table(title: str, rows: list[dict[str, Any]], label_k: str, val_k: str, prefix: str, unit: str, tone: str) -> str:
     if not rows:
         return ""
-    sliced = rows[:limit]
-    max_v = max((float(r.get(val_key) or 0) for r in sliced), default=1.0) or 1.0
-    lis: list[str] = []
-    for r in sliced:
-        v = float(r.get(val_key) or 0)
-        pct = max(6.0, min(100.0, (v / max_v) * 100.0))
-        key = str(r.get("key") or "")
-        disp = str(r.get("display") or key)
-        _, mp = _resolve_mp(key, model_pages)
-        name_html = f'<a href="/model/{_e(mp["slug"])}/">{_e(disp)}</a>' if mp else f'<span>{_e(disp)}</span>'
-        meta_bits: list[str] = []
-        if extra_fn:
-            ex = extra_fn(r)
-            if ex:
-                meta_bits.append(ex)
-        if mp:
-            _, ptxt, n_st = _relay_price_cell(mp, money_fn)
-            if "暂无" not in ptxt and "—" not in ptxt:
-                meta_bits.append(f"中转 {ptxt} · {n_st} 站")
-        meta_html = f'<div class="lb-sub">{" · ".join(_e(b) for b in meta_bits)}</div>' if meta_bits else ""
-        val_s = f"{prefix}{v:.1f}{unit}" if unit in ("%", " tok/s") else f"{prefix}{v:.1f}{unit}"
-        lis.append(
-            f'<li><div class="ms-lb-row"><span class="ms-lb-rk">#{r.get("rank", "")}</span>'
-            f'<span class="ms-lb-name">{name_html}</span>'
-            f'<b class="ms-lb-val">{_e(val_s)}</b></div>'
-            f'<div class="ms-lb-track {tone}"><i style="--w:{pct:.1f}%"></i></div>'
-            f'{meta_html}</li>'
+    sliced = rows[:10]
+    top_v = max((float(r.get(val_k) or 0) for r in sliced), default=1.0) or 1.0
+    trs = []
+    for i, r in enumerate(sliced, 1):
+        v = float(r.get(val_k) or 0)
+        pct = max(6.0, min(100.0, (v / top_v) * 100.0))
+        trs.append(
+            f'<tr><td class="n muted">{i}</td>'
+            f'<td class="mn">{_e(r.get(label_k) or "")}</td>'
+            f'<td class="lb-bcol"><span class="lb-mbar {tone}"><i style="--w:{pct:.1f}%"></i></span></td>'
+            f'<td class="n"><b>{_e(f"{prefix}{v:.1f}{unit}")}</b></td></tr>'
         )
     return (
-        '<div class="ms-lb-card">'
-        f'<div class="ms-lb-head"><h3>{_e(title)}</h3><small>{_e(subtitle)}</small></div>'
-        f'<ol class="ms-lb-list">{"".join(lis)}</ol>'
+        '<div class="lb-sub-tbl">'
+        f'<h3>{_e(title)}</h3>'
+        f'<table class="plain lb-mini"><tbody>{"".join(trs)}</tbody></table>'
         '</div>'
     )
 
@@ -96,205 +118,292 @@ def build_leaderboard(
     cfg: dict[str, Any],
     helpers: dict[str, Any],
 ) -> None:
-    """Build `/leaderboard/` — 6-source authoritative model rankings & market share hub."""
+    """Build `/leaderboard/` — compact unified master comparison table + folded market drawers."""
     doc = benchmarks_doc if isinstance(benchmarks_doc, dict) else {}
-    lbs = doc.get("leaderboards") if isinstance(doc.get("leaderboards"), dict) else {}
     ms_doc = doc.get("market_share") if isinstance(doc.get("market_share"), dict) else {}
     counts = doc.get("counts") if isinstance(doc.get("counts"), dict) else {}
     models_map = doc.get("models") if isinstance(doc.get("models"), dict) else {}
     upd = str(doc.get("updated_at") or "")[:10]
     money_fn = helpers["money"]
 
-    # 1. Artificial Analysis Top 30 full comparison table with live relay CNY price
-    aa_rows_html: list[str] = []
-    matched_aa = 0
-    for r in lbs.get("aa_top") or []:
-        key = str(r.get("key") or "")
-        disp = str(r.get("display") or key)
-        _, mp = _resolve_mp(key, model_pages)
-        if mp:
-            matched_aa += 1
-        ent = models_map.get(key) if isinstance(models_map.get(key), dict) else {}
+    # Collect every ranked/high-signal model from the 6 authoritative sources into one unified row list
+    records: list[dict[str, Any]] = []
+    creators_seen: set[str] = set()
+    for key, ent in models_map.items():
+        if not isinstance(ent, dict):
+            continue
+        aa = ent.get("aa") if isinstance(ent.get("aa"), dict) else {}
         orr = ent.get("openrouter") if isinstance(ent.get("openrouter"), dict) else {}
-        sc = float(r.get("score") or 0)
-        var = f' <small class="muted">({_e(r["variant"])})</small>' if r.get("variant") else ""
-        ow = ' <span class="badge ok">开源</span>' if r.get("open_weights") else ""
-        name_cell = f'<a href="/model/{_e(mp["slug"])}/"><b>{_e(disp)}</b></a>{var}{ow}' if mp else f'<b>{_e(disp)}</b>{var}{ow}'
-        creator = str(r.get("creator") or ent.get("creator") or "—")
-        coding = r.get("coding")
-        hle = r.get("hle")
-        spend_sh = orr.get("spend_share_min_pct")
-        p_sort, p_html, n_st = _relay_price_cell(mp, money_fn)
-        aa_rows_html.append(
-            "<tr>"
-            f'<td class="n" data-v="{int(r.get("rank") or 999)}">{r.get("rank", "")}</td>'
-            f'<td class="mn" data-v="{_e(disp)}">{name_cell}</td>'
-            f'<td class="st" data-v="{_e(creator)}">{_e(creator)}</td>'
-            f'<td class="n" data-v="{sc:.2f}"><div class="lb-sc"><b>{sc:.1f}</b>'
-            f'<span class="ms-lb-track aa"><i style="--w:{min(100.0, max(4.0, sc)):.1f}%"></i></span></div></td>'
-            f'<td class="n" data-v="{coding if coding is not None else -1}">{f"{coding:.1f}%" if coding is not None else "—"}</td>'
-            f'<td class="n" data-v="{hle if hle is not None else -1}">{f"{hle:.1f}%" if hle is not None else "—"}</td>'
-            f'<td class="n" data-v="{spend_sh if spend_sh is not None else -1}">{f"≥{spend_sh:.2f}%" if spend_sh is not None else "—"}</td>'
-            f'<td class="n" data-v="{p_sort:.4f}">{p_html}</td>'
-            f'<td class="n" data-v="{n_st}">{n_st if n_st else "—"}</td>'
-            "</tr>"
+        vals = ent.get("vals") if isinstance(ent.get("vals"), dict) else {}
+        swe = ent.get("swebench_verified") if isinstance(ent.get("swebench_verified"), dict) else {}
+        aider = ent.get("aider") if isinstance(ent.get("aider"), dict) else {}
+        lb = ent.get("livebench") if isinstance(ent.get("livebench"), dict) else {}
+
+        aa_ii = aa.get("intelligence_index")
+        coding = aa.get("coding")
+        spend = orr.get("spend_share_min_pct")
+        tok = orr.get("token_share_min_pct")
+        wk_rank = orr.get("weekly_rank")
+        tps = orr.get("p50_throughput_tps")
+        lat = orr.get("p50_latency_ms")
+        p50_reqs = int(orr.get("p50_requests") or 0)
+        swe_res = swe.get("resolved")
+        aider_pr = aider.get("pass_rate")
+        vals_sc = vals.get("score")
+        lb_avg = lb.get("avg")
+
+        has_signal = any(x is not None for x in (aa_ii, spend, tok, wk_rank, swe_res, aider_pr, vals_sc, lb_avg)) or (tps is not None and p50_reqs >= 500_000)
+        if not has_signal:
+            continue
+
+        disp = str(ent.get("display") or key).strip()
+        creator = _infer_creator(key, str(ent.get("creator") or ""))
+        if creator:
+            creators_seen.add(creator)
+        _, mp = _resolve_mp(key, model_pages)
+        p_sort, p_html, n_st, is_priced = _relay_price_cell(mp, money_fn)
+
+        records.append({
+            "key": key, "disp": disp, "creator": creator, "mp": mp,
+            "open": bool(aa.get("open_weights")),
+            "variant": str(aa.get("variant") or ""),
+            "aa": aa_ii, "aa_rank": aa.get("rank"),
+            "coding": coding, "hle": aa.get("hle"), "gpqa": aa.get("gpqa"), "omni": aa.get("omniscience"),
+            "spend": spend, "spend_rank": orr.get("spend_rank"),
+            "tok": tok, "tok_rank": orr.get("token_rank"),
+            "wk_rank": wk_rank, "wk_tok_b": orr.get("weekly_tokens_b"),
+            "tps": tps, "lat": lat, "p50_reqs": p50_reqs,
+            "scenes": orr.get("top_scenes") if isinstance(orr.get("top_scenes"), list) else [],
+            "swe": swe_res, "swe_date": swe.get("date") or "",
+            "aider": aider_pr, "aider_var": aider.get("variant") or "", "aider_date": aider.get("date") or "",
+            "vals": vals_sc, "vals_rank": vals.get("rank"),
+            "lb": lb_avg, "lb_rank": lb.get("rank"), "lb_ver": lb.get("version") or "",
+            "p_sort": p_sort, "p_html": p_html, "n_st": n_st, "priced": is_priced,
+            "has_coding": any(x is not None for x in (coding, swe_res, aider_pr)),
+            "has_market": any(x is not None for x in (spend, tok, wk_rank)) or (tps is not None and p50_reqs >= 500_000),
+        })
+
+    # Default ordering: AA Intelligence Index desc -> OpenRouter spend desc -> SWE-bench desc -> Aider desc -> token share desc
+    records.sort(
+        key=lambda r: (
+            0 if r["aa"] is not None else 1,
+            -(float(r["aa"]) if r["aa"] is not None else -1.0),
+            -(float(r["spend"]) if r["spend"] is not None else -1.0),
+            -(float(r["swe"]) if r["swe"] is not None else -1.0),
+            -(float(r["aider"]) if r["aider"] is not None else -1.0),
+            -(float(r["tok"]) if r["tok"] is not None else -1.0),
+            r["disp"].lower(),
         )
-
-    aa_table = (
-        '<div class="tbl-wrap"><table class="qt sortable"><thead><tr>'
-        '<th data-type="n"><button type="button">#</button></th>'
-        '<th data-type="s"><button type="button">模型</button></th>'
-        '<th data-type="s"><button type="button">厂商</button></th>'
-        '<th data-type="n" data-first="desc" aria-sort="descending"><button type="button">AA 智力指数</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">代码 FrontierCode</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">高难 HLE</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">OpenRouter 消费占比</button></th>'
-        '<th data-type="n"><button type="button">全网常规最低价（每百万）</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">站点数</button></th>'
-        f'</tr></thead><tbody>{"".join(aa_rows_html)}</tbody></table></div>'
-    ) if aa_rows_html else '<p class="muted">暂未拉取到 Artificial Analysis 数据。</p>'
-
-    # 2. Provider market share & macro categories + top apps
-    def _simple_bar_card(title: str, sub: str, rows: list[dict[str, Any]], label_k: str, val_k: str, unit: str, prefix: str, tone: str) -> str:
-        if not rows:
-            return ""
-        top_v = max((float(x.get(val_k) or 0) for x in rows[:8]), default=1.0) or 1.0
-        lis = "".join(
-            f'<li><span class="ms-pv-n">{_e(x[label_k])}</span>'
-            f'<span class="ms-lb-track {tone}"><i style="--w:{max(8.0, min(100.0, float(x[val_k]) / top_v * 100.0)):.1f}%"></i></span>'
-            f'<b class="ms-pv-v">{_e(prefix)}{float(x[val_k]):.1f}{_e(unit)}</b></li>'
-            for x in rows[:8]
-        )
-        return f'<div class="ms-pv-card"><h3>{_e(title)}</h3><p class="lb-card-sub">{_e(sub)}</p><ul class="ms-pv-list">{lis}</ul></div>'
-
-    prov_grid = (
-        '<div class="ms-pv-grid">'
-        + _simple_bar_card("AI 厂商 · 开发者消费市占（谁最吸金）", "OpenRouter 近 30 天跨 40 场景 Top 10 消费汇总下界", ms_doc.get("providers_spend") or [], "label", "share_pct", "%", "≥", "share")
-        + _simple_bar_card("AI 厂商 · 全网 Token 用量市占（谁用量最大）", "OpenRouter 近 30 天跨 40 场景 Top 10 Token 汇总下界", ms_doc.get("providers_tokens") or [], "label", "share_pct", "%", "≥", "vol")
-        + "</div>"
     )
 
-    model_share_grid = (
-        '<div class="lb-two">'
-        + _bar_list_card("单模型 · 30 天开发者消费市占 Top 15", "OpenRouter 真实付费流向（越靠前说明付费粘性越强）", lbs.get("or_spend_top") or [], "share_pct", model_pages, money_fn, unit="%", prefix="≥", tone="share", limit=15)
-        + _bar_list_card("单模型 · 30 天全网 Token 用量市占 Top 15", "OpenRouter 真实调用总量（性价比与高并发主力）", lbs.get("or_token_top") or [], "share_pct", model_pages, money_fn, unit="%", prefix="≥", tone="vol", limit=15)
-        + "</div>"
+    max_aa = max((float(r["aa"]) for r in records if r["aa"] is not None), default=65.0)
+    max_fc = max((float(r["coding"]) for r in records if r["coding"] is not None), default=55.0)
+    max_sp = max((float(r["spend"]) for r in records if r["spend"] is not None), default=15.0)
+    max_tk = max((float(r["tok"]) for r in records if r["tok"] is not None), default=32.0)
+    max_tps = max((float(r["tps"]) for r in records if r["tps"] is not None), default=800.0)
+
+    # Render compact master rows + collapsible Master-Detail `.sub` rows
+    rows_html: list[str] = []
+    priced_cnt = 0
+    for idx, r in enumerate(records, 1):
+        if r["priced"]:
+            priced_cnt += 1
+        mp = r["mp"]
+        ow = ' <span class="badge ok">开源</span>' if r["open"] else ""
+        var = f' <small class="muted">({_e(r["variant"])})</small>' if r["variant"] else ""
+        name_link = f'<a href="/model/{_e(mp["slug"])}/">{_e(r["disp"])}</a>' if mp else f'<span>{_e(r["disp"])}</span>'
+
+        wk_txt = ""
+        if r["wk_rank"] is not None:
+            if r["wk_tok_b"]:
+                t_val = float(r["wk_tok_b"]) / 1000.0
+                wk_txt = f'#{r["wk_rank"]} ({t_val:.1f}T)' if t_val >= 1.0 else f'#{r["wk_rank"]} ({float(r["wk_tok_b"]):.0f}B)'
+            else:
+                wk_txt = f'#{r["wk_rank"]}'
+
+        q_hay = f'{r["disp"]} {r["key"]} {r["creator"]}'.lower()
+        main_tr = (
+            f'<tr data-open="{"1" if r["open"] else "0"}" data-priced="{"1" if r["priced"] else "0"}" '
+            f'data-creator="{_e(r["creator"])}" data-coding="{"1" if r["has_coding"] else "0"}" '
+            f'data-market="{"1" if r["has_market"] else "0"}" data-q="{_e(q_hay)}" data-exp-open="0">'
+            f'<td class="n muted v-all v-market v-coding" data-v="{idx}">{idx}</td>'
+            f'<td class="mn lb-pin v-all v-market v-coding" data-v="{_e(r["disp"])}">'
+            f'<button type="button" class="lb-exp" aria-expanded="false" aria-label="展开 {_e(r["disp"])} 分榜明细">▸</button>'
+            f'<b>{name_link}</b>{var}{ow}</td>'
+            f'<td class="st v-all v-market v-coding" data-v="{_e(r["creator"] or "zzz")}">{_e(r["creator"] or "—")}</td>'
+            + _ibar_cell(r["aa"], f'{r["aa"]:.1f}' if r["aa"] is not None else "", max_aa, "aa", "v-all v-coding")
+            + _num_cell(r["coding"], f'{r["coding"]:.1f}%' if r["coding"] is not None else "", "v-all v-coding")
+            + _ibar_cell(r["swe"], f'{r["swe"]:.1f}%' if r["swe"] is not None else "", 100.0, "share", "v-coding")
+            + _ibar_cell(r["aider"], f'{r["aider"]:.1f}%' if r["aider"] is not None else "", 100.0, "vol", "v-coding")
+            + _ibar_cell(r["spend"], f'≥{r["spend"]:.2f}%' if r["spend"] is not None else "", max_sp, "share", "v-all v-market")
+            + _ibar_cell(r["tok"], f'≥{r["tok"]:.1f}%' if r["tok"] is not None else "", max_tk, "vol", "v-all v-market")
+            + _num_cell(r["wk_rank"], wk_txt, "v-market")
+            + _num_cell(r["tps"], f'{r["tps"]:.0f} t/s' if r["tps"] is not None else "", "v-all v-market")
+            + _num_cell(r["lat"], f'{int(r["lat"])}ms' if r["lat"] is not None else "", "v-market")
+            + f'<td class="n v-all v-market v-coding" data-v="{r["p_sort"]}">{r["p_html"]}</td>'
+            + f'<td class="n v-all v-market v-coding" data-v="{r["n_st"] if r["n_st"] else "na"}">{r["n_st"] if r["n_st"] else "—"}</td>'
+            + "</tr>"
+        )
+
+        # Build compact Master-Detail `.sub` row content (only verified present metrics)
+        sub_bits: list[str] = []
+        if r["hle"] is not None:
+            sub_bits.append(f'高难 HLE <b>{r["hle"]:.1f}%</b>')
+        if r["gpqa"] is not None:
+            sub_bits.append(f'GPQA <b>{r["gpqa"]:.1f}%</b>')
+        if r["omni"] is not None:
+            sub_bits.append(f'知识准确 <b>{r["omni"]:.1f}</b>')
+        if r["vals"] is not None:
+            vrk = f' (#{r["vals_rank"]})' if r["vals_rank"] else ""
+            sub_bits.append(f'Vals AI <b>{r["vals"]:.1f}</b>{vrk}')
+        if r["lb"] is not None:
+            lbrk = f' (#{r["lb_rank"]})' if r["lb_rank"] else ""
+            sub_bits.append(f'LiveBench <b>{r["lb"]:.1f}</b>{lbrk}')
+        if r["swe"] is not None:
+            dt = f' ({r["swe_date"]})' if r["swe_date"] else ""
+            sub_bits.append(f'SWE-bench Verified <b>{r["swe"]:.1f}%</b>{_e(dt)}')
+        if r["aider"] is not None:
+            dt = " · ".join(x for x in (r["aider_var"], r["aider_date"]) if x)
+            sub_bits.append(f'Aider Polyglot <b>{r["aider"]:.1f}%</b>' + (f' ({_e(dt)})' if dt else ""))
+        if r["lat"] is not None:
+            sub_bits.append(f'生产首字延迟 <b>{int(r["lat"])}ms</b>')
+        if r["scenes"]:
+            sc_s = " · ".join(f'{_e(s["label"])} #{s["rank"]} ({s["share_pct"]:.1f}%)' for s in r["scenes"][:3] if isinstance(s, dict) and s.get("label"))
+            if sc_s:
+                sub_bits.append(f'热门场景：{sc_s}')
+        go_cta = f' <a class="lb-sub-go" href="/model/{_e(mp["slug"])}/">查看 {r["n_st"]} 家中转站详细报价 →</a>' if mp else ""
+        sub_inner = " · ".join(sub_bits) if sub_bits else "暂无额外二级分榜数据"
+        sub_tr = f'<tr class="sub" hidden><td class="v-all v-market v-coding" colspan="10"><div class="lb-sub-in">{sub_inner}{go_cta}</div></td></tr>'
+        rows_html.append(main_tr + sub_tr)
+
+    creator_opts = "".join(f'<option value="{_e(c)}">{_e(c)}</option>' for c in sorted(creators_seen))
+
+    # Secondary Folded Drawer 1: AI Vendor Spend vs Token Share
+    ps_rows = ms_doc.get("providers_spend") or []
+    pt_rows = ms_doc.get("providers_tokens") or []
+    pv_summary = ""
+    if ps_rows and pt_rows:
+        pv_summary = f'消费第一 {ps_rows[0]["label"]} ≥{ps_rows[0]["share_pct"]:.1f}% · Token 用量第一 {pt_rows[0]["label"]} ≥{pt_rows[0]["share_pct"]:.1f}%'
+    drawer_vendors = (
+        '<details class="lb-fold" id="fold-vendors">'
+        f'<summary><span>AI 厂商市占格局（OpenRouter 近 30 天）</span><small class="muted">{_e(pv_summary or "展开对照表")}</small></summary>'
+        '<div class="lb-fold-grid">'
+        + _fold_table("谁最吸金 · 30 天开发者消费占比下界", ps_rows, "label", "share_pct", "≥", "%", "share")
+        + _fold_table("谁用量最大 · 30 天全网 Token 占比下界", pt_rows, "label", "share_pct", "≥", "%", "vol")
+        + "</div></details>"
+    ) if (ps_rows or pt_rows) else ""
+
+    # Secondary Folded Drawer 2: Macro Categories & Top Weekly Apps
+    cat_sp = ms_doc.get("categories_spend") or []
+    cat_tk = {c["key"]: c["share_pct"] for c in (ms_doc.get("categories_tokens") or []) if isinstance(c, dict) and c.get("key")}
+    cat_rows = []
+    for c in cat_sp[:8]:
+        ck = c.get("key")
+        tk_txt = f"{float(cat_tk[ck]):.1f}%" if ck in cat_tk else "—"
+        cat_rows.append(
+            f'<tr><td class="mn">{_e(c["label"])}</td><td class="n"><b>{float(c["share_pct"]):.1f}%</b></td>'
+            f'<td class="n">{tk_txt}</td></tr>'
+        )
+    cat_trs = "".join(cat_rows)
+    cat_tbl = (
+        '<div class="lb-sub-tbl"><h3>全球 API 调用去向 · 8 大领域占比</h3>'
+        '<table class="plain lb-mini"><thead><tr><th>应用领域</th><th class="n">消费占比</th><th class="n">Token 占比</th></tr></thead>'
+        f'<tbody>{cat_trs}</tbody></table></div>'
+    ) if cat_trs else ""
+
+    apps = ms_doc.get("top_apps") or []
+    app_trs = "".join(
+        f'<tr><td class="n muted">#{a["rank"]}</td><td class="mn">{_e(a["name"])}</td>'
+        f'<td class="muted">{_e(" / ".join(a.get("categories") or []) or "—")}</td>'
+        f'<td class="n"><b>{float(a["tokens_t"]):.1f}T</b></td></tr>'
+        for a in apps[:8]
     )
+    app_tbl = (
+        '<div class="lb-sub-tbl"><h3>OpenRouter 本周热门 AI 应用消耗榜</h3>'
+        '<table class="plain lb-mini"><thead><tr><th>#</th><th>应用</th><th>分类</th><th class="n">周消耗</th></tr></thead>'
+        f'<tbody>{app_trs}</tbody></table></div>'
+    ) if app_trs else ""
 
-    apps_rows = ms_doc.get("top_apps") or []
-    apps_card = ""
-    if apps_rows:
-        top_t = max((float(a.get("tokens_t") or 0) for a in apps_rows[:8]), default=1.0) or 1.0
-        alis = "".join(
-            f'<li><span class="ms-pv-n">#{a["rank"]} {_e(a["name"])}</span>'
-            f'<span class="ms-lb-track aa"><i style="--w:{max(8.0, min(100.0, float(a["tokens_t"]) / top_t * 100.0)):.1f}%"></i></span>'
-            f'<b class="ms-pv-v">{float(a["tokens_t"]):.1f}T</b></li>'
-            for a in apps_rows[:8]
-        )
-        apps_card = (
-            '<div class="ms-pv-card">'
-            '<h3>OpenRouter 本周热门 AI 应用消耗榜</h3>'
-            '<p class="lb-card-sub">真实 API Token 消耗流向（单位：万亿 Tokens / 周）</p>'
-            f'<ul class="ms-pv-list">{alis}</ul></div>'
-        )
+    top_cat_hint = f'{cat_sp[0]["label"]} 占 {cat_sp[0]["share_pct"]:.1f}% 消费' if cat_sp else "展开查看分布"
+    drawer_apps = (
+        '<details class="lb-fold" id="fold-apps">'
+        f'<summary><span>全球 API 调用去向：8 大应用领域 &amp; 本周热门 AI 应用消耗榜</span><small class="muted">{_e(top_cat_hint)}</small></summary>'
+        f'<div class="lb-fold-grid">{cat_tbl}{app_tbl}</div></details>'
+    ) if (cat_tbl or app_tbl) else ""
 
-    macro_grid = (
-        '<div class="ms-pv-grid">'
-        + _simple_bar_card("全球 API 调用去向 · 8 大场景消费占比", "编程与软件工程占近 4 成消费、近 5 成 Token 消耗", ms_doc.get("categories_spend") or [], "label", "share_pct", "%", "", "aa")
-        + apps_card
-        + "</div>"
-    )
-
-    # 3. Open-weights & Production Speed
-    open_speed_grid = (
-        '<div class="lb-two">'
-        + _bar_list_card(
-            "开源模型综合实力榜（Open Weights Top 15）",
-            "Artificial Analysis Intelligence Index · 可私有部署或低价推理集群承载",
-            lbs.get("aa_open_top") or [], "score", model_pages, money_fn, tone="aa", limit=15,
-            extra_fn=lambda r: f'总榜 #{r["aa_rank"]}' + (f' · {r["creator"]}' if r.get("creator") else ""),
-        )
-        + _bar_list_card(
-            "OpenRouter 生产实测速度榜（Top 15）",
-            "仅统计样本 ≥ 50 万次请求的主流型号中位输出吞吐",
-            lbs.get("or_speed_top") or [], "tps", model_pages, money_fn, unit=" tok/s", tone="share", limit=15,
-            extra_fn=lambda r: f'首字 {r["latency_ms"]}ms' if r.get("latency_ms") else "",
-        )
-        + "</div>"
-    )
-
-    # 4. SWE-bench Verified & Aider Polyglot
-    coding_grid = (
-        '<div class="lb-two">'
-        + _bar_list_card(
-            "SWE-bench Verified 真实仓库修 Bug 榜（Top 15）",
-            "仅纳入明确标注单模型的提交，剔除多模型混合组合",
-            lbs.get("swebench_top") or [], "resolved", model_pages, money_fn, unit="%", tone="aa", limit=15,
-            extra_fn=lambda r: f'提交日期 {r["date"]}' if r.get("date") else "",
-        )
-        + _bar_list_card(
-            "Aider Polyglot 多语言编程编辑榜（Top 15）",
-            "仅统计单模型独立改代码通过率（pass_rate_2）",
-            lbs.get("aider_top") or [], "pass_rate", model_pages, money_fn, unit="%", tone="share", limit=15,
-            extra_fn=lambda r: " · ".join(x for x in (r.get("variant"), r.get("date")) if x),
-        )
-        + "</div>"
-    )
-
-    kpis = (
-        '<div class="kpis">'
-        f'<div><b>{int(counts.get("total_models") or 0)}</b><span>跨榜收录模型数</span></div>'
-        f'<div><b>{int(counts.get("aa_scored") or 0)}</b><span>AA 综合上榜（开源 {int(counts.get("aa_open_weights") or 0)}）</span></div>'
-        f'<div><b>{int(counts.get("or_spend_ranked") or 0)}</b><span>OpenRouter 市占上榜</span></div>'
-        f'<div><b>{_e(upd or "—")}</b><span>最近自动同步</span></div>'
-        "</div>"
+    # Secondary Folded Drawer 3: Methodology & Sources
+    drawer_method = (
+        '<details class="lb-fold" id="fold-method">'
+        '<summary><span>6 大权威榜单数据来源与统计口径说明</span><small class="muted">Artificial Analysis · OpenRouter · SWE-bench · Aider · Vals · LiveBench</small></summary>'
+        '<div class="lb-fold-body"><ul>'
+        '<li><b>Artificial Analysis LLM Leaderboard</b>（<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">官方榜单</a>）：Intelligence Index（0–100）、代码 FrontierCode、高难 HLE、知识准确度与开源权重标记；同型号含多档思考时取最高分并标注档位。</li>'
+        '<li><b>OpenRouter Rankings</b>（<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">官方统计</a>）：30 天消费/Token 市占汇总自公开 40 个任务 Top 10（尾量未计入故标 <code>≥</code> 下界）；速度与首字延迟取生产中位 P50。</li>'
+        '<li><b>SWE-bench Verified</b>（<a href="https://www.swebench.com/" target="_blank" rel="noopener noreferrer">官方</a>）与 <b>Aider Polyglot</b>（<a href="https://aider.chat/docs/leaderboards/" target="_blank" rel="noopener noreferrer">官方</a>）：严格剔除多模型混合提交，仅保留单模型实测成绩；另同步 <a href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">LiveBench</a> 与 Vals AI Index，点击表格任意行 <code>▸</code> 可展开完整分榜明细。</li>'
+        '<li><b>稀疏空值排序规则</b>：不同榜单覆盖型号不重合，缺失项记为 <code>—</code>，点击任意数值表头排序时缺失项始终沉底。</li>'
+        '</ul></div></details>'
     )
 
     body = f"""
-<section class="hero sm">
-  <p class="eyebrow">6 大公开权威数据源 · 自动同步 · 同表附中转最低实价</p>
-  <h1>AI 大模型权威排行榜与市场占有率</h1>
-  <p class="lead">聚合 Artificial Analysis 综合实力榜、OpenRouter 真实开发者消费与 Token 市占率、开源权重榜、生产实测速度榜，以及 SWE-bench Verified / Aider Polyglot 编程实测，点击模型名直达全网中转站比价。</p>
-  <div class="chips">
-    <a class="chip" href="#sec-aa">综合实力 Top 30</a>
-    <a class="chip" href="#sec-market">OpenRouter 市场占有率</a>
-    <a class="chip" href="#sec-open">开源实力 &amp; 实测速度</a>
-    <a class="chip" href="#sec-coding">SWE-bench &amp; Aider 编程榜</a>
-    <a class="chip" href="/models/">浏览全部 {len(model_pages)} 个模型 →</a>
+<section class="lb-top">
+  <div class="lb-top-row">
+    <h1>AI 大模型权威排行榜与市场占有率</h1>
+    <a class="more" href="/models/">浏览全部 {len(model_pages)} 个模型 →</a>
   </div>
-  {kpis}
+  <p class="lb-meta">
+    <b>{len(records)}</b> 款上榜模型（其中 <b>{priced_cnt}</b> 款已匹配全网中转报价 · AA 综合 <b>{int(counts.get("aa_scored") or 0)}</b> · 开源 <b>{int(counts.get("aa_open_weights") or 0)}</b> · 市占 <b>{int(counts.get("or_spend_ranked") or 0)}</b>）· 同步于 <b>{_e(upd or "—")}</b> · 点行首 <code>▸</code> 展开二级分榜，点表头排序（空值沉底）
+  </p>
 </section>
-<section class="sec-block">
-  {DB.section_head("01", "Artificial Analysis 综合实力榜 Top 30（附中转实价）", f"按 Intelligence Index 排序，同表对照全网常规中转最低价（已匹配 {matched_aa}/30 款在线报价）；点表头可按价格或代码分重排", "sec-aa")}
-  {aa_table}
+
+<section class="lb-shell" id="lb-hub" data-view="all">
+  <div class="lb-bar">
+    <div class="lb-views" role="tablist" aria-label="切换榜单视图">
+      <button type="button" class="ms-tab on" data-lb-view="all" data-sort-col="3" data-sort-asc="0" aria-pressed="true">综合实力与实价</button>
+      <button type="button" class="ms-tab" data-lb-view="market" data-sort-col="7" data-sort-asc="0" aria-pressed="false">OpenRouter 市占与速度</button>
+      <button type="button" class="ms-tab" data-lb-view="coding" data-sort-col="4" data-sort-asc="0" aria-pressed="false">编程专项（SWE/Aider）</button>
+    </div>
+    <div class="lb-facets">
+      <label class="lb-chk"><input id="lb-f-open" type="checkbox"> 仅开源</label>
+      <label class="lb-chk"><input id="lb-f-priced" type="checkbox"> 有中转价</label>
+      <select id="lb-f-creator" aria-label="按厂商筛选"><option value="">全部厂商</option>{creator_opts}</select>
+      <input id="lb-f-q" type="search" placeholder="筛选模型..." aria-label="按关键词筛选模型">
+      <span id="lb-cnt" class="lb-cnt muted">显示 {len(records)} 款</span>
+    </div>
+  </div>
+  <div class="tbl-wrap lb-tbl-wrap">
+    <table class="qt sortable lb-master">
+      <thead>
+        <tr>
+          <th class="v-all v-market v-coding" data-type="n"><button type="button">#</button></th>
+          <th class="lb-pin v-all v-market v-coding" data-type="s"><button type="button">模型</button></th>
+          <th class="v-all v-market v-coding" data-type="s"><button type="button">厂商</button></th>
+          <th class="v-all v-coding" data-type="n" data-first="desc" aria-sort="descending"><button type="button">AA 智力</button></th>
+          <th class="v-all v-coding" data-type="n" data-first="desc"><button type="button">代码 FC</button></th>
+          <th class="v-coding" data-type="n" data-first="desc"><button type="button">SWE-bench</button></th>
+          <th class="v-coding" data-type="n" data-first="desc"><button type="button">Aider 编程</button></th>
+          <th class="v-all v-market" data-type="n" data-first="desc"><button type="button">消费占比</button></th>
+          <th class="v-all v-market" data-type="n" data-first="desc"><button type="button">Token 占比</button></th>
+          <th class="v-market" data-type="n"><button type="button">周热度榜</button></th>
+          <th class="v-all v-market" data-type="n" data-first="desc"><button type="button">实测速度</button></th>
+          <th class="v-market" data-type="n"><button type="button">P50 首字</button></th>
+          <th class="v-all v-market v-coding" data-type="n"><button type="button">最低价(¥/M)</button></th>
+          <th class="v-all v-market v-coding" data-type="n" data-first="desc"><button type="button">站点</button></th>
+        </tr>
+      </thead>
+      <tbody>{"".join(rows_html)}</tbody>
+    </table>
+  </div>
 </section>
-<section class="sec-block">
-  {DB.section_head("02", "OpenRouter 开发者市场占有率看板", "近 30 天真实 API 消费流向与 Token 消耗规模对比：看清哪些模型最吸金、哪些模型用量最大", "sec-market")}
-  {prov_grid}
-  {model_share_grid}
-  {macro_grid}
-</section>
-<section class="sec-block">
-  {DB.section_head("03", "开源模型实力榜 & 生产实测速度榜", "左侧看开源权重最高战力（适合低价集群与国产替代），右侧看真实百万级请求下的 P50 生成速度", "sec-open")}
-  {open_speed_grid}
-</section>
-<section class="sec-block">
-  {DB.section_head("04", "编程工程专项权威榜（SWE-bench & Aider）", "检验模型在真实多文件代码仓库修 Bug 与多语言改写中的工程落地能力", "sec-coding")}
-  {coding_grid}
-</section>
-<section class="note">
-  <h2>数据来源与口径说明</h2>
-  <ul>
-    <li><b>Artificial Analysis LLM Leaderboard</b>（<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">官方榜单</a>）：综合智力指数（Intelligence Index 0–100）、代码 FrontierCode、高难 HLE、知识准确度与开源权重标记；同一型号含多个推理档位时取最高已评测档位并括号注明。</li>
-    <li><b>OpenRouter Rankings</b>（<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">官方统计</a>）：30 天消费市占率与 Token 用量市占率汇总自平台公开的 40 个垂直任务 Top 10 占比（未进单任务前 10 的尾量未计入，故标注 <code>≥</code> 下界）；实测速度取生产节点中位吞吐与首字延迟。</li>
-    <li><b>SWE-bench Verified</b>（<a href="https://www.swebench.com/" target="_blank" rel="noopener noreferrer">官方项目</a>）与 <b>Aider Polyglot</b>（<a href="https://aider.chat/docs/leaderboards/" target="_blank" rel="noopener noreferrer">官方榜单</a>）：严格过滤掉双模型/多模型混合代理提交，仅保留明确单模型成绩；另同步 <a href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">LiveBench</a> 与 Vals AI Index 展示于对应模型详情页。</li>
-  </ul>
+
+<section class="lb-folds" aria-label="扩展市场与口径折叠面板">
+  {drawer_vendors}
+  {drawer_apps}
+  {drawer_method}
 </section>"""
 
     site.page(
         "/leaderboard/",
         "AI 大模型权威排行榜与市场占有率（Artificial Analysis / OpenRouter / SWE-bench）",
-        "汇总 Artificial Analysis 综合实力榜、OpenRouter 全球开发者消费与 Token 市占率、开源模型榜、实测速度榜与 SWE-bench / Aider 编程榜，同表对照全网中转 API 人民币最低价。",
+        "高密度单表对比 Artificial Analysis 综合实力、OpenRouter 真实开发者消费与 Token 市占率、生产实测速度与 SWE-bench / Aider 编程榜，同表附全网中转人民币最低价。",
         body,
         crumbs=[("模型", "/models/"), ("权威榜单", "/leaderboard/")],
         priority=0.85,

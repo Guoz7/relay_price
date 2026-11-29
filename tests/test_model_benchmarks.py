@@ -252,8 +252,10 @@ class ModelBenchmarksTests(unittest.TestCase):
         self.assertTrue(doc["market_share"]["providers_spend"])
         self.assertTrue(doc["market_share"]["providers_tokens"])
 
-        # DeepSeek V4.1 Flash detail authority panel must show dedicated OpenRouter P50 speed tile
+        # DeepSeek V4.1 Flash detail authority panel must show compact strip + folded table with P50 speed
         ds_panel = MSH.authority_panel(MB.lookup_benchmark("deepseek-v4.1-flash", doc), "2026-11-29")
+        self.assertIn('class="ms-auth-strip"', ds_panel)
+        self.assertIn('<details class="ms-auth-fold">', ds_panel)
         self.assertIn("OpenRouter 实测速度", ds_panel)
         self.assertIn("tok/s", ds_panel)
         self.assertEqual(VD.jargon_hits(ds_panel), [])
@@ -262,7 +264,15 @@ class ModelBenchmarksTests(unittest.TestCase):
         self.assertIn("Aider Polyglot 编程榜", no_var_panel)
         self.assertIn("2025-07-01", no_var_panel)
 
-        # Build /leaderboard/ page and verify HTML integrity & zero jargon
+        # Compact tabbed homepage leaderboard section
+        lb_home = MSH.leaderboard_section(doc, {"claude-opus-5-5": {"slug": "claude-opus-5-5", "n": 50}})
+        self.assertIn("data-lbtab-root", lb_home)
+        self.assertIn('data-lbtab="aa"', lb_home)
+        self.assertIn('data-lbtab="spend"', lb_home)
+        self.assertIn('<details class="lb-fold">', lb_home)
+        self.assertEqual(VD.jargon_hits(lb_home), [])
+
+        # Build /leaderboard/ unified master table + folded drawers and verify HTML integrity & zero jargon
         cfg = B.load_json(ROOT / "config.json", {})
         q = P.Quote(
             domain="demo.test", model="claude-opus-5-5", canonical="claude-opus-5-5",
@@ -280,8 +290,8 @@ class ModelBenchmarksTests(unittest.TestCase):
             leaderboard_page.build_leaderboard(site, doc, mps, cfg, {"money": B.money})
             site.flush()
             html = (tmp / "leaderboard" / "index.html").read_text(encoding="utf-8")
-            for sec in ("sec-aa", "sec-market", "sec-open", "sec-coding"):
-                self.assertIn(f'id="{sec}"', html)
+            for marker in ('id="lb-hub"', 'data-lb-view="all"', 'data-lb-view="market"', 'data-lb-view="coding"', '<tr class="sub" hidden><td class="v-all v-market v-coding"', 'id="fold-vendors"', 'id="fold-apps"', 'id="fold-method"'):
+                self.assertIn(marker, html)
             self.assertIn('/model/claude-opus-5-5/', html)
             self.assertIn('href="/leaderboard/"', html)
             self.assertEqual(VD.jargon_hits(html), [])

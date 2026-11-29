@@ -938,4 +938,111 @@
       });
     });
   }
+
+  // ---------- Compact tabbed leaderboard tables on `/` & `/models/`
+  Array.prototype.forEach.call(document.querySelectorAll("[data-lbtab-root]"), function (root) {
+    var btns = Array.prototype.slice.call(root.querySelectorAll("button[data-lbtab]"));
+    var panels = Array.prototype.slice.call(root.querySelectorAll("[data-lbpanel]"));
+    root.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("button[data-lbtab]") : null;
+      if (!btn) return;
+      var want = btn.getAttribute("data-lbtab");
+      btns.forEach(function (b) {
+        var on = b === btn;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      panels.forEach(function (p) { p.hidden = p.getAttribute("data-lbpanel") !== want; });
+    });
+  });
+
+  // ---------- Unified Master Leaderboard Hub (`/leaderboard/`)
+  var lbHub = document.getElementById("lb-hub");
+  if (lbHub) {
+    var lbTbl = lbHub.querySelector("table.lb-master");
+    var lbViewBtns = Array.prototype.slice.call(lbHub.querySelectorAll("button[data-lb-view]"));
+    var lbOpen = lbHub.querySelector("#lb-f-open");
+    var lbPriced = lbHub.querySelector("#lb-f-priced");
+    var lbCreator = lbHub.querySelector("#lb-f-creator");
+    var lbSearch = lbHub.querySelector("#lb-f-q");
+    var lbCnt = lbHub.querySelector("#lb-cnt");
+    var lbCurView = lbHub.getAttribute("data-view") || "all";
+
+    function applyLbFilters() {
+      if (!lbTbl || !lbTbl.tBodies[0]) return;
+      var wantOpen = !!(lbOpen && lbOpen.checked);
+      var wantPriced = !!(lbPriced && lbPriced.checked);
+      var wantCr = lbCreator ? lbCreator.value : "";
+      var q = lbSearch ? lbSearch.value.trim().toLowerCase() : "";
+      var gs = groups(lbTbl.tBodies[0]);
+      var visCols = 0;
+      Array.prototype.forEach.call(lbTbl.querySelectorAll("thead th"), function (th) {
+        if (getComputedStyle(th).display !== "none") visCols++;
+      });
+      var shown = 0;
+      gs.forEach(function (pair) {
+        var tr = pair[0], sub = pair[1];
+        var ok = true;
+        if (wantOpen && tr.dataset.open !== "1") ok = false;
+        if (ok && wantPriced && tr.dataset.priced !== "1") ok = false;
+        if (ok && wantCr && tr.dataset.creator !== wantCr) ok = false;
+        if (ok && lbCurView === "coding" && tr.dataset.coding !== "1") ok = false;
+        if (ok && lbCurView === "market" && tr.dataset.market !== "1") ok = false;
+        if (ok && q && (tr.dataset.q || "").indexOf(q) < 0) ok = false;
+        tr.hidden = !ok;
+        if (ok) {
+          shown++;
+          if (tr.children[0]) tr.children[0].textContent = String(shown);
+        }
+        if (sub) {
+          if (!ok) sub.hidden = true;
+          else sub.hidden = tr.getAttribute("data-exp-open") !== "1";
+          if (sub.children[0] && visCols > 0) sub.children[0].colSpan = visCols;
+        }
+      });
+      if (lbCnt) lbCnt.textContent = "显示 " + shown + " 款";
+    }
+
+    lbViewBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        lbCurView = b.getAttribute("data-lb-view") || "all";
+        lbHub.setAttribute("data-view", lbCurView);
+        lbViewBtns.forEach(function (x) {
+          var on = x === b;
+          x.classList.toggle("on", on);
+          x.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        var sc = Number(b.getAttribute("data-sort-col"));
+        var asc = b.getAttribute("data-sort-asc") === "1";
+        if (lbTbl && !isNaN(sc) && lbTbl.querySelectorAll("thead th")[sc]) sortTable(lbTbl, sc, asc);
+        applyLbFilters();
+      });
+    });
+
+    [lbOpen, lbPriced, lbCreator, lbSearch].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener(el.type === "search" ? "input" : "change", applyLbFilters);
+    });
+
+    if (lbTbl) {
+      lbTbl.addEventListener("click", function (e) {
+        var thBtn = e.target && e.target.closest ? e.target.closest("thead th button") : null;
+        if (thBtn) { setTimeout(applyLbFilters, 0); return; }
+        if (e.target && e.target.closest && e.target.closest("a")) return;
+        var tr = e.target && e.target.closest ? e.target.closest("tbody tr:not(.sub)") : null;
+        if (!tr) return;
+        var next = tr.nextElementSibling;
+        if (!next || !next.classList.contains("sub")) return;
+        var willOpen = tr.getAttribute("data-exp-open") !== "1";
+        tr.setAttribute("data-exp-open", willOpen ? "1" : "0");
+        next.hidden = !willOpen;
+        var expBtn = tr.querySelector(".lb-exp");
+        if (expBtn) {
+          expBtn.textContent = willOpen ? "▾" : "▸";
+          expBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        }
+      });
+    }
+    applyLbFilters();
+  }
 })();

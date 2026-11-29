@@ -844,8 +844,22 @@ def bench_summary_badge(bench: dict[str, Any] | None) -> tuple[float, str]:
     return (sort_v, f'<span class="ms-tbl-bp">{"".join(bits[:2])}</span>')
 
 
+def _fmt_price_cny(v: float | None) -> str:
+    if v is None:
+        return "—"
+    if v == 0:
+        return "¥0"
+    if v >= 100:
+        return f"¥{v:.0f}"
+    if v >= 1:
+        return f"¥{v:.2f}"
+    if v >= 0.01:
+        return f"¥{v:.3f}".rstrip("0").rstrip(".")
+    return f"¥{v:.4f}".rstrip("0").rstrip(".")
+
+
 def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str:
-    """Rich verifiable leaderboard & developer market-share panel for `/model/<slug>/`."""
+    """Compact 1-line verifiable authority strip + folded `<details>` breakdown table for `/model/<slug>/`."""
     if not isinstance(bench, dict) or not bench:
         return ""
     aa = bench.get("aa") if isinstance(bench.get("aa"), dict) else {}
@@ -855,128 +869,113 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
     swe = bench.get("swebench_verified") if isinstance(bench.get("swebench_verified"), dict) else {}
     aider = bench.get("aider") if isinstance(bench.get("aider"), dict) else {}
 
-    cards: list[str] = []
+    strip_items: list[str] = []
+    tbl_rows: list[str] = []
+    preview_bits: list[str] = []
+
     if aa.get("intelligence_index") is not None:
         ii = float(aa["intelligence_index"])
         tot = int(aa.get("total_ranked") or 0)
-        rk = f'全榜 #{aa["rank"]}' + (f'/{tot}' if tot else "") if aa.get("rank") else "实测收录"
-        var = f'（{aa["variant"]}）' if aa.get("variant") else ""
-        sub_bits: list[str] = []
+        rk_short = f'#{aa["rank"]}/{tot}' if (aa.get("rank") and tot) else (f'#{aa["rank"]}' if aa.get("rank") else "实测")
+        ow_tag = ' <span class="badge ok">开源</span>' if aa.get("open_weights") else ""
+        strip_items.append(f'<span>AA 智力 <b>{ii:.1f}</b> <small class="muted">({rk_short})</small>{ow_tag}</span>')
+        aa_notes: list[str] = []
+        if aa.get("variant"):
+            aa_notes.append(f'{aa["variant"]} 档')
         if aa.get("coding") is not None:
-            sub_bits.append(f'代码 FrontierCode {aa["coding"]:.1f}%')
+            aa_notes.append(f'代码 FrontierCode {aa["coding"]:.1f}%')
+            preview_bits.append(f'FrontierCode {aa["coding"]:.1f}%')
         if aa.get("hle") is not None:
-            sub_bits.append(f'高难 HLE {aa["hle"]:.1f}%')
+            aa_notes.append(f'高难 HLE {aa["hle"]:.1f}%')
         if aa.get("gpqa") is not None:
-            sub_bits.append(f'科学 GPQA {aa["gpqa"]:.1f}%')
+            aa_notes.append(f'GPQA {aa["gpqa"]:.1f}%')
         if aa.get("omniscience") is not None:
-            sub_bits.append(f'知识准确 {aa["omniscience"]:.1f}')
-        if aa.get("speed_tps") is not None:
-            sub_bits.append(f'生成 {aa["speed_tps"]:.0f} tok/s')
+            aa_notes.append(f'知识准确 {aa["omniscience"]:.1f}')
         if aa.get("open_weights"):
-            sub_bits.insert(0, "开源权重")
-        cards.append(
-            '<div class="ms-auth-item">'
-            '<div class="ms-auth-k"><span>Artificial Analysis 智力指数</span>'
-            f'<small>{_e(rk)}{_e(var)}</small></div>'
-            f'<div class="ms-auth-v"><b>{ii:.1f}</b><small>/ 100</small></div>'
-            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(2.0, ii)):.1f}%"></i></div>'
-            + (f'<div class="ms-auth-sub">{" · ".join(_e(x) for x in sub_bits[:3])}</div>' if sub_bits else "")
-            + "</div>"
+            aa_notes.append("开源权重")
+        tbl_rows.append(
+            f'<tr><td class="mn">Artificial Analysis 智力指数</td><td class="n"><b>{ii:.1f}</b> / 100</td>'
+            f'<td class="n">{_e(rk_short)}</td><td class="muted">{_e(" · ".join(aa_notes) or "综合基准")}</td></tr>'
         )
 
-    if orr.get("spend_share_min_pct") is not None or orr.get("token_share_min_pct") is not None or orr.get("weekly_rank") is not None:
-        sh_val = orr.get("spend_share_min_pct")
-        tk_val = orr.get("token_share_min_pct")
+    sh_val = orr.get("spend_share_min_pct")
+    tk_val = orr.get("token_share_min_pct")
+    if sh_val is not None or tk_val is not None or orr.get("weekly_rank") is not None:
+        or_notes: list[str] = []
         if sh_val is not None:
-            lbl = "OpenRouter 30天消费占比"
-            val_s = f"≥{sh_val:.2f}%"
-            rk_s = f'全站 #{orr["spend_rank"]}' if orr.get("spend_rank") else "Top 10 场景汇总"
-            bar_w = min(100.0, max(4.0, float(sh_val) * 3.5))
+            rk_s = f'#{orr["spend_rank"]}' if orr.get("spend_rank") else "Top 10 汇总"
+            strip_items.append(f'<span>消费市占 <b class="ok-txt">≥{float(sh_val):.2f}%</b> <small class="muted">({rk_s})</small></span>')
+            if tk_val is not None:
+                or_notes.append(f'Token 占比 ≥{float(tk_val):.1f}%')
         elif tk_val is not None:
-            lbl = "OpenRouter 30天 Token 占比"
-            val_s = f"≥{tk_val:.2f}%"
-            rk_s = f'全站 #{orr["token_rank"]}' if orr.get("token_rank") else "Top 10 场景汇总"
-            bar_w = min(100.0, max(4.0, float(tk_val) * 2.5))
-        else:
-            lbl = "OpenRouter 周调用热度"
-            tok_t = float(orr.get("weekly_tokens_b") or 0) / 1000.0
-            val_s = f'#{orr["weekly_rank"]}'
-            rk_s = f'{tok_t:.1f}T Tokens/周' if tok_t >= 1.0 else f'{orr.get("weekly_tokens_b", 0):.0f}B Tokens/周'
-            bar_w = max(8.0, 100.0 - float(orr["weekly_rank"]) * 4.0)
-        sub_or: list[str] = []
-        if sh_val is not None and tk_val is not None:
-            sub_or.append(f"Token 占比 ≥{tk_val:.1f}%")
-        if orr.get("weekly_rank") and sh_val is not None and orr.get("weekly_tokens_b"):
+            rk_s = f'#{orr["token_rank"]}' if orr.get("token_rank") else "Top 10 汇总"
+            strip_items.append(f'<span>Token 占比 <b class="ok-txt">≥{float(tk_val):.1f}%</b> <small class="muted">({rk_s})</small></span>')
+        if orr.get("weekly_rank") is not None and orr.get("weekly_tokens_b"):
             tok_t = float(orr["weekly_tokens_b"]) / 1000.0
-            sub_or.append(f'周榜 #{orr["weekly_rank"]}（{tok_t:.1f}T/周）' if tok_t >= 1.0 else f'周榜 #{orr["weekly_rank"]}')
-        cards.append(
-            '<div class="ms-auth-item">'
-            f'<div class="ms-auth-k"><span>{_e(lbl)}</span><small>{_e(rk_s)}</small></div>'
-            f'<div class="ms-auth-v"><b>{_e(val_s)}</b><small>真实开发者流量</small></div>'
-            f'<div class="ms-auth-bar share"><i style="--w:{bar_w:.1f}%"></i></div>'
-            + (f'<div class="ms-auth-sub">{" · ".join(_e(x) for x in sub_or[:2])}</div>' if sub_or else "")
-            + "</div>"
+            vol_s = f"{tok_t:.1f}T/周" if tok_t >= 1.0 else f'{float(orr["weekly_tokens_b"]):.0f}B/周'
+            strip_items.append(f'<span>周榜 <b>#{orr["weekly_rank"]}</b> <small class="muted">({vol_s})</small></span>')
+            or_notes.append(f'周榜 #{orr["weekly_rank"]}（{vol_s}）')
+        top_scenes = orr.get("top_scenes") if isinstance(orr.get("top_scenes"), list) else []
+        if top_scenes:
+            sc_txts = [f'{s["label"]} #{s["rank"]} ({s["share_pct"]:.1f}%)' for s in top_scenes[:3] if isinstance(s, dict) and s.get("label")]
+            if sc_txts:
+                or_notes.append("热门场景：" + " · ".join(sc_txts))
+                preview_bits.append(sc_txts[0])
+        main_lbl = "OpenRouter 30天消费市占" if sh_val is not None else ("OpenRouter 30天 Token 占比" if tk_val is not None else "OpenRouter 周调用热度")
+        main_val = f"≥{float(sh_val):.2f}%" if sh_val is not None else (f"≥{float(tk_val):.2f}%" if tk_val is not None else f'#{orr["weekly_rank"]}')
+        main_rk = f'#{orr["spend_rank"]}' if (sh_val is not None and orr.get("spend_rank")) else (f'#{orr["token_rank"]}' if (tk_val is not None and orr.get("token_rank")) else "—")
+        tbl_rows.append(
+            f'<tr><td class="mn">{_e(main_lbl)}</td><td class="n"><b class="ok-txt">{_e(main_val)}</b></td>'
+            f'<td class="n">{_e(main_rk)}</td><td class="muted">{_e(" · ".join(or_notes) or "真实开发者流量下界")}</td></tr>'
         )
 
     if orr.get("p50_throughput_tps"):
-        lat_txt = f'首字 {orr["p50_latency_ms"]}ms' if orr.get("p50_latency_ms") else "生产节点"
-        req_s = ""
-        if orr.get("p50_requests") and int(orr["p50_requests"]) >= 10_000:
-            req_m = int(orr["p50_requests"]) / 1_000_000.0
-            req_s = (
-                f'<div class="ms-auth-sub">样本约 {req_m:.1f}M 次生产请求</div>'
-                if req_m >= 1.0 else f'<div class="ms-auth-sub">样本 {int(orr["p50_requests"]):,} 次请求</div>'
-            )
-        cards.append(
-            '<div class="ms-auth-item">'
-            f'<div class="ms-auth-k"><span>OpenRouter 实测速度</span><small>{_e(lat_txt)}</small></div>'
-            f'<div class="ms-auth-v"><b>{orr["p50_throughput_tps"]:.0f}</b><small>tok/s (中位)</small></div>'
-            f'<div class="ms-auth-bar share"><i style="--w:{min(100.0, max(6.0, float(orr["p50_throughput_tps"]) / 6.0)):.1f}%"></i></div>'
-            f'{req_s}'
-            "</div>"
+        tps = float(orr["p50_throughput_tps"])
+        lat = orr.get("p50_latency_ms")
+        lat_s = f' · 首字 {int(lat)}ms' if lat is not None else ""
+        strip_items.append(f'<span>实测 <b>{tps:.0f} tok/s</b><small class="muted">{lat_s}</small></span>')
+        req_n = int(orr.get("p50_requests") or 0)
+        req_txt = f"样本约 {req_n / 1_000_000:.1f}M 次生产请求" if req_n >= 1_000_000 else (f"样本 {req_n:,} 次请求" if req_n >= 1000 else "生产节点中位数")
+        tbl_rows.append(
+            f'<tr><td class="mn">OpenRouter 实测速度</td><td class="n"><b>{tps:.0f} tok/s</b></td>'
+            f'<td class="n">{f"首字 {int(lat)}ms" if lat is not None else "P50"}</td><td class="muted">{_e(req_txt)}</td></tr>'
         )
 
     if swe.get("resolved") is not None:
         stot = int(swe.get("total_ranked") or 0)
-        srk = f'#{swe["rank"]}' + (f'/{stot}' if stot else "") if swe.get("rank") else ""
-        s_sub = f'评测日期 {swe["date"]}' if swe.get("date") else "单模型真实仓库解决率"
-        cards.append(
-            '<div class="ms-auth-item">'
-            f'<div class="ms-auth-k"><span>SWE-bench Verified</span><small>{_e(srk)}</small></div>'
-            f'<div class="ms-auth-v"><b>{swe["resolved"]:.1f}%</b><small>真实修 Bug 率</small></div>'
-            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(4.0, float(swe["resolved"]))):.1f}%"></i></div>'
-            f'<div class="ms-auth-sub">{_e(s_sub)}</div>'
-            "</div>"
+        srk = f'#{swe["rank"]}/{stot}' if (swe.get("rank") and stot) else (f'#{swe["rank"]}' if swe.get("rank") else "—")
+        strip_items.append(f'<span>SWE-bench <b>{swe["resolved"]:.1f}%</b> <small class="muted">({srk})</small></span>')
+        s_note = f'评测日期 {swe["date"]} · 单模型提交' if swe.get("date") else "单模型真实仓库修 Bug 率"
+        tbl_rows.append(
+            f'<tr><td class="mn">SWE-bench Verified</td><td class="n"><b>{swe["resolved"]:.1f}%</b></td>'
+            f'<td class="n">{_e(srk)}</td><td class="muted">{_e(s_note)}</td></tr>'
         )
 
     if aider.get("pass_rate") is not None:
         atot = int(aider.get("total_ranked") or 0)
-        ark = f'#{aider["rank"]}' + (f'/{atot}' if atot else "") if aider.get("rank") else ""
-        a_parts = [x for x in (aider.get("variant"), aider.get("date")) if x]
-        a_sub = " · ".join(str(x) for x in a_parts) if a_parts else "多语言代码编辑通过率"
-        cards.append(
-            '<div class="ms-auth-item">'
-            f'<div class="ms-auth-k"><span>Aider Polyglot 编程榜</span><small>{_e(ark)}</small></div>'
-            f'<div class="ms-auth-v"><b>{aider["pass_rate"]:.1f}%</b><small>代码通过率</small></div>'
-            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(4.0, float(aider["pass_rate"]))):.1f}%"></i></div>'
-            f'<div class="ms-auth-sub">{_e(a_sub)}</div>'
-            "</div>"
+        ark = f'#{aider["rank"]}/{atot}' if (aider.get("rank") and atot) else (f'#{aider["rank"]}' if aider.get("rank") else "—")
+        strip_items.append(f'<span>Aider <b>{aider["pass_rate"]:.1f}%</b> <small class="muted">({ark})</small></span>')
+        a_parts = [str(x) for x in (aider.get("variant"), aider.get("date")) if x]
+        tbl_rows.append(
+            f'<tr><td class="mn">Aider Polyglot 编程榜</td><td class="n"><b>{aider["pass_rate"]:.1f}%</b></td>'
+            f'<td class="n">{_e(ark)}</td><td class="muted">{_e(" · ".join(a_parts) or "多语言代码编辑通过率")}</td></tr>'
         )
 
     if vals.get("score") is not None:
         vtot = int(vals.get("total_ranked") or 0)
-        vrk = f'#{vals["rank"]}' + (f'/{vtot}' if vtot else "") if vals.get("rank") else ""
-        cards.append(
-            '<div class="ms-auth-item">'
-            f'<div class="ms-auth-k"><span>Vals AI Index</span><small>{_e(vrk)}</small></div>'
-            f'<div class="ms-auth-v"><b>{vals["score"]:.1f}</b><small>/ 100</small></div>'
-            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(4.0, float(vals["score"]))):.1f}%"></i></div>'
-            "</div>"
+        vrk = f'#{vals["rank"]}/{vtot}' if (vals.get("rank") and vtot) else (f'#{vals["rank"]}' if vals.get("rank") else "—")
+        if len(strip_items) < 4:
+            strip_items.append(f'<span>Vals <b>{vals["score"]:.1f}</b> <small class="muted">({vrk})</small></span>')
+        tbl_rows.append(
+            f'<tr><td class="mn">Vals AI Index</td><td class="n"><b>{vals["score"]:.1f}</b> / 100</td>'
+            f'<td class="n">{_e(vrk)}</td><td class="muted">综合任务评测基准</td></tr>'
         )
 
     if lb.get("avg") is not None:
         lbtot = int(lb.get("total_ranked") or 0)
-        lbrk = f'#{lb["rank"]}' + (f'/{lbtot}' if lbtot else "") if lb.get("rank") else ""
+        lbrk = f'#{lb["rank"]}/{lbtot}' if (lb.get("rank") and lbtot) else (f'#{lb["rank"]}' if lb.get("rank") else "—")
+        if len(strip_items) < 4:
+            strip_items.append(f'<span>LiveBench <b>{lb["avg"]:.1f}</b> <small class="muted">({lbrk})</small></span>')
         lb_sub = []
         if lb.get("coding") is not None:
             lb_sub.append(f'编码 {lb["coding"]:.1f}')
@@ -984,66 +983,67 @@ def authority_panel(bench: dict[str, Any] | None, updated_date: str = "") -> str
             lb_sub.append(f'数学 {lb["math"]:.1f}')
         if lb.get("version"):
             lb_sub.append(f'版本 {lb["version"]}')
-        cards.append(
-            '<div class="ms-auth-item">'
-            f'<div class="ms-auth-k"><span>LiveBench 无污染均分</span><small>{_e(lbrk)}</small></div>'
-            f'<div class="ms-auth-v"><b>{lb["avg"]:.1f}</b><small>/ 100</small></div>'
-            f'<div class="ms-auth-bar"><i style="--w:{min(100.0, max(4.0, float(lb["avg"]))):.1f}%"></i></div>'
-            + (f'<div class="ms-auth-sub">{" · ".join(_e(x) for x in lb_sub)}</div>' if lb_sub else "")
-            + "</div>"
+        tbl_rows.append(
+            f'<tr><td class="mn">LiveBench 无污染均分</td><td class="n"><b>{lb["avg"]:.1f}</b> / 100</td>'
+            f'<td class="n">{_e(lbrk)}</td><td class="muted">{_e(" · ".join(lb_sub) or "无污染评测")}</td></tr>'
         )
 
-    if not cards:
+    if not tbl_rows:
         return ""
 
-    scenes_html = ""
-    top_scenes = orr.get("top_scenes") if isinstance(orr.get("top_scenes"), list) else []
-    if top_scenes:
-        spills = "".join(
-            f'<span class="ms-scene-pill">{_e(s["label"])} #{s["rank"]} · {s["share_pct"]:.1f}%</span>'
-            for s in top_scenes[:3]
-            if isinstance(s, dict) and s.get("label")
-        )
-        if spills:
-            scenes_html = f'<div class="ms-auth-scenes"><b>热门场景分布：</b>{spills}</div>'
-
-    dt_s = f"（截至 {updated_date}）" if updated_date else ""
+    prev_txt = f'（{" · ".join(preview_bits[:2])}）' if preview_bits else f"（共 {len(tbl_rows)} 项权威记录）"
+    dt_s = f" · 同步 {updated_date}" if updated_date else ""
     return (
-        '<div class="ms-auth">'
-        '<div class="ms-auth-head"><b>权威排行榜与真实市占率</b>'
-        '<span class="ms-auth-src">'
-        '<a href="/leaderboard/">完整榜单中心 →</a> · 来源：'
+        '<div class="ms-auth-compact">'
+        '<div class="ms-auth-strip">'
+        '<b class="ms-auth-lbl">权威实绩</b>'
+        f'<div class="ms-auth-items">{"".join(strip_items)}</div>'
+        '<a class="ms-auth-more" href="/leaderboard/">完整榜单 →</a>'
+        '</div>'
+        '<details class="ms-auth-fold">'
+        f'<summary><span>展开完整多榜分项与场景明细</span><small class="muted">{_e(prev_txt)}</small></summary>'
+        '<div class="tbl-wrap"><table class="plain lb-mini"><thead><tr>'
+        '<th>榜单 / 维度</th><th class="n">得分 / 数值</th><th class="n">排名</th><th>补充说明</th>'
+        f'</tr></thead><tbody>{"".join(tbl_rows)}</tbody></table></div>'
+        '<div class="ms-auth-foot muted">来源：'
         '<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">Artificial Analysis</a> · '
-        '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter</a> · '
+        '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter Rankings</a> · '
         '<a href="https://www.swebench.com/" target="_blank" rel="noopener noreferrer">SWE-bench</a> · '
+        '<a href="https://aider.chat/docs/leaderboards/" target="_blank" rel="noopener noreferrer">Aider</a> · '
         '<a href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">LiveBench</a>'
-        f'{_e(dt_s)}</span></div>'
-        f'<div class="ms-auth-grid">{"".join(cards)}</div>'
-        f'{scenes_html}'
+        f'{_e(dt_s)}</div>'
+        '</details>'
         '</div>'
     )
 
 
 # ---------------------------------------------------------------- homepage leaderboard overview
-def _resolve_model_href(key: str, model_pages: dict[str, Any]) -> str | None:
+def _resolve_mp(key: str, model_pages: dict[str, Any]) -> dict[str, Any] | None:
     if key in model_pages:
-        return f'/model/{model_pages[key]["slug"]}/'
+        return model_pages[key]
     for cand in MB.lookup_candidates(key):
         if cand in model_pages:
-            return f'/model/{model_pages[cand]["slug"]}/'
+            return model_pages[cand]
     return None
 
 
+def _resolve_model_href(key: str, model_pages: dict[str, Any]) -> str | None:
+    mp = _resolve_mp(key, model_pages)
+    return f'/model/{mp["slug"]}/' if mp else None
+
+
 def leaderboard_section(benchmarks_doc: dict[str, Any] | None, model_pages: dict[str, Any]) -> str:
-    """3-column authoritative LLM Leaderboard + OpenRouter market-share comparison panel."""
+    """Compact tabbed Top-10 comparison table + folded vendor market-share `<details>` for `/` & `/models/`."""
     if not isinstance(benchmarks_doc, dict):
         return ""
     lbs = benchmarks_doc.get("leaderboards")
     if not isinstance(lbs, dict):
         return ""
+    models_map = benchmarks_doc.get("models") if isinstance(benchmarks_doc.get("models"), dict) else {}
     aa_top = lbs.get("aa_top") or []
     spend_top = lbs.get("or_spend_top") or []
     token_top = lbs.get("or_token_top") or []
+    open_top = lbs.get("aa_open_top") or []
     if not (aa_top or spend_top or token_top):
         return ""
 
@@ -1052,74 +1052,125 @@ def leaderboard_section(benchmarks_doc: dict[str, Any] | None, model_pages: dict
         import re as _re
         return _re.sub(r"\s+\d{4}$", "", s).strip() or s
 
-    def _render_col(title: str, sub: str, rows: list[dict[str, Any]], val_key: str, unit: str, prefix: str = "", tone: str = "") -> str:
+    def _build_panel(
+        panel_id: str,
+        col_title: str,
+        rows: list[dict[str, Any]],
+        val_key: str,
+        unit: str,
+        prefix: str,
+        tone: str,
+        is_default: bool,
+    ) -> str:
         if not rows:
             return ""
-        max_v = max((float(r.get(val_key) or 0) for r in rows[:8]), default=1.0) or 1.0
-        lis: list[str] = []
-        for r in rows[:8]:
+        sliced = rows[:8]
+        max_v = max((float(r.get(val_key) or 0) for r in sliced), default=1.0) or 1.0
+        trs: list[str] = []
+        for r in sliced:
             v = float(r.get(val_key) or 0)
             pct = max(6.0, min(100.0, (v / max_v) * 100.0))
             key = str(r.get("key") or "")
             disp = _clean_disp(str(r.get("display") or key))
-            var = f' <small class="muted">({r["variant"]})</small>' if r.get("variant") else ""
-            href = _resolve_model_href(key, model_pages)
-            name_html = f'<a href="{_e(href)}">{_e(disp)}</a>{var}' if href else f'<span>{_e(disp)}</span>{var}'
+            mp = _resolve_mp(key, model_pages)
+            ent = models_map.get(key) if isinstance(models_map.get(key), dict) else {}
+            aa_e = ent.get("aa") if isinstance(ent.get("aa"), dict) else {}
+            or_e = ent.get("openrouter") if isinstance(ent.get("openrouter"), dict) else {}
+            is_open = bool(r.get("open_weights") or aa_e.get("open_weights"))
+            ow = ' <span class="badge ok">开源</span>' if is_open else ""
+            var = f' <small class="muted">({_e(r["variant"])})</small>' if r.get("variant") else ""
+            name_html = f'<a href="/model/{_e(mp["slug"])}/"><b>{_e(disp)}</b></a>{var}{ow}' if mp else f'<b>{_e(disp)}</b>{var}{ow}'
             val_txt = f"{prefix}{v:.1f}{unit}" if unit == "%" else f"{v:.1f}"
-            lis.append(
-                f'<li><div class="ms-lb-row"><span class="ms-lb-rk">#{r.get("rank", "")}</span>'
-                f'<span class="ms-lb-name">{name_html}</span>'
-                f'<b class="ms-lb-val">{_e(val_txt)}</b></div>'
-                f'<div class="ms-lb-track {tone}"><i style="--w:{pct:.1f}%"></i></div></li>'
+            tps = or_e.get("p50_throughput_tps")
+            tps_txt = f'{float(tps):.0f} t/s' if tps else "—"
+            px_txt = '<span class="muted">—</span>'
+            n_txt = "—"
+            if mp:
+                c = mp.get("cheap") or mp.get("rec")
+                n_txt = str(mp.get("n") or 0)
+                if c is not None and c.kind == "token" and c.input_cny is not None:
+                    px_txt = f'<span class="lb-px">{_fmt_price_cny(c.input_cny)} / {_fmt_price_cny(c.output_cny)}</span>'
+                elif c is not None and c.call_cny is not None:
+                    px_txt = f'<span class="lb-px">{_fmt_price_cny(c.call_cny)}/次</span>'
+            trs.append(
+                f'<tr><td class="n muted">#{r.get("rank", "")}</td>'
+                f'<td class="mn">{name_html}</td>'
+                f'<td class="n"><div class="lb-cell-bar"><span>{_e(val_txt)}</span>'
+                f'<span class="lb-mbar {tone}"><i style="--w:{pct:.1f}%"></i></span></div></td>'
+                f'<td class="n muted">{_e(tps_txt)}</td>'
+                f'<td class="n">{px_txt}</td>'
+                f'<td class="n">{_e(n_txt)}</td></tr>'
             )
+        hid = "" if is_default else " hidden"
         return (
-            '<div class="ms-lb-card">'
-            f'<div class="ms-lb-head"><h3>{_e(title)}</h3><small>{_e(sub)}</small></div>'
-            f'<ol class="ms-lb-list">{"".join(lis)}</ol>'
-            '</div>'
+            f'<div class="tbl-wrap" data-lbpanel="{_e(panel_id)}"{hid}>'
+            '<table class="qt lb-home-tbl"><thead><tr>'
+            f'<th>#</th><th>模型</th><th class="n">{_e(col_title)}</th>'
+            '<th class="n">实测速度</th><th class="n">全网常规最低价（¥/M）</th><th class="n">站点数</th>'
+            f'</tr></thead><tbody>{"".join(trs)}</tbody></table></div>'
         )
 
-    cols = "".join([
-        _render_col("Artificial Analysis 综合实力榜", "Intelligence Index（0–100）", aa_top, "score", "", tone="aa"),
-        _render_col("OpenRouter 开发者消费市占率", "近 30 天各场景 Top 10 消费占比下界", spend_top, "share_pct", "%", prefix="≥", tone="share"),
-        _render_col("OpenRouter Token 用量市占率", "近 30 天各场景 Top 10 调用量占比下界", token_top, "share_pct", "%", prefix="≥", tone="vol"),
-    ])
+    tab_defs = [
+        ("aa", "Artificial Analysis 综合实力榜", "AA 智力指数", aa_top, "score", "", "", "aa"),
+        ("spend", "OpenRouter 消费市占", "30天消费占比", spend_top, "share_pct", "%", "≥", "share"),
+        ("token", "OpenRouter Token 用量", "30天 Token 占比", token_top, "share_pct", "%", "≥", "vol"),
+        ("open", "开源模型实力", "AA 智力（开源）", open_top, "score", "", "", "aa"),
+    ]
+    active_tabs = [t for t in tab_defs if t[3]]
+    btns = "".join(
+        f'<button type="button" class="ms-tab{" on" if i == 0 else ""}" data-lbtab="{_e(t[0])}" '
+        f'aria-pressed="{"true" if i == 0 else "false"}">{_e(t[1])}</button>'
+        for i, t in enumerate(active_tabs)
+    )
+    panels = "".join(
+        _build_panel(t[0], t[2], t[3], t[4], t[5], t[6], t[7], i == 0)
+        for i, t in enumerate(active_tabs)
+    )
 
-    # Compact provider-level market-share contrast bar (Spend leader vs Token volume leader)
+    # Folded vendor market-share summary drawer
     ms_doc = benchmarks_doc.get("market_share") if isinstance(benchmarks_doc.get("market_share"), dict) else {}
     ps_rows = ms_doc.get("providers_spend") or []
     pt_rows = ms_doc.get("providers_tokens") or []
-    prov_html = ""
+    prov_fold = ""
     if ps_rows or pt_rows:
-        def _prov_strip(title: str, rows: list[dict[str, Any]], tone: str) -> str:
+        def _pv_tbl(title: str, rows: list[dict[str, Any]], tone: str) -> str:
             if not rows:
                 return ""
-            top_v = max((float(x.get("share_pct") or 0) for x in rows[:5]), default=1.0) or 1.0
-            items = "".join(
-                f'<li><span class="ms-pv-n">{_e(x["label"])}</span>'
-                f'<span class="ms-lb-track {tone}"><i style="--w:{max(8.0, min(100.0, float(x["share_pct"]) / top_v * 100.0)):.1f}%"></i></span>'
-                f'<b class="ms-pv-v">≥{float(x["share_pct"]):.1f}%</b></li>'
-                for x in rows[:5]
+            top_v = max((float(x.get("share_pct") or 0) for x in rows[:6]), default=1.0) or 1.0
+            trs = "".join(
+                f'<tr><td class="n muted">{i}</td><td class="mn">{_e(x["label"])}</td>'
+                f'<td class="lb-bcol"><span class="lb-mbar {tone}"><i style="--w:{max(8.0, min(100.0, float(x["share_pct"]) / top_v * 100.0)):.1f}%"></i></span></td>'
+                f'<td class="n"><b>≥{float(x["share_pct"]):.1f}%</b></td></tr>'
+                for i, x in enumerate(rows[:6], 1)
             )
-            return f'<div class="ms-pv-card"><h3>{_e(title)}</h3><ul class="ms-pv-list">{items}</ul></div>'
+            return f'<div class="lb-sub-tbl"><h3>{_e(title)}</h3><table class="plain lb-mini"><tbody>{trs}</tbody></table></div>'
 
-        prov_html = (
-            '<div class="ms-pv-grid">'
-            + _prov_strip("厂商格局 · 谁最吸金（OpenRouter 30天消费占比）", ps_rows, "share")
-            + _prov_strip("厂商格局 · 谁用量最大（OpenRouter 30天 Token 占比）", pt_rows, "vol")
-            + "</div>"
+        hint = (
+            f'消费第一 {ps_rows[0]["label"]} ≥{ps_rows[0]["share_pct"]:.1f}% · Token 用量第一 {pt_rows[0]["label"]} ≥{pt_rows[0]["share_pct"]:.1f}%'
+            if (ps_rows and pt_rows) else "点击展开厂商份额对比表"
+        )
+        prov_fold = (
+            '<details class="lb-fold">'
+            f'<summary><span>AI 厂商市占格局（OpenRouter 近 30 天）</span><small class="muted">{_e(hint)}</small></summary>'
+            '<div class="lb-fold-grid">'
+            + _pv_tbl("谁最吸金 · 30 天开发者消费占比下界", ps_rows, "share")
+            + _pv_tbl("谁用量最大 · 30 天全网 Token 占比下界", pt_rows, "vol")
+            + "</div></details>"
         )
 
     upd = str(benchmarks_doc.get("updated_at") or "")[:10]
-    dt_note = f" · 自动同步于 {upd}" if upd else ""
+    dt_note = f"同步 {upd}" if upd else ""
     return (
-        f'<div class="ms-lb-grid">{cols}</div>'
-        f'{prov_html}'
+        '<div class="lb-shell" data-lbtab-root>'
+        f'<div class="lb-bar"><div class="lb-views" role="tablist" aria-label="切换权威排行榜">{btns}</div>'
+        f'<span class="lb-cnt muted">{_e(dt_note)}</span></div>'
+        f'{panels}'
+        '</div>'
+        f'{prov_fold}'
         '<p class="ms-note muted">数据源：'
         '<a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener noreferrer">Artificial Analysis</a> · '
         '<a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer">OpenRouter Rankings</a> · '
-        '<a href="/leaderboard/">查看完整 6 榜汇总（含开源榜 / 实测速度榜 / SWE-bench / Aider）→</a>'
-        f'{_e(dt_note)}。</p>'
+        '<a href="/leaderboard/">进入完整 6 榜高密度总表（含筛选 / 展开明细 / SWE-bench / Aider）→</a></p>'
     )
 
 
