@@ -138,10 +138,19 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+_GENERIC_SITE_NAMES = frozenset({
+    "sub2api", "new api", "new-api", "newapi", "one api", "one-api", "oneapi",
+    "one hub", "one-hub", "onehub", "done hub", "done-hub", "donehub",
+    "voapi", "rix api", "rix-api", "rixapi", "veloera", "song api", "song-api",
+    "api", "ai", "ai api", "api hub", "my api", "test", "demo",
+})
+
+
 def display_name(name: Any, domain: str) -> str:
-    """Station-supplied names may contain QQ numbers / ads; fall back to domain when noisy."""
+    """Station-supplied names may be generic software defaults (Sub2API / New API) or contain ads; fall back to domain."""
     n = re.sub(r"\s+", " ", str(name or "").strip())
-    if not n or len(n) > 24 or re.search(r"\d{6,}", n) or re.search(r"(?:群|加我|微信|qq|vx|wx)", n, re.I):
+    norm = re.sub(r"[\s_\-]+", " ", n).strip().lower()
+    if not n or len(n) > 24 or norm in _GENERIC_SITE_NAMES or re.search(r"\d{6,}", n) or re.search(r"(?:群|加我|微信|qq|vx|wx)", n, re.I):
         return domain
     return n
 
@@ -265,7 +274,7 @@ def load_closed_stations(cfg: dict[str, Any], priced_stations: dict[str, dict[st
         gw_ok = bool(st.get("last_gateway_ok"))
         if code not in (401, 403) and not gw_ok:
             continue
-        name = str(st.get("last_site_name") or "").strip() or dom
+        name = display_name(st.get("last_site_name"), dom)
         out[dom] = {
             "domain": dom,
             "display_name": name[:32],
@@ -970,6 +979,31 @@ def three_cell(status: str, cls: str = "") -> str:
     return f'<td class="n{cls}" data-v="{sortv}"><span class="{span_cls}" title="{E(tip)}">{txt}</span></td>'
 
 
+def _progressive_table(
+    head_html: str,
+    rows: list[str],
+    foot_html: str,
+    *,
+    table_id: str,
+    initial: int = 120,
+    unit: str = "条",
+    step: int = 200,
+) -> str:
+    """Emit top `initial` rows statically for SEO/first-paint and defer long-tail rows to compact inline JSON."""
+    if len(rows) <= initial:
+        return head_html + "".join(rows) + foot_html
+    rem = len(rows) - initial
+    tail = json.dumps(rows[initial:], ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return (
+        head_html + "".join(rows[:initial]) + foot_html
+        + f'<div class="tbl-more" data-more-for="{E(table_id)}">'
+        + f'<button type="button" class="btn sm" data-more-step="{step}">继续加载更多（剩余 {rem} {E(unit)}）→</button>'
+        + f'<button type="button" class="btn sm" data-more-all="1">展开全部 {len(rows)} {E(unit)}</button>'
+        + "</div>"
+        + f'<script type="application/json" class="tbl-tail" data-for="{E(table_id)}">{tail}</script>'
+    )
+
+
 def quote_table(
     site: Site,
     rows: list[P.Quote],
@@ -1110,14 +1144,18 @@ def quote_table(
                 + f'{mix_cell(q)}{ratio_cells(q, st)}'
                 f'{tail(q, st)}</tr>{sub_row(q, cls, eps_csv)}'
             )
-        parts.append(
+        tok_head = (
             f'<h3 class="qt-h" id="{table_id}-token">{E(title_prefix)}按 Token 计费 <small>每百万 token 人民币（小字为站内美元额度）· 可切 7:2:1 缓存视角</small></h3>'
             f'<div class="tbl-wrap"><table class="qt sortable" id="{table_id}-t"><thead><tr>'
             + head([("输入", "n", ""), ("输出", "n", cx), ("缓存读", "n", cx)]
                    + ([] if show_station else [("缓存写", "n", cx)])
                    + [("3:1 综合价", "n", "mix-th" + cx)]
                    + ([] if show_station else [(h, t, "ratio-col") for h, t in TOKEN_RATIO_HEADS]))
-            + "</tr></thead><tbody>" + "".join(body) + "</tbody></table></div>"
+            + "</tr></thead><tbody>"
+        )
+        parts.append(
+            _progressive_table(tok_head, body, "</tbody></table></div>", table_id=f"{table_id}-t", initial=120, unit="家报价")
+            if show_station else (tok_head + "".join(body) + "</tbody></table></div>")
         )
     if call:
         call.sort(key=lambda q: rank_key(q, stations, cfg, now))
@@ -1130,11 +1168,15 @@ def quote_table(
                 f'<tr class="{cls}" data-eps="{E(eps_csv)}">{lead(q, st)}'
                 f'{price_cell(q.call_cny, q.call_usd, strong=True)}{ratio_cells(q, st)}{tail(q, st)}</tr>{sub_row(q, cls, eps_csv)}'
             )
-        parts.append(
+        call_head = (
             f'<h3 class="qt-h" id="{table_id}-call">{E(title_prefix)}按次计费 <small>每次调用人民币</small></h3>'
             f'<div class="tbl-wrap"><table class="qt sortable" id="{table_id}-c"><thead><tr>'
             + head([("每次", "n", "")] + ([] if show_station else [(h, t, "ratio-col") for h, t in TOKEN_RATIO_HEADS[4:]]))
-            + "</tr></thead><tbody>" + "".join(body) + "</tbody></table></div>"
+            + "</tr></thead><tbody>"
+        )
+        parts.append(
+            _progressive_table(call_head, body, "</tbody></table></div>", table_id=f"{table_id}-c", initial=120, unit="家报价")
+            if show_station else (call_head + "".join(body) + "</tbody></table></div>")
         )
     return "".join(parts)
 
@@ -1301,14 +1343,39 @@ def asset_version(files: list[Path], root: Path | None = None) -> str:
     return h.hexdigest()[:8]
 
 
+def minify_css(text: str) -> str:
+    """Zero-dependency safe CSS minifier (preserves url(), strings, and calc() spacing)."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    out = "\n".join(lines)
+    out = re.sub(r"\s*([{};,])\s*", r"\1", out)
+    return out
+
+
+def minify_js(text: str) -> str:
+    """Zero-dependency syntax-safe line-level JS minifier (strips full-line // comments & leading indent)."""
+    out = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("//"):
+            continue
+        out.append(s)
+    return "\n".join(out) + "\n"
+
+
 def copy_assets(dist: Path, root: Path | None = None) -> list[Path]:
-    """Mirror assets/ into dist/assets/ keeping relative paths (fonts/ etc.); returns the source files copied."""
+    """Mirror assets/ into dist/assets/ keeping relative paths (fonts/ etc.); minifies CSS/JS into dist/."""
     root = root or ASSETS
     files = asset_tree(root)
     for f in files:
         out = dist / "assets" / f.relative_to(root)
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, out)
+        if f.suffix == ".css":
+            out.write_text(minify_css(f.read_text(encoding="utf-8")), encoding="utf-8")
+        elif f.suffix == ".js":
+            out.write_text(minify_js(f.read_text(encoding="utf-8")), encoding="utf-8")
+        else:
+            shutil.copy2(f, out)
     return files
 
 
@@ -1453,7 +1520,15 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     inow = str(cfg.get("indexnow_key") or "").strip()
     if inow:
         write(DIST / f"{inow}.txt", inow + "\n")
-    write(DIST / "_headers", f"/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600\n/{STATION_INDEX}\n  Cache-Control: public, max-age=600\n/stage0-index.json\n  Cache-Control: public, max-age=600\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n")
+    write(
+        DIST / "_headers",
+        "/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+        f"/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
+        f"/{STATION_INDEX}\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
+        "/stage0-index.json\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
+        "/*\n  Cache-Control: public, max-age=300, stale-while-revalidate=3600\n"
+        "  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n",
+    )
     site.flush()
     _log("flushed HTML, swapping dist")
     swap_dist(DIST, final_dist)
@@ -2486,12 +2561,13 @@ def station_rank_table(
             f'<td class="cmp"><input type="checkbox" data-cmp="{E(dom)}" data-name="{E(str(st["display_name"])[:24])}"'
             f' aria-label="加入对比：{E(st["display_name"])}"></td></tr>'
         )
-    head = ('<div class="tbl-wrap"><table class="qt sortable rank"><thead><tr>'
+    tid_attr = '' if compact else ' id="st-rank-tbl"'
+    head = (f'<div class="tbl-wrap"><table class="qt sortable rank"{tid_attr}><thead><tr>'
             '<th data-type="n"><button type="button">#</button></th><th data-type="s"><button type="button">站点</button></th>'
             '<th data-type="n" aria-sort="descending" title="0–100 综合靠谱分，悬停分数可看分项"><button type="button">靠谱度</button></th>')
     if compact:
         return head + '<th data-type="n"><button type="button">充值比例</button></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>"
-    return (
+    full_head = (
         head
         + '<th data-type="n" title="约为官网价的几折；越低越省钱"><button type="button">相对价格</button></th>'
         '<th data-type="n" data-first="desc" title="0–100，越高越稳定；近 30 天涨价次数与幅度扣分"><button type="button">防暗涨</button></th>'
@@ -2499,8 +2575,9 @@ def station_rank_table(
         '<th data-type="n" data-first="desc" title="站内定时巡检公开接口的成功比例"><button type="button">近 30 天在线</button></th>'
         '<th data-type="n" data-first="desc"><button type="button">型号数</button></th>'
         '<th class="cmp" scope="col" title="勾选 2–4 家站点后并排对比">对比</th>'
-        + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+        + "</tr></thead><tbody>"
     )
+    return _progressive_table(full_head, rows, "</tbody></table></div>", table_id="st-rank-tbl", initial=120, unit="家站点")
 
 
 def model_list(items: list[tuple[str, dict[str, Any]]], stations, benchmarks: dict[str, Any] | None = None) -> str:
@@ -2523,14 +2600,21 @@ def model_list(items: list[tuple[str, dict[str, Any]]], stations, benchmarks: di
             f'<td class="st" data-v="{r.score if r else -1}">{rec}</td>'
             f'<td class="n" data-v="{(main_cny(c, {}) if c else None) or 9e9}">{cp}</td></tr>'
         )
-    return (
-        '<div class="tbl-wrap"><table class="qt sortable"><thead><tr>'
+    search_bar = (
+        '<div class="ml-bar">'
+        f'<input class="ml-q" type="search" data-ml-for="ml-tbl" placeholder="快速检索全部 {len(items)} 个模型，如 claude / gpt-6 / deepseek / gemini" aria-label="检索模型列表">'
+        f'<output class="ml-cnt" data-ml-cnt="ml-tbl">共 {len(items)} 个模型（首批显示 150 个）</output></div>'
+    ) if len(rows) > 150 else ""
+    tbl_head = (
+        search_bar
+        + '<div class="tbl-wrap"><table class="qt sortable" id="ml-tbl"><thead><tr>'
         '<th data-type="s"><button type="button">型号</button></th><th data-type="n"><button type="button">站点数</button></th>'
         '<th data-type="n" data-first="desc"><button type="button">权威榜单 / 市占</button></th>'
         '<th data-type="n"><button type="button">常规推荐</button></th>'
         '<th data-type="n"><button type="button">常规最低 输入/输出（每百万）</button></th>'
-        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+        "</tr></thead><tbody>"
     )
+    return _progressive_table(tbl_head, rows, "</tbody></table></div>", table_id="ml-tbl", initial=150, unit="个模型")
 
 
 def build_indexes(
@@ -2585,36 +2669,60 @@ def build_indexes(
             "facets": station_facets(st, st["score"], stability_map.get(dom), days),
         })
     bubble_html = DB.bubble_section(DB.bubble_payload(bubble_rows), len(stations))
-    closed_html = ""
-    if closed_stations:
-        c_rows = "".join(
-            f'<tr><td><a href="/site/{E(d)}/"><code>{E(d)}</code></a></td>'
-            f'<td><span class="badge warn">HTTP {st["http_status"]}</span></td>'
-            f'<td class="t">{E(fmt_cst(st.get("last_attempt_at")))}</td></tr>'
-            for d, st in sorted(closed_stations.items())
-        )
-        closed_html = (
-            f'<details class="groups"><summary>Stage 0 · 仅建档未公开报价的站点（{len(closed_stations)} 家闭源 / Sub2API 未开广场 / 仅 API 网关站）</summary>'
-            f'<p class="muted">以下站点已核验为存活中转站（或返回 401/403 登录与 WAF 拦截），因未开放匿名价格接口不参与比价排行；均已建档并支持前往 <a href="/verify/">验真台</a> 上传 Key 实测可用模型。站长可前往 <a href="/submit/">提交收录</a> 开放只读接口。</p>'
-            f'<div class="tbl-wrap"><table class="plain"><thead><tr><th>站点域名</th><th>只读探测状态</th><th>最近尝试</th></tr></thead><tbody>{c_rows}</tbody></table></div></details>'
-        )
+    total_live = len(stations) + len(closed_stations)
+    s0_panel = (
+        '<div id="st-panel-stage0" role="tabpanel" aria-labelledby="st-tab-stage0" hidden>'
+        f'<p class="sec-lead muted">以下 <b>{len(closed_stations)}</b> 家站点已通过只读探测核验为存活中转站（含闭源 401/403、Sub2API 未开价格广场及仅开放 <code>/v1/models</code> 的 API 网关站）。因未开放匿名价格接口不参与比价打分，均已建档并支持直达 <a href="/verify/">验真台</a> 上传 Key 实测可用模型；站长可前往 <a href="/submit/">提交收录</a> 开放只读价格接口。</p>'
+        '<div class="s0-bar" id="s0-app" data-total="' + str(len(closed_stations)) + '">'
+        '<input id="s0-q" type="search" placeholder="搜索闭源 / 网关站名或域名，如 302.ai / aicodemirror / sub2api" autocomplete="off" aria-label="搜索闭源或网关中转站">'
+        '<div class="s0-chips" role="group" aria-label="按系统筛选">'
+        '<button type="button" class="chip on" data-s0-sys="" aria-pressed="true">全部</button>'
+        '<button type="button" class="chip" data-s0-sys="sub2api" aria-pressed="false">Sub2API</button>'
+        '<button type="button" class="chip" data-s0-sys="new-api" aria-pressed="false">New API</button>'
+        '<button type="button" class="chip" data-s0-sys="api-gateway" aria-pressed="false">兼容 API 网关</button>'
+        '<button type="button" class="chip" data-s0-sys="waf-or-closed" aria-pressed="false">鉴权 / WAF</button>'
+        '</div>'
+        f'<output id="s0-count" aria-live="polite">共 {len(closed_stations)} 家建档站</output>'
+        '</div>'
+        '<div class="tbl-wrap"><table class="plain s0-tbl"><thead><tr><th>站点 / 域名</th><th>网关系统</th><th>只读探测状态</th><th>最近核验</th><th>操作</th></tr></thead>'
+        f'<tbody id="s0-body"><tr><td colspan="5" class="muted">切换到此标签后自动加载全部 {len(closed_stations)} 家建档站点…</td></tr></tbody></table></div>'
+        '<div class="s0-foot"><button type="button" class="btn sm" id="s0-more" hidden>加载更多 →</button></div>'
+        '</div>'
+    ) if closed_stations else ""
+    tab_bar = (
+        '<div class="tab-list" role="tablist" aria-label="站点分类视图">'
+        f'<button type="button" id="st-tab-priced" role="tab" class="on" aria-selected="true" aria-controls="st-panel-priced">公开报价排行（{len(stations)} 家）</button>'
+        + (f'<button type="button" id="st-tab-stage0" role="tab" aria-selected="false" tabindex="-1" aria-controls="st-panel-stage0">闭源 / 网关建档 Stage 0（{len(closed_stations)} 家）</button>' if closed_stations else "")
+        + '</div>'
+    )
+    hero_chips = (
+        '<div class="chips">'
+        f'<a class="chip" href="#sec-rank" data-jump-tab="st-tab-priced">公开报价排行 <b>{len(stations)}</b> 家 ↓</a>'
+        + (f'<a class="chip" href="#sec-rank" data-jump-tab="st-tab-stage0">闭源 / 网关建档 <b>{len(closed_stations)}</b> 家 →</a>' if closed_stations else "")
+        + '</div>'
+    )
     site.page(
-        "/stations/", "AI API 中转站分层评分排行榜",
-        f"{len(stations)} 家 AI API 中转站分层信誉评分排行（实测认证 {n_stage2} 家，公开校验 {len(stations) - n_stage2} 家，另含 {len(closed_stations)} 家仅建档闭源站）：{gtxt}。",
+        "/stations/", "AI API 中转站大全与分层评分排行榜",
+        f"共收录 {total_live} 家活跃 AI API 中转站：其中 {len(stations)} 家公开报价站参与分层信誉评分排行（实测认证 {n_stage2} 家，公开校验 {len(stations) - n_stage2} 家：{gtxt}），另有 {len(closed_stations)} 家闭源/网关站按 Stage 0 建档。",
         DB.fav_bar()
-        + f'<section class="hero sm"><p class="eyebrow">站点排行 · 共 {len(stations)} 家公开报价站</p><h1>AI API 中转站靠谱度排行榜</h1>'
-        f'<p class="lead">先看图找到“既靠谱又便宜”的站，再用下面的场景按钮缩小范围。只抓取公开报价、还没人工实测的站最高只给 B 级（低于 74 分）；'
-        f'通过真实调用实测才可能拿到 A/S 级。当前分布：{gtxt}。<a href="/about/">评分方法 →</a></p></section>'
+        + f'<section class="hero sm"><p class="eyebrow">站点大全与排行 · 共收录 {total_live} 家活跃中转站（{len(stations)} 家公开报价 · {len(closed_stations)} 家闭源/网关建档）</p><h1>AI API 中转站靠谱度排行榜</h1>'
+        f'<p class="lead">当前共核验收录 <b>{total_live}</b> 家存活中转站：其中 <b>{len(stations)}</b> 家开放公开报价参与散点图与比价排行（未人工实测封顶 B 级 74 分；当前分布：{gtxt}）；'
+        f'另有 <b>{len(closed_stations)}</b> 家闭源 / Sub2API / 仅 API 网关站已建档，可切下方标签检索并前往验真台实测。<a href="/about/">评分方法 →</a></p>{hero_chips}</section>'
         + '<section class="sec-block">'
-        + DB.section_head("01", "省钱 vs 靠谱 分布图", "每个点是一家站，越靠右越省钱、越靠上越靠谱，右上角最值得先看", "sec-map")
+        + DB.section_head("01", "省钱 vs 靠谱 分布图", f"展示 {len(stations)} 家公开报价站，越靠右越省钱、越靠上越靠谱，右上角最值得先看", "sec-map")
         + bubble_html + '</section>'
         + '<section class="sec-block">'
-        + DB.section_head("02", "全部中转站排行榜", "用场景按钮缩小范围，勾选 2–4 家即可并排对比", "sec-rank")
+        + DB.section_head("02", f"全部 {total_live} 家中转站目录与排行", f"{len(stations)} 家公开报价可筛选对比 · {len(closed_stations)} 家闭源/网关建档站可按域名和系统即时搜索", "sec-rank")
+        + '<div class="tabs" data-tabs>'
+        + tab_bar
+        + '<div id="st-panel-priced" role="tabpanel" aria-labelledby="st-tab-priced">'
         + '<p class="sec-lead muted">「相对价格」是热门型号价格约为官网价的几折；「防暗涨」越高说明近 30 天越少偷偷涨价；「近 30 天在线」是站内定时巡检能打开接口的比例。数值列首次点击按从高到低排序，未知值始终排在末尾。</p>'
         + facet_bar(len(stations))
         + station_rank_table(stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats)
         + compare_bar()
-        + closed_html
+        + '</div>'
+        + s0_panel
+        + '</div>'
         + '</section>',
         crumbs=[("站点排行", "/stations/")], priority=0.9,
     )

@@ -160,7 +160,11 @@ def _get(url: str, ua: str, timeout: float, extra_headers: dict[str, str] | None
                     return r.status, b"", "响应过大"
             return r.status, b"".join(chunks), None
     except urllib.error.HTTPError as e:
-        return e.code, b"", f"HTTP {e.code}"
+        try:
+            body = e.read(65536) or b""
+        except Exception:  # noqa: BLE001
+            body = b""
+        return e.code, body, f"HTTP {e.code}"
     except Exception as e:  # noqa: BLE001
         return None, b"", type(e).__name__
 
@@ -214,6 +218,13 @@ def select_hot_domains(domains: list[str], state: dict[str, Any], top_n: int) ->
     return sorted(domains, key=rank)[:top_n]
 
 
+_GENERIC_SITE_NAMES = frozenset({
+    "sub2api", "new api", "new-api", "newapi", "one api", "one-api", "oneapi",
+    "one hub", "one-hub", "onehub", "done hub", "done-hub", "donehub",
+    "voapi", "rix api", "rix-api", "rixapi", "veloera", "api", "ai",
+})
+
+
 def _sub2api_status(origin: str, ua: str, timeout: float) -> dict[str, Any] | None:
     """Read-only fetch of Sub2API `/api/v1/settings/public` mapped to slim status keys."""
     code, body, _ = _get(f"{origin}/api/v1/settings/public", ua, timeout)
@@ -223,7 +234,10 @@ def _sub2api_status(origin: str, ua: str, timeout: float) -> dict[str, Any] | No
     if not (isinstance(j, dict) and j.get("code") == 0 and isinstance(j.get("data"), dict)):
         return None
     d = j["data"]
-    out: dict[str, Any] = {"system_name": str(d.get("site_name") or "Sub2API")[:40]}
+    out: dict[str, Any] = {}
+    sn = str(d.get("site_name") or "").strip()[:40]
+    if sn and sn.lower() not in _GENERIC_SITE_NAMES:
+        out["system_name"] = sn
     if d.get("version"):
         out["version"] = str(d["version"])[:40]
     for src_k, dst_k in (("email_verify_enabled", "email_verification"), ("turnstile_enabled", "turnstile_check"),
@@ -234,8 +248,9 @@ def _sub2api_status(origin: str, ua: str, timeout: float) -> dict[str, Any] | No
 
 
 _GATEWAY_ERR_RE = __import__("re").compile(
-    r"api_key|invalid_api_key|API_KEY_REQUIRED|Invalid token|Token is missing|No API key|"
-    r"AUTH_MISSING|unauthorized|无效的令牌|new_api_error|rix_api_error|authentication_error",
+    r"api_key|apikey|api\s*key|api\s*token|invalid_api_key|API_KEY_REQUIRED|Invalid token|Token is missing|No API key|"
+    r"AUTH_MISSING|auth_error|unauthorized|无效的令牌|缺少.*(?:令牌|密钥|token|key)|API\s*密钥|未授权|"
+    r"new_api_error|rix_api_error|one_api_error|authentication_error",
     __import__("re").I,
 )
 
@@ -293,17 +308,18 @@ def verify_gateway(
         if sc == 200 and sb:
             sj = _json(sb)
             if isinstance(sj, dict) and sj.get("code") == 0 and isinstance(sj.get("data"), dict):
+                sn = str(sj["data"].get("site_name") or "").strip()[:40]
                 return {
                     "system": "sub2api",
                     "gateway_url": f"https://{h}",
                     "http_status": 404 if pr_code in (None, 404) else pr_code,
-                    "site_name": str(sj["data"].get("site_name") or "Sub2API")[:40],
+                    "site_name": sn if sn and sn.lower() not in _GENERIC_SITE_NAMES else None,
                 }
         mc, mb, _ = _get(f"https://{h}/v1/models", ua, t_gw)
-        if mc in (200, 401, 403) and mb:
+        if mc in (200, 400, 401, 403) and mb:
             bs = mb[:1000].decode("utf-8", errors="replace")
             mj = _json(mb)
-            if isinstance(mj, dict) and (_GATEWAY_ERR_RE.search(bs) or isinstance(mj.get("data"), list)):
+            if isinstance(mj, dict) and (_GATEWAY_ERR_RE.search(bs) or (mc == 200 and isinstance(mj.get("data"), list))):
                 return {
                     "system": _detect_v1_system(bs),
                     "gateway_url": f"https://{h}",

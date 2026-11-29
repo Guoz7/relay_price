@@ -98,8 +98,10 @@ class ProbeHelperTests(unittest.TestCase):
         self.assertEqual(got, {"api.alpha-relay.com", "beta-proxy.top"})
         self.assertNotIn("veridrop.org", got)
 
-        plain = "https://gamma.ai/v1\ndelta-api.cn\nhttps://github.com/foo/bar"
-        self.assertEqual(MS.extract_import_hosts(plain), {"gamma.ai", "delta-api.cn"})
+        plain = "https://gamma.ai/v1\ndelta-api.cn\n1003gou.sbs\nfoo.cc.cd\nhttps://github.com/foo/bar"
+        self.assertEqual(MS.extract_import_hosts(plain), {"gamma.ai", "delta-api.cn", "1003gou.sbs", "foo.cc.cd"})
+        self.assertEqual(X.root_of("bar.eu.cc"), "bar.eu.cc")
+        self.assertEqual(X.root_of("baz.de5.net"), "baz.de5.net")
 
     def test_probe_tries_extra_hosts(self):
         tried = []

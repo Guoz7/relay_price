@@ -12,8 +12,13 @@ TLDS = ("com|cn|net|org|top|ai|io|xyz|cc|me|vip|pro|site|online|fun|icu|chat|dev
 BARE_RE = re.compile(r"(?<![@\w.\-/])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:" + TLDS + r"))(?![\w\-.]*[\w\-])", re.I)
 SECOND_LEVEL = {"com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "com.hk", "com.tw", "co.uk", "co.jp", "com.au"}
 # Multi-tenant hosting roots: subdomains belong to different owners, so the full host is its own root.
-TENANT_ROOTS = ("github.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "onrender.com", "fly.dev",
-                "railway.app", "zeabur.app", "hf.space", "deno.dev", "herokuapp.com", "us.kg", "dpdns.org", "qzz.io", "eu.org")
+TENANT_ROOTS = (
+    "github.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "onrender.com", "fly.dev",
+    "railway.app", "zeabur.app", "hf.space", "deno.dev", "herokuapp.com",
+    "us.kg", "dpdns.org", "qzz.io", "eu.org", "eu.cc", "ccwu.cc", "de5.net", "ggff.net", "cc.cd",
+    "duckdns.org", "it.com", "indevs.in", "pp.ua", "nyc.mn", "cn.mt", "xx.kg", "ip-ddns.com",
+    "rainapp.top", "cpolar.top",
+)
 
 # Roots that are never relay stations: model vendors, code hosts, social/IM, docs, CDNs, image hosts, chat clients, search.
 BLOCK_ROOTS = frozenset("""

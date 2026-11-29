@@ -35,9 +35,18 @@ async function loadIndex(context) {
   return _cachedIndex;
 }
 
+const GENERIC_NAMES = new Set([
+  "sub2api", "new api", "new-api", "newapi", "one api", "one-api", "oneapi",
+  "one hub", "one-hub", "onehub", "done hub", "done-hub", "donehub",
+  "voapi", "rix api", "rix-api", "rixapi", "veloera", "song api", "song-api",
+  "api", "ai", "ai api", "api hub", "my api", "test", "demo",
+]);
+
 function renderStage0Html(dom, rec, meta) {
   // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst]
-  const name = (rec[0] || dom).trim() || dom;
+  const rawName = String(rec[0] || "").trim();
+  const normName = rawName.replace(/[\s_-]+/g, " ").toLowerCase();
+  const name = (!rawName || GENERIC_NAMES.has(normName)) ? dom : rawName;
   const code = Number(rec[1] || 0);
   const sysKey = String(rec[2] || "");
   const gwOk = Boolean(rec[3]);
@@ -70,6 +79,7 @@ function renderStage0Html(dom, rec, meta) {
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#0b5fff">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="preload" href="/assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css${ver}">
 <script>try{var t=localStorage.getItem("rc_theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
 </head>

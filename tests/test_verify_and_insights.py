@@ -532,6 +532,71 @@ class VerifyAndInsightsTests(unittest.TestCase):
         self.assertNotIn("<table>", ld)
         self.assertIn("\\u003ctable>", ld)
 
+    def test_generic_software_names_fallback_to_domain(self):
+        import adapters as AD
+        for bad in ("Sub2API", "sub2api", "New API", "New-API", "One API", "Done Hub", "VoAPI", "Rix API", "API"):
+            self.assertEqual(B.display_name(bad, "doufuapi.com"), "doufuapi.com", msg=bad)
+        self.assertEqual(B.display_name("红薯叶", "hongshuye.com"), "红薯叶")
+        res = AD.sub2api({
+            "data": {
+                "groups": [{"name": "default", "rate_multiplier": 1, "models": [
+                    {"name": "gpt-6-astra", "pricing": {"billing_mode": "token", "input_price": 0.000001, "output_price": 0.000002}}
+                ]}]
+            }
+        })
+        self.assertIsNotNone(res)
+        self.assertNotIn("system_name", res[1] or {})
+
+    def test_stations_page_tabs_total_count_and_zero_jargon(self):
+        import re
+        import verify_dist as VD
+        site = DummySite()
+        st = self._seven_station()
+        closed = {
+            "302.ai": {"domain": "302.ai", "display_name": "302.ai", "http_status": 401, "gateway_ok": True,
+                       "system": "api-gateway", "gateway_url": "https://api.302.ai",
+                       "last_attempt_at": datetime(2026, 11, 29, tzinfo=timezone.utc)},
+        }
+        B.build_indexes(site, {}, {"a.test": st}, {"a.test": []}, closed, {}, 2)
+        body = site.pages["/stations/"]["body"]
+        self.assertIn("共收录 2 家活跃中转站", body)
+        self.assertIn('id="st-tab-priced"', body)
+        self.assertIn('id="st-tab-stage0"', body)
+        self.assertIn('id="s0-app"', body)
+        self.assertEqual(VD.jargon_hits(body), [])
+        for tag in VD.TAGS:
+            o = len(re.findall(rf"<{tag}[\s>]", body))
+            c = body.count(f"</{tag}>")
+            self.assertEqual(o, c, msg=f"unbalanced <{tag}>: {o} vs {c}")
+
+    def test_perf_progressive_table_and_asset_minification(self):
+        import re
+        import subprocess
+        import tempfile
+        import verify_dist as VD
+        rows = [f'<tr><td>row-{i}</td><td><table></table></td></tr>' for i in range(180)]
+        html = B._progressive_table('<table id="t1"><tbody>', rows, '</tbody></table>', table_id="t1", initial=120, unit="行")
+        self.assertEqual(len(re.findall(r"<tr[\s>]", html)), 120)
+        self.assertIn('class="tbl-tail" data-for="t1"', html)
+        self.assertIn("\\u003ctr>", html)
+        for tag in VD.TAGS:
+            self.assertEqual(len(re.findall(rf"<{tag}[\s>]", html)), html.count(f"</{tag}>"), msg=tag)
+
+        root = Path(__file__).resolve().parent.parent
+        raw_css = (root / "assets" / "style.css").read_text(encoding="utf-8")
+        min_css = B.minify_css(raw_css)
+        self.assertLess(len(min_css), len(raw_css))
+        self.assertIn("/assets/fonts/inter-latin-var.woff2", min_css)
+
+        raw_js = (root / "assets" / "app.js").read_text(encoding="utf-8")
+        min_js = B.minify_js(raw_js)
+        self.assertLess(len(min_js), len(raw_js))
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "app.min.js"
+            p.write_text(min_js, encoding="utf-8")
+            r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, msg=r.stderr)
+
     def test_app_js_sort_first_desc_and_unknown_last(self):
         import re, subprocess
         root = Path(__file__).resolve().parent.parent

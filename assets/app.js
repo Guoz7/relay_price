@@ -209,6 +209,54 @@
   }
   if (location.pathname === "/" && document.getElementById("q2") && matchMedia("(min-width: 861px)").matches) document.getElementById("q2").focus();
 
+  // ---------- progressive table hydration (defers long-tail <tr> DOM nodes until scroll/load-more/sort/filter)
+  var tblTailCache = {};
+  function getTail(tid) {
+    if (!tid) return null;
+    if (tblTailCache[tid] !== undefined) return tblTailCache[tid];
+    var sc = document.querySelector('script.tbl-tail[data-for="' + tid + '"]');
+    if (!sc) { tblTailCache[tid] = null; return null; }
+    try {
+      var arr = JSON.parse(sc.textContent);
+      tblTailCache[tid] = Array.isArray(arr) ? arr : null;
+    } catch (e) { tblTailCache[tid] = null; }
+    sc.remove();
+    return tblTailCache[tid];
+  }
+  function hydrateTable(t, count) {
+    if (!t || !t.id || !t.tBodies[0]) return 0;
+    var tail = getTail(t.id);
+    if (!tail || !tail.length) return 0;
+    var n = (count === Infinity || count >= tail.length) ? tail.length : Math.max(1, count | 0);
+    var chunk = tail.splice(0, n);
+    var tmp = document.createElement("table");
+    tmp.innerHTML = "<tbody>" + chunk.join("") + "</tbody>";
+    var frag = document.createDocumentFragment();
+    var tbSrc = tmp.tBodies[0];
+    while (tbSrc && tbSrc.firstChild) frag.appendChild(tbSrc.firstChild);
+    t.tBodies[0].appendChild(frag);
+    var bar = document.querySelector('.tbl-more[data-more-for="' + t.id + '"]');
+    if (bar) {
+      if (!tail.length) bar.remove();
+      else {
+        var bStep = bar.querySelector("[data-more-step]");
+        if (bStep) bStep.textContent = bStep.textContent.replace(/剩余 \d+/, "剩余 " + tail.length);
+      }
+    }
+    if (typeof t._onHydrate === "function") t._onHydrate();
+    return chunk.length;
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest(".tbl-more button") : null;
+    if (!b) return;
+    var bar = b.closest(".tbl-more");
+    var tid = bar && bar.getAttribute("data-more-for");
+    var t = tid && document.getElementById(tid);
+    if (!t) return;
+    var step = b.hasAttribute("data-more-all") ? Infinity : (parseInt(b.getAttribute("data-more-step"), 10) || 200);
+    hydrateTable(t, step);
+  });
+
   // ---------- sortable tables (rows may have a trailing .sub detail row)
   function groups(tbody) {
     var out = [], rows = tbody.children;
@@ -219,6 +267,7 @@
     return out;
   }
   function sortTable(t, col, asc) {
+    hydrateTable(t, Infinity);
     var ths = t.querySelectorAll("thead th");
     Array.prototype.forEach.call(ths, function (x) { x.removeAttribute("aria-sort"); });
     ths[col].setAttribute("aria-sort", asc ? "ascending" : "descending");
@@ -261,10 +310,13 @@
     var modeBtns = bar.querySelectorAll("button[data-mode]");
     var scope = bar.parentNode;
 
-    function apply() {
+    function apply(hydrate) {
       var hide = [];
       Array.prototype.forEach.call(boxes, function (b) { if (b.checked) hide.push(b.dataset.hide); });
       var wantEp = epSel ? epSel.value : "";
+      if (hydrate) {
+        Array.prototype.forEach.call(scope.querySelectorAll("table.qt"), function (t) { hydrateTable(t, Infinity); });
+      }
       Array.prototype.forEach.call(scope.querySelectorAll("table.qt tbody tr"), function (tr) {
         var h = hide.some(function (c) { return tr.classList.contains(c); });
         if (!h && wantEp) {
@@ -274,10 +326,12 @@
         tr.classList.toggle("hidden-row", h);
       });
     }
-    Array.prototype.forEach.call(boxes, function (b) { b.addEventListener("change", apply); });
-    if (epSel) epSel.addEventListener("change", apply);
+    Array.prototype.forEach.call(scope.querySelectorAll("table.qt"), function (t) { t._onHydrate = function () { apply(false); }; });
+    Array.prototype.forEach.call(boxes, function (b) { b.addEventListener("change", function () { apply(true); }); });
+    if (epSel) epSel.addEventListener("change", function () { apply(true); });
     Array.prototype.forEach.call(modeBtns, function (btn) {
       btn.addEventListener("click", function () {
+        Array.prototype.forEach.call(scope.querySelectorAll("table.qt"), function (t) { hydrateTable(t, Infinity); });
         var mode = btn.dataset.mode;
         Array.prototype.forEach.call(modeBtns, function (b) {
           b.classList.toggle("on", b === btn);
@@ -590,7 +644,12 @@
     var NS = "http://www.w3.org/2000/svg", SPLIT_X = 50, SPLIT_Y = 65;
     var sMin = Math.min.apply(null, rows.map(function (r) { return r[ix.s]; })), sMax = Math.max.apply(null, rows.map(function (r) { return r[ix.s]; }));
     var Y0 = Math.max(0, Math.min(SPLIT_Y - 15, Math.floor((sMin - 3) / 10) * 10)), Y1 = sMax >= 78 ? 100 : 80;
-    var want = [], dots = [], order = [], cur = -1, W = 800, H = 460, M = { l: 44, r: 14, t: 18, b: 40 };
+    var want = [], pts = [], drawOrder = [], order = [], cur = -1, W = 800, H = 460, M = { l: 44, r: 14, t: 18, b: 40 };
+    var GRADE_COL = { S: "#7c3aed", A: "#059669", B: "#0284c7", C: "#d97706", D: "#dc2626" };
+    var cvs = document.createElement("canvas");
+    cvs.className = "bb-cvs";
+    cvs.setAttribute("aria-hidden", "true");
+    wrap.insertBefore(cvs, card);
     function g(r, c) { return r[ix[c]]; }
     function disc(p) {
       if (p == null) return "暂无统一比价基线";
@@ -612,6 +671,45 @@
       if (!want.length) return true;
       var toks = " " + (g(r, "f") || "") + " ";
       return want.every(function (t) { return toks.indexOf(" " + t + " ") >= 0; });
+    }
+    function paintDots() {
+      var ctx = cvs.getContext && cvs.getContext("2d");
+      if (!ctx) return;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+      if (cvs.width !== pw || cvs.height !== ph) { cvs.width = pw; cvs.height = ph; }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      var cs = getComputedStyle(document.documentElement);
+      var surf = (cs.getPropertyValue("--surface") || "#ffffff").trim();
+      var ink = (cs.getPropertyValue("--ink") || "#0f172a").trim();
+      var filt = want.length > 0;
+      for (var k = 0; k < drawOrder.length; k++) {
+        var i = drawOrder[k], pt = pts[i];
+        if (!pt || i === cur) continue;
+        if (filt && !pt.ok) {
+          ctx.globalAlpha = 0.1;
+          ctx.fillStyle = pt.col;
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, 6.2832); ctx.fill();
+        } else {
+          ctx.globalAlpha = filt ? 0.92 : 0.72;
+          ctx.fillStyle = pt.col;
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, 6.2832); ctx.fill();
+          ctx.strokeStyle = filt ? ink : surf;
+          ctx.lineWidth = filt ? 1.1 : 0.9;
+          ctx.stroke();
+        }
+      }
+      if (cur >= 0 && pts[cur]) {
+        var cp = pts[cur];
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = cp.col;
+        ctx.beginPath(); ctx.arc(cp.x, cp.y, cp.r + 1.5, 0, 6.2832); ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
     function draw() {
       var cw = wrap.clientWidth || 800;
@@ -641,40 +739,37 @@
       svg.appendChild(el("text", { "class": "bb-ax", x: (x0 + x1) / 2, y: H - 10, "text-anchor": "middle" }, small ? "便宜程度" : "便宜程度（比全网多少同行便宜）"));
       svg.appendChild(el("text", { "class": "bb-ax", x: x1, y: H - 10, "text-anchor": "end" }, "更省钱 →"));
       svg.appendChild(el("text", { "class": "bb-ax", x: 0, y: 0, "text-anchor": "middle", transform: "translate(11," + ((y0 + y1) / 2) + ") rotate(-90)" }, "靠谱程度 ↑"));
-      var layer = el("g", { "class": "bb-dots" });
-      dots = [];
-      var drawOrder = rows.map(function (r, i) { return i; }).sort(function (a, b) { return g(rows[b], "m") - g(rows[a], "m"); });
-      drawOrder.forEach(function (i, k) {
+      pts = new Array(rows.length);
+      drawOrder = rows.map(function (r, i) { return i; }).sort(function (a, b) { return g(rows[b], "m") - g(rows[a], "m"); });
+      for (var i = 0; i < rows.length; i++) {
         var r = rows[i], m = +g(r, "m") || 0;
-        var c = el("circle", {
-          "class": "bd gr-" + (String(g(r, "g")).replace(/[^A-Za-z]/g, "") || "x"),
-          cx: px(Math.max(0, Math.min(100, g(r, "x")))).toFixed(1), cy: py(Math.max(Y0, Math.min(Y1, g(r, "s")))).toFixed(1),
-          r: Math.min(small ? 6.5 : 9, 2.6 + Math.sqrt(m) / 3.2).toFixed(1), "data-i": i
-        });
-        c.style.setProperty("--d", Math.min(600, k * 0.8).toFixed(0) + "ms");
-        dots[i] = c;
-        layer.appendChild(c);
-      });
-      svg.appendChild(layer);
+        var gr = String(g(r, "g")).replace(/[^A-Za-z]/g, "") || "x";
+        pts[i] = {
+          x: px(Math.max(0, Math.min(100, g(r, "x")))),
+          y: py(Math.max(Y0, Math.min(Y1, g(r, "s")))),
+          r: Math.min(small ? 6.5 : 9, 2.6 + Math.sqrt(m) / 3.2),
+          col: GRADE_COL[gr] || "#94a3b8",
+          ok: true
+        };
+      }
       order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return g(rows[a], "x") - g(rows[b], "x") || g(rows[b], "s") - g(rows[a], "s"); });
       applyWant();
       if (cur >= 0) mark(cur);
     }
     function applyWant() {
       var n = 0;
-      dots.forEach(function (c, i) {
-        if (!c) return;
+      for (var i = 0; i < rows.length; i++) {
         var ok = matches(rows[i]);
-        c.classList.toggle("dim", !ok);
-        c.classList.toggle("hit", ok && want.length > 0);
+        if (pts[i]) pts[i].ok = ok;
         if (ok) n++;
-      });
+      }
       svg.classList.toggle("filtering", want.length > 0);
+      paintDots();
       return n;
     }
     function show(i) {
-      var r = rows[i], c = dots[i];
-      if (!r || !c) return;
+      var r = rows[i], pt = pts[i];
+      if (!r || !pt) return;
       var up = g(r, "u");
       card.innerHTML = "<b>" + esc(g(r, "n")) + "</b><small>" + esc(g(r, "d")) + "</small>" +
         '<span class="bb-row"><span class="gr gr-' + esc(String(g(r, "g")).replace(/[^A-Za-z]/g, "") || "x") + '">' + esc(g(r, "g")) + "</span> 综合靠谱分 <b>" + Math.round(g(r, "s")) + "</b></span>" +
@@ -682,32 +777,47 @@
         '<span class="bb-row">' + esc(age(g(r, "a"))) + " · " + (up == null ? "在线率累积中" : "近 30 天在线 " + up + "%") + "</span>" +
         '<span class="bb-go">点击或回车打开站点档案 →</span>';
       card.hidden = false;
-      var cb = c.getBoundingClientRect(), wb = wrap.getBoundingClientRect();
-      var x = cb.left - wb.left + cb.width / 2, y = cb.top - wb.top;
+      var sb = svg.getBoundingClientRect(), wb = wrap.getBoundingClientRect();
+      var sx = sb.width / W, sy = sb.height / H;
+      var x = sb.left - wb.left + pt.x * sx, y = sb.top - wb.top + pt.y * sy;
       var w = card.offsetWidth, h = card.offsetHeight;
       var left = Math.max(4, Math.min(wb.width - w - 4, x - w / 2));
-      var top = y - h - 10 < 0 ? y + cb.height + 10 : y - h - 10;
+      var top = y - h - pt.r * sy - 10 < 0 ? y + pt.r * sy + 10 : y - h - pt.r * sy - 10;
       card.style.left = left + "px";
       card.style.top = top + "px";
     }
     function mark(i) {
-      dots.forEach(function (c) { if (c) c.classList.remove("on"); });
       cur = i;
-      if (i < 0 || !dots[i]) { card.hidden = true; return; }
-      dots[i].classList.add("on");
-      if (dots[i].parentNode) dots[i].parentNode.appendChild(dots[i]);
+      paintDots();
+      if (i < 0 || !pts[i]) { card.hidden = true; return; }
       show(i);
     }
     function hitIndex(e) {
-      var t = e.target;
-      return t && t.getAttribute && t.getAttribute("data-i") != null ? +t.getAttribute("data-i") : -1;
+      var sb = svg.getBoundingClientRect();
+      if (!sb.width || !sb.height) return -1;
+      var mx = (e.clientX - sb.left) * W / sb.width;
+      var my = (e.clientY - sb.top) * H / sb.height;
+      var filt = want.length > 0, best = -1, bestD2 = 1e9;
+      for (var k = drawOrder.length - 1; k >= 0; k--) {
+        var i = drawOrder[k], pt = pts[i];
+        if (!pt || (filt && !pt.ok)) continue;
+        var dx = mx - pt.x, dy = my - pt.y, lim = pt.r + 3;
+        var d2 = dx * dx + dy * dy;
+        if (d2 <= lim * lim && d2 < bestD2) { best = i; bestD2 = d2; if (d2 <= pt.r * pt.r) break; }
+      }
+      return best;
     }
-    svg.addEventListener("mousemove", function (e) { var i = hitIndex(e); if (i >= 0 && i !== cur) mark(i); });
-    svg.addEventListener("mouseleave", function () { if (document.activeElement !== svg) mark(-1); });
+    svg.addEventListener("mousemove", function (e) {
+      var i = hitIndex(e);
+      svg.style.cursor = i >= 0 ? "pointer" : "";
+      if (i !== cur) mark(i);
+    });
+    svg.addEventListener("mouseleave", function () { svg.style.cursor = ""; if (document.activeElement !== svg) mark(-1); });
     svg.addEventListener("click", function (e) {
       var i = hitIndex(e);
       if (i >= 0) location.href = "/site/" + encodeURIComponent(g(rows[i], "d")) + "/";
     });
+    if (tb) tb.addEventListener("click", function () { setTimeout(paintDots, 0); });
     svg.addEventListener("keydown", function (e) {
       var vis = order.filter(function (i) { return matches(rows[i]); });
       if (!vis.length) return;
@@ -739,6 +849,7 @@
     var applyFacets = function () {
       var want = [];
       Array.prototype.forEach.call(fchips, function (c) { if (c.getAttribute("aria-pressed") === "true") want.push(c.dataset.f); });
+      if (want.length && rankT) hydrateTable(rankT, Infinity);
       var shown = 0, total = 0;
       if (rankT) Array.prototype.forEach.call(rankT.tBodies[0].rows, function (tr) {
         var td = tr.querySelector("td[data-f]");
@@ -749,7 +860,12 @@
         tr.classList.toggle("hidden-row", !ok);
         if (ok) shown++;
       });
-      if (fcount) fcount.textContent = "当前显示 " + shown + " / " + total + " 家站点" + (want.length && !shown ? "，没有同时满足的站点，试试减少条件" : "");
+      var fullTotal = Number(facets.dataset.total) || total;
+      if (fcount) {
+        fcount.textContent = want.length
+          ? ("当前显示 " + shown + " / " + total + " 家站点" + (!shown ? "，没有同时满足的站点，试试减少条件" : ""))
+          : ("当前显示 " + fullTotal + " / " + fullTotal + " 家站点");
+      }
       facets.classList.toggle("active", want.length > 0);
       if (bubbleApi) bubbleApi.filter(want);
     };
@@ -786,29 +902,31 @@
         cmpMsg.textContent = picked.length ? "再选 1 家即可对比" : "";
       }
     };
-    var cmpBoxes = document.querySelectorAll("input[data-cmp]");
-    Array.prototype.forEach.call(cmpBoxes, function (cb) {
+    Array.prototype.forEach.call(document.querySelectorAll("input[data-cmp]"), function (cb) {
       if (cb.checked && picked.length < CMP_MAX) { picked.push(cb.dataset.cmp); pickedNames[cb.dataset.cmp] = cb.dataset.name; }
       else cb.checked = false;
-      cb.addEventListener("change", function () {
-        var d = cb.dataset.cmp;
-        if (cb.checked) {
-          if (picked.length >= CMP_MAX) {
-            cb.checked = false;
-            cmpMsg.textContent = "最多并排对比 4 家，请先取消一家";
-            cmpBar.classList.remove("shake"); void cmpBar.offsetWidth; cmpBar.classList.add("shake");
-            return;
-          }
-          picked.push(d); pickedNames[d] = cb.dataset.name;
-        } else {
-          picked = picked.filter(function (x) { return x !== d; });
+    });
+    document.addEventListener("change", function (e) {
+      var cb = e.target;
+      if (!cb || !cb.matches || !cb.matches("input[data-cmp]")) return;
+      var d = cb.dataset.cmp;
+      if (cb.checked) {
+        if (picked.length >= CMP_MAX) {
+          cb.checked = false;
+          cmpMsg.textContent = "最多并排对比 4 家，请先取消一家";
+          cmpBar.classList.remove("shake"); void cmpBar.offsetWidth; cmpBar.classList.add("shake");
+          return;
         }
-        updCmp();
-      });
+        if (picked.indexOf(d) < 0) picked.push(d);
+        pickedNames[d] = cb.dataset.name;
+      } else {
+        picked = picked.filter(function (x) { return x !== d; });
+      }
+      updCmp();
     });
     cmpGo.addEventListener("click", function (e) { if (cmpGo.getAttribute("aria-disabled")) e.preventDefault(); });
     document.getElementById("cmp-clear").addEventListener("click", function () {
-      Array.prototype.forEach.call(cmpBoxes, function (cb) { cb.checked = false; });
+      Array.prototype.forEach.call(document.querySelectorAll("input[data-cmp]"), function (cb) { cb.checked = false; });
       picked = []; updCmp();
     });
     updCmp();
@@ -1045,4 +1163,176 @@
     }
     applyLbFilters();
   }
+
+  // ---------- /stations/ jump-to-tab shortcuts & lazy Stage 0 archive search (/stage0-index.json)
+  Array.prototype.forEach.call(document.querySelectorAll("[data-jump-tab]"), function (a) {
+    a.addEventListener("click", function () {
+      var id = a.getAttribute("data-jump-tab");
+      var btn = id && document.getElementById(id);
+      if (btn) btn.click();
+    });
+  });
+
+  var s0App = document.getElementById("s0-app");
+  if (s0App) {
+    var s0Tab = document.getElementById("st-tab-stage0");
+    var s0Q = document.getElementById("s0-q");
+    var s0Body = document.getElementById("s0-body");
+    var s0Cnt = document.getElementById("s0-count");
+    var s0More = document.getElementById("s0-more");
+    var s0Chips = Array.prototype.slice.call(s0App.querySelectorAll("[data-s0-sys]"));
+    var s0Rows = null, s0Loading = false, s0Sys = "", s0Limit = 120, s0Matched = [];
+    var S0_SYS_LBL = {
+      "sub2api": "Sub2API",
+      "new-api": "New API",
+      "rix-api": "Rix API",
+      "api-gateway": "兼容 API 网关",
+      "waf-or-closed": "鉴权 / WAF"
+    };
+    var S0_GENERIC = { "sub2api": 1, "new api": 1, "new-api": 1, "one api": 1, "one-api": 1, "api": 1, "ai": 1 };
+
+    function s0Name(dom, raw) {
+      var n = String(raw || "").trim();
+      var k = n.replace(/[\s_-]+/g, " ").toLowerCase();
+      return (!n || S0_GENERIC[k]) ? dom : n;
+    }
+
+    function s0Render(reset) {
+      if (!s0Rows || !s0Body) return;
+      if (reset) s0Limit = 120;
+      var q = s0Q ? s0Q.value.trim().toLowerCase() : "";
+      s0Matched = s0Rows.filter(function (it) {
+        if (s0Sys && it.sys !== s0Sys) return false;
+        if (q && it.q.indexOf(q) < 0) return false;
+        return true;
+      });
+      var total = s0Matched.length;
+      if (s0Cnt) s0Cnt.textContent = "显示 " + Math.min(total, s0Limit) + " / " + total + " 家（共 " + s0Rows.length + " 家建档站）";
+      var frag = document.createDocumentFragment();
+      var slice = s0Matched.slice(0, s0Limit);
+      if (!slice.length) {
+        var tr0 = document.createElement("tr");
+        var td0 = document.createElement("td");
+        td0.colSpan = 5;
+        td0.className = "muted";
+        td0.textContent = "没有匹配的建档站点，试试换个关键词或重置系统筛选。";
+        tr0.appendChild(td0);
+        frag.appendChild(tr0);
+      } else {
+        slice.forEach(function (it) {
+          var tr = document.createElement("tr");
+          var td1 = document.createElement("td");
+          var a = document.createElement("a");
+          a.href = "/site/" + encodeURIComponent(it.dom) + "/";
+          var b = document.createElement("b");
+          b.textContent = it.name;
+          a.appendChild(b);
+          td1.appendChild(a);
+          if (it.name !== it.dom) {
+            var sm = document.createElement("small");
+            sm.className = "muted";
+            sm.style.display = "block";
+            sm.textContent = it.dom;
+            td1.appendChild(sm);
+          }
+          var td2 = document.createElement("td");
+          var spSys = document.createElement("span");
+          spSys.className = "badge" + (it.sys === "sub2api" || it.sys === "new-api" ? " info" : "");
+          spSys.textContent = S0_SYS_LBL[it.sys] || (it.sys || "API 网关");
+          td2.appendChild(spSys);
+          var td3 = document.createElement("td");
+          var spSt = document.createElement("span");
+          spSt.className = "badge warn";
+          spSt.textContent = it.code ? ("HTTP " + it.code) : "存活网关";
+          td3.appendChild(spSt);
+          var td4 = document.createElement("td");
+          td4.className = "t";
+          td4.textContent = it.at || "—";
+          var td5 = document.createElement("td");
+          var va = document.createElement("a");
+          va.className = "btn sm";
+          va.href = "/verify/?station=" + encodeURIComponent(it.dom) + "#kv-section";
+          va.textContent = "测 Key →";
+          td5.appendChild(va);
+          tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
+          frag.appendChild(tr);
+        });
+      }
+      s0Body.textContent = "";
+      s0Body.appendChild(frag);
+      if (s0More) {
+        s0More.hidden = total <= s0Limit;
+        if (!s0More.hidden) s0More.textContent = "继续加载更多（剩余 " + (total - s0Limit) + " 家）→";
+      }
+    }
+
+    function s0Load() {
+      if (s0Rows || s0Loading) return;
+      s0Loading = true;
+      if (s0Body) s0Body.innerHTML = '<tr><td colspan="5" class="muted">正在加载全部闭源 / 网关建档索引…</td></tr>';
+      fetch("/stage0-index.json").then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      }).then(function (doc) {
+        var st = (doc && doc.stations) || {};
+        s0Rows = Object.keys(st).sort().map(function (dom) {
+          var r = st[dom] || [];
+          var nm = s0Name(dom, r[0]);
+          var sys = String(r[2] || "");
+          return { dom: dom, name: nm, code: Number(r[1] || 0), sys: sys, at: String(r[5] || ""), q: (dom + " " + nm + " " + sys).toLowerCase() };
+        });
+        s0Loading = false;
+        s0Render(true);
+      }).catch(function () {
+        s0Loading = false;
+        if (s0Body) s0Body.innerHTML = '<tr><td colspan="5" class="muted">索引加载失败，请刷新重试。</td></tr>';
+      });
+    }
+
+    if (s0Tab) s0Tab.addEventListener("click", s0Load);
+    if (s0Q) s0Q.addEventListener("input", function () { if (!s0Rows) s0Load(); else s0Render(true); });
+    s0Chips.forEach(function (c) {
+      c.addEventListener("click", function () {
+        s0Sys = c.getAttribute("data-s0-sys") || "";
+        s0Chips.forEach(function (x) {
+          var on = x === c;
+          x.classList.toggle("on", on);
+          x.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        if (!s0Rows) s0Load(); else s0Render(true);
+      });
+    });
+    if (s0More) s0More.addEventListener("click", function () { s0Limit += 200; s0Render(false); });
+    if (location.hash === "#stage0" && s0Tab) { s0Tab.click(); }
+  }
+
+  // ---------- /models/ & /family/ instant in-memory model list filter (never forces 9,800 DOM nodes)
+  Array.prototype.forEach.call(document.querySelectorAll("input.ml-q[data-ml-for]"), function (inp) {
+    var tid = inp.getAttribute("data-ml-for");
+    var tbl = tid && document.getElementById(tid);
+    var cnt = document.querySelector('output[data-ml-cnt="' + tid + '"]');
+    if (!tbl || !tbl.tBodies[0]) return;
+    var allHtml = null;
+    function ensurePool() {
+      if (allHtml) return allHtml;
+      var initRows = Array.prototype.map.call(tbl.tBodies[0].rows, function (tr) { return tr.outerHTML; });
+      var tail = getTail(tid) || [];
+      allHtml = initRows.concat(tail);
+      return allHtml;
+    }
+    inp.addEventListener("input", function () {
+      var q = inp.value.trim().toLowerCase();
+      var pool = ensurePool();
+      var bar = document.querySelector('.tbl-more[data-more-for="' + tid + '"]');
+      var matched = q ? pool.filter(function (h) { return h.toLowerCase().indexOf(q) >= 0; }) : pool;
+      var show = matched.slice(0, 150);
+      tbl.tBodies[0].innerHTML = show.join("");
+      if (bar) bar.hidden = Boolean(q) || !(tblTailCache[tid] && tblTailCache[tid].length);
+      if (cnt) {
+        cnt.textContent = q
+          ? ("匹配 " + matched.length + " 个模型" + (matched.length > 150 ? "（展示前 150 个）" : ""))
+          : ("共 " + pool.length + " 个模型（首批显示 " + show.length + " 个）");
+      }
+    });
+  });
 })();

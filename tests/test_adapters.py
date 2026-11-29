@@ -84,7 +84,7 @@ class AdapterTests(unittest.TestCase):
         }
         pr, st, sysname = A.adapt(j)
         self.assertEqual(sysname, "sub2api")
-        self.assertEqual(st["system_name"], "Sub2API")
+        self.assertNotIn("system_name", st)
         qs, _ = P.normalize_station("sub2.test", pr, {"price": 1.0, **st})
         c = next(q for q in qs if q.model == "claude-sonnet-5-5")
         self.assertAlmostEqual(c.input_cny, 1.6)

@@ -257,7 +257,7 @@ def sub2api(j: Any) -> Result | None:
         rows = list(by_model.values())
         if not rows:
             return None
-        return {"data": rows, "group_ratio": gr, "usable_group": ug}, {"system_name": "Sub2API", "quota_per_unit": 500000}, "sub2api"
+        return {"data": rows, "group_ratio": gr, "usable_group": ug}, {"quota_per_unit": 500000}, "sub2api"
 
     # Schema A: top-level `models` array (`model_id`, `input_price` per 1M tokens)
     if not isinstance(d.get("models"), list):
@@ -320,7 +320,7 @@ def sub2api(j: Any) -> Result | None:
     if not rows:
         return None
     cur = str((d.get("config") or {}).get("default_currency") or "USD").upper()
-    status = {"system_name": "Sub2API", "quota_display_type": cur, "quota_per_unit": 500000}
+    status = {"quota_display_type": cur, "quota_per_unit": 500000}
     return {"data": rows, "group_ratio": gr, "usable_group": ug}, status, "sub2api"
 
 

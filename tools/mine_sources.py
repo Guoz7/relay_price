@@ -313,6 +313,7 @@ def cmd_mine(args: argparse.Namespace) -> None:
 
 
 PATH_DOM_RE = re.compile(r"/(?:leaderboard|site|relay|provider)/([a-z0-9][a-z0-9.-]+\.[a-z]{2,})(?:[/<\s\"'?#]|$)", re.I)
+PLAIN_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$", re.I)
 
 
 def extract_import_hosts(text: str, block: set[str] | None = None) -> set[str]:
@@ -327,8 +328,14 @@ def extract_import_hosts(text: str, block: set[str] | None = None) -> set[str]:
     # prefer those and avoid picking up the host site's own root domain from <loc> tags.
     if path_hosts:
         loc_hosts = {X.root_of(X.norm(u)) for u in re.findall(r"<loc>\s*https?://([^/\s<]+)", text, re.I)}
-        return X.candidates(" ".join(sorted(path_hosts)), self_roots=loc_hosts, extra_block=extra_block)
-    return X.candidates(text, extra_block=extra_block)
+        return {h for h in path_hosts if X.acceptable(h, extra_block) and X.root_of(h) not in loc_hosts}
+    found = X.candidates(text, extra_block=extra_block)
+    # Also accept plain one-host-per-line entries on any valid public TLD (e.g. .sbs/.cyou/.cfd/.click/.pw/.cc.cd).
+    for line in (text or "").splitlines():
+        tok = X.norm(line.strip().split()[0]) if line.strip() else ""
+        if tok and PLAIN_HOST_RE.match(tok) and X.acceptable(tok, extra_block):
+            found.add(tok)
+    return found
 
 
 def cmd_import(args: argparse.Namespace) -> None:
