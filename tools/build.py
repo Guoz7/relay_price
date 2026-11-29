@@ -129,7 +129,7 @@ def money(v: float | None, cur: str = "¥") -> str:
 
 
 def jsonld(obj: Any) -> str:
-    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return f'<script type="application/ld+json">{s}</script>'
 
 
@@ -932,17 +932,18 @@ def _model_groups_json(rows: list[P.Quote]) -> str:
                     p += f" 缓{money(g['cache_cny'])}"
             else:
                 p = f"{money(g['call_cny'])}/次" if g.get("call_cny") is not None else f"{money(g.get('call_usd'), '$')}/次"
+            desc_clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(g.get("desc") or ""))).strip()
             items.append([
                 str(g.get("group") or "—")[:28],
                 ratio,
                 p,
                 g.get("caveats") or [],
-                (g.get("desc") or "")[:60],
+                desc_clean[:60],
             ])
         data[q.domain] = items
     if not data:
         return ""
-    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return f'<script type="application/json" id="m-groups">{raw}</script>'
 
 
@@ -1452,7 +1453,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     inow = str(cfg.get("indexnow_key") or "").strip()
     if inow:
         write(DIST / f"{inow}.txt", inow + "\n")
-    write(DIST / "_headers", f"/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600\n/{STATION_INDEX}\n  Cache-Control: public, max-age=600\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n")
+    write(DIST / "_headers", f"/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600\n/{STATION_INDEX}\n  Cache-Control: public, max-age=600\n/stage0-index.json\n  Cache-Control: public, max-age=600\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n")
     site.flush()
     _log("flushed HTML, swapping dist")
     swap_dist(DIST, final_dist)
@@ -2334,48 +2335,30 @@ def build_station_pages(
 
 
 def build_closed_station_pages(site: Site, closed_stations: dict[str, dict[str, Any]]) -> None:
-    """Stage 0 archive pages for non-public-pricing / closed / live-gateway stations (never ranked or compared)."""
-    sys_labels = {
-        "sub2api": "Sub2API",
-        "new-api": "New API",
-        "rix-api": "Rix API",
-        "api-gateway": "兼容 OpenAI 网关",
-        "waf-or-closed": "鉴权 / WAF 拦截",
+    """Write compact `/stage0-index.json` consumed by Cloudflare Pages Function `functions/site/[[slug]].js`.
+
+    Serving Stage 0 archive pages dynamically removes Cloudflare Pages' 20,000 static-file cap
+    while keeping every Stage 0 `/site/<domain>/` URL live with full metadata and `/verify/` CTA.
+    """
+    payload = {
+        "built_at": fmt_cst(site.now),
+        "asset_ver": site.asset_ver,
+        "site_name": site.name,
+        "base_url": site.base,
+        "count": len(closed_stations),
+        "stations": {
+            dom: [
+                st.get("display_name") or dom,
+                int(st.get("http_status") or 0),
+                str(st.get("system") or ""),
+                1 if st.get("gateway_ok") else 0,
+                str(st.get("gateway_url") or f"https://{dom}"),
+                fmt_cst(st.get("last_attempt_at")),
+            ]
+            for dom, st in sorted(closed_stations.items())
+        },
     }
-    for dom, st in closed_stations.items():
-        code = st["http_status"]
-        sys_txt = sys_labels.get(str(st.get("system") or ""), "")
-        sys_badge = f' <span class="badge info">{E(sys_txt)}</span>' if sys_txt else ""
-        gw_url = str(st.get("gateway_url") or f"https://{dom}")
-        if code == 401:
-            reason = "价格页要求登录鉴权（HTTP 401）"
-        elif code == 403:
-            reason = "接口开启访问拦截或 WAF（HTTP 403）"
-        elif st.get("gateway_ok"):
-            reason = "已核验 API 网关存活（未开放匿名价格）"
-        else:
-            reason = f"未公开匿名报价（HTTP {code}）"
-        name = st.get("display_name") or dom
-        body = f"""
-<section class="hero sm">
-  <p class="eyebrow">站点档案 · {E(S.STAGE_LABELS[0])}</p>
-  <h1>{E(name)} 靠谱吗？ <small>仅建档 · 未公开报价</small></h1>
-  <p class="lead">{stage_badge(0)}{sys_badge} <span class="badge warn">{E(reason)}</span></p>
-  <p class="st-meta"><a class="btn sm primary" href="/verify/?station={E(dom)}#kv-section">上传我的 Key 测这家站 →</a>{site.ext_link(dom, "访问原站 →")}</p>
-</section>
-<div class="callout">
-  <p><b>为什么这里没有公开价目表？</b> 本站只采集匿名只读公开价格接口，绝不登录或绕过验证码/WAF。最近一次巡检（{E(fmt_cst(st.get("last_attempt_at")))} 北京时间）确认 <code>{E(gw_url)}</code> 属于 <b>{E(sys_txt or '中转站')}</b>，但未开放匿名报价，因此按 <b>Stage 0</b> 保留基础档案，不参与价格对比和榜单评分。</p>
-  <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station={E(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>
-</div>"""
-        site.page(
-            f"/site/{dom}/",
-            f"{name} 靠谱吗？站点档案（未公开报价 · Stage 0）",
-            f"{name}（{dom}）AI API 中转站基础档案：{reason}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。",
-            body,
-            crumbs=[("站点排行", "/stations/"), (dom, f"/site/{dom}/")],
-            lastmod=st.get("last_attempt_at") or site.now,
-            priority=0.4,
-        )
+    write(DIST / "stage0-index.json", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
 
 # ---------------------------------------------------------------- indexes
@@ -3076,7 +3059,7 @@ def build_home(
 {DB.fav_bar()}
 <section class="hero">
   <h1>{E(cfg.get('site_tagline', site.name))}</h1>
-  <p class="hero-meta"><b>{fresh_24h}</b>/{len(stations)} 家 48h 鲜活报价 · <b>{len(model_pages)}</b> 个型号 · <b>{len(closed_stations)}</b> 家闭源建档{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
+  <p class="hero-meta">共收录 <b>{len(stations) + len(closed_stations)}</b> 家中转站（<b>{fresh_24h}</b>/{len(stations)} 家 48h 公开比价 · <b>{len(closed_stations)}</b> 家闭源/网关建档）· <b>{len(model_pages)}</b> 个型号{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
   <div class="search big" role="search">
     <input id="q2" type="search" placeholder="输入中转站名、域名或模型名，如 老张 / aiberm.com / claude-sonnet-5-5" autocomplete="off" aria-label="搜索中转站或模型">
     <div id="sug2" class="sug" hidden></div>
@@ -3129,7 +3112,7 @@ def build_seo_files(site: Site, model_pages, stations, n_stage0: int) -> None:
         for p, lm, pr in sorted(site.urls, key=lambda x: -x[2])
     )
     write(DIST / "sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap.9">{urls}</urlset>\n'.replace("sitemap.9", "sitemap/0.9"))
-    write(DIST / "robots.txt", f"User-agent: *\nAllow: /\nDisallow: /data/\nDisallow: /{SEARCH_INDEX}\nDisallow: /{STATION_INDEX}\n\nSitemap: {site.url('/sitemap.xml')}\n")
+    write(DIST / "robots.txt", f"User-agent: *\nAllow: /\nDisallow: /data/\nDisallow: /{SEARCH_INDEX}\nDisallow: /{STATION_INDEX}\nDisallow: /stage0-index.json\n\nSitemap: {site.url('/sitemap.xml')}\n")
     lines = [
         f"# {site.name}", "", f"> {site.cfg['description']}", "",
         f"数据更新时间：{fmt_cst(site.now)}（北京时间）。收录 {len(stations)} 家公开报价站、{n_stage0} 家 Stage 0 仅建档闭源站、{len(model_pages)} 个型号。",

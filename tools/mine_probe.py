@@ -101,8 +101,15 @@ def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = Non
     first = R.fetch_one(dom, ua, timeout)
     tried = [first.get("pricing_url")]
     best = first
+    dead_origins: set[str] = set()
+    dead_hosts: set[str] = set()
+    if first.get("status_http") is None and first.get("pricing_http") is None and (first.get("status_error") or first.get("pricing_error")):
+        dead_origins.add(f"https://{dom}")
+        dead_hosts.add(dom.lower())
     if first.get("pricing") is None:
         urls = alt_urls(dom, first)
+        if first.get("pricing_http") == 404 and first.get("pricing_url") == f"https://{dom}/api/pricing":
+            urls = [u for u in urls if u != f"https://{dom}/api/v1/model-plaza"]
         seen = set(tried) | set(urls)
         for h in (extra_hosts or [])[:4]:
             for suffix in ("/api/pricing", "/api/v1/model-plaza"):
@@ -111,15 +118,23 @@ def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = Non
                     seen.add(u)
                     urls.append(u)
         for u in urls:
+            sp = urllib.parse.urlsplit(u)
+            orig = f"{sp.scheme}://{sp.netloc}"
+            if orig in dead_origins:
+                continue
             r = R.fetch_one(dom, ua, timeout, u)
             tried.append(u)
             if r.get("pricing") is not None:
                 best = r
                 break
+            if r.get("status_http") is None and r.get("pricing_http") is None and (r.get("status_error") or r.get("pricing_error")):
+                dead_origins.add(orig)
+                if sp.scheme == "https" and sp.hostname:
+                    dead_hosts.add(sp.hostname.lower())
     n = priced_quotes(dom, best) if best.get("pricing") is not None else 0
     gw = None
     if n < MIN_QUOTES and check_gateway:
-        gw = R.verify_gateway(dom, ua, timeout, first_res=first, extra_hosts=extra_hosts)
+        gw = R.verify_gateway(dom, ua, timeout, first_res=first, extra_hosts=extra_hosts, dead_hosts=dead_hosts)
     return {"domain": dom, "res": best, "first": first, "tried": tried, "quotes": n, "gateway": gw}
 
 

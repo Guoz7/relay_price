@@ -115,6 +115,22 @@ class ProbeHelperTests(unittest.TestCase):
         finally:
             MP.R.fetch_one = old_fetch
 
+    def test_probe_skips_unreachable_origin_duplicates(self):
+        tried = []
+        old_fetch = MP.R.fetch_one
+        try:
+            def fake_dead(dom, ua, timeout, url=None):
+                tried.append(url or f"https://{dom}/api/pricing")
+                return {"pricing": None, "status_http": None, "pricing_http": None, "status_error": "URLError", "pricing_error": "URLError"}
+            MP.R.fetch_one = fake_dead
+            MP.probe("dead.vg", "ua", 1.0, extra_hosts=["ai.dead.vg"], check_gateway=False)
+            self.assertIn("https://api.dead.vg/api/pricing", tried)
+            self.assertNotIn("https://api.dead.vg/api/v1/model-plaza", tried)
+            self.assertIn("https://ai.dead.vg/api/pricing", tried)
+            self.assertNotIn("https://ai.dead.vg/api/v1/model-plaza", tried)
+        finally:
+            MP.R.fetch_one = old_fetch
+
     def test_verify_gateway_detects_sub2api_and_v1(self):
         old_get = MP.R._get
         try:

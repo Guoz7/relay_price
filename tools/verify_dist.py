@@ -237,6 +237,19 @@ def check_files() -> list[str]:
                 errs.append("station-index.json: missing rows list")
         except ValueError as e:
             errs.append(f"station-index.json invalid ({e})")
+    st0_idx = DIST / "stage0-index.json"
+    if not st0_idx.exists():
+        errs.append("stage0-index.json missing")
+    else:
+        try:
+            s0 = json.loads(st0_idx.read_text(encoding="utf-8"))
+            if not isinstance(s0, dict) or not isinstance(s0.get("stations"), dict):
+                errs.append("stage0-index.json: missing stations map")
+        except ValueError as e:
+            errs.append(f"stage0-index.json invalid ({e})")
+    total_files = sum(1 for p in DIST.rglob("*") if p.is_file())
+    if total_files >= 19800:
+        errs.append(f"dist file count {total_files} approaches Cloudflare Pages 20,000 hard limit")
     errs += check_zero_download(DIST)
     errs += check_plain_language(DIST)
     errs += check_fonts(DIST)
@@ -245,7 +258,7 @@ def check_files() -> list[str]:
         errs.append("llms.txt: /compare/ missing")
     if "/data/" in llms:
         errs.append("llms.txt: still advertises /data/ downloads")
-    print(f"files: {len(pages)} html pages ({len(noindex_paths)} noindex), {n_ld} JSON-LD blocks, {len(locs)} sitemap URLs, {len(errs)} problems")
+    print(f"files: {len(pages)} html pages ({len(noindex_paths)} noindex), {total_files} total static files, {n_ld} JSON-LD blocks, {len(locs)} sitemap URLs, {len(errs)} problems")
     return errs
 
 

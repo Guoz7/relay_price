@@ -25,7 +25,7 @@ concurrency:
 jobs:
   refresh-build-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
       - name: Refresh public station pricing (read-only)
         env:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
-        run: python tools/refresh.py fetch --workers 64 --deadline 1800
+        run: python tools/refresh.py fetch --workers 96 --deadline 2100
 
       - name: Sync official model specs & authoritative leaderboards (non-fatal)
         run: |

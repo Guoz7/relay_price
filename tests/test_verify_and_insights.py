@@ -439,9 +439,98 @@ class VerifyAndInsightsTests(unittest.TestCase):
     def test_app_js_passes_node_check(self):
         import subprocess
         root = Path(__file__).resolve().parent.parent
-        for rel in ("assets/app.js", "functions/api/verify.js"):
+        for rel in ("assets/app.js", "functions/api/verify.js", "functions/site/[[slug]].js"):
             r = subprocess.run(["node", "--check", str(root / rel)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, msg=f"{rel}: {r.stderr}")
+
+    def test_stage0_index_and_dynamic_pages_function(self):
+        import subprocess
+        import tempfile
+        root = Path(__file__).resolve().parent.parent
+        fn_path = (root / "functions" / "site" / "[[slug]].js").as_uri()
+        old_dist = B.DIST
+        with tempfile.TemporaryDirectory() as td:
+            B.DIST = Path(td)
+            try:
+                site = DummySite()
+                site.asset_ver = "testver"
+                site.name = "API 比价雷达"
+                site.base = "https://agentied.work"
+                closed = {
+                    "sub2.example": {
+                        "display_name": "Sub2 <Demo>",
+                        "http_status": 404,
+                        "system": "sub2api",
+                        "gateway_ok": True,
+                        "gateway_url": "https://api.sub2.example",
+                        "last_attempt_at": datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+                    },
+                    "waf.example": {
+                        "display_name": "waf.example",
+                        "http_status": 403,
+                        "system": "waf-or-closed",
+                        "gateway_ok": False,
+                        "gateway_url": "https://waf.example",
+                        "last_attempt_at": datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+                    },
+                }
+                B.build_closed_station_pages(site, closed)
+                idx_file = Path(td) / "stage0-index.json"
+                self.assertTrue(idx_file.exists())
+                doc = json.loads(idx_file.read_text(encoding="utf-8"))
+                self.assertEqual(doc["count"], 2)
+                self.assertIn("sub2.example", doc["stations"])
+                self.assertEqual(doc["stations"]["sub2.example"][2], "sub2api")
+
+                harness = (
+                    f"import fs from 'node:fs';\n"
+                    f"import {{ onRequestGet }} from {json.dumps(fn_path)};\n"
+                    f"const raw = fs.readFileSync({json.dumps(str(idx_file))}, 'utf8');\n"
+                    f"const makeCtx = (slug, nextStatus) => ({{\n"
+                    f"  request: new Request('https://agentied.work/site/' + slug + '/'),\n"
+                    f"  params: {{ slug: [slug] }},\n"
+                    f"  next: async () => new Response(nextStatus === 200 ? 'STATIC_OK' : 'NOT_FOUND', {{ status: nextStatus }}),\n"
+                    f"  env: {{ ASSETS: {{ fetch: async () => new Response(raw, {{ status: 200 }}) }} }},\n"
+                    f"}});\n"
+                    f"const rStatic = await onRequestGet(makeCtx('sub2.example', 200));\n"
+                    f"const rSub = await onRequestGet(makeCtx('sub2.example', 404));\n"
+                    f"const rMiss = await onRequestGet(makeCtx('unknown.example', 404));\n"
+                    f"console.log(JSON.stringify({{\n"
+                    f"  staticStatus: rStatic.status, staticBody: await rStatic.text(),\n"
+                    f"  subStatus: rSub.status, subBody: await rSub.text(),\n"
+                    f"  missStatus: rMiss.status\n"
+                    f"}}));\n"
+                )
+                r = subprocess.run(["node", "--input-type=module", "-e", harness], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, msg=r.stderr)
+                out = json.loads(r.stdout)
+                self.assertEqual(out["staticStatus"], 200)
+                self.assertEqual(out["staticBody"], "STATIC_OK")
+                self.assertEqual(out["subStatus"], 200)
+                self.assertIn("Sub2 &lt;Demo&gt;", out["subBody"])
+                self.assertNotIn("Sub2 <Demo>", out["subBody"])
+                self.assertIn("Stage 0 · 仅建档", out["subBody"])
+                self.assertIn("Sub2API", out["subBody"])
+                self.assertIn("/verify/?station=sub2.example#kv-section", out["subBody"])
+                self.assertIn("/leaderboard/", out["subBody"])
+                self.assertEqual(out["missStatus"], 404)
+            finally:
+                B.DIST = old_dist
+
+    def test_model_groups_json_escapes_html_tags(self):
+        q = self._q("html.test", "claude-opus-4-6", "standard", 1.0)
+        q.all_groups = [
+            {"group": "g1", "ratio": 1, "in_cny": 1.0, "out_cny": 2.0, "caveats": [],
+             "desc": "<p>按次收费<em>详情</em></p><table><tr><td>x"},
+            {"group": "g2", "ratio": 2, "in_cny": 2.0, "out_cny": 4.0, "caveats": [], "desc": "普通分组"},
+        ]
+        html = B._model_groups_json([q])
+        self.assertNotIn("<table", html)
+        self.assertNotIn("<p>", html)
+        self.assertIn("按次收费 详情", html)
+        ld = B.jsonld({"name": "<table>evil"})
+        self.assertNotIn("<table>", ld)
+        self.assertIn("\\u003ctable>", ld)
 
     def test_app_js_sort_first_desc_and_unknown_last(self):
         import re, subprocess

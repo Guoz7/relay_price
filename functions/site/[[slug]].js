@@ -1,0 +1,144 @@
+// Cloudflare Pages Function: dynamic Stage 0 archive pages for `/site/<domain>/`.
+// Static Stage 1 priced station pages (`dist/site/<domain>/index.html`) are served directly by CDN first;
+// this handler only renders Stage 0 (closed / Sub2API without public plaza / live gateway) profiles
+// from `/stage0-index.json`, eliminating Cloudflare Pages' 20,000 static-file ceiling for long-tail stations.
+
+let _cachedIndex = null;
+let _cachedAt = 0;
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+const SYS_LABELS = {
+  "sub2api": "Sub2API",
+  "new-api": "New API",
+  "rix-api": "Rix API",
+  "api-gateway": "兼容 OpenAI 网关",
+  "waf-or-closed": "鉴权 / WAF 拦截",
+};
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function loadIndex(context) {
+  const now = Date.now();
+  if (_cachedIndex && now - _cachedAt < CACHE_TTL_MS) return _cachedIndex;
+  const url = new URL("/stage0-index.json", context.request.url);
+  const res = await context.env.ASSETS.fetch(url);
+  if (!res.ok) return null;
+  _cachedIndex = await res.json();
+  _cachedAt = now;
+  return _cachedIndex;
+}
+
+function renderStage0Html(dom, rec, meta) {
+  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst]
+  const name = (rec[0] || dom).trim() || dom;
+  const code = Number(rec[1] || 0);
+  const sysKey = String(rec[2] || "");
+  const gwOk = Boolean(rec[3]);
+  const gwUrl = String(rec[4] || ("https://" + dom));
+  const lastAt = String(rec[5] || "—");
+
+  const sysTxt = SYS_LABELS[sysKey] || "";
+  const sysBadge = sysTxt ? ` <span class="badge info">${esc(sysTxt)}</span>` : "";
+  let reason = `未公开匿名报价（HTTP ${code || "—"}）`;
+  if (code === 401) reason = "价格页要求登录鉴权（HTTP 401）";
+  else if (code === 403) reason = "接口开启访问拦截或 WAF（HTTP 403）";
+  else if (gwOk) reason = "已核验 API 网关存活（未开放匿名价格）";
+
+  const siteName = meta.site_name || "API 比价雷达";
+  const baseUrl = (meta.base_url || "https://agentied.work").replace(/\/+$/, "");
+  const ver = meta.asset_ver ? `?v=${esc(meta.asset_ver)}` : "";
+  const builtAt = meta.built_at || lastAt;
+  const canonical = `${baseUrl}/site/${encodeURIComponent(dom)}/`;
+  const title = `${name} 靠谱吗？站点档案（未公开报价 · Stage 0） | ${siteName}`;
+  const desc = `${name}（${dom}）AI API 中转站基础档案：${reason}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。`;
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(desc)}">
+<link rel="canonical" href="${esc(canonical)}">
+<meta name="robots" content="noindex,follow">
+<meta name="theme-color" content="#0b5fff">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="stylesheet" href="/assets/style.css${ver}">
+<script>try{var t=localStorage.getItem("rc_theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="/"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 12L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>${esc(siteName)}</span></a>
+    <div class="search" role="search">
+      <input id="q" type="search" placeholder="搜中转站名或模型，如 老张 / deepseek-v4.1-flash" autocomplete="off" aria-label="搜中转站或模型">
+      <div id="sug" class="sug" hidden></div>
+    </div>
+    <nav class="nav">
+      <a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/verify/">验真</a><a href="/stations/">排行</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a><a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a>
+      <button id="theme" class="icon-btn" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<nav class="crumbs" aria-label="面包屑"><a href="/">首页</a> / <a href="/stations/">站点排行</a> / <span>${esc(dom)}</span></nav>
+<section class="hero sm">
+  <p class="eyebrow">站点档案 · Stage 0 · 仅建档</p>
+  <h1>${esc(name)} 靠谱吗？ <small>仅建档 · 未公开报价</small></h1>
+  <p class="lead"><span class="stage s0">Stage 0 · 仅建档</span>${sysBadge} <span class="badge warn">${esc(reason)}</span></p>
+  <p class="st-meta"><a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">上传我的 Key 测这家站 →</a> <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问原站 →</a></p>
+</section>
+<div class="callout">
+  <p><b>为什么这里没有公开价目表？</b> 本站只采集匿名只读公开价格接口，绝不登录或绕过验证码/WAF。最近一次巡检（${esc(lastAt)} 北京时间）确认 <code>${esc(gwUrl)}</code> 属于 <b>${esc(sysTxt || "中转站")}</b>，但未开放匿名报价，因此按 <b>Stage 0</b> 保留基础档案，不参与价格对比和榜单评分。</p>
+  <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>
+</div>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>没有经过真实调用实测的站点最高只给 B 级（74 分），实测达标才能拿到 A / S 级。大额充值前请先小额测试。</p>
+    <p>索引生成于 ${esc(builtAt)}（北京时间）· <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/en/">English</a> · <a href="/sitemap.xml">Sitemap</a></p>
+  </div>
+</footer>
+<script src="/assets/app.js${ver}" defer></script>
+</body>
+</html>`;
+}
+
+export async function onRequestGet(context) {
+  // Let static Stage 1 station pages (`dist/site/<domain>/index.html`) always take priority.
+  const staticRes = await context.next();
+  if (staticRes && staticRes.status !== 404) {
+    return staticRes;
+  }
+  const slug = context.params && context.params.slug;
+  const parts = Array.isArray(slug) ? slug.filter(Boolean) : (slug ? [slug] : []);
+  if (parts.length !== 1) return staticRes;
+
+  let dom = "";
+  try {
+    dom = decodeURIComponent(parts[0]).trim().toLowerCase();
+  } catch {
+    return staticRes;
+  }
+  if (!dom || dom.includes("/") || dom.includes("..")) return staticRes;
+
+  const idx = await loadIndex(context);
+  const rec = idx && idx.stations ? idx.stations[dom] : null;
+  if (!rec) return staticRes;
+
+  const html = renderStage0Html(dom, rec, idx);
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=1800",
+    },
+  });
+}

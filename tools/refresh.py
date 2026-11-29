@@ -46,6 +46,19 @@ HUB_DB = ROOT.parent / "priceai-research" / "data" / "relay-hub.sqlite3"
 CONFIG = ROOT / "config.json"
 
 MAX_BYTES = 12_000_000
+_OPENER_LOCK = __import__("threading").Lock()
+_SSL_CTX: ssl.SSLContext | None = None
+_OPENER: urllib.request.OpenerDirector | None = None
+
+
+def _get_opener() -> urllib.request.OpenerDirector:
+    global _SSL_CTX, _OPENER
+    if _OPENER is None:
+        with _OPENER_LOCK:
+            if _OPENER is None:
+                _SSL_CTX = ssl.create_default_context()
+                _OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_SSL_CTX))
+    return _OPENER
 
 
 @contextlib.contextmanager
@@ -130,10 +143,10 @@ def _get(url: str, ua: str, timeout: float, extra_headers: dict[str, str] | None
     if extra_headers:
         hdrs.update(extra_headers)
     req = urllib.request.Request(url, headers=hdrs)
-    ctx = ssl.create_default_context()
+    opener = _get_opener()
     try:
         deadline = time.time() + timeout * 4  # hard cap for slow-drip responses
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        with opener.open(req, timeout=timeout) as r:
             chunks, size = [], 0
             while True:
                 if time.time() > deadline:
@@ -244,6 +257,7 @@ def verify_gateway(
     timeout: float,
     first_res: dict[str, Any] | None = None,
     extra_hosts: list[str] | None = None,
+    dead_hosts: set[str] | None = None,
 ) -> dict[str, Any] | None:
     """Confirm whether a non-priced domain is a real live AI API relay (for Stage 0 archive)."""
     first_res = first_res or {}
@@ -264,19 +278,27 @@ def verify_gateway(
             "http_status": pr_code or 404,
             "site_name": str(st_obj.get("system_name") or "")[:40] or None,
         }
-    t_gw = min(float(timeout), 5.0)
+    dead: set[str] = {h.lower() for h in (dead_hosts or ()) if h}
+    if st_code is None and pr_code is None and (first_res.get("status_error") or first_res.get("pricing_error")):
+        dead.add(domain.lower())
+    t_gw = min(float(timeout), 4.0)
     hosts = list(dict.fromkeys([*(extra_hosts or [])[:3], domain, f"api.{domain}"]))
     for h in hosts:
-        if not h:
+        if not h or h.lower() in dead:
             continue
-        sub_st = _sub2api_status(f"https://{h}", ua, t_gw)
-        if sub_st is not None:
-            return {
-                "system": "sub2api",
-                "gateway_url": f"https://{h}",
-                "http_status": 404 if pr_code in (None, 404) else pr_code,
-                "site_name": sub_st.get("system_name"),
-            }
+        sc, sb, _ = _get(f"https://{h}/api/v1/settings/public", ua, t_gw)
+        if sc is None:
+            dead.add(h.lower())
+            continue
+        if sc == 200 and sb:
+            sj = _json(sb)
+            if isinstance(sj, dict) and sj.get("code") == 0 and isinstance(sj.get("data"), dict):
+                return {
+                    "system": "sub2api",
+                    "gateway_url": f"https://{h}",
+                    "http_status": 404 if pr_code in (None, 404) else pr_code,
+                    "site_name": str(sj["data"].get("site_name") or "Sub2API")[:40],
+                }
         mc, mb, _ = _get(f"https://{h}/v1/models", ua, t_gw)
         if mc in (200, 401, 403) and mb:
             bs = mb[:1000].decode("utf-8", errors="replace")
@@ -316,7 +338,10 @@ def fetch_one(
     sj = _json(st_body) if st_body else None
     if isinstance(sj, dict):
         status = sj.get("data") if isinstance(sj.get("data"), dict) else sj
-    pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra) if extra else _get(pricing_url, ua, timeout)
+    if st_code is None and not auth and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
+        pr_code, pr_body, pr_err = None, b"", st_err
+    else:
+        pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra) if extra else _get(pricing_url, ua, timeout)
     pricing = None
     system = None
     pj = _json(pr_body) if pr_body else None
@@ -466,6 +491,22 @@ def _slim_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def _fetch_one_with_gateway(
+    domain: str,
+    ua: str,
+    timeout: float,
+    pricing_url: str | None = None,
+    auth: dict[str, Any] | None = None,
+    prev_gateway_ok: bool = False,
+    prev_gateway_url: str | None = None,
+) -> dict[str, Any]:
+    res = fetch_one(domain, ua, timeout, pricing_url, auth)
+    if res.get("pricing") is None and res.get("pricing_http") not in (401, 403) and prev_gateway_ok:
+        gw_host = urlsplit(str(prev_gateway_url or "")).hostname
+        res["gateway"] = verify_gateway(domain, ua, timeout, first_res=res, extra_hosts=[gw_host] if gw_host else None)
+    return res
+
+
 def cmd_fetch(args: argparse.Namespace) -> None:
     cfg = load_config()
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
@@ -490,7 +531,15 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     t0 = time.time()
     endpoints = load_endpoints()
     with nowait_pool(args.workers) as ex:
-        futs = {ex.submit(fetch_one, d, ua, args.timeout, endpoints.get(d), auth_targets.get(d)): d for d in domains}
+        futs = {
+            ex.submit(
+                _fetch_one_with_gateway,
+                d, ua, args.timeout, endpoints.get(d), auth_targets.get(d),
+                bool((state.get(d) or {}).get("last_gateway_ok")),
+                (state.get(d) or {}).get("last_gateway_url"),
+            ): d
+            for d in domains
+        }
         for i, fut in enumerate(safe_completed(futs, args.deadline), 1):
             d = futs[fut]
             try:
@@ -529,8 +578,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 if res.get("pricing_http") in (401, 403):
                     st["last_gateway_ok"] = True
                 elif st.get("last_gateway_ok"):
-                    gw_host = urlsplit(str(st.get("last_gateway_url") or "")).hostname
-                    gw = verify_gateway(d, ua, args.timeout, first_res=res, extra_hosts=[gw_host] if gw_host else None)
+                    gw = res.get("gateway")
                     if gw:
                         st["last_gateway_ok"] = True
                         st["last_system"] = gw.get("system") or st.get("last_system")
