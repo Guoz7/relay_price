@@ -125,6 +125,70 @@ class StationRegistryTests(unittest.TestCase):
         ])
         self.assertEqual(calls[1][2], "Bearer eyJ_SHORT_JWT")
 
+    def test_observer_email_for_and_extract_verification_code(self):
+        self.assertEqual(
+            SR.observer_email_for({"email": "obs@gmail.com", "plus_alias": True}, "docode.cc", "a1b2"),
+            "obs+obsa1b2@gmail.com",
+        )
+        self.assertEqual(
+            SR.observer_email_for({"email": "obs@gmail.com", "catchall_domain": "mail.obs.dev"}, "docode.cc", "a1b2"),
+            "obs.docodecc.a1b2@mail.obs.dev",
+        )
+        self.assertEqual(
+            SR.observer_email_for({"email": "obs@gmail.com", "plus_alias": False}, "docode.cc", "a1b2"),
+            "obs@gmail.com",
+        )
+        self.assertEqual(
+            SR.extract_verification_code("【Demo】注册验证码", "<p>版权 2026 https://demo.cc/20261130 您的验证码是：<b>482910</b>，5 分钟内有效</p>"),
+            "482910",
+        )
+        self.assertEqual(
+            SR.extract_verification_code("Verify your email", "Your verification code for Demo 2026 is A7K9P2."),
+            "A7K9P2",
+        )
+        self.assertIsNone(SR.extract_verification_code("Welcome 2026", "<p>See https://demo.cc for 2026 updates.</p>"))
+
+    def test_onboard_one_email_happy_and_captcha_skip(self):
+        from unittest import mock
+
+        email_cfg = {"imap_host": "imap.test", "email": "obs@gmail.com", "password": "pw", "plus_alias": True}
+        req_log: list[tuple[str, str]] = []
+
+        def fake_req_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                req_log.append((method, path))
+                if path.startswith("/api/verification"):
+                    if "cap" in domain:
+                        return 400, {"success": False, "message": "Turnstile captcha token required"}, ""
+                    return 200, {"success": True, "message": ""}, ""
+                if path == "/api/user/register":
+                    self.assertEqual(payload["verification_code"], "839201")
+                    self.assertIn("+obs", payload["email"])
+                    return 200, {"success": True}, ""
+                return 200, {"success": True}, ""
+            return _req
+
+        with mock.patch.object(SR, "_make_station_req", side_effect=fake_req_factory):
+            with mock.patch.object(SR, "poll_imap_code", return_value="839201"):
+                with mock.patch.object(SR, "_complete_observer_onboard", return_value={"domain": "mail.test", "ok": True, "auth_kind": "token", "models": 12, "auth": {"access_token": "tok"}}):
+                    ok_res = SR._onboard_one_email("mail.test", email_cfg, "UA", 5.0)
+                    cap_res = SR._onboard_one_email("cap.test", email_cfg, "UA", 5.0)
+        self.assertTrue(ok_res["ok"])
+        self.assertFalse(cap_res["ok"])
+        self.assertIn("skipped_captcha", cap_res["reason"])
+        self.assertIn(("POST", "/api/user/register"), req_log)
+
+    def test_cmd_onboard_email_unconfigured_exits_cleanly(self):
+        import argparse
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            old_ef = SR.EMAIL_OBSERVER_FILE
+            SR.EMAIL_OBSERVER_FILE = Path(td) / "missing.json"
+            try:
+                SR.cmd_onboard_email(argparse.Namespace(workers=1, timeout=2.0, code_timeout=5.0, deadline=10.0, limit=0, only=None))
+            finally:
+                SR.EMAIL_OBSERVER_FILE = old_ef
+
 
 if __name__ == "__main__":
     unittest.main()

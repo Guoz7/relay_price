@@ -629,6 +629,7 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
         {
             "topup_price": price,
             "topup_note": price_note,
+            "verified_topup_cny": bool(isinstance(status, dict) and status.get("verified_topup_cny")),
             "groups": [
                 {
                     "name": g,
@@ -883,6 +884,15 @@ def topup_mode(price: float | None, fx: float | None) -> str:
 
 
 TOPUP_MODE_LABELS = {"discount": "折价额度", "fx": "按汇率直充", "custom": "自定义比例", "unknown": "未公开"}
+
+
+def topup_provenance(st: dict[str, Any], stage: int = 1) -> tuple[str, str, str]:
+    """Return (label, badge_cls, tooltip) distinguishing verified real-topup rates from station-declared numbers."""
+    if st.get("verified_topup_cny") or stage == 2:
+        return ("实充已核实", "ok", "已按真实充值账单核验人民币口径")
+    if st.get("topup_price") is not None:
+        return ("站内标称", "", "按站点公开接口标称充值比例折算，大额充值前请核对发卡或充值页实付汇率")
+    return ("汇率未公开", "warn", "站点未公开充值比例，暂无法折算确切人民币实付价")
 
 
 def _opt_bool(st: dict[str, Any], key: str) -> bool | None:

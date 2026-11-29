@@ -61,6 +61,7 @@ jobs:
           python tools/model_benchmarks.py || true
           python tools/model_specs.py || true
           python tools/verifications.py sync-external || true
+          python tools/intel.py --rdap-only --workers 24 --deadline 120 || true
 
       - name: Build static site & sync README rankings
         run: python tools/build.py

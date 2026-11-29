@@ -201,17 +201,34 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
             if sn not in by_source:
                 by_source[sn] = ev
 
-        # Latest per model across all sources (latest-wins!)
+        # Latest per model across all sources (latest-wins per canonical model!), plus latest domain-level record if newer
         by_model: dict[str, dict[str, Any]] = {}
+        latest_dom_ev: dict[str, Any] | None = None
         for ev in ordered:
             m = ev.get("model") or ""
-            if m and m not in by_model:
-                by_model[m] = ev
+            if m:
+                if m not in by_model:
+                    by_model[m] = ev
+            elif latest_dom_ev is None:
+                latest_dom_ev = ev
 
-        latest_overall = ordered[0]
         latest_self = next((ev for ev in ordered if ev["source_type"] == "self_probe"), None)
         latest_ext = [ev for ev in by_source.values() if ev["source_type"] == "external_attestation"]
         latest_ext.sort(key=_rank_newest, reverse=True)
+
+        # Current active records: per-model latest-wins + latest domain-level check
+        active_records = list(by_model.values()) + ([latest_dom_ev] if latest_dom_ev else [])
+        bad_sev = {"fake": 3, "downgraded": 2, "suspect": 1}
+        active_bad = sorted(
+            [ev for ev in active_records if ev["verdict"] in bad_sev],
+            key=lambda ev: (bad_sev[ev["verdict"]], _rank_newest(ev)),
+            reverse=True,
+        )
+        # If a newer self_probe cleared the domain, let self_probe win; otherwise surface worst active un-cleared model flag
+        if active_bad and not (latest_self and latest_self["verdict"] in ("authentic", "verified_live") and _rank_newest(latest_self) > _rank_newest(active_bad[0])):
+            latest_overall = active_bad[0]
+        else:
+            latest_overall = ordered[0]
 
         # Detect whether domain verdict ever changed across historical records (e.g. authentic -> fake)
         distinct_verdicts = []
@@ -220,8 +237,8 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
                 distinct_verdicts.append(ev["verdict"])
         verdict_flipped = len(distinct_verdicts) > 1
 
-        # If any *current* latest source flags suspect/downgraded/fake within same freshness tier, surface warning
-        active_verdicts = {ev["verdict"] for ev in by_source.values()}
+        # Surface whether any active latest-wins record flags suspect/downgraded/fake
+        active_verdicts = {ev["verdict"] for ev in active_records}
         has_active_flag = bool(active_verdicts & {"fake", "downgraded", "suspect"})
 
         verdict_counts[latest_overall["verdict"]] += 1
@@ -454,6 +471,88 @@ def fetch_routerhubs_attestations(ua: str, timeout: float = 10.0) -> list[dict[s
     return parse_routerhubs_html(body.decode("utf-8", "replace"), day_ts)
 
 
+def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
+    """Parse AIAPIPK public `/api/arena/board` verification JSON into structured external_attestation events."""
+    if not isinstance(doc, dict):
+        return []
+    board_ts = str(doc.get("updatedAt") or fallback_ts or R.now_iso())
+    day_ts = f"{board_ts[:10]}T00:00:00+00:00" if len(board_ts) >= 10 and board_ts[4:5] == "-" else norm_iso(board_ts)
+    events: list[dict[str, Any]] = []
+    for r in doc.get("rows") or []:
+        if not isinstance(r, dict):
+            continue
+        dom = norm_domain(str(r.get("domain") or r.get("baseUrl") or ""))
+        if not dom or "." not in dom:
+            continue
+        raw_v = str(r.get("verdict") or "").strip().lower()
+        av24 = r.get("availability24h")
+        fraud = int(r.get("billingFraud24h") or 0)
+        iq_pass = r.get("iq7dPassed")
+        iq_tot = r.get("iq7dTotal")
+        fake_stream = bool(r.get("fakeStreamFlag"))
+        la = r.get("latestAudit") if isinstance(r.get("latestAudit"), dict) else {}
+        cache_rate = la.get("cacheHitRate")
+        if raw_v == "billing_fraud" or fraud > 0 or fake_stream or la.get("billingFraud"):
+            verdict = "fake"
+            v_desc = f"检出计费/虚报Token异常（24h 异常 {fraud} 次）"
+        elif raw_v == "suspect_downgrade" or la.get("verdict") == "suspect_downgrade":
+            verdict = "downgraded"
+            v_desc = "疑似降智/缩水"
+        elif raw_v == "recommended":
+            verdict = "authentic"
+            v_desc = "AIAPIPK 综合体检推荐可用"
+        elif raw_v == "error" or (isinstance(av24, (int, float)) and av24 < 80.0):
+            verdict = "suspect"
+            v_desc = "24h 可用率偏低或服务异常"
+        elif raw_v == "fluctuating":
+            verdict = "verified_live" if (isinstance(av24, (int, float)) and av24 >= 85.0 and fraud == 0) else "suspect"
+            v_desc = "24h 可用率观测中（偶发波动）"
+        else:
+            continue
+        model = str(r.get("canonicalModel") or r.get("modelName") or "")
+        grp = str(r.get("groupName") or "")
+        bits = [v_desc]
+        if isinstance(av24, (int, float)):
+            bits.append(f"24h 可用率 {av24:.1f}%")
+        if isinstance(iq_tot, int) and iq_tot > 0 and isinstance(iq_pass, int):
+            bits.append(f"7d 智商 {iq_pass}/{iq_tot}")
+        if isinstance(cache_rate, (int, float)):
+            bits.append(f"真缓存命中 {cache_rate:.0%}")
+        ts_raw = str(la.get("createdAt") or "").strip() or day_ts
+        events.append(make_event(
+            domain=dom,
+            model=model,
+            group=grp,
+            verdict=verdict,
+            source_type="external_attestation",
+            source_name="aiapipk",
+            verified_at=ts_raw,
+            tier=f"external_{r.get('track') or 'arena'}",
+            summary=f"AIAPIPK 盲测（{model}）：{' · '.join(bits)}",
+            metrics={
+                "uptime_24h": round(float(av24), 2) if isinstance(av24, (int, float)) else None,
+                "billing_fraud_24h": fraud,
+                "iq_passed": iq_pass,
+                "iq_total": iq_tot,
+                "cache_hit_rate": round(float(cache_rate), 4) if isinstance(cache_rate, (int, float)) else None,
+            },
+            proof_url="https://aiapipk.com/",
+        ))
+    return events
+
+
+def fetch_aiapipk_attestations(ua: str, timeout: float = 10.0) -> list[dict[str, Any]]:
+    """Read-only fetch of AIAPIPK public arena verification JSON (zero login, zero bypass)."""
+    code, body, _ = R._get("https://aiapipk.com/api/arena/board", ua, timeout)
+    if code != 200 or not body:
+        return []
+    try:
+        doc = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return []
+    return parse_aiapipk_board(doc)
+
+
 def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
     """Bridge local `data/probes.json` (Stage 2 self-probe aggregator) into verification events."""
     p = (data_dir or DATA) / "probes.json"
@@ -507,14 +606,16 @@ def cmd_sync_external(args: argparse.Namespace) -> None:
     evs: list[dict[str, Any]] = []
     hv = fetch_hvoyai_attestations(ua, args.timeout)
     rh = fetch_routerhubs_attestations(ua, args.timeout)
+    pk = fetch_aiapipk_attestations(ua, args.timeout)
     evs.extend(hv)
     evs.extend(rh)
+    evs.extend(pk)
     added = append_events(evs)
     all_evs = load_events()
     latest = reduce_ledger(all_evs)
     save_latest(latest)
     print(json.dumps({
-        "fetched": {"hvoyai": len(hv), "routerhubs": len(rh)},
+        "fetched": {"hvoyai": len(hv), "routerhubs": len(rh), "aiapipk": len(pk)},
         "added_new_events": added,
         "total_events": latest["total_events"],
         "verified_stations": latest["verified_stations"],

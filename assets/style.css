@@ -1090,3 +1090,33 @@ html[data-theme=dark] .ms-card:hover{box-shadow:0 8px 24px rgba(0,0,0,.42)}
   .ms-tab,.ms-card{transition:none}
   .ms-card:hover,.ms-tab:active{transform:none}
 }
+/* 30s Onboarding Wizard, Risk Radar (/trust/), Trial Zone (/trial/) & Peer Box */
+.wiz-box{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+.wiz-step{margin-bottom:12px}
+.wiz-lbl{display:block;font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:6px}
+.wiz-tip{margin:10px 0 12px;font-size:13px;color:var(--ink2);padding:8px 12px;background:var(--surface2);border-radius:8px;border-left:3px solid var(--accent)}
+.wiz-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.wiz-card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--surface2);display:flex;flex-direction:column;gap:6px}
+.wiz-ch{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wiz-cn{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:16px;font-weight:700}
+.wiz-cn code{font-size:12.5px;color:var(--ink3);font-weight:400}
+.wiz-cm,.wiz-cp{margin:0;font-size:13px;color:var(--ink2)}
+.wiz-ct{display:flex;flex-wrap:wrap;gap:5px;min-height:22px}
+.wiz-ca{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.wiz-code-wrap{border:1px solid var(--line);border-radius:10px;background:var(--surface2);padding:10px 14px}
+.wiz-code-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+.wiz-code-acts{display:flex;gap:8px;flex-wrap:wrap}
+.wiz-code-wrap pre{margin:0;overflow:auto;font-size:12.5px;line-height:1.55;color:var(--ink)}
+.trust-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.trust-c{border-top:3px solid var(--line2)}
+.trust-c.ok{border-top-color:var(--ok)}.trust-c.warn{border-top-color:var(--warn)}.trust-c.danger{border-top-color:var(--danger)}
+.trust-ch{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.trust-ch h3{margin:0 0 4px}
+.trial-sigs{display:flex;flex-wrap:wrap;gap:4px}
+.trial-t{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.peer-box{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
+.peer-bh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:13.5px}
+.peer-bl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.peer-it{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.peer-it:hover{border-color:var(--accent);text-decoration:none}
+@media (max-width:860px){.wiz-cards,.trust-grid,.peer-bl{grid-template-columns:1fr}}

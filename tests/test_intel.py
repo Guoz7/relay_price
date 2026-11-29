@@ -1,0 +1,61 @@
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import intel as I  # noqa: E402
+
+
+class IntelTests(unittest.TestCase):
+    def test_parse_rdap_bootstrap_maps_tlds_and_normalizes_slash(self):
+        doc = {
+            "services": [
+                [["com", "net"], ["http://fallback.test/v1", "https://rdap.verisign.com/com/v1"]],
+                [[".top"], ["https://rdap.zdnsgtld.com/top/"]],
+            ]
+        }
+        m = I.parse_rdap_bootstrap(doc)
+        self.assertEqual(m["com"], "https://rdap.verisign.com/com/v1/")
+        self.assertEqual(m["net"], "https://rdap.verisign.com/com/v1/")
+        self.assertEqual(m["top"], "https://rdap.zdnsgtld.com/top/")
+        self.assertEqual(I._rdap_base_for("api.example.com", m), "https://rdap.verisign.com/com/v1/")
+        self.assertIsNone(I._rdap_base_for("example.unknown", m))
+
+    def test_parse_rdap_domain_extracts_dates_age_and_registrar(self):
+        now = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+        rdap = {
+            "events": [
+                {"eventAction": "registration", "eventDate": "2024-11-30T00:00:00Z"},
+                {"eventAction": "expiration", "eventDate": "2027-11-30T00:00:00Z"},
+            ],
+            "entities": [
+                {
+                    "roles": ["registrar"],
+                    "vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Cloudflare, Inc."]]],
+                }
+            ],
+        }
+        got = I.parse_rdap_domain(rdap, now)
+        self.assertEqual(got["domain_registered_at"], "2024-11-30")
+        self.assertEqual(got["domain_expires_at"], "2027-11-30")
+        self.assertEqual(got["domain_age_days"], 730)
+        self.assertEqual(got["registrar"], "Cloudflare, Inc.")
+
+    def test_parse_cnnic_whois_extracts_dates_and_registrar(self):
+        now = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+        raw = (
+            "Domain Name: example.cn\n"
+            "Sponsoring Registrar: 阿里云计算有限公司（万网）\n"
+            "Registration Time: 2023-05-01 10:00:00\n"
+            "Expiration Time: 2028-05-01 10:00:00\n"
+        )
+        got = I.parse_cnnic_whois(raw, now)
+        self.assertEqual(got["domain_registered_at"], "2023-05-01")
+        self.assertEqual(got["domain_expires_at"], "2028-05-01")
+        self.assertEqual(got["registrar"], "阿里云计算有限公司（万网）")
+        self.assertGreater(got["domain_age_days"], 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -81,6 +81,59 @@ class VerificationLedgerTests(unittest.TestCase):
         self.assertEqual(by_d["302.ai"]["verdict"], "suspect")
         self.assertEqual(by_d["aihubmix.com"]["verdict"], "verified_live")
 
+    def test_parse_aiapipk_and_worst_active_flag_not_masked_by_sibling_model(self):
+        board = {
+            "updatedAt": "2026-11-29T18:52:09Z",
+            "rows": [
+                {
+                    "domain": "bad.test",
+                    "canonicalModel": "claude-opus-5-5",
+                    "groupName": "default",
+                    "verdict": "billing_fraud",
+                    "availability24h": 100,
+                    "billingFraud24h": 2,
+                    "iq7dPassed": 0,
+                    "iq7dTotal": 1,
+                    "latestAudit": {"createdAt": "2026-11-29T08:28:01Z", "cacheHitRate": 0.98},
+                },
+                {
+                    "domain": "bad.test",
+                    "canonicalModel": "gpt-6.2-sol",
+                    "groupName": "default",
+                    "verdict": "fluctuating",
+                    "availability24h": 88.9,
+                    "billingFraud24h": 0,
+                    "iq7dPassed": 1,
+                    "iq7dTotal": 1,
+                    "latestAudit": {"createdAt": "2026-11-29T08:31:21Z"},
+                },
+                {
+                    "domain": "good.test",
+                    "canonicalModel": "gpt-6.1-sol",
+                    "groupName": "default",
+                    "verdict": "recommended",
+                    "availability24h": 95.0,
+                    "billingFraud24h": 0,
+                    "iq7dPassed": 5,
+                    "iq7dTotal": 6,
+                    "latestAudit": {"createdAt": "2026-11-29T09:00:00Z"},
+                },
+            ],
+        }
+        evs = V.parse_aiapipk_board(board)
+        self.assertEqual(len(evs), 3)
+        reduced = V.reduce_ledger(evs)["stations"]
+        self.assertEqual(reduced["bad.test"]["verdict"], "fake")
+        self.assertEqual(reduced["good.test"]["verdict"], "authentic")
+        # If claude-opus-5-5 later passes a newer test, it supersedes fake and domain clears
+        fixed = V.make_event(
+            domain="bad.test", model="claude-opus-5-5", verdict="authentic",
+            source_type="external_attestation", source_name="aiapipk", verified_at="2026-11-30T01:00:00Z",
+        )
+        cleared = V.reduce_ledger(evs + [fixed])["stations"]["bad.test"]
+        self.assertEqual(cleared["verdict"], "authentic")
+        self.assertFalse(cleared["has_active_flag"])
+
     def test_build_and_stage0_function_render_persisted_verifications(self):
         import subprocess
         from datetime import datetime, timezone

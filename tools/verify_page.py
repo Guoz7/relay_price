@@ -494,6 +494,11 @@ BODY_TAIL = r"""</ol>
     } else {
       var stTxt = item.st === 2 ? '已实测认证' : (item.st === 3 ? '实测未达标' : '未实测最高 B 级');
       headBadge = '<span class="gr g'+esc(item.g)+'">'+esc(item.g)+'</span> <b class="sa-score">'+esc(item.sc)+' 分</b> <span class="badge'+(item.st===2?' ok':(item.st===3?' danger':''))+'">'+stTxt+'</span>';
+      if(item.ver){
+        var vMap = {authentic:['外部·验真通过','ok'],verified_live:['外部·实测可用','ok'],suspect:['外部·存在疑点','warn'],downgraded:['外部·疑似降智','danger'],fake:['外部·异常造假','danger']};
+        var vm = vMap[item.ver];
+        if(vm) headBadge += ' <span class="badge '+vm[1]+'">'+esc(vm[0])+(item.vs ? ' ('+esc(item.vs)+')' : '')+'</span>';
+      }
       if(item.pct != null) headBadge += ' <small class="muted">超过全网 '+item.pct+'% 站点</small>';
     }
 
@@ -510,12 +515,44 @@ BODY_TAIL = r"""</ol>
       var ag = fmtAge(item.age, item.sh);
       var upCls = item.up == null ? '' : (item.up >= 95 ? 'ok' : (item.up >= 80 ? 'warn' : 'danger'));
       var stCls = item.stab >= 90 ? 'ok' : (item.stab >= 70 ? 'warn' : 'danger');
+      var tpTxt = item.tp != null ? ('¥'+esc(item.tp)+'/$1 ('+(item.tpv?'实充已核实':'站内标称')+')') : '汇率未公开';
       kpis = '<div class="sa-kpis">'
         + '<div><small>开站资历 / 域名</small><b class="'+ag[1]+'">'+esc(ag[0])+'</b></div>'
         + '<div><small>近 30 天在线率</small><b class="'+upCls+'">'+(item.up == null ? '观测中' : (item.up + '%'))+'</b></div>'
-        + '<div><small>防暗涨稳定性</small><b class="'+stCls+'">'+item.stab+' / 100'+(item.sl ? ' · ' + esc(item.sl) : '')+'</b></div>'
+        + '<div><small>防暗涨与充值口径</small><b class="'+stCls+'">'+item.stab+'/100 · '+tpTxt+'</b></div>'
         + '<div><small>在售型号 / 分组</small><b>'+item.mc+' 款 / '+item.gc+' 组'+(item.cg ? '（含 '+item.cg+' 特殊组）' : '')+'</b></div>'
         + '</div>';
+    }
+
+    var peerHtml = '';
+    if(!isLive && stData && Array.isArray(stData.rows) && item.ep){
+      var rootOf = function(h){ var ps = String(h||'').toLowerCase().split('.'); return ps.length >= 2 ? ps.slice(-2).join('.') : ps.join('.'); };
+      var myRoot = rootOf(dom), myEp = String(item.ep || ''), wantEps = myEp.split('').filter(function(c){ return c==='a'||c==='r'||c==='o'; });
+      var peers = stData.rows.filter(function(r){
+        if(!r || r.d === dom || rootOf(r.d) === myRoot || Number(r.sc) < 58) return false;
+        if(r.ver === 'fake' || r.ver === 'downgraded' || r.ver === 'suspect') return false;
+        if(wantEps.length && !wantEps.some(function(c){ return String(r.ep||'').indexOf(c) >= 0; })) return false;
+        return (Number(r.sc) > Number(item.sc)) || (item.off != null && r.off != null && Number(r.off) < Number(item.off) * 0.92);
+      });
+      peers.sort(function(a, b){
+        var va = (a.ver==='authentic'||a.ver==='verified_live') ? 1 : 0, vb = (b.ver==='authentic'||b.ver==='verified_live') ? 1 : 0;
+        if(vb !== va) return vb - va;
+        var sa = (Number(a.sc)||0) - (a.off != null ? Number(a.off)/12 : 12), sb = (Number(b.sc)||0) - (b.off != null ? Number(b.off)/12 : 12);
+        return sb - sa;
+      });
+      peers = peers.slice(0, 2);
+      if(peers.length){
+        var cmpUrl = '/compare/?s=' + encodeURIComponent([dom].concat(peers.map(function(p){ return p.d; })).join(','));
+        peerHtml = '<div class="peer-box"><div class="peer-bh"><b>同协议平替参考（2 家独立站点）</b><a class="more" href="'+cmpUrl+'">并排对比差异 →</a></div><div class="peer-bl">'
+          + peers.map(function(p){
+              var diffTxt = (item.off != null && p.off != null && p.off < item.off)
+                ? ('比本站约低 ' + Math.round((1 - p.off / item.off) * 100) + '%')
+                : ('约官网 ' + (p.off != null ? (p.off < 10 ? '<1折' : (p.off/10).toFixed(1)+'折') : '常规价'));
+              var vb = (p.ver==='authentic'||p.ver==='verified_live') ? ' <span class="badge ok">已验真</span>' : '';
+              return '<a class="peer-it" href="/site/'+encodeURIComponent(p.d)+'/"><span><b class="gr g'+esc(p.g)+'">'+esc(p.g)+'</b> <b>'+esc(p.n||p.d)+'</b>'+vb+'</span><small>'+esc(p.sc)+'分 · '+esc(diffTxt)+'</small></a>';
+            }).join('')
+          + '</div></div>';
+      }
     }
 
     var greens = isLive ? (live.greens || []) : (item.ok || []);
@@ -544,7 +581,7 @@ BODY_TAIL = r"""</ol>
       + '<p class="sa-hl">'+esc((isLive ? live.headline : item.hl) || '已完成公开接口分析')+'</p>'
       + kpis
       + (pts ? '<ul class="sa-pts">'+pts+'</ul>' : '')
-      + tagsHtml + epHtml + fsHtml
+      + tagsHtml + epHtml + fsHtml + peerHtml
       + '<div class="sa-foot"><span class="muted">已自动填入接口地址 <code>'+esc(baseUrl)+'</code> → 下方粘贴或上传 API Key 即可拉取模型并实测</span><a class="btn sm primary" href="#kv-section">去上传 Key 测模型 ↓</a></div>';
     saStatus.textContent = (isLive ? '实时体检完成：' : '已加载站内档案分析：') + name + '（' + dom + '），接口地址已自动填入下方。';
   }
@@ -1352,8 +1389,8 @@ BODY_TAIL = r"""</ol>
     copy(lines.join('\n'), this, '复制 Markdown 验真报告（可贴社区 / 纠错）', '已复制 Markdown');
   });
 
-  // Auto-init from URL query (?station=..., ?q=..., ?base_url=..., ?live=1)
-  var initSt = params.get('station') || params.get('q') || params.get('base_url') || '';
+  // Auto-init from URL query (?site=..., ?station=..., ?q=..., ?base_url=..., ?live=1)
+  var initSt = params.get('site') || params.get('station') || params.get('q') || params.get('base_url') || '';
   if(initSt){
     saIn.value = initSt;
     if(params.get('live') === '1' && looksLikeDomain(initSt)){

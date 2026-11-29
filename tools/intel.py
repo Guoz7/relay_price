@@ -1,47 +1,280 @@
 """Collect slow-changing trust signals per station -> data/intel.json (cached, refreshed weekly).
 
 Signals (all public, read-only):
-- domain age: ICANN RDAP via rdap.org, or CNNIC WHOIS for .cn (dates/registrar only)
+- domain age: authoritative IANA RDAP bootstrap per-TLD endpoints (fallback rdap.org),
+  or CNNIC port-43 WHOIS for .cn (dates/registrar only, PII stripped)
 - traffic rank presence: Tranco API, local Cisco Umbrella / Majestic Million CSVs
 - independent discovery sources: how many aggregators / communities / forums list the station
   (from priceai-research relay-hub DB, plus directory listings found by tools/mine_sources.py;
    links from other relay stations are kept as `linked_from` and do not count as independent listings)
 
 Usage:
-  python tools/intel.py            # update entries older than 7 days
-  python tools/intel.py --force    # re-check everything
+  python tools/intel.py                  # full weekly refresh (RDAP + Tranco)
+  python tools/intel.py --rdap-only      # fast authoritative per-TLD RDAP/WHOIS age backfill
+  python tools/intel.py --no-network     # refresh local discovery sources & CSV ranks only
+  python tools/intel.py --force          # re-check everything
 """
 
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
-import sqlite3
-import sys
-import time
 import os
+import re
+import socket
+import sqlite3
+import ssl
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 RAW = DATA / "raw"
 OUT = DATA / "intel.json"
+RDAP_CACHE = DATA / "rdap-bootstrap.json"
+RDAP_BOOTSTRAP_URL = "https://data.iana.org/rdap/dns.json"
 HUB_TOOLS = ROOT.parent / "priceai-research" / "tools"
 HUB_DB = ROOT.parent / "priceai-research" / "data" / "relay-hub.sqlite3"
-sys.path.insert(0, str(HUB_TOOLS))
+if HUB_TOOLS.exists():
+    sys.path.insert(0, str(HUB_TOOLS))
 
-import relay_intel  # noqa: E402
+try:
+    import relay_intel  # type: ignore  # noqa: E402
+except ImportError:
+    relay_intel = None  # type: ignore[assignment]
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import psl  # noqa: E402
 
 MAX_AGE = timedelta(days=7)
+RDAP_MAX_AGE = timedelta(days=30)
 MINE_SOURCES = DATA / "mine-sources.json"
+
+_SSL_CTX = ssl.create_default_context()
+_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_SSL_CTX))
+_HDR = {
+    "User-Agent": "Mozilla/5.0 (compatible; RelayPriceBot/0.2; +https://agentied.work/about/)",
+    "Accept": "application/rdap+json, application/json, text/plain;q=0.8",
+}
+_HOST_LOCKS: dict[str, threading.Lock] = {}
+_HOST_NEXT_AT: dict[str, float] = {}
+
+
+def _throttle_host(host: str, min_gap: float = 0.18) -> None:
+    lock = _HOST_LOCKS.setdefault(host, threading.Lock())
+    with lock:
+        now_m = time.monotonic()
+        wait = _HOST_NEXT_AT.get(host, 0.0) - now_m
+        if wait > 0:
+            time.sleep(wait)
+        _HOST_NEXT_AT[host] = time.monotonic() + min_gap
+
+
+def _backoff_host(host: str, delay: float) -> None:
+    lock = _HOST_LOCKS.setdefault(host, threading.Lock())
+    with lock:
+        _HOST_NEXT_AT[host] = max(_HOST_NEXT_AT.get(host, 0.0), time.monotonic() + delay)
+
+
+def _http_get_json(url: str, timeout: float = 6.0) -> tuple[int | None, Any]:
+    req = urllib.request.Request(url, headers=_HDR)
+    try:
+        with _OPENER.open(req, timeout=timeout) as r:
+            raw = r.read(1_500_000).decode("utf-8", "ignore")
+            try:
+                return int(r.status), json.loads(raw)
+            except ValueError:
+                return int(r.status), None
+    except urllib.error.HTTPError as e:
+        return int(e.code), None
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
+def parse_rdap_bootstrap(doc: Any) -> dict[str, str]:
+    """Build {tld -> normalized https RDAP base URL} from IANA dns.json."""
+    out: dict[str, str] = {}
+    if not isinstance(doc, dict):
+        return out
+    for svc in doc.get("services") or []:
+        if not (isinstance(svc, list) and len(svc) >= 2):
+            continue
+        tlds, urls = svc[0], svc[1]
+        if not (isinstance(tlds, list) and isinstance(urls, list)):
+            continue
+        base = next((str(u).strip() for u in urls if isinstance(u, str) and str(u).strip().startswith("https://")), "")
+        if not base:
+            base = next((str(u).strip() for u in urls if isinstance(u, str) and str(u).strip().startswith("http")), "")
+        if not base:
+            continue
+        if not base.endswith("/"):
+            base += "/"
+        for tld in tlds:
+            t = str(tld or "").strip().lower().lstrip(".")
+            if t:
+                out.setdefault(t, base)
+    return out
+
+
+def load_rdap_bootstrap(cache_path: Path = RDAP_CACHE, max_age_days: int = 30) -> dict[str, str]:
+    """Load cached IANA RDAP bootstrap map or download once if missing/stale."""
+    doc: Any = None
+    if cache_path.exists():
+        try:
+            age_s = time.time() - cache_path.stat().st_mtime
+            if age_s <= max_age_days * 86400:
+                doc = json.loads(cache_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            doc = None
+    if doc is None:
+        code, fetched = _http_get_json(RDAP_BOOTSTRAP_URL, timeout=10.0)
+        if code == 200 and isinstance(fetched, dict) and fetched.get("services"):
+            doc = fetched
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
+        elif cache_path.exists():
+            try:
+                doc = json.loads(cache_path.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                doc = None
+    return parse_rdap_bootstrap(doc)
+
+
+def _parse_iso_dt(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    s = str(raw).strip().replace("Z", "+00:00")
+    for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            dt = datetime.fromisoformat(s) if fmt is None else datetime.strptime(s, fmt)
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+    return None
+
+
+def _extract_registrar_rdap(rdap: dict[str, Any]) -> str | None:
+    for ent in rdap.get("entities") or []:
+        if not isinstance(ent, dict) or "registrar" not in (ent.get("roles") or []):
+            continue
+        vcard = ent.get("vcardArray")
+        if isinstance(vcard, list) and len(vcard) >= 2 and isinstance(vcard[1], list):
+            for prop in vcard[1]:
+                if isinstance(prop, list) and len(prop) >= 4 and prop[0] == "fn":
+                    val = str(prop[3]).strip()[:80]
+                    if val:
+                        return val
+        if ent.get("handle"):
+            return str(ent["handle"]).strip()[:80]
+    return None
+
+
+def parse_rdap_domain(rdap: Any, now: datetime) -> dict[str, Any]:
+    """Extract registration date, expiration date, age in days, and registrar name from RDAP JSON."""
+    if not isinstance(rdap, dict):
+        return {"domain_registered_at": None, "domain_expires_at": None, "domain_age_days": None, "registrar": None}
+    events = {e.get("eventAction"): e.get("eventDate") for e in (rdap.get("events") or []) if isinstance(e, dict)}
+    reg_dt = _parse_iso_dt(events.get("registration") or events.get("registered"))
+    exp_dt = _parse_iso_dt(events.get("expiration"))
+    age_days = max(0, int((now - reg_dt).total_seconds() // 86400)) if reg_dt else None
+    return {
+        "domain_registered_at": reg_dt.strftime("%Y-%m-%d") if reg_dt else None,
+        "domain_expires_at": exp_dt.strftime("%Y-%m-%d") if exp_dt else None,
+        "domain_age_days": age_days,
+        "registrar": _extract_registrar_rdap(rdap),
+    }
+
+
+def parse_cnnic_whois(txt: str, now: datetime) -> dict[str, Any]:
+    """Extract registration/expiration/registrar from CNNIC port-43 WHOIS output (no PII)."""
+    reg_dt: datetime | None = None
+    exp_dt: datetime | None = None
+    registrar: str | None = None
+    m_reg = re.search(r"Registration Time:\s*(.+)", txt)
+    m_exp = re.search(r"Expiration Time:\s*(.+)", txt)
+    m_rar = re.search(r"Sponsoring Registrar:\s*(.+)", txt)
+    if m_reg:
+        reg_dt = _parse_iso_dt(m_reg.group(1))
+    if m_exp:
+        exp_dt = _parse_iso_dt(m_exp.group(1))
+    if m_rar:
+        registrar = m_rar.group(1).strip()[:80] or None
+    age_days = max(0, int((now - reg_dt).total_seconds() // 86400)) if reg_dt else None
+    return {
+        "domain_registered_at": reg_dt.strftime("%Y-%m-%d") if reg_dt else None,
+        "domain_expires_at": exp_dt.strftime("%Y-%m-%d") if exp_dt else None,
+        "domain_age_days": age_days,
+        "registrar": registrar,
+    }
+
+
+def _rdap_base_for(root: str, bootstrap: dict[str, str]) -> str | None:
+    parts = [p for p in root.lower().strip(".").split(".") if p]
+    for i in range(len(parts)):
+        cand = ".".join(parts[i:])
+        if cand in bootstrap:
+            return bootstrap[cand]
+    return None
+
+
+def fetch_domain_age_fast(root: str, now: datetime, bootstrap: dict[str, str] | None = None) -> dict[str, Any]:
+    """Query authoritative TLD RDAP (bootstrap -> rdap.org fallback) or CNNIC WHOIS for .cn."""
+    empty = {"domain_registered_at": None, "domain_expires_at": None, "domain_age_days": None, "registrar": None}
+    root_l = root.lower().strip(".")
+    if not root_l or "." not in root_l:
+        return empty
+    if root_l.endswith(".cn"):
+        _throttle_host("whois.cnnic.cn", 0.30)
+        try:
+            with socket.create_connection(("whois.cnnic.cn", 43), timeout=5.0) as sock:
+                sock.sendall((root_l + "\r\n").encode("ascii"))
+                chunks: list[bytes] = []
+                while True:
+                    b = sock.recv(2048)
+                    if not b:
+                        break
+                    chunks.append(b)
+                    if sum(len(x) for x in chunks) > 8192:
+                        break
+            return parse_cnnic_whois(b"".join(chunks).decode("utf-8", "ignore"), now)
+        except Exception:  # noqa: BLE001
+            return empty
+
+    base = _rdap_base_for(root_l, bootstrap or {})
+    urls = [f"{base}domain/{root_l}"] if base else []
+    fallback = f"https://rdap.org/domain/{root_l}"
+    if fallback not in urls:
+        urls.append(fallback)
+
+    for url in urls:
+        host = urlsplit(url).netloc.lower()
+        gap = 0.65 if host == "rdap.org" else 0.16
+        for attempt in range(2):
+            _throttle_host(host, gap)
+            code, rd = _http_get_json(url, timeout=5.0)
+            if code == 429:
+                _backoff_host(host, 2.0 * (attempt + 1))
+                continue
+            if code == 200 and isinstance(rd, dict):
+                parsed = parse_rdap_domain(rd, now)
+                if parsed.get("domain_age_days") is not None or parsed.get("domain_registered_at"):
+                    return parsed
+            if code == 404 and url != fallback:
+                return empty  # Authoritative TLD RDAP returned 404; skip slow rdap.org fallback
+            break
+    return empty
 
 
 def mined_sources(domains: list[str]) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
@@ -88,6 +321,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--no-network", action="store_true", help="only refresh local signals (sources, local rank CSVs)")
+    ap.add_argument("--rdap-only", action="store_true", help="only backfill/refresh RDAP & CNNIC domain ages (no Tranco)")
+    ap.add_argument("--workers", type=int, default=24)
+    ap.add_argument("--checkpoint-every", type=int, default=250)
     ap.add_argument("--deadline", type=float, default=900.0, help="overall seconds for network lookups")
     args = ap.parse_args()
     now = datetime.now(timezone.utc)
@@ -98,7 +334,10 @@ def main() -> None:
 
     srcs = hub_sources(domains)
     mdirs, mlinks = mined_sources(domains)
-    umb, maj = relay_intel.scan_local_rank_csvs(set(domains) | set(roots.values()))
+    if relay_intel is not None:
+        umb, maj = relay_intel.scan_local_rank_csvs(set(domains) | set(roots.values()))
+    else:
+        umb, maj = {}, {}
     for d in domains:
         e = intel[d] = psl.sanitize_intel_entry(d, intel.get(d) or {})
         e["root"] = roots[d]
@@ -108,27 +347,92 @@ def main() -> None:
         if d in shared:
             continue
         r = roots[d]
-        e["umbrella_rank"] = umb.get(d) or umb.get(r)
-        e["majestic_rank"] = (maj.get(d) or maj.get(r) or (None,))[0]
+        if umb or d not in e or e.get("umbrella_rank") is None:
+            e["umbrella_rank"] = umb.get(d) or umb.get(r) or e.get("umbrella_rank")
+        if maj or d not in e or e.get("majestic_rank") is None:
+            e["majestic_rank"] = (maj.get(d) or maj.get(r) or (e.get("majestic_rank"),))[0]
+
+    def _flush() -> None:
+        clean = psl.sanitize_intel(intel)
+        OUT.write_text(json.dumps(clean, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+
+    def _apply_results(results: dict[str, dict[str, Any]], stamp: str) -> None:
+        for d in domains:
+            res = results.get(roots[d])
+            if res is None or d in shared:
+                continue
+            e = intel[d]
+            for k in ("domain_registered_at", "domain_expires_at", "domain_age_days", "registrar"):
+                if res.get(k) is not None or not args.rdap_only:
+                    e[k] = res.get(k)
+            if "tranco_rank" in res:
+                e["tranco_rank"] = res.get("tranco_rank")
+            if args.rdap_only:
+                e["rdap_checked_at"] = stamp
+                if not e.get("net_checked_at"):
+                    e["net_checked_at"] = stamp
+            else:
+                e["net_checked_at"] = stamp
+                e["rdap_checked_at"] = stamp
 
     if not args.no_network:
-        todo_roots = sorted(
-            {
-                roots[d] for d in domains
-                if d not in shared and (args.force or not intel[d].get("net_checked_at")
-                or now - datetime.fromisoformat(intel[d]["net_checked_at"]) > MAX_AGE)
-            }
-        )
-        print(f"network intel for {len(todo_roots)} root domains (rdap + tranco, throttled)…", flush=True)
+        max_age = RDAP_MAX_AGE if args.rdap_only else MAX_AGE
+        missing_roots: set[str] = set()
+        stale_roots: set[str] = set()
+        for d in domains:
+            if d not in shared:
+                r = roots[d]
+                ent = intel[d]
+                if ent.get("domain_age_days") is None:
+                    rdap_ts = ent.get("rdap_checked_at") if args.rdap_only else ent.get("net_checked_at")
+                    if args.force or not rdap_ts:
+                        missing_roots.add(r)
+                    else:
+                        try:
+                            if now - datetime.fromisoformat(rdap_ts) > MAX_AGE:
+                                missing_roots.add(r)
+                        except ValueError:
+                            missing_roots.add(r)
+                elif args.force or not ent.get("net_checked_at"):
+                    stale_roots.add(r)
+                else:
+                    try:
+                        if now - datetime.fromisoformat(ent["net_checked_at"]) > max_age:
+                            stale_roots.add(r)
+                    except ValueError:
+                        stale_roots.add(r)
+
+        # Always process domains missing domain_age_days first, interleaved across TLDs so no single registry throttles all workers
+        def _interleave_by_tld(items: list[str]) -> list[str]:
+            buckets: dict[str, list[str]] = {}
+            for r in sorted(items):
+                buckets.setdefault(r.rsplit(".", 1)[-1], []).append(r)
+            order = sorted(buckets, key=lambda t: (-len(buckets[t]), t))
+            out_q: list[str] = []
+            idx = 0
+            while len(out_q) < len(items):
+                for t in order:
+                    if idx < len(buckets[t]):
+                        out_q.append(buckets[t][idx])
+                idx += 1
+            return out_q
+
+        todo_roots = _interleave_by_tld(list(missing_roots)) + _interleave_by_tld(list(stale_roots - missing_roots))
+        bootstrap = load_rdap_bootstrap() if todo_roots else {}
+        mode_lbl = "authoritative rdap/cnnic only" if args.rdap_only else "rdap/cnnic + tranco"
+        print(f"network intel for {len(todo_roots)} root domains ({mode_lbl}, tlds={len(bootstrap)}, workers={args.workers})…", flush=True)
         results: dict[str, dict[str, Any]] = {}
         t0 = time.time()
+        last_ckpt = 0
 
         def work(root: str) -> tuple[str, dict[str, Any]]:
-            age = relay_intel.fetch_domain_age(root, now)
+            age = fetch_domain_age_fast(root, now, bootstrap)
+            if args.rdap_only or relay_intel is None:
+                return root, age
             tr = relay_intel.fetch_tranco(root)
             return root, {**age, "tranco_rank": tr.get("tranco_rank")}
 
-        ex = ThreadPoolExecutor(max_workers=6)
+        ex = ThreadPoolExecutor(max_workers=max(1, args.workers))
         futs = [ex.submit(work, r) for r in todo_roots]
         try:
             for i, f in enumerate(as_completed(futs, timeout=args.deadline), 1):
@@ -137,25 +441,25 @@ def main() -> None:
                     results[r] = res
                 except Exception as e:  # noqa: BLE001
                     print("  err", type(e).__name__)
-                if i % 20 == 0 or i == len(todo_roots):
-                    print(f"  {i}/{len(todo_roots)}  {time.time() - t0:.0f}s", flush=True)
+                if i % 50 == 0 or i == len(todo_roots):
+                    resolved = sum(1 for v in results.values() if v.get("domain_age_days") is not None)
+                    print(f"  {i}/{len(todo_roots)}  age_ok={resolved}  {time.time() - t0:.0f}s", flush=True)
+                if args.checkpoint_every > 0 and i - last_ckpt >= args.checkpoint_every:
+                    stamp_ck = now.replace(microsecond=0).isoformat()
+                    _apply_results(results, stamp_ck)
+                    _flush()
+                    last_ckpt = i
         except FuturesTimeout:
             print(f"  deadline reached; {len(todo_roots) - len(results)} roots left for next run", flush=True)
         ex.shutdown(wait=False, cancel_futures=True)
         stamp = now.replace(microsecond=0).isoformat()
-        for d in domains:
-            res = results.get(roots[d])
-            if res is None or d in shared:
-                continue
-            e = intel[d]
-            e.update({k: res.get(k) for k in ("domain_registered_at", "domain_expires_at", "domain_age_days", "registrar", "tranco_rank")})
-            e["net_checked_at"] = stamp
+        _apply_results(results, stamp)
 
-    intel = psl.sanitize_intel(intel)
-    OUT.write_text(json.dumps(intel, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-    have_age = sum(1 for d in domains if intel[d].get("domain_age_days") is not None)
-    have_rank = sum(1 for d in domains if any(intel[d].get(k) for k in ("tranco_rank", "umbrella_rank", "majestic_rank")))
-    print(f"intel: {len(domains)} domains, age known {have_age}, any traffic rank {have_rank}, avg sources {sum(len(intel[d]['sources']) for d in domains) / max(1, len(domains)):.2f}")
+    _flush()
+    intel_final = json.loads(OUT.read_text(encoding="utf-8"))
+    have_age = sum(1 for d in domains if (intel_final.get(d) or {}).get("domain_age_days") is not None)
+    have_rank = sum(1 for d in domains if any((intel_final.get(d) or {}).get(k) for k in ("tranco_rank", "umbrella_rank", "majestic_rank")))
+    print(f"intel: {len(domains)} domains, age known {have_age}, any traffic rank {have_rank}, avg sources {sum(len((intel_final.get(d) or {}).get('sources') or []) for d in domains) / max(1, len(domains)):.2f}")
 
 
 if __name__ == "__main__":

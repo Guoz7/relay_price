@@ -32,6 +32,8 @@ SMOKE = {  # path -> text that must appear
     "/scenes/codex-gpt/": "OpenAI",
     "/scenes/gemini-image/": "Gemini",
     "/submit/": 'id="sub-form"',
+    "/trial/": 'id="trial-app"',
+    "/trust/": 'id="trust-app"',
     "/stations/": "<table",
     "/model/gpt-6-astra/": "gpt-6-astra",
     "/about/": "利益披露",
@@ -148,9 +150,14 @@ def check_zero_download(dist: Path) -> list[str]:
 
 
 def check_plain_language(dist: Path, sample: int = 40) -> list[str]:
-    """First-screen jargon guard on /stations/, /compare/ and a sample of /site/*/ pages."""
+    """First-screen jargon guard on /stations/, /compare/, /trial/, /trust/ and a sample of /site/*/ pages."""
     errs: list[str] = []
-    pages = [dist / "stations" / "index.html", dist / "compare" / "index.html"]
+    pages = [
+        dist / "stations" / "index.html",
+        dist / "compare" / "index.html",
+        dist / "trial" / "index.html",
+        dist / "trust" / "index.html",
+    ]
     site_pages = sorted((dist / "site").glob("*/index.html")) if (dist / "site").exists() else []
     if site_pages:
         step = max(1, len(site_pages) // sample)
@@ -202,7 +209,7 @@ def check_files() -> list[str]:
                 noindex_paths.add(ni)
     try:
         locs = [e.text or "" for e in ET.parse(DIST / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-        for req in ("/submit/", "/scenes/", "/scenes/claude-code/", "/calc/", "/verify/", "/compare/", "/en/"):
+        for req in ("/submit/", "/scenes/", "/scenes/claude-code/", "/calc/", "/verify/", "/trial/", "/trust/", "/compare/", "/en/"):
             if not any(x.endswith(req) for x in locs):
                 errs.append(f"sitemap.xml: {req} missing")
         if any("example.com" in x for x in locs):

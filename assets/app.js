@@ -1335,4 +1335,137 @@
       }
     });
   });
+
+  // ---------- Homepage 30s Onboarding Wizard (#wiz-app)
+  (function () {
+    var app = document.getElementById("wiz-app");
+    var dataEl = document.getElementById("wiz-data");
+    if (!app || !dataEl) return;
+    var wiz;
+    try { wiz = JSON.parse(dataEl.textContent); } catch (e) { return; }
+    var scBtns = Array.prototype.slice.call(app.querySelectorAll("[data-wiz-sc]"));
+    var gBtns = Array.prototype.slice.call(app.querySelectorAll("[data-wiz-g]"));
+    var tipEl = document.getElementById("wiz-tip");
+    var cardsEl = document.getElementById("wiz-cards");
+    var codeEl = document.getElementById("wiz-code");
+    var cmpEl = document.getElementById("wiz-cmp");
+    var copyBtn = document.getElementById("wiz-copy");
+    var curSc = (wiz.scenes && wiz.scenes[0] && wiz.scenes[0].id) || "claude-code";
+    var curG = (wiz.goals && wiz.goals[0] && wiz.goals[0].id) || "stable";
+
+    function renderWiz() {
+      var meta = (wiz.scenes || []).filter(function (s) { return s.id === curSc; })[0] || wiz.scenes[0];
+      var picks = ((wiz.picks && wiz.picks[curSc]) || {})[curG] || [];
+      if (tipEl && meta) tipEl.textContent = meta.tip || "";
+      if (cardsEl) {
+        if (!picks.length) {
+          cardsEl.innerHTML = "<p class=\"muted\">当前条件下暂无匹配常规站，建议切回「稳妥省心」或前往 <a href=\"/trial/\">0 元试水专区</a>。</p>";
+        } else {
+          cardsEl.innerHTML = picks.slice(0, 2).map(function (it, idx) {
+            var role = idx === 0 ? "主用推荐" : "独立备用";
+            var rCls = idx === 0 ? "ok" : "";
+            var verH = it.ver ? ('<span class="badge ok">' + esc(it.ver) + "</span>") : "";
+            var tgs = (it.tags || []).map(function (t) { return '<span class="ptag info">' + esc(t) + "</span>"; }).join("");
+            return '<article class="wiz-card">'
+              + '<div class="wiz-ch"><span class="badge ' + rCls + '">' + role + '</span>'
+              + '<b class="gr gr-' + esc(it.g) + '">' + esc(it.g) + '</b> <b>' + esc(it.sc) + ' 分</b> ' + verH + '</div>'
+              + '<div class="wiz-cn"><a href="/site/' + encodeURIComponent(it.d) + '/">' + esc(it.n) + '</a> <code>' + esc(it.d) + '</code></div>'
+              + '<p class="wiz-cm">' + esc(it.disc) + ' · 充值 ' + esc(it.tp) + '（' + esc(it.tpv) + '） · ' + esc(it.age) + '</p>'
+              + '<p class="wiz-cp">代表报价：<code>' + esc(it.m) + '</code> · 建 Key 推荐选分组 <code>' + esc(it.grp) + '</code></p>'
+              + '<div class="wiz-ct">' + tgs + '</div>'
+              + '<div class="wiz-ca"><a class="btn sm primary" href="/site/' + encodeURIComponent(it.d) + '/">查看档案与接线 →</a>'
+              + '<a class="btn sm" href="/verify/?site=' + encodeURIComponent(it.d) + '#kv-section">验真测速</a></div>'
+              + '</article>';
+          }).join("");
+        }
+      }
+      var p0 = picks[0];
+      if (codeEl && meta) {
+        var dom = p0 ? p0.d : "站内选中的域名";
+        var url = "https://" + dom + (meta.suf || "");
+        var grp = p0 ? p0.grp : "default";
+        var txt = meta.ek === "anthropic"
+          ? ('export ANTHROPIC_BASE_URL="' + url + '"\nexport ANTHROPIC_AUTH_TOKEN="sk-你在该站新建的密钥（分组选 ' + grp + '）"\nclaude  # 建议先小额充值，并在 /verify/ 测一次缓存命中与防降级')
+          : ('export OPENAI_BASE_URL="' + url + '"\nexport OPENAI_API_KEY="sk-你在该站新建的密钥（分组选 ' + grp + '）"\n# 在软件自定义接口地址里填写上方 URL 与密钥即可使用');
+        codeEl.textContent = txt;
+      }
+      if (cmpEl) {
+        cmpEl.href = picks.length >= 2 ? ("/compare/?s=" + picks.slice(0, 3).map(function (p) { return encodeURIComponent(p.d); }).join(",")) : "/compare/";
+      }
+    }
+
+    scBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        curSc = b.getAttribute("data-wiz-sc") || curSc;
+        scBtns.forEach(function (x) { var on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+        renderWiz();
+      });
+    });
+    gBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        curG = b.getAttribute("data-wiz-g") || curG;
+        gBtns.forEach(function (x) { var on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+        renderWiz();
+      });
+    });
+    if (copyBtn && codeEl) {
+      copyBtn.addEventListener("click", function () { copyText(codeEl.textContent || "", copyBtn, "复制配置"); });
+    }
+  })();
+
+  // ---------- /trust/ Tab Switcher & Hash Deep-Link
+  (function () {
+    var root = document.getElementById("trust-app");
+    if (!root) return;
+    var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
+    var panels = Array.prototype.slice.call(root.querySelectorAll('[role="tabpanel"]'));
+    function pickTab(tab) {
+      if (!tab) return;
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.classList.toggle("on", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        t.setAttribute("tabindex", on ? "0" : "-1");
+      });
+      var wantId = tab.getAttribute("aria-controls");
+      panels.forEach(function (p) { p.hidden = p.id !== wantId; });
+    }
+    tabs.forEach(function (t) { t.addEventListener("click", function () { pickTab(t); }); });
+    var h = (location.hash || "").replace(/^#/, "");
+    if (h) {
+      var targetBtn = document.getElementById("tr-t-" + h);
+      if (targetBtn) pickTab(targetBtn);
+    }
+  })();
+
+  // ---------- /trial/ Zero-Cost Filter Chips
+  (function () {
+    var app = document.getElementById("trial-app");
+    if (!app) return;
+    var tbl = document.getElementById("trial-tbl");
+    var cnt = document.getElementById("trial-count");
+    var chips = Array.prototype.slice.call(app.querySelectorAll("[data-tr-f]"));
+    if (!tbl || !chips.length) return;
+    chips.forEach(function (c) {
+      c.addEventListener("click", function () {
+        var want = c.getAttribute("data-tr-f") || "all";
+        chips.forEach(function (x) { var on = x === c; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+        if (want !== "all") hydrateTable(tbl, Infinity);
+        var rows = tbl.tBodies[0] ? tbl.tBodies[0].rows : [];
+        var shown = 0, tailN = (tblTailCache["trial-tbl"] || []).length;
+        for (var i = 0; i < rows.length; i++) {
+          var tr = rows[i];
+          var tf = tr.getAttribute("data-tf") || "";
+          var ok = want === "all" || tf.indexOf(" " + want + " ") >= 0;
+          tr.style.display = ok ? "" : "none";
+          if (ok) shown++;
+        }
+        if (cnt) {
+          cnt.textContent = want === "all"
+            ? ("共 " + (rows.length + tailN) + " 家低门槛可试水站点（点按钮秒级筛选）")
+            : ("当前匹配 " + shown + " 家低门槛可试水站点");
+        }
+      });
+    });
+  })();
 })();
