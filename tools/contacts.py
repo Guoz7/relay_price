@@ -157,6 +157,30 @@ _EMAIL_BAD_HOSTS = frozenset({
 })
 _EMAIL_BAD_LOCALS = frozenset({"noreply", "no-reply", "donotreply", "example", "test", "yourname", "username"})
 _EMAIL_BAD_SUFFIX = re.compile(r"\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js)$", re.I)
+_SECRET_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[0-9A-Za-z-]{16,}|LTAI[0-9A-Za-z]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16})"
+)
+_SIGNED_QUERY_RE = re.compile(
+    r"(?:^|&)(?:OSSAccessKeyId|Signature|X-Amz-Credential|X-Amz-Signature|q-ak|q-signature|security-token)=|LTAI[0-9A-Za-z]{16,}",
+    re.I,
+)
+_CTX_URL_FRAG_RE = re.compile(
+    r"https?://[^\s<>\"'\)\]]+|(?:^|[\s?&(\[])(?:k|authKey|busi_data|Signature|OSSAccessKeyId|Expires|jump_from)=[^\s<>\"'\)\]]+",
+    re.I,
+)
+
+
+def _scrub_secrets(text: str) -> str:
+    cleaned = _SECRET_TOKEN_RE.sub("[redacted]", str(text or "")).strip()
+    return "" if cleaned == "[redacted]" else cleaned
+
+
+def _clean_context_snippet(ctx: str) -> str:
+    s = _CTX_URL_FRAG_RE.sub(" ", str(ctx or ""))
+    s = re.sub(r"\(\s*$", "", re.sub(r"\s+", " ", s).strip()).strip()
+    return _scrub_secrets(s)
+
+
 _CONTACT_LINE_RE = re.compile(
     r"(?:QQ|Q群|加群|进群|群号|微信|VX|WeChat|Telegram|TG|电报|Discord|工单|客服|售后|联系|发卡|邮箱|@qq\.com|@gmail\.com|t\.me/)",
     re.I,
@@ -246,7 +270,8 @@ def _clean_url(raw: Any) -> str | None:
         return None
     if host in _LOOPBACK_HOSTS or host.startswith(("127.", "10.", "192.168.")) or re.match(r"^172\.(?:1[6-9]|2\d|3[01])\.", host):
         return None
-    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, ""))
+    query = "" if _SIGNED_QUERY_RE.search(parts.query or "") else parts.query
+    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, query, ""))
 
 
 def _is_valid_shop_url(u: str | None) -> bool:
@@ -951,7 +976,15 @@ def extract_contacts(
                 for ln in plain.splitlines():
                     idx = ln.find(u[:32])
                     if idx >= 0:
-                        link_cls = _classify_qq_group(ln[max(0, idx - 48):idx], ln[idx + len(u[:32]):idx + len(u[:32]) + 32], ln)
+                        m_end = re.search(r"[\s<>\"'\)\]]|$", ln[idx:])
+                        u_end = idx + (m_end.start() if m_end else len(u))
+                        link_cls = _classify_qq_group(ln[max(0, idx - 48):idx], ln[u_end:u_end + 32], ln)
+                        if link_cls.get("context"):
+                            cleaned_ctx = _clean_context_snippet(str(link_cls["context"]))
+                            if cleaned_ctx:
+                                link_cls["context"] = cleaned_ctx
+                            else:
+                                link_cls.pop("context", None)
                         break
                 if gcode:
                     qq_groups.append(gcode)
@@ -1024,7 +1057,7 @@ def extract_contacts(
 
         for ln in plain.splitlines():
             clean_ln = re.sub(r"[#*`]+", "", ln).strip()
-            clean_ln = re.sub(r"\s+", " ", clean_ln)
+            clean_ln = _scrub_secrets(re.sub(r"\s+", " ", clean_ln))
             if 6 <= len(clean_ln) <= 220 and _CONTACT_LINE_RE.search(clean_ln):
                 contact_lines.append(clean_ln)
 
@@ -1068,7 +1101,7 @@ def extract_contacts(
     if biz:
         rec["business"] = biz
 
-    excerpt = " | ".join(_uniq(contact_lines, cap=6))[:360]
+    excerpt = _scrub_secrets(" | ".join(_uniq(contact_lines, cap=6)))[:360]
     if excerpt:
         rec["notice_excerpt"] = excerpt
     if rec:
@@ -1129,6 +1162,12 @@ def _merge_group_meta(
             merged_m["seq"] = a["seq"]
         if not merged_m.get("context") and a.get("context"):
             merged_m["context"] = a["context"]
+        if merged_m.get("context"):
+            cleaned_ctx = _clean_context_snippet(str(merged_m["context"]))
+            if cleaned_ctx:
+                merged_m["context"] = cleaned_ctx
+            else:
+                merged_m.pop("context", None)
         out[g] = merged_m
     return out
 
@@ -1261,6 +1300,8 @@ def merge_station_contact(
             merged_biz[lk] = comb
     for sk in ("refund_policy", "quota_expiry", "last_announcement_at", "icp_no", "logo_url", "status_page_url", "self_use_or_demo"):
         val = nb.get(sk) or ob.get(sk)
+        if sk in ("logo_url", "status_page_url") and val:
+            val = _clean_url(val)
         if val:
             merged_biz[sk] = val
     for bk in ("invoice_supported", "agency_wholesale"):
@@ -1277,7 +1318,7 @@ def merge_station_contact(
         merged["business"] = merged_biz
         has_data = True
 
-    excerpt = str(new.get("notice_excerpt") or old.get("notice_excerpt") or "").strip()[:360]
+    excerpt = _scrub_secrets(str(new.get("notice_excerpt") or old.get("notice_excerpt") or ""))[:360]
     if excerpt:
         merged["notice_excerpt"] = excerpt
         has_data = True
@@ -1344,6 +1385,17 @@ def _harvest_one(domain: str, ua: str, timeout: float, is_sub2api: bool = False)
     return domain, extract_contacts(texts, status_obj=status_obj, domain=domain)
 
 
+def _select_missing_business_targets(pool: set[str] | list[str], prev_stations: dict[str, Any]) -> list[str]:
+    """Return sorted domains from pool missing a station entry or non-empty business dict."""
+    out: list[str] = []
+    for dom in pool:
+        rec = prev_stations.get(dom)
+        biz = rec.get("business") if isinstance(rec, dict) else None
+        if not isinstance(biz, dict) or not biz:
+            out.append(dom)
+    return sorted(set(out))
+
+
 def cmd_harvest(args: argparse.Namespace) -> None:
     cfg = R.load_config()
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
@@ -1373,16 +1425,20 @@ def cmd_harvest(args: argparse.Namespace) -> None:
 
     if getattr(args, "reclean_only", False):
         targets = []
-    elif getattr(args, "reharvest_candidates", False):
-        targets = sorted(
-            dom for dom, v in prev_stations.items()
-            if isinstance(v, dict) and any(
-                v.get(k) for k in ("qq_groups", "qq_accounts", "wechat", "telegram", "emails", "support_urls", "notice_excerpt")
-            )
-        )
     else:
-        target_set |= {p.name[:-8] for p in R.RAW.glob("*.json.gz")}
-        targets = sorted(target_set)
+        if getattr(args, "reharvest_candidates", False):
+            targets = sorted(
+                dom for dom, v in prev_stations.items()
+                if isinstance(v, dict) and any(
+                    v.get(k) for k in ("qq_groups", "qq_accounts", "wechat", "telegram", "emails", "support_urls", "notice_excerpt")
+                )
+            )
+        elif getattr(args, "missing_business", False):
+            pool = target_set | {p.name[:-8] for p in R.RAW.glob("*.json.gz")}
+            targets = _select_missing_business_targets(pool, prev_stations)
+        else:
+            target_set |= {p.name[:-8] for p in R.RAW.glob("*.json.gz")}
+            targets = sorted(target_set)
         if args.only:
             want = {R.norm_domain(x) for x in args.only if R.norm_domain(x)}
             targets = [d for d in targets if d in want] or sorted(want)
@@ -2207,6 +2263,7 @@ def main() -> None:
     hv.add_argument("--only", nargs="*")
     hv.add_argument("--include-stage0", action="store_true")
     hv.add_argument("--reharvest-candidates", action="store_true")
+    hv.add_argument("--missing-business", action="store_true")
     hv.add_argument("--reclean-only", action="store_true")
     hv.set_defaults(func=cmd_harvest)
 

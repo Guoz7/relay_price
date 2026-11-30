@@ -614,6 +614,67 @@ class ContactsTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_select_missing_business_targets(self) -> None:
+        pool = {"new.site", "has-biz.site", "empty-biz.site", "contacts-only.site"}
+        prev = {
+            "has-biz.site": {"qq_groups": ["123456"], "business": {"pay_methods": ["alipay"]}},
+            "empty-biz.site": {"qq_groups": ["234567"], "business": {}},
+            "contacts-only.site": {"telegram": ["https://t.me/demo"]},
+        }
+        got = CT._select_missing_business_targets(pool, prev)
+        self.assertEqual(got, ["contacts-only.site", "empty-biz.site", "new.site"])
+
+    def test_notice_excerpt_redacts_secret_tokens(self) -> None:
+        raw_tok = "sk-DuJ0PdmAbCdEfGhIjKlMnOpQrStUvWxYz1234567890czmV"
+        rec = CT.extract_contacts({
+            "notice": f"联系客服QQ：123456789，试用Key：{raw_tok}",
+        })
+        self.assertNotIn("sk-", rec.get("notice_excerpt") or "")
+        self.assertIn("[redacted]", rec.get("notice_excerpt") or "")
+
+        legacy = {"notice_excerpt": f"QQ群 987654321 体验key {raw_tok}"}
+        merged = CT.merge_station_contact(legacy, {}, "2026-11-30T11:00:00Z")
+        self.assertIsNotNone(merged)
+        self.assertNotIn("sk-", merged.get("notice_excerpt") or "")
+        self.assertIn("[redacted]", merged.get("notice_excerpt") or "")
+
+        only_secret = CT.merge_station_contact({"notice_excerpt": raw_tok, "qq_groups": ["11223344"]}, {}, "2026-11-30T11:00:00Z")
+        self.assertIsNotNone(only_secret)
+        self.assertNotIn("notice_excerpt", only_secret)
+
+    def test_signed_cloud_url_and_qq_context_sanitized(self) -> None:
+        signed_logo = (
+            "https://example-bucket.oss-cn-hongkong.aliyuncs.com/logo.png"
+            "?Expires=1796066453&OSSAccessKeyId=LTAI5tAbCdEfGhIjKlMnOpQr&Signature=abc123%3D"
+        )
+        cleaned_logo = CT._clean_url(signed_logo)
+        self.assertEqual(cleaned_logo, "https://example-bucket.oss-cn-hongkong.aliyuncs.com/logo.png")
+        self.assertNotIn("LTAI", cleaned_logo or "")
+
+        q_url = "https://qm.qq.com/cgi-bin/qm/qr?k=FddEYb1234567890AbCdEfGhIjKlMnOpQr&jump_from=webapi&authKey=xyz"
+        rec = CT.extract_contacts({
+            "notice": f"接入答疑 QQ 群：** 928101770（[点击一键加群]({q_url}))",
+        })
+        for meta in (rec.get("qq_group_meta") or {}).values():
+            self.assertNotIn("k=FddEYb", str(meta.get("context") or ""))
+
+        legacy = {
+            "qq_groups": [q_url],
+            "qq_group_meta": {
+                q_url: {
+                    "context": "欢迎加入 QQ 群 721669110：[一键加群]( k=Y92SCV1234567890AbCdEfGhIjKlMnOpQr",
+                    "role": "general",
+                    "status": "open",
+                }
+            },
+            "business": {"logo_url": signed_logo},
+        }
+        merged = CT.merge_station_contact(legacy, {}, "2026-11-30T12:00:00Z")
+        self.assertIsNotNone(merged)
+        self.assertEqual((merged.get("business") or {}).get("logo_url"), "https://example-bucket.oss-cn-hongkong.aliyuncs.com/logo.png")
+        ctx_after = ((merged.get("qq_group_meta") or {}).get(q_url) or {}).get("context") or ""
+        self.assertNotIn("k=Y92SCV", ctx_after)
+
 
 if __name__ == "__main__":
     unittest.main()

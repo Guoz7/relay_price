@@ -719,6 +719,14 @@
   "pricing_sha256": "b360320cba0a415c",
   "status_sha256": "c0044b61cfd53e23"
  },
+ "1412.xiaowumin.cn": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://1412.xiaowumin.cn",
+  "last_pricing_http": 401,
+  "last_site_name": "1412's API",
+  "last_system": "new-api"
+ },
  "14332236.xyz": {
   "consecutive_failures": 0,
   "last_attempt_at": "2026-11-30T10:36:51+00:00",
@@ -17633,6 +17641,14 @@
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
   "status_sha256": "99eb12f2ab3c4866"
+ },
+ "aitc.us.ci": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://aitc.us.ci",
+  "last_pricing_http": 401,
+  "last_site_name": "艾刻 · AITick",
+  "last_system": "new-api"
  },
  "aiterm.net": {
   "consecutive_failures": 6,
@@ -37687,6 +37703,13 @@
   "pricing_sha256": "1db2f969f8abc906",
   "status_sha256": "05dc15f08ea6cedf"
  },
+ "cn.megabyai.cc": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://newapi.megabyai.cc",
+  "last_pricing_http": 401,
+  "last_system": "new-api"
+ },
  "cn.meta-api.vip": {
   "consecutive_failures": 0,
   "last_attempt_at": "2026-11-30T10:36:23+00:00",
@@ -42246,6 +42269,14 @@
   "last_system": "sub2api",
   "pricing_sha256": "37ec4665a8102d11",
   "status_sha256": "37ec4665a8102d11"
+ },
+ "czj.hirenyi.cn": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://czj.hirenyi.cn",
+  "last_pricing_http": 404,
+  "last_site_name": "New API",
+  "last_system": "new-api"
  },
  "czlj.net": {
   "consecutive_failures": 0,
@@ -61764,6 +61795,14 @@
   "pricing_sha256": "109df906a23ff516",
   "status_sha256": "a4508638fd6e5ec9"
  },
+ "juanrouter.com": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://juanrouter.com",
+  "last_pricing_http": 401,
+  "last_site_name": "Juan Router",
+  "last_system": "new-api"
+ },
  "juapi.cc": {
   "consecutive_failures": 6,
   "last_attempt_at": "2026-11-30T10:39:04+00:00",
@@ -62297,6 +62336,13 @@
   "last_success_at": "2026-11-30T10:37:11+00:00",
   "pricing_sha256": "3a3132f397bdb739",
   "status_sha256": "99eb12f2ab3c4866"
+ },
+ "kaizdo.com": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://kaizdo.com",
+  "last_pricing_http": 403,
+  "last_system": "waf-or-closed"
  },
  "kaizo.top": {
   "consecutive_failures": 0,
@@ -72202,6 +72248,13 @@
   "pricing_sha256": "d374760f0ebfde9d",
   "status_sha256": "d374760f0ebfde9d"
  },
+ "manfaka.com": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://manfaka.com",
+  "last_pricing_http": 403,
+  "last_system": "waf-or-closed"
+ },
  "manjuapi.com": {
   "consecutive_failures": 0,
   "last_attempt_at": "2026-11-30T10:38:19+00:00",
@@ -79250,6 +79303,14 @@
   "pricing_sha256": "cd8eb376c2348a4b",
   "status_sha256": "7c64cf941ba181ce"
  },
+ "newapi.bgpr.eu.org": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://newapi.bgpr.eu.org",
+  "last_pricing_http": 403,
+  "last_site_name": "New API",
+  "last_system": "new-api"
+ },
  "newapi.blackpixel.top": {
   "consecutive_failures": 0,
   "last_attempt_at": "2026-11-30T10:37:14+00:00",
@@ -79662,6 +79723,14 @@
   "last_success_at": "2026-11-30T10:36:47+00:00",
   "pricing_sha256": "b9666c659faee3e4",
   "status_sha256": "50e8b2b53b169b92"
+ },
+ "newapi.llmumi.ai": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://newapi.llmumi.ai",
+  "last_pricing_http": 401,
+  "last_site_name": "New API",
+  "last_system": "new-api"
  },
  "newapi.lqsign.ltd": {
   "consecutive_failures": 0,
@@ -124923,6 +124992,14 @@
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
   "status_sha256": "99eb12f2ab3c4866"
+ },
+ "yzapi.cc": {
+  "last_attempt_at": "2026-11-30T11:25:56+00:00",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://yzapi.cc",
+  "last_pricing_http": 401,
+  "last_site_name": "云舟API",
+  "last_system": "new-api"
  },
  "yzapi.yzomnia.cn": {
   "consecutive_failures": 0,

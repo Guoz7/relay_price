@@ -236,6 +236,18 @@ _WHOIS_SERVERS = {
     "life": "whois.nic.life",
     "world": "whois.nic.world",
     "today": "whois.nic.today",
+    "us": "whois.nic.us",
+    "im": "whois.nic.im",
+    "sh": "whois.nic.sh",
+    "la": "whois.nic.la",
+    "ru": "whois.tcinet.ru",
+    "su": "whois.tcinet.ru",
+    "nz": "whois.irs.net.nz",
+    "cat": "whois.nic.cat",
+    "my": "whois.mynic.my",
+    "si": "whois.register.si",
+    "ua": "whois.ua",
+    "it": "whois.nic.it",
 }
 
 
@@ -301,7 +313,7 @@ def _whois_port43(root_l: str, now: datetime, host: str | None = None) -> dict[s
     whost = host or _WHOIS_SERVERS.get(tld)
     if not whost:
         return empty
-    _throttle_host(whost, 0.25)
+    _throttle_host(whost, 0.15)
     try:
         with socket.create_connection((whost, 43), timeout=5.0) as sock:
             sock.sendall((root_l + "\r\n").encode("ascii"))
@@ -327,8 +339,24 @@ def _rdap_base_for(root: str, bootstrap: dict[str, str]) -> str | None:
     return None
 
 
+def _query_rdap_url(url: str, now: datetime, gap: float) -> tuple[int | None, dict[str, Any] | None]:
+    host = urlsplit(url).netloc.lower()
+    for attempt in range(2):
+        _throttle_host(host, gap)
+        code, rd = _http_get_json(url, timeout=5.0)
+        if code == 429:
+            _backoff_host(host, 2.0 * (attempt + 1))
+            continue
+        if code == 200 and isinstance(rd, dict):
+            parsed = parse_rdap_domain(rd, now)
+            if parsed.get("domain_age_days") is not None or parsed.get("domain_registered_at"):
+                return code, parsed
+        return code, None
+    return 429, None
+
+
 def fetch_domain_age_fast(root: str, now: datetime, bootstrap: dict[str, str] | None = None) -> dict[str, Any]:
-    """Query authoritative TLD RDAP (bootstrap -> rdap.org fallback) with port-43 WHOIS fallback."""
+    """Query authoritative TLD RDAP -> port-43 WHOIS -> rdap.org fallback without rdap.org bottleneck."""
     empty = {"domain_registered_at": None, "domain_expires_at": None, "domain_age_days": None, "registrar": None}
     root_l = root.lower().strip(".")
     if not root_l or "." not in root_l:
@@ -336,29 +364,21 @@ def fetch_domain_age_fast(root: str, now: datetime, bootstrap: dict[str, str] | 
     if root_l.endswith(".cn"):
         return _whois_port43(root_l, now, "whois.cnnic.cn")
 
+    tld = root_l.rsplit(".", 1)[-1]
     base = _rdap_base_for(root_l, bootstrap or {})
-    urls = [f"{base}domain/{root_l}"] if base else []
-    fallback = f"https://rdap.org/domain/{root_l}"
-    if fallback not in urls:
-        urls.append(fallback)
+    if base:
+        _code, parsed = _query_rdap_url(f"{base}domain/{root_l}", now, gap=0.12)
+        if parsed:
+            return parsed
+        return _whois_port43(root_l, now)
 
-    for url in urls:
-        host = urlsplit(url).netloc.lower()
-        gap = 0.65 if host == "rdap.org" else 0.16
-        for attempt in range(2):
-            _throttle_host(host, gap)
-            code, rd = _http_get_json(url, timeout=5.0)
-            if code == 429:
-                _backoff_host(host, 2.0 * (attempt + 1))
-                continue
-            if code == 200 and isinstance(rd, dict):
-                parsed = parse_rdap_domain(rd, now)
-                if parsed.get("domain_age_days") is not None or parsed.get("domain_registered_at"):
-                    return parsed
-            if code == 404 and url != fallback:
-                break
-            break
-    return _whois_port43(root_l, now)
+    if tld in _WHOIS_SERVERS:
+        who = _whois_port43(root_l, now)
+        if who.get("domain_age_days") is not None or who.get("domain_registered_at"):
+            return who
+
+    _code, parsed = _query_rdap_url(f"https://rdap.org/domain/{root_l}", now, gap=0.65)
+    return parsed or empty
 
 
 def mined_sources(domains: list[str]) -> tuple[dict[str, set[str]], dict[str, set[str]]]:

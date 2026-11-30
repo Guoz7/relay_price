@@ -2,6 +2,7 @@ import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import intel as I  # noqa: E402
@@ -78,6 +79,34 @@ class IntelTests(unittest.TestCase):
             self.assertEqual(got["registrar"], exp_rar, sample)
             self.assertGreaterEqual(got["domain_age_days"], 0)
             self.assertLessEqual(got["domain_age_days"], 11500)
+
+    def test_fetch_domain_age_fast_routes_whois_and_skips_rdap_org_when_authoritative_base_exists(self):
+        now = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+        whois_ok = {"domain_registered_at": "2024-01-01", "domain_expires_at": "2027-01-01", "domain_age_days": 1064, "registrar": "TestReg"}
+        rdap_ok = {
+            "events": [{"eventAction": "registration", "eventDate": "2025-01-01T00:00:00Z"}],
+            "entities": [],
+        }
+
+        # 1. WHOIS-known TLD without RDAP bootstrap hits _whois_port43 first and does not touch rdap.org
+        with patch.object(I, "_whois_port43", return_value=whois_ok) as m_who, patch.object(I, "_http_get_json") as m_http:
+            got = I.fetch_domain_age_fast("example.io", now, bootstrap={})
+            self.assertEqual(got["domain_age_days"], 1064)
+            m_who.assert_called_once()
+            m_http.assert_not_called()
+
+        # 2. TLD with authoritative RDAP bootstrap calls authoritative RDAP then falls back to _whois_port43 (never rdap.org)
+        calls: list[str] = []
+
+        def fake_http(url: str, timeout: float = 5.0):
+            calls.append(url)
+            return (404, None) if "verisign" in url else (200, rdap_ok)
+
+        with patch.object(I, "_http_get_json", side_effect=fake_http), patch.object(I, "_whois_port43", return_value=whois_ok) as m_who:
+            got2 = I.fetch_domain_age_fast("example.com", now, bootstrap={"com": "https://rdap.verisign.com/com/v1/"})
+            self.assertEqual(got2["domain_age_days"], 1064)
+            self.assertEqual(calls, ["https://rdap.verisign.com/com/v1/domain/example.com"])
+            m_who.assert_called_once()
 
 
 if __name__ == "__main__":
