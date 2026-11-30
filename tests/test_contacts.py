@@ -1,3 +1,4 @@
+import base64
 import csv
 import gzip
 import json
@@ -6,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -273,9 +275,169 @@ class ContactsTests(unittest.TestCase):
                 ["123456789"],
             )
             self.assertEqual(
+                (ops_dir / "qq-group-numbers-recommended.txt").read_text(encoding="utf-8").splitlines(),
+                ["123456789"],
+            )
+            self.assertEqual(
                 (ops_dir / "qq-account-numbers.txt").read_text(encoding="utf-8").splitlines(),
                 ["555666777", "99887766"],
             )
+            with (ops_dir / "qq-multi-group-stations.csv").open("r", encoding="utf-8-sig", newline="") as fh:
+                self.assertEqual(list(csv.DictReader(fh)), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_multi_group_extraction_classification_and_recommendation(self):
+        # 1. api.gpt.ge: 5 chained groups (first 4 full, last open) + support QQ
+        c_gpt = CT.extract_contacts({
+            "notice": (
+                "售后Q群：927670701（已满）、378778694（已满）、813380936（已满）、"
+                "538891668（已满）、623410757（加群永不失联，售后专群，售前与广告勿扰！）\n"
+                "客服QQ：1500363666"
+            )
+        }, domain="api.gpt.ge")
+        self.assertEqual(
+            c_gpt["qq_groups"],
+            ["927670701", "378778694", "813380936", "538891668", "623410757"],
+        )
+        self.assertEqual(c_gpt["qq_accounts"], ["1500363666"])
+        for full_g in ("927670701", "378778694", "813380936", "538891668"):
+            self.assertEqual(c_gpt["qq_group_meta"][full_g]["status"], "full", full_g)
+        self.assertEqual(c_gpt["qq_group_meta"]["623410757"]["status"], "open")
+        self.assertEqual(c_gpt["qq_group_meta"]["623410757"]["role"], "support")
+        split_gpt = CT.pick_recommended_qq_groups(c_gpt)
+        self.assertEqual(split_gpt["recommended"], ["623410757"])
+        self.assertEqual(len(split_gpt["full"]), 4)
+        self.assertEqual(CT.sort_qq_groups_for_display(c_gpt), ["623410757"])
+
+        # 2. api.yutou.fun: circled numerals ①/② + chat vs notice + full filtering
+        c_yt = CT.extract_contacts({
+            "notice": (
+                "芋头饭聊天①群群号：1132669659（已满）\n"
+                "芋头饭聊天②群群号：1137304547\n"
+                "芋头饭通知①群群号：1132672027（已满）\n"
+                "芋头饭通知②群群号：1135160879"
+            )
+        }, domain="api.yutou.fun")
+        self.assertEqual(
+            c_yt["qq_groups"],
+            ["1132669659", "1137304547", "1132672027", "1135160879"],
+        )
+        self.assertEqual(c_yt["qq_group_meta"]["1132669659"]["status"], "full")
+        self.assertEqual(c_yt["qq_group_meta"]["1137304547"]["role"], "chat")
+        self.assertEqual(c_yt["qq_group_meta"]["1137304547"]["seq"], 2)
+        self.assertEqual(c_yt["qq_group_meta"]["1135160879"]["role"], "notice")
+        split_yt = CT.pick_recommended_qq_groups(c_yt)
+        self.assertEqual(split_yt["recommended"], ["1137304547"])
+        self.assertEqual(split_yt["notice"], ["1135160879"])
+
+        # 3. aoligei.cc: "1群已满，欢迎进2群1054559070交流/潜水" must NOT taint 2群 as full
+        c_al = CT.extract_contacts({
+            "notice": "1群已满，欢迎进2群1054559070交流/潜水"
+        }, domain="aoligei.cc")
+        self.assertEqual(c_al["qq_groups"], ["1054559070"])
+        self.assertEqual(c_al["qq_group_meta"]["1054559070"]["status"], "open")
+        self.assertEqual(c_al["qq_group_meta"]["1054559070"]["seq"], 2)
+
+        # 4. api.aiaiai001.com & codex-pro.site multi-group & multi-QQ
+        c_aia = CT.extract_contacts({
+            "notice": "QQ1群：227075481（1群已满，进2群）\nQQ2群：942730038"
+        })
+        self.assertEqual(c_aia["qq_groups"], ["227075481", "942730038"])
+        self.assertEqual(c_aia["qq_group_meta"]["227075481"]["status"], "full")
+        self.assertEqual(CT.pick_recommended_qq_groups(c_aia)["recommended"], ["942730038"])
+
+        c_codex = CT.extract_contacts({
+            "notice": "QQ 1040858633 / 2983531459；QQ1群 991816840，QQ2群675191266"
+        })
+        self.assertEqual(c_codex["qq_accounts"], ["1040858633", "2983531459"])
+        self.assertEqual(c_codex["qq_groups"], ["991816840", "675191266"])
+        self.assertEqual(c_codex["qq_group_meta"]["991816840"]["seq"], 1)
+        self.assertEqual(c_codex["qq_group_meta"]["675191266"]["seq"], 2)
+
+        # 5. Misclassification guards (群主/客服 vs QQ技术群/五群)
+        c_mis = CT.extract_contacts({
+            "notice": (
+                "qq售后技术群：717479863\n"
+                "加入 QQ五群：1135901723\n"
+                "欢迎加群qq1054060337，领鸡蛋\n"
+                "如需帮助，请加QQ群联系客服：1051151613\n"
+                "如有微信支付需求联系QQ群群主3131547355\n"
+                "加企鹅客服 262877324\n"
+                "进群或者联系qq1439346723 发id领测试额度 149635520"
+            )
+        })
+        self.assertEqual(c_mis["qq_groups"], ["717479863", "1135901723", "1054060337", "1051151613"])
+        self.assertEqual(c_mis["qq_accounts"], ["3131547355", "262877324", "1439346723"])
+        self.assertNotIn("149635520", c_mis["qq_groups"])
+        self.assertNotIn("149635520", c_mis["qq_accounts"])
+
+        # 6. qun.qq.com busi_data decoding + broken URL cleanup
+        b64 = base64.b64encode(json.dumps({"groupCode": "1006877439", "uin": "360062589"}).encode()).decode()
+        share_url = f"https://qun.qq.com/universal-share/share?ac=1&busi_data={urllib.parse.quote(b64)}"
+        c_url = CT.extract_contacts({
+            "notice": (
+                f"售后群：{share_url}\n"
+                "备用：https://qm.qq.com/q/9eTgl3dyBW(1084012604\n"
+                "通知：https://qm.qq.com/q/RQF43TeLSc\\n进群可获取通知"
+            )
+        })
+        self.assertEqual(
+            c_url["qq_groups"],
+            ["1006877439", "https://qm.qq.com/q/9eTgl3dyBW", "https://qm.qq.com/q/RQF43TeLSc"],
+        )
+        self.assertEqual(c_url["qq_link_sharers"], ["360062589"])
+        self.assertEqual(c_url["qq_group_meta"]["1006877439"]["join_url"], share_url)
+
+        # 7. merge_station_contact fixes legacy misclassified group & malformed URLs
+        legacy = {
+            "first_seen": "2026-11-29T00:00:00+00:00",
+            "last_seen": "2026-11-29T00:00:00+00:00",
+            "qq_groups": ["3131547355", "633760438", "https://qm.qq.com/q/9eTgl3dyBW(1084012604"],
+            "qq_accounts": ["717479863"],
+            "notice_excerpt": "联系QQ群群主3131547355 | qq售后技术群：717479863 | 交流群：633760438",
+        }
+        cleaned = CT.merge_station_contact(legacy, {}, "2026-11-30T09:00:00+00:00")
+        self.assertIn("717479863", cleaned["qq_groups"])
+        self.assertIn("https://qm.qq.com/q/9eTgl3dyBW", cleaned["qq_groups"])
+        self.assertNotIn("3131547355", cleaned["qq_groups"])
+        self.assertIn("3131547355", cleaned["qq_accounts"])
+
+        # 8. export_qq_datasets multi-group CSV + recommended txt + multi_domain_type
+        tmp = Path(tempfile.mkdtemp(prefix="rc-multiqq-"))
+        try:
+            d_dir = tmp / "data"
+            o_dir = d_dir / "ops"
+            o_dir.mkdir(parents=True, exist_ok=True)
+            doc = {
+                "stations": {
+                    "api.gpt.ge": c_gpt | {"first_seen": "2026-11-30T00:00:00+00:00", "last_seen": "2026-11-30T00:00:00+00:00"},
+                    "8s.hk": {
+                        "qq_groups": ["https://qm.qq.com/q/ZuzDm3ReA8", "https://qm.qq.com/q/9UVAoW9g5i"],
+                        "qq_accounts": ["1934312"],
+                        "notice_excerpt": "八秒聚合Ai技术交流群",
+                    },
+                    "api.aigcbest.top": {
+                        "qq_groups": ["https://qm.qq.com/q/9UVAoW9g5i"],
+                        "qq_accounts": ["1218586870"],
+                        "notice_excerpt": "AIGCBest 客服公告",
+                    },
+                }
+            }
+            (d_dir / "station-contacts.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            sm = CT.export_qq_datasets(d_dir, o_dir)
+            self.assertEqual(sm["stations_multi_group"], 2)
+            self.assertEqual(sm["recommended_qq_group_numbers"], 1)
+            self.assertEqual(sm["full_qq_groups"], 4)
+            rec_nums = (o_dir / "qq-group-numbers-recommended.txt").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(rec_nums, ["623410757"])
+            with (o_dir / "qq-multi-group-stations.csv").open("r", encoding="utf-8-sig", newline="") as fh:
+                m_rows = list(csv.DictReader(fh))
+            self.assertEqual(m_rows[0]["domain"], "8s.hk")
+            self.assertEqual(m_rows[1]["recommended_qq_groups"], "623410757")
+            with (o_dir / "qq-groups-list.csv").open("r", encoding="utf-8-sig", newline="") as fh:
+                g_map = {r["qq_group"]: r for r in csv.DictReader(fh)}
+            self.assertEqual(g_map["https://qm.qq.com/q/9UVAoW9g5i"]["multi_domain_type"], "template_suspect")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

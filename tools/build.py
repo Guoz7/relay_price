@@ -2116,7 +2116,7 @@ def _contact_badges(contact: dict[str, Any] | None) -> str:
     if not isinstance(contact, dict) or not contact:
         return ""
     parts: list[str] = []
-    for g in (contact.get("qq_groups") or [])[:2]:
+    for g in CT.sort_qq_groups_for_display(contact)[:2]:
         if str(g).startswith("http"):
             parts.append(f'<a class="ext" href="{E(g)}" rel="noopener noreferrer nofollow" target="_blank">QQ群</a>')
         else:
