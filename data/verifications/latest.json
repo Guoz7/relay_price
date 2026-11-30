@@ -1,10 +1,10 @@
 {
- "reduced_at": "2026-11-30T12:14:36+00:00",
+ "reduced_at": "2026-11-30T17:56:51+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 25,
   "aiapipk": 14,
-  "hvoyai": 41,
+  "hvoyai": 51,
   "routerhubs": 23
  },
  "stations": {
@@ -50,33 +50,33 @@
    "domain": "88api.ai",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 16,
+   "history_count": 25,
    "latest_external": [
     {
      "domain": "88api.ai",
-     "event_id": "cf01e3a1f04f2011",
+     "event_id": "e8a03f48c76ba178",
      "group": "",
      "metrics": {
-      "latency_ms": 2600,
+      "latency_ms": 2400,
       "pass_rate": 1.0,
-      "rank": 1,
+      "rank": 2,
       "samples": 44
      },
-     "model": "kimi-k3",
-     "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
+     "model": "gpt-6-sol",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（44 次样本，延迟 2.6s）",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 2.4s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "deepseek-v4.1-flash": {
      "metrics": {
-      "latency_ms": 2200,
+      "latency_ms": 2400,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 45
@@ -84,9 +84,9 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 2.2s）",
+     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 2.4s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-argon": {
      "metrics": {
@@ -104,63 +104,91 @@
     },
     "glm-5.3": {
      "metrics": {
-      "latency_ms": 1600,
+      "latency_ms": 1700,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 44
+      "samples": 45
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（44 次样本，延迟 1.6s）",
+     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（45 次样本，延迟 1.7s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3-flash": {
      "metrics": {
-      "latency_ms": 2900,
-      "pass_rate": 0.93,
+      "latency_ms": 2600,
+      "pass_rate": 1.0,
       "rank": 1,
       "samples": 45
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 93%（45 次样本，延迟 2.9s）",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 2.6s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gpt-6-astra": {
+     "metrics": {
+      "latency_ms": 3600,
+      "pass_rate": 1.0,
+      "rank": 6,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 3.6s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6-sol": {
      "metrics": {
       "latency_ms": 2400,
-      "pass_rate": 0.64,
+      "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 64%（44 次样本，延迟 2.4s）",
-     "verdict": "downgraded",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 2.4s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gpt-6.2-sol": {
+     "metrics": {
+      "latency_ms": 2500,
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（44 次样本，延迟 2.5s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-image-2": {
      "metrics": {
-      "latency_ms": 25400,
-      "pass_rate": 0.98,
+      "latency_ms": 27500,
+      "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 98%（44 次样本，延迟 25.4s）",
+     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（44 次样本，延迟 27.5s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "grok-4.7": {
      "metrics": {
-      "latency_ms": 2900,
+      "latency_ms": 3100,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 45
@@ -168,13 +196,13 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 2.9s）",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 3.1s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "kimi-k3": {
      "metrics": {
-      "latency_ms": 2600,
+      "latency_ms": 2700,
       "pass_rate": 1.0,
       "rank": 1,
       "samples": 44
@@ -182,23 +210,23 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（44 次样本，延迟 2.6s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（44 次样本，延迟 2.7s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 64%（44 次样本，延迟 2.4s）",
-   "verdict": "downgraded",
+   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 84%（43 次样本，延迟 6.2s）",
+   "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
+    "suspect",
+    "authentic",
     "verified_live",
     "authentic",
-    "downgraded",
     "verified_live",
-    "suspect",
     "authentic"
    ],
    "verified_at": "2026-11-30T01:10:12+00:00"
@@ -322,61 +350,117 @@
    "domain": "9527.codes",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 7,
+   "history_count": 15,
    "latest_external": [
     {
      "domain": "9527.codes",
-     "event_id": "e2b46cb42723876c",
+     "event_id": "ea3838b441b39f22",
      "group": "",
      "metrics": {
-      "latency_ms": 7300,
+      "latency_ms": 4300,
       "pass_rate": 1.0,
-      "rank": 6,
+      "rank": 2,
       "samples": 45
      },
-     "model": "grok-4.7",
-     "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
+     "model": "glm-5.3-flash",
+     "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 7.3s）",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 4.3s）",
      "tier": "external_liveness",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
-    "glm-5.3-flash": {
+    "claude-fable-5-1": {
      "metrics": {
-      "latency_ms": 3800,
+      "latency_ms": 5600,
       "pass_rate": 1.0,
       "rank": 4,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（44 次样本，延迟 5.6s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "claude-fable-5-2": {
+     "metrics": {
+      "latency_ms": 4700,
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（43 次样本，延迟 4.7s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "claude-sonnet-5-5": {
+     "metrics": {
+      "latency_ms": 5600,
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（43 次样本，延迟 5.6s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "deepseek-v4.1-flash": {
+     "metrics": {
+      "latency_ms": 1800,
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 45
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 1.8s）",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "glm-5.3-flash": {
+     "metrics": {
+      "latency_ms": 4300,
+      "pass_rate": 1.0,
+      "rank": 2,
       "samples": 45
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 3.8s）",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 4.3s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.1-terra": {
      "metrics": {
-      "latency_ms": 3200,
+      "latency_ms": 4300,
       "pass_rate": 1.0,
-      "rank": 6,
-      "samples": 44
+      "rank": 4,
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 3.2s）",
+     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（43 次样本，延迟 4.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-image-2": {
      "metrics": {
-      "latency_ms": 24100,
+      "latency_ms": 24000,
       "pass_rate": 1.0,
       "rank": 4,
       "samples": 23
@@ -384,37 +468,40 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（23 次样本，延迟 24.1s）",
+     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（23 次样本，延迟 24.0s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "grok-4.7": {
      "metrics": {
       "latency_ms": 7300,
       "pass_rate": 1.0,
       "rank": 6,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 7.3s）",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（44 次样本，延迟 7.3s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 7.3s）",
+   "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 4.3s）",
    "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
+    "authentic",
+    "verified_live",
+    "authentic",
     "verified_live",
     "authentic",
     "verified_live"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "a6api.ai": {
    "domain": "a6api.ai",
@@ -1077,26 +1164,26 @@
    "domain": "aipipe.pro",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 4,
+   "history_count": 6,
    "latest_external": [
     {
      "domain": "aipipe.pro",
-     "event_id": "adef15c72339d4c3",
+     "event_id": "c7cbdd5bf3b3f25b",
      "group": "",
      "metrics": {
-      "latency_ms": 4100,
+      "latency_ms": 3800,
       "pass_rate": 0.98,
       "rank": 4,
       "samples": 44
      },
-     "model": "gpt-6.1-terra",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+     "model": "gpt-6-sol",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 98%（44 次样本，延迟 4.1s）",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 98%（44 次样本，延迟 3.8s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -1115,6 +1202,20 @@
      "verdict": "verified_live",
      "verified_at": "2026-11-30T01:10:12+00:00"
     },
+    "gpt-6-sol": {
+     "metrics": {
+      "latency_ms": 3800,
+      "pass_rate": 0.98,
+      "rank": 4,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 98%（44 次样本，延迟 3.8s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
     "gpt-6.1-terra": {
      "metrics": {
       "latency_ms": 4100,
@@ -1131,7 +1232,7 @@
     },
     "grok-4.7": {
      "metrics": {
-      "latency_ms": 4000,
+      "latency_ms": 4400,
       "pass_rate": 1.0,
       "rank": 4,
       "samples": 44
@@ -1139,90 +1240,92 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（44 次样本，延迟 4.0s）",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（44 次样本，延迟 4.4s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 98%（44 次样本，延迟 4.1s）",
+   "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 98%（44 次样本，延迟 3.8s）",
    "verdict": "authentic",
    "verdict_flipped": true,
    "verdict_timeline": [
     "verified_live",
+    "authentic",
+    "verified_live",
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "aixyushi.com": {
    "domain": "aixyushi.com",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 4,
+   "history_count": 6,
    "latest_external": [
     {
      "domain": "aixyushi.com",
-     "event_id": "451095ab4bbfafaf",
+     "event_id": "d69eac2e6c60412b",
      "group": "",
      "metrics": {
-      "latency_ms": 4200,
-      "pass_rate": 1.0,
-      "rank": 4,
+      "latency_ms": 5000,
+      "pass_rate": 0.98,
+      "rank": 2,
       "samples": 44
      },
      "model": "gemini-4-carbon",
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 4.2s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 98%（44 次样本，延迟 5.0s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "gemini-4-carbon": {
      "metrics": {
-      "latency_ms": 4200,
-      "pass_rate": 1.0,
-      "rank": 4,
+      "latency_ms": 5000,
+      "pass_rate": 0.98,
+      "rank": 2,
       "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 4.2s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 98%（44 次样本，延迟 5.0s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-neon": {
      "metrics": {
-      "latency_ms": 5200,
-      "pass_rate": 1.0,
-      "rank": 6,
-      "samples": 44
+      "latency_ms": 5900,
+      "pass_rate": 0.95,
+      "rank": 2,
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（44 次样本，延迟 5.2s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 95%（43 次样本，延迟 5.9s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 4.2s）",
+   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 98%（44 次样本，延迟 5.0s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "api.aiyahmm.com": {
    "domain": "api.aiyahmm.com",
@@ -1342,56 +1445,70 @@
    "domain": "api.nekocloud.vip",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 4,
    "latest_external": [
     {
      "domain": "api.nekocloud.vip",
-     "event_id": "4743f553fffdeac1",
+     "event_id": "986394bf5c796b5f",
      "group": "",
      "metrics": {
-      "latency_ms": 4600,
-      "pass_rate": 0.87,
-      "rank": 5,
-      "samples": 45
+      "latency_ms": 5600,
+      "pass_rate": 0.84,
+      "rank": 3,
+      "samples": 44
      },
      "model": "gemini-4-neon",
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 87%（45 次样本，延迟 4.6s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 84%（44 次样本，延迟 5.6s）",
      "tier": "external_full",
      "verdict": "suspect",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
+    "gemini-4-argon": {
+     "metrics": {
+      "latency_ms": 6900,
+      "pass_rate": 0.73,
+      "rank": 3,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 73%（44 次样本，延迟 6.9s）",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
     "gemini-4-neon": {
      "metrics": {
-      "latency_ms": 4600,
-      "pass_rate": 0.87,
-      "rank": 5,
-      "samples": 45
+      "latency_ms": 5600,
+      "pass_rate": 0.84,
+      "rank": 3,
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 87%（45 次样本，延迟 4.6s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 84%（44 次样本，延迟 5.6s）",
      "verdict": "suspect",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 87%（45 次样本，延迟 4.6s）",
+   "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 84%（44 次样本，延迟 5.6s）",
    "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
     "suspect"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "api.nio.gs": {
    "domain": "api.nio.gs",
@@ -1592,27 +1709,27 @@
    "domain": "arcaiapi.com",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 7,
+   "history_count": 8,
    "latest_external": [
     {
      "domain": "arcaiapi.com",
-     "event_id": "2322ddbefee1ad5a",
+     "event_id": "afe9b8e9827da581",
      "group": "ChatGPT Pro UltraFast",
      "metrics": {
-      "billing_fraud_24h": 7,
-      "cache_hit_rate": 0.0,
+      "billing_fraud_24h": 1,
+      "cache_hit_rate": 0.876,
       "iq_passed": 2,
-      "iq_total": 3,
-      "uptime_24h": 100.0
+      "iq_total": 2,
+      "uptime_24h": 95.2
      },
-     "model": "gpt-6.2-astra",
+     "model": "gpt-6.2-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 7 次） · 24h 可用率 100.0% · 7d 智商 2/3 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.2% · 7d 智商 2/2 · 真缓存命中 88%",
      "tier": "external_codex",
      "verdict": "fake",
-     "verified_at": "2026-11-30T11:00:27+00:00"
+     "verified_at": "2026-11-30T15:15:13+00:00"
     }
    ],
    "latest_self": null,
@@ -1649,24 +1766,24 @@
     },
     "gpt-6.2-sol": {
      "metrics": {
-      "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.0,
-      "iq_passed": 1,
-      "iq_total": 1,
-      "uptime_24h": 66.7
+      "billing_fraud_24h": 1,
+      "cache_hit_rate": 0.876,
+      "iq_passed": 2,
+      "iq_total": 2,
+      "uptime_24h": 95.2
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率偏低或服务异常 · 24h 可用率 66.7% · 7d 智商 1/1 · 真缓存命中 0%",
-     "verdict": "suspect",
-     "verified_at": "2026-11-29T11:30:39+00:00"
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.2% · 7d 智商 2/2 · 真缓存命中 88%",
+     "verdict": "fake",
+     "verified_at": "2026-11-30T15:15:13+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 7 次） · 24h 可用率 100.0% · 7d 智商 2/3 · 真缓存命中 0%",
+   "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.2% · 7d 智商 2/2 · 真缓存命中 88%",
    "verdict": "fake",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -1676,33 +1793,33 @@
     "authentic",
     "fake"
    ],
-   "verified_at": "2026-11-30T11:00:27+00:00"
+   "verified_at": "2026-11-30T15:15:13+00:00"
   },
   "buddycode.cloud": {
    "domain": "buddycode.cloud",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "buddycode.cloud",
-     "event_id": "308136ce00d4224d",
+     "event_id": "fcd0c0a6da05d601",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.952,
+      "cache_hit_rate": 0.951,
       "iq_passed": 2,
-      "iq_total": 5,
+      "iq_total": 6,
       "uptime_24h": 100.0
      },
      "model": "deepseek-v4.1-flash-1017",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/5 · 真缓存命中 95%",
+     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/6 · 真缓存命中 95%",
      "tier": "external_cn_models",
      "verdict": "downgraded",
-     "verified_at": "2026-11-29T07:42:46+00:00"
+     "verified_at": "2026-11-30T13:07:52+00:00"
     }
    ],
    "latest_self": null,
@@ -1710,39 +1827,39 @@
     "deepseek-v4.1-flash-1017": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.952,
+      "cache_hit_rate": 0.951,
       "iq_passed": 2,
-      "iq_total": 5,
+      "iq_total": 6,
       "uptime_24h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/5 · 真缓存命中 95%",
+     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/6 · 真缓存命中 95%",
      "verdict": "downgraded",
-     "verified_at": "2026-11-29T07:42:46+00:00"
+     "verified_at": "2026-11-30T13:07:52+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/5 · 真缓存命中 95%",
+   "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/6 · 真缓存命中 95%",
    "verdict": "downgraded",
    "verdict_flipped": false,
    "verdict_timeline": [
     "downgraded"
    ],
-   "verified_at": "2026-11-29T07:42:46+00:00"
+   "verified_at": "2026-11-30T13:07:52+00:00"
   },
   "buytoken.work": {
    "domain": "buytoken.work",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 4,
+   "history_count": 7,
    "latest_external": [
     {
      "domain": "buytoken.work",
-     "event_id": "35b281afd1325815",
+     "event_id": "c456c7d0987fbfc1",
      "group": "",
      "metrics": {
       "latency_ms": 2000,
@@ -1757,24 +1874,24 @@
      "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（45 次样本，延迟 2.0s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "gemini-4-argon": {
      "metrics": {
-      "latency_ms": 4300,
+      "latency_ms": 4000,
       "pass_rate": 1.0,
-      "rank": 2,
-      "samples": 45
+      "rank": 4,
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（45 次样本，延迟 4.3s）",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（43 次样本，延迟 4.0s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3": {
      "metrics": {
@@ -1788,11 +1905,11 @@
      "source_type": "external_attestation",
      "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（45 次样本，延迟 2.0s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3-flash": {
      "metrics": {
-      "latency_ms": 4100,
+      "latency_ms": 4000,
       "pass_rate": 1.0,
       "rank": 6,
       "samples": 45
@@ -1800,9 +1917,9 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 4.1s）",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 4.0s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
@@ -1814,9 +1931,11 @@
    "verdict_timeline": [
     "authentic",
     "verified_live",
+    "authentic",
+    "verified_live",
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "ccgoai.club": {
    "domain": "ccgoai.club",
@@ -2288,26 +2407,26 @@
    "domain": "codekey.ai",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 3,
+   "history_count": 4,
    "latest_external": [
     {
      "domain": "codekey.ai",
-     "event_id": "8150a9bd90fe0b1c",
+     "event_id": "a6c012743f80393e",
      "group": "",
      "metrics": {
-      "latency_ms": 4200,
-      "pass_rate": 1.0,
+      "latency_ms": 4500,
+      "pass_rate": 0.98,
       "rank": 6,
-      "samples": 45
+      "samples": 44
      },
-     "model": "gemini-4-carbon",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
+     "model": "kimi-k3",
+     "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（45 次样本，延迟 4.2s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（44 次样本，延迟 4.5s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -2342,29 +2461,29 @@
     },
     "kimi-k3": {
      "metrics": {
-      "latency_ms": 3200,
-      "pass_rate": 1.0,
+      "latency_ms": 4500,
+      "pass_rate": 0.98,
       "rank": 6,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（45 次样本，延迟 3.2s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（44 次样本，延迟 4.5s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（45 次样本，延迟 4.2s）",
+   "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（44 次样本，延迟 4.5s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-29T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "codexcn.ccwu.cc": {
    "domain": "codexcn.ccwu.cc",
@@ -2427,6 +2546,74 @@
     "verified_live"
    ],
    "verified_at": "2026-11-30T05:00:17+00:00"
+  },
+  "codexy.me": {
+   "domain": "codexy.me",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 2,
+   "latest_external": [
+    {
+     "domain": "codexy.me",
+     "event_id": "9f520f4eee0696e7",
+     "group": "",
+     "metrics": {
+      "latency_ms": 2800,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 44
+     },
+     "model": "claude-sonnet-5-5",
+     "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（44 次样本，延迟 2.8s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "claude-opus-5-5": {
+     "metrics": {
+      "latency_ms": 3400,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/opus55/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（43 次样本，延迟 3.4s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "claude-sonnet-5-5": {
+     "metrics": {
+      "latency_ms": 2800,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（44 次样本，延迟 2.8s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（44 次样本，延迟 2.8s）",
+   "verdict": "authentic",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "authentic"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "comeu.ai": {
    "domain": "comeu.ai",
@@ -2586,6 +2773,102 @@
    ],
    "verified_at": "2026-11-30T04:59:27+00:00"
   },
+  "datuchui.com": {
+   "domain": "datuchui.com",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 4,
+   "latest_external": [
+    {
+     "domain": "datuchui.com",
+     "event_id": "fa83287b94278036",
+     "group": "",
+     "metrics": {
+      "latency_ms": 4400,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 15
+     },
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（15 次样本，延迟 4.4s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gpt-6-astra": {
+     "metrics": {
+      "latency_ms": 4600,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 15
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（15 次样本，延迟 4.6s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gpt-6.1-sol": {
+     "metrics": {
+      "latency_ms": 3700,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 15
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（15 次样本，延迟 3.7s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gpt-6.2-astra": {
+     "metrics": {
+      "latency_ms": 4400,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 15
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（15 次样本，延迟 4.4s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gpt-6.2-sol": {
+     "metrics": {
+      "latency_ms": 3800,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 15
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（15 次样本，延迟 3.8s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（15 次样本，延迟 4.4s）",
+   "verdict": "authentic",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "authentic"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
   "ddshub.cc": {
    "domain": "ddshub.cc",
    "has_active_flag": false,
@@ -2724,31 +3007,85 @@
    ],
    "verified_at": "2026-11-30T00:00:00+00:00"
   },
+  "dragtokens.com": {
+   "domain": "dragtokens.com",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 1,
+   "latest_external": [
+    {
+     "domain": "dragtokens.com",
+     "event_id": "9d7675694d97fe94",
+     "group": "",
+     "metrics": {
+      "latency_ms": 2900,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 43
+     },
+     "model": "claude-fable-5-1",
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（43 次样本，延迟 2.9s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "claude-fable-5-1": {
+     "metrics": {
+      "latency_ms": 2900,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（43 次样本，延迟 2.9s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（43 次样本，延迟 2.9s）",
+   "verdict": "authentic",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "authentic"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
   "dunduntoken.com": {
    "domain": "dunduntoken.com",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 5,
+   "history_count": 6,
    "latest_external": [
     {
      "domain": "dunduntoken.com",
-     "event_id": "d9e2e5f0ea2aa496",
+     "event_id": "11f450192fedd9f3",
      "group": "default",
      "metrics": {
-      "billing_fraud_24h": 4,
-      "cache_hit_rate": 0.978,
-      "iq_passed": 0,
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.0,
+      "iq_passed": 1,
       "iq_total": 2,
-      "uptime_24h": 90.0
+      "uptime_24h": 90.5
      },
-     "model": "claude-sonnet-5-5",
+     "model": "gpt-6.2-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%",
-     "tier": "external_claude_code",
-     "verdict": "fake",
-     "verified_at": "2026-11-30T12:04:17+00:00"
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 90.5% · 7d 智商 1/2 · 真缓存命中 0%",
+     "tier": "external_codex",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:21:12+00:00"
     }
    ],
    "latest_self": null,
@@ -2787,16 +3124,16 @@
      "metrics": {
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
-      "iq_passed": 0,
-      "iq_total": 1,
-      "uptime_24h": 88.9
+      "iq_passed": 1,
+      "iq_total": 2,
+      "uptime_24h": 90.5
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 88.9% · 7d 智商 0/1 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 90.5% · 7d 智商 1/2 · 真缓存命中 0%",
      "verdict": "verified_live",
-     "verified_at": "2026-11-29T08:31:21+00:00"
+     "verified_at": "2026-11-30T15:21:12+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
@@ -2808,7 +3145,8 @@
    "verdict_timeline": [
     "fake",
     "verified_live",
-    "fake"
+    "fake",
+    "verified_live"
    ],
    "verified_at": "2026-11-30T12:04:17+00:00"
   },
@@ -2816,84 +3154,112 @@
    "domain": "foxrouter.org",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "foxrouter.org",
-     "event_id": "6ca8217d36e462db",
+     "event_id": "47bb5e91ab2d9206",
      "group": "",
      "metrics": {
-      "latency_ms": 2100,
+      "latency_ms": 4200,
       "pass_rate": 0.98,
       "rank": 5,
       "samples": 44
      },
-     "model": "glm-5.3",
-     "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
+     "model": "kimi-k3",
+     "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 98%（44 次样本，延迟 2.1s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（44 次样本，延迟 4.2s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "glm-5.3": {
      "metrics": {
-      "latency_ms": 2100,
-      "pass_rate": 0.98,
+      "latency_ms": 1800,
+      "pass_rate": 0.96,
       "rank": 5,
       "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 98%（44 次样本，延迟 2.1s）",
+     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 96%（44 次样本，延迟 1.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "kimi-k3": {
+     "metrics": {
+      "latency_ms": 4200,
+      "pass_rate": 0.98,
+      "rank": 5,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（44 次样本，延迟 4.2s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 98%（44 次样本，延迟 2.1s）",
+   "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（44 次样本，延迟 4.2s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "framefly.com.cn": {
    "domain": "framefly.com.cn",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "framefly.com.cn",
-     "event_id": "c5e7d54aa90b8cb9",
+     "event_id": "87eb9ff14a8fd984",
      "group": "",
      "metrics": {
-      "latency_ms": 3500,
+      "latency_ms": 3900,
       "pass_rate": 1.0,
-      "rank": 5,
+      "rank": 3,
       "samples": 44
      },
-     "model": "gpt-6.1-terra",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+     "model": "gpt-6-sol",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 3.5s）",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 3.9s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
+    "gpt-6-sol": {
+     "metrics": {
+      "latency_ms": 3900,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 3.9s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
     "gpt-6.1-terra": {
      "metrics": {
       "latency_ms": 3500,
@@ -2909,42 +3275,42 @@
      "verified_at": "2026-11-30T01:10:12+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 3.5s）",
+   "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 3.9s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "fuelapi.top": {
    "domain": "fuelapi.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 10,
+   "history_count": 13,
    "latest_external": [
     {
      "domain": "fuelapi.top",
-     "event_id": "7fa2e32bc8292893",
+     "event_id": "72914357e2cfb4ea",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.755,
-      "iq_passed": 4,
+      "cache_hit_rate": 0.466,
+      "iq_passed": 1,
       "iq_total": 4,
-      "uptime_24h": 90.5
+      "uptime_24h": 100.0
      },
-     "model": "gpt-6.1-sol",
+     "model": "deepseek-v4.1-flash",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 90.5% · 7d 智商 4/4 · 真缓存命中 76%",
-     "tier": "external_codex",
-     "verdict": "verified_live",
-     "verified_at": "2026-11-30T10:59:55+00:00"
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 1/4 · 真缓存命中 47%",
+     "tier": "external_cn_models",
+     "verdict": "downgraded",
+     "verified_at": "2026-11-30T13:19:13+00:00"
     },
     {
      "domain": "fuelapi.top",
@@ -2985,17 +3351,17 @@
     "deepseek-v4.1-flash": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.936,
+      "cache_hit_rate": 0.466,
       "iq_passed": 1,
-      "iq_total": 3,
-      "uptime_24h": 76.5
+      "iq_total": 4,
+      "uptime_24h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 76.5% · 7d 智商 1/3 · 真缓存命中 94%",
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 1/4 · 真缓存命中 47%",
      "verdict": "downgraded",
-     "verified_at": "2026-11-29T15:44:25+00:00"
+     "verified_at": "2026-11-30T13:19:13+00:00"
     },
     "gpt-6.1-sol": {
      "metrics": {
@@ -3003,13 +3369,13 @@
       "cache_hit_rate": 0.755,
       "iq_passed": 4,
       "iq_total": 4,
-      "uptime_24h": 90.5
+      "uptime_24h": 95.2
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 90.5% · 7d 智商 4/4 · 真缓存命中 76%",
-     "verdict": "verified_live",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.2% · 7d 智商 4/4 · 真缓存命中 76%",
+     "verdict": "authentic",
      "verified_at": "2026-11-30T10:59:55+00:00"
     },
     "gpt-6.2-astra": {
@@ -3031,33 +3397,102 @@
      "metrics": {
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
-      "iq_passed": 3,
-      "iq_total": 3,
-      "uptime_24h": 95.0
+      "iq_passed": 4,
+      "iq_total": 4,
+      "uptime_24h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.0% · 7d 智商 3/3 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 7d 智商 4/4 · 真缓存命中 0%",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T03:47:42+00:00"
+     "verified_at": "2026-11-30T13:15:06+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 76.5% · 7d 智商 1/3 · 真缓存命中 94%",
+   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 1/4 · 真缓存命中 47%",
    "verdict": "downgraded",
    "verdict_flipped": true,
    "verdict_timeline": [
     "verified_live",
-    "suspect",
-    "verified_live",
     "downgraded",
+    "authentic",
+    "verified_live",
+    "authentic",
+    "downgraded"
+   ],
+   "verified_at": "2026-11-30T13:19:13+00:00"
+  },
+  "gguuai.com": {
+   "domain": "gguuai.com",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 2,
+   "latest_external": [
+    {
+     "domain": "gguuai.com",
+     "event_id": "6d9dec5cce8e09b8",
+     "group": "",
+     "metrics": {
+      "latency_ms": 3800,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 45
+     },
+     "model": "grok-4.7",
+     "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 3.8s）",
+     "tier": "external_liveness",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gpt-6.1-terra": {
+     "metrics": {
+      "latency_ms": 5300,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（43 次样本，延迟 5.3s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "grok-4.7": {
+     "metrics": {
+      "latency_ms": 3800,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 45
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 3.8s）",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 3.8s）",
+   "verdict": "verified_live",
+   "verdict_flipped": true,
+   "verdict_timeline": [
     "authentic",
     "verified_live"
    ],
-   "verified_at": "2026-11-29T15:44:25+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "hejuapi.com": {
    "domain": "hejuapi.com",
@@ -3564,57 +3999,57 @@
    "domain": "lingsuan.si",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 13,
+   "history_count": 17,
    "latest_external": [
     {
      "domain": "lingsuan.si",
-     "event_id": "e11b8e69d3a43bd7",
+     "event_id": "a6997f5204f2a0ae",
      "group": "",
      "metrics": {
-      "latency_ms": 2700,
+      "latency_ms": 3400,
       "pass_rate": 1.0,
-      "rank": 2,
-      "samples": 45
+      "rank": 6,
+      "samples": 44
      },
-     "model": "gpt-6.1-terra",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+     "model": "claude-fable-5-1",
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（45 次样本，延迟 2.7s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（44 次样本，延迟 3.4s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "claude-fable-5-1": {
      "metrics": {
-      "latency_ms": 2800,
+      "latency_ms": 3400,
       "pass_rate": 1.0,
-      "rank": 4,
-      "samples": 45
+      "rank": 6,
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（45 次样本，延迟 2.8s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（44 次样本，延迟 3.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-fable-5-2": {
      "metrics": {
-      "latency_ms": 3100,
+      "latency_ms": 3400,
       "pass_rate": 1.0,
-      "rank": 4,
-      "samples": 45
+      "rank": 6,
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（45 次样本，延迟 3.1s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（44 次样本，延迟 3.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-sonnet-5-5": {
      "metrics": {
@@ -3660,17 +4095,17 @@
     },
     "gpt-6.1-terra": {
      "metrics": {
-      "latency_ms": 2700,
+      "latency_ms": 3300,
       "pass_rate": 1.0,
       "rank": 2,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（45 次样本，延迟 2.7s）",
+     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 3.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
@@ -3698,7 +4133,7 @@
      "source_type": "external_attestation",
      "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（44 次样本，延迟 13.5s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
@@ -3709,9 +4144,9 @@
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
+    "suspect",
     "verified_live",
     "authentic",
-    "suspect",
     "verified_live",
     "authentic"
    ],
@@ -3937,26 +4372,26 @@
    "domain": "logitstoken.com",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 4,
+   "history_count": 5,
    "latest_external": [
     {
      "domain": "logitstoken.com",
-     "event_id": "f7959e890e69c71b",
+     "event_id": "86153ee5a23a4d2f",
      "group": "",
      "metrics": {
-      "latency_ms": 6700,
-      "pass_rate": 1.0,
-      "rank": 5,
-      "samples": 43
+      "latency_ms": 7800,
+      "pass_rate": 0.98,
+      "rank": 6,
+      "samples": 42
      },
-     "model": "gemini-4-argon",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
+     "model": "gemini-4-neon",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（43 次样本，延迟 6.7s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（42 次样本，延迟 7.8s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -3991,30 +4426,30 @@
     },
     "gemini-4-neon": {
      "metrics": {
-      "latency_ms": 7400,
-      "pass_rate": 1.0,
-      "rank": 3,
-      "samples": 43
+      "latency_ms": 7800,
+      "pass_rate": 0.98,
+      "rank": 6,
+      "samples": 42
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（43 次样本，延迟 7.4s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（42 次样本，延迟 7.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（43 次样本，延迟 6.7s）",
+   "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（42 次样本，延迟 7.8s）",
    "verdict": "authentic",
    "verdict_flipped": true,
    "verdict_timeline": [
     "suspect",
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "lt-api.site": {
    "domain": "lt-api.site",
@@ -4074,6 +4509,60 @@
     "verified_live"
    ],
    "verified_at": "2026-11-30T02:11:22+00:00"
+  },
+  "memeapi.top": {
+   "domain": "memeapi.top",
+   "has_active_flag": true,
+   "has_self_probe": false,
+   "history_count": 1,
+   "latest_external": [
+    {
+     "domain": "memeapi.top",
+     "event_id": "8d2b4d53f77fc085",
+     "group": "",
+     "metrics": {
+      "latency_ms": 5000,
+      "pass_rate": 0.71,
+      "rank": 5,
+      "samples": 44
+     },
+     "model": "claude-fable-5-2",
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 71%（44 次样本，延迟 5.0s）",
+     "tier": "external_full",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "claude-fable-5-2": {
+     "metrics": {
+      "latency_ms": 5000,
+      "pass_rate": 0.71,
+      "rank": 5,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 71%（44 次样本，延迟 5.0s）",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 71%（44 次样本，延迟 5.0s）",
+   "verdict": "suspect",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "suspect"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "moeapi.cloud": {
    "domain": "moeapi.cloud",
@@ -4195,26 +4684,26 @@
    "domain": "mxzzz.xyz",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 4,
    "latest_external": [
     {
      "domain": "mxzzz.xyz",
-     "event_id": "fc4969453945d05b",
+     "event_id": "f4bbfe06007aa576",
      "group": "",
      "metrics": {
-      "latency_ms": 5600,
+      "latency_ms": 6400,
       "pass_rate": 1.0,
-      "rank": 3,
-      "samples": 44
+      "rank": 4,
+      "samples": 43
      },
-     "model": "gemini-4-argon",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
+     "model": "gemini-4-carbon",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 5.6s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 6.4s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -4235,29 +4724,43 @@
     },
     "gemini-4-carbon": {
      "metrics": {
-      "latency_ms": 5800,
+      "latency_ms": 6400,
       "pass_rate": 1.0,
-      "rank": 3,
+      "rank": 4,
       "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 5.8s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 6.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gemini-4-neon": {
+     "metrics": {
+      "latency_ms": 6000,
+      "pass_rate": 0.93,
+      "rank": 5,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 93%（43 次样本，延迟 6.0s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 5.6s）",
+   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 6.4s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "mziapi.com": {
    "domain": "mziapi.com",
@@ -4325,27 +4828,27 @@
    "domain": "nekocode.io",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 8,
+   "history_count": 9,
    "latest_external": [
     {
      "domain": "nekocode.io",
-     "event_id": "28538bfba50c43ab",
+     "event_id": "f770333a5b3dac07",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.935,
-      "iq_passed": 0,
+      "cache_hit_rate": 0.0,
+      "iq_passed": 1,
       "iq_total": 3,
-      "uptime_24h": 94.7
+      "uptime_24h": 95.2
      },
-     "model": "deepseek-v4.1-flash",
+     "model": "gemini-4-neon",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 94%",
-     "tier": "external_cn_models",
+     "summary": "AIAPIPK 盲测（gemini-4-neon）：疑似降智/缩水 · 24h 可用率 95.2% · 7d 智商 1/3 · 真缓存命中 0%",
+     "tier": "external_gemini",
      "verdict": "downgraded",
-     "verified_at": "2026-11-30T10:03:13+00:00"
+     "verified_at": "2026-11-30T13:25:54+00:00"
     }
    ],
    "latest_self": null,
@@ -4370,15 +4873,15 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
       "iq_passed": 1,
-      "iq_total": 2,
-      "uptime_24h": 88.9
+      "iq_total": 3,
+      "uptime_24h": 95.2
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gemini-4-neon）：24h 可用率观测中（偶发波动） · 24h 可用率 88.9% · 7d 智商 1/2 · 真缓存命中 0%",
-     "verdict": "verified_live",
-     "verified_at": "2026-11-29T03:57:59+00:00"
+     "summary": "AIAPIPK 盲测（gemini-4-neon）：疑似降智/缩水 · 24h 可用率 95.2% · 7d 智商 1/3 · 真缓存命中 0%",
+     "verdict": "downgraded",
+     "verified_at": "2026-11-30T13:25:54+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
@@ -4399,7 +4902,7 @@
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 94%",
+   "summary": "AIAPIPK 盲测（gemini-4-neon）：疑似降智/缩水 · 24h 可用率 95.2% · 7d 智商 1/3 · 真缓存命中 0%",
    "verdict": "downgraded",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -4410,7 +4913,7 @@
     "suspect",
     "downgraded"
    ],
-   "verified_at": "2026-11-30T10:03:13+00:00"
+   "verified_at": "2026-11-30T13:25:54+00:00"
   },
   "noonoo.ai": {
    "domain": "noonoo.ai",
@@ -4532,26 +5035,26 @@
    "domain": "omniakey.com",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 10,
+   "history_count": 13,
    "latest_external": [
     {
      "domain": "omniakey.com",
-     "event_id": "fedfd3ac9cc9168e",
+     "event_id": "5daf981a9144e2fe",
      "group": "",
      "metrics": {
-      "latency_ms": 4300,
-      "pass_rate": 0.98,
+      "latency_ms": 5800,
+      "pass_rate": 1.0,
       "rank": 4,
-      "samples": 44
+      "samples": 43
      },
      "model": "gemini-4-neon",
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（44 次样本，延迟 4.3s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（43 次样本，延迟 5.8s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -4572,31 +5075,31 @@
     },
     "gemini-4-carbon": {
      "metrics": {
-      "latency_ms": 5200,
-      "pass_rate": 0.98,
-      "rank": 2,
-      "samples": 44
+      "latency_ms": 9000,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 42
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 98%（44 次样本，延迟 5.2s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（42 次样本，延迟 9.0s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-neon": {
      "metrics": {
-      "latency_ms": 4300,
-      "pass_rate": 0.98,
+      "latency_ms": 5800,
+      "pass_rate": 1.0,
       "rank": 4,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（44 次样本，延迟 4.3s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（43 次样本，延迟 5.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3": {
      "metrics": {
@@ -4629,22 +5132,22 @@
     "kimi-k3": {
      "metrics": {
       "latency_ms": 2600,
-      "pass_rate": 0.98,
-      "rank": 2,
-      "samples": 45
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 98%（45 次样本，延迟 2.6s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（44 次样本，延迟 2.6s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（44 次样本，延迟 4.3s）",
+   "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（43 次样本，延迟 5.8s）",
    "verdict": "authentic",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -4652,7 +5155,7 @@
     "verified_live",
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "one.gptgod.work": {
    "domain": "one.gptgod.work",
@@ -4815,26 +5318,26 @@
    "domain": "origin.modelflare.dev",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 14,
+   "history_count": 20,
    "latest_external": [
     {
      "domain": "origin.modelflare.dev",
-     "event_id": "dcef884a96fe5c11",
+     "event_id": "c65f1455a19baf51",
      "group": "",
      "metrics": {
-      "latency_ms": 6600,
-      "pass_rate": 1.0,
-      "rank": 6,
-      "samples": 43
+      "latency_ms": 11900,
+      "pass_rate": 0.98,
+      "rank": 1,
+      "samples": 44
      },
-     "model": "claude-fable-5-1",
-     "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+     "model": "deepseek-v4.1-flash",
+     "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（43 次样本，延迟 6.6s）",
-     "tier": "external_full",
-     "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 98%（44 次样本，延迟 11.9s）",
+     "tier": "external_liveness",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -4855,17 +5358,17 @@
     },
     "claude-opus-5-5": {
      "metrics": {
-      "latency_ms": 6200,
+      "latency_ms": 6700,
       "pass_rate": 1.0,
       "rank": 4,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/opus55/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（45 次样本，延迟 6.2s）",
+     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（44 次样本，延迟 6.7s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-sonnet-5-5": {
      "metrics": {
@@ -4883,31 +5386,31 @@
     },
     "deepseek-v4.1-flash": {
      "metrics": {
-      "latency_ms": 13700,
-      "pass_rate": 1.0,
+      "latency_ms": 11900,
+      "pass_rate": 0.98,
       "rank": 1,
       "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（44 次样本，延迟 13.7s）",
+     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 98%（44 次样本，延迟 11.9s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3": {
      "metrics": {
-      "latency_ms": 13300,
+      "latency_ms": 13900,
       "pass_rate": 1.0,
       "rank": 2,
-      "samples": 41
+      "samples": 42
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（41 次样本，延迟 13.3s）",
+     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（42 次样本，延迟 13.9s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3-flash": {
      "metrics": {
@@ -4925,21 +5428,21 @@
     },
     "gpt-6-sol": {
      "metrics": {
-      "latency_ms": 6600,
-      "pass_rate": 0.98,
-      "rank": 4,
+      "latency_ms": 5300,
+      "pass_rate": 1.0,
+      "rank": 6,
       "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 98%（44 次样本，延迟 6.6s）",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 5.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.1-sol": {
      "metrics": {
-      "latency_ms": 5200,
+      "latency_ms": 4600,
       "pass_rate": 1.0,
       "rank": 4,
       "samples": 43
@@ -4947,108 +5450,122 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt61sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（43 次样本，延迟 5.2s）",
+     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（43 次样本，延迟 4.6s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-astra": {
      "metrics": {
       "latency_ms": 4400,
-      "pass_rate": 0.98,
+      "pass_rate": 1.0,
       "rank": 4,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 98%（45 次样本，延迟 4.4s）",
+     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 4.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（43 次样本，延迟 6.6s）",
-   "verdict": "authentic",
+   "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 98%（44 次样本，延迟 11.9s）",
+   "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
-    "verified_live",
     "authentic",
     "verified_live",
     "authentic",
     "verified_live",
-    "authentic"
+    "authentic",
+    "verified_live"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "packyapi.ai": {
    "domain": "packyapi.ai",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 5,
    "latest_external": [
     {
      "domain": "packyapi.ai",
-     "event_id": "4b65a0528cc47433",
+     "event_id": "d28713631dbfd285",
      "group": "",
      "metrics": {
-      "latency_ms": 12900,
+      "latency_ms": 7200,
       "pass_rate": 1.0,
       "rank": 5,
-      "samples": 45
+      "samples": 44
      },
-     "model": "gpt-image-2",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
+     "model": "grok-4.7",
+     "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（45 次样本，延迟 12.9s）",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（44 次样本，延迟 7.2s）",
      "tier": "external_liveness",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "glm-5.3-flash": {
      "metrics": {
-      "latency_ms": 3800,
+      "latency_ms": 3900,
       "pass_rate": 1.0,
       "rank": 3,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 3.8s）",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（44 次样本，延迟 3.9s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-image-2": {
      "metrics": {
-      "latency_ms": 12900,
+      "latency_ms": 12800,
       "pass_rate": 1.0,
-      "rank": 5,
-      "samples": 45
+      "rank": 3,
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（45 次样本，延迟 12.9s）",
+     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（44 次样本，延迟 12.8s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "grok-4.7": {
+     "metrics": {
+      "latency_ms": 7200,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（44 次样本，延迟 7.2s）",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（45 次样本，延迟 12.9s）",
+   "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（44 次样本，延迟 7.2s）",
    "verdict": "verified_live",
    "verdict_flipped": false,
    "verdict_timeline": [
     "verified_live"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "pateway.ai": {
    "domain": "pateway.ai",
@@ -5404,59 +5921,113 @@
    ],
    "verified_at": "2026-11-30T04:59:29+00:00"
   },
-  "sharellm.net": {
-   "domain": "sharellm.net",
+  "sevnx.lol": {
+   "domain": "sevnx.lol",
    "has_active_flag": false,
    "has_self_probe": false,
    "history_count": 1,
    "latest_external": [
     {
-     "domain": "sharellm.net",
-     "event_id": "10538e1b46e31c8b",
+     "domain": "sevnx.lol",
+     "event_id": "c97def22ded02e45",
      "group": "",
      "metrics": {
-      "latency_ms": 7500,
+      "latency_ms": 6200,
       "pass_rate": 1.0,
       "rank": 5,
-      "samples": 44
+      "samples": 22
+     },
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（22 次样本，延迟 6.2s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gpt-6.2-sol": {
+     "metrics": {
+      "latency_ms": 6200,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 22
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（22 次样本，延迟 6.2s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（22 次样本，延迟 6.2s）",
+   "verdict": "authentic",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "authentic"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
+  "sharellm.net": {
+   "domain": "sharellm.net",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 2,
+   "latest_external": [
+    {
+     "domain": "sharellm.net",
+     "event_id": "ea2c5fb6acb9e813",
+     "group": "",
+     "metrics": {
+      "latency_ms": 7800,
+      "pass_rate": 1.0,
+      "rank": 6,
+      "samples": 43
      },
      "model": "gemini-4-carbon",
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 7.5s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 7.8s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "gemini-4-carbon": {
      "metrics": {
-      "latency_ms": 7500,
+      "latency_ms": 7800,
       "pass_rate": 1.0,
-      "rank": 5,
-      "samples": 44
+      "rank": 6,
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 7.5s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 7.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 7.5s）",
+   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（43 次样本，延迟 7.8s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-29T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "shimaiapi.com": {
    "domain": "shimaiapi.com",
@@ -5567,28 +6138,28 @@
   },
   "sourcesdata.com": {
    "domain": "sourcesdata.com",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 3,
+   "history_count": 7,
    "latest_external": [
     {
      "domain": "sourcesdata.com",
-     "event_id": "3f76834f214c50c0",
+     "event_id": "db2492ba41d3e6fb",
      "group": "",
      "metrics": {
-      "latency_ms": 3600,
+      "latency_ms": 3900,
       "pass_rate": 1.0,
       "rank": 4,
-      "samples": 24
+      "samples": 44
      },
-     "model": "kimi-k3",
-     "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
+     "model": "glm-5.3-flash",
+     "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（24 次样本，延迟 3.6s）",
-     "tier": "external_full",
-     "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（44 次样本，延迟 3.9s）",
+     "tier": "external_liveness",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -5607,6 +6178,48 @@
      "verdict": "authentic",
      "verified_at": "2026-11-29T01:10:12+00:00"
     },
+    "gemini-4-argon": {
+     "metrics": {
+      "latency_ms": 7900,
+      "pass_rate": 0.76,
+      "rank": 6,
+      "samples": 42
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 76%（42 次样本，延迟 7.9s）",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "glm-5.3": {
+     "metrics": {
+      "latency_ms": 1900,
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/glm53/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（44 次样本，延迟 1.9s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "glm-5.3-flash": {
+     "metrics": {
+      "latency_ms": 3900,
+      "pass_rate": 1.0,
+      "rank": 4,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（44 次样本，延迟 3.9s）",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
     "gpt-6-astra": {
      "metrics": {
       "latency_ms": 3200,
@@ -5623,71 +6236,74 @@
     },
     "kimi-k3": {
      "metrics": {
-      "latency_ms": 3600,
+      "latency_ms": 4100,
       "pass_rate": 1.0,
-      "rank": 4,
-      "samples": 24
+      "rank": 2,
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（24 次样本，延迟 3.6s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（43 次样本，延迟 4.1s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（24 次样本，延迟 3.6s）",
-   "verdict": "authentic",
-   "verdict_flipped": false,
+   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 76%（42 次样本，延迟 7.9s）",
+   "verdict": "suspect",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "authentic"
+    "authentic",
+    "suspect",
+    "authentic",
+    "verified_live"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "starlinkaisite.com": {
    "domain": "starlinkaisite.com",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "starlinkaisite.com",
-     "event_id": "ff61b4ea54041439",
+     "event_id": "3232fcb44d1bf4ae",
      "group": "",
      "metrics": {
-      "latency_ms": 5700,
-      "pass_rate": 1.0,
+      "latency_ms": 7300,
+      "pass_rate": 0.81,
       "rank": 5,
-      "samples": 44
+      "samples": 43
      },
      "model": "gemini-4-argon",
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 5.7s）",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 81%（43 次样本，延迟 7.3s）",
      "tier": "external_full",
-     "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "gemini-4-argon": {
      "metrics": {
-      "latency_ms": 5700,
-      "pass_rate": 1.0,
+      "latency_ms": 7300,
+      "pass_rate": 0.81,
       "rank": 5,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 5.7s）",
-     "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 81%（43 次样本，延迟 7.3s）",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-carbon": {
      "metrics": {
@@ -5707,55 +6323,56 @@
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 5.7s）",
-   "verdict": "authentic",
-   "verdict_flipped": false,
+   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 81%（43 次样本，延迟 7.3s）",
+   "verdict": "suspect",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "authentic"
+    "authentic",
+    "suspect"
    ],
-   "verified_at": "2026-11-29T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "sudeng.cc": {
    "domain": "sudeng.cc",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "sudeng.cc",
-     "event_id": "f116868241da9ef4",
+     "event_id": "08c3ac617bdc2860",
      "group": "",
      "metrics": {
-      "latency_ms": 4300,
+      "latency_ms": 4200,
       "pass_rate": 1.0,
       "rank": 4,
-      "samples": 45
+      "samples": 44
      },
      "model": "gpt-6-astra",
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（45 次样本，延迟 4.3s）",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.2s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "gpt-6-astra": {
      "metrics": {
-      "latency_ms": 4300,
+      "latency_ms": 4200,
       "pass_rate": 1.0,
       "rank": 4,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（45 次样本，延迟 4.3s）",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.2s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
@@ -5775,13 +6392,13 @@
    "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（45 次样本，延迟 4.3s）",
+   "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.2s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-29T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "sudocode.chat": {
    "domain": "sudocode.chat",
@@ -5899,26 +6516,26 @@
    "domain": "svenx.top",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "svenx.top",
-     "event_id": "534e607400433743",
+     "event_id": "c4e20d59d8392994",
      "group": "",
      "metrics": {
-      "latency_ms": 3000,
-      "pass_rate": 0.96,
-      "rank": 5,
-      "samples": 45
+      "latency_ms": 4200,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 44
      },
-     "model": "deepseek-v4.1-flash",
-     "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
+     "model": "gpt-6.1-terra",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 96%（45 次样本，延迟 3.0s）",
-     "tier": "external_liveness",
-     "verdict": "verified_live",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 4.2s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
@@ -5936,47 +6553,172 @@
      "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 96%（45 次样本，延迟 3.0s）",
      "verdict": "verified_live",
      "verified_at": "2026-11-29T01:10:12+00:00"
-    }
-   },
-   "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
-   "source_name": "hvoyai",
-   "source_type": "external_attestation",
-   "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 96%（45 次样本，延迟 3.0s）",
-   "verdict": "verified_live",
-   "verdict_flipped": false,
-   "verdict_timeline": [
-    "verified_live"
-   ],
-   "verified_at": "2026-11-29T01:10:12+00:00"
-  },
-  "tbtk.asia": {
-   "domain": "tbtk.asia",
-   "has_active_flag": false,
-   "has_self_probe": false,
-   "history_count": 3,
-   "latest_external": [
-    {
-     "domain": "tbtk.asia",
-     "event_id": "70d4163129ffdfa3",
-     "group": "",
+    },
+    "gpt-6-sol": {
      "metrics": {
-      "latency_ms": 2900,
+      "latency_ms": 4100,
       "pass_rate": 1.0,
       "rank": 5,
-      "samples": 45
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 4.1s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "gpt-6.1-terra": {
+     "metrics": {
+      "latency_ms": 4200,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 4.2s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（44 次样本，延迟 4.2s）",
+   "verdict": "authentic",
+   "verdict_flipped": true,
+   "verdict_timeline": [
+    "verified_live",
+    "authentic"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
+  "t8api.com": {
+   "domain": "t8api.com",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 1,
+   "latest_external": [
+    {
+     "domain": "t8api.com",
+     "event_id": "6fc16600c12adab3",
+     "group": "",
+     "metrics": {
+      "latency_ms": 3300,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
      },
      "model": "glm-5.3-flash",
      "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 2.9s）",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（44 次样本，延迟 3.3s）",
      "tier": "external_liveness",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
+    "glm-5.3-flash": {
+     "metrics": {
+      "latency_ms": 3300,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（44 次样本，延迟 3.3s）",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（44 次样本，延迟 3.3s）",
+   "verdict": "verified_live",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "verified_live"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
+  "tbtk.asia": {
+   "domain": "tbtk.asia",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 6,
+   "latest_external": [
+    {
+     "domain": "tbtk.asia",
+     "event_id": "a6163965a311a97d",
+     "group": "",
+     "metrics": {
+      "latency_ms": 4700,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 43
+     },
+     "model": "claude-sonnet-5-5",
+     "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（43 次样本，延迟 4.7s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "claude-fable-5-1": {
+     "metrics": {
+      "latency_ms": 3100,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（43 次样本，延迟 3.1s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "claude-fable-5-2": {
+     "metrics": {
+      "latency_ms": 3500,
+      "pass_rate": 1.0,
+      "rank": 3,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（44 次样本，延迟 3.5s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
+    "claude-sonnet-5-5": {
+     "metrics": {
+      "latency_ms": 4700,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（43 次样本，延迟 4.7s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    },
     "glm-5.3-flash": {
      "metrics": {
       "latency_ms": 2900,
@@ -6006,18 +6748,19 @@
      "verified_at": "2026-11-29T01:10:12+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/glm53flash/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 可用性实测（glm-5.3-flash）：通过/在线率 100%（45 次样本，延迟 2.9s）",
-   "verdict": "verified_live",
+   "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（43 次样本，延迟 4.7s）",
+   "verdict": "authentic",
    "verdict_flipped": true,
    "verdict_timeline": [
     "verified_live",
     "authentic",
-    "verified_live"
+    "verified_live",
+    "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "timicc.com": {
    "domain": "timicc.com",
@@ -6061,33 +6804,33 @@
    "domain": "tokenplayer.cn",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 5,
+   "history_count": 8,
    "latest_external": [
     {
      "domain": "tokenplayer.cn",
-     "event_id": "b9fd7f97cccf816d",
+     "event_id": "c6c7b6a1fb5604fb",
      "group": "",
      "metrics": {
-      "latency_ms": 2500,
+      "latency_ms": 2100,
       "pass_rate": 1.0,
       "rank": 3,
       "samples": 45
      },
-     "model": "kimi-k3",
-     "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
+     "model": "deepseek-v4.1-flash",
+     "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（45 次样本，延迟 2.5s）",
-     "tier": "external_full",
-     "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 2.1s）",
+     "tier": "external_liveness",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "deepseek-v4.1-flash": {
      "metrics": {
-      "latency_ms": 2200,
+      "latency_ms": 2100,
       "pass_rate": 1.0,
       "rank": 3,
       "samples": 45
@@ -6095,9 +6838,9 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 2.2s）",
+     "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 2.1s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-29T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "glm-5.3": {
      "metrics": {
@@ -6111,80 +6854,81 @@
      "source_type": "external_attestation",
      "summary": "HvoyAI 满血实测（glm-5.3）：通过/在线率 100%（44 次样本，延迟 1.5s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "kimi-k3": {
      "metrics": {
-      "latency_ms": 2500,
+      "latency_ms": 2400,
       "pass_rate": 1.0,
       "rank": 3,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（45 次样本，延迟 2.5s）",
+     "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（44 次样本，延迟 2.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/kimik3/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/deepseekv41flash/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（kimi-k3）：通过/在线率 100%（45 次样本，延迟 2.5s）",
-   "verdict": "authentic",
+   "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash）：通过/在线率 100%（45 次样本，延迟 2.1s）",
+   "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
     "verified_live",
-    "authentic"
+    "authentic",
+    "verified_live"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "totokens.cc": {
    "domain": "totokens.cc",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 19,
+   "history_count": 29,
    "latest_external": [
     {
      "domain": "totokens.cc",
-     "event_id": "f01460928e1ceb0f",
+     "event_id": "f53e4b1c7da0d8a2",
      "group": "",
      "metrics": {
-      "latency_ms": 5300,
+      "latency_ms": 3800,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 43
+      "samples": 44
      },
-     "model": "claude-sonnet-5-5",
-     "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
+     "model": "claude-opus-5-5",
+     "proof_url": "https://www.hvoyai.com/leaderboard/opus55/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（43 次样本，延迟 5.3s）",
+     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（44 次样本，延迟 3.8s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "claude-fable-5-1": {
      "metrics": {
-      "latency_ms": 4000,
+      "latency_ms": 3700,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（45 次样本，延迟 4.0s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（44 次样本，延迟 3.7s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-fable-5-2": {
      "metrics": {
-      "latency_ms": 4600,
+      "latency_ms": 4100,
       "pass_rate": 1.0,
       "rank": 1,
       "samples": 44
@@ -6192,13 +6936,13 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（44 次样本，延迟 4.6s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（44 次样本，延迟 4.1s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-opus-5-5": {
      "metrics": {
-      "latency_ms": 5400,
+      "latency_ms": 3800,
       "pass_rate": 1.0,
       "rank": 1,
       "samples": 44
@@ -6206,41 +6950,41 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/opus55/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（44 次样本，延迟 5.4s）",
+     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（44 次样本，延迟 3.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-sonnet-5-5": {
      "metrics": {
-      "latency_ms": 5300,
+      "latency_ms": 5500,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 43
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（43 次样本，延迟 5.3s）",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（44 次样本，延迟 5.5s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-argon": {
      "metrics": {
-      "latency_ms": 6400,
-      "pass_rate": 0.74,
+      "latency_ms": 7200,
+      "pass_rate": 0.88,
       "rank": 1,
       "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 74%（43 次样本，延迟 6.4s）",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 88%（43 次样本，延迟 7.2s）",
      "verdict": "suspect",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6-astra": {
      "metrics": {
-      "latency_ms": 4000,
+      "latency_ms": 4300,
       "pass_rate": 1.0,
       "rank": 1,
       "samples": 44
@@ -6248,27 +6992,27 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.0s）",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.1-sol": {
      "metrics": {
-      "latency_ms": 3300,
+      "latency_ms": 3700,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt61sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（44 次样本，延迟 3.3s）",
+     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（43 次样本，延迟 3.7s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-astra": {
      "metrics": {
-      "latency_ms": 3300,
+      "latency_ms": 4300,
       "pass_rate": 1.0,
       "rank": 1,
       "samples": 44
@@ -6276,43 +7020,43 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 3.3s）",
+     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 4.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
-      "latency_ms": 3100,
+      "latency_ms": 3200,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（44 次样本，延迟 3.1s）",
+     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（43 次样本，延迟 3.2s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "grok-4.7": {
      "metrics": {
-      "latency_ms": 3400,
-      "pass_rate": 1.0,
+      "latency_ms": 4300,
+      "pass_rate": 0.96,
       "rank": 1,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/grok47/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 100%（45 次样本，延迟 3.4s）",
+     "summary": "HvoyAI 可用性实测（grok-4.7）：通过/在线率 96%（44 次样本，延迟 4.3s）",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
    "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 74%（43 次样本，延迟 6.4s）",
+   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 88%（43 次样本，延迟 7.2s）",
    "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -6323,7 +7067,7 @@
     "verified_live",
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "vigocode.cn": {
    "domain": "vigocode.cn",
@@ -6545,33 +7289,33 @@
    "domain": "yundu.lol",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 20,
+   "history_count": 30,
    "latest_external": [
     {
      "domain": "yundu.lol",
-     "event_id": "c47829a4490f1076",
+     "event_id": "d27e62e3f9b74d2a",
      "group": "",
      "metrics": {
-      "latency_ms": 3400,
+      "latency_ms": 4300,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
      },
-     "model": "gpt-6.2-astra",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
+     "model": "gpt-6-astra",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 3.4s）",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.3s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "claude-fable-5-1": {
      "metrics": {
-      "latency_ms": 2000,
+      "latency_ms": 2200,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
@@ -6579,41 +7323,41 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/fable51/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（44 次样本，延迟 2.0s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-1）：通过/在线率 100%（44 次样本，延迟 2.2s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-fable-5-2": {
      "metrics": {
-      "latency_ms": 1800,
+      "latency_ms": 2000,
       "pass_rate": 1.0,
       "rank": 2,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/fable52/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（45 次样本，延迟 1.8s）",
+     "summary": "HvoyAI 满血实测（claude-fable-5-2）：通过/在线率 100%（44 次样本，延迟 2.0s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-opus-5-5": {
      "metrics": {
-      "latency_ms": 2300,
+      "latency_ms": 2400,
       "pass_rate": 1.0,
       "rank": 2,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/opus55/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（45 次样本，延迟 2.3s）",
+     "summary": "HvoyAI 满血实测（claude-opus-5-5）：通过/在线率 100%（44 次样本，延迟 2.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "claude-sonnet-5-5": {
      "metrics": {
-      "latency_ms": 2200,
+      "latency_ms": 2400,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 45
@@ -6621,13 +7365,13 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/sonnet55/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（45 次样本，延迟 2.2s）",
+     "summary": "HvoyAI 满血实测（claude-sonnet-5-5）：通过/在线率 100%（45 次样本，延迟 2.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6-astra": {
      "metrics": {
-      "latency_ms": 3900,
+      "latency_ms": 4300,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
@@ -6635,55 +7379,55 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 3.9s）",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6-sol": {
      "metrics": {
-      "latency_ms": 3400,
+      "latency_ms": 3600,
       "pass_rate": 1.0,
       "rank": 1,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt6sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（44 次样本，延迟 3.4s）",
+     "summary": "HvoyAI 满血实测（gpt-6-sol）：通过/在线率 100%（43 次样本，延迟 3.6s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.1-sol": {
      "metrics": {
-      "latency_ms": 3300,
+      "latency_ms": 3500,
       "pass_rate": 1.0,
       "rank": 2,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt61sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（44 次样本，延迟 3.3s）",
+     "summary": "HvoyAI 满血实测（gpt-6.1-sol）：通过/在线率 100%（43 次样本，延迟 3.5s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.1-terra": {
      "metrics": {
-      "latency_ms": 3200,
-      "pass_rate": 0.98,
+      "latency_ms": 3500,
+      "pass_rate": 1.0,
       "rank": 1,
-      "samples": 44
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt61terra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 98%（44 次样本，延迟 3.2s）",
+     "summary": "HvoyAI 满血实测（gpt-6.1-terra）：通过/在线率 100%（43 次样本，延迟 3.5s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-astra": {
      "metrics": {
-      "latency_ms": 3400,
+      "latency_ms": 4400,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
@@ -6691,61 +7435,115 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 3.4s）",
+     "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 4.4s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
-      "latency_ms": 3100,
+      "latency_ms": 3300,
       "pass_rate": 1.0,
       "rank": 2,
-      "samples": 45
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gpt62sol/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（45 次样本，延迟 3.1s）",
+     "summary": "HvoyAI 满血实测（gpt-6.2-sol）：通过/在线率 100%（44 次样本，延迟 3.3s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gpt62astra/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gpt-6.2-astra）：通过/在线率 100%（44 次样本，延迟 3.4s）",
+   "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 4.3s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
+  "yuveai.com": {
+   "domain": "yuveai.com",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 1,
+   "latest_external": [
+    {
+     "domain": "yuveai.com",
+     "event_id": "13b40ac3a656a2f6",
+     "group": "",
+     "metrics": {
+      "latency_ms": 5000,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
+     },
+     "model": "gpt-6-astra",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 5.0s）",
+     "tier": "external_full",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gpt-6-astra": {
+     "metrics": {
+      "latency_ms": 5000,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 5.0s）",
+     "verdict": "authentic",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/gpt6astra/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（gpt-6-astra）：通过/在线率 100%（44 次样本，延迟 5.0s）",
+   "verdict": "authentic",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "authentic"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "zen-ai.top": {
    "domain": "zen-ai.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "zen-ai.top",
-     "event_id": "c5de0fad8e39d7d8",
+     "event_id": "d84d985e4a29d344",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.928,
-      "iq_passed": 6,
-      "iq_total": 6,
-      "uptime_24h": 63.2
+      "cache_hit_rate": 0.962,
+      "iq_passed": 7,
+      "iq_total": 7,
+      "uptime_24h": 54.5
      },
      "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率偏低或服务异常 · 24h 可用率 63.2% · 7d 智商 6/6 · 真缓存命中 93%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率偏低或服务异常 · 24h 可用率 54.5% · 7d 智商 7/7 · 真缓存命中 96%",
      "tier": "external_codex",
      "verdict": "suspect",
-     "verified_at": "2026-11-29T12:26:33+00:00"
+     "verified_at": "2026-11-30T13:07:04+00:00"
     }
    ],
    "latest_self": null,
@@ -6753,29 +7551,137 @@
     "gpt-6.1-sol": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.928,
-      "iq_passed": 6,
-      "iq_total": 6,
-      "uptime_24h": 63.2
+      "cache_hit_rate": 0.962,
+      "iq_passed": 7,
+      "iq_total": 7,
+      "uptime_24h": 54.5
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率偏低或服务异常 · 24h 可用率 63.2% · 7d 智商 6/6 · 真缓存命中 93%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率偏低或服务异常 · 24h 可用率 54.5% · 7d 智商 7/7 · 真缓存命中 96%",
      "verdict": "suspect",
-     "verified_at": "2026-11-29T12:26:33+00:00"
+     "verified_at": "2026-11-30T13:07:04+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率偏低或服务异常 · 24h 可用率 63.2% · 7d 智商 6/6 · 真缓存命中 93%",
+   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率偏低或服务异常 · 24h 可用率 54.5% · 7d 智商 7/7 · 真缓存命中 96%",
    "verdict": "suspect",
    "verdict_flipped": false,
    "verdict_timeline": [
     "suspect"
    ],
-   "verified_at": "2026-11-29T12:26:33+00:00"
+   "verified_at": "2026-11-30T13:07:04+00:00"
+  },
+  "zerouter.ai": {
+   "domain": "zerouter.ai",
+   "has_active_flag": true,
+   "has_self_probe": false,
+   "history_count": 1,
+   "latest_external": [
+    {
+     "domain": "zerouter.ai",
+     "event_id": "142a82e6a6efba56",
+     "group": "",
+     "metrics": {
+      "latency_ms": 8000,
+      "pass_rate": 0.79,
+      "rank": 3,
+      "samples": 43
+     },
+     "model": "gemini-4-carbon",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 79%（43 次样本，延迟 8.0s）",
+     "tier": "external_full",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gemini-4-carbon": {
+     "metrics": {
+      "latency_ms": 8000,
+      "pass_rate": 0.79,
+      "rank": 3,
+      "samples": 43
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 79%（43 次样本，延迟 8.0s）",
+     "verdict": "suspect",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 79%（43 次样本，延迟 8.0s）",
+   "verdict": "suspect",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "suspect"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
+  },
+  "zhiqiao.ai": {
+   "domain": "zhiqiao.ai",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 1,
+   "latest_external": [
+    {
+     "domain": "zhiqiao.ai",
+     "event_id": "65bf5d74bdf20b54",
+     "group": "",
+     "metrics": {
+      "latency_ms": 13500,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
+     },
+     "model": "gpt-image-2",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（44 次样本，延迟 13.5s）",
+     "tier": "external_liveness",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gpt-image-2": {
+     "metrics": {
+      "latency_ms": 13500,
+      "pass_rate": 1.0,
+      "rank": 5,
+      "samples": 44
+     },
+     "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
+     "source_name": "hvoyai",
+     "source_type": "external_attestation",
+     "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（44 次样本，延迟 13.5s）",
+     "verdict": "verified_live",
+     "verified_at": "2026-11-30T15:45:38+00:00"
+    }
+   },
+   "proof_url": "https://www.hvoyai.com/leaderboard/gptimage2/",
+   "source_name": "hvoyai",
+   "source_type": "external_attestation",
+   "summary": "HvoyAI 可用性实测（gpt-image-2）：通过/在线率 100%（44 次样本，延迟 13.5s）",
+   "verdict": "verified_live",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "verified_live"
+   ],
+   "verified_at": "2026-11-30T15:45:38+00:00"
   },
   "zjapi.com": {
    "domain": "zjapi.com",
@@ -6841,47 +7747,47 @@
    "domain": "znbcode.com",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 6,
+   "history_count": 9,
    "latest_external": [
     {
      "domain": "znbcode.com",
-     "event_id": "ce35646b4d0b2fb5",
+     "event_id": "d8e1cf36f4543fbc",
      "group": "",
      "metrics": {
-      "latency_ms": 5100,
+      "latency_ms": 3800,
       "pass_rate": 1.0,
       "rank": 2,
       "samples": 44
      },
-     "model": "gemini-4-neon",
-     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
+     "model": "gemini-4-argon",
+     "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（44 次样本，延迟 5.1s）",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 3.8s）",
      "tier": "external_full",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    ],
    "latest_self": null,
    "models": {
     "gemini-4-argon": {
      "metrics": {
-      "latency_ms": 3700,
+      "latency_ms": 3800,
       "pass_rate": 1.0,
-      "rank": 4,
-      "samples": 45
+      "rank": 2,
+      "samples": 44
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（45 次样本，延迟 3.7s）",
+     "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 3.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-carbon": {
      "metrics": {
-      "latency_ms": 4100,
+      "latency_ms": 4800,
       "pass_rate": 1.0,
       "rank": 1,
       "samples": 44
@@ -6889,44 +7795,44 @@
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4carbon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 4.1s）",
+     "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 100%（44 次样本，延迟 4.8s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     },
     "gemini-4-neon": {
      "metrics": {
-      "latency_ms": 5100,
-      "pass_rate": 1.0,
-      "rank": 2,
-      "samples": 44
+      "latency_ms": 6100,
+      "pass_rate": 0.98,
+      "rank": 1,
+      "samples": 43
      },
      "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
      "source_name": "hvoyai",
      "source_type": "external_attestation",
-     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（44 次样本，延迟 5.1s）",
+     "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 98%（43 次样本，延迟 6.1s）",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T01:10:12+00:00"
+     "verified_at": "2026-11-30T15:45:38+00:00"
     }
    },
-   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4neon/",
+   "proof_url": "https://www.hvoyai.com/leaderboard/gemini4argon/",
    "source_name": "hvoyai",
    "source_type": "external_attestation",
-   "summary": "HvoyAI 满血实测（gemini-4-neon）：通过/在线率 100%（44 次样本，延迟 5.1s）",
+   "summary": "HvoyAI 满血实测（gemini-4-argon）：通过/在线率 100%（44 次样本，延迟 3.8s）",
    "verdict": "authentic",
    "verdict_flipped": false,
    "verdict_timeline": [
     "authentic"
    ],
-   "verified_at": "2026-11-30T01:10:12+00:00"
+   "verified_at": "2026-11-30T15:45:38+00:00"
   }
  },
- "total_events": 324,
+ "total_events": 434,
  "verdict_counts": {
-  "authentic": 39,
-  "downgraded": 5,
+  "authentic": 42,
+  "downgraded": 4,
   "fake": 3,
-  "suspect": 8,
-  "verified_live": 47
+  "suspect": 13,
+  "verified_live": 50
  },
- "verified_stations": 102
+ "verified_stations": 112
 }
