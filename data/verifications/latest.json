@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-11-30T09:00:59+00:00",
+ "reduced_at": "2026-11-30T09:05:54+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 25,
@@ -525,7 +525,7 @@
    "domain": "ahooqq.com",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "ahooqq.com",
@@ -571,8 +571,9 @@
    "source_type": "external_attestation",
    "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 7d 智商 0/1 · 真缓存命中 43%",
    "verdict": "authentic",
-   "verdict_flipped": false,
+   "verdict_flipped": true,
    "verdict_timeline": [
+    "suspect",
     "authentic"
    ],
    "verified_at": "2026-11-30T03:45:06+00:00"
@@ -1591,27 +1592,27 @@
    "domain": "arcaiapi.com",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 4,
+   "history_count": 5,
    "latest_external": [
     {
      "domain": "arcaiapi.com",
-     "event_id": "5f8262b63169ac7a",
-     "group": "default",
+     "event_id": "60f6e187493353bf",
+     "group": "ChatGPT Pro UltraFast",
      "metrics": {
       "billing_fraud_24h": 1,
-      "cache_hit_rate": 0.923,
-      "iq_passed": 1,
-      "iq_total": 2,
-      "uptime_24h": 77.8
+      "cache_hit_rate": 0.845,
+      "iq_passed": 3,
+      "iq_total": 3,
+      "uptime_24h": 94.7
      },
-     "model": "gpt-6.2-astra",
+     "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 77.8% · 7d 智商 1/2 · 真缓存命中 92%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 94.7% · 7d 智商 3/3 · 真缓存命中 84%",
      "tier": "external_codex",
      "verdict": "fake",
-     "verified_at": "2026-11-29T13:36:14+00:00"
+     "verified_at": "2026-11-30T08:59:06+00:00"
     }
    ],
    "latest_self": null,
@@ -1619,17 +1620,17 @@
     "gpt-6.1-sol": {
      "metrics": {
       "billing_fraud_24h": 1,
-      "cache_hit_rate": 0.926,
-      "iq_passed": 2,
-      "iq_total": 2,
-      "uptime_24h": 55.6
+      "cache_hit_rate": 0.845,
+      "iq_passed": 3,
+      "iq_total": 3,
+      "uptime_24h": 94.7
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 55.6% · 7d 智商 2/2 · 真缓存命中 93%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 94.7% · 7d 智商 3/3 · 真缓存命中 84%",
      "verdict": "fake",
-     "verified_at": "2026-11-29T11:34:38+00:00"
+     "verified_at": "2026-11-30T08:59:06+00:00"
     },
     "gpt-6.2-astra": {
      "metrics": {
@@ -1665,7 +1666,7 @@
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 77.8% · 7d 智商 1/2 · 真缓存命中 92%",
+   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 94.7% · 7d 智商 3/3 · 真缓存命中 84%",
    "verdict": "fake",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -1673,7 +1674,7 @@
     "suspect",
     "fake"
    ],
-   "verified_at": "2026-11-29T13:36:14+00:00"
+   "verified_at": "2026-11-30T08:59:06+00:00"
   },
   "buddycode.cloud": {
    "domain": "buddycode.cloud",
@@ -2918,7 +2919,7 @@
    "domain": "fuelapi.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 8,
+   "history_count": 9,
    "latest_external": [
     {
      "domain": "fuelapi.top",
@@ -3502,27 +3503,27 @@
    "domain": "layso.ai",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "layso.ai",
-     "event_id": "b1df7e12ffa5f397",
+     "event_id": "1a282e9ae8427170",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.966,
+      "cache_hit_rate": 0.968,
       "iq_passed": 0,
-      "iq_total": 3,
-      "uptime_24h": 94.7
+      "iq_total": 4,
+      "uptime_24h": 95.2
      },
      "model": "deepseek-v4.1-flash",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 97%",
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 95.2% · 7d 智商 0/4 · 真缓存命中 97%",
      "tier": "external_cn_models",
      "verdict": "downgraded",
-     "verified_at": "2026-11-29T03:43:17+00:00"
+     "verified_at": "2026-11-30T07:52:09+00:00"
     }
    ],
    "latest_self": null,
@@ -3530,29 +3531,29 @@
     "deepseek-v4.1-flash": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.966,
+      "cache_hit_rate": 0.968,
       "iq_passed": 0,
-      "iq_total": 3,
-      "uptime_24h": 94.7
+      "iq_total": 4,
+      "uptime_24h": 95.2
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 97%",
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 95.2% · 7d 智商 0/4 · 真缓存命中 97%",
      "verdict": "downgraded",
-     "verified_at": "2026-11-29T03:43:17+00:00"
+     "verified_at": "2026-11-30T07:52:09+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 97%",
+   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 95.2% · 7d 智商 0/4 · 真缓存命中 97%",
    "verdict": "downgraded",
    "verdict_flipped": false,
    "verdict_timeline": [
     "downgraded"
    ],
-   "verified_at": "2026-11-29T03:43:17+00:00"
+   "verified_at": "2026-11-30T07:52:09+00:00"
   },
   "lingsuan.si": {
    "domain": "lingsuan.si",
@@ -4318,7 +4319,7 @@
    "domain": "nekocode.io",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 6,
+   "history_count": 7,
    "latest_external": [
     {
      "domain": "nekocode.io",
@@ -4396,10 +4397,10 @@
    "verdict": "downgraded",
    "verdict_flipped": true,
    "verdict_timeline": [
-    "authentic",
     "verified_live",
     "downgraded",
     "fake",
+    "verified_live",
     "authentic",
     "suspect"
    ],
@@ -6913,7 +6914,7 @@
    "verified_at": "2026-11-30T01:10:12+00:00"
   }
  },
- "total_events": 310,
+ "total_events": 315,
  "verdict_counts": {
   "authentic": 40,
   "downgraded": 5,

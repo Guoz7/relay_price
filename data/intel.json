@@ -4768,7 +4768,13 @@
   "umbrella_rank": null
  },
  "ai.dext.top": {
+  "domain_age_days": 1042,
+  "domain_expires_at": "2028-01-23",
+  "domain_registered_at": "2024-01-23",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "烟台帝思普网络科技有限公司",
   "root": "dext.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -4790,7 +4796,13 @@
   "umbrella_rank": null
  },
  "ai.dijinlong.com": {
+  "domain_age_days": 83,
+  "domain_expires_at": "2027-09-07",
+  "domain_registered_at": "2026-09-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "dijinlong.com",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -4840,7 +4852,13 @@
   "umbrella_rank": null
  },
  "ai.donyiai.top": {
+  "domain_age_days": 192,
+  "domain_expires_at": "2027-05-22",
+  "domain_registered_at": "2026-05-22",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo,LLC",
   "root": "donyiai.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -4948,6 +4966,8 @@
    "hhhl.kdns.fr"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "evtoken.top",
   "sources": [],
   "umbrella_rank": null
@@ -5140,7 +5160,13 @@
   "umbrella_rank": null
  },
  "ai.guangwote.cn": {
+  "domain_age_days": 256,
+  "domain_expires_at": "2027-03-18",
+  "domain_registered_at": "2026-03-18",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "广州云讯信息科技有限公司",
   "root": "guangwote.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -5416,6 +5442,8 @@
  },
  "ai.ivtin.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "ivtin.cn",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -5468,7 +5496,13 @@
   "umbrella_rank": null
  },
  "ai.jysafe.cn": {
+  "domain_age_days": 3417,
+  "domain_expires_at": "2027-07-22",
+  "domain_registered_at": "2017-07-22",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "广州云讯信息科技有限公司",
   "root": "jysafe.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -5490,7 +5524,13 @@
   "umbrella_rank": null
  },
  "ai.kalehui.cn": {
+  "domain_age_days": 241,
+  "domain_expires_at": "2027-04-02",
+  "domain_registered_at": "2026-04-02",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "kalehui.cn",
   "sources": [
    "dir-align-20261129",
@@ -5563,7 +5603,13 @@
   "umbrella_rank": null
  },
  "ai.krapi.cn": {
+  "domain_age_days": 221,
+  "domain_expires_at": "2027-04-22",
+  "domain_registered_at": "2026-04-22",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "krapi.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -6053,7 +6099,13 @@
   "umbrella_rank": null
  },
  "ai.orbexa.cc": {
+  "domain_age_days": 189,
+  "domain_expires_at": "2027-05-24",
+  "domain_registered_at": "2026-05-24",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Gname.com Pte. Ltd.",
   "root": "orbexa.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -6254,10 +6306,16 @@
   "umbrella_rank": null
  },
  "ai.ruikon.cc": {
+  "domain_age_days": 209,
+  "domain_expires_at": "2027-05-04",
+  "domain_registered_at": "2026-05-04",
   "linked_from": [
    "ai.ruikon.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Chengdu West Dimension Digital Technology Co., Ltd.",
   "root": "ruikon.cc",
   "sources": [],
   "umbrella_rank": null
@@ -8337,7 +8395,13 @@
   "umbrella_rank": null
  },
  "aigateway.dreamclouds.top": {
+  "domain_age_days": 2448,
+  "domain_expires_at": "2027-03-18",
+  "domain_registered_at": "2020-03-18",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司",
   "root": "dreamclouds.top",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -11096,6 +11160,8 @@
  },
  "api-hk.findspeed.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "findspeed.cn",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -14959,10 +15025,16 @@
   "umbrella_rank": null
  },
  "apihub.dengjia-ai.com": {
+  "domain_age_days": 959,
+  "domain_expires_at": "2027-04-15",
+  "domain_registered_at": "2024-04-15",
   "linked_from": [
    "apihub.one"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "dengjia-ai.com",
   "sources": [],
   "umbrella_rank": null
@@ -15442,7 +15514,13 @@
   "umbrella_rank": null
  },
  "apirf.tokenbridge.cc": {
+  "domain_age_days": 107,
+  "domain_expires_at": "2031-08-14",
+  "domain_registered_at": "2026-08-14",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Xin Net Technology Corporation",
   "root": "tokenbridge.cc",
   "sources": [
    "dir:tokenscanai_sm"
@@ -17962,7 +18040,13 @@
   "umbrella_rank": null
  },
  "bluebirdapi.com": {
+  "domain_age_days": 182,
+  "domain_expires_at": "2027-06-01",
+  "domain_registered_at": "2026-06-01",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "bluebirdapi.com",
   "sources": [
    "dir-align-20261129",
@@ -18015,7 +18099,13 @@
   "umbrella_rank": null
  },
  "bmjam.com": {
+  "domain_age_days": 803,
+  "domain_expires_at": "2027-09-18",
+  "domain_registered_at": "2024-09-18",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "bmjam.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -18047,7 +18137,13 @@
   "umbrella_rank": null
  },
  "bnrouter.com": {
+  "domain_age_days": 97,
+  "domain_expires_at": "2027-08-24",
+  "domain_registered_at": "2026-08-24",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "bnrouter.com",
   "sources": [
    "dir:apiranking_sm"
@@ -18055,7 +18151,13 @@
   "umbrella_rank": null
  },
  "bnwum.com": {
+  "domain_age_days": 192,
+  "domain_expires_at": "2027-05-22",
+  "domain_registered_at": "2026-05-22",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "bnwum.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -18171,10 +18273,16 @@
   "umbrella_rank": null
  },
  "bonaapi.com": {
+  "domain_age_days": 150,
+  "domain_expires_at": "2027-07-03",
+  "domain_registered_at": "2026-07-03",
   "linked_from": [
    "678api.ai"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "bonaapi.com",
   "sources": [],
   "umbrella_rank": null
@@ -18336,7 +18444,13 @@
   "umbrella_rank": null
  },
  "brivionix.com": {
+  "domain_age_days": 230,
+  "domain_expires_at": "2027-04-13",
+  "domain_registered_at": "2026-04-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "brivionix.com",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -18496,10 +18610,16 @@
   "umbrella_rank": null
  },
  "buoasis.com": {
+  "domain_age_days": 154,
+  "domain_expires_at": "2027-06-29",
+  "domain_registered_at": "2026-06-29",
   "linked_from": [
    "oarel.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "buoasis.com",
   "sources": [],
   "umbrella_rank": null
@@ -18782,7 +18902,13 @@
   "umbrella_rank": null
  },
  "callanyai.com": {
+  "domain_age_days": 43,
+  "domain_expires_at": "2027-10-17",
+  "domain_registered_at": "2026-10-17",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "callanyai.com",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -18913,7 +19039,13 @@
   "umbrella_rank": null
  },
  "catcatcode.com": {
+  "domain_age_days": 201,
+  "domain_expires_at": "2027-05-12",
+  "domain_registered_at": "2026-05-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "catcatcode.com",
   "sources": [
    "dir:apisou_detail"
@@ -19530,7 +19662,13 @@
   "umbrella_rank": null
  },
  "cczhongzhuan.com": {
+  "domain_age_days": 25,
+  "domain_expires_at": "2027-11-04",
+  "domain_registered_at": "2026-11-04",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "TuringSign Inc. d/b/a Cosmotown",
   "root": "cczhongzhuan.com",
   "sources": [
    "dir:tokenscanai_sm"
@@ -19755,7 +19893,13 @@
   "umbrella_rank": null
  },
  "change-api.com": {
+  "domain_age_days": 125,
+  "domain_expires_at": "2027-07-27",
+  "domain_registered_at": "2026-07-27",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "change-api.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -19817,7 +19961,13 @@
   "umbrella_rank": null
  },
  "changzhouyiwang.com": {
+  "domain_age_days": 166,
+  "domain_expires_at": "2027-06-16",
+  "domain_registered_at": "2026-06-16",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloud Yuqu LLC",
   "root": "changzhouyiwang.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -20041,7 +20191,13 @@
   "umbrella_rank": null
  },
  "cheapaimodel.com": {
+  "domain_age_days": 81,
+  "domain_expires_at": "2027-09-10",
+  "domain_registered_at": "2026-09-10",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "cheapaimodel.com",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -20329,7 +20485,13 @@
   "umbrella_rank": null
  },
  "chinallmapi.com": {
+  "domain_age_days": 227,
+  "domain_expires_at": "2027-04-17",
+  "domain_registered_at": "2026-04-17",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "chinallmapi.com",
   "sources": [
    "dir:apiranking_sm"
@@ -20337,7 +20499,13 @@
   "umbrella_rank": null
  },
  "chineseapi.com": {
+  "domain_age_days": 208,
+  "domain_expires_at": "2027-05-06",
+  "domain_registered_at": "2026-05-06",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "chineseapi.com",
   "sources": [
    "dir:apiranking_sm"
@@ -20582,7 +20750,13 @@
   "umbrella_rank": null
  },
  "chutibe.com": {
+  "domain_age_days": 224,
+  "domain_expires_at": "2027-04-20",
+  "domain_registered_at": "2026-04-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "chutibe.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -20764,7 +20938,13 @@
   "umbrella_rank": null
  },
  "cl8n-ai.com": {
+  "domain_age_days": 249,
+  "domain_expires_at": "2027-03-26",
+  "domain_registered_at": "2026-03-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "cl8n-ai.com",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -21108,19 +21288,31 @@
   "umbrella_rank": null
  },
  "claudv.com": {
+  "domain_age_days": 166,
+  "domain_expires_at": "2028-06-16",
+  "domain_registered_at": "2026-06-16",
   "linked_from": [
    "openai-hub.net"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "claudv.com",
   "sources": [],
   "umbrella_rank": null
  },
  "claudwcode.com": {
+  "domain_age_days": 166,
+  "domain_expires_at": "2028-06-16",
+  "domain_registered_at": "2026-06-16",
   "linked_from": [
    "openai-hub.net"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "claudwcode.com",
   "sources": [],
   "umbrella_rank": null
@@ -21299,7 +21491,13 @@
   "umbrella_rank": null
  },
  "clipa.top": {
+  "domain_age_days": 206,
+  "domain_expires_at": "2027-05-07",
+  "domain_registered_at": "2026-05-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "烟台帝思普网络科技有限公司",
   "root": "clipa.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -21429,7 +21627,13 @@
   "umbrella_rank": null
  },
  "cloudreamai.com": {
+  "domain_age_days": 246,
+  "domain_expires_at": "2027-03-29",
+  "domain_registered_at": "2026-03-29",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Squarespace Domains II LLC",
   "root": "cloudreamai.com",
   "sources": [
    "dir:apiranking_sm"
@@ -21780,7 +21984,13 @@
   "umbrella_rank": null
  },
  "cobabaai.com": {
+  "domain_age_days": 215,
+  "domain_expires_at": "2027-04-28",
+  "domain_registered_at": "2026-04-28",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "cobabaai.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -21788,7 +21998,13 @@
   "umbrella_rank": null
  },
  "cobolapi.com": {
+  "domain_age_days": 322,
+  "domain_expires_at": "2027-01-11",
+  "domain_registered_at": "2026-01-11",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "cobolapi.com",
   "sources": [
    "dir:apiranking_sm"
@@ -21824,10 +22040,16 @@
   "umbrella_rank": null
  },
  "code-cli.com": {
+  "domain_age_days": 417,
+  "domain_expires_at": "2027-10-09",
+  "domain_registered_at": "2025-10-09",
   "linked_from": [
    "code-cli.cn"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "code-cli.com",
   "sources": [],
   "umbrella_rank": null
@@ -22361,7 +22583,13 @@
   "umbrella_rank": null
  },
  "codefoxai.com": {
+  "domain_age_days": 132,
+  "domain_expires_at": "2027-07-20",
+  "domain_registered_at": "2026-07-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Xin Net Technology Corporation",
   "root": "codefoxai.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -22824,7 +23052,13 @@
   "umbrella_rank": null
  },
  "codexok.com": {
+  "domain_age_days": 149,
+  "domain_expires_at": "2027-07-03",
+  "domain_registered_at": "2026-07-03",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Dynadot Inc",
   "root": "codexok.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -23163,10 +23397,16 @@
   "umbrella_rank": null
  },
  "conanrelay.com": {
+  "domain_age_days": 31,
+  "domain_expires_at": "2027-10-30",
+  "domain_registered_at": "2026-10-30",
   "linked_from": [
    "tangseng-api.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "conanrelay.com",
   "sources": [],
   "umbrella_rank": null
@@ -23319,7 +23559,13 @@
   "umbrella_rank": null
  },
  "coococode.com": {
+  "domain_age_days": 182,
+  "domain_expires_at": "2027-05-31",
+  "domain_registered_at": "2026-05-31",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "coococode.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -23327,10 +23573,16 @@
   "umbrella_rank": null
  },
  "coolhs.com": {
+  "domain_age_days": 149,
+  "domain_expires_at": "2027-07-04",
+  "domain_registered_at": "2026-07-04",
   "linked_from": [
    "ainb.plus"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "coolhs.com",
   "sources": [],
   "umbrella_rank": null
@@ -23439,7 +23691,13 @@
   "umbrella_rank": null
  },
  "corgi-dog.com": {
+  "domain_age_days": 223,
+  "domain_expires_at": "2027-04-21",
+  "domain_registered_at": "2026-04-21",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "corgi-dog.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -23560,7 +23818,13 @@
   "umbrella_rank": null
  },
  "cronify.top": {
+  "domain_age_days": 186,
+  "domain_expires_at": "2027-05-28",
+  "domain_registered_at": "2026-05-28",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo,LLC",
   "root": "cronify.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -23672,7 +23936,13 @@
   "umbrella_rank": null
  },
  "cuicuimianhua.top": {
+  "domain_age_days": 142,
+  "domain_expires_at": "2027-07-10",
+  "domain_registered_at": "2026-07-10",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "cuicuimianhua.top",
   "sources": [
    "dir-align-20261129",
@@ -23763,7 +24033,13 @@
   "umbrella_rank": null
  },
  "cxbl.top": {
+  "domain_age_days": 1454,
+  "domain_expires_at": "2027-12-06",
+  "domain_registered_at": "2022-12-06",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司",
   "root": "cxbl.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -24009,7 +24285,13 @@
   "umbrella_rank": null
  },
  "dadakeji.com": {
+  "domain_age_days": 432,
+  "domain_expires_at": "2027-09-24",
+  "domain_registered_at": "2025-09-24",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "dadakeji.com",
   "sources": [
    "dir:apiranking_sm"
@@ -24070,7 +24352,13 @@
   "umbrella_rank": null
  },
  "daiapi.com": {
+  "domain_age_days": 1,
+  "domain_expires_at": "2027-11-29",
+  "domain_registered_at": "2026-11-29",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "daiapi.com",
   "sources": [
    "subagent:subagent-leads-wave2-intl"
@@ -24811,7 +25099,13 @@
   "umbrella_rank": null
  },
  "deepsiderapi.com": {
+  "domain_age_days": 82,
+  "domain_expires_at": "2027-09-09",
+  "domain_registered_at": "2026-09-09",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "deepsiderapi.com",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -25023,7 +25317,13 @@
   "umbrella_rank": null
  },
  "dimaray.com": {
+  "domain_age_days": 2641,
+  "domain_expires_at": "2031-09-07",
+  "domain_registered_at": "2019-09-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "dimaray.com",
   "sources": [
    "subagent:subagent-leads-wave3-directories"
@@ -25045,7 +25345,13 @@
   "umbrella_rank": null
  },
  "dingfengapi.com": {
+  "domain_age_days": 14,
+  "domain_expires_at": "2027-11-15",
+  "domain_registered_at": "2026-11-15",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Dynadot Inc",
   "root": "dingfengapi.com",
   "sources": [
    "subagent:subagent-leads-wave3-urlscan"
@@ -25117,7 +25423,13 @@
   "umbrella_rank": null
  },
  "directapi.cn": {
+  "domain_age_days": 176,
+  "domain_expires_at": "2027-06-06",
+  "domain_registered_at": "2026-06-06",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "directapi.cn",
   "sources": [
    "dir-align-20261129",
@@ -25126,7 +25438,13 @@
   "umbrella_rank": null
  },
  "diyustomart.com": {
+  "domain_age_days": 1687,
+  "domain_expires_at": "2027-04-18",
+  "domain_registered_at": "2022-04-18",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "diyustomart.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -25331,7 +25649,13 @@
   "umbrella_rank": null
  },
  "dohoya.com": {
+  "domain_age_days": 236,
+  "domain_expires_at": "2027-04-07",
+  "domain_registered_at": "2026-04-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "dohoya.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -25467,7 +25791,13 @@
   "umbrella_rank": null
  },
  "dpaiai.com": {
+  "domain_age_days": 140,
+  "domain_expires_at": "2027-07-13",
+  "domain_registered_at": "2026-07-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "dpaiai.com",
   "sources": [
    "dir:apiranking_sm"
@@ -25559,7 +25889,13 @@
   "umbrella_rank": null
  },
  "drinkwater.top": {
+  "domain_age_days": 2700,
+  "domain_expires_at": "2027-07-10",
+  "domain_registered_at": "2019-07-10",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司",
   "root": "drinkwater.top",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -25664,7 +26000,13 @@
   "umbrella_rank": null
  },
  "dunduntoken.com": {
+  "domain_age_days": 23,
+  "domain_expires_at": "2027-11-07",
+  "domain_registered_at": "2026-11-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "dunduntoken.com",
   "sources": [
    "subagent:subagent-leads-wave2-intl"
@@ -25701,6 +26043,8 @@
  },
  "duolapi.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "duolapi.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -25909,6 +26253,8 @@
  },
  "e6t.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "e6t.cn",
   "sources": [
    "dir-align-20261129",
@@ -25997,6 +26343,9 @@
   "umbrella_rank": null
  },
  "easyrouter.cmcm.com": {
+  "domain_age_days": 10584,
+  "domain_expires_at": "2029-12-07",
+  "domain_registered_at": "1997-12-08",
   "linked_from": [
    "easyrouter.io",
    "ent-portal.com",
@@ -26007,6 +26356,9 @@
    "llm-endpoint.net"
   ],
   "majestic_rank": 49724,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "eName Technology Co., Ltd.",
   "root": "cmcm.com",
   "sources": [
    "pool:cache_a",
@@ -26071,6 +26423,8 @@
  },
  "ebondai.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "ebondai.cn",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -26365,7 +26719,13 @@
   "umbrella_rank": null
  },
  "entrylk.cn": {
+  "domain_age_days": 410,
+  "domain_expires_at": "2027-10-16",
+  "domain_registered_at": "2025-10-16",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "四川域趣网络科技有限公司",
   "root": "entrylk.cn",
   "sources": [
    "dir-align-20261129",
@@ -26472,7 +26832,13 @@
   "umbrella_rank": null
  },
  "esapi.top": {
+  "domain_age_days": 289,
+  "domain_expires_at": "2027-02-13",
+  "domain_registered_at": "2026-02-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "成都西维数码科技有限公司",
   "root": "esapi.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -26602,7 +26968,13 @@
   "umbrella_rank": null
  },
  "f1111.cn": {
+  "domain_age_days": 885,
+  "domain_expires_at": "2027-06-27",
+  "domain_registered_at": "2024-06-27",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "f1111.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -26723,6 +27095,8 @@
  },
  "faojzoo.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "faojzoo.cn",
   "sources": [
    "dir-align-20261129",
@@ -26909,6 +27283,8 @@
  },
  "fastapi.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "fastapi.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -26953,6 +27329,8 @@
  },
  "fastmodel.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "fastmodel.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -27084,7 +27462,13 @@
   "umbrella_rank": null
  },
  "feichuangtech.cn": {
+  "domain_age_days": 2151,
+  "domain_expires_at": "2027-01-08",
+  "domain_registered_at": "2021-01-08",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "feichuangtech.cn",
   "sources": [
    "dir-align-20261129",
@@ -27095,6 +27479,8 @@
  },
  "feici.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "feici.top",
   "sources": [
    "dir:apiranking_sm"
@@ -27112,7 +27498,13 @@
   "umbrella_rank": null
  },
  "feiniu-ai.cn": {
+  "domain_age_days": 193,
+  "domain_expires_at": "2027-05-20",
+  "domain_registered_at": "2026-05-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "feiniu-ai.cn",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -27530,6 +27922,8 @@
  },
  "fluterapi.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "fluterapi.top",
   "sources": [
    "dir:apiranking_sm"
@@ -27549,6 +27943,8 @@
  },
  "fluxapi.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "fluxapi.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -27967,7 +28363,13 @@
   "umbrella_rank": null
  },
  "freedomz.cn": {
+  "domain_age_days": 179,
+  "domain_expires_at": "2027-06-03",
+  "domain_registered_at": "2026-06-03",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "北京新网数码信息技术有限公司",
   "root": "freedomz.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -28216,6 +28618,8 @@
  },
  "futurai.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "futurai.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -28591,7 +28995,13 @@
   "umbrella_rank": null
  },
  "gateway.etaai.cn": {
+  "domain_age_days": 236,
+  "domain_expires_at": "2027-04-07",
+  "domain_registered_at": "2026-04-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "etaai.cn",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -29210,6 +29620,8 @@
  },
  "glm-relayapi.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "glm-relayapi.top",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -29298,7 +29710,13 @@
   "umbrella_rank": null
  },
  "go.workerboy.ai": {
+  "domain_age_days": 5,
+  "domain_expires_at": "2028-11-25",
+  "domain_registered_at": "2026-11-25",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "workerboy.ai",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -29687,6 +30105,8 @@
    "aitoken888.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "gptcc.cn",
   "sources": [
    "dir:apiranking_sm"
@@ -29778,6 +30198,8 @@
  },
  "gptoai.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "gptoai.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -29825,10 +30247,16 @@
   "umbrella_rank": null
  },
  "gradua11y.cn": {
+  "domain_age_days": 1326,
+  "domain_expires_at": "2030-04-13",
+  "domain_registered_at": "2023-04-13",
   "linked_from": [
    "ai.nekocats.org"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "gradua11y.cn",
   "sources": [],
   "umbrella_rank": null
@@ -29919,7 +30347,13 @@
   "umbrella_rank": null
  },
  "grokcode.cn": {
+  "domain_age_days": 498,
+  "domain_expires_at": "2027-07-20",
+  "domain_registered_at": "2025-07-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "grokcode.cn",
   "sources": [
    "waw666waw666/awesome-ai-relay-and-cards"
@@ -30215,7 +30649,13 @@
   "umbrella_rank": null
  },
  "gxair.cn": {
+  "domain_age_days": 1263,
+  "domain_expires_at": "2029-06-16",
+  "domain_registered_at": "2023-06-16",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "成都西维数码科技有限公司",
   "root": "gxair.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -30351,6 +30791,8 @@
  },
  "halogg.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "halogg.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -30548,6 +30990,8 @@
    "hapiopen.cc"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "hapiopen.top",
   "sources": [
    "dir:tokenscanai_sm"
@@ -30837,6 +31281,8 @@
    "1bb.top"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "hetaoai.top",
   "sources": [
    "dir:apiranking_sm"
@@ -30859,7 +31305,13 @@
   "umbrella_rank": null
  },
  "hexinyoukeji.cn": {
+  "domain_age_days": 245,
+  "domain_expires_at": "2027-03-30",
+  "domain_registered_at": "2026-03-30",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "广州云讯信息科技有限公司",
   "root": "hexinyoukeji.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -30892,6 +31344,8 @@
  },
  "hfsyapi.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "hfsyapi.cn",
   "sources": [
    "dir-align-20261129",
@@ -30991,10 +31445,16 @@
   "umbrella_rank": null
  },
  "hi-codex.cn": {
+  "domain_age_days": 160,
+  "domain_expires_at": "2027-06-22",
+  "domain_registered_at": "2026-06-22",
   "linked_from": [
    "cooper-api.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里巴巴云计算（北京）有限公司",
   "root": "hi-codex.cn",
   "sources": [],
   "umbrella_rank": null
@@ -31086,7 +31546,13 @@
   "umbrella_rank": null
  },
  "hilxyo.cn": {
+  "domain_age_days": 591,
+  "domain_expires_at": "2028-04-17",
+  "domain_registered_at": "2025-04-17",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "hilxyo.cn",
   "sources": [
    "dir-align-20261129",
@@ -32117,7 +32583,13 @@
   "umbrella_rank": null
  },
  "huohuaapi.cn": {
+  "domain_age_days": 179,
+  "domain_expires_at": "2027-06-03",
+  "domain_registered_at": "2026-06-03",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "huohuaapi.cn",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -32335,7 +32807,13 @@
   "umbrella_rank": null
  },
  "iacheck.cn": {
+  "domain_age_days": 557,
+  "domain_expires_at": "2028-05-21",
+  "domain_registered_at": "2025-05-21",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "江苏邦宁数字技术股份有限公司",
   "root": "iacheck.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -32475,7 +32953,13 @@
   "umbrella_rank": null
  },
  "ihonghu.com.cn": {
+  "domain_age_days": 177,
+  "domain_expires_at": "2027-06-05",
+  "domain_registered_at": "2026-06-05",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "ihonghu.com.cn",
   "sources": [
    "daheiai/awesome-api-proxy",
@@ -32606,6 +33090,8 @@
  },
  "ikuncode.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "ikuncode.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -32784,6 +33270,8 @@
    "inktandwkx.top"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "flymiku.top",
   "sources": [],
   "umbrella_rank": null
@@ -32804,7 +33292,13 @@
   "umbrella_rank": null
  },
  "innospark.cn": {
+  "domain_age_days": 495,
+  "domain_expires_at": "2030-07-22",
+  "domain_registered_at": "2025-07-22",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "innospark.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -33099,10 +33593,16 @@
   "umbrella_rank": null
  },
  "jbbtoken.cn": {
+  "domain_age_days": 184,
+  "domain_expires_at": "2028-05-30",
+  "domain_registered_at": "2026-05-30",
   "linked_from": [
    "jbbt.cc"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "jbbtoken.cn",
   "sources": [
    "bubblevv AI API 公益站导航",
@@ -33173,7 +33673,13 @@
   "umbrella_rank": null
  },
  "jeniya.cn": {
+  "domain_age_days": 609,
+  "domain_expires_at": "2035-03-30",
+  "domain_registered_at": "2025-03-30",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "jeniya.cn",
   "sources": [
    "apiznz.com/site/lists",
@@ -33829,7 +34335,13 @@
   "umbrella_rank": null
  },
  "juaihub.cn": {
+  "domain_age_days": 202,
+  "domain_expires_at": "2027-05-11",
+  "domain_registered_at": "2026-05-11",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "juaihub.cn",
   "sources": [
    "dir-align-20261129",
@@ -33947,7 +34459,13 @@
   "umbrella_rank": null
  },
  "junwushen.cn": {
+  "domain_age_days": 128,
+  "domain_expires_at": "2027-07-24",
+  "domain_registered_at": "2026-07-24",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "厦门市中资源网络服务有限公司",
   "root": "junwushen.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -33981,6 +34499,8 @@
    "juxingai.xyz"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "juxingai.top",
   "sources": [
    "dir-align-20261129",
@@ -34472,7 +34992,13 @@
   "umbrella_rank": null
  },
  "kexut.cn": {
+  "domain_age_days": 16,
+  "domain_expires_at": "2027-11-14",
+  "domain_registered_at": "2026-11-14",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "北京新网数码信息技术有限公司",
   "root": "kexut.cn",
   "sources": [
    "dir-align-20261129",
@@ -34920,7 +35446,13 @@
   "umbrella_rank": null
  },
  "kkzhibai.cn": {
+  "domain_age_days": 59,
+  "domain_expires_at": "2027-10-01",
+  "domain_registered_at": "2026-10-01",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "kkzhibai.cn",
   "sources": [
    "dir-align-20261129",
@@ -35189,7 +35721,13 @@
   "umbrella_rank": null
  },
  "kuai.dmxcode.com": {
+  "domain_age_days": 170,
+  "domain_expires_at": "2027-06-13",
+  "domain_registered_at": "2026-06-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "dmxcode.com",
   "sources": [
    "dir-align-20261129",
@@ -35226,7 +35764,13 @@
   "umbrella_rank": null
  },
  "kuaimaai.com.cn": {
+  "domain_age_days": 266,
+  "domain_expires_at": "2027-03-08",
+  "domain_registered_at": "2026-03-08",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "kuaimaai.com.cn",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -35324,6 +35868,8 @@
  },
  "kunkunai.cn": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "kunkunai.cn",
   "sources": [
    "dir-align-20261129",
@@ -35332,11 +35878,17 @@
   "umbrella_rank": null
  },
  "kunkunout.cn": {
+  "domain_age_days": 901,
+  "domain_expires_at": "2027-06-11",
+  "domain_registered_at": "2024-06-11",
   "linked_from": [
    "api.kunkunout.qzz.io",
    "kunkunout.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "kunkunout.cn",
   "sources": [
    "dir-align-20261129",
@@ -36118,10 +36670,16 @@
   "umbrella_rank": null
  },
  "lensapi.cn": {
+  "domain_age_days": 65,
+  "domain_expires_at": "2027-09-25",
+  "domain_registered_at": "2026-09-25",
   "linked_from": [
    "xingyuapi.vip"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "成都西维数码科技有限公司",
   "root": "lensapi.cn",
   "sources": [],
   "umbrella_rank": null
@@ -36458,7 +37016,13 @@
   "umbrella_rank": null
  },
  "lingloft.cn": {
+  "domain_age_days": 293,
+  "domain_expires_at": "2036-02-09",
+  "domain_registered_at": "2026-02-09",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "成都西维数码科技有限公司",
   "root": "lingloft.cn",
   "sources": [
    "dir-align-20261129",
@@ -36594,7 +37158,13 @@
   "umbrella_rank": null
  },
  "lingyicai.cn": {
+  "domain_age_days": 151,
+  "domain_expires_at": "2027-07-01",
+  "domain_registered_at": "2026-07-01",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "lingyicai.cn",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -36832,7 +37402,13 @@
   "umbrella_rank": null
  },
  "linksapi.cn": {
+  "domain_age_days": 202,
+  "domain_expires_at": "2027-05-12",
+  "domain_registered_at": "2026-05-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "linksapi.cn",
   "sources": [
    "dir-align-20261129",
@@ -38109,10 +38685,16 @@
   "umbrella_rank": null
  },
  "lskypro.syj-amily.cc": {
+  "domain_age_days": 323,
+  "domain_expires_at": "2027-01-10",
+  "domain_registered_at": "2026-01-10",
   "linked_from": [
    "wang.aihaochi.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "syj-amily.cc",
   "sources": [],
   "umbrella_rank": null
@@ -38213,7 +38795,13 @@
   "umbrella_rank": null
  },
  "luckylunch.cc": {
+  "domain_age_days": 169,
+  "domain_expires_at": "2027-06-13",
+  "domain_registered_at": "2026-06-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "luckylunch.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -38306,7 +38894,13 @@
   "umbrella_rank": null
  },
  "lumibest.cc": {
+  "domain_age_days": 183,
+  "domain_expires_at": "2027-05-31",
+  "domain_registered_at": "2026-05-31",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "lumibest.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -39261,7 +39855,13 @@
   "umbrella_rank": null
  },
  "memefast.cc": {
+  "domain_age_days": 96,
+  "domain_expires_at": "2027-08-26",
+  "domain_registered_at": "2026-08-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "memefast.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -39517,7 +40117,13 @@
   "umbrella_rank": null
  },
  "mhenwa.cc": {
+  "domain_age_days": 214,
+  "domain_expires_at": "2029-04-30",
+  "domain_registered_at": "2026-04-30",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Dynadot Inc",
   "root": "mhenwa.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -39674,7 +40280,13 @@
   "umbrella_rank": null
  },
  "mikiko.cc": {
+  "domain_age_days": 168,
+  "domain_expires_at": "2027-06-15",
+  "domain_registered_at": "2026-06-15",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "mikiko.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -39918,7 +40530,13 @@
   "umbrella_rank": null
  },
  "mixai.cc": {
+  "domain_age_days": 375,
+  "domain_expires_at": "2027-11-20",
+  "domain_registered_at": "2025-11-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Chengdu West Dimension Digital Technology Co., Ltd.",
   "root": "mixai.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -40570,7 +41188,13 @@
   "umbrella_rank": null
  },
  "momoapi.cc": {
+  "domain_age_days": 205,
+  "domain_expires_at": "2027-05-09",
+  "domain_registered_at": "2026-05-09",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "momoapi.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -41256,7 +41880,13 @@
   "umbrella_rank": null
  },
  "myflowerai.cc": {
+  "domain_age_days": 52,
+  "domain_expires_at": "2027-10-08",
+  "domain_registered_at": "2026-10-08",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "myflowerai.cc",
   "sources": [
    "dir:apisou_detail"
@@ -42113,6 +42743,8 @@
  },
  "new.iqach.top": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "iqach.top",
   "sources": [
    "pool:mine_retry",
@@ -42380,6 +43012,8 @@
    "cloudreamai.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "epochy.cn",
   "sources": [],
   "umbrella_rank": null
@@ -42818,7 +43452,13 @@
   "umbrella_rank": null
  },
  "newapi.dragonan.com": {
+  "domain_age_days": 3145,
+  "domain_expires_at": "2027-04-20",
+  "domain_registered_at": "2018-04-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "dragonan.com",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -42826,7 +43466,13 @@
   "umbrella_rank": null
  },
  "newapi.easy-dotnet.com": {
+  "domain_age_days": 1337,
+  "domain_expires_at": "2027-04-03",
+  "domain_registered_at": "2023-04-03",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "easy-dotnet.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -43285,10 +43931,16 @@
   "umbrella_rank": null
  },
  "newapi.sisct.xyz": {
+  "domain_age_days": 784,
+  "domain_expires_at": "2027-10-07",
+  "domain_registered_at": "2024-10-07",
   "linked_from": [
    "sisct2.xyz"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "sisct.xyz",
   "sources": [],
   "umbrella_rank": null
@@ -44563,7 +45215,13 @@
   "umbrella_rank": null
  },
  "oaipro.cc": {
+  "domain_age_days": 770,
+  "domain_expires_at": "2027-10-21",
+  "domain_registered_at": "2024-10-21",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "oaipro.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -44743,10 +45401,16 @@
   "umbrella_rank": null
  },
  "officechat.cc": {
+  "domain_age_days": 1299,
+  "domain_expires_at": "2027-05-11",
+  "domain_registered_at": "2023-05-11",
   "linked_from": [
    "aifamily.vip"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "officechat.cc",
   "sources": [],
   "umbrella_rank": null
@@ -44875,7 +45539,13 @@
   "umbrella_rank": null
  },
  "omgrouter.cc": {
+  "domain_age_days": 181,
+  "domain_expires_at": "2027-06-01",
+  "domain_registered_at": "2026-06-01",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "omgrouter.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -44972,7 +45642,13 @@
   "umbrella_rank": null
  },
  "omnigate.cc": {
+  "domain_age_days": 127,
+  "domain_expires_at": "2027-07-25",
+  "domain_registered_at": "2026-07-25",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "omnigate.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -44994,7 +45670,13 @@
   "umbrella_rank": null
  },
  "omniroute.cc": {
+  "domain_age_days": 49,
+  "domain_expires_at": "2027-10-11",
+  "domain_registered_at": "2026-10-11",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "omniroute.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -45115,7 +45797,13 @@
   "umbrella_rank": null
  },
  "oneapi.boundlessapi.com": {
+  "domain_age_days": 172,
+  "domain_expires_at": "2027-06-11",
+  "domain_registered_at": "2026-06-11",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "boundlessapi.com",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -45123,7 +45811,13 @@
   "umbrella_rank": null
  },
  "oneapi.nekomoe.cc": {
+  "domain_age_days": 1883,
+  "domain_expires_at": "2027-10-03",
+  "domain_registered_at": "2021-10-03",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Porkbun LLC",
   "root": "nekomoe.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -45930,16 +46624,28 @@
   "umbrella_rank": null
  },
  "openpix.cc": {
+  "domain_age_days": 74,
+  "domain_expires_at": "2027-09-16",
+  "domain_registered_at": "2026-09-16",
   "linked_from": [
    "manxiaobai.online"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Tencent Cloud Computing (Beijing) Limited Liability Company",
   "root": "openpix.cc",
   "sources": [],
   "umbrella_rank": null
  },
  "openrelayx.cc": {
+  "domain_age_days": 188,
+  "domain_expires_at": "2027-05-26",
+  "domain_registered_at": "2026-05-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "openrelayx.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -46135,7 +46841,13 @@
   "umbrella_rank": null
  },
  "orangellm.xyz": {
+  "domain_age_days": 123,
+  "domain_expires_at": "2027-07-29",
+  "domain_registered_at": "2026-07-29",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "HOSTINGER operations, UAB",
   "root": "orangellm.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -46351,7 +47063,13 @@
   "umbrella_rank": null
  },
  "oua.cc": {
+  "domain_age_days": 4503,
+  "domain_expires_at": "2027-08-02",
+  "domain_registered_at": "2014-08-02",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "oua.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -46420,10 +47138,16 @@
   "umbrella_rank": null
  },
  "ovone.cc": {
+  "domain_age_days": 20,
+  "domain_expires_at": "2027-11-09",
+  "domain_registered_at": "2026-11-09",
   "linked_from": [
    "ovo1.vip"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "ovone.cc",
   "sources": [],
   "umbrella_rank": null
@@ -46471,7 +47195,13 @@
   "umbrella_rank": null
  },
  "oyy-ai.xyz": {
+  "domain_age_days": 81,
+  "domain_expires_at": "2027-09-10",
+  "domain_registered_at": "2026-09-10",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "oyy-ai.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -46609,7 +47339,13 @@
   "umbrella_rank": null
  },
  "pandatokens.xyz": {
+  "domain_age_days": 146,
+  "domain_expires_at": "2027-07-06",
+  "domain_registered_at": "2026-07-06",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "pandatokens.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -47274,7 +48010,13 @@
   "umbrella_rank": null
  },
  "potatoai.cc": {
+  "domain_age_days": 157,
+  "domain_expires_at": "2027-06-26",
+  "domain_registered_at": "2026-06-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "potatoai.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -47368,10 +48110,16 @@
   "umbrella_rank": null
  },
  "primerouter.xyz": {
+  "domain_age_days": 225,
+  "domain_expires_at": "2027-04-19",
+  "domain_registered_at": "2026-04-19",
   "linked_from": [
    "primerouter.ai"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "primerouter.xyz",
   "sources": [],
   "umbrella_rank": null
@@ -47556,7 +48304,13 @@
   "umbrella_rank": null
  },
  "ptapi.cc": {
+  "domain_age_days": 176,
+  "domain_expires_at": "2027-06-07",
+  "domain_registered_at": "2026-06-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "ptapi.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -47728,7 +48482,13 @@
   "umbrella_rank": null
  },
  "qianshang.cc": {
+  "domain_age_days": 124,
+  "domain_expires_at": "2028-07-29",
+  "domain_registered_at": "2026-07-29",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Tencent Cloud Computing (Beijing) Limited Liability Company",
   "root": "qianshang.cc",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -48040,7 +48800,13 @@
   "umbrella_rank": null
  },
  "qssghhyapi.xyz": {
+  "domain_age_days": 42,
+  "domain_expires_at": "2027-10-19",
+  "domain_registered_at": "2026-10-19",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "qssghhyapi.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -48236,7 +49002,13 @@
   "umbrella_rank": null
  },
  "quyeapi.xyz": {
+  "domain_age_days": 138,
+  "domain_expires_at": "2027-07-14",
+  "domain_registered_at": "2026-07-14",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "HOSTINGER operations, UAB",
   "root": "quyeapi.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -48440,7 +49212,13 @@
   "umbrella_rank": null
  },
  "ranisikapi.xyz": {
+  "domain_age_days": 72,
+  "domain_expires_at": "2027-09-18",
+  "domain_registered_at": "2026-09-18",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Hosting Concepts B.V. d/b/a Registrar.eu",
   "root": "ranisikapi.xyz",
   "sources": [
    "dir:apiranking_sm"
@@ -48873,7 +49651,13 @@
   "umbrella_rank": null
  },
  "relyx.cc": {
+  "domain_age_days": 189,
+  "domain_expires_at": "2027-05-25",
+  "domain_registered_at": "2026-05-25",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "relyx.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -49381,7 +50165,13 @@
   "umbrella_rank": null
  },
  "runapi.cc": {
+  "domain_age_days": 202,
+  "domain_expires_at": "2027-05-11",
+  "domain_registered_at": "2026-05-11",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Tencent Cloud Computing (Beijing) Limited Liability Company",
   "root": "runapi.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -49483,7 +50273,13 @@
   "umbrella_rank": null
  },
  "s-mai.cc": {
+  "domain_age_days": 173,
+  "domain_expires_at": "2027-06-09",
+  "domain_registered_at": "2026-06-09",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "s-mai.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -49624,10 +50420,16 @@
   "umbrella_rank": null
  },
  "samrouter.xyz": {
+  "domain_age_days": 192,
+  "domain_expires_at": "2027-05-21",
+  "domain_registered_at": "2026-05-21",
   "linked_from": [
    "linkbus.net"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Aceville Pte. Ltd.",
   "root": "samrouter.xyz",
   "sources": [],
   "umbrella_rank": null
@@ -49794,7 +50596,13 @@
   "umbrella_rank": null
  },
  "seedsea.cc": {
+  "domain_age_days": 48,
+  "domain_expires_at": "2027-10-12",
+  "domain_registered_at": "2026-10-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "seedsea.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -50198,7 +51006,13 @@
   "umbrella_rank": null
  },
  "shihuiai.xyz": {
+  "domain_age_days": 6,
+  "domain_expires_at": "2027-11-23",
+  "domain_registered_at": "2026-11-23",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Global Domain Group LLC",
   "root": "shihuiai.xyz",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -50357,7 +51171,13 @@
   "umbrella_rank": null
  },
  "shulicode.xyz": {
+  "domain_age_days": 261,
+  "domain_expires_at": "2027-03-13",
+  "domain_registered_at": "2026-03-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "shulicode.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -50400,7 +51220,13 @@
   "umbrella_rank": null
  },
  "shynwell.cc": {
+  "domain_age_days": 4,
+  "domain_expires_at": "2027-11-25",
+  "domain_registered_at": "2026-11-25",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "shynwell.cc",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -50853,7 +51679,13 @@
   "umbrella_rank": null
  },
  "spanagent.xyz": {
+  "domain_age_days": 220,
+  "domain_expires_at": "2027-04-24",
+  "domain_registered_at": "2026-04-24",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "spanagent.xyz",
   "sources": [
    "dir:apiranking_sm"
@@ -51640,7 +52472,13 @@
   "umbrella_rank": null
  },
  "sub.cloudsea-ai.com": {
+  "domain_age_days": 30,
+  "domain_expires_at": "2027-10-30",
+  "domain_registered_at": "2026-10-30",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameSilo, LLC",
   "root": "cloudsea-ai.com",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -51676,7 +52514,13 @@
   "umbrella_rank": null
  },
  "sub.fatesage.cn": {
+  "domain_age_days": 63,
+  "domain_expires_at": "2027-09-27",
+  "domain_registered_at": "2026-09-27",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "fatesage.cn",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -51782,7 +52626,13 @@
   "umbrella_rank": null
  },
  "sub.klgate.cn": {
+  "domain_age_days": 118,
+  "domain_expires_at": "2028-08-03",
+  "domain_registered_at": "2026-08-03",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "klgate.cn",
   "sources": [
    "dir-align-20261129",
@@ -51866,10 +52716,16 @@
   "umbrella_rank": null
  },
  "sub.qicun.xyz": {
+  "domain_age_days": 205,
+  "domain_expires_at": "2027-05-09",
+  "domain_registered_at": "2026-05-09",
   "linked_from": [
    "ai.qicunshang.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "qicun.xyz",
   "sources": [],
   "umbrella_rank": null
@@ -52321,7 +53177,13 @@
   "umbrella_rank": null
  },
  "subapi.pufaffen.xyz": {
+  "domain_age_days": 126,
+  "domain_expires_at": "2027-07-27",
+  "domain_registered_at": "2026-07-27",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "pufaffen.xyz",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -52522,7 +53384,13 @@
   "umbrella_rank": null
  },
  "sulianapi.cc": {
+  "domain_age_days": 200,
+  "domain_expires_at": "2027-05-13",
+  "domain_registered_at": "2026-05-13",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Chengdu West Dimension Digital Technology Co., Ltd.",
   "root": "sulianapi.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -53131,6 +53999,8 @@
  },
  "tatans.eu.cc": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "tatans.eu.cc",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -54205,7 +55075,13 @@
   "umbrella_rank": null
  },
  "token.codenodex.com": {
+  "domain_age_days": 188,
+  "domain_expires_at": "2027-05-25",
+  "domain_registered_at": "2026-05-25",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "codenodex.com",
   "sources": [
    "dir:tokenscanai_sm"
@@ -55647,7 +56523,13 @@
   "umbrella_rank": null
  },
  "tokenshub.cc": {
+  "domain_age_days": 67,
+  "domain_expires_at": "2027-09-24",
+  "domain_registered_at": "2026-09-24",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "tokenshub.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -55782,7 +56664,13 @@
   "umbrella_rank": null
  },
  "tokenus.cc": {
+  "domain_age_days": 126,
+  "domain_expires_at": "2027-07-26",
+  "domain_registered_at": "2026-07-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc.",
   "root": "tokenus.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -55802,7 +56690,13 @@
   "umbrella_rank": null
  },
  "tokenvia.cc": {
+  "domain_age_days": 116,
+  "domain_expires_at": "2027-08-05",
+  "domain_registered_at": "2026-08-05",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "tokenvia.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -56681,7 +57575,13 @@
   "umbrella_rank": null
  },
  "ugq.ai": {
+  "domain_age_days": 115,
+  "domain_expires_at": "2028-08-07",
+  "domain_registered_at": "2026-08-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "ugq.ai",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -56727,7 +57627,13 @@
   "umbrella_rank": null
  },
  "ultrarouter.ai": {
+  "domain_age_days": 49,
+  "domain_expires_at": "2028-10-12",
+  "domain_registered_at": "2026-10-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Key-Systems GmbH",
   "root": "ultrarouter.ai",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -56835,7 +57741,13 @@
   "umbrella_rank": null
  },
  "unifyllm.ai": {
+  "domain_age_days": 231,
+  "domain_expires_at": "2028-04-12",
+  "domain_registered_at": "2026-04-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "unifyllm.ai",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -56866,7 +57778,13 @@
   "umbrella_rank": null
  },
  "unimodel.ai": {
+  "domain_age_days": 207,
+  "domain_expires_at": "2028-05-06",
+  "domain_registered_at": "2026-05-06",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc",
   "root": "unimodel.ai",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -57601,7 +58519,13 @@
   "umbrella_rank": null
  },
  "vcodex.xyz": {
+  "domain_age_days": 133,
+  "domain_expires_at": "2027-07-19",
+  "domain_registered_at": "2026-07-19",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "vcodex.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -57898,7 +58822,13 @@
   "umbrella_rank": null
  },
  "vibeloop.cc": {
+  "domain_age_days": 14,
+  "domain_expires_at": "2027-11-16",
+  "domain_registered_at": "2026-11-16",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "vibeloop.cc",
   "sources": [
    "dir:apisou_detail"
@@ -58651,7 +59581,13 @@
   "umbrella_rank": null
  },
  "wanys.xyz": {
+  "domain_age_days": 1957,
+  "domain_expires_at": "2027-07-21",
+  "domain_registered_at": "2021-07-21",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "wanys.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -58753,6 +59689,8 @@
  },
  "wccene.eu.cc": {
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
   "root": "wccene.eu.cc",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -59001,7 +59939,13 @@
   "umbrella_rank": null
  },
  "wellapi.cc": {
+  "domain_age_days": 218,
+  "domain_expires_at": "2027-04-25",
+  "domain_registered_at": "2026-04-25",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "wellapi.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -59017,7 +59961,13 @@
   "umbrella_rank": null
  },
  "wetok.ai": {
+  "domain_age_days": 138,
+  "domain_expires_at": "2028-07-14",
+  "domain_registered_at": "2026-07-14",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "wetok.ai",
   "sources": [
    "dir:apiranking_sm"
@@ -59025,7 +59975,13 @@
   "umbrella_rank": null
  },
  "wetoken.ai": {
+  "domain_age_days": 307,
+  "domain_expires_at": "2028-01-26",
+  "domain_registered_at": "2026-01-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GNAME.COM PTE. LTD.",
   "root": "wetoken.ai",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -59130,7 +60086,13 @@
   "umbrella_rank": null
  },
  "whatevertoken.ai": {
+  "domain_age_days": 175,
+  "domain_expires_at": "2028-06-07",
+  "domain_registered_at": "2026-06-07",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc",
   "root": "whatevertoken.ai",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -59198,7 +60160,13 @@
   "umbrella_rank": null
  },
  "winkgo.xyz": {
+  "domain_age_days": 110,
+  "domain_expires_at": "2027-08-11",
+  "domain_registered_at": "2026-08-11",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Aceville Pte. Ltd.",
   "root": "winkgo.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -59682,7 +60650,13 @@
   "umbrella_rank": null
  },
  "x-code.cc": {
+  "domain_age_days": 313,
+  "domain_expires_at": "2027-01-21",
+  "domain_registered_at": "2026-01-21",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "x-code.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -60565,7 +61539,13 @@
   "umbrella_rank": null
  },
  "xiguapi.cc": {
+  "domain_age_days": 49,
+  "domain_expires_at": "2027-10-12",
+  "domain_registered_at": "2026-10-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "xiguapi.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -60944,7 +61924,13 @@
   "umbrella_rank": null
  },
  "xinshijie.xyz": {
+  "domain_age_days": 173,
+  "domain_expires_at": "2027-06-09",
+  "domain_registered_at": "2026-06-09",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "xinshijie.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -61164,7 +62150,13 @@
   "umbrella_rank": null
  },
  "xmtoken.ai": {
+  "domain_age_days": 186,
+  "domain_expires_at": "2028-05-27",
+  "domain_registered_at": "2026-05-27",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "xmtoken.ai",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -61252,10 +62244,16 @@
   "umbrella_rank": null
  },
  "xpivot.cc": {
+  "domain_age_days": 20,
+  "domain_expires_at": "2027-11-09",
+  "domain_registered_at": "2026-11-09",
   "linked_from": [
    "xpivot.top"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "xpivot.cc",
   "sources": [],
   "umbrella_rank": null
@@ -61298,7 +62296,13 @@
   "umbrella_rank": null
  },
  "xrouter.cc": {
+  "domain_age_days": 258,
+  "domain_expires_at": "2027-03-16",
+  "domain_registered_at": "2026-03-16",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "xrouter.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -61352,7 +62356,13 @@
   "umbrella_rank": null
  },
  "xtianai.xyz": {
+  "domain_age_days": 206,
+  "domain_expires_at": "2027-05-08",
+  "domain_registered_at": "2026-05-08",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "xtianai.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -62167,7 +63177,13 @@
   "umbrella_rank": null
  },
  "yolo2.cc": {
+  "domain_age_days": 184,
+  "domain_expires_at": "2027-05-29",
+  "domain_registered_at": "2026-05-29",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "yolo2.cc",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -62244,7 +63260,13 @@
   "umbrella_rank": null
  },
  "yostech.ai": {
+  "domain_age_days": 205,
+  "domain_expires_at": "2028-05-08",
+  "domain_registered_at": "2026-05-08",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Cloudflare, Inc",
   "root": "yostech.ai",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -62252,7 +63274,13 @@
   "umbrella_rank": null
  },
  "yostoken.cc": {
+  "domain_age_days": 99,
+  "domain_expires_at": "2027-08-22",
+  "domain_registered_at": "2026-08-22",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Gname.com Pte. Ltd.",
   "root": "yostoken.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -62989,7 +64017,13 @@
   "umbrella_rank": null
  },
  "yunwuapi.cc": {
+  "domain_age_days": 136,
+  "domain_expires_at": "2027-07-17",
+  "domain_registered_at": "2026-07-17",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Tencent Cloud Computing (Beijing) Limited Liability Company",
   "root": "yunwuapi.cc",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
@@ -63041,7 +64075,13 @@
   "umbrella_rank": null
  },
  "yuqixk.xyz": {
+  "domain_age_days": 122,
+  "domain_expires_at": "2027-07-31",
+  "domain_registered_at": "2026-07-31",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "yuqixk.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -63115,7 +64155,13 @@
   "umbrella_rank": null
  },
  "yw123.cc": {
+  "domain_age_days": 132,
+  "domain_expires_at": "2027-07-20",
+  "domain_registered_at": "2026-07-20",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "yw123.cc",
   "sources": [
    "dir:apiranking_sm"
@@ -63567,7 +64613,13 @@
   "umbrella_rank": null
  },
  "zevolve.ai": {
+  "domain_age_days": 613,
+  "domain_expires_at": "2027-03-26",
+  "domain_registered_at": "2025-03-26",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "NameCheap, Inc.",
   "root": "zevolve.ai",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -63764,7 +64816,13 @@
   "umbrella_rank": null
  },
  "zhetoken.xyz": {
+  "domain_age_days": 193,
+  "domain_expires_at": "2027-05-21",
+  "domain_registered_at": "2026-05-21",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "zhetoken.xyz",
   "sources": [
    "dir:apiranking_sm"
@@ -63992,7 +65050,13 @@
   "umbrella_rank": null
  },
  "zipflow.xyz": {
+  "domain_age_days": 110,
+  "domain_expires_at": "2027-08-12",
+  "domain_registered_at": "2026-08-12",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "GoDaddy.com, LLC",
   "root": "zipflow.xyz",
   "sources": [
    "hvoyai/awesome-ai-api"
@@ -64125,10 +65189,16 @@
   "umbrella_rank": null
  },
  "zoowyoo.xyz": {
+  "domain_age_days": 32,
+  "domain_expires_at": "2027-10-29",
+  "domain_registered_at": "2026-10-29",
   "linked_from": [
    "api.zoowyoo.dpdns.org"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "zoowyoo.xyz",
   "sources": [],
   "umbrella_rank": null
@@ -64209,7 +65279,13 @@
   "umbrella_rank": null
  },
  "zuesai.xyz": {
+  "domain_age_days": 25,
+  "domain_expires_at": "2027-11-05",
+  "domain_registered_at": "2026-11-05",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "zuesai.xyz",
   "sources": [
    "dir:apisou_detail"
@@ -64248,10 +65324,16 @@
   "umbrella_rank": null
  },
  "zxcvbnqwerty.xyz": {
+  "domain_age_days": 481,
+  "domain_expires_at": "2027-08-06",
+  "domain_registered_at": "2025-08-06",
   "linked_from": [
    "tianawa.com"
   ],
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "zxcvbnqwerty.xyz",
   "sources": [],
   "umbrella_rank": null
@@ -64414,7 +65496,13 @@
   "umbrella_rank": null
  },
  "zzlye.xyz": {
+  "domain_age_days": 260,
+  "domain_expires_at": "2027-03-14",
+  "domain_registered_at": "2026-03-14",
   "majestic_rank": null,
+  "net_checked_at": "2026-11-30T09:05:54+00:00",
+  "rdap_checked_at": "2026-11-30T09:05:54+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "zzlye.xyz",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
