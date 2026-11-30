@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-11-30T09:52:00+00:00",
+ "reduced_at": "2026-11-30T10:39:36+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 25,
@@ -4321,27 +4321,27 @@
    "domain": "nekocode.io",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 7,
+   "history_count": 8,
    "latest_external": [
     {
      "domain": "nekocode.io",
-     "event_id": "c9bf5167ae3bb44b",
+     "event_id": "28538bfba50c43ab",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.0,
-      "iq_passed": 3,
+      "cache_hit_rate": 0.935,
+      "iq_passed": 0,
       "iq_total": 3,
-      "uptime_24h": 81.0
+      "uptime_24h": 94.7
      },
-     "model": "gpt-6.2-sol",
+     "model": "deepseek-v4.1-flash",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 81.0% · 7d 智商 3/3 · 真缓存命中 0%",
-     "tier": "external_codex",
-     "verdict": "suspect",
-     "verified_at": "2026-11-30T01:08:36+00:00"
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 94%",
+     "tier": "external_cn_models",
+     "verdict": "downgraded",
+     "verified_at": "2026-11-30T10:03:13+00:00"
     }
    ],
    "latest_self": null,
@@ -4349,17 +4349,17 @@
     "deepseek-v4.1-flash": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.936,
+      "cache_hit_rate": 0.935,
       "iq_passed": 0,
-      "iq_total": 2,
-      "uptime_24h": 94.1
+      "iq_total": 3,
+      "uptime_24h": 94.7
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.1% · 7d 智商 0/2 · 真缓存命中 94%",
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 94%",
      "verdict": "downgraded",
-     "verified_at": "2026-11-29T12:42:59+00:00"
+     "verified_at": "2026-11-30T10:03:13+00:00"
     },
     "gemini-4-neon": {
      "metrics": {
@@ -4395,18 +4395,18 @@
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.1% · 7d 智商 0/2 · 真缓存命中 94%",
+   "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/3 · 真缓存命中 94%",
    "verdict": "downgraded",
    "verdict_flipped": true,
    "verdict_timeline": [
-    "verified_live",
     "downgraded",
     "fake",
     "verified_live",
     "authentic",
-    "suspect"
+    "suspect",
+    "downgraded"
    ],
-   "verified_at": "2026-11-29T12:42:59+00:00"
+   "verified_at": "2026-11-30T10:03:13+00:00"
   },
   "noonoo.ai": {
    "domain": "noonoo.ai",
@@ -6916,7 +6916,7 @@
    "verified_at": "2026-11-30T01:10:12+00:00"
   }
  },
- "total_events": 316,
+ "total_events": 317,
  "verdict_counts": {
   "authentic": 40,
   "downgraded": 5,
