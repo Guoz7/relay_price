@@ -2497,9 +2497,6 @@ def build_station_pages(
         if fam_txt:
             raw_kv.append(("型号分布", E(fam_txt)))
         st_contact = contacts_map.get(dom)
-        contact_row_html = _contact_badges(st_contact)
-        if contact_row_html:
-            raw_kv.append(("公开联系方式", contact_row_html))
         if srcs:
             raw_kv.append(("收录来源", E("、".join(srcs[:8])) + ("…" if len(srcs) > 8 else "")))
         raw_kv_html = '<dl class="raw-kv">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in raw_kv) + "</dl>"
@@ -2517,8 +2514,9 @@ def build_station_pages(
                          + f'<div class="deep-grid">{score_panel(st, cfg, market_dims)}{trust_html}</div>'))
         sections.append(("sec-raw", "04", "原始参数", "原始参数与完整记录",
                          "给进阶用户核对：站点基础信息、原始规格、全部分组倍率、调价记录与评分原始证据，默认收起",
-                         raw_kv_html
-                         + '<details class="adv-drawer"><summary>给进阶用户核对：站点原始规格参数（充值汇率、额度单位、API 地址、风控项）</summary>'
+                         '<details class="groups"><summary>站点基础信息（访问地址、系统版本、登录方式、接口与型号分布）</summary>'
+                         + raw_kv_html + '</details>'
+                         + '<details class="adv-drawer"><summary>给进阶用户核对：站点原始规格参数与公开联系方式（充值汇率、额度单位、API 地址、风控项）</summary>'
                          + fact_sheet(dom, st, qs, contact=st_contact) + '</details>'
                          + f'<details class="groups"><summary>全部分组倍率与自认标签（{len(groups)}）</summary>'
                          '<div class="tbl-wrap"><table class="plain"><thead><tr><th>分组</th><th class="n">倍率</th><th>状态 / 提醒</th>'

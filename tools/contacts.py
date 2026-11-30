@@ -107,6 +107,14 @@ _CONTACT_LINE_RE = re.compile(
     re.I,
 )
 _NON_HTTP_LINK_RE = re.compile(r"^(?:javascript:|data:|mailto:|cherrystudio://|aionui://)", re.I)
+_QQ_EMAIL_NUM_RE = re.compile(r"^([1-9][0-9]{4,10})@qq\.com$", re.I)
+_TIER_SORT_ORDER = {
+    "stage1_public": 0,
+    "stage0_401_login": 1,
+    "stage0_sub2api": 2,
+    "stage0_api_gateway": 3,
+    "stage0_waf_403": 4,
+}
 
 
 def load_contacts(data_dir: Path | None = None) -> dict[str, dict[str, Any]]:
@@ -559,6 +567,214 @@ def cmd_harvest(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _load_ledger_meta(ops_dir: Path) -> dict[str, dict[str, str]]:
+    p = ops_dir / "station-ledger.csv"
+    if not p.exists():
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    try:
+        with p.open("r", encoding="utf-8-sig", newline="") as fh:
+            for row in csv.DictReader(fh):
+                dom = str(row.get("domain") or "").strip().lower()
+                if dom:
+                    out[dom] = row
+    except Exception:  # noqa: BLE001
+        return {}
+    return out
+
+
+def _load_raw_meta(data_dir: Path, dom: str) -> tuple[str, int]:
+    p = data_dir / "raw" / f"{dom}.json.gz"
+    if not p.exists():
+        return "", 0
+    try:
+        snap = json.loads(gzip.decompress(p.read_bytes()).decode("utf-8"))
+        st = snap.get("status") if isinstance(snap.get("status"), dict) else {}
+        px = snap.get("pricing") if isinstance(snap.get("pricing"), dict) else {}
+        models = px.get("data") if isinstance(px.get("data"), list) else []
+        return str(st.get("system_name") or "").strip(), len(models)
+    except Exception:  # noqa: BLE001
+        return "", 0
+
+
+def _split_num_links(vals: list[Any]) -> tuple[list[str], list[str]]:
+    nums: list[str] = []
+    links: list[str] = []
+    for v in vals or []:
+        s = str(v or "").strip()
+        if not s:
+            continue
+        if s.lower().startswith("http"):
+            links.append(s)
+        else:
+            nums.append(s)
+    return _uniq(nums, cap=64), _uniq(links, cap=64)
+
+
+def export_qq_datasets(data_dir: Path | None = None, ops_dir: Path | None = None) -> dict[str, Any]:
+    """Export station owner QQ & service QQ group datasets under data/ops/ (gitignored)."""
+    d_dir = data_dir or DATA
+    o_dir = ops_dir or OPS_DIR
+    sts = load_contacts(d_dir)
+    ledger = _load_ledger_meta(o_dir)
+
+    station_rows: list[dict[str, Any]] = []
+    for dom, rec in sts.items():
+        if not isinstance(rec, dict):
+            continue
+        grp_nums, grp_links = _split_num_links(rec.get("qq_groups") or [])
+        acct_field_nums, acct_links = _split_num_links(rec.get("qq_accounts") or [])
+        email_qqs: list[str] = []
+        for em in (rec.get("emails") or []):
+            m = _QQ_EMAIL_NUM_RE.match(str(em or "").strip())
+            if m and _valid_qq_num(m.group(1)):
+                email_qqs.append(m.group(1))
+        email_qqs = _uniq(email_qqs, cap=32)
+        acct_nums = _uniq([*acct_field_nums, *email_qqs], cap=64)
+        if not (grp_nums or grp_links or acct_nums or acct_links):
+            continue
+
+        meta = ledger.get(dom, {})
+        raw_name, models_count = _load_raw_meta(d_dir, dom)
+        station_name = str(meta.get("site_name") or "").strip() or raw_name or dom
+        tier = str(meta.get("tier") or "").strip() or "unknown"
+        acct_sources: dict[str, set[str]] = {}
+        for q in acct_field_nums:
+            acct_sources.setdefault(q, set()).add("qq_field")
+        for q in email_qqs:
+            acct_sources.setdefault(q, set()).add("qq_email")
+        for q in acct_links:
+            acct_sources.setdefault(q, set()).add("qq_link")
+
+        station_rows.append({
+            "domain": dom,
+            "station_name": station_name,
+            "tier": tier,
+            "models_count": models_count,
+            "qq_group_numbers": grp_nums,
+            "qq_group_links": grp_links,
+            "qq_account_numbers": acct_nums,
+            "qq_account_links": acct_links,
+            "acct_sources": acct_sources,
+            "wechat": _uniq(rec.get("wechat") or [], cap=16),
+            "telegram": _uniq(rec.get("telegram") or [], cap=16),
+            "emails": _uniq(rec.get("emails") or [], cap=16),
+            "docs_urls": _uniq(rec.get("docs_urls") or [], cap=16),
+            "shop_urls": _uniq(rec.get("shop_urls") or [], cap=16),
+            "notice_excerpt": str(rec.get("notice_excerpt") or "").strip(),
+            "first_seen": str(rec.get("first_seen") or ""),
+            "last_seen": str(rec.get("last_seen") or ""),
+        })
+
+    station_rows.sort(key=lambda r: (_TIER_SORT_ORDER.get(r["tier"], 5), -r["models_count"], r["domain"]))
+
+    o_dir.mkdir(parents=True, exist_ok=True)
+    st_csv = o_dir / "station-qq-contacts.csv"
+    st_cols = [
+        "domain", "station_name", "tier", "models_count",
+        "qq_group_numbers", "qq_group_links", "qq_account_numbers", "qq_account_links",
+        "wechat", "telegram", "emails", "docs_urls", "shop_urls",
+        "notice_excerpt", "first_seen", "last_seen",
+    ]
+    with st_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(st_cols)
+        for r in station_rows:
+            w.writerow([
+                r["domain"], r["station_name"], r["tier"], r["models_count"],
+                "; ".join(r["qq_group_numbers"]), "; ".join(r["qq_group_links"]),
+                "; ".join(r["qq_account_numbers"]), "; ".join(r["qq_account_links"]),
+                "; ".join(r["wechat"]), "; ".join(r["telegram"]), "; ".join(r["emails"]),
+                "; ".join(r["docs_urls"]), "; ".join(r["shop_urls"]),
+                r["notice_excerpt"], r["first_seen"], r["last_seen"],
+            ])
+
+    groups_agg: dict[str, dict[str, Any]] = {}
+    accts_agg: dict[str, dict[str, Any]] = {}
+    for r in station_rows:
+        for kind, vals in (("number", r["qq_group_numbers"]), ("link", r["qq_group_links"])):
+            for g in vals:
+                ent = groups_agg.setdefault(g, {
+                    "kind": kind, "max_models": 0, "domains": [], "names": [], "notice": "",
+                })
+                ent["max_models"] = max(ent["max_models"], r["models_count"])
+                ent["domains"].append(r["domain"])
+                ent["names"].append(r["station_name"])
+                if not ent["notice"] and r["notice_excerpt"]:
+                    ent["notice"] = r["notice_excerpt"]
+
+        all_accts = [("number", a) for a in r["qq_account_numbers"]] + [("link", a) for a in r["qq_account_links"]]
+        for kind, a in all_accts:
+            ent = accts_agg.setdefault(a, {
+                "kind": kind, "sources": set(), "max_models": 0, "domains": [],
+                "names": [], "groups": [], "wechat": [], "notice": "",
+            })
+            ent["sources"].update(r["acct_sources"].get(a) or ())
+            ent["max_models"] = max(ent["max_models"], r["models_count"])
+            ent["domains"].append(r["domain"])
+            ent["names"].append(r["station_name"])
+            ent["groups"].extend(r["qq_group_numbers"] or r["qq_group_links"])
+            ent["wechat"].extend(r["wechat"])
+            if not ent["notice"] and r["notice_excerpt"]:
+                ent["notice"] = r["notice_excerpt"]
+
+    grp_items = sorted(
+        groups_agg.items(),
+        key=lambda kv: (0 if kv[1]["kind"] == "number" else 1, -len(set(kv[1]["domains"])), -kv[1]["max_models"], kv[0]),
+    )
+    grp_csv = o_dir / "qq-groups-list.csv"
+    with grp_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["qq_group", "kind", "station_count", "max_models", "domains", "station_names", "sample_notice"])
+        for g, ent in grp_items:
+            doms = _uniq(ent["domains"], cap=200)
+            names = _uniq(ent["names"], cap=200)
+            w.writerow([g, ent["kind"], len(doms), ent["max_models"], "; ".join(doms), "; ".join(names), ent["notice"]])
+
+    acct_items = sorted(
+        accts_agg.items(),
+        key=lambda kv: (0 if kv[1]["kind"] == "number" else 1, -len(set(kv[1]["domains"])), -kv[1]["max_models"], kv[0]),
+    )
+    acct_csv = o_dir / "qq-accounts-list.csv"
+    with acct_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow([
+            "qq_account", "source", "station_count", "max_models",
+            "domains", "station_names", "qq_groups_same_station", "wechat", "sample_notice",
+        ])
+        for a, ent in acct_items:
+            doms = _uniq(ent["domains"], cap=200)
+            names = _uniq(ent["names"], cap=200)
+            grps = _uniq(ent["groups"], cap=64)
+            wcs = _uniq(ent["wechat"], cap=32)
+            src = "+".join(sorted(ent["sources"]))
+            w.writerow([a, src, len(doms), ent["max_models"], "; ".join(doms), "; ".join(names), "; ".join(grps), "; ".join(wcs), ent["notice"]])
+
+    grp_num_items = sorted(
+        [(g, ent) for g, ent in groups_agg.items() if ent["kind"] == "number"],
+        key=lambda kv: (-kv[1]["max_models"], -len(set(kv[1]["domains"])), kv[0]),
+    )
+    grp_txt = o_dir / "qq-group-numbers.txt"
+    grp_txt.write_text("".join(f"{g}\n" for g, _ in grp_num_items), encoding="utf-8")
+
+    acct_num_items = sorted(
+        [(a, ent) for a, ent in accts_agg.items() if ent["kind"] == "number"],
+        key=lambda kv: (-kv[1]["max_models"], -len(set(kv[1]["domains"])), kv[0]),
+    )
+    acct_txt = o_dir / "qq-account-numbers.txt"
+    acct_txt.write_text("".join(f"{a}\n" for a, _ in acct_num_items), encoding="utf-8")
+
+    return {
+        "stations_with_qq": len(station_rows),
+        "unique_qq_group_numbers": len(grp_num_items),
+        "unique_qq_group_links": sum(1 for _, e in grp_items if e["kind"] == "link"),
+        "unique_qq_account_numbers": len(acct_num_items),
+        "unique_qq_account_email_only": sum(1 for _, e in acct_num_items if e["sources"] == {"qq_email"}),
+        "unique_qq_account_links": sum(1 for _, e in acct_items if e["kind"] == "link"),
+        "files": [str(st_csv), str(grp_csv), str(acct_csv), str(grp_txt), str(acct_txt)],
+    }
+
+
 def cmd_export_csv(_args: argparse.Namespace) -> None:
     sts = load_contacts(DATA)
     OPS_DIR.mkdir(parents=True, exist_ok=True)
@@ -578,6 +794,10 @@ def cmd_export_csv(_args: argparse.Namespace) -> None:
     print(f"exported {len(sts)} station contacts -> {CONTACTS_CSV}")
 
 
+def cmd_export_qq(_args: argparse.Namespace) -> None:
+    print(json.dumps(export_qq_datasets(DATA, OPS_DIR), ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -592,6 +812,9 @@ def main() -> None:
 
     ex = sub.add_parser("export-csv")
     ex.set_defaults(func=cmd_export_csv)
+
+    eq = sub.add_parser("export-qq")
+    eq.set_defaults(func=cmd_export_qq)
 
     args = ap.parse_args()
     args.func(args)
