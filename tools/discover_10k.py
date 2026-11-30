@@ -17,6 +17,7 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 import urllib.parse
 from collections import Counter
@@ -34,6 +35,7 @@ if str(TOOLS) not in sys.path:
 import mine_extract as X  # noqa: E402
 import mine_probe as MP  # noqa: E402
 import mine_sources as MS  # noqa: E402
+import psl  # noqa: E402
 import refresh as R  # noqa: E402
 
 DIRECT_SITEMAP_SOURCES: tuple[tuple[str, str], ...] = (
@@ -488,6 +490,110 @@ def cmd_probe_chunks(args: argparse.Namespace) -> None:
         print(f"Chunk {idx} finished -> current unique seeds: {seeds_now}", flush=True)
 
 
+def cmd_probe_stage0_mirrors(args: argparse.Namespace) -> dict[str, Any]:
+    """Probe mirror_domains whose root has no Stage-1 raw snapshot; adopt live Stage-1 endpoints."""
+    cfg = R.load_config()
+    ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
+    listed, _hub, bad = MS.known_domains()
+    block = bad | set(cfg.get("exclude_domains") or [])
+    raw_doms = {f.name[:-8] for f in R.RAW.glob("*.json.gz")}
+    raw_roots = {psl.registrable_root(d) for d in raw_doms if not psl.shared_host_of(d)}
+
+    contacts_p = DATA / "station-contacts.json"
+    sts = json.loads(contacts_p.read_text(encoding="utf-8")).get("stations", {}) if contacts_p.exists() else {}
+    mirrors: set[str] = set()
+    for rec in sts.values():
+        if isinstance(rec, dict):
+            for md in ((rec.get("business") or {}).get("mirror_domains") or []):
+                m = R.norm_domain(md)
+                if m and "." in m and not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", m):
+                    mirrors.add(m)
+
+    cands = sorted(
+        m for m in mirrors
+        if m not in listed
+        and m not in raw_doms
+        and X.acceptable(m, block)
+        and (bool(psl.shared_host_of(m)) or psl.registrable_root(m) not in raw_roots)
+    )
+    if args.limit > 0:
+        cands = cands[: args.limit]
+    print(f"probe-stage0-mirrors: probing {len(cands)} mirror hosts without Stage-1 snapshot (workers={args.workers})", flush=True)
+
+    run_at = R.now_iso()
+    t0 = time.time()
+    adopted: dict[str, dict[str, Any]] = {}
+    stage0_new: dict[str, dict[str, Any]] = {}
+    lock = threading.Lock()
+    if cands:
+        with R.nowait_pool(args.workers) as ex:
+            futs = {ex.submit(MP.probe, d, ua, args.timeout): d for d in cands}
+            for i, fut in enumerate(R.safe_completed(futs, args.deadline), 1):
+                d = futs[fut]
+                try:
+                    p = fut.result()
+                except Exception:  # noqa: BLE001
+                    continue
+                res = p.get("res") or {}
+                if res.get("pricing") is not None and (p.get("quotes") or 0) >= MP.MIN_QUOTES:
+                    rt = "" if psl.shared_host_of(d) else psl.registrable_root(d)
+                    with lock:
+                        if rt and rt in raw_roots:
+                            continue
+                        if rt:
+                            raw_roots.add(rt)
+                        MP.save_snapshot(d, res, run_at)
+                        adopted[d] = {"pricing_url": res.get("pricing_url"), "system": res.get("system"), "quotes": p["quotes"]}
+                elif p.get("gateway"):
+                    with lock:
+                        stage0_new[d] = p["gateway"]
+                if i % 50 == 0 or i == len(futs):
+                    print(f"  [{i}/{len(futs)}] adopted_s1={len(adopted)} stage0={len(stage0_new)} {time.time() - t0:.1f}s", flush=True)
+
+    if adopted:
+        endpoints = R.load_endpoints()
+        for d, a in adopted.items():
+            if a.get("pricing_url") and a["pricing_url"] != f"https://{d}/api/pricing":
+                endpoints[d] = a["pricing_url"]
+        R.ENDPOINTS.write_text(json.dumps(endpoints, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+
+    existing_seeds = set(R.read_seeds())
+    add_s1 = sorted(set(adopted) - existing_seeds)
+    add_s0 = sorted(set(stage0_new) - existing_seeds - set(adopted))
+    if add_s1 or add_s0:
+        with R.SEEDS.open("a", encoding="utf-8") as fh:
+            if add_s1:
+                fh.write(f"# --- stage0_mirror_s1 {run_at} ---\n" + "\n".join(add_s1) + "\n")
+            if add_s0:
+                fh.write(f"# --- stage0_mirror_s0 {run_at} ---\n" + "\n".join(add_s0) + "\n")
+
+    if stage0_new:
+        state = json.loads(R.STATE.read_text(encoding="utf-8")) if R.STATE.exists() else {}
+        for d, gw in stage0_new.items():
+            if d in adopted:
+                continue
+            st = state.setdefault(d, {})
+            st["last_attempt_at"] = run_at
+            st["last_pricing_http"] = gw.get("http_status") or 404
+            st["last_gateway_ok"] = True
+            st["last_system"] = gw.get("system")
+            st["last_gateway_url"] = gw.get("gateway_url")
+            if gw.get("site_name"):
+                st["last_site_name"] = gw["site_name"]
+        R.STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+
+    summary = {
+        "elapsed_s": round(time.time() - t0, 1),
+        "candidates": len(cands),
+        "adopted_stage1": len(adopted),
+        "adopted_stage0": len(add_s0),
+        "adopted_domains": sorted(adopted),
+        "seeds_total": len(R.read_seeds()),
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return summary
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -512,6 +618,13 @@ def main() -> None:
     pc.add_argument("--limit", type=int, default=0)
     pc.add_argument("--only-chunk", type=int, default=0)
     pc.set_defaults(func=cmd_probe_chunks)
+
+    pm = sub.add_parser("probe-stage0-mirrors")
+    pm.add_argument("--workers", type=int, default=128)
+    pm.add_argument("--timeout", type=float, default=5.0)
+    pm.add_argument("--deadline", type=float, default=180.0)
+    pm.add_argument("--limit", type=int, default=0)
+    pm.set_defaults(func=cmd_probe_stage0_mirrors)
 
     args = ap.parse_args()
     args.func(args)

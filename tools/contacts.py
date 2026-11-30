@@ -357,6 +357,8 @@ def _extract_business_profile(
     if st.get("customPayPalUsdRate") or st.get("PayPalMinimumFee") or re.search(r"\bpaypal\b", plain_all, re.I):
         if "paypal" not in pay:
             pay.append("paypal")
+    if st.get("payment_enabled") is True and "online" not in pay:
+        pay.append("online")
     if shop_urls or re.search(r"发卡网|发卡小店|发卡平台|自助发卡|云猫|独角数卡|ldxp|catfk|wzyp", plain_all, re.I):
         if "card_shop" not in pay:
             pay.append("card_shop")
@@ -435,7 +437,7 @@ def _extract_business_profile(
     if ann_dates:
         biz["last_announcement_at"] = max(ann_dates)
 
-    for rk in ("register_enabled", "RegisterEnabled", "password_register_enabled", "PasswordRegisterEnabled"):
+    for rk in ("register_enabled", "RegisterEnabled", "registration_enabled", "password_register_enabled", "PasswordRegisterEnabled"):
         if isinstance(st.get(rk), bool):
             biz["register_enabled"] = st[rk]
             break
@@ -466,6 +468,20 @@ def _extract_business_profile(
             sh = (urllib.parse.urlsplit(su).hostname or "").lower()
             if sh and sh != own_dom:
                 mirrors.append(sh)
+    if st.get("api_base_url"):
+        au = _clean_url(st.get("api_base_url"))
+        if au:
+            ah = (urllib.parse.urlsplit(au).hostname or "").lower()
+            if ah and ah != own_dom:
+                mirrors.append(ah)
+    if isinstance(st.get("custom_endpoints"), list):
+        for ep in st["custom_endpoints"][:12]:
+            if isinstance(ep, dict):
+                eu = _clean_url(ep.get("endpoint") or ep.get("url"))
+                if eu:
+                    eh = (urllib.parse.urlsplit(eu).hostname or "").lower()
+                    if eh and eh != own_dom:
+                        mirrors.append(eh)
     if mirrors:
         biz["mirror_domains"] = _uniq(mirrors, cap=8)
 
@@ -893,7 +909,7 @@ def extract_contacts(
         qq_group_meta[key] = merged_m
 
     # 1. Explicit structured status/settings fields (New API & Sub2API)
-    for k in ("docs_link", "DocumentInfo", "doc_url"):
+    for k in ("docs_link", "DocumentInfo", "doc_url", "landing_tutorial_url"):
         u = _clean_url(st.get(k))
         if u:
             docs_urls.append(u)
@@ -1344,10 +1360,19 @@ def _fetch_text_json(url: str, ua: str, timeout: float) -> tuple[int, Any]:
         return 200, None
 
 
+_SVG_DATA_URL_RE = re.compile(r"<svg\b[^>]*>.*?</svg>|data:[^\s\"'<>]+;base64,[A-Za-z0-9+/=]{12,}", re.I | re.S)
+
+
+def _strip_html_assets(raw_html: str) -> str:
+    s = _SCRIPT_STYLE_RE.sub(" ", raw_html or "")
+    return _SVG_DATA_URL_RE.sub(" ", s)
+
+
 def _harvest_one(domain: str, ua: str, timeout: float, is_sub2api: bool = False) -> tuple[str, dict[str, Any]]:
     """Read-only public contact fetch for one relay domain."""
     texts: dict[str, str] = {}
     status_obj: dict[str, Any] = {}
+    snap_sys = ""
 
     # Seed from existing cached raw snapshot first (zero network)
     raw_p = R.RAW / f"{domain}.json.gz"
@@ -1355,34 +1380,58 @@ def _harvest_one(domain: str, ua: str, timeout: float, is_sub2api: bool = False)
         try:
             with gzip.open(raw_p, "rt", encoding="utf-8") as fh:
                 snap = json.load(fh)
-            if isinstance(snap, dict) and isinstance(snap.get("status"), dict):
-                status_obj.update(snap["status"])
+            if isinstance(snap, dict):
+                snap_sys = str(snap.get("system") or "").lower()
+                if isinstance(snap.get("status"), dict):
+                    status_obj.update(snap["status"])
         except Exception:  # noqa: BLE001
             pass
 
+    sys_hint = str(status_obj.get("system_name") or status_obj.get("version") or "").lower()
+    is_sub2api = is_sub2api or snap_sys == "sub2api" or ("sub2api" in sys_hint)
+
     origin = f"https://{domain}"
+    code_s = 0
     if is_sub2api:
         code, j = _fetch_text_json(f"{origin}/api/v1/settings/public", ua, timeout)
         if code == 200 and isinstance(j, dict) and isinstance(j.get("data"), dict):
             status_obj.update(j["data"])
-        return domain, extract_contacts(texts, status_obj=status_obj, domain=domain)
+    else:
+        # New API / One API / Veloera / Rix public status + announcements + custom homepage
+        code_s, js = _fetch_text_json(f"{origin}/api/status", ua, timeout)
+        if code_s == 200 and isinstance(js, dict) and isinstance(js.get("data"), dict):
+            status_obj.update(js["data"])
+        elif code_s != 200:
+            c2, j2 = _fetch_text_json(f"{origin}/api/v1/settings/public", ua, min(timeout, 4.0))
+            d2 = j2.get("data") if (c2 == 200 and isinstance(j2, dict)) else None
+            if isinstance(d2, dict) and any(
+                k in d2 for k in ("registration_enabled", "contact_info", "api_base_url", "site_subtitle")
+            ):
+                status_obj.update(d2)
+                is_sub2api = True
 
-    # New API / One API / Veloera / Rix public status + announcements + custom homepage
-    code_s, js = _fetch_text_json(f"{origin}/api/status", ua, timeout)
-    if code_s == 200 and isinstance(js, dict) and isinstance(js.get("data"), dict):
-        status_obj.update(js["data"])
+        if not is_sub2api and (code_s == 200 or raw_p.exists()):
+            for ep_key, ep in (("notice", "/api/notice"), ("about", "/api/about"), ("home", "/api/home_page_content")):
+                code_e, je = _fetch_text_json(f"{origin}{ep}", ua, min(timeout, 4.5))
+                if code_e == 200 and isinstance(je, dict) and je.get("success") is not False:
+                    d = je.get("data")
+                    frags: list[str] = []
+                    _collect_text_fragments(d, frags)
+                    if frags:
+                        texts[ep_key] = "\n".join(frags)
 
-    if code_s == 200 or raw_p.exists():
-        for ep_key, ep in (("notice", "/api/notice"), ("about", "/api/about"), ("home", "/api/home_page_content")):
-            code_e, je = _fetch_text_json(f"{origin}{ep}", ua, min(timeout, 4.5))
-            if code_e == 200 and isinstance(je, dict) and je.get("success") is not False:
-                d = je.get("data")
-                frags: list[str] = []
-                _collect_text_fragments(d, frags)
-                if frags:
-                    texts[ep_key] = "\n".join(frags)
-
-    return domain, extract_contacts(texts, status_obj=status_obj, domain=domain)
+    rec = extract_contacts(texts, status_obj=status_obj, domain=domain)
+    has_channel = any(rec.get(k) for k in CONTACT_FIELDS)
+    if not has_channel:
+        c_h, body_h, _ = R._get(f"{origin}/", ua, min(timeout, 4.0))
+        if c_h == 200 and body_h:
+            raw_html = body_h[:80_000].decode("utf-8", "replace")
+            if "Just a moment..." not in raw_html and "__CF$cv$params" not in raw_html:
+                clean_html = _strip_html_assets(raw_html)
+                if clean_html.strip():
+                    texts["html"] = clean_html
+                    rec = extract_contacts(texts, status_obj=status_obj, domain=domain)
+    return domain, rec
 
 
 def _select_missing_business_targets(pool: set[str] | list[str], prev_stations: dict[str, Any]) -> list[str]:

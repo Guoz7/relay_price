@@ -675,6 +675,41 @@ class ContactsTests(unittest.TestCase):
         ctx_after = ((merged.get("qq_group_meta") or {}).get(q_url) or {}).get("context") or ""
         self.assertNotIn("k=Y92SCV", ctx_after)
 
+    def test_sub2api_settings_and_stripped_html_extractors(self) -> None:
+        # 1. Sub2API public settings fields: registration_enabled, payment_enabled, landing_tutorial_url, api_base_url, custom_endpoints
+        rec = CT.extract_contacts(
+            {},
+            status_obj={
+                "system_name": "Sub2API",
+                "registration_enabled": True,
+                "payment_enabled": True,
+                "contact_info": "QQ群：368511092",
+                "landing_tutorial_url": "https://docs.onebool.com/guide",
+                "api_base_url": "https://onebool.com",
+                "custom_endpoints": [{"name": "API", "endpoint": "https://api.onebool.com/v1"}],
+            },
+            domain="1bool.com",
+        )
+        self.assertEqual(rec.get("qq_groups"), ["368511092"])
+        self.assertEqual(rec.get("docs_urls"), ["https://docs.onebool.com/guide"])
+        biz = rec.get("business") or {}
+        self.assertIs(biz.get("register_enabled"), True)
+        self.assertIn("online", biz.get("pay_methods") or [])
+        self.assertEqual(biz.get("mirror_domains"), ["onebool.com", "api.onebool.com"])
+
+        # 2. _strip_html_assets removes base64 blobs and <script> noise while preserving real contact text
+        fake_html = (
+            "<html><head><style>.wechat{color:red}</style>"
+            "<script>var site_logo='data:image/jpeg;base64,/9j/4AAQwechatW61ZOML';</script></head>"
+            "<body><img src='data:image/png;base64,wechatFakeBase64Token999'/>"
+            "<p>DIRECT CONTACT · WECHAT / QQ 3043826886</p></body></html>"
+        )
+        cleaned_html = CT._strip_html_assets(fake_html)
+        rec_h = CT.extract_contacts({"html": cleaned_html}, domain="demo.site")
+        self.assertEqual(rec_h.get("qq_accounts"), ["3043826886"])
+        self.assertNotIn("W61ZOML", str(rec_h.get("wechat") or ""))
+        self.assertNotIn("wechatFakeBase64Token999", str(rec_h.get("wechat") or ""))
+
 
 if __name__ == "__main__":
     unittest.main()
