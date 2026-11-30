@@ -16,7 +16,7 @@
   "cf_beacon_token": "bfd0a0ac81a344448a15948c87bd4f1f",
   "analytics_script": "",
   "analytics_domain": "",
-  "min_stations_for_model_page": 2,
+  "min_stations_for_model_page": 3,
   "index_min_stations": 10,
   "stale_days": 2,
   "anomaly_factor": 30,

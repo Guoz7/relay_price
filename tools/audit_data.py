@@ -469,7 +469,7 @@ def audit_gate7_secret_hygiene(root: Path) -> dict[str, Any]:
     if (root / ".git").exists():
         try:
             cp = subprocess.run(
-                ["git", "-C", str(root), "ls-files", "data/auth-targets.local.json", "data/email-observer.local.json"],
+                ["git", "-C", str(root), "ls-files", "data/auth-targets.local.json", "data/email-observer.local.json", "data/probe-accounts.local.json", "data/probe-keys.local.json"],
                 capture_output=True, text=True, check=False,
             )
             tracked = [ln.strip() for ln in cp.stdout.splitlines() if ln.strip()]

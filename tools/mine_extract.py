@@ -5,20 +5,28 @@ import ipaddress
 import re
 from typing import Iterable
 
+import psl  # noqa: E402
+
 URL_RE = re.compile(r"https?://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)(?::\d+)?", re.I)
 TLDS = ("com|cn|net|org|top|ai|io|xyz|cc|me|vip|pro|site|online|fun|icu|chat|dev|app|tech|club|cloud|ink|lol|link|run|"
         "space|store|live|work|shop|one|tw|hk|so|im|gg|to|best|plus|info|biz|moe|host|world|zone|life|asia|ltd|today|"
         "codes|tools|sh|ac|co|us|de|uk|jp|in|wang|love|kim|men|art|tv|fm|games|email|network|services|systems|center")
 BARE_RE = re.compile(r"(?<![@\w.\-/])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:" + TLDS + r"))(?![\w\-.]*[\w\-])", re.I)
-SECOND_LEVEL = {"com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "com.hk", "com.tw", "co.uk", "co.jp", "com.au"}
+SECOND_LEVEL = {"com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "com.hk", "com.tw", "co.uk", "co.jp", "com.au"} | set(psl.MULTI_LEVEL_TLDS)
 # Multi-tenant hosting roots: subdomains belong to different owners, so the full host is its own root.
-TENANT_ROOTS = (
+TENANT_ROOTS = tuple(dict.fromkeys([
     "github.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "onrender.com", "fly.dev",
     "railway.app", "zeabur.app", "hf.space", "deno.dev", "herokuapp.com",
     "us.kg", "dpdns.org", "qzz.io", "eu.org", "eu.cc", "ccwu.cc", "de5.net", "ggff.net", "cc.cd",
     "duckdns.org", "it.com", "indevs.in", "pp.ua", "nyc.mn", "cn.mt", "xx.kg", "ip-ddns.com",
     "rainapp.top", "cpolar.top",
-)
+    "clawcloudrun.com", "code.run", "edgeone.dev", "sslip.io", "nip.io", "cloudns.org", "cloudns.ch",
+    "cloudns.be", "cloudns.nz", "cloudns.ph", "ddns.net", "dynv6.net", "edu.kg", "gv.uy", "koyeb.app",
+    "up.railway.app", "sealosbja.site", "sealoshzh.site", "sealosgzg.site", "bja.sealos.run",
+    "hzh.sealos.run", "usw.sealos.io", "sgp.sealos.io", "trycloudflare.com", "ts.net",
+    *sorted(psl.SHARED_HOST_SUFFIXES),
+]))
+_BARE_SUFFIXES = frozenset(psl.SHARED_HOST_SUFFIXES | SECOND_LEVEL)
 
 # Roots that are never relay stations: model vendors, code hosts, social/IM, docs, CDNs, image hosts, chat clients, search.
 BLOCK_ROOTS = frozenset("""
@@ -79,7 +87,7 @@ def acceptable(host: str, extra_block: frozenset[str] | set[str] = frozenset()) 
     if host.startswith(SKIP_PREFIXES):
         return False
     r = root_of(host)
-    if r in BLOCK_ROOTS or host in BLOCK_ROOTS or r in extra_block or host in extra_block:
+    if host in _BARE_SUFFIXES or r in BLOCK_ROOTS or host in BLOCK_ROOTS or r in extra_block or host in extra_block:
         return False
     if r == host and any(host.endswith("." + b) for b in BLOCK_ROOTS):  # e.g. foo.github.io
         return False

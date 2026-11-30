@@ -1,0 +1,293 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import auto_probe as AP  # noqa: E402
+
+
+class AutoProbeTests(unittest.TestCase):
+    def test_gate_skip_aborts_immediately_without_register(self):
+        calls: list[tuple[str, str]] = []
+
+        def fake_req_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                calls.append((method, path))
+                if path == "/api/status":
+                    return 200, {"success": True, "data": {"system_name": "Demo", "turnstile_check": True, "email_verification": False}}, ""
+                raise AssertionError(f"unexpected call after gate abort: {method} {path}")
+            return _req
+
+        res = AP.probe_one_station("gated.test", ua="UA", req_factory=fake_req_factory)
+        self.assertEqual(res["status"], "skip_gate")
+        self.assertIn("turnstile_or_captcha", res["reason"])
+        self.assertIsNone(res.get("verif_event"))
+        self.assertEqual(calls, [("GET", "/api/status")])
+
+        # Also check email_verification gate
+        def fake_email_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                if path == "/api/status":
+                    return 200, {"success": True, "data": {"system_name": "Demo", "turnstile_check": False, "email_verification": True}}, ""
+                raise AssertionError("should not register on email_verification=True")
+            return _req
+
+        res2 = AP.probe_one_station("mail.test", ua="UA", req_factory=fake_email_factory)
+        self.assertEqual(res2["status"], "skip_gate")
+        self.assertIn("email_only_no_turnstile", res2["reason"])
+
+    def test_full_open_flow_register_checkin_mint_probe_and_logout(self):
+        calls: list[tuple[str, str]] = []
+        created = {"done": False}
+        checked_in = {"done": False}
+
+        def fake_req_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                calls.append((method, path))
+                if path == "/api/status":
+                    return 200, {"success": True, "data": {"system_name": "OpenRelay", "turnstile_check": False, "email_verification": False, "checkin_enabled": True}}, ""
+                if path == "/api/user/register":
+                    return 200, {"success": True, "message": "ok"}, ""
+                if path == "/api/user/login":
+                    return 200, {"success": True, "data": {"user": {"id": 9}, "access_token": "eyJ_JWT_LOGIN"}}, ""
+                if path == "/api/user/self":
+                    q = 100000 if checked_in["done"] else 0
+                    return 200, {"success": True, "data": {"id": 9, "quota": q, "group": "default"}}, ""
+                if path == "/api/user/checkin":
+                    checked_in["done"] = True
+                    return 200, {"success": True, "data": {"quota_awarded": 100000}}, ""
+                if path.startswith("/api/token/") and method == "GET":
+                    if not created["done"]:
+                        return 200, {"success": True, "data": {"items": []}}, ""
+                    # Paginated items shape with MASKED key preview (requires POST /api/token/{id}/key)
+                    return 200, {"success": True, "data": {"items": [{"id": 77, "name": "radar-probe", "status": 1, "key": "sk-SEC***999"}]}}, ""
+                if path == "/api/token/77/key" and method == "POST":
+                    return 200, {"success": True, "data": {"key": "SECRET_KEY_BODY_999_UNMASKED_RAW_TOKEN"}}, ""
+                if path == "/api/token/" and method == "POST":
+                    created["done"] = True
+                    return 200, {"success": True, "message": ""}, ""
+                if path == "/api/user/logout":
+                    return 200, {"success": True}, ""
+                return 404, {}, "HTTP 404"
+            return _req
+
+        def fake_models(base_url, api_key, ua, timeout):
+            self.assertEqual(api_key, "sk-SECRET_KEY_BODY_999_UNMASKED_RAW_TOKEN")
+            return 200, ["gpt-4o-mini", "deepseek-v4.1-flash"], ""
+
+        def fake_suite(base_url, api_key, model, protocol="auto", checks=None, **kw):
+            self.assertEqual(model, "deepseek-v4.1-flash")
+            if checks == ["fingerprint"]:
+                return {
+                    "upstream_calls": 1,
+                    "results": [{"id": "fingerprint", "status": "pass", "ms": 320, "telemetry": {"ttfb_ms": 180}, "evidence": {"http_status": 200, "echo_ok": True, "math_ok": True, "returned_model": "deepseek-v4.1-flash"}}],
+                }
+            if checks == ["tool"]:
+                return {
+                    "upstream_calls": 1,
+                    "results": [{"id": "tool", "status": "pass", "ms": 290, "evidence": {}}],
+                }
+            raise AssertionError(f"unexpected checks: {checks}")
+
+        res = AP.probe_one_station(
+            "open.test",
+            ua="UA",
+            req_factory=fake_req_factory,
+            models_fetcher=fake_models,
+            suite_runner=fake_suite,
+        )
+        self.assertEqual(res["verdict"], "authentic")
+        self.assertEqual(res["status"], "authentic")
+        self.assertEqual(res["verif_event"]["source_type"], "self_probe")
+        self.assertEqual(res["verif_event"]["source_name"], "agentied")
+        self.assertEqual(res["probe_rec"]["mode"], "auth")
+        self.assertTrue(res["probe_rec"]["auth_pass"])
+        # Mandatory logout in finally
+        self.assertEqual(calls[-1], ("POST", "/api/user/logout"))
+        # Zero secrets in public outputs
+        serialized = json.dumps({"ev": res["verif_event"], "pr": res["probe_rec"], "reason": res["reason"]}, ensure_ascii=False)
+        self.assertNotIn("SECRET_KEY_BODY_999", serialized)
+        self.assertNotIn(res["account"]["password"], serialized)
+
+    def test_verdict_classification_tamper_cross_family_and_errors(self):
+        # 1. Tamper accepted -> fake
+        def fake_req_list(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                if path == "/api/user/login":
+                    return 200, {"success": True, "data": {"id": 1}}, ""
+                if path == "/api/user/self":
+                    return 200, {"success": True, "data": {"id": 1, "quota": 500000, "group": "default"}}, ""
+                if path.startswith("/api/token/") and method == "GET":
+                    # List shape with existing long unmasked sk- key
+                    return 200, {"success": True, "data": [{"id": 5, "name": "radar-probe", "status": 1, "key": "sk-EXISTING_KEY_0123456789ABCDEF"}]}, ""
+                if path == "/api/user/logout":
+                    return 200, {"success": True}, ""
+                return 404, {}, ""
+            return _req
+
+        def suite_tamper(base_url, api_key, model, protocol="auto", checks=None, **kw):
+            if checks == ["fingerprint"]:
+                return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "pass", "ms": 200, "telemetry": {}, "evidence": {"http_status": 200, "math_ok": True, "returned_model": model}}]}
+            if checks == ["tool"]:
+                return {"upstream_calls": 1, "results": [{"id": "tool", "status": "pass", "ms": 200, "evidence": {}}]}
+            if checks == ["thinking"]:
+                return {"upstream_calls": 3, "tamper_accepted": True, "results": [{"id": "thinking", "status": "fail", "ms": 400, "evidence": {"tamper_result": "accepted"}}]}
+            raise AssertionError(checks)
+
+        r_fake = AP.probe_one_station(
+            "tamper.test",
+            ua="UA",
+            auth_entry={"username": "u", "password": "p"},
+            req_factory=fake_req_list,
+            models_fetcher=lambda *a: (200, ["claude-sonnet-5-5"], ""),
+            suite_runner=suite_tamper,
+        )
+        self.assertEqual(r_fake["verdict"], "fake")
+        self.assertTrue(r_fake["probe_rec"]["tamper_accepted"])
+
+        # 2. Cross-family HTTP 200 -> suspect
+        def suite_spoof(base_url, api_key, model, protocol="auto", checks=None, **kw):
+            if checks == ["fingerprint"]:
+                return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "fail", "ms": 210, "telemetry": {}, "evidence": {"http_status": 200, "math_ok": True, "returned_model": "deepseek-chat"}}]}
+            raise AssertionError(checks)
+
+        r_susp = AP.probe_one_station(
+            "spoof.test",
+            ua="UA",
+            auth_entry={"username": "u", "password": "p"},
+            req_factory=fake_req_list,
+            models_fetcher=lambda *a: (200, ["claude-sonnet-5-5"], ""),
+            suite_runner=suite_spoof,
+        )
+        self.assertEqual(r_susp["verdict"], "suspect")
+        self.assertIsNotNone(r_susp["verif_event"])
+
+        # 3. 402 / 429 / 503 must NOT emit verification event
+        for code in (402, 429, 503):
+            def suite_err(base_url, api_key, model, protocol="auto", checks=None, _c=code, **kw):
+                return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "fail", "ms": 150, "telemetry": {}, "evidence": {"http_status": _c, "error": f"HTTP {_c}"}}]}
+
+            r_err = AP.probe_one_station(
+                f"err{code}.test",
+                ua="UA",
+                auth_entry={"username": "u", "password": "p"},
+                req_factory=fake_req_list,
+                models_fetcher=lambda *a: (200, ["deepseek-v4.1-flash"], ""),
+                suite_runner=suite_err,
+            )
+            self.assertIsNone(r_err["verdict"])
+            self.assertIsNone(r_err["verif_event"])
+            self.assertIsNone(r_err["probe_rec"])
+
+    def test_shard_partitioning_is_disjoint_and_exhaustive(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            raw = root / "raw"
+            raw.mkdir()
+            for i in range(10):
+                import gzip
+                with gzip.open(raw / f"s{i:02d}.test.json.gz", "wt", encoding="utf-8") as fh:
+                    json.dump({"system": "new-api", "status": {"turnstile_check": False, "email_verification": False}, "pricing": {"data": [{"model_name": "m1"}]}}, fh)
+            old_raw, old_data, old_at = AP.R.RAW, AP.DATA, AP.R.AUTH_TARGETS
+            try:
+                AP.R.RAW = raw
+                AP.DATA = root
+                AP.R.AUTH_TARGETS = root / "missing.json"
+                all_t = [t["domain"] for t in AP.collect_targets("stage1-open", include_done=True)]
+                self.assertEqual(len(all_t), 10)
+                shards = [
+                    [t["domain"] for t in AP.collect_targets("stage1-open", include_done=True, shard=(k, 4))]
+                    for k in range(4)
+                ]
+                merged = [d for s in shards for d in s]
+                self.assertEqual(len(merged), 10)
+                self.assertEqual(set(merged), set(all_t))
+                for i in range(4):
+                    for j in range(i + 1, 4):
+                        self.assertFalse(set(shards[i]) & set(shards[j]))
+            finally:
+                AP.R.RAW, AP.DATA, AP.R.AUTH_TARGETS = old_raw, old_data, old_at
+
+    def test_unlimited_token_upgrade_and_pricing_group_and_multimodel_fallback(self):
+        put_calls = []
+        mint_groups = []
+        tried_models = []
+
+        def fake_req_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                if path == "/api/user/login":
+                    return 200, {"success": True, "data": {"id": 1}}, ""
+                if path == "/api/user/self":
+                    return 200, {"success": True, "data": {"id": 1, "quota": 25000000, "group": "default"}}, ""
+                if path.startswith("/api/token/") and method == "GET":
+                    # Existing capped token (500000 < 25M) in deprecated default group
+                    return 200, {"success": True, "data": [{"id": 9, "name": "radar-probe", "status": 1, "unlimited_quota": False, "remain_quota": 500000, "group": "default", "key": "sk-CAP***999"}]}, ""
+                if path == "/api/token/9/key":
+                    return 200, {"success": True, "data": {"key": "sk-EXISTING_UNMASKED_KEY_0123456789ABCD"}}, ""
+                if path == "/api/token/" and method == "PUT":
+                    put_calls.append(payload)
+                    return 200, {"success": True}, ""
+                if path == "/api/token/" and method == "POST":
+                    mint_groups.append(payload.get("group"))
+                    if payload.get("unlimited_quota"):
+                        return 200, {"success": True, "data": {"key": "sk-MINTED_UNLIMITED_KEY_0123456789ABCD", "id": 10}}, ""
+                    return 400, {"success": False, "message": "err"}, "HTTP 400"
+                if path == "/api/pricing":
+                    return 200, {
+                        "success": True,
+                        "group_ratio": {"default": 1.0, "vip": 0.5},
+                        "usable_group": {"default": "d", "vip": "v"},
+                        "data": [
+                            {"model_name": "deepseek-v4.1-flash", "quota_type": 0, "model_ratio": 0.5},
+                            {"model_name": "gpt-4o-mini", "quota_type": 0, "model_ratio": 0.2},
+                        ],
+                    }, ""
+                if path == "/api/user/self/groups":
+                    return 200, {"success": True, "data": {"vip": {"ratio": 0.5}}}, ""
+                if path == "/api/user/logout":
+                    return 200, {"success": True}, ""
+                return 404, {}, ""
+            return _req
+
+        def fake_suite(base_url, api_key, model, protocol="auto", checks=None, **kw):
+            if checks == ["fingerprint"]:
+                tried_models.append((api_key[-4:], model))
+                if api_key.startswith("sk-EXISTING"):
+                    return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "fail", "ms": 100, "telemetry": {}, "evidence": {"http_status": 403, "error": "Group default has been deprecated"}}]}
+                if model == "deepseek-v4.1-flash":
+                    return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "fail", "ms": 110, "telemetry": {}, "evidence": {"http_status": 503, "error": "No available channel"}}]}
+                return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "pass", "ms": 180, "telemetry": {"ttfb_ms": 90}, "evidence": {"http_status": 200, "math_ok": True, "echo_ok": True, "returned_model": model}}]}
+            if checks == ["tool"]:
+                return {"upstream_calls": 1, "results": [{"id": "tool", "status": "pass", "ms": 160, "evidence": {}}]}
+            raise AssertionError(checks)
+
+        res = AP.probe_one_station(
+            "retry.test",
+            ua="UA",
+            auth_entry={"username": "u", "password": "p"},
+            req_factory=fake_req_factory,
+            models_fetcher=lambda *a: (403, [], "HTTP 403"),  # /v1/models blocked -> must use /api/pricing!
+            suite_runner=fake_suite,
+        )
+        self.assertTrue(put_calls and put_calls[0]["unlimited_quota"] is True)
+        self.assertEqual(mint_groups, ["vip"])
+        self.assertEqual(tried_models, [("ABCD", "deepseek-v4.1-flash"), ("ABCD", "deepseek-v4.1-flash"), ("ABCD", "gpt-4o-mini")])
+        self.assertEqual(res["verdict"], "authentic")
+        self.assertEqual(res["group"], "vip")
+        self.assertEqual(res["model"], "gpt-4o-mini")
+
+    def test_extract_allowed_groups_deprioritizes_non_chat_groups(self):
+        pricing_doc = {
+            "group_ratio": {"生图专用分组": 0.1, "NWSF生图": 0.2, "default": 1.0, "vip": 0.8},
+            "usable_group": {"生图专用分组": "img", "NWSF生图": "img2", "default": "default", "vip": "vip"},
+        }
+        groups = AP._extract_allowed_groups(pricing_doc)
+        self.assertEqual(groups[:2], ["vip", "default"])
+        self.assertIn("生图专用分组", groups[2:])
+        self.assertIn("NWSF生图", groups[2:])
+
+
+if __name__ == "__main__":
+    unittest.main()

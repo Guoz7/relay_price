@@ -108,7 +108,8 @@ def probe(dom: str, ua: str, timeout: float, extra_hosts: list[str] | None = Non
         dead_hosts.add(dom.lower())
     if first.get("pricing") is None:
         urls = alt_urls(dom, first)
-        if first.get("pricing_http") == 404 and first.get("pricing_url") == f"https://{dom}/api/pricing":
+        # Only skip Sub2API model-plaza if the host already responded as New API on /api/status
+        if first.get("pricing_http") == 404 and first.get("pricing_url") == f"https://{dom}/api/pricing" and first.get("status_http") == 200:
             urls = [u for u in urls if u != f"https://{dom}/api/v1/model-plaza"]
         seen = set(tried) | set(urls)
         for h in (extra_hosts or [])[:4]:

@@ -8,6 +8,7 @@ data/probe-runs/
 data/probe-targets.local.json
 data/auth-targets.local.json
 data/email-observer.local.json
+data/*.local.json
 data/rdap-bootstrap.json
 data/ops/
 data/*.log

@@ -45,8 +45,17 @@ GITHUB_LISTS = [  # newer public GitHub navigation / awesome lists (checked 2026
     "peter123023/awesome-claude-api", "cuihuan/awesome-ai-gateway", "bubblevv/ai-api-gongyi-nav", "bnlbnf/relaywatch",
     "howardpen9/awesome-ai-api-proxy", "Han-maker-wp/awesome-ai-api-hub", "daheiai/awesome-api-proxy",
     "open-free-llm-api/awesome-freellm-apis",
+    "waw666waw666/awesome-ai-relay-and-cards", "hvoyai/awesome-ai-api", "dimthink/PriceAI",
+    "qixing-jk/all-api-hub", "cita-777/metapi", "yaojingang/TokHub", "justjavac/free-models",
+    "uptonking/note4yaoo", "posstos/ai-relay-welfare", "ytzzjx/ytzzjx.github.io",
+    "tokenprice-cc/ai-coding-prices", "frank36512/aiapi",
+    "wll8/ai-proxy", "ruruamour/ai-relay-atlas",
 ]
-GITHUB_QUERIES = ["中转站 api", "公益站 new-api", "api中转 导航", "ai api relay list", "awesome api proxy"]
+GITHUB_QUERIES = [
+    "中转站 api", "公益站 new-api", "api中转 导航", "ai api relay list", "awesome api proxy",
+    "sub2api", "new-api 公益站", "one-api 中转", "claude code 中转站", "codex api 中转",
+    "veloera api", "llm api proxy list",
+]
 SEARCH_KEEP = re.compile(r"中转|公益|导航|比价|relay|proxy list|api hub|zhongzhuan", re.I)
 SEARCH_DROP = re.compile(r"email|smtp|scrap|vpn|梯子|机场|节点|self-host|自托管|插件|plugin|签到|check-?in|dashboard|管理|webui|cli", re.I)
 TEXT_EXT = (".md", ".json", ".yml", ".yaml", ".csv", ".txt", ".html", ".js", ".ts", ".tsx", ".astro", ".toml")
@@ -93,9 +102,9 @@ def add(found: dict[str, set[str]], hosts: set[str], label: str) -> None:
 
 
 # ---------------------------------------------------------------- A: known stations
-def station_text(origin: str, ua: str, timeout: float) -> str:
+def station_text(origin: str, ua: str, timeout: float, paths: tuple[str, ...] = STATION_PATHS) -> str:
     parts = []
-    for p in STATION_PATHS:
+    for p in paths:
         code, body = get(origin + p, ua, timeout, accept="application/json")
         if code != 200 or not body:
             continue
@@ -112,9 +121,9 @@ def station_text(origin: str, ua: str, timeout: float) -> str:
 
 def mine_stations(ua: str, args: argparse.Namespace, block: set[str]) -> tuple[dict[str, set[str]], dict[str, Any]]:
     found: dict[str, set[str]] = {}
-    stats = {"stations": 0, "with_text": 0}
+    stats = {"stations": 0, "with_text": 0, "sub2api_stage0": 0, "newapi_stage0": 0}
     snaps = sorted(R.RAW.glob("*.json.gz"))
-    jobs = {}
+    jobs: dict[str, tuple[str, set[str], tuple[str, ...]]] = {}
     for f in snaps:
         d = f.name[:-8]
         try:
@@ -127,11 +136,30 @@ def mine_stations(ua: str, args: argparse.Namespace, block: set[str]) -> tuple[d
         offline = " ".join(str(st.get(k) or "") for k in ("server_address", "docs_link", "top_up_link"))
         selfs = {X.root_of(d), X.root_of(X.norm(sp.hostname or d))}
         add(found, X.candidates(offline, self_roots=selfs, bare=False, extra_block=block), f"station:{d}")
-        jobs[d] = (origin, selfs)
+        paths = ("/api/v1/settings/public",) if snap.get("system") == "sub2api" else STATION_PATHS
+        jobs[d] = (origin, selfs, paths)
+    if R.STATE.exists():
+        try:
+            state_doc = json.loads(R.STATE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            state_doc = {}
+        if isinstance(state_doc, dict):
+            for d, sv in state_doc.items():
+                if d in jobs or not isinstance(sv, dict):
+                    continue
+                sys_name = sv.get("last_system")
+                origin = str(sv.get("last_gateway_url") or f"https://{d}").rstrip("/")
+                selfs = {X.root_of(d)}
+                if sys_name == "sub2api":
+                    jobs[d] = (origin, selfs, ("/api/v1/settings/public",))
+                    stats["sub2api_stage0"] += 1
+                elif sys_name in ("new-api", "one-api", "voapi"):
+                    jobs[d] = (origin, selfs, STATION_PATHS)
+                    stats["newapi_stage0"] += 1
     stats["stations"] = len(jobs)
     t0 = time.time()
     with R.nowait_pool(args.workers) as ex:
-        futs = {ex.submit(station_text, o, ua, args.timeout): d for d, (o, _) in jobs.items()}
+        futs = {ex.submit(station_text, o, ua, args.timeout, ps): d for d, (o, _, ps) in jobs.items()}
         for i, fut in enumerate(R.safe_completed(futs, args.deadline), 1):
             d = futs[fut]
             try:
@@ -141,7 +169,7 @@ def mine_stations(ua: str, args: argparse.Namespace, block: set[str]) -> tuple[d
             if text:
                 stats["with_text"] += 1
                 add(found, X.candidates(text, self_roots=jobs[d][1], extra_block=block), f"station:{d}")
-            if i % 100 == 0 or i == len(futs):
+            if i % 200 == 0 or i == len(futs):
                 print(f"  A {i}/{len(futs)} hosts={len(found)} {time.time() - t0:.0f}s", flush=True)
     return found, stats
 
