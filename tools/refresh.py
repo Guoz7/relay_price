@@ -236,13 +236,16 @@ def _sub2api_status(origin: str, ua: str, timeout: float) -> dict[str, Any] | No
         return None
     d = j["data"]
     out: dict[str, Any] = {}
-    sn = str(d.get("site_name") or "").strip()[:40]
-    if sn and sn.lower() not in _GENERIC_SITE_NAMES:
-        out["system_name"] = sn
+    for nk in ("site_name", "site_title", "brand_name"):
+        sn = str(d.get(nk) or "").strip()[:40]
+        if sn and sn.lower() not in _GENERIC_SITE_NAMES:
+            out["system_name"] = sn
+            break
     if d.get("version"):
         out["version"] = str(d["version"])[:40]
     for src_k, dst_k in (("email_verify_enabled", "email_verification"), ("turnstile_enabled", "turnstile_check"),
-                         ("github_oauth_enabled", "github_oauth"), ("linuxdo_oauth_enabled", "linuxdo_oauth")):
+                         ("github_oauth_enabled", "github_oauth"), ("linuxdo_oauth_enabled", "linuxdo_oauth"),
+                         ("register_enabled", "register_enabled")):
         if src_k in d and isinstance(d[src_k], bool):
             out[dst_k] = d[src_k]
     return out
@@ -552,10 +555,90 @@ def _pay_methods(v: Any) -> int | None:
     return _int_or_none(v)
 
 
+def _safe_public_url(raw: Any, cap: int = 200) -> str | None:
+    s = str(raw or "").strip()
+    if not s or "{" in s or "}" in s or any(ch.isspace() for ch in s):
+        return None
+    try:
+        p = urlsplit(s)
+    except ValueError:
+        return None
+    if p.scheme.lower() not in ("http", "https") or not p.hostname or "." not in p.hostname:
+        return None
+    h = p.hostname.lower()
+    if h in ("localhost", "0.0.0.0", "127.0.0.1") or h.startswith(("127.", "10.", "192.168.", "172.16.")):
+        return None
+    return s[:cap]
+
+
+def _pos_num(v: Any) -> float | None:
+    if isinstance(v, bool):
+        return None
+    try:
+        x = float(v)
+        return round(x, 6) if x > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_payment_methods(st: dict[str, Any], pay_online: bool | None) -> list[str]:
+    re_ = __import__("re")
+    methods: list[str] = []
+
+    def _add(m: str) -> None:
+        if m not in methods:
+            methods.append(m)
+
+    if _flag(st.get("AlipayFaceToFaceEnabled")) is True:
+        _add("alipay")
+    if _flag(st.get("SuixingpayEnabled")) is True:
+        _add("suixingpay")
+    if _flag(st.get("BuiltinMoneroPaymentEnabled")) is True:
+        _add("monero")
+    if _pos_num(st.get("stripe_unit_price")) is not None or _flag(st.get("stripe_enabled")) is True:
+        _add("stripe")
+    if _pos_num(st.get("customUsdtRate")) is not None:
+        _add("usdt")
+    if _pos_num(st.get("customPayPalUsdRate")) is not None or _pos_num(st.get("PayPalMinimumFee")) is not None:
+        _add("paypal")
+
+    raw_pm = st.get("CustomAvailablePayMethods")
+    if isinstance(raw_pm, str):
+        try:
+            raw_pm = json.loads(raw_pm)
+        except ValueError:
+            raw_pm = None
+    tokens: list[str] = []
+    if isinstance(raw_pm, dict):
+        for k, v in raw_pm.items():
+            if v is not False:
+                tokens.append(f"{k} {v}")
+    elif isinstance(raw_pm, list):
+        for it in raw_pm[:20]:
+            tokens.append(str(it))
+    joined = " ".join(tokens).lower()
+    if joined:
+        if re_.search(r"alipay|zfb|支付宝", joined):
+            _add("alipay")
+        if re_.search(r"wxpay|wechat|wx|微信", joined):
+            _add("wechat_pay")
+        if "stripe" in joined:
+            _add("stripe")
+        if re_.search(r"usdt|trc|erc|crypto|monero|xmr", joined):
+            _add("usdt")
+        if "paypal" in joined:
+            _add("paypal")
+    if pay_online and not methods:
+        _add("online")
+    return methods[:10]
+
+
 def _slim_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
     """Small, secret-free subset of /api/status, normalized across New API (snake_case) and One/Done-Hub (PascalCase)."""
     if not isinstance(status, dict):
         return None
+    re_ = __import__("re")
+    html_mod = __import__("html")
     keep = (
         "system_name", "price", "usd_exchange_rate", "quota_per_unit", "quota_display_type",
         "display_in_currency", "custom_currency_symbol", "custom_currency_exchange_rate", "version",
@@ -595,6 +678,117 @@ def _slim_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
         pay = bool(pay) or methods > 0
     if pay is not None:
         out["pay_online"] = pay
+
+    # P0 enrichment scalars & normalized summaries (absent stays absent, zero secrets)
+    for dst_k, aliases in (
+        ("register_enabled", ("register_enabled", "RegisterEnabled", "password_register_enabled", "PasswordRegisterEnabled")),
+        ("self_use_mode_enabled", ("self_use_mode_enabled",)),
+        ("demo_site_enabled", ("demo_site_enabled",)),
+        ("mainland_ip_block", ("MainlandIPBlock", "mainland_ip_block")),
+        ("quota_expire_enabled", ("QuotaExpireEnabled", "quota_expire_enabled")),
+        ("transfer_enabled", ("TransferEnabled", "transfer_enabled")),
+        ("unsubscribe_enabled", ("UnsubscribeEnabled", "unsubscribe_enabled")),
+        ("token_fallback_enabled", ("TokenFallbackGroupEnabled",)),
+        ("log_model_mapping_visible", ("UserLogModelMappingVisibleEnabled",)),
+        ("log_error_visible", ("UserLogDownstreamErrorVisibleEnabled",)),
+    ):
+        fv = _first_flag(status, aliases)
+        if fv is not None:
+            out[dst_k] = fv
+
+    st_ts = _int_or_none(status.get("start_time"))
+    if st_ts is not None and 1_500_000_000 <= st_ts <= 2_200_000_000:
+        out["start_time"] = st_ts
+
+    for dst_k, raw_v in (
+        ("quota_expire_days", status.get("QuotaExpireDays")),
+        ("log_max_range_days", status.get("log_max_range_days")),
+    ):
+        iv = _int_or_none(raw_v)
+        if iv is not None and iv > 0:
+            out[dst_k] = iv
+
+    auto_g = status.get("AutoGroups")
+    if isinstance(auto_g, list) and auto_g:
+        out["auto_groups_enabled"] = True
+    elif _flag(status.get("default_use_auto_group")) is True:
+        out["auto_groups_enabled"] = True
+
+    for dst_k, src_k in (
+        ("stripe_unit_price", "stripe_unit_price"),
+        ("stripe_fee_rate", "stripe_fee_rate"),
+        ("custom_usdt_rate", "customUsdtRate"),
+        ("custom_paypal_rate", "customPayPalUsdRate"),
+    ):
+        nv = _pos_num(status.get(src_k))
+        if nv is not None:
+            out[dst_k] = nv
+
+    for dst_k, aliases in (
+        ("status_page_url", ("StatusPageUrl", "status_page_url")),
+        ("logo", ("logo",)),
+        ("wechat_qrcode", ("wechat_qrcode",)),
+    ):
+        for ak in aliases:
+            su = _safe_public_url(status.get(ak))
+            if su:
+                out[dst_k] = su
+                break
+
+    bot = str(status.get("telegram_bot_name") or status.get("TelegramBotName") or "").strip().lstrip("@")
+    if bot and len(bot) <= 64 and not any(ch.isspace() for ch in bot):
+        out["telegram_bot_name"] = bot
+
+    footer_raw = status.get("footer_html")
+    if isinstance(footer_raw, str) and footer_raw.strip():
+        ft = re_.sub(r"<[^>]+>", " ", re_.sub(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", " ", footer_raw, flags=re_.I | re_.S))
+        ft = re_.sub(r"\s+", " ", html_mod.unescape(ft)).strip()
+        if ft:
+            out["footer_excerpt"] = ft[:160]
+
+    pm_list = _extract_payment_methods(status, pay)
+    if pm_list:
+        out["payment_methods"] = pm_list
+
+    api_info = status.get("api_info")
+    if isinstance(api_info, list):
+        routes: list[dict[str, str]] = []
+        for it in api_info:
+            if not isinstance(it, dict):
+                continue
+            u = _safe_public_url(it.get("url"))
+            if not u:
+                continue
+            r_obj: dict[str, str] = {"url": u}
+            rn = str(it.get("route") or "").strip()[:48]
+            desc = str(it.get("description") or "").strip()[:100]
+            if rn:
+                r_obj["route"] = rn
+            if desc:
+                r_obj["desc"] = desc
+            routes.append(r_obj)
+            if len(routes) >= 6:
+                break
+        if routes:
+            out["api_routes"] = routes
+
+    ann = status.get("announcements")
+    if isinstance(ann, list):
+        dates: list[str] = []
+        for it in ann:
+            if not isinstance(it, dict):
+                continue
+            pd = str(it.get("publishDate") or it.get("publish_date") or "").strip()
+            m_dt = re_.match(r"^(20[2-3]\d-\d{2}-\d{2})(?:$|[^0-9])", pd)
+            if m_dt:
+                dates.append(m_dt.group(1))
+        if dates:
+            out["last_announcement_at"] = max(dates)
+
+    faq = status.get("faq")
+    if isinstance(faq, list) and faq:
+        out["faq_count"] = len(faq)
+
     return out
 
 

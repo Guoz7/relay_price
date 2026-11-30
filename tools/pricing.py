@@ -929,10 +929,29 @@ def station_billing_meta(domain: str, status: dict[str, Any] | None, price: floa
         "top_up_link": sanitize_station_url(st.get("top_up_link"), domain),
         "server_address": sanitize_station_url(st.get("server_address"), domain),
     }
-    for k in ("enable_online_topup", "aff_enabled", "wechat_login", "oidc_enabled"):
+    for k in (
+        "enable_online_topup", "aff_enabled", "wechat_login", "oidc_enabled",
+        "register_enabled", "self_use_mode_enabled", "demo_site_enabled",
+        "quota_expire_enabled", "mainland_ip_block", "transfer_enabled",
+        "unsubscribe_enabled", "token_fallback_enabled", "auto_groups_enabled",
+        "log_model_mapping_visible", "log_error_visible",
+    ):
         b = _opt_bool(st, k)
         if b is not None:
             out[k] = b
+    qed = st.get("quota_expire_days")
+    if isinstance(qed, int) and not isinstance(qed, bool) and qed > 0:
+        out["quota_expire_days"] = qed
+    pm = st.get("payment_methods")
+    if isinstance(pm, list) and pm:
+        out["payment_methods"] = [str(x).strip()[:24] for x in pm if str(x).strip()][:10]
+    laa = str(st.get("last_announcement_at") or "").strip()
+    if re.match(r"^20[2-3]\d-\d{2}-\d{2}$", laa):
+        out["last_announcement_at"] = laa
+    for sk in ("status_page_url", "logo"):
+        su = sanitize_station_url(st.get(sk), domain)
+        if su:
+            out[sk] = su
     mt = _num(st.get("min_topup"))
     if mt is not None and mt > 0:
         out["min_topup"] = mt

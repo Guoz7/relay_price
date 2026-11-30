@@ -56,6 +56,29 @@ class IntelTests(unittest.TestCase):
         self.assertEqual(got["registrar"], "阿里云计算有限公司（万网）")
         self.assertGreater(got["domain_age_days"], 1000)
 
+    def test_parse_generic_whois_top_io_me_hk_formats(self):
+        now = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+        for sample, exp_reg, exp_exp, exp_rar in (
+            (
+                "Domain Name: agentied.top\nRegistrar: Alibaba Cloud Computing Ltd.\nCreation Date: 2026-10-06T18:24:14Z\nRegistry Expiry Date: 2027-10-06T18:24:14Z\n",
+                "2026-10-06", "2027-10-06", "Alibaba Cloud Computing Ltd.",
+            ),
+            (
+                "Domain Name: 0x1c.io\nRegistrar: Namecheap, Inc.\nCreated On: 03-08-2023\nExpiry Date: 03-08-2027\n",
+                "2023-08-03", "2027-08-03", "Namecheap, Inc.",
+            ),
+            (
+                "Domain Name: example.hk\nDomain Name Commencement Date: 2022.04.15\nExpiry Date: 2028.04.15\nRegistrar: HKDNR\n",
+                "2022-04-15", "2028-04-15", "HKDNR",
+            ),
+        ):
+            got = I.parse_generic_whois(sample, now)
+            self.assertEqual(got["domain_registered_at"], exp_reg, sample)
+            self.assertEqual(got["domain_expires_at"], exp_exp, sample)
+            self.assertEqual(got["registrar"], exp_rar, sample)
+            self.assertGreaterEqual(got["domain_age_days"], 0)
+            self.assertLessEqual(got["domain_age_days"], 11500)
+
 
 if __name__ == "__main__":
     unittest.main()

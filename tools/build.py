@@ -2173,6 +2173,41 @@ def fact_sheet(dom: str, st: dict[str, Any], qs: list[P.Quote], *, contact: dict
         b1.append(("新用户赠送", f"${st['new_user_usd']:g} 额度"))
     if st.get("enable_online_topup") is not None:
         b1.append(("在线充值", "已开启" if st["enable_online_topup"] else "未开启"))
+    biz = (contact or {}).get("business") if isinstance(contact, dict) and isinstance(contact.get("business"), dict) else {}
+    pay_map = {
+        "alipay": "支付宝", "wechat_pay": "微信支付", "stripe": "Stripe", "usdt": "USDT",
+        "paypal": "PayPal", "card_shop": "自助发卡", "epay": "易支付", "suixingpay": "随行付",
+        "monero": "Monero", "bank_transfer": "对公转账", "online": "在线充值",
+    }
+    pay_items = list(dict.fromkeys([*(st.get("payment_methods") or []), *(biz.get("pay_methods") or [])]))
+    if pay_items:
+        b1.append(("支付方式", E("、".join(pay_map.get(str(x), str(x)) for x in pay_items[:8]))))
+    pol_parts: list[str] = []
+    rp = biz.get("refund_policy")
+    if rp == "non_refundable":
+        pol_parts.append("充值后不退")
+    elif rp == "refundable":
+        pol_parts.append("支持退款")
+    elif rp == "conditional":
+        pol_parts.append("按规则可退")
+    qe = biz.get("quota_expiry") or (f"expires_{st['quota_expire_days']}d" if st.get("quota_expire_days") else None)
+    if qe == "never":
+        pol_parts.append("额度长期有效")
+    elif isinstance(qe, str) and qe.startswith("expires_") and qe.endswith("d"):
+        pol_parts.append(f"额度 {qe[8:-1]} 天有效")
+    if pol_parts:
+        b1.append(("退款与有效期", E(" · ".join(pol_parts))))
+    plan_map = {
+        "daily_card": "日卡", "weekly_card": "周卡", "monthly_card": "月卡",
+        "codex_plan": "Codex 套餐", "claude_code_plan": "Claude Code 套餐", "subscription": "订阅套餐",
+    }
+    inv_plans: list[str] = []
+    if biz.get("invoice_supported"):
+        inv_plans.append("支持开票")
+    for pl in (biz.get("plans") or []):
+        inv_plans.append(plan_map.get(str(pl), str(pl)))
+    if inv_plans:
+        b1.append(("开票 / 套餐", E("、".join(inv_plans[:6]))))
     ver = st.get("version")
     doc_url = st.get("docs_link") or ((contact or {}).get("docs_urls") or [None])[0]
     shop_url = st.get("top_up_link") or ((contact or {}).get("shop_urls") or [None])[0]
@@ -2188,6 +2223,11 @@ def fact_sheet(dom: str, st: dict[str, Any], qs: list[P.Quote], *, contact: dict
         b2.append(("公开联系方式", contact_html))
     elif isinstance(contact, dict) and contact.get("notice_excerpt"):
         b2.append(("公告联系线索", f'<small>{E(str(contact["notice_excerpt"])[:120])}</small>'))
+    laa = biz.get("last_announcement_at") or st.get("last_announcement_at")
+    if laa:
+        b2.append(("最近公告活跃", f'<code>{E(str(laa)[:10])}</code>'))
+    if biz.get("icp_no"):
+        b2.append(("ICP 备案", f'<code>{E(str(biz["icp_no"])[:32])}</code>'))
     b2.append(("系统版本", f"<code>{E(str(ver)[:40])}</code>" if ver else '<span class="muted">未公开</span>'))
     logins = [(lbl, st.get(k)) for lbl, k in (("GitHub", "github_oauth"), ("Linux.do", "linuxdo_oauth"), ("Telegram", "telegram_oauth"))]
     for lbl, k in (("微信", "wechat_login"), ("OIDC", "oidc_enabled")):

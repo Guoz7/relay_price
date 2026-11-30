@@ -189,6 +189,8 @@ def parse_rdap_domain(rdap: Any, now: datetime) -> dict[str, Any]:
     reg_dt = _parse_iso_dt(events.get("registration") or events.get("registered"))
     exp_dt = _parse_iso_dt(events.get("expiration"))
     age_days = max(0, int((now - reg_dt).total_seconds() // 86400)) if reg_dt else None
+    if age_days is not None and (age_days > 11500 or reg_dt > now):
+        reg_dt, age_days = None, None
     return {
         "domain_registered_at": reg_dt.strftime("%Y-%m-%d") if reg_dt else None,
         "domain_expires_at": exp_dt.strftime("%Y-%m-%d") if exp_dt else None,
@@ -197,27 +199,123 @@ def parse_rdap_domain(rdap: Any, now: datetime) -> dict[str, Any]:
     }
 
 
-def parse_cnnic_whois(txt: str, now: datetime) -> dict[str, Any]:
-    """Extract registration/expiration/registrar from CNNIC port-43 WHOIS output (no PII)."""
+_WHOIS_SERVERS = {
+    "top": "whois.nic.top",
+    "io": "whois.nic.io",
+    "me": "whois.nic.me",
+    "cn": "whois.cnnic.cn",
+    "hk": "whois.hkirc.hk",
+    "de": "whois.denic.de",
+    "cc": "ccwhois.verisign-grs.com",
+    "vip": "whois.nic.vip",
+    "xyz": "whois.nic.xyz",
+    "icu": "whois.nic.icu",
+    "ai": "whois.nic.ai",
+    "org": "whois.publicinterestregistry.org",
+    "com": "whois.verisign-grs.com",
+    "net": "whois.verisign-grs.com",
+    "co": "whois.registry.co",
+    "pro": "whois.nic.pro",
+    "club": "whois.nic.club",
+    "site": "whois.nic.site",
+    "online": "whois.nic.online",
+    "store": "whois.nic.store",
+    "fun": "whois.nic.fun",
+    "space": "whois.nic.space",
+    "tech": "whois.nic.tech",
+    "cloud": "whois.nic.cloud",
+    "dev": "whois.nic.google",
+    "app": "whois.nic.google",
+    "asia": "whois.nic.asia",
+    "info": "whois.nic.info",
+    "biz": "whois.nic.biz",
+    "link": "whois.uniregistry.net",
+    "live": "whois.nic.live",
+    "work": "whois.nic.work",
+    "shop": "whois.nic.shop",
+    "life": "whois.nic.life",
+    "world": "whois.nic.world",
+    "today": "whois.nic.today",
+}
+
+
+def _parse_whois_dt(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    s = re.sub(r"\s+(?:UTC|GMT)\s*$", "", str(raw).strip(), flags=re.I).strip()
+    dt = _parse_iso_dt(s)
+    if dt:
+        return dt
+    for fmt in ("%d-%m-%Y", "%Y.%m.%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S.%f", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(s[:26], fmt).replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+    return None
+
+
+def parse_generic_whois(txt: str, now: datetime) -> dict[str, Any]:
+    """Extract registration date, expiration date, age_days, and registrar from port-43 WHOIS text (no PII)."""
     reg_dt: datetime | None = None
     exp_dt: datetime | None = None
     registrar: str | None = None
-    m_reg = re.search(r"Registration Time:\s*(.+)", txt)
-    m_exp = re.search(r"Expiration Time:\s*(.+)", txt)
-    m_rar = re.search(r"Sponsoring Registrar:\s*(.+)", txt)
-    if m_reg:
-        reg_dt = _parse_iso_dt(m_reg.group(1))
+    for rx in (
+        r"(?:Creation Date|Created On|Created Date|Registration Time|Domain Name Commencement Date|Registered on)\s*:\s*([^\r\n]+)",
+    ):
+        m = re.search(rx, txt or "", re.I)
+        if m:
+            reg_dt = _parse_whois_dt(m.group(1))
+            if reg_dt:
+                break
+    m_exp = re.search(
+        r"(?:Registry Expiry Date|Registrar Registration Expiration Date|Registrar Expiry Date|Expiration Time|Expiry Date|Expiration Date)\s*:\s*([^\r\n]+)",
+        txt or "",
+        re.I,
+    )
     if m_exp:
-        exp_dt = _parse_iso_dt(m_exp.group(1))
+        exp_dt = _parse_whois_dt(m_exp.group(1))
+    m_rar = re.search(r"(?:Sponsoring Registrar|Registrar)\s*:\s*([^\r\n]+)", txt or "", re.I)
     if m_rar:
-        registrar = m_rar.group(1).strip()[:80] or None
+        cand = m_rar.group(1).strip()[:80]
+        if cand and not cand.lower().startswith(("http", "whois.")):
+            registrar = cand
     age_days = max(0, int((now - reg_dt).total_seconds() // 86400)) if reg_dt else None
+    if age_days is not None and (age_days > 11500 or reg_dt > now):
+        reg_dt, age_days = None, None
     return {
         "domain_registered_at": reg_dt.strftime("%Y-%m-%d") if reg_dt else None,
         "domain_expires_at": exp_dt.strftime("%Y-%m-%d") if exp_dt else None,
         "domain_age_days": age_days,
         "registrar": registrar,
     }
+
+
+def parse_cnnic_whois(txt: str, now: datetime) -> dict[str, Any]:
+    """Extract registration/expiration/registrar from CNNIC port-43 WHOIS output (no PII)."""
+    return parse_generic_whois(txt, now)
+
+
+def _whois_port43(root_l: str, now: datetime, host: str | None = None) -> dict[str, Any]:
+    empty = {"domain_registered_at": None, "domain_expires_at": None, "domain_age_days": None, "registrar": None}
+    tld = root_l.rsplit(".", 1)[-1] if "." in root_l else ""
+    whost = host or _WHOIS_SERVERS.get(tld)
+    if not whost:
+        return empty
+    _throttle_host(whost, 0.25)
+    try:
+        with socket.create_connection((whost, 43), timeout=5.0) as sock:
+            sock.sendall((root_l + "\r\n").encode("ascii"))
+            chunks: list[bytes] = []
+            while True:
+                b = sock.recv(2048)
+                if not b:
+                    break
+                chunks.append(b)
+                if sum(len(x) for x in chunks) > 16384:
+                    break
+        return parse_generic_whois(b"".join(chunks).decode("utf-8", "ignore"), now)
+    except Exception:  # noqa: BLE001
+        return empty
 
 
 def _rdap_base_for(root: str, bootstrap: dict[str, str]) -> str | None:
@@ -230,27 +328,13 @@ def _rdap_base_for(root: str, bootstrap: dict[str, str]) -> str | None:
 
 
 def fetch_domain_age_fast(root: str, now: datetime, bootstrap: dict[str, str] | None = None) -> dict[str, Any]:
-    """Query authoritative TLD RDAP (bootstrap -> rdap.org fallback) or CNNIC WHOIS for .cn."""
+    """Query authoritative TLD RDAP (bootstrap -> rdap.org fallback) with port-43 WHOIS fallback."""
     empty = {"domain_registered_at": None, "domain_expires_at": None, "domain_age_days": None, "registrar": None}
     root_l = root.lower().strip(".")
     if not root_l or "." not in root_l:
         return empty
     if root_l.endswith(".cn"):
-        _throttle_host("whois.cnnic.cn", 0.30)
-        try:
-            with socket.create_connection(("whois.cnnic.cn", 43), timeout=5.0) as sock:
-                sock.sendall((root_l + "\r\n").encode("ascii"))
-                chunks: list[bytes] = []
-                while True:
-                    b = sock.recv(2048)
-                    if not b:
-                        break
-                    chunks.append(b)
-                    if sum(len(x) for x in chunks) > 8192:
-                        break
-            return parse_cnnic_whois(b"".join(chunks).decode("utf-8", "ignore"), now)
-        except Exception:  # noqa: BLE001
-            return empty
+        return _whois_port43(root_l, now, "whois.cnnic.cn")
 
     base = _rdap_base_for(root_l, bootstrap or {})
     urls = [f"{base}domain/{root_l}"] if base else []
@@ -272,9 +356,9 @@ def fetch_domain_age_fast(root: str, now: datetime, bootstrap: dict[str, str] | 
                 if parsed.get("domain_age_days") is not None or parsed.get("domain_registered_at"):
                     return parsed
             if code == 404 and url != fallback:
-                return empty  # Authoritative TLD RDAP returned 404; skip slow rdap.org fallback
+                break
             break
-    return empty
+    return _whois_port43(root_l, now)
 
 
 def mined_sources(domains: list[str]) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
@@ -321,7 +405,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--no-network", action="store_true", help="only refresh local signals (sources, local rank CSVs)")
-    ap.add_argument("--rdap-only", action="store_true", help="only backfill/refresh RDAP & CNNIC domain ages (no Tranco)")
+    ap.add_argument("--rdap-only", action="store_true", help="only backfill/refresh RDAP & port-43 WHOIS domain ages (no Tranco)")
+    ap.add_argument("--retry-missing", action="store_true", help="retry previously-checked domains that still lack domain_age_days")
     ap.add_argument("--workers", type=int, default=24)
     ap.add_argument("--checkpoint-every", type=int, default=250)
     ap.add_argument("--deadline", type=float, default=900.0, help="overall seconds for network lookups")
@@ -385,7 +470,7 @@ def main() -> None:
                 ent = intel[d]
                 if ent.get("domain_age_days") is None:
                     rdap_ts = ent.get("rdap_checked_at") if args.rdap_only else ent.get("net_checked_at")
-                    if args.force or not rdap_ts:
+                    if args.force or args.retry_missing or not rdap_ts:
                         missing_roots.add(r)
                     else:
                         try:
