@@ -147,6 +147,16 @@ def _num_val(v: Any) -> float | None:
     return None
 
 
+def _new_user_quota_hint(st: dict[str, Any] | None) -> float | None:
+    if not isinstance(st, dict):
+        return None
+    for k in _NEW_QUOTA_KEYS:
+        val = _num_val(st.get(k))
+        if val is not None and val > 0:
+            return val
+    return None
+
+
 def _find_free_models(raw_snap: dict[str, Any] | None) -> list[str]:
     """Return sorted free non-media model names declared in a raw station pricing snapshot."""
     if not isinstance(raw_snap, dict):
@@ -701,6 +711,9 @@ def probe_one_station(
     acct_entry: dict[str, Any] | None = None,
     key_entry: dict[str, Any] | None = None,
     raw_snap: dict[str, Any] | None = None,
+    email_cfg: dict[str, Any] | None = None,
+    email_router: Any = None,
+    code_timeout: float = 45.0,
     req_factory: Callable[[str, str, float], Any] = _make_station_requester,
     suite_runner: Callable[..., dict[str, Any]] = VM.run_suite,
     models_fetcher: Callable[[str, str, str, float], tuple[int, list[str], str]] = _fetch_v1_models,
@@ -720,16 +733,18 @@ def probe_one_station(
         or (isinstance(acct_entry, dict) and acct_entry.get("username") and acct_entry.get("password"))
     )
 
-    # Pre-gate check on unverified open candidates (strictly zero bypass!)
+    # Pre-gate check on unverified candidates (strictly zero bypass!)
+    detected_gate: str | None = None
+    st_obj: Any = None
     if not has_existing_creds or not st_snap:
         sc, sj, serr = _req("GET", "/api/status")
         if not has_existing_creds and (sc != 200 or not isinstance(sj, dict)):
             return {"domain": domain, "status": "status_err", "reason": str(serr or f"HTTP {sc}")[:80]}
         st_obj = sj.get("data") if isinstance(sj, dict) and isinstance(sj.get("data"), dict) else sj
         if not has_existing_creds:
-            gate = SR.classify_gate(st_obj, sc)
-            if gate != "open_no_verify":
-                return {"domain": domain, "status": "skip_gate", "reason": f"gate={gate}"}
+            detected_gate = SR.classify_gate(st_obj, sc)
+            if detected_gate != "open_no_verify" and not (detected_gate == "email_only_no_turnstile" and email_cfg is not None):
+                return {"domain": domain, "status": "skip_gate", "reason": f"gate={detected_gate}"}
         if isinstance(st_obj, dict):
             checkin_enabled = checkin_enabled or bool(SR._flag(st_obj.get("checkin_enabled")))
             sa = P.sanitize_station_url(st_obj.get("server_address"), domain)
@@ -747,15 +762,42 @@ def probe_one_station(
 
     new_acct: dict[str, Any] | None = None
     if not cred_src and not sys_tok:
-        uname = "radar" + secrets.token_hex(4)
-        pwd = "Rd!" + secrets.token_hex(8)
-        sr_code, sj_reg, serr_reg = _req("POST", "/api/user/register", {"username": uname, "password": pwd, "password2": pwd})
-        msg_r = str((sj_reg or {}).get("message") or serr_reg or f"HTTP {sr_code}")[:100]
-        if sr_code != 200 or not (isinstance(sj_reg, dict) and sj_reg.get("success")):
-            if SR._CAPTCHA_HINT_RE.search(msg_r) or _GATE_ABORT_MSG_RE.search(msg_r):
-                return {"domain": domain, "status": "skip_gate", "reason": f"register_gated: {msg_r}"}
-            return {"domain": domain, "status": "register_err", "reason": msg_r}
-        new_acct = {"username": uname, "password": pwd, "created_at": R.now_iso()}
+        if detected_gate == "email_only_no_turnstile":
+            if email_cfg is None:
+                return {"domain": domain, "status": "skip_gate", "reason": f"gate={detected_gate}"}
+            site_nm = str((st_obj or {}).get("system_name") or st_snap.get("system_name") or "") if isinstance(st_obj, dict) else str(st_snap.get("system_name") or "")
+            reg_res = SR.register_with_email_observer(
+                domain,
+                email_cfg,
+                ua,
+                timeout,
+                code_timeout,
+                site_name=site_nm,
+                email_router=email_router,
+                req_fn=_req,
+            )
+            if not reg_res.get("ok"):
+                if reg_res.get("skipped_captcha"):
+                    return {"domain": domain, "status": "skip_gate", "reason": str(reg_res.get("reason") or "skipped_captcha")}
+                return {"domain": domain, "status": f"email_{reg_res.get('step') or 'err'}", "reason": str(reg_res.get("reason") or "")[:100]}
+            uname = str(reg_res["username"])
+            pwd = str(reg_res["password"])
+            new_acct = {
+                "username": uname,
+                "password": pwd,
+                "email_inbox": str(reg_res.get("inbox") or ""),
+                "created_at": R.now_iso(),
+            }
+        else:
+            uname = "radar" + secrets.token_hex(4)
+            pwd = "Rd!" + secrets.token_hex(8)
+            sr_code, sj_reg, serr_reg = _req("POST", "/api/user/register", {"username": uname, "password": pwd, "password2": pwd})
+            msg_r = str((sj_reg or {}).get("message") or serr_reg or f"HTTP {sr_code}")[:100]
+            if sr_code != 200 or not (isinstance(sj_reg, dict) and sj_reg.get("success")):
+                if SR._CAPTCHA_HINT_RE.search(msg_r) or _GATE_ABORT_MSG_RE.search(msg_r):
+                    return {"domain": domain, "status": "skip_gate", "reason": f"register_gated: {msg_r}"}
+                return {"domain": domain, "status": "register_err", "reason": msg_r}
+            new_acct = {"username": uname, "password": pwd, "created_at": R.now_iso()}
 
     extra: dict[str, str] = {}
     logged_in = False
@@ -1014,9 +1056,14 @@ def collect_targets(
     shard: tuple[int, int] | None = None,
     limit: int = 0,
     only: list[str] | None = None,
+    yield_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """Collect prioritized probe targets (`auth-targets`, `stage1-open`, or `all`), optionally sharded K/N."""
+    """Collect prioritized probe targets (`auth-targets`, `stage1-open`, `stage1-email`, or `all`), optionally sharded K/N."""
     auth_map = R.load_auth_targets()
+    acct_file = DATA / PROBE_ACCOUNTS.name if DATA != (ROOT / "data") and PROBE_ACCOUNTS == (ROOT / "data" / "probe-accounts.local.json") else PROBE_ACCOUNTS
+    acct_map = SR._load_json(acct_file, {})
+    if not isinstance(acct_map, dict):
+        acct_map = {}
     intel = SR._load_json(DATA / "intel.json", {})
     verif_latest = V.load_latest(DATA)
     now_dt = datetime.now(timezone.utc)
@@ -1077,6 +1124,38 @@ def collect_targets(
             prio = (1, 0 if free_m else (1 if checkin else 2), age_v, -n_models, dom)
             cands[dom] = (prio, {"domain": dom, "origin": "stage1-open", "snap": snap, "age": age})
 
+    if source == "stage1-email":
+        for f in sorted(R.RAW.glob("*.json.gz")):
+            dom = f.name[:-8]
+            if dom in cands:
+                continue
+            if not include_done and (dom in auth_map or dom in acct_map):
+                continue
+            snap = _load_raw_snap(dom)
+            if not snap:
+                continue
+            sysn = str(snap.get("system") or "unknown").lower()
+            if sysn not in ("new-api", "one-api-legacy", "unknown"):
+                continue
+            st = snap.get("status") if isinstance(snap.get("status"), dict) else {}
+            if (
+                SR._flag(st.get("register_enabled")) is False
+                or SR._flag(st.get("password_register_enabled")) is False
+                or SR._flag(st.get("turnstile_check")) is True
+                or SR._flag(st.get("email_verification")) is not True
+            ):
+                continue
+            free_m = _find_free_models(snap)
+            checkin = bool(SR._flag(st.get("checkin_enabled")))
+            q_hint = _new_user_quota_hint(st)
+            if yield_only and not (free_m or checkin or (q_hint is not None and q_hint > 0)):
+                continue
+            n_models = len(((snap.get("pricing") or {}).get("data") or []))
+            age = (intel.get(dom) or {}).get("domain_age_days")
+            age_v = -int(age) if isinstance(age, (int, float)) else 0
+            prio = (1, 0 if free_m else (1 if checkin else 2), age_v, -n_models, dom)
+            cands[dom] = (prio, {"domain": dom, "origin": "stage1-email", "snap": snap, "age": age})
+
     ordered = [item for _, item in sorted(cands.values(), key=lambda x: x[0])]
     if only:
         want = {R.norm_domain(x) for x in only if R.norm_domain(x)}
@@ -1128,19 +1207,27 @@ def cmd_run(args: argparse.Namespace) -> None:
     cfg = R.load_config()
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
     shard = _parse_shard(getattr(args, "shard", None))
+    email_cfg: dict[str, Any] | None = None
+    if args.source == "stage1-email":
+        email_cfg = SR.load_email_observer()
+        if not email_cfg:
+            print(json.dumps({"attempted": 0, "error": "email-observer.local.json / RELAY_EMAIL_OBSERVER_JSON not configured"}, ensure_ascii=False))
+            return
     targets = collect_targets(
         args.source,
         include_done=args.force,
         shard=shard,
         limit=args.limit,
         only=args.only,
+        yield_only=bool(getattr(args, "yield_only", False)),
     )
     if not targets:
         print(json.dumps({"attempted": 0, "shard": args.shard, "message": "0 targets to probe"}, ensure_ascii=False))
         return
 
     auth_map = R.load_auth_targets()
-    acct_map = SR._load_json(PROBE_ACCOUNTS, {})
+    acct_file = DATA / PROBE_ACCOUNTS.name if DATA != (ROOT / "data") and PROBE_ACCOUNTS == (ROOT / "data" / "probe-accounts.local.json") else PROBE_ACCOUNTS
+    acct_map = SR._load_json(acct_file, {})
     if not isinstance(acct_map, dict):
         acct_map = {}
     key_map = SR._load_json(PROBE_KEYS, {})
@@ -1161,8 +1248,20 @@ def cmd_run(args: argparse.Namespace) -> None:
         shard_accts = acct_map
         shard_keys = key_map
 
+    eff_workers = max(1, int(args.workers))
+    use_gmail_router = False
+    if email_cfg is not None:
+        is_mcp = str(email_cfg.get("mode") or "").lower() == "email_mcp"
+        conn = str(email_cfg.get("connection") or "").lower()
+        is_gmail_mcp = is_mcp and (conn == "gmail" or email_cfg.get("action_prefix") == "gmail")
+        single_inbox = is_mcp and not email_cfg.get("plus_alias") and not str(email_cfg.get("catchall_domain") or "").strip()
+        if single_inbox:
+            eff_workers = 1
+        elif is_gmail_mcp:
+            use_gmail_router = True
+
     print(
-        f"auto-probe: running {len(targets)} stations (source={args.source}, workers={args.workers}, shard={args.shard or 'none'})",
+        f"auto-probe: running {len(targets)} stations (source={args.source}, workers={eff_workers}, shard={args.shard or 'none'})",
         flush=True,
     )
     t0 = time.time()
@@ -1170,52 +1269,63 @@ def cmd_run(args: argparse.Namespace) -> None:
     probe_recs: list[dict[str, Any]] = []
     outcomes: list[dict[str, Any]] = []
     lock = threading.Lock()
+    code_timeout = float(getattr(args, "code_timeout", 45.0) or 45.0)
 
-    def _run_one(item: dict[str, Any]) -> dict[str, Any]:
-        dom = item["domain"]
-        return probe_one_station(
-            dom,
-            ua=ua,
-            timeout=args.timeout,
-            auth_entry=auth_map.get(dom),
-            acct_entry=acct_map.get(dom),
-            key_entry=key_map.get(dom),
-            raw_snap=item.get("snap"),
-        )
+    def _run_pool(email_router: Any = None) -> None:
+        def _run_one(item: dict[str, Any]) -> dict[str, Any]:
+            dom = item["domain"]
+            return probe_one_station(
+                dom,
+                ua=ua,
+                timeout=args.timeout,
+                auth_entry=auth_map.get(dom),
+                acct_entry=acct_map.get(dom),
+                key_entry=key_map.get(dom),
+                raw_snap=item.get("snap"),
+                email_cfg=email_cfg,
+                email_router=email_router,
+                code_timeout=code_timeout,
+            )
 
-    with R.nowait_pool(max(1, args.workers)) as ex:
-        futs = {ex.submit(_run_one, it): it["domain"] for it in targets}
-        for i, fut in enumerate(R.safe_completed(futs, args.deadline), 1):
-            dom = futs[fut]
-            try:
-                res = fut.result()
-            except Exception as e:  # noqa: BLE001
-                res = {"domain": dom, "status": "exception", "reason": type(e).__name__}
+        with R.nowait_pool(eff_workers) as ex:
+            futs = {ex.submit(_run_one, it): it["domain"] for it in targets}
+            for i, fut in enumerate(R.safe_completed(futs, args.deadline), 1):
+                dom = futs[fut]
+                try:
+                    res = fut.result()
+                except Exception as e:  # noqa: BLE001
+                    res = {"domain": dom, "status": "exception", "reason": type(e).__name__}
 
-            with lock:
-                if isinstance(res.get("account"), dict):
-                    shard_accts[dom] = res["account"]
-                if isinstance(res.get("key_info"), dict):
-                    shard_keys[dom] = res["key_info"]
-                if isinstance(res.get("verif_event"), dict):
-                    verif_events.append(res["verif_event"])
-                if isinstance(res.get("probe_rec"), dict):
-                    probe_recs.append(res["probe_rec"])
-                outcomes.append({
-                    "domain": dom,
-                    "status": res.get("status"),
-                    "verdict": res.get("verdict"),
-                    "model": res.get("model"),
-                    "group": res.get("group"),
-                    "quota": res.get("quota"),
-                    "reason": str(res.get("reason") or "")[:140],
-                    "metrics": res.get("metrics") or {},
-                })
-                if i % 25 == 0 or i == len(targets):
-                    _write_json(acct_out_path, shard_accts)
-                    _write_json(key_out_path, shard_keys)
-                    cnt = Counter(o["status"] for o in outcomes)
-                    print(f"  [{i}/{len(targets)}] {time.time() - t0:.1f}s {dict(cnt.most_common(6))}", flush=True)
+                with lock:
+                    if isinstance(res.get("account"), dict):
+                        shard_accts[dom] = res["account"]
+                    if isinstance(res.get("key_info"), dict):
+                        shard_keys[dom] = res["key_info"]
+                    if isinstance(res.get("verif_event"), dict):
+                        verif_events.append(res["verif_event"])
+                    if isinstance(res.get("probe_rec"), dict):
+                        probe_recs.append(res["probe_rec"])
+                    outcomes.append({
+                        "domain": dom,
+                        "status": res.get("status"),
+                        "verdict": res.get("verdict"),
+                        "model": res.get("model"),
+                        "group": res.get("group"),
+                        "quota": res.get("quota"),
+                        "reason": str(res.get("reason") or "")[:140],
+                        "metrics": res.get("metrics") or {},
+                    })
+                    if i % 20 == 0 or i == len(targets):
+                        _write_json(acct_out_path, shard_accts)
+                        _write_json(key_out_path, shard_keys)
+                        cnt = Counter(o["status"] for o in outcomes)
+                        print(f"  [{i}/{len(targets)}] {time.time() - t0:.1f}s {dict(cnt.most_common(6))}", flush=True)
+
+    if use_gmail_router and email_cfg is not None:
+        with SR.GmailInboxRouter(email_cfg) as router:
+            _run_pool(email_router=router)
+    else:
+        _run_pool(email_router=None)
 
     _write_json(acct_out_path, shard_accts)
     _write_json(key_out_path, shard_keys)
@@ -1317,13 +1427,15 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     rn = sub.add_parser("run", help="concurrently auto-register, mint API keys, and run live model checks")
-    rn.add_argument("--source", choices=("auth-targets", "stage1-open", "all"), default="all")
+    rn.add_argument("--source", choices=("auth-targets", "stage1-open", "stage1-email", "all"), default="all")
     rn.add_argument("--workers", type=int, default=16)
     rn.add_argument("--timeout", type=float, default=10.0)
+    rn.add_argument("--code-timeout", type=float, default=45.0)
     rn.add_argument("--deadline", type=float, default=420.0)
     rn.add_argument("--limit", type=int, default=0)
     rn.add_argument("--only", nargs="*")
     rn.add_argument("--shard", default=None, help="deterministic shard K/N e.g. 0/4")
+    rn.add_argument("--yield-only", action="store_true", help="for stage1-email: filter to free-model/checkin/new-user-quota targets")
     rn.add_argument("--force", action="store_true", help="re-probe domains even if self_probe < 7d exists")
     rn.set_defaults(func=cmd_run)
 

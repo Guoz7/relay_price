@@ -303,6 +303,193 @@ class StationRegistryTests(unittest.TestCase):
             finally:
                 SR.EMAIL_OBSERVER_FILE = old_ef
 
+    def test_poll_email_mcp_code_gmail_openconnector_fields_and_strict_alias(self):
+        from unittest import mock
+
+        cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "gmail",
+            "email": "guozq777@gmail.com",
+            "plus_alias": True,
+        }
+        known = {"INBOX": {"msg-old"}}
+
+        def fake_action(_cfg, action, inp, timeout=25.0):
+            self.assertEqual(action, "gmail.fetch_emails")
+            return {
+                "success": True,
+                "data": {
+                    "messages": [
+                        {
+                            "messageId": "msg-wrong",
+                            "to": "guozq777+obsother@gmail.com",
+                            "sender": "noreply@other.com",
+                            "subject": "Verification Code",
+                            "messageText": "Your verification code is 111111",
+                        },
+                        {
+                            "messageId": "msg-match",
+                            "to": "Observer <guozq777+obsabc123@gmail.com>",
+                            "sender": "noreply@docode.cc",
+                            "subject": "DoCode Register",
+                            "preview": {"body": "您的验证码是 847291，5 分钟内有效"},
+                        },
+                    ]
+                },
+            }
+
+        with mock.patch.object(SR, "_email_mcp_action", side_effect=fake_action):
+            code, backups = SR.poll_email_mcp_code(
+                cfg,
+                "guozq777+obsabc123@gmail.com",
+                "docode.cc",
+                timeout_s=5.0,
+                poll_interval=0.1,
+                known_uids=known,
+                initial_delay=0.0,
+            )
+        self.assertEqual(code, "847291")
+        self.assertEqual(backups, [])
+        self.assertIn("msg-match", known["INBOX"])
+        self.assertNotIn("msg-wrong", known["INBOX"])
+
+    def test_gmail_inbox_router_concurrent_exact_routing_zero_crosstalk(self):
+        import concurrent.futures
+
+        cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "gmail",
+            "email": "guozq777@gmail.com",
+            "plus_alias": True,
+        }
+        poll_phase = {"n": 0}
+
+        def fake_action(_cfg, action, inp, timeout=25.0):
+            if action == "gmail.fetch_emails":
+                if inp.get("detail") == "ids":
+                    return {"success": True, "data": {"messages": [{"messageId": "m0", "threadId": "t0"}]}}
+                poll_phase["n"] += 1
+                if poll_phase["n"] >= 1:
+                    return {
+                        "success": True,
+                        "data": {
+                            "messages": [
+                                {"messageId": "m0", "to": "guozq777@gmail.com", "subject": "old"},
+                                {"messageId": "m1", "to": "guozq777+obsworker1@gmail.com", "subject": "A code"},
+                                {"messageId": "m2", "to": "User <guozq777+obsworker2@gmail.com>", "subject": "B code"},
+                            ]
+                        },
+                    }
+            if action == "gmail.get_message":
+                mid = inp["messageId"]
+                if mid == "m1":
+                    return {"success": True, "data": {"subject": "A", "body": "您的验证码是 135790"}}
+                if mid == "m2":
+                    return {"success": True, "data": {"subject": "B", "body": "Your verification code is 246810"}}
+            return None
+
+        with SR.GmailInboxRouter(cfg, poll_interval=0.05, action_fn=fake_action) as router:
+            router.register_waiter("guozq777+obsworker1@gmail.com")
+            router.register_waiter("guozq777+obsworker2@gmail.com")
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+                f1 = ex.submit(router.wait_code, "guozq777+obsworker1@gmail.com", 3.0)
+                f2 = ex.submit(router.wait_code, "guozq777+obsworker2@gmail.com", 3.0)
+                c1, _ = f1.result()
+                c2, _ = f2.result()
+        self.assertEqual(c1, "135790")
+        self.assertEqual(c2, "246810")
+
+    def test_gmail_dot_variant_and_qq_fallback_on_whitelist_rejection(self):
+        import urllib.parse
+        from unittest import mock
+
+        dots = [SR.gmail_dot_variant("guozq777@gmail.com", i) for i in range(1, 5)]
+        self.assertEqual(len(set(dots)), 4)
+        for d in dots:
+            self.assertNotIn("+", d)
+            self.assertTrue(d.endswith("@gmail.com"))
+
+        email_cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "gmail",
+            "email": "guozq777@gmail.com",
+            "plus_alias": True,
+            "dot_alias_fallback": True,
+            "fallback": {
+                "mode": "email_mcp",
+                "runtime_url": "http://127.0.0.1:3847",
+                "token": "tok",
+                "connection": "qq",
+                "email": "547366488@qq.com",
+                "plus_alias": False,
+                "folders": ["INBOX", "Junk"],
+            },
+        }
+        seen_recips: list[str] = []
+
+        def fake_req_dot(_method, path, payload=None, extra=None):
+            if path.startswith("/api/verification"):
+                em = urllib.parse.unquote(path.split("email=", 1)[1])
+                seen_recips.append(em)
+                if "+" in em:
+                    return 400, {"success": False, "message": "邮箱格式不正确，不能包含 +"}, ""
+                return 200, {"success": True}, ""
+            if path == "/api/user/register":
+                self.assertNotIn("+", payload["email"])
+                self.assertEqual(payload["verification_code"], "909090")
+                return 200, {"success": True}, ""
+            return 404, {}, ""
+
+        class DummyRouter:
+            def __init__(self):
+                self.registered = []
+
+            def next_dot_alias(self):
+                return "g.uozq777@gmail.com"
+
+            def register_waiter(self, r):
+                self.registered.append(r)
+
+            def unregister_waiter(self, r):
+                pass
+
+            def wait_code(self, r, timeout_s=45.0):
+                return ("909090", []) if r == "g.uozq777@gmail.com" else (None, [])
+
+        r_dot = SR.register_with_email_observer(
+            "dot.test", email_cfg, "UA", 5.0, email_router=DummyRouter(), req_fn=fake_req_dot,
+        )
+        self.assertTrue(r_dot["ok"])
+        self.assertEqual(r_dot["email"], "g.uozq777@gmail.com")
+        self.assertEqual(len(seen_recips), 2)
+
+        def fake_req_qq(_method, path, payload=None, extra=None):
+            if path.startswith("/api/verification"):
+                em = urllib.parse.unquote(path.split("email=", 1)[1])
+                if em.endswith("@gmail.com"):
+                    return 400, {"success": False, "message": "仅支持 QQ/163 邮箱域名白名单"}, ""
+                self.assertEqual(em, "547366488@qq.com")
+                return 200, {"success": True}, ""
+            if path == "/api/user/register":
+                self.assertEqual(payload["email"], "547366488@qq.com")
+                self.assertEqual(payload["verification_code"], "515151")
+                return 200, {"success": True}, ""
+            return 404, {}, ""
+
+        with mock.patch.object(SR, "_snapshot_email_mcp_uids", return_value={"INBOX": set(), "Junk": set()}):
+            with mock.patch.object(SR, "poll_email_mcp_code", return_value=("515151", [])):
+                r_qq = SR.register_with_email_observer(
+                    "qqonly.test", email_cfg, "UA", 5.0, email_router=DummyRouter(), req_fn=fake_req_qq,
+                )
+        self.assertTrue(r_qq["ok"])
+        self.assertEqual(r_qq["inbox"], "qq")
+
 
 if __name__ == "__main__":
     unittest.main()

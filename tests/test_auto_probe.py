@@ -288,6 +288,96 @@ class AutoProbeTests(unittest.TestCase):
         self.assertIn("生图专用分组", groups[2:])
         self.assertIn("NWSF生图", groups[2:])
 
+    def test_stage1_email_collect_targets_yield_filter_and_probe_flow(self):
+        import gzip
+        import urllib.parse
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            raw = root / "raw"
+            raw.mkdir()
+            with gzip.open(raw / "yield.test.json.gz", "wt", encoding="utf-8") as fh:
+                json.dump({"system": "new-api", "status": {"turnstile_check": False, "email_verification": True, "checkin_enabled": True}, "pricing": {"data": [{"model_name": "deepseek-v4.1-flash", "quota_type": 0, "model_ratio": 0.1}]}}, fh)
+            with gzip.open(raw / "noyield.test.json.gz", "wt", encoding="utf-8") as fh:
+                json.dump({"system": "new-api", "status": {"turnstile_check": False, "email_verification": True, "checkin_enabled": False}, "pricing": {"data": [{"model_name": "gpt-4o", "quota_type": 0, "model_ratio": 1.0}]}}, fh)
+
+            old_raw, old_data, old_at = AP.R.RAW, AP.DATA, AP.R.AUTH_TARGETS
+            try:
+                AP.R.RAW = raw
+                AP.DATA = root
+                AP.R.AUTH_TARGETS = root / "missing.json"
+                all_em = [t["domain"] for t in AP.collect_targets("stage1-email", include_done=True)]
+                only_y = [t["domain"] for t in AP.collect_targets("stage1-email", include_done=True, yield_only=True)]
+                self.assertEqual(set(all_em), {"yield.test", "noyield.test"})
+                self.assertEqual(only_y, ["yield.test"])
+            finally:
+                AP.R.RAW, AP.DATA, AP.R.AUTH_TARGETS = old_raw, old_data, old_at
+
+        email_cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "gmail",
+            "email": "guozq777@gmail.com",
+            "plus_alias": True,
+        }
+
+        class DummyRouter:
+            def register_waiter(self, _r): pass
+            def unregister_waiter(self, _r): pass
+            def wait_code(self, _r, timeout_s=45.0):
+                return "314159", []
+
+        checked_in = {"done": False}
+
+        def fake_email_req_factory(domain, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                if path == "/api/status":
+                    if "cap" in domain:
+                        return 200, {"success": True, "data": {"turnstile_check": True, "email_verification": True}}, ""
+                    return 200, {"success": True, "data": {"system_name": "MailRelay", "turnstile_check": False, "email_verification": True, "checkin_enabled": True}}, ""
+                if path.startswith("/api/verification"):
+                    return 200, {"success": True}, ""
+                if path == "/api/user/register":
+                    self.assertEqual(payload["verification_code"], "314159")
+                    self.assertIn("+obs", payload["email"])
+                    return 200, {"success": True}, ""
+                if path == "/api/user/login":
+                    return 200, {"success": True, "data": {"user": {"id": 3}, "access_token": "eyJ_OK"}}, ""
+                if path == "/api/user/self":
+                    return 200, {"success": True, "data": {"id": 3, "quota": 100000 if checked_in["done"] else 0, "group": "default"}}, ""
+                if path == "/api/user/checkin":
+                    checked_in["done"] = True
+                    return 200, {"success": True}, ""
+                if path == "/api/token/" and method == "POST":
+                    return 200, {"success": True, "data": {"id": 5, "key": "sk-MAIL_OBS_KEY_0123456789ABCDEFGH"}}, ""
+                if path == "/api/user/logout":
+                    return 200, {"success": True}, ""
+                return 200, {"success": True, "data": {"items": []}}, ""
+            return _req
+
+        def fake_suite(base_url, api_key, model, protocol="auto", checks=None, **kw):
+            if checks == ["fingerprint"]:
+                return {"upstream_calls": 1, "results": [{"id": "fingerprint", "status": "pass", "ms": 120, "telemetry": {"ttfb_ms": 60}, "evidence": {"http_status": 200, "math_ok": True, "echo_ok": True, "returned_model": model}}]}
+            return {"upstream_calls": 1, "results": [{"id": "tool", "status": "pass", "ms": 110, "evidence": {}}]}
+
+        res_cap = AP.probe_one_station(
+            "cap.test", ua="UA", email_cfg=email_cfg, email_router=DummyRouter(), req_factory=fake_email_req_factory,
+        )
+        self.assertEqual(res_cap["status"], "skip_gate")
+
+        res_ok = AP.probe_one_station(
+            "mailok.test",
+            ua="UA",
+            email_cfg=email_cfg,
+            email_router=DummyRouter(),
+            req_factory=fake_email_req_factory,
+            models_fetcher=lambda *a: (200, ["deepseek-v4.1-flash"], ""),
+            suite_runner=fake_suite,
+        )
+        self.assertEqual(res_ok["verdict"], "authentic")
+        self.assertEqual(res_ok["account"]["email_inbox"], "gmail")
+
 
 if __name__ == "__main__":
     unittest.main()

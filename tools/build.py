@@ -38,6 +38,7 @@ import calc_page  # noqa: E402
 import charts as CH  # noqa: E402
 import compare_page as CP  # noqa: E402
 import consumer as CM  # noqa: E402
+import contacts as CT  # noqa: E402
 import dashboard as DB  # noqa: E402
 import en_page  # noqa: E402
 import export_readme  # noqa: E402
@@ -1425,6 +1426,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     index_min_st = int(cfg.get("index_min_stations", 10))
 
     intel = psl.sanitize_intel(load_json(DATA / "intel.json", {}))
+    contacts_map = CT.load_contacts(DATA)
     probe_map = probes.load_probe_summary(DATA)
     verif_map = V.load_latest(DATA)
     for dom, st in stations.items():
@@ -1495,7 +1497,8 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     build_model_pages(site, model_pages, stations, cfg, specs, benchmarks=benchmarks)
     market_px = flagship_market(by_model, specs, cfg)
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
-                        reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx, verif_map=verif_map)
+                        reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx, verif_map=verif_map,
+                        contacts_map=contacts_map)
     build_closed_station_pages(site, closed_stations, verif_map=verif_map)
     fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks, verif_map=verif_map)
     build_changes(site, changes, stations, model_pages)
@@ -2109,7 +2112,38 @@ def _fs_rows(rows: list[tuple[str, str]]) -> str:
     return "".join(f"<div><dt>{E(k)}</dt><dd>{v}</dd></div>" for k, v in rows)
 
 
-def fact_sheet(dom: str, st: dict[str, Any], qs: list[P.Quote]) -> str:
+def _contact_badges(contact: dict[str, Any] | None) -> str:
+    if not isinstance(contact, dict) or not contact:
+        return ""
+    parts: list[str] = []
+    for g in (contact.get("qq_groups") or [])[:2]:
+        if str(g).startswith("http"):
+            parts.append(f'<a class="ext" href="{E(g)}" rel="noopener noreferrer nofollow" target="_blank">QQ群</a>')
+        else:
+            parts.append(f'<span class="badge">QQ群 {E(g)}</span>')
+    for q in (contact.get("qq_accounts") or [])[:2]:
+        if str(q).startswith("http"):
+            parts.append(f'<a class="ext" href="{E(q)}" rel="noopener noreferrer nofollow" target="_blank">客服QQ</a>')
+        else:
+            parts.append(f'<span class="badge">客服QQ {E(q)}</span>')
+    for u in (contact.get("telegram") or [])[:2]:
+        lbl = str(u).rsplit("/", 1)[-1][:24]
+        parts.append(f'<a class="ext" href="{E(u)}" rel="noopener noreferrer nofollow" target="_blank">TG {E(lbl)}</a>')
+    for w in (contact.get("wechat") or [])[:2]:
+        if str(w).startswith("http"):
+            parts.append(f'<a class="ext" href="{E(w)}" rel="noopener noreferrer nofollow" target="_blank">微信客服</a>')
+        else:
+            parts.append(f'<span class="badge">微信 {E(w)}</span>')
+    for u in (contact.get("discord") or [])[:1]:
+        parts.append(f'<a class="ext" href="{E(u)}" rel="noopener noreferrer nofollow" target="_blank">Discord</a>')
+    for em in (contact.get("emails") or [])[:2]:
+        parts.append(f'<a class="ext" href="mailto:{E(em)}">{E(em)}</a>')
+    for u in (contact.get("support_urls") or [])[:2]:
+        parts.append(f'<a class="ext" href="{E(u)}" rel="noopener noreferrer nofollow" target="_blank">客服 / 工单</a>')
+    return " ".join(parts[:6])
+
+
+def fact_sheet(dom: str, st: dict[str, Any], qs: list[P.Quote], *, contact: dict[str, Any] | None = None) -> str:
     """Fixed-slot 4-block station spec sheet (计费汇率 / 接入入口 / 账号风控 / 协议缓存); optional rows only when present."""
     tp = st.get("topup_price")
     fx = st.get("usd_exchange_rate")
@@ -2140,13 +2174,20 @@ def fact_sheet(dom: str, st: dict[str, Any], qs: list[P.Quote]) -> str:
     if st.get("enable_online_topup") is not None:
         b1.append(("在线充值", "已开启" if st["enable_online_topup"] else "未开启"))
     ver = st.get("version")
+    doc_url = st.get("docs_link") or ((contact or {}).get("docs_urls") or [None])[0]
+    shop_url = st.get("top_up_link") or ((contact or {}).get("shop_urls") or [None])[0]
     b2 = [
         ("API Base URL", f"<code>{E(st['server_address'])}</code>" if st.get("server_address")
          else f'<span class="muted">未公开</span> <small>可先试 <code>https://{E(dom)}</code></small>'),
-        ("文档链接", _fs_link(st.get("docs_link"))),
+        ("文档链接", _fs_link(doc_url)),
     ]
-    if st.get("top_up_link"):
-        b2.append(("充值入口", _fs_link(st.get("top_up_link"))))
+    if shop_url:
+        b2.append(("充值 / 购卡入口" if not st.get("top_up_link") else "充值入口", _fs_link(shop_url)))
+    contact_html = _contact_badges(contact)
+    if contact_html:
+        b2.append(("公开联系方式", contact_html))
+    elif isinstance(contact, dict) and contact.get("notice_excerpt"):
+        b2.append(("公告联系线索", f'<small>{E(str(contact["notice_excerpt"])[:120])}</small>'))
     b2.append(("系统版本", f"<code>{E(str(ver)[:40])}</code>" if ver else '<span class="muted">未公开</span>'))
     logins = [(lbl, st.get(k)) for lbl, k in (("GitHub", "github_oauth"), ("Linux.do", "linuxdo_oauth"), ("Telegram", "telegram_oauth"))]
     for lbl, k in (("微信", "wechat_login"), ("OIDC", "oidc_enabled")):
@@ -2369,6 +2410,7 @@ def build_station_pages(
     market_dims: dict[str, float] | None = None, market_px: dict[str, dict[str, Any]] | None = None,
     cx: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
+    contacts_map: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     now = site.now
     market_px = market_px or {}
@@ -2376,6 +2418,7 @@ def build_station_pages(
     stability_map = stability_map or {}
     reviews_map = reviews_map or {}
     verif_map = verif_map or {}
+    contacts_map = contacts_map or {}
     chg_by_dom: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c in sorted(changes, key=lambda x: x.get("run_at") or "", reverse=True):
         if len(chg_by_dom[c["domain"]]) < 15:
@@ -2453,6 +2496,10 @@ def build_station_pages(
             raw_kv.append(("接口类型", E(ep_txt)))
         if fam_txt:
             raw_kv.append(("型号分布", E(fam_txt)))
+        st_contact = contacts_map.get(dom)
+        contact_row_html = _contact_badges(st_contact)
+        if contact_row_html:
+            raw_kv.append(("公开联系方式", contact_row_html))
         if srcs:
             raw_kv.append(("收录来源", E("、".join(srcs[:8])) + ("…" if len(srcs) > 8 else "")))
         raw_kv_html = '<dl class="raw-kv">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in raw_kv) + "</dl>"
@@ -2472,7 +2519,7 @@ def build_station_pages(
                          "给进阶用户核对：站点基础信息、原始规格、全部分组倍率、调价记录与评分原始证据，默认收起",
                          raw_kv_html
                          + '<details class="adv-drawer"><summary>给进阶用户核对：站点原始规格参数（充值汇率、额度单位、API 地址、风控项）</summary>'
-                         + fact_sheet(dom, st, qs) + '</details>'
+                         + fact_sheet(dom, st, qs, contact=st_contact) + '</details>'
                          + f'<details class="groups"><summary>全部分组倍率与自认标签（{len(groups)}）</summary>'
                          '<div class="tbl-wrap"><table class="plain"><thead><tr><th>分组</th><th class="n">倍率</th><th>状态 / 提醒</th>'
                          f'<th>通俗解释</th><th>站点原文说明</th></tr></thead><tbody>{g_rows}</tbody></table></div></details>'
