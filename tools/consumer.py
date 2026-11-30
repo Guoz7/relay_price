@@ -467,7 +467,14 @@ GROUP_TYPES: tuple[tuple[re.Pattern[str], str, str], ...] = (
      "阶段性低价分组，注意留意是否限模型或后续调回原价"),
 )
 GROUP_DEFAULT = ("常规按量组", "按实际对话字数计费")
-CAVEAT_TYPES = {"自称逆向/反代": "逆向线路", "自称Kiro": "工具特惠线", "自称Cursor": "工具特惠线", "特惠/限时分组": "特惠促销线"}
+CAVEAT_TYPES = {
+    "自称逆向/反代": "逆向线路",
+    "自称Kiro": "工具特惠线",
+    "自称Cursor": "工具特惠线",
+    "自称账号/订阅池": "工具特惠线",
+    "自称CLI渠道": "工具特惠线",
+    "特惠/限时分组": "特惠促销线",
+}
 
 
 def explain_group(name: str, desc: str = "", caveats: Iterable[str] = ()) -> tuple[str, str]:

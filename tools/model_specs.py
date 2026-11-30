@@ -32,7 +32,7 @@ PREFERRED_PROVIDERS = (
     "anthropic", "openai", "google", "deepseek", "xai",
     "alibaba-cn", "alibaba", "zhipuai", "zhipu",
     "moonshotai-cn", "moonshotai", "minimax-cn", "minimax",
-    "volcengine", "mistral", "cohere",
+    "volcengine", "xiaomi", "mistral", "cohere",
 )
 
 # Strictly verified (model_prefixes, allowed_1p_providers, human_vendor_label)
@@ -47,6 +47,7 @@ FIRST_PARTY_OWNERS: tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...] = (
     (("minimax-", "abab"), ("minimax-cn", "minimax"), "MiniMax 官网"),
     (("qwen", "qwq"), ("alibaba-cn", "alibaba", "dashscope"), "阿里云百炼"),
     (("doubao-",), ("volcengine",), "火山引擎方舟"),
+    (("mimo-",), ("xiaomi",), "小米 MiMo 官网"),
     (("mistral", "codestral", "pixtral", "ministral", "devstral", "magistral"), ("mistral",), "Mistral 官网"),
     (("command-", "c4ai-"), ("cohere",), "Cohere 官网"),
 )
@@ -63,6 +64,7 @@ PRICE_CLEAR_FIELDS = (
     "in_cny", "out_cny", "cache_cny",
     "peak_in_cny", "peak_out_cny", "peak_cache_cny",
     "currency", "vendor_label", "pricing_note", "source_url", "price_verified",
+    "promo_until", "post_promo_in_usd", "post_promo_out_usd",
 )
 
 
@@ -114,14 +116,15 @@ def load_official_prices(path: Path | None = None) -> dict[str, dict[str, Any]]:
             "currency": str(info.get("currency") or ("CNY" if info.get("in_cny") is not None else "USD")).upper(),
         }
         for fld in (
-            "vendor_label", "pricing_note", "source_url",
+            "vendor_label", "pricing_note", "source_url", "promo_until",
             "in_cny", "out_cny", "cache_cny",
             "peak_in_cny", "peak_out_cny", "peak_cache_cny",
             "in_usd", "out_usd", "cache_usd",
+            "post_promo_in_usd", "post_promo_out_usd",
         ):
             val = info.get(fld)
             if val is not None:
-                base[fld] = float(val) if fld.endswith(("_cny", "_usd")) and isinstance(val, (int, float)) else val
+                base[fld] = float(val) if (fld.endswith(("_cny", "_usd")) and isinstance(val, (int, float))) else val
         out[k] = dict(base)
         for alias in info.get("aliases") or []:
             ak = str(alias or "").strip().lower()
@@ -337,8 +340,9 @@ def normalize_openrouter(raw: Any) -> dict[str, dict[str, Any]]:
 
 _COPY_PRICE_FIELDS = (
     "provider", "source", "price_verified", "currency", "vendor_label",
-    "pricing_note", "source_url",
+    "pricing_note", "source_url", "promo_until",
     "in_usd", "out_usd", "cache_usd",
+    "post_promo_in_usd", "post_promo_out_usd",
     "in_cny", "out_cny", "cache_cny",
     "peak_in_cny", "peak_out_cny", "peak_cache_cny",
 )
@@ -349,11 +353,18 @@ def _alias_candidates(k: str) -> list[str]:
         re.sub(r"(?<=\d)\.(?=\d)", "-", k),
         re.sub(r"(?<=\d)-(?=\d)", ".", k),
     ]
-    if not k.endswith("-preview"):
+    if k.endswith("-preview"):
+        cands.append(k[:-8])
+    else:
         cands.append(f"{k}-preview")
+    if k.startswith("claude-"):
+        if k.endswith("-thinking"):
+            cands.append(k[:-9])
+        elif k.endswith("-think"):
+            cands.append(k[:-6])
     out: list[str] = []
     for c in cands:
-        if c != k and c not in out:
+        if c and c != k and c not in out:
             out.append(c)
     return out
 
@@ -477,6 +488,11 @@ def main() -> None:
         print(f"warn: openrouter models fetch failed: {e}", file=sys.stderr)
     md = normalize_models_dev(md_raw)
     ll = normalize_litellm(ll_raw)
+    if ll_raw is None and OUT.exists():
+        # Preserve verified 1P LiteLLM specs already cached on disk when transient TLS drops hit raw.githubusercontent.com
+        for k, sp in load_model_specs(DATA).items():
+            if isinstance(sp, dict) and sp.get("source") == "litellm" and sp.get("price_verified") and is_official_price_provider(k, sp.get("provider")):
+                ll[k] = dict(sp)
     or_specs = normalize_openrouter(or_raw)
     official = load_official_prices(OFFICIAL_PRICES_FILE)
 

@@ -18,7 +18,7 @@ MULTI_LEVEL_TLDS: frozenset[str] = frozenset({
     "co.uk", "org.uk", "me.uk", "co.jp", "ne.jp", "or.jp",
     "com.hk", "com.tw", "org.tw", "com.sg", "com.au", "co.kr", "co.nz", "co.in",
     "com.br", "com.mx", "com.tr", "com.my", "com.vn", "co.id", "my.id", "web.id", "biz.id",
-    "it.com", "eu.org", "us.kg", "edu.kg", "xx.kg", "dpdns.org", "qzz.io", "indevs.in",
+    "it.com", "eu.org", "eu.cc", "pp.ua", "us.kg", "edu.kg", "xx.kg", "dpdns.org", "qzz.io", "indevs.in",
     "uk.com", "us.com", "cn.com", "de.com", "jp.net", "ru.com", "br.com", "sa.com", "uk.net", "gb.net", "za.com",
     "ggff.net", "de5.net", "cc.cd", "us.ci",
 } | {f"{p}.cn" for p in CN_PROVINCES})

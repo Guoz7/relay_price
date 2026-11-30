@@ -366,6 +366,8 @@ def is_reliable_rec(q: P.Quote, st: dict[str, Any], cfg: dict[str, Any], now: da
     sc: S.StationScore = st["score"]
     if sc.stage == 2 and sc.cap_reason:  # failed Stage 2 health/billing gate
         return False
+    if st.get("verdict") in ("fake", "downgraded", "suspect"):
+        return False
     if sc.dims["longevity"].score < 50 or sc.dims["transparency"].score < 80:
         return False
     return True
@@ -389,8 +391,9 @@ def rank_key(q: P.Quote, stations: dict[str, dict[str, Any]], cfg: dict[str, Any
 
 
 def mark_anomalies(by_model: dict[str, list[P.Quote]], cfg: dict[str, Any]) -> None:
-    """Flag extreme misconfig anomalies (< med / factor) using Standard-lane median."""
+    """Flag extreme misconfig anomalies (< med / factor, or > med * high_factor) using Standard-lane median."""
     factor = float(cfg.get("anomaly_factor", 30))
+    high_factor = float(cfg.get("high_anomaly_factor", max(120.0, factor * 4)))
     for qs in by_model.values():
         for kind in ("token", "call"):
             std_vals = [
@@ -413,6 +416,9 @@ def mark_anomalies(by_model: dict[str, list[P.Quote]], cfg: dict[str, Any]) -> N
                 if v < med / factor:
                     q.anomaly = True
                     q.flags.append(f"远低于中位数（{money(med)}），疑似配置错误或限量")
+                elif v > med * high_factor:
+                    q.anomaly = True
+                    q.flags.append(f"远高于中位数（{money(med)}），疑似虚拟币口径或配置错误")
 
 
 def merge_mirrors(quotes: list[P.Quote], stations: dict[str, dict[str, Any]], intel: dict[str, Any]) -> list[P.Quote]:
@@ -1420,6 +1426,11 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
 
     intel = psl.sanitize_intel(load_json(DATA / "intel.json", {}))
     probe_map = probes.load_probe_summary(DATA)
+    verif_map = V.load_latest(DATA)
+    for dom, st in stations.items():
+        vr = verif_map.get(dom)
+        if vr and vr.get("verdict"):
+            st["verdict"] = str(vr["verdict"])
     specs = MS.load_model_specs(DATA)
     benchmarks = MB.load_model_benchmarks(DATA)
     quotes = merge_mirrors(quotes, stations, intel)
@@ -1479,7 +1490,6 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         }
 
     reviews_map = SI.load_reviews(DATA)
-    verif_map = V.load_latest(DATA)
     raw_state = load_json(DATA / "stations-state.json", {})
     _log(f"scored {len(model_pages)} models, loaded {len(verif_map)} verified stations, starting page render")
     build_model_pages(site, model_pages, stations, cfg, specs, benchmarks=benchmarks)

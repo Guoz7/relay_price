@@ -243,6 +243,9 @@
       "in_usd": 2.0,
       "out_usd": 10.0,
       "cache_usd": 0.1,
+      "promo_until": "2026-11-30",
+      "post_promo_in_usd": 4.0,
+      "post_promo_out_usd": 20.0,
       "pricing_note": "推广价至 2026-11-30（12-01 起调回 $4/$20）",
       "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
     },
@@ -253,6 +256,9 @@
       "in_usd": 2.0,
       "out_usd": 10.0,
       "cache_usd": 0.1,
+      "promo_until": "2026-11-30",
+      "post_promo_in_usd": 4.0,
+      "post_promo_out_usd": 20.0,
       "pricing_note": "推广价至 2026-11-30（12-01 起调回 $4/$20）",
       "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
     },
@@ -263,8 +269,94 @@
       "in_usd": 0.75,
       "out_usd": 3.75,
       "cache_usd": 0.075,
+      "promo_until": "2026-12-31",
+      "post_promo_in_usd": 1.5,
+      "post_promo_out_usd": 7.5,
       "pricing_note": "推广价至 2026-12-31（2027-01-01 起调回 $1.5/$7.5）",
       "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
+    },
+    "mimo-v2.6-pro": {
+      "provider": "xiaomi",
+      "vendor_label": "小米 MiMo 官网",
+      "currency": "CNY",
+      "in_cny": 3.0,
+      "out_cny": 6.0,
+      "cache_cny": 0.025,
+      "source_url": "https://platform.xiaomimimo.com/"
+    },
+    "mimo-v2.6-flash": {
+      "provider": "xiaomi",
+      "vendor_label": "小米 MiMo 官网",
+      "currency": "CNY",
+      "in_cny": 1.0,
+      "out_cny": 2.0,
+      "cache_cny": 0.02,
+      "source_url": "https://platform.xiaomimimo.com/"
+    },
+    "kimi-k2.7-code": {
+      "provider": "moonshotai-cn",
+      "vendor_label": "月之暗面 Kimi 官网",
+      "currency": "CNY",
+      "in_cny": 6.5,
+      "out_cny": 27.0,
+      "cache_cny": 1.3,
+      "in_usd": 0.95,
+      "out_usd": 4.0,
+      "cache_usd": 0.19,
+      "source_url": "https://platform.moonshot.cn/docs/pricing/chat"
+    },
+    "kimi-k2.6": {
+      "provider": "moonshotai-cn",
+      "vendor_label": "月之暗面 Kimi 官网",
+      "currency": "CNY",
+      "in_cny": 6.5,
+      "out_cny": 27.0,
+      "cache_cny": 1.1,
+      "in_usd": 0.95,
+      "out_usd": 4.0,
+      "cache_usd": 0.16,
+      "source_url": "https://platform.moonshot.cn/docs/pricing/chat"
+    },
+    "qwen3.8-flash": {
+      "provider": "alibaba-cn",
+      "vendor_label": "阿里云百炼国内站",
+      "currency": "CNY",
+      "in_cny": 0.8,
+      "out_cny": 2.7,
+      "cache_cny": 0.1,
+      "source_url": "https://help.aliyun.com/zh/model-studio/models"
+    },
+    "qwen3.7-max": {
+      "provider": "alibaba-cn",
+      "vendor_label": "阿里云百炼国内站",
+      "currency": "CNY",
+      "in_cny": 12.0,
+      "out_cny": 36.0,
+      "source_url": "https://help.aliyun.com/zh/model-studio/models"
+    },
+    "minimax-m2.7": {
+      "provider": "minimax-cn",
+      "vendor_label": "MiniMax 国内开放平台",
+      "currency": "CNY",
+      "in_cny": 2.1,
+      "out_cny": 8.4,
+      "cache_cny": 0.42,
+      "in_usd": 0.3,
+      "out_usd": 1.2,
+      "cache_usd": 0.06,
+      "source_url": "https://platform.minimaxi.com/document/Price"
+    },
+    "minimax-m2.5": {
+      "provider": "minimax-cn",
+      "vendor_label": "MiniMax 国内开放平台",
+      "currency": "CNY",
+      "in_cny": 2.1,
+      "out_cny": 8.4,
+      "cache_cny": 0.21,
+      "in_usd": 0.3,
+      "out_usd": 1.2,
+      "cache_usd": 0.03,
+      "source_url": "https://platform.minimaxi.com/document/Price"
     }
   }
 }

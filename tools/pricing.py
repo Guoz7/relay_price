@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Any
 from urllib.parse import urlsplit
 
-ALGO_VERSION = 7  # bump when normalization changes, so the change log never reports algorithm changes as price moves
+ALGO_VERSION = 8  # bump when normalization changes, so the change log never reports algorithm changes as price moves
 PLACEHOLDER_RATIO = 37.5  # New API default ratio for unconfigured models -> no real price
 PRICE_MIN_PLAUSIBLE = 0.05  # CNY per USD quota; below this is almost certainly not a top-up price
 PRICE_MAX_PLAUSIBLE = 20.0
@@ -53,6 +53,9 @@ CAVEAT_RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"cursor", re.I), "自称Cursor"),
     (re.compile(r"(?:逆向|反代|反重力|antigravity|reverse)", re.I), "自称逆向/反代"),
     (re.compile(r"(?:特惠|特价|特供|限时|促销|超低价|低价|跑量|混池|活动|秒杀|(?<![a-z])promo(?![a-z]))", re.I), "特惠/限时分组"),
+    (re.compile(r"(?:号池|账号池|订阅池|plus\s*池|pro\s*池|codex[-_\s]?(?:plus|pro)|特殊供应)", re.I), "自称账号/订阅池"),
+    (re.compile(r"(?:(?:gemini|claude)[-_ ]?cli|cli来源)", re.I), "自称CLI渠道"),
+    (re.compile(r"(?:[-_](?:cheap|lite)(?:$|\b))", re.I), "特惠/限时分组"),
 ]
 
 ENDPOINT_LABELS = {

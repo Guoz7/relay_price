@@ -70,6 +70,9 @@ jobs:
       - name: Verify generated dist/
         run: python tools/verify_dist.py
 
+      - name: Run 7-gate truthfulness & completeness audit
+        run: python tools/audit_data.py --strict
+
       - name: Commit refreshed metadata & README rankings
         run: |
           git config user.name "github-actions[bot]"
