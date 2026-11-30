@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-11-30T10:39:36+00:00",
+ "reduced_at": "2026-11-30T12:14:36+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 25,
@@ -1592,27 +1592,27 @@
    "domain": "arcaiapi.com",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 5,
+   "history_count": 7,
    "latest_external": [
     {
      "domain": "arcaiapi.com",
-     "event_id": "60f6e187493353bf",
+     "event_id": "2322ddbefee1ad5a",
      "group": "ChatGPT Pro UltraFast",
      "metrics": {
-      "billing_fraud_24h": 1,
-      "cache_hit_rate": 0.845,
-      "iq_passed": 3,
+      "billing_fraud_24h": 7,
+      "cache_hit_rate": 0.0,
+      "iq_passed": 2,
       "iq_total": 3,
-      "uptime_24h": 94.7
+      "uptime_24h": 100.0
      },
-     "model": "gpt-6.1-sol",
+     "model": "gpt-6.2-astra",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 94.7% · 7d 智商 3/3 · 真缓存命中 84%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 7 次） · 24h 可用率 100.0% · 7d 智商 2/3 · 真缓存命中 0%",
      "tier": "external_codex",
      "verdict": "fake",
-     "verified_at": "2026-11-30T08:59:06+00:00"
+     "verified_at": "2026-11-30T11:00:27+00:00"
     }
    ],
    "latest_self": null,
@@ -1634,18 +1634,18 @@
     },
     "gpt-6.2-astra": {
      "metrics": {
-      "billing_fraud_24h": 1,
-      "cache_hit_rate": 0.923,
-      "iq_passed": 1,
-      "iq_total": 2,
-      "uptime_24h": 77.8
+      "billing_fraud_24h": 7,
+      "cache_hit_rate": 0.0,
+      "iq_passed": 2,
+      "iq_total": 3,
+      "uptime_24h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 77.8% · 7d 智商 1/2 · 真缓存命中 92%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 7 次） · 24h 可用率 100.0% · 7d 智商 2/3 · 真缓存命中 0%",
      "verdict": "fake",
-     "verified_at": "2026-11-29T13:36:14+00:00"
+     "verified_at": "2026-11-30T11:00:27+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
@@ -1666,15 +1666,17 @@
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 94.7% · 7d 智商 3/3 · 真缓存命中 84%",
+   "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 7 次） · 24h 可用率 100.0% · 7d 智商 2/3 · 真缓存命中 0%",
    "verdict": "fake",
    "verdict_flipped": true,
    "verdict_timeline": [
     "fake",
     "suspect",
+    "fake",
+    "authentic",
     "fake"
    ],
-   "verified_at": "2026-11-30T08:59:06+00:00"
+   "verified_at": "2026-11-30T11:00:27+00:00"
   },
   "buddycode.cloud": {
    "domain": "buddycode.cloud",
@@ -2726,27 +2728,27 @@
    "domain": "dunduntoken.com",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 3,
+   "history_count": 5,
    "latest_external": [
     {
      "domain": "dunduntoken.com",
-     "event_id": "6fb6cc4a888c4fe1",
+     "event_id": "d9e2e5f0ea2aa496",
      "group": "default",
      "metrics": {
-      "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.0,
+      "billing_fraud_24h": 4,
+      "cache_hit_rate": 0.978,
       "iq_passed": 0,
-      "iq_total": 1,
-      "uptime_24h": 88.9
+      "iq_total": 2,
+      "uptime_24h": 90.0
      },
-     "model": "gpt-6.2-sol",
+     "model": "claude-sonnet-5-5",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 88.9% · 7d 智商 0/1 · 真缓存命中 0%",
-     "tier": "external_codex",
-     "verdict": "verified_live",
-     "verified_at": "2026-11-29T08:31:21+00:00"
+     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%",
+     "tier": "external_claude_code",
+     "verdict": "fake",
+     "verified_at": "2026-11-30T12:04:17+00:00"
     }
    ],
    "latest_self": null,
@@ -2756,30 +2758,30 @@
       "billing_fraud_24h": 1,
       "cache_hit_rate": 0.98,
       "iq_passed": 0,
-      "iq_total": 1,
-      "uptime_24h": 100.0
+      "iq_total": 2,
+      "uptime_24h": 90.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 7d 智商 0/1 · 真缓存命中 98%",
+     "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%",
      "verdict": "fake",
-     "verified_at": "2026-11-29T08:28:01+00:00"
+     "verified_at": "2026-11-30T12:01:12+00:00"
     },
     "claude-sonnet-5-5": {
      "metrics": {
-      "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.982,
+      "billing_fraud_24h": 4,
+      "cache_hit_rate": 0.978,
       "iq_passed": 0,
-      "iq_total": 1,
-      "uptime_24h": 77.8
+      "iq_total": 2,
+      "uptime_24h": 90.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 77.8% · 7d 智商 0/1 · 真缓存命中 98%",
+     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%",
      "verdict": "fake",
-     "verified_at": "2026-11-29T08:23:00+00:00"
+     "verified_at": "2026-11-30T12:04:17+00:00"
     },
     "gpt-6.2-sol": {
      "metrics": {
@@ -2800,14 +2802,15 @@
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 7d 智商 0/1 · 真缓存命中 98%",
+   "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%",
    "verdict": "fake",
    "verdict_flipped": true,
    "verdict_timeline": [
     "fake",
-    "verified_live"
+    "verified_live",
+    "fake"
    ],
-   "verified_at": "2026-11-29T08:28:01+00:00"
+   "verified_at": "2026-11-30T12:04:17+00:00"
   },
   "foxrouter.org": {
    "domain": "foxrouter.org",
@@ -2921,27 +2924,27 @@
    "domain": "fuelapi.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 9,
+   "history_count": 10,
    "latest_external": [
     {
      "domain": "fuelapi.top",
-     "event_id": "5abc2bd8eb3d1a0a",
+     "event_id": "7fa2e32bc8292893",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.0,
-      "iq_passed": 3,
+      "cache_hit_rate": 0.755,
+      "iq_passed": 4,
       "iq_total": 4,
-      "uptime_24h": 90.9
+      "uptime_24h": 90.5
      },
-     "model": "gpt-6.2-astra",
+     "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 90.9% · 7d 智商 3/4 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 90.5% · 7d 智商 4/4 · 真缓存命中 76%",
      "tier": "external_codex",
      "verdict": "verified_live",
-     "verified_at": "2026-11-30T04:24:30+00:00"
+     "verified_at": "2026-11-30T10:59:55+00:00"
     },
     {
      "domain": "fuelapi.top",
@@ -2997,17 +3000,17 @@
     "gpt-6.1-sol": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.929,
-      "iq_passed": 3,
-      "iq_total": 3,
-      "uptime_24h": 85.7
+      "cache_hit_rate": 0.755,
+      "iq_passed": 4,
+      "iq_total": 4,
+      "uptime_24h": 90.5
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 85.7% · 7d 智商 3/3 · 真缓存命中 93%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 90.5% · 7d 智商 4/4 · 真缓存命中 76%",
      "verdict": "verified_live",
-     "verified_at": "2026-11-29T13:36:05+00:00"
+     "verified_at": "2026-11-30T10:59:55+00:00"
     },
     "gpt-6.2-astra": {
      "metrics": {
@@ -4017,26 +4020,26 @@
    "domain": "lt-api.site",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 3,
+   "history_count": 4,
    "latest_external": [
     {
      "domain": "lt-api.site",
-     "event_id": "0193aeb1a5d119b1",
+     "event_id": "b7e8ac1c0c92d526",
      "group": "GPT稳定组",
      "metrics": {
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
       "iq_passed": 4,
       "iq_total": 5,
-      "uptime_24h": 95.7
+      "uptime_24h": 95.5
      },
      "model": "gpt-6.2-astra",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.7% · 7d 智商 4/5 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 95.5% · 7d 智商 4/5 · 真缓存命中 0%",
      "tier": "external_codex",
-     "verdict": "authentic",
+     "verdict": "verified_live",
      "verified_at": "2026-11-30T02:11:22+00:00"
     }
    ],
@@ -4048,26 +4051,27 @@
       "cache_hit_rate": 0.0,
       "iq_passed": 4,
       "iq_total": 5,
-      "uptime_24h": 95.7
+      "uptime_24h": 95.5
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.7% · 7d 智商 4/5 · 真缓存命中 0%",
-     "verdict": "authentic",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 95.5% · 7d 智商 4/5 · 真缓存命中 0%",
+     "verdict": "verified_live",
      "verified_at": "2026-11-30T02:11:22+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.2-astra）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.7% · 7d 智商 4/5 · 真缓存命中 0%",
-   "verdict": "authentic",
+   "summary": "AIAPIPK 盲测（gpt-6.2-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 95.5% · 7d 智商 4/5 · 真缓存命中 0%",
+   "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
     "verified_live",
-    "authentic"
+    "authentic",
+    "verified_live"
    ],
    "verified_at": "2026-11-30T02:11:22+00:00"
   },
@@ -4654,27 +4658,27 @@
    "domain": "one.gptgod.work",
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "one.gptgod.work",
-     "event_id": "dd777f385d865a5a",
+     "event_id": "3a1be5fa61563213",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
-      "iq_passed": 6,
-      "iq_total": 6,
-      "uptime_24h": 90.5
+      "iq_passed": 7,
+      "iq_total": 7,
+      "uptime_24h": 95.7
      },
      "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 90.5% · 7d 智商 6/6 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.7% · 7d 智商 7/7 · 真缓存命中 0%",
      "tier": "external_codex",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T09:43:49+00:00"
+     "verified_at": "2026-11-30T11:51:33+00:00"
     }
    ],
    "latest_self": null,
@@ -4683,29 +4687,29 @@
      "metrics": {
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.0,
-      "iq_passed": 6,
-      "iq_total": 6,
-      "uptime_24h": 90.5
+      "iq_passed": 7,
+      "iq_total": 7,
+      "uptime_24h": 95.7
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 90.5% · 7d 智商 6/6 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.7% · 7d 智商 7/7 · 真缓存命中 0%",
      "verdict": "authentic",
-     "verified_at": "2026-11-29T09:43:49+00:00"
+     "verified_at": "2026-11-30T11:51:33+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 90.5% · 7d 智商 6/6 · 真缓存命中 0%",
+   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.7% · 7d 智商 7/7 · 真缓存命中 0%",
    "verdict": "authentic",
    "verdict_flipped": true,
    "verdict_timeline": [
     "verified_live",
     "authentic"
    ],
-   "verified_at": "2026-11-29T09:43:49+00:00"
+   "verified_at": "2026-11-30T11:51:33+00:00"
   },
   "opengate.stream": {
    "domain": "opengate.stream",
@@ -6916,13 +6920,13 @@
    "verified_at": "2026-11-30T01:10:12+00:00"
   }
  },
- "total_events": 317,
+ "total_events": 324,
  "verdict_counts": {
-  "authentic": 40,
+  "authentic": 39,
   "downgraded": 5,
   "fake": 3,
   "suspect": 8,
-  "verified_live": 46
+  "verified_live": 47
  },
  "verified_stations": 102
 }
