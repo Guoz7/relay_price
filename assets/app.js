@@ -1981,4 +1981,186 @@
       xBtn.focus();
     });
   })();
+
+  // ---------- Site-wide Click-to-Open Deals & Freebies Message Window (#deals-btn / #deals-panel)
+  (function () {
+    var btn = document.getElementById("deals-btn");
+    if (!btn) return;
+    var dot = btn.querySelector(".msg-dot");
+    var ver = btn.getAttribute("data-ver") || "";
+    var SEEN_KEY = "deals_seen_ver";
+    try {
+      if (ver && dot && localStorage.getItem(SEEN_KEY) !== ver) dot.hidden = false;
+    } catch (e) {}
+
+    var panel = null, listEl = null, tabsEl = null, tsEl = null, closeBtn = null;
+    var feedData = null, loading = false, curTab = "all";
+    var TABS = [
+      ["all", "全部"],
+      ["free", "免费白嫖"],
+      ["promo", "优惠活动"],
+      ["drop", "近期降价"]
+    ];
+
+    function el(tag, cls, txt) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt != null) n.textContent = String(txt);
+      return n;
+    }
+
+    function ensurePanel() {
+      if (panel) return panel;
+      panel = document.createElement("aside");
+      panel.id = "deals-panel";
+      panel.className = "deals-panel";
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", "活动与免费消息");
+      panel.hidden = true;
+
+      var head = el("div", "dp-h");
+      var hLeft = el("div", "dp-hl");
+      hLeft.appendChild(el("b", "", "活动与免费情报"));
+      tsEl = el("span", "dp-ts muted", "");
+      hLeft.appendChild(tsEl);
+      closeBtn = el("button", "dp-x", "×");
+      closeBtn.type = "button";
+      closeBtn.setAttribute("aria-label", "关闭消息窗口");
+      head.appendChild(hLeft);
+      head.appendChild(closeBtn);
+
+      tabsEl = el("div", "dp-tabs");
+      tabsEl.setAttribute("role", "tablist");
+      tabsEl.setAttribute("aria-label", "消息分类");
+      TABS.forEach(function (t) {
+        var b = el("button", "dp-tab" + (t[0] === "all" ? " on" : ""), t[1]);
+        b.type = "button";
+        b.setAttribute("role", "tab");
+        b.setAttribute("data-dp-tab", t[0]);
+        b.setAttribute("aria-selected", t[0] === "all" ? "true" : "false");
+        var cnt = el("span", "dp-cnt", "");
+        b.appendChild(cnt);
+        b.addEventListener("click", function () {
+          curTab = t[0];
+          renderFeed();
+        });
+        tabsEl.appendChild(b);
+      });
+
+      listEl = el("div", "dp-list");
+      listEl.setAttribute("aria-live", "polite");
+
+      var foot = el("div", "dp-foot");
+      var links = el("div", "dp-links");
+      var a1 = el("a", "", "0 元试水专区 →"); a1.href = "/trial/";
+      var a2 = el("a", "", "调价记录 →"); a2.href = "/changes/";
+      links.appendChild(a1);
+      links.appendChild(a2);
+      foot.appendChild(links);
+      foot.appendChild(el("p", "dp-disc muted", "自动采集自站点公开公告、免费分组与 7 日调价，已排除造假/降智站；时效以原站为准，切勿大额预充。"));
+
+      panel.appendChild(head);
+      panel.appendChild(tabsEl);
+      panel.appendChild(listEl);
+      panel.appendChild(foot);
+      document.body.appendChild(panel);
+
+      closeBtn.addEventListener("click", function () { closePanel(true); });
+      document.addEventListener("click", function (e) {
+        if (!panel || panel.hidden) return;
+        if (!panel.contains(e.target) && !btn.contains(e.target)) closePanel(false);
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && panel && !panel.hidden) closePanel(true);
+      });
+      return panel;
+    }
+
+    function renderFeed() {
+      if (!listEl || !tabsEl) return;
+      var counts = (feedData && feedData.counts) || {};
+      Array.prototype.forEach.call(tabsEl.querySelectorAll("[data-dp-tab]"), function (b) {
+        var k = b.getAttribute("data-dp-tab");
+        var on = k === curTab;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        var cEl = b.querySelector(".dp-cnt");
+        if (cEl) cEl.textContent = counts[k] != null ? String(counts[k]) : "";
+      });
+      listEl.textContent = "";
+      if (!feedData) return;
+      if (tsEl && feedData.updated_cst) tsEl.textContent = "更新于 " + feedData.updated_cst;
+      var items = (feedData.items || []).filter(function (it) { return curTab === "all" || it.tab === curTab; });
+      if (!items.length) {
+        listEl.appendChild(el("p", "dp-empty muted", "当前分类暂无最新情报，可切到「全部」或前往 0 元试水专区查看。"));
+        return;
+      }
+      var frag = document.createDocumentFragment();
+      items.forEach(function (it) {
+        var href = typeof it.href === "string" && it.href.indexOf("/site/") === 0 ? it.href : "/trial/";
+        var card = el("a", "deal-it");
+        card.href = href;
+        var top = el("div", "deal-top");
+        top.appendChild(el("span", "deal-tag c-" + String(it.cat || "promo").replace(/[^a-z]/g, ""), it.tag || "情报"));
+        top.appendChild(el("b", "deal-name", it.name || it.domain || ""));
+        if (it.grade) {
+          var g = String(it.grade).replace(/[^A-Z]/g, "");
+          top.appendChild(el("span", "gr gr-" + g, g));
+        }
+        if (it.verified) top.appendChild(el("span", "deal-ver", "已验真"));
+        if (it.date) top.appendChild(el("time", "deal-dt", it.date));
+        card.appendChild(top);
+        if (it.title) card.appendChild(el("div", "deal-t", it.title));
+        if (it.summary && it.summary !== it.title) card.appendChild(el("p", "deal-s", it.summary));
+        frag.appendChild(card);
+      });
+      listEl.appendChild(frag);
+    }
+
+    function openPanel() {
+      ensurePanel();
+      panel.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      if (dot) dot.hidden = true;
+      if (ver) { try { localStorage.setItem(SEEN_KEY, ver); } catch (e) {} }
+      if (feedData) {
+        renderFeed();
+      } else if (!loading) {
+        loading = true;
+        listEl.textContent = "";
+        listEl.appendChild(el("p", "dp-empty muted", "正在加载最新活动与免费情报…"));
+        fetch("/deals-feed.json")
+          .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+          .then(function (doc) {
+            loading = false;
+            feedData = doc && typeof doc === "object" ? doc : { counts: {}, items: [] };
+            if (feedData.version) {
+              ver = String(feedData.version);
+              try { localStorage.setItem(SEEN_KEY, ver); } catch (e) {}
+            }
+            renderFeed();
+          })
+          .catch(function () {
+            loading = false;
+            if (listEl) {
+              listEl.textContent = "";
+              listEl.appendChild(el("p", "dp-empty muted", "情报加载失败，可直接前往下方「0 元试水专区」或「调价记录」查看。"));
+            }
+          });
+      }
+      if (closeBtn) closeBtn.focus();
+    }
+
+    function closePanel(restoreFocus) {
+      if (!panel || panel.hidden) return;
+      panel.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      if (restoreFocus) { try { btn.focus(); } catch (e) {} }
+    }
+
+    btn.addEventListener("click", function () {
+      if (panel && !panel.hidden) closePanel(false);
+      else openPanel();
+    });
+  })();
 })();

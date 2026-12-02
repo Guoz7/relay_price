@@ -42,6 +42,7 @@ import compare_page as CP  # noqa: E402
 import consumer as CM  # noqa: E402
 import contacts as CT  # noqa: E402
 import dashboard as DB  # noqa: E402
+import deals_feed as DF  # noqa: E402
 import en_page  # noqa: E402
 import export_readme  # noqa: E402
 import leaderboard_page  # noqa: E402
@@ -748,12 +749,13 @@ def compute_quote_scores(by_model: dict[str, list[P.Quote]], stations, cfg) -> N
 
 # ---------------------------------------------------------------- layout
 class Site:
-    def __init__(self, cfg: dict[str, Any], now: datetime, asset_ver: str):
+    def __init__(self, cfg: dict[str, Any], now: datetime, asset_ver: str, deals_ver: str = ""):
         self.cfg = cfg
         self.now = now
         self.base = cfg["base_url"].rstrip("/")
         self.name = cfg["site_name"]
         self.asset_ver = asset_ver
+        self.deals_ver = deals_ver
         self.urls: list[tuple[str, str, float]] = []  # (path, lastmod, priority)
         self._pending: list[tuple[Path, str]] = []
 
@@ -849,6 +851,13 @@ class Site:
             f'{CMTY.foot_line(self.cfg)}'
         )
         search_ph = "Search relays or models, e.g. aiberm / claude-sonnet-5-5" if is_en else "搜中转站名或模型，如 老张 / deepseek-v4.1-flash"
+        deals_title = "Promos & Freebies" if is_en else "站内活动与免费白嫖情报"
+        deals_aria = "Open promos and freebies feed" if is_en else "打开活动与免费消息窗口"
+        deals_btn = (
+            f'<button id="deals-btn" class="ghost msg-btn" type="button" data-ver="{E(self.deals_ver)}" '
+            f'title="{deals_title}" aria-label="{deals_aria}" aria-haspopup="dialog" aria-expanded="false">'
+            f'{IC.icon("bell", 15, "ico")}<span class="msg-dot" hidden aria-hidden="true"></span></button>'
+        )
         doc = f"""<!doctype html>
 <html lang="{E(lang)}">
 <head>
@@ -881,8 +890,11 @@ class Site:
     </div>
     <nav class="nav">
       {nav_html}
-      <button id="theme" class="ghost" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
     </nav>
+    <div class="top-acts">
+      {deals_btn}
+      <button id="theme" class="ghost" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
+    </div>
   </div>
 </header>
 <main class="wrap">
@@ -1508,7 +1520,13 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     shots_manifest = SHP.load_manifest(DATA)
     shots_base = SHP.shots_base_url(cfg)
     n_shots_copied = SHP.copy_shots_to_dist(shots_manifest, DATA, DIST, shots_base)
-    _log(f"scored {len(model_pages)} models, loaded {len(verif_map)} verified stations, {len(shots_manifest.get('stations') or {})} shot records ({n_shots_copied} webp copied), starting page render")
+    deals_doc = DF.build_deals_feed(
+        stations, by_station, changes,
+        verif_map=verif_map, shots_manifest=shots_manifest, now=now, data_dir=DATA,
+    )
+    site.deals_ver = str(deals_doc.get("version") or "")
+    write(DIST / "deals-feed.json", json.dumps(deals_doc, ensure_ascii=False, separators=(",", ":")))
+    _log(f"scored {len(model_pages)} models, loaded {len(verif_map)} verified stations, {len(shots_manifest.get('stations') or {})} shot records ({n_shots_copied} webp copied), {deals_doc['counts']['all']} deals items (v={site.deals_ver or 'none'}), starting page render")
     build_model_pages(site, model_pages, stations, cfg, specs, benchmarks=benchmarks)
     market_px = flagship_market(by_model, specs, cfg)
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
@@ -1577,6 +1595,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         f"/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
         f"/{STATION_INDEX}\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
         "/stage0-index.json\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
+        "/deals-feed.json\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
         "/*\n  Cache-Control: public, max-age=300, stale-while-revalidate=3600\n"
         "  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n",
     )
@@ -2654,6 +2673,7 @@ def build_closed_station_pages(
     payload = {
         "built_at": fmt_cst(site.now),
         "asset_ver": site.asset_ver,
+        "deals_ver": getattr(site, "deals_ver", ""),
         "site_name": site.name,
         "base_url": site.base,
         "shots_base": shots_base,

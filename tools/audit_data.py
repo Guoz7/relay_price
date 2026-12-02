@@ -295,16 +295,18 @@ def audit_gate4_domain_age_and_hosts(root: Path) -> dict[str, Any]:
 
 
 def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
-    """Gate 5: Ensure fake/downgraded/suspect stations never appear in homepage wizard or flagship recs."""
+    """Gate 5: Ensure fake/downgraded/suspect stations never appear in homepage wizard, flagship recs, or deals feed."""
     verif = _read_json(root / "data" / "verifications" / "latest.json", {})
     v_st = verif.get("stations") if isinstance(verif, dict) and isinstance(verif.get("stations"), dict) else {}
     bad_ver = {d for d, v in v_st.items() if isinstance(v, dict) and v.get("verdict") in ("fake", "downgraded", "suspect")}
+    hard_bad_ver = {d for d, v in v_st.items() if isinstance(v, dict) and v.get("verdict") in ("fake", "downgraded")}
 
     home_path = root / "dist" / "index.html"
     hard_fails: list[str] = []
     warnings: list[str] = []
     wiz_leaks: list[str] = []
     fx_leaks: list[str] = []
+    deals_leaks: list[str] = []
 
     if not home_path.exists():
         hard_fails.append("缺少 dist/index.html")
@@ -332,10 +334,26 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
             rec_doms = set(re.findall(r'<td class="fx-rec">.*?href="/site/([^/"]+)/"', m_fx.group(0), re.S))
             fx_leaks = sorted(bad_ver & rec_doms)
 
+    deals_path = root / "dist" / "deals-feed.json"
+    if deals_path.exists():
+        try:
+            ddoc = json.loads(deals_path.read_text(encoding="utf-8"))
+        except ValueError:
+            ddoc = {}
+            hard_fails.append("dist/deals-feed.json JSON 解析失败")
+        deals_doms = {
+            str(it.get("domain") or "").strip().lower()
+            for it in (ddoc.get("items") or [])
+            if isinstance(it, dict) and it.get("domain")
+        }
+        deals_leaks = sorted(hard_bad_ver & deals_doms)
+
     if wiz_leaks:
         hard_fails.append(f"30 秒选站向导混入红牌/可疑/降智站: {wiz_leaks}")
     if fx_leaks:
         hard_fails.append(f"首页旗舰矩阵推荐混入红牌/可疑/降智站: {fx_leaks}")
+    if deals_leaks:
+        hard_fails.append(f"活动消息流 deals-feed.json 混入红牌/降智站: {deals_leaks}")
 
     verdicts = dict(Counter(str(v.get("verdict") or "") for v in v_st.values() if isinstance(v, dict)))
     return {
@@ -348,6 +366,7 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
             "verdict_counts": verdicts,
             "wiz_leaks": wiz_leaks,
             "flagship_matrix_leaks": fx_leaks,
+            "deals_feed_leaks": deals_leaks,
         },
     }
 

@@ -217,6 +217,42 @@ def check_shots(dist: Path) -> list[str]:
     return errs
 
 
+_DEALS_SECRET_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,})\b"
+)
+_DEALS_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+
+
+def check_deals_feed(dist: Path) -> list[str]:
+    """Validate dist/deals-feed.json structure, zero secrets/emails/jargon, and safe /site/ hrefs."""
+    p = dist / "deals-feed.json"
+    if not p.is_file():
+        return ["deals-feed.json missing"]
+    errs: list[str] = []
+    try:
+        raw = p.read_text(encoding="utf-8")
+        doc = json.loads(raw)
+    except (OSError, ValueError) as e:
+        return [f"deals-feed.json invalid ({e})"]
+    if not isinstance(doc, dict) or not isinstance(doc.get("items"), list) or not isinstance(doc.get("counts"), dict):
+        return ["deals-feed.json: missing items/counts"]
+    if _DEALS_SECRET_RE.search(raw):
+        errs.append("deals-feed.json: potential secret token leaked")
+    if _DEALS_EMAIL_RE.search(raw):
+        errs.append("deals-feed.json: email address leaked")
+    for w in JARGON:
+        if w in raw:
+            errs.append(f"deals-feed.json: jargon {w!r} present")
+    for it in doc["items"]:
+        if not isinstance(it, dict):
+            errs.append("deals-feed.json: non-object item")
+            continue
+        href = str(it.get("href") or "")
+        if "javascript:" in href.lower() or not href.startswith("/site/"):
+            errs.append(f"deals-feed.json: unsafe href {href!r}")
+    return errs
+
+
 def check_files() -> list[str]:
     errs: list[str] = []
     pages = list(DIST.rglob("*.html"))
@@ -282,6 +318,7 @@ def check_files() -> list[str]:
     errs += check_plain_language(DIST)
     errs += check_fonts(DIST)
     errs += check_shots(DIST)
+    errs += check_deals_feed(DIST)
     llms = (DIST / "llms.txt").read_text(encoding="utf-8")
     if "/compare/" not in llms:
         errs.append("llms.txt: /compare/ missing")

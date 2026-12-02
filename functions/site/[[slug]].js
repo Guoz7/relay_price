@@ -136,6 +136,7 @@ function renderStage0Html(dom, rec, meta) {
   const siteName = meta.site_name || "API 比价雷达";
   const baseUrl = (meta.base_url || "https://agentied.work").replace(/\/+$/, "");
   const ver = meta.asset_ver ? `?v=${esc(meta.asset_ver)}` : "";
+  const dealsVer = String(meta.deals_ver || "");
   const builtAt = meta.built_at || lastAt;
   const canonical = `${baseUrl}/site/${encodeURIComponent(dom)}/`;
   const title = `${name} 靠谱吗？站点档案（未公开报价 · Stage 0） | ${siteName}`;
@@ -165,9 +166,12 @@ function renderStage0Html(dom, rec, meta) {
       <div id="sug" class="sug" hidden></div>
     </div>
     <nav class="nav">
-      <a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/verify/">验真</a><a href="/stations/">排行</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a><a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a>
-      <button id="theme" class="icon-btn" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
+      <a href="/start/">新手上手</a><a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/stations/">排行</a><a href="/trial/">试水</a><a href="/trust/">避坑</a><details class="nav-more"><summary>更多</summary><div class="nav-menu"><a href="/verify/">验真</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a><a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a></div></details>
     </nav>
+    <div class="top-acts">
+      <button id="deals-btn" class="ghost msg-btn" type="button" data-ver="${esc(dealsVer)}" title="站内活动与免费白嫖情报" aria-label="打开活动与免费消息窗口" aria-haspopup="dialog" aria-expanded="false"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="msg-dot" hidden aria-hidden="true"></span></button>
+      <button id="theme" class="ghost" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
+    </div>
   </div>
 </header>
 <main class="wrap">
