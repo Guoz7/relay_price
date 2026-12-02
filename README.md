@@ -4,7 +4,7 @@
 
 <!-- AUTO-RANK-START -->
 - **官网（每 6 小时自动更新）**：[https://agentied.work](https://agentied.work/)
-- **最近构建**：2026-12-02 22:34（北京时间）｜ 收录 **4546** 家公开报价站 + **6219** 家 Stage 0 仅建档闭源站，覆盖 **8350** 个型号
+- **最近构建**：2026-12-03 03:16（北京时间）｜ 收录 **4554** 家公开报价站 + **6217** 家 Stage 0 仅建档闭源站，覆盖 **8382** 个型号
 - **分层封顶**：未接入真金白银实测探针的站点统一 **Stage 1 封顶 B 级（74 分）**，绝不给未实测站点发 A/S 牌；常规推荐自动隔离自称 Kiro/Cursor/逆向/特惠及未核实极端低价分组。
 
 ## 按使用场景选站与算账工具
@@ -22,14 +22,14 @@
 
 | 模型 | 收录站数 | 常规推荐（仅常规按量组） | 推荐价（输入/输出 ¥/1M） | 全网常规中位输入 | 完整比价 |
 | --- | ---: | --- | ---: | ---: | --- |
-| `deepseek-v4.1-flash` | 2465 | 全村的API（正式版） (`B 74`) | ¥0.18 / ¥0.72 | ¥0.6 | [查看全部 →](https://agentied.work/model/deepseek-v4.1-flash/) |
-| `claude-sonnet-5-5` | 2844 | apipro.maynor1024.live (`B 74`) | ¥0.7765 / ¥3.88 | ¥3 | [查看全部 →](https://agentied.work/model/claude-sonnet-5-5/) |
-| `claude-opus-5-5` | 3141 | apipro.maynor1024.live (`B 74`) | ¥1.55 / ¥7.76 | ¥5.8 | [查看全部 →](https://agentied.work/model/claude-opus-5-5/) |
-| `claude-fable-5-2` | 2260 | YQT API (`B 74`) | ¥3.2 / ¥16 | ¥12.8 | [查看全部 →](https://agentied.work/model/claude-fable-5-2/) |
-| `gpt-6-astra` | 3560 | 天才第一步-歪歪纸尿裤 (`B 74`) | ¥1.5 / ¥7.5 | ¥5.39 | [查看全部 →](https://agentied.work/model/gpt-6-astra/) |
-| `gpt-6.1-sol` | 3406 | 天才第一步-歪歪纸尿裤 (`B 74`) | ¥0.3 / ¥1.5 | ¥1.01 | [查看全部 →](https://agentied.work/model/gpt-6.1-sol/) |
-| `gemini-4-carbon` | 1834 | apipro.maynor1024.live (`B 74`) | ¥1.32 / ¥6.6 | ¥4 | [查看全部 →](https://agentied.work/model/gemini-4-carbon/) |
-| `gpt-image-2.6-flare` | 1699 | PackyAPI (`B 74`) | ¥0.0247/次 | 按次计费 | [查看全部 →](https://agentied.work/model/gpt-image-2.6-flare/) |
+| `deepseek-v4.1-flash` | 2473 | 全村的API（正式版） (`B 74`) | ¥0.18 / ¥0.72 | ¥0.6 | [查看全部 →](https://agentied.work/model/deepseek-v4.1-flash/) |
+| `claude-sonnet-5-5` | 2852 | apipro.maynor1024.live (`B 74`) | ¥0.7765 / ¥3.88 | ¥3 | [查看全部 →](https://agentied.work/model/claude-sonnet-5-5/) |
+| `claude-opus-5-5` | 3146 | apipro.maynor1024.live (`B 74`) | ¥1.55 / ¥7.76 | ¥5.62 | [查看全部 →](https://agentied.work/model/claude-opus-5-5/) |
+| `claude-fable-5-2` | 2269 | YQT API (`B 74`) | ¥3.2 / ¥16 | ¥12.8 | [查看全部 →](https://agentied.work/model/claude-fable-5-2/) |
+| `gpt-6-astra` | 3569 | 天才第一步-歪歪纸尿裤 (`B 74`) | ¥1.5 / ¥7.5 | ¥5.15 | [查看全部 →](https://agentied.work/model/gpt-6-astra/) |
+| `gpt-6.1-sol` | 3417 | 天才第一步-歪歪纸尿裤 (`B 74`) | ¥0.3 / ¥1.5 | ¥1 | [查看全部 →](https://agentied.work/model/gpt-6.1-sol/) |
+| `gemini-4-carbon` | 1849 | apipro.maynor1024.live (`B 74`) | ¥1.32 / ¥6.6 | ¥4 | [查看全部 →](https://agentied.work/model/gemini-4-carbon/) |
+| `gpt-image-2.6-flare` | 1717 | PackyAPI (`B 74`) | ¥0.0247/次 | 按次计费 | [查看全部 →](https://agentied.work/model/gpt-image-2.6-flare/) |
 
 ## 站点信誉排行 Top 20
 

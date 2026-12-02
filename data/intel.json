@@ -4962,6 +4962,16 @@
   ],
   "umbrella_rank": null
  },
+ "ai.dahanxingbang.dpdns.org": {
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-02T19:16:56+00:00",
+  "rdap_checked_at": "2026-12-02T19:16:56+00:00",
+  "root": "dahanxingbang.dpdns.org",
+  "sources": [
+   "Q-shuang-dot/ai-coding-welfare"
+  ],
+  "umbrella_rank": null
+ },
  "ai.daoyivip.com": {
   "domain_age_days": 358,
   "domain_expires_at": "2027-12-03",
@@ -50520,6 +50530,20 @@
   "root": "open996.top",
   "sources": [
    "dir:apiranking_sm"
+  ],
+  "umbrella_rank": null
+ },
+ "opena.live": {
+  "domain_age_days": 206,
+  "domain_expires_at": "2027-05-10",
+  "domain_registered_at": "2026-05-10",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-02T19:16:56+00:00",
+  "rdap_checked_at": "2026-12-02T19:16:56+00:00",
+  "registrar": "NameCheap, Inc.",
+  "root": "opena.live",
+  "sources": [
+   "dir-align-20261129"
   ],
   "umbrella_rank": null
  },
