@@ -2224,4 +2224,275 @@
       if (e.key === "Escape" && panel && !panel.hidden) closePanel(true);
     });
   })();
+
+  // ---------- L3 Crowd Telemetry Live Hydration & Live SVG Monitor Badge Builder (/site/<domain>/)
+  (function () {
+    var crowdPanel = document.querySelector("[data-crowd-host]");
+    var badgeBox = document.querySelector("[data-badge-builder]");
+    if (!crowdPanel && !badgeBox) return;
+
+    function escH(s) {
+      return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+      });
+    }
+    function fmtMs(ms) {
+      if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "—";
+      return ms < 1000 ? Math.round(ms) + "ms" : (ms / 1000).toFixed(1) + "s";
+    }
+    function readSeed() {
+      var el = crowdPanel && crowdPanel.querySelector("script.crowd-seed");
+      if (!el) return { hm: [], recent: [], fallback: {} };
+      try { return JSON.parse(el.textContent) || { hm: [], recent: [], fallback: {} }; } catch (e) { return { hm: [], recent: [], fallback: {} }; }
+    }
+    var seed = readSeed();
+
+    // 1. Live SVG Monitor Badge Builder
+    if (badgeBox) {
+      var bDom = badgeBox.getAttribute("data-badge-builder") || "";
+      var bImg = badgeBox.querySelector("[data-bdg-img]");
+      var bCode = badgeBox.querySelector("[data-bdg-code]");
+      var bCopy = badgeBox.querySelector("[data-bdg-copy]");
+      var modeBtns = Array.prototype.slice.call(badgeBox.querySelectorAll("[data-bdg-mode]"));
+      var fmtBtns = Array.prototype.slice.call(badgeBox.querySelectorAll("[data-bdg-fmt]"));
+      var curMode = "status", curFmt = "md";
+      var MODE_META = {
+        status: ["agentied.work · 档案状态", "在线状态", "#0284c7"],
+        price: ["agentied.work · 官价参考", "官价参考", "#059669"],
+        probe: ["agentied.work · 真伪验真", "真伪验真", "#475569"]
+      };
+      function fallbackSvgUri(mode) {
+        var m = MODE_META[mode] || MODE_META.status;
+        var left = m[0];
+        var right = (seed.fallback && seed.fallback[mode]) || "实时同步";
+        var col = m[2];
+        var estW = function (t) { var w = 0; for (var i = 0; i < t.length; i++) w += t.charCodeAt(i) > 127 ? 12.2 : 6.9; return Math.ceil(w); };
+        var lw = Math.max(76, estW(left) + 18), rw = Math.max(66, estW(right) + 18), tw = lw + rw;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + tw + '" height="22" viewBox="0 0 ' + tw + ' 22">'
+          + '<clipPath id="c"><rect width="' + tw + '" height="22" rx="4" fill="#fff"/></clipPath>'
+          + '<g clip-path="url(#c)"><rect width="' + lw + '" height="22" fill="#1e293b"/><rect x="' + lw + '" width="' + rw + '" height="22" fill="' + col + '"/></g>'
+          + '<g fill="#fff" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600">'
+          + '<text x="' + Math.round(lw / 2) + '" y="14.5">' + escH(left) + '</text>'
+          + '<text x="' + (lw + Math.round(rw / 2)) + '" y="14.5">' + escH(right) + '</text></g></svg>';
+        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      }
+      function syncBadge() {
+        var enc = encodeURIComponent(bDom);
+        var relSrc = "/api/badge/" + enc + ".svg?mode=" + curMode;
+        var absSrc = "https://agentied.work" + relSrc;
+        var siteHref = "https://agentied.work/site/" + enc + "/";
+        var alt = bDom + " " + ((MODE_META[curMode] && MODE_META[curMode][1]) || "实时状态");
+        if (bImg) {
+          bImg.dataset.fbMode = curMode;
+          bImg.src = relSrc;
+          bImg.alt = alt;
+        }
+        if (bCode) {
+          bCode.textContent = curFmt === "html"
+            ? '<a href="' + siteHref + '" target="_blank" rel="noopener"><img src="' + absSrc + '" alt="' + alt + '" height="22"></a>'
+            : "[![" + alt + "](" + absSrc + ")](" + siteHref + ")";
+        }
+        modeBtns.forEach(function (b) {
+          var on = b.getAttribute("data-bdg-mode") === curMode;
+          b.classList.toggle("primary", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        fmtBtns.forEach(function (b) {
+          var on = b.getAttribute("data-bdg-fmt") === curFmt;
+          b.classList.toggle("primary", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+      }
+      if (bImg) {
+        bImg.addEventListener("error", function () {
+          if (bImg.src.indexOf("data:image/svg+xml") === 0) return;
+          bImg.src = fallbackSvgUri(bImg.dataset.fbMode || curMode);
+        });
+        if (bImg.complete && bImg.naturalWidth === 0) bImg.src = fallbackSvgUri(curMode);
+      }
+      modeBtns.forEach(function (b) { b.addEventListener("click", function () { curMode = b.getAttribute("data-bdg-mode") || "status"; syncBadge(); }); });
+      fmtBtns.forEach(function (b) { b.addEventListener("click", function () { curFmt = b.getAttribute("data-bdg-fmt") || "md"; syncBadge(); }); });
+      if (bCopy && bCode) {
+        bCopy.addEventListener("click", function () {
+          var txt = bCode.textContent || "";
+          var done = function () { bCopy.textContent = "已复制 ✓"; setTimeout(function () { bCopy.textContent = "复制代码"; }, 1600); };
+          if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(done, function () { bCopy.textContent = "请手动复制"; });
+          else bCopy.textContent = "请手动复制";
+        });
+      }
+    }
+
+    // 2. Live L3 Crowd Telemetry Hydration (server /api/telemetry + browser localStorage own tests)
+    if (!crowdPanel) return;
+    var host = (crowdPanel.getAttribute("data-crowd-host") || "").toLowerCase();
+    if (!host) return;
+    var hmEl = crowdPanel.querySelector("[data-crowd-hm]");
+    var listEl = crowdPanel.querySelector("[data-crowd-list]");
+    var statEl = crowdPanel.querySelector("[data-crowd-stat]");
+
+    function loadLocalCrowd() {
+      try {
+        var raw = JSON.parse(localStorage.getItem("rc_crowd_v1") || "[]");
+        if (!Array.isArray(raw)) return [];
+        return raw.filter(function (x) { return x && String(x.d || "").toLowerCase() === host && x.m; });
+      } catch (e) { return []; }
+    }
+
+    function median(arr) {
+      if (!arr.length) return null;
+      var s = arr.slice().sort(function (a, b) { return a - b; });
+      return s[Math.floor((s.length - 1) / 2)];
+    }
+
+    function applyHydration(apiDoc, localList) {
+      var apiModels = (apiDoc && Array.isArray(apiDoc.models)) ? apiDoc.models : [];
+      var apiRecent = (apiDoc && Array.isArray(apiDoc.recent)) ? apiDoc.recent : [];
+      var hasLive = (apiDoc && apiDoc.samples > 0) || localList.length > 0;
+      if (!hasLive) return;
+
+      // Merge per-model heatmap rows: static L2/L4 + live API L3 + local own runs
+      var map = {};
+      (seed.hm || []).forEach(function (r) {
+        map[r.model] = { model: r.model, cells: (r.cells || []).slice() };
+      });
+      apiModels.forEach(function (m) {
+        if (!map[m.model]) map[m.model] = { model: m.model, cells: [] };
+        (m.cells || []).forEach(function (c) {
+          map[m.model].cells.push({
+            st: c.st, ts: String(c.ts || "").slice(0, 10), src: "社区众测",
+            ttfb: c.ttfb, tps: c.tps, diag: c.diag || (c.st === "ok" ? "通过" : (c.st === "warn" ? "存疑" : "异常"))
+          });
+        });
+      });
+      localList.slice().reverse().forEach(function (r) {
+        var key = String(r.m);
+        if (!map[key]) map[key] = { model: key, cells: [] };
+        var st = r.st === "pass" ? "ok" : (r.st === "warn" ? "warn" : "fail");
+        map[key].cells.push({
+          st: st, ts: String(r.ts || "").slice(0, 10), src: "我的实测",
+          ttfb: r.ttfb, tps: r.tps, diag: r.diag || (st === "ok" ? "通过" : "异常")
+        });
+      });
+      var rows = Object.keys(map).map(function (k) {
+        var cs = map[k].cells.slice(-14);
+        var pass = cs.filter(function (c) { return c.st === "ok"; }).length;
+        return { model: k, pass: pass, total: cs.length, cells: cs };
+      }).sort(function (a, b) { return b.total - a.total || a.model.localeCompare(b.model); }).slice(0, 12);
+
+      if (hmEl && rows.length) {
+        hmEl.innerHTML = rows.map(function (r) {
+          var sqs = r.cells.map(function (c) {
+            var parts = [c.ts, c.src, c.diag];
+            if (typeof c.ttfb === "number" && c.ttfb > 0) parts.push("首字 " + fmtMs(c.ttfb));
+            if (typeof c.tps === "number" && c.tps > 0) parts.push(Math.round(c.tps) + " tok/s");
+            return '<i class="hm-sq ' + escH(c.st) + '" tabindex="0" data-tip="' + escH(parts.filter(Boolean).join(" · ")) + '"></i>';
+          }).join("");
+          return '<div class="hm-row"><code class="hm-m">' + escH(r.model) + '</code><span class="hm-ratio">通过 ' + r.pass + "/" + r.total + '</span><div class="hm-cells">' + sqs + "</div></div>";
+        }).join("");
+      }
+
+      // Merge recent diagnostic cards (local own -> API L3 -> static L2/L4)
+      var cards = [];
+      localList.slice(0, 4).forEach(function (r) {
+        var st = r.st === "pass" ? "ok" : (r.st === "warn" ? "warn" : "fail");
+        cards.push({
+          model: r.m, status: st,
+          label: st === "ok" ? "实测通过" : (st === "warn" ? "存疑" : "异常"),
+          source: "我的本机实测", ts: String(r.ts || "").slice(0, 10),
+          ttfb_ms: r.ttfb, tps: r.tps, summary: r.diag || "已完成匿名验真探测"
+        });
+      });
+      apiRecent.slice(0, 4).forEach(function (r) {
+        cards.push({
+          model: r.model, status: r.status || "ok",
+          label: r.status === "ok" ? "众测通过" : (r.status === "warn" ? "存疑" : "异常"),
+          source: "社区众测", ts: String(r.ts || "").slice(0, 10),
+          ttfb_ms: r.ttfb_ms, tps: r.tps, summary: r.diag || "社区匿名实测记录"
+        });
+      });
+      (seed.recent || []).slice(0, 4).forEach(function (r) { cards.push(r); });
+
+      if (listEl && cards.length) {
+        listEl.innerHTML = cards.slice(0, 6).map(function (r) {
+          var bCls = r.status === "ok" ? "ok" : (r.status === "warn" ? "warn" : "danger");
+          var spdBits = [];
+          if (typeof r.ttfb_ms === "number" && r.ttfb_ms > 0) spdBits.push("首字 <b>" + escH(fmtMs(r.ttfb_ms)) + "</b>");
+          if (typeof r.tps === "number" && r.tps > 0) spdBits.push("吞吐 <b>" + Math.round(r.tps) + " tok/s</b>");
+          return '<article class="cr-card s-' + escH(r.status) + '">'
+            + '<div class="cr-top"><code>' + escH(r.model) + '</code><span class="badge ' + bCls + '">' + escH(r.label) + '</span><small class="muted">' + escH(r.source) + " · " + escH(r.ts) + "</small></div>"
+            + (spdBits.length ? '<p class="cr-spd">' + spdBits.join(" · ") + "</p>" : "")
+            + '<p class="cr-sum">' + escH(r.summary) + "</p></article>";
+        }).join("");
+      }
+
+      var totalCrowd = (apiDoc && apiDoc.samples ? apiDoc.samples : 0) + (apiDoc && apiDoc.enabled ? 0 : localList.length);
+      if (statEl) {
+        statEl.textContent = "已聚合 " + rows.length + " 款模型 · 近期实测 " + Math.max(totalCrowd, cards.length) + " 次";
+      }
+
+      // Promote L0 heartbeat card in Section 01 to L3 社区众测 when live/local crowd telemetry exists!
+      var telGrid = document.querySelector('[data-tel-host="' + host.replace(/"/g, "") + '"]');
+      if (telGrid && telGrid.getAttribute("data-tel-level") === "L0") {
+        var allSamples = apiRecent.length ? apiRecent : localList.map(function (r) {
+          return { ok: r.ok, ttfb_ms: r.ttfb, tps: r.tps, cache_hit: r.cache, tool_ok: r.tool };
+        });
+        var ttfbM = (apiDoc && apiDoc.p50_ttfb_ms) || median(allSamples.map(function (x) { return x.ttfb_ms; }).filter(function (v) { return typeof v === "number" && v > 0; }));
+        var tpsM = (apiDoc && apiDoc.p50_tps) || median(allSamples.map(function (x) { return x.tps; }).filter(function (v) { return typeof v === "number" && v > 0; }));
+        var okRate = (apiDoc && typeof apiDoc.ok_rate === "number")
+          ? apiDoc.ok_rate
+          : (allSamples.length ? Math.round(allSamples.filter(function (x) { return x.ok; }).length / allSamples.length * 1000) / 10 : null);
+        var spdParts = [];
+        if (ttfbM) spdParts.push("首字 " + fmtMs(ttfbM));
+        if (tpsM) spdParts.push(Math.round(tpsM) + " tok/s");
+        if (spdParts.length || okRate != null) {
+          var hbCard = telGrid.closest(".hb-card");
+          var tierEl = hbCard && hbCard.querySelector("[data-tel-tier]");
+          if (tierEl) {
+            tierEl.className = "tel-tier t-l3";
+            tierEl.textContent = "L3 社区众测点亮";
+          }
+          var upEl = telGrid.querySelector("[data-tel-up]");
+          var upSub = telGrid.querySelector("[data-tel-up-sub]");
+          if (upEl && okRate != null) {
+            upEl.textContent = okRate.toFixed(1) + "%";
+            upEl.className = "tel-v " + (okRate >= 95 ? "ok" : (okRate >= 80 ? "warn" : "fail"));
+          }
+          if (upSub) upSub.textContent = "近 14 日众测成功率（" + Math.max(allSamples.length, (apiDoc && apiDoc.samples) || 0) + " 次）";
+          var spdEl = telGrid.querySelector("[data-tel-spd]");
+          var spdSub = telGrid.querySelector("[data-tel-spd-sub]");
+          if (spdEl && spdParts.length) spdEl.textContent = spdParts.join(" · ");
+          if (spdSub && spdParts.length) spdSub.textContent = "社区匿名实测中位值";
+          var featEl = telGrid.querySelector("[data-tel-feat]");
+          var featSub = telGrid.querySelector("[data-tel-feat-sub]");
+          var cacheObs = allSamples.filter(function (x) { return typeof x.cache_hit === "boolean"; });
+          var toolObs = allSamples.filter(function (x) { return typeof x.tool_ok === "boolean"; });
+          var cRate = (apiDoc && typeof apiDoc.cache_rate === "number") ? apiDoc.cache_rate : (cacheObs.length ? Math.round(cacheObs.filter(function (x) { return x.cache_hit; }).length / cacheObs.length * 100) : null);
+          var tRate = (apiDoc && typeof apiDoc.tool_rate === "number") ? apiDoc.tool_rate : (toolObs.length ? Math.round(toolObs.filter(function (x) { return x.tool_ok; }).length / toolObs.length * 100) : null);
+          var featParts = [];
+          if (cRate != null) featParts.push("缓存 " + cRate + "%");
+          if (tRate != null) featParts.push("工具 " + tRate + "%");
+          if (featEl && featParts.length) {
+            featEl.textContent = featParts.join(" · ");
+            if (featSub) featSub.textContent = "社区匿名实测通过率";
+          }
+          var srcEl = telGrid.querySelector("[data-tel-src]");
+          var srcSub = telGrid.querySelector("[data-tel-src-sub]");
+          if (srcEl) srcEl.textContent = "L3";
+          if (srcSub) srcSub.textContent = apiDoc && apiDoc.samples ? "社区匿名众测聚合" : "本机自测即时点亮";
+          var ctaEl = hbCard && hbCard.querySelector("[data-tel-cta]");
+          if (ctaEl) {
+            var sp0 = ctaEl.querySelector("span");
+            if (sp0) sp0.textContent = "已由社区实测点亮 · ";
+          }
+        }
+      }
+    }
+
+    var localRecs = loadLocalCrowd();
+    if (localRecs.length) applyHydration(null, localRecs);
+    fetch("/api/telemetry?domain=" + encodeURIComponent(host))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (doc) { if (doc && doc.ok) applyHydration(doc, localRecs); })
+      .catch(function () {});
+  })();
 })();

@@ -146,17 +146,41 @@ def load_events(path: Path | None = None) -> list[dict[str, Any]]:
 
 
 def append_events(new_events: list[dict[str, Any]], path: Path | None = None) -> int:
-    """Append deduplicated events to append-only events.jsonl; returns number of newly added events."""
+    """Append deduplicated events to events.jsonl and backfill newly extracted metrics on unchanged event_ids."""
     p = path or EVENTS_FILE
     p.parent.mkdir(parents=True, exist_ok=True)
-    existing_ids = {ev["event_id"] for ev in load_events(p)}
-    to_add = []
+    existing = load_events(p)
+    by_id = {ev["event_id"]: ev for ev in existing}
+    to_add: list[dict[str, Any]] = []
+    enriched = False
     for ev in new_events:
         eid = ev.get("event_id")
-        if eid and eid not in existing_ids:
-            existing_ids.add(eid)
+        if not eid:
+            continue
+        if eid not in by_id:
+            by_id[eid] = ev
             to_add.append(ev)
-    if to_add:
+        else:
+            cur = by_id[eid]
+            cur_m = cur.get("metrics") if isinstance(cur.get("metrics"), dict) else {}
+            new_m = ev.get("metrics") if isinstance(ev.get("metrics"), dict) else {}
+            changed = False
+            for k, val in new_m.items():
+                if val is not None and (k not in cur_m or cur_m.get(k) is None or (k in ("canvas_6h", "canvas_12") and cur_m.get(k) != val)):
+                    cur_m[k] = val
+                    changed = True
+            if changed:
+                cur["metrics"] = cur_m
+                if ev.get("summary") and len(str(ev["summary"])) > len(str(cur.get("summary") or "")):
+                    cur["summary"] = ev["summary"]
+                enriched = True
+    if enriched:
+        all_evs = existing + to_add
+        p.write_text(
+            "".join(json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n" for ev in all_evs),
+            encoding="utf-8",
+        )
+    elif to_add:
         with p.open("a", encoding="utf-8") as fh:
             for ev in to_add:
                 fh.write(json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -245,6 +269,44 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
         for sn in by_source:
             source_counts[sn] += 1
 
+        # Per-model verdict history (oldest -> newest, up to 12 squares per model) for visual heatmap timelines
+        model_hist: dict[str, list[list[Any]]] = defaultdict(list)
+        for ev in reversed(ordered):
+            mk = ev.get("model") or ""
+            if not mk:
+                continue
+            met = ev.get("metrics") or {}
+            model_hist[mk].append([
+                ev["verdict"],
+                str(ev.get("verified_at") or "")[:10],
+                ev["source_name"],
+                met.get("ttft_ms") or met.get("latency_ms"),
+                met.get("tps"),
+            ])
+        recent_events: list[dict[str, Any]] = []
+        seen_recent: set[tuple[str, str, str, str]] = set()
+        for ev in ordered:
+            rk = (ev["source_name"], ev.get("model") or "", str(ev.get("verified_at") or "")[:16], ev["verdict"])
+            if rk in seen_recent:
+                continue
+            seen_recent.add(rk)
+            met = ev.get("metrics") or {}
+            recent_events.append({
+                "model": ev.get("model") or "",
+                "verdict": ev["verdict"],
+                "source_type": ev["source_type"],
+                "source_name": ev["source_name"],
+                "verified_at": ev["verified_at"],
+                "summary": (ev.get("summary") or "")[:180],
+                "proof_url": ev.get("proof_url") or "",
+                "ttft_ms": met.get("ttft_ms") if met.get("ttft_ms") is not None else met.get("latency_ms"),
+                "tps": met.get("tps"),
+                "uptime_24h": met.get("uptime_24h") if met.get("uptime_24h") is not None else met.get("uptime_7d"),
+                "cache_hit_rate": met.get("cache_hit_rate"),
+            })
+            if len(recent_events) >= 8:
+                break
+
         stations_out[dom] = {
             "domain": dom,
             "verdict": latest_overall["verdict"],
@@ -265,9 +327,11 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
                     "summary": ev.get("summary") or "",
                     "proof_url": ev.get("proof_url") or "",
                     "metrics": ev.get("metrics") or {},
+                    "history": model_hist.get(m, [])[-12:],
                 }
                 for m, ev in sorted(by_model.items())[:20]
             },
+            "recent_events": recent_events,
             "history_count": len(ordered),
             "verdict_flipped": verdict_flipped,
             "verdict_timeline": distinct_verdicts[-6:],
@@ -471,6 +535,41 @@ def fetch_routerhubs_attestations(ua: str, timeout: float = 10.0) -> list[dict[s
     return parse_routerhubs_html(body.decode("utf-8", "replace"), day_ts)
 
 
+def _fin_num(v: Any) -> float | None:
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        f = float(v)
+        if f == f and abs(f) < 1e12:
+            return f
+    return None
+
+
+def _norm_canvas6h(raw: Any) -> list[list[Any]]:
+    """Normalize AIAPIPK canvas6h tick array into up to 12 compact [state, ts_short, ttft_ms, tps] tuples."""
+    if not isinstance(raw, list):
+        return []
+    out: list[list[Any]] = []
+    for item in raw[-12:]:
+        if isinstance(item, str):
+            st_raw = item.strip().lower()
+            st = "ok" if st_raw in ("ok", "pass", "up", "healthy") else ("warn" if st_raw in ("warn", "slow", "fluctuating") else ("empty" if st_raw in ("", "empty", "none", "skip") else "fail"))
+            out.append([st, "", None, None])
+        elif isinstance(item, dict):
+            st_raw = str(item.get("status") or item.get("verdict") or "").strip().lower()
+            if st_raw in ("ok", "pass", "up", "healthy", "recommended"):
+                st = "ok"
+            elif st_raw in ("warn", "slow", "fluctuating", "billing_warn", "suspect"):
+                st = "warn"
+            elif st_raw in ("", "empty", "none", "skip", "unknown"):
+                st = "empty"
+            else:
+                st = "fail"
+            ts_s = str(item.get("ts") or "")[:16].replace("T", " ")
+            tt = _fin_num(item.get("ttftMs") if item.get("ttftMs") is not None else item.get("ttft_ms"))
+            tp = _fin_num(item.get("tps"))
+            out.append([st, ts_s, int(round(tt)) if tt is not None and tt > 0 else None, round(tp, 1) if tp is not None and tp > 0 else None])
+    return out
+
+
 def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
     """Parse AIAPIPK public `/api/arena/board` verification JSON into structured external_attestation events."""
     if not isinstance(doc, dict):
@@ -485,13 +584,23 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
         if not dom or "." not in dom:
             continue
         raw_v = str(r.get("verdict") or "").strip().lower()
-        av24 = r.get("availability24h")
+        av24 = _fin_num(r.get("availability24h"))
+        av6 = _fin_num(r.get("availability6h"))
+        pk7 = _fin_num(r.get("peakAvailability7d"))
+        ttft = _fin_num(r.get("latestTtftMs"))
+        pk_ttft = _fin_num(r.get("peakAvgTtftMs"))
+        tps = _fin_num(r.get("latestTps"))
+        clean24 = _fin_num(r.get("cleanRate24h"))
+        trunc24 = _fin_num(r.get("streamTruncated24h"))
+        canvas = _norm_canvas6h(r.get("canvas6h"))
         fraud = int(r.get("billingFraud24h") or 0)
         iq_pass = r.get("iq7dPassed")
         iq_tot = r.get("iq7dTotal")
         fake_stream = bool(r.get("fakeStreamFlag"))
         la = r.get("latestAudit") if isinstance(r.get("latestAudit"), dict) else {}
-        cache_rate = la.get("cacheHitRate")
+        cache_rate = _fin_num(la.get("cacheHitRate"))
+        inj_tier = str(la.get("injectionTier") or "").strip()[:24] or None
+        tools_st = str(la.get("toolsStatus") or "").strip()[:24] or None
         if raw_v == "billing_fraud" or fraud > 0 or fake_stream or la.get("billingFraud"):
             verdict = "fake"
             v_desc = f"检出计费/虚报Token异常（24h 异常 {fraud} 次）"
@@ -501,24 +610,46 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
         elif raw_v == "recommended":
             verdict = "authentic"
             v_desc = "AIAPIPK 综合体检推荐可用"
-        elif raw_v == "error" or (isinstance(av24, (int, float)) and av24 < 80.0):
+        elif raw_v == "error" or (av24 is not None and av24 < 80.0):
             verdict = "suspect"
             v_desc = "24h 可用率偏低或服务异常"
         elif raw_v == "fluctuating":
-            verdict = "verified_live" if (isinstance(av24, (int, float)) and av24 >= 85.0 and fraud == 0) else "suspect"
+            verdict = "verified_live" if (av24 is not None and av24 >= 85.0 and fraud == 0) else "suspect"
             v_desc = "24h 可用率观测中（偶发波动）"
         else:
             continue
         model = str(r.get("canonicalModel") or r.get("modelName") or "")
         grp = str(r.get("groupName") or "")
         bits = [v_desc]
-        if isinstance(av24, (int, float)):
+        if av24 is not None:
             bits.append(f"24h 可用率 {av24:.1f}%")
+        if ttft is not None and ttft > 0:
+            bits.append(f"首字 {ttft / 1000:.1f}s")
+        if tps is not None and tps > 0:
+            bits.append(f"{tps:.0f} tok/s")
         if isinstance(iq_tot, int) and iq_tot > 0 and isinstance(iq_pass, int):
             bits.append(f"7d 智商 {iq_pass}/{iq_tot}")
-        if isinstance(cache_rate, (int, float)):
+        if cache_rate is not None:
             bits.append(f"真缓存命中 {cache_rate:.0%}")
         ts_raw = str(la.get("createdAt") or "").strip() or day_ts
+        metrics_out: dict[str, Any] = {
+            "uptime_24h": round(av24, 2) if av24 is not None else None,
+            "uptime_6h": round(av6, 2) if av6 is not None else None,
+            "peak_uptime_7d": round(pk7, 2) if pk7 is not None else None,
+            "ttft_ms": int(round(ttft)) if ttft is not None and ttft > 0 else None,
+            "peak_ttft_ms": int(round(pk_ttft)) if pk_ttft is not None and pk_ttft > 0 else None,
+            "tps": round(tps, 1) if tps is not None and tps > 0 else None,
+            "clean_rate_24h": round(clean24, 2) if clean24 is not None else None,
+            "stream_truncated_24h": int(round(trunc24)) if trunc24 is not None else None,
+            "billing_fraud_24h": fraud,
+            "iq_passed": iq_pass,
+            "iq_total": iq_tot,
+            "cache_hit_rate": round(cache_rate, 4) if cache_rate is not None else None,
+            "injection_tier": inj_tier,
+            "tools_status": tools_st,
+        }
+        if canvas:
+            metrics_out["canvas_6h"] = canvas
         events.append(make_event(
             domain=dom,
             model=model,
@@ -529,13 +660,7 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
             verified_at=ts_raw,
             tier=f"external_{r.get('track') or 'arena'}",
             summary=f"AIAPIPK 盲测（{model}）：{' · '.join(bits)}",
-            metrics={
-                "uptime_24h": round(float(av24), 2) if isinstance(av24, (int, float)) else None,
-                "billing_fraud_24h": fraud,
-                "iq_passed": iq_pass,
-                "iq_total": iq_tot,
-                "cache_hit_rate": round(float(cache_rate), 4) if isinstance(cache_rate, (int, float)) else None,
-            },
+            metrics=metrics_out,
             proof_url="https://aiapipk.com/",
         ))
     return events
@@ -624,6 +749,41 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
         if reasons:
             bits.append("；".join(str(x) for x in reasons[:2]))
 
+        avg_ttft = _fin_num(pr.get("avg_ttft_ms"))
+        p95_ttft = _fin_num(pr.get("p95_ttft_ms"))
+        avg_tpot = _fin_num(pr.get("avg_tpot_ms"))
+        avg_tps = _fin_num(pr.get("avg_tps"))
+        derived_tps = round(avg_tps, 1) if (avg_tps is not None and avg_tps > 0) else (round(1000.0 / avg_tpot, 1) if (avg_tpot is not None and avg_tpot > 0) else None)
+        cache_r = _fin_num(pr.get("cache_hit_rate"))
+        tool_r = _fin_num(pr.get("tool_call_pass_rate"))
+        canvas_12: list[list[Any]] = []
+        daily = pr.get("daily")
+        if isinstance(daily, dict):
+            for day_k in sorted(daily.keys())[-12:]:
+                dv = daily.get(day_k) or {}
+                dtot = int(dv.get("total") or 0)
+                dok = int(dv.get("ok") or 0)
+                st_c = "empty" if dtot <= 0 else ("ok" if dok == dtot else ("warn" if dok > 0 else "fail"))
+                dtt = _fin_num(dv.get("avg_ttft_ms"))
+                canvas_12.append([st_c, str(day_k)[:10], int(round(dtt)) if dtt is not None and dtt > 0 else None, None])
+
+        self_metrics: dict[str, Any] = {
+            "success_rate": pr.get("success_rate"),
+            "auth_pass_rate": auth_r,
+            "iq_pass_rate": iq_r,
+            "context_pass_rate": ctx_r,
+            "billing_drift_pct": drift,
+            "tamper_accepted_count": tamper,
+            "samples": total,
+            "ttft_ms": int(round(avg_ttft)) if avg_ttft is not None and avg_ttft > 0 else None,
+            "p95_ttft_ms": int(round(p95_ttft)) if p95_ttft is not None and p95_ttft > 0 else None,
+            "tps": derived_tps,
+            "cache_hit_rate": round(cache_r, 4) if cache_r is not None else None,
+            "tool_call_pass_rate": round(tool_r, 4) if tool_r is not None else None,
+        }
+        if canvas_12:
+            self_metrics["canvas_12"] = canvas_12
+
         out.append(make_event(
             domain=dom,
             verdict=verdict,
@@ -632,15 +792,7 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
             verified_at=str(pr.get("last_probed_at") or R.now_iso()),
             tier=str(pr.get("verified_tier") or "L1"),
             summary=f"本站探针实测（{total} 样本）：{' · '.join(bits)}",
-            metrics={
-                "success_rate": pr.get("success_rate"),
-                "auth_pass_rate": auth_r,
-                "iq_pass_rate": iq_r,
-                "context_pass_rate": ctx_r,
-                "billing_drift_pct": drift,
-                "tamper_accepted_count": tamper,
-                "samples": total,
-            },
+            metrics=self_metrics,
             proof_url=f"https://agentied.work/site/{norm_domain(dom)}/",
         ))
     return out

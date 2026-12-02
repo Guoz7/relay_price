@@ -91,7 +91,7 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
 <p>下面的表单只在你的浏览器里拼出 Markdown 文本，不会上传任何数据。{channel_note}</p>
 <form id="sub-form" class="subform" novalidate data-email="{E(email)}" data-gh="{E(gh_issues)}">
 <div class="row2">
-<label>请求类型<select name="kind"><option value="收录">申请收录 / 升级公开报价</option><option value="纠错">数据纠错 / 异动复测</option><option value="实测申请">申请进入 V2 实测队列</option><option value="广告位合作">广告位出租 / 品牌合作咨询</option><option value="下架">要求下架</option></select></label>
+<label>请求类型<select name="kind"><option value="收录">申请收录 / 升级公开报价</option><option value="供Key实测认证">站长自愿供 Key 接入定时实测（免费）</option><option value="纠错">数据纠错 / 异动复测</option><option value="实测申请">申请进入 V2 实测队列</option><option value="广告位合作">广告位出租 / 品牌合作咨询</option><option value="下架">要求下架</option></select></label>
 <label>站点域名 <em>*</em><input name="domain" required placeholder="example.com" autocomplete="off" spellcheck="false"></label>
 </div>
 <div class="row2">
@@ -131,6 +131,15 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
 <li><b>触发风控立即下架</b>：若后续探针或公开复核检出造假、降智或长期失联，立即下架推广位。</li>
 </ol>
 <p>合作咨询可在上方 <a href="#sub-form">提交表单</a> 中选择「广告位出租 / 品牌合作咨询」，或直接联系邮箱 <code>{E(email or 'submit@agentied.work')}</code>{(f'、{CMTY.inline(cfg)}' if CMTY.qq_group(cfg) else '')}。</p>
+
+<h2 id="probe">七、站长自愿供 Key 接入定时实测（免费解锁实测速度与 A/S 级）</h2>
+<p>许多合规中转站的速度、吞吐、真缓存命中率和防降智表现只有在登录后才能体验，普通用户无法仅凭公开价格表判断稳定性。我们向所有合规中转站免费开放<b>自愿供 Key 定时实测通道</b>：</p>
+<ul>
+<li><b>提供方式</b>：提供一个仅限 1–3 个主力模型的低额度测试 Key（建议限额 ¥5–¥20，随时可吊销；请勿在公开 Issue 贴 Key，请通过邮件加密发送或先提交域名预约）。</li>
+<li><b>免费解锁展示</b>：在您的站点档案页（<code>/site/&lt;域名&gt;/</code>）点亮 <b>L4 本站实扣实测</b> 标识，自动展示持续拨测的 <b>可用率 · 首字耗时（TTFT）· 吐字速度（tok/s）· 12 次实测心跳画布 · 真缓存与工具调用率 · 实测判决热力时间线</b>；连续 7 天达标后自动解锁 Stage 2（A / S 级）并可使用实时 SVG 监控徽章嵌入官网与文档。</li>
+<li><b>4 条中立底线</b>：① 全程免费，绝不收取认证费或改分费；② 与匿名自购小号运行完全相同的 Mulberry32 动态随机防作弊探针；③ 若检出降智、篡改签名、虚报计费或持续故障，将如实公开原始证据；④ 站长可随时停用测试 Key 退出。</li>
+</ul>
+<p>申请接入请在上方 <a href="#sub-form">提交表单</a> 选择「站长自愿供 Key 接入定时实测（免费）」，并在备注中写明计划开放测试的模型名与分组；我们收到后会通过邮箱 <code>{E(email or 'submit@agentied.work')}</code> 回复对接。</p>
 </section>"""
     site.page("/submit/", "提交收录 / 纠错", "申请收录 AI API 中转站、提交价格纠错、申请实测复核或下架请求：收录标准、支持的公开价格接口格式、WAF 放行说明与邮箱/GitHub Issue 双通道提交模板。",
               body, crumbs=[("提交收录 / 纠错", "/submit/")], priority=0.4)

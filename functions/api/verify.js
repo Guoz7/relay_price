@@ -2037,6 +2037,167 @@ async function runBillingProbe(ctx, requested) {
   };
 }
 
+// ------------------------------------------------------------------ opt-in anonymized L3 crowd telemetry (zero secrets)
+
+const TEL_WINDOW_MS = 14 * 24 * 3600 * 1000;
+const TEL_MAX_RECORDS = 60;
+
+function finPos(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function buildTelemetryRecord(action, base, payload, seed = null) {
+  if (!payload || typeof payload !== "object") return null;
+  let dom = "";
+  try {
+    dom = new URL(base).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const model = String(payload.model || "").trim().slice(0, 80);
+  if (!dom || !model) return null;
+  const ts = String(payload.checked_at || new Date().toISOString());
+  const sInt = Number.isInteger(seed) ? seed : null;
+
+  if (action === "quick_probe") {
+    const ok = Boolean(payload.ok);
+    const st = payload.status === "pass" || payload.status === "warn" ? payload.status : "fail";
+    const ttfb = finPos(payload.ttfb_ms);
+    const ms = finPos(payload.total_ms);
+    const tps = finPos(payload.tok_per_sec);
+    return {
+      d: dom, m: model, p: String(payload.protocol || ""), a: "quick_probe", s: sInt,
+      ok, st,
+      ttfb: ttfb != null ? Math.round(ttfb) : null,
+      ms: ms != null ? Math.round(ms) : null,
+      tps: tps != null ? Math.round(tps * 10) / 10 : null,
+      echo: typeof payload.echo_ok === "boolean" ? payload.echo_ok : null,
+      auth: null, iq: null, cache: null, tool: null, drift: null,
+      diag: String(payload.diagnosis || "").slice(0, 90),
+      ts,
+    };
+  }
+
+  if (action === "billing_probe") {
+    const ok = Boolean(payload.ok);
+    const st = !ok ? "fail" : (payload.level === "ok" ? "pass" : (payload.level === "danger" ? "fail" : "warn"));
+    const ms = finPos(payload.total_ms);
+    const drift = typeof payload.drift_pct === "number" && Number.isFinite(payload.drift_pct)
+      ? Math.round(payload.drift_pct * 10) / 10
+      : null;
+    return {
+      d: dom, m: model, p: String(payload.protocol || ""), a: "billing_probe", s: sInt,
+      ok, st,
+      ttfb: null,
+      ms: ms != null ? Math.round(ms) : null,
+      tps: null,
+      echo: typeof payload.echo_ok === "boolean" ? payload.echo_ok : null,
+      auth: null, iq: null, cache: null, tool: null, drift,
+      diag: String(payload.verdict || "").slice(0, 90),
+      ts,
+    };
+  }
+
+  // Deep `verify` (single check or multi-check suite)
+  const rs = Array.isArray(payload.results) ? payload.results : [];
+  const ttfbs = rs.map((x) => finPos(x && x.telemetry && x.telemetry.ttfb_ms)).filter((v) => v != null);
+  const mss = rs.map((x) => finPos((x && x.telemetry && x.telemetry.total_ms) || (x && x.ms))).filter((v) => v != null);
+  const tpss = rs.map((x) => finPos(x && x.telemetry && x.telemetry.tok_per_sec)).filter((v) => v != null);
+  const fp = rs.find((x) => x && x.id === "fingerprint");
+  const ca = rs.find((x) => x && x.id === "cache");
+  const tl = rs.find((x) => x && x.id === "tool");
+  const st = payload.level === "pass" || payload.level === "warn" ? payload.level : "fail";
+  return {
+    d: dom, m: model, p: String(payload.protocol || ""), a: "verify", s: sInt,
+    ok: st !== "fail",
+    st,
+    ttfb: ttfbs.length ? Math.round(ttfbs[0]) : null,
+    ms: mss.length ? Math.round(mss[0]) : null,
+    tps: tpss.length ? Math.round(Math.max(...tpss) * 10) / 10 : null,
+    echo: fp && fp.evidence && typeof fp.evidence.echo_ok === "boolean" ? fp.evidence.echo_ok : null,
+    auth: typeof payload.auth_score === "number" ? payload.auth_score : null,
+    iq: typeof payload.iq_score === "number" ? payload.iq_score : null,
+    cache: ca ? ca.status === "pass" : null,
+    tool: tl ? tl.status === "pass" : null,
+    drift: null,
+    diag: String(payload.verdict || "").slice(0, 90),
+    ts,
+  };
+}
+
+export function mergeTelemetryRecord(prev, next) {
+  if (!prev) return next;
+  const worst = (a, b) => (a === "fail" || b === "fail") ? "fail" : ((a === "warn" || b === "warn") ? "warn" : "pass");
+  const st = worst(prev.st, next.st);
+  return {
+    ...prev,
+    ...next,
+    ok: st !== "fail",
+    st,
+    ttfb: prev.ttfb ?? next.ttfb,
+    ms: prev.ms ?? next.ms,
+    tps: (prev.tps != null && next.tps != null) ? Math.max(prev.tps, next.tps) : (prev.tps ?? next.tps),
+    echo: prev.echo ?? next.echo,
+    auth: (prev.auth != null && next.auth != null) ? Math.round((prev.auth + next.auth) / 2) : (prev.auth ?? next.auth),
+    iq: (prev.iq != null && next.iq != null) ? Math.round((prev.iq + next.iq) / 2) : (prev.iq ?? next.iq),
+    cache: prev.cache ?? next.cache,
+    tool: prev.tool ?? next.tool,
+    drift: prev.drift ?? next.drift,
+    diag: next.st === "fail" ? next.diag : (prev.st === "fail" ? prev.diag : (next.diag || prev.diag)),
+    ts: next.ts || prev.ts,
+  };
+}
+
+async function sha256Short(text) {
+  try {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text)));
+    return Array.from(new Uint8Array(buf)).slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return String(fnv1a(text));
+  }
+}
+
+async function recordTelemetry(context, rec) {
+  if (!rec) return { shared: false, kv_bound: false, receipt: null };
+  const kv = context && context.env && context.env.TELEMETRY_KV;
+  if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") {
+    return { shared: false, kv_bound: false, receipt: rec };
+  }
+  try {
+    const ip = (context.request && context.request.headers && (context.request.headers.get("CF-Connecting-IP") || context.request.headers.get("X-Forwarded-For"))) || "anon";
+    const salt = (context.env && context.env.TELEMETRY_SALT) || "rc-tel-v1";
+    const hourKey = String(rec.ts || new Date().toISOString()).slice(0, 13);
+    const dHash = await sha256Short(`${ip}|${rec.d}|${rec.m}|${hourKey}|${salt}`);
+    const dedupKey = `dedup:${dHash}`;
+    const seedTok = rec.s != null ? String(rec.s) : `${rec.a}:${rec.ts}`;
+    const prevSeed = await kv.get(dedupKey);
+    if (prevSeed && prevSeed !== seedTok) {
+      return { shared: false, kv_bound: true, rate_limited: true, receipt: rec };
+    }
+    const stKey = `st:${rec.d}`;
+    const raw = await kv.get(stKey);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const cutoff = Date.now() - TEL_WINDOW_MS;
+    const records = (parsed && Array.isArray(parsed.records) ? parsed.records : [])
+      .filter((x) => x && x.m && (!x.ts || Date.parse(x.ts) >= cutoff));
+    const idx = rec.s != null ? records.findIndex((x) => x.s === rec.s && x.m === rec.m && x.a === rec.a) : -1;
+    if (idx >= 0) {
+      records[idx] = mergeTelemetryRecord(records[idx], rec);
+    } else {
+      records.unshift(rec);
+    }
+    const trimmed = records.slice(0, TEL_MAX_RECORDS);
+    await Promise.all([
+      kv.put(stKey, JSON.stringify({ updated_at: rec.ts, records: trimmed }), { expirationTtl: 14 * 86400 }),
+      kv.put(dedupKey, seedTok, { expirationTtl: 3600 }),
+    ]);
+    return { shared: true, kv_bound: true, receipt: idx >= 0 ? records[idx] : rec };
+  } catch {
+    return { shared: false, kv_bound: true, receipt: rec };
+  }
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -2060,6 +2221,7 @@ export async function onRequestGet() {
       checks: ALL_CHECKS,
       seed: "optional uint32 for reproducible challenges (random when omitted)",
       context_tokens: `optional, default ${EDGE_CONTEXT_TOKENS.def}, clamped to [${EDGE_CONTEXT_TOKENS.min}, ${EDGE_CONTEXT_TOKENS.max}]`,
+      share_telemetry: "optional boolean (default false); when true, records anonymized domain/model/speed/verdict metrics only (never keys or prompts)",
     },
   });
 }
@@ -2081,6 +2243,7 @@ export async function onRequestPost(context) {
   const base = normalizeBaseUrl(body.base_url);
   const apiKey = String(body.api_key || "").trim();
   const requested = String(body.protocol || "auto");
+  const shareTelemetry = body.share_telemetry === true;
   if (!base) {
     return jsonRes({ error: "base_url 必须是公网 HTTPS 域名（默认 443 端口；出于 SSRF 安全限制禁止内网、裸 IP 与自定义端口）" }, 400);
   }
@@ -2102,6 +2265,9 @@ export async function onRequestPost(context) {
     if (seed === null) return jsonRes({ error: "seed 必须是 0–4294967295 之间的整数" }, 400);
     const ctx = { base, apiKey, model, seed, contextTokens: EDGE_CONTEXT_TOKENS.def, calls: 0 };
     const res = action === "billing_probe" ? await runBillingProbe(ctx, requested) : await runQuickProbe(ctx, requested);
+    if (shareTelemetry) {
+      res.telemetry = await recordTelemetry(context, buildTelemetryRecord(action, base, res, seed));
+    }
     return jsonRes(res, 200);
   }
 
@@ -2118,7 +2284,7 @@ export async function onRequestPost(context) {
 
   const ctx = { base, apiKey, model, seed, contextTokens, calls: 0 };
   const run = await runSuite(ctx, requested, checks);
-  return jsonRes({
+  const out = {
     checked_at: new Date().toISOString(),
     base_url: base,
     model,
@@ -2135,5 +2301,9 @@ export async function onRequestPost(context) {
     ...summarize(run.results),
     results: run.results,
     disclaimer: "黑盒技术指纹与动态智商抽检仅反映本次实测证据，不构成厂商背书；本接口不保存或记录任何 API Key。",
-  });
+  };
+  if (shareTelemetry) {
+    out.telemetry = await recordTelemetry(context, buildTelemetryRecord("verify", base, out, seed));
+  }
+  return jsonRes(out);
 }

@@ -208,33 +208,451 @@ def fav_bar() -> str:
     return '<section class="fav-bar" id="fav-bar" hidden aria-label="我收藏的常用站"></section>'
 
 
-# ---------------------------------------------------------------- 2a. heartbeat & response card
-def heartbeat_card(series: Sequence[Sequence[Any]]) -> str:
+# ---------------------------------------------------------------- 2a. heartbeat & response card (L0–L4 layered telemetry)
+_VER_LBL = {
+    "authentic": ("验真通过", "ok"),
+    "verified_live": ("实测可用", "ok"),
+    "suspect": ("存在疑点", "warn"),
+    "downgraded": ("疑似降智/缩水", "fail"),
+    "fake": ("核实造假/异常", "fail"),
+}
+_SRC_LBL = {
+    "agentied": "本站探针实测",
+    "aiapipk": "AIAPIPK 盲测",
+    "hvoyai": "HvoyAI 实测",
+    "routerhubs": "RouterHubs 拨测",
+    "veridrop": "Veridrop 检测",
+    "helpaio": "HelpAIO 实测",
+    "crowd": "社区众测",
+}
+
+
+def _fmt_sec(ms: Any) -> str:
+    if not _fin(ms) or float(ms) <= 0:
+        return "—"
+    v = float(ms)
+    return f"{int(round(v))}ms" if v < 1000 else f"{v / 1000:.1f}s"
+
+
+def _extract_layered_telemetry(
+    checks: Sequence[tuple[Any, Any, Any]],
+    probe: dict[str, Any] | None,
+    verif: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Resolve the highest available data tier (L4 self-probe > L2 external monitor > L0 control-plane) without inventing metrics."""
+    verif = verif if isinstance(verif, dict) else {}
+    lself = verif.get("latest_self") if isinstance(verif.get("latest_self"), dict) else None
+    lexts = verif.get("latest_external") if isinstance(verif.get("latest_external"), list) else []
+    models_map = verif.get("models") if isinstance(verif.get("models"), dict) else {}
+
+    # 1. L4: our own real-spend Stage 2 probe
+    pr = probe if isinstance(probe, dict) and probe.get("total_samples") else None
+    if pr or (lself and isinstance(lself.get("metrics"), dict)):
+        pm = (lself.get("metrics") or {}) if lself else {}
+        sr = pr.get("success_rate") if pr and _fin(pr.get("success_rate")) else pm.get("success_rate")
+        up_pct = round(float(sr) * 100.0, 1) if _fin(sr) else None
+        ttft = (pr.get("avg_ttft_ms") if pr and _fin(pr.get("avg_ttft_ms")) else pm.get("ttft_ms"))
+        tpot = pr.get("avg_tpot_ms") if pr and _fin(pr.get("avg_tpot_ms")) else None
+        tps = pm.get("tps") if _fin(pm.get("tps")) else (round(1000.0 / float(tpot), 1) if (_fin(tpot) and float(tpot) > 0) else None)
+        cache_r = pr.get("cache_hit_rate") if pr and _fin(pr.get("cache_hit_rate")) else pm.get("cache_hit_rate")
+        tool_r = pr.get("tool_call_pass_rate") if pr and _fin(pr.get("tool_call_pass_rate")) else pm.get("tool_call_pass_rate")
+        canvas = pm.get("canvas_12") if isinstance(pm.get("canvas_12"), list) else []
+        n_samp = int((pr.get("total_samples") if pr else None) or pm.get("samples") or 0)
+        return {
+            "tier": "L4",
+            "tier_cls": "t-l4",
+            "tier_label": "L4 本站实扣实测",
+            "tier_sub": f"真金白银探针 · {n_samp} 次样本" if n_samp else "本站独立探针实测",
+            "uptime_val": f"{up_pct:.1f}%" if up_pct is not None else "—",
+            "uptime_sub": "真实对话成功率",
+            "uptime_tone": "ok" if (up_pct is not None and up_pct >= 95) else ("warn" if (up_pct is not None and up_pct >= 85) else "fail"),
+            "speed_val": " · ".join(x for x in (f"首字 {_fmt_sec(ttft)}" if _fin(ttft) else "", f"{float(tps):.0f} tok/s" if _fin(tps) else "") if x) or "样本累积中",
+            "speed_sub": "真实流式对话耗时",
+            "feat_val": " · ".join(x for x in (f"缓存 {float(cache_r):.0%}" if _fin(cache_r) else "", f"工具 {float(tool_r):.0%}" if _fin(tool_r) else "") if x) or "已核验真伪与计费",
+            "feat_sub": "真缓存 / 工具调用",
+            "canvas": canvas,
+            "canvas_title": "近 12 日本站实测画布",
+        }
+
+    # 2. L2: external continuous probe attestation (prefer richest metrics across latest_external + models)
+    cand_mets: list[tuple[str, str, dict[str, Any]]] = []
+    for ev in lexts:
+        if isinstance(ev, dict) and isinstance(ev.get("metrics"), dict):
+            cand_mets.append((str(ev.get("source_name") or ""), str(ev.get("model") or ""), ev["metrics"]))
+    for m_id, m_rec in models_map.items():
+        if isinstance(m_rec, dict) and isinstance(m_rec.get("metrics"), dict):
+            cand_mets.append((str(m_rec.get("source_name") or ""), str(m_id), m_rec["metrics"]))
+    if cand_mets:
+        # Pick richest metrics record (aiapipk with canvas_6h/tps > hvoyai > routerhubs)
+        def _rich(item: tuple[str, str, dict[str, Any]]) -> tuple[int, int, int]:
+            sn, _m, met = item
+            score_r = sum(1 for k in ("canvas_6h", "ttft_ms", "tps", "uptime_24h", "cache_hit_rate", "iq_total", "pass_rate", "uptime_7d", "latency_ms") if met.get(k) is not None)
+            return (1 if sn == "aiapipk" else 0, score_r, 1 if met.get("ttft_ms") or met.get("tps") else 0)
+        sn, mod, met = max(cand_mets, key=_rich)
+        src_names = list(dict.fromkeys(_SRC_LBL.get(x[0], x[0]) for x in cand_mets if x[0]))[:3]
+        up_v = met.get("uptime_24h")
+        up_sub = "24h 第三方拨测"
+        if not _fin(up_v) and _fin(met.get("uptime_7d")):
+            up_v = met.get("uptime_7d")
+            up_sub = "7d 第三方拨测"
+        elif not _fin(up_v) and _fin(met.get("pass_rate")):
+            up_v = float(met["pass_rate"]) * 100.0
+            up_sub = f"公开实测通过率（{int(met.get('samples') or 0)} 次）" if met.get("samples") else "公开实测通过率"
+        ttft = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else met.get("latency_ms")
+        tps = met.get("tps")
+        cache_r = met.get("cache_hit_rate")
+        iq_p, iq_t = met.get("iq_passed"), met.get("iq_total")
+        feat_bits = []
+        if _fin(cache_r):
+            feat_bits.append(f"缓存 {float(cache_r):.0%}")
+        if isinstance(iq_p, int) and isinstance(iq_t, int) and iq_t > 0:
+            feat_bits.append(f"智商 {iq_p}/{iq_t}")
+        elif met.get("tools_status"):
+            feat_bits.append(f"工具 {met['tools_status']}")
+        canvas = met.get("canvas_6h") if isinstance(met.get("canvas_6h"), list) else []
+        speed_bits = [x for x in (f"首字 {_fmt_sec(ttft)}" if _fin(ttft) else "", f"{float(tps):.0f} tok/s" if _fin(tps) else "") if x]
+        return {
+            "tier": "L2",
+            "tier_cls": "t-l2",
+            "tier_label": "L2 第三方持续拨测",
+            "tier_sub": " · ".join(src_names) or "外部公开测评",
+            "uptime_val": f"{float(up_v):.1f}%" if _fin(up_v) else "—",
+            "uptime_sub": up_sub,
+            "uptime_tone": "ok" if (_fin(up_v) and float(up_v) >= 95) else ("warn" if (_fin(up_v) and float(up_v) >= 80) else ("fail" if _fin(up_v) else "")),
+            "speed_val": " · ".join(speed_bits) if speed_bits else "待补充吞吐",
+            "speed_sub": f"实测模型 {mod[:24]}" if mod else "第三方外部观测",
+            "feat_val": " · ".join(feat_bits) if feat_bits else "仅测连通与延迟",
+            "feat_sub": "真缓存 / 防降智",
+            "canvas": canvas,
+            "canvas_title": "近 12 次第三方实测画布",
+        }
+
+    # 3. L0: control-plane only
+    n = len(checks)
+    n_ok = sum(1 for c in checks if c[1] == 1)
+    ms = [float(c[2]) for c in checks if c[1] == 1 and _fin(c[2])]
+    up_pct = (n_ok / n * 100.0) if n else None
+    med_ms = statistics.median(ms) if ms else None
+    return {
+        "tier": "L0",
+        "tier_cls": "t-l0",
+        "tier_label": "L0 仅控制面探活",
+        "tier_sub": "仅每 6 小时检查价格页接口",
+        "uptime_val": f"{up_pct:.0f}%" if up_pct is not None else "累积中",
+        "uptime_sub": f"接口在线（{n_ok}/{n} 次，非对话率）" if n else "等待首次巡检",
+        "uptime_tone": "ok" if (up_pct is not None and up_pct >= 95) else ("warn" if (up_pct is not None and up_pct >= 80) else ""),
+        "speed_val": "待众测点亮",
+        "speed_sub": f"价格页中位 {int(round(med_ms))}ms · 未测对话" if med_ms else "尚无模型对话测速样本",
+        "feat_val": "未实测",
+        "feat_sub": "支持带 Key 现场验真",
+        "canvas": [],
+        "canvas_title": "近 12 次公开接口巡检",
+    }
+
+
+def _capsule_strip(canvas: Sequence[Sequence[Any]], checks: Sequence[tuple[Any, Any, Any]], title: str) -> str:
+    """12-capsule vertical heartbeat strip (zero PILL/BOX classes so above-table budget stays untouched)."""
+    items: list[tuple[str, str]] = []
+    cap_title = title
+    if canvas:
+        for row in canvas[-12:]:
+            if not isinstance(row, (list, tuple)) or not row:
+                continue
+            st = str(row[0] or "empty")
+            if st not in ("ok", "warn", "fail", "empty"):
+                st = "empty"
+            ts_s = str(row[1]) if len(row) > 1 and row[1] else ""
+            tt = row[2] if len(row) > 2 else None
+            tp = row[3] if len(row) > 3 else None
+            lbl = {"ok": "正常", "warn": "波动/警告", "fail": "失败/异常", "empty": "无样本"}[st]
+            tip = " · ".join(x for x in (ts_s, lbl, f"首字 {_fmt_sec(tt)}" if _fin(tt) else "", f"{float(tp):.0f} tok/s" if _fin(tp) else "") if x)
+            items.append((st, tip))
+    if not items and checks:
+        cap_title = "近 12 次公开接口巡检"
+        for ts, ok, m in checks[-12:]:
+            st = "ok" if ok == 1 else "fail"
+            tip = CH.ts_label(ts) + (" · 公开接口在线" if ok == 1 else " · 公开接口打不开") + (f" · {int(m)}ms" if (ok == 1 and _fin(m)) else "")
+            items.append((st, tip))
+    if not items:
+        return ""
+    # Pad left to 12 capsules for visual consistency
+    pad = [("empty", "暂无该时段记录")] * max(0, 12 - len(items))
+    bars = pad + items[-12:]
+    ok_cnt = sum(1 for s, _ in items if s == "ok")
+    pct = f"{ok_cnt / len(items):.0%}"
+    caps = "".join(f'<i class="hb-cap {st}" tabindex="0" data-tip="{E(tip)}"></i>' for st, tip in bars)
+    return (
+        '<div class="hb-caps-wrap">'
+        f'<div class="hb-caps" role="img" aria-label="{E(cap_title)}：{ok_cnt}/{len(items)} 正常">{caps}</div>'
+        f'<span class="hb-caps-meta"><b>{pct}</b><small>{E(cap_title)}</small></span>'
+        '</div>'
+    )
+
+
+def heartbeat_card(
+    series: Sequence[Sequence[Any]],
+    *,
+    dom: str = "",
+    probe: dict[str, Any] | None = None,
+    verif: dict[str, Any] | None = None,
+) -> str:
     checks = [(p[0], p[1], p[2]) for p in series if len(p) > 2 and p[1] in (0, 1)]
     n = len(checks)
-    head = ('<div class="dash-h"><h3>站点在线心跳与接口响应</h3>'
-            '<p class="muted">站内每 6 小时自动巡检公开接口（反映站点是否常打不开，不等同于模型回复速度）</p></div>')
+    tel = _extract_layered_telemetry(checks, probe, verif)
+    head = (
+        '<div class="dash-h">'
+        '<div class="hb-head-row">'
+        '<h3>站点在线心跳与接口响应</h3>'
+        f'<span class="tel-tier {tel["tier_cls"]}" data-tel-tier>{E(tel["tier_label"])}</span>'
+        '</div>'
+        '<p class="muted">站内每 6 小时自动巡检公开接口（反映站点是否常打不开，不等同于模型回复速度）；分层区分 L4 实扣 / L3 众测 / L2 外部拨测 / L0 接口探活</p>'
+        '</div>'
+    )
+    caps_html = _capsule_strip(tel["canvas"], checks, tel["canvas_title"])
+    host_attr = f' data-tel-host="{E(dom)}" data-tel-level="{E(tel["tier"])}"' if dom else ""
+    tiles = (
+        f'<div class="tel-grid"{host_attr}>'
+        f'<div class="tel-tile"><span class="tel-k">可用率</span><b class="tel-v {tel["uptime_tone"]}" data-tel-up>{E(tel["uptime_val"])}</b><small data-tel-up-sub>{E(tel["uptime_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">首字 / 吐字速度</span><b class="tel-v" data-tel-spd>{E(tel["speed_val"])}</b><small data-tel-spd-sub>{E(tel["speed_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">真缓存 / 工具</span><b class="tel-v" data-tel-feat>{E(tel["feat_val"])}</b><small data-tel-feat-sub>{E(tel["feat_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">数据来源层级</span><b class="tel-v" data-tel-src>{E(tel["tier"])}</b><small data-tel-src-sub>{E(tel["tier_sub"])}</small></div>'
+        '</div>'
+    )
+    cta = ""
+    if dom and tel["tier"] == "L0":
+        from urllib.parse import quote as _q
+        cta = (
+            '<div class="tel-cta" data-tel-cta>'
+            '<span>该站尚无对话速度实测：</span>'
+            f'<a href="/verify/?station={_q(dom, safe="")}&amp;contribute=1#kv-section">带我的 Key 测 1 次点亮 →</a>'
+            '<span class="tel-sep" aria-hidden="true">·</span>'
+            '<a href="/submit/#probe">站长免费供 Key 接入定时实测 →</a>'
+            '</div>'
+        )
     if not n:
-        return (f'<div class="dash-card hb-card">{head}<p class="dash-note">还没有巡检记录，下一次定时巡检后会自动出现。</p></div>')
+        return f'<div class="dash-card hb-card">{head}{caps_html}{tiles}{cta}<p class="dash-note">还没有巡检记录，下一次定时巡检后会自动出现。</p></div>'
     n_ok = sum(1 for c in checks if c[1] == 1)
     ms = [float(c[2]) for c in checks if c[1] == 1 and _fin(c[2])]
     speed = ""
     if ms:
         p90 = CH.quantile(ms, .9) or max(ms)
         speed = f" · 平时中位 {statistics.median(ms):.0f}ms · 偏慢时 {p90:.0f}ms"
-    summary = f'<p class="dash-kpi"><b>{n_ok / n:.0%}</b> 在线（{n_ok}/{n} 次巡检）{E(speed)}</p>'
+    summary = f'<p class="dash-kpi"><b>{n_ok / n:.0%}</b> 公开接口在线（{n_ok}/{n} 次巡检）{E(speed)}</p>'
     if n < MIN_CURVE_POINTS:
         pills = "".join(
             f'<span class="pulse {"ok" if ok == 1 else "bad"}" tabindex="0" data-tip="{E(CH.ts_label(ts) + (" · 在线" if ok == 1 else " · 打不开") + (f" · 响应 {int(m)}ms" if (ok == 1 and _fin(m)) else ""))}">'
             f'{E(CH.ts_label(ts))} {"在线" if ok == 1 else "打不开"}</span>'
             for ts, ok, m in checks[-8:]
         )
-        return (f'<div class="dash-card hb-card">{head}{summary}<div class="pulse-strip">{pills}</div>'
-                f'<p class="dash-note">已连续记录 {n} 次巡检，正随每 6 小时定时巡检自动累积 30 天曲线</p></div>')
-    return (f'<div class="dash-card hb-card">{head}{summary}'
-            f'<div class="chart-box" data-tipbox>{CH.heartbeat_svg(checks)}</div>'
-            f'<div class="chart-box" data-tipbox>{CH.latency_sparkline_svg(checks)}</div>'
-            '<p class="dash-note">绿色 = 在线，红色 = 打不开；把鼠标放在色条上可看具体时间和响应毫秒数。</p></div>')
+        return (
+            f'<div class="dash-card hb-card">{head}{caps_html}{tiles}{cta}{summary}<div class="pulse-strip">{pills}</div>'
+            f'<p class="dash-note">已连续记录 {n} 次巡检，正随每 6 小时定时巡检自动累积 30 天曲线。</p></div>'
+        )
+    return (
+        f'<div class="dash-card hb-card">{head}{caps_html}{tiles}{cta}{summary}'
+        f'<div class="chart-box" data-tipbox>{CH.heartbeat_svg(checks)}</div>'
+        f'<div class="chart-box" data-tipbox>{CH.latency_sparkline_svg(checks)}</div>'
+        '<p class="dash-note">绿色 = 公开接口在线，红色 = 打不开；把鼠标放在上方 12 条胶囊或下方色条上可看具体时间与耗时。</p></div>'
+    )
+
+
+def _verdict_tone(v: str) -> str:
+    if v in ("authentic", "verified_live", "pass", "ok"):
+        return "ok"
+    if v in ("suspect", "warn"):
+        return "warn"
+    return "fail"
+
+
+def crowd_and_badge_panel(
+    dom: str,
+    *,
+    verif: dict[str, Any] | None = None,
+    probe: dict[str, Any] | None = None,
+    grade: str = "",
+    score: float | None = None,
+    up_pct: float | None = None,
+    off_pct: float | None = None,
+    is_stage0: bool = False,
+) -> str:
+    """Section 03 full-width card: Per-Model Verdict Heatmap Timeline + Community Diagnostic Archive + Live SVG Badge Builder."""
+    from urllib.parse import quote as _q
+
+    verif = verif if isinstance(verif, dict) else {}
+    models_map = verif.get("models") if isinstance(verif.get("models"), dict) else {}
+    recent_evs = verif.get("recent_events") if isinstance(verif.get("recent_events"), list) else []
+
+    # Build static heatmap rows from L4/L2 verification ledger
+    hm_seed: list[dict[str, Any]] = []
+    for m_id, m_rec in list(models_map.items())[:10]:
+        if not isinstance(m_rec, dict):
+            continue
+        hist = m_rec.get("history") if isinstance(m_rec.get("history"), list) and m_rec.get("history") else [
+            [m_rec.get("verdict") or "verified_live", str(m_rec.get("verified_at") or "")[:10], m_rec.get("source_name") or "", (m_rec.get("metrics") or {}).get("ttft_ms"), (m_rec.get("metrics") or {}).get("tps")]
+        ]
+        cells = []
+        for h in hist[-14:]:
+            if not isinstance(h, (list, tuple)) or not h:
+                continue
+            v_str = str(h[0] or "")
+            tone = _verdict_tone(v_str)
+            dt = str(h[1])[:10] if len(h) > 1 and h[1] else ""
+            src = _SRC_LBL.get(str(h[2]), str(h[2])) if len(h) > 2 and h[2] else "实测"
+            tt = h[3] if len(h) > 3 else None
+            tp = h[4] if len(h) > 4 else None
+            cells.append({
+                "st": tone,
+                "ts": dt,
+                "src": src,
+                "ttfb": int(round(float(tt))) if _fin(tt) and float(tt) > 0 else None,
+                "tps": round(float(tp), 1) if _fin(tp) and float(tp) > 0 else None,
+                "diag": (_VER_LBL.get(v_str, (v_str, ""))[0]),
+            })
+        if cells:
+            hm_seed.append({
+                "model": m_id,
+                "pass": sum(1 for c in cells if c["st"] == "ok"),
+                "total": len(cells),
+                "cells": cells,
+            })
+
+    rec_seed: list[dict[str, Any]] = []
+    for ev in recent_evs[:6]:
+        if not isinstance(ev, dict):
+            continue
+        v_str = str(ev.get("verdict") or "")
+        rec_seed.append({
+            "model": str(ev.get("model") or "整站拨测"),
+            "status": _verdict_tone(v_str),
+            "label": _VER_LBL.get(v_str, ("已记录", ""))[0],
+            "source": _SRC_LBL.get(str(ev.get("source_name") or ""), str(ev.get("source_name") or "外部实测")),
+            "ts": str(ev.get("verified_at") or "")[:10],
+            "ttfb_ms": int(round(float(ev["ttft_ms"]))) if _fin(ev.get("ttft_ms")) and float(ev["ttft_ms"]) > 0 else None,
+            "tps": round(float(ev["tps"]), 1) if _fin(ev.get("tps")) and float(ev["tps"]) > 0 else None,
+            "summary": str(ev.get("summary") or "")[:140],
+        })
+
+    # Pre-rendered HTML for heatmap rows
+    if hm_seed:
+        hm_rows_html = "".join(
+            '<div class="hm-row">'
+            f'<code class="hm-m">{E(r["model"])}</code>'
+            f'<span class="hm-ratio">通过 {r["pass"]}/{r["total"]}</span>'
+            '<div class="hm-cells">'
+            + "".join(
+                f'<i class="hm-sq {c["st"]}" tabindex="0" data-tip="{E(" · ".join(x for x in (c["ts"], c["src"], c["diag"], f"首字 {_fmt_sec(c.get(chr(116)+chr(116)+chr(102)+chr(98)))}" if _fin(c.get("ttfb")) else "", f"{c.get(chr(116)+chr(112)+chr(115)):.0f} tok/s" if _fin(c.get("tps")) else "") if x))}"></i>'
+                for c in r["cells"]
+            )
+            + '</div></div>'
+            for r in hm_seed
+        )
+    else:
+        hm_rows_html = (
+            '<p class="hm-empty muted">尚无分模型实测记录。任一用户使用自己的 Key 在验真台勾选「匿名贡献测速结果」测 1 次，即可点亮该站的模型判决热力时间线。</p>'
+        )
+
+    # Pre-rendered recent diagnostic cards
+    if rec_seed:
+        cr_cards_html = "".join(
+            f'<article class="cr-card s-{r["status"]}">'
+            '<div class="cr-top">'
+            f'<code>{E(r["model"])}</code>'
+            f'<span class="badge {"ok" if r["status"]=="ok" else ("warn" if r["status"]=="warn" else "danger")}">{E(r["label"])}</span>'
+            f'<small class="muted">{E(r["source"])} · {E(r["ts"])}</small>'
+            '</div>'
+            + (
+                '<p class="cr-spd">'
+                + " · ".join(x for x in (
+                    f'首字 <b>{_fmt_sec(r["ttfb_ms"])}</b>' if r["ttfb_ms"] else "",
+                    f'吞吐 <b>{r["tps"]:.0f} tok/s</b>' if r["tps"] else "",
+                ) if x)
+                + '</p>'
+                if (r["ttfb_ms"] or r["tps"]) else ""
+            )
+            + f'<p class="cr-sum">{E(r["summary"])}</p>'
+            '</article>'
+            for r in rec_seed[:4]
+        )
+    else:
+        cr_cards_html = (
+            '<div class="cr-empty">'
+            '<p><b>成为首位点亮这家站实测速度的开发者</b></p>'
+            '<p class="muted">不用登录、不上传也不保存你的 API Key。去验真台测一次连通或深度防降智，勾选匿名贡献即可把真实的「首字耗时 / tok/s / 真缓存」展示给所有后续用户。</p>'
+            '<div class="cr-empty-acts">'
+            f'<a class="btn sm primary" href="/verify/?station={_q(dom, safe="")}&amp;contribute=1#kv-section">去测 1 次点亮速度 →</a>'
+            '<a class="btn sm" href="/submit/#probe">我是站长 · 免费供 Key 接入定时监控 →</a>'
+            '</div></div>'
+        )
+
+    # Fallback labels for offline/local badge preview when /api/badge/ isn't available
+    if is_stage0:
+        st_fb = "Stage 0 · 仅建档"
+        pr_fb = "Stage 0 · 未公开报价"
+    else:
+        st_fb = f"{grade or 'B'} 级{f' {int(round(score))} 分' if _fin(score) else ''}{f' · 在线 {int(round(up_pct))}%' if _fin(up_pct) else ''}"
+        if _fin(off_pct):
+            op = float(off_pct)
+            pr_fb = "不到官网 1 折" if op < 10 else (f"约官网 {op / 10:.1f} 折" if op < 95 else ("约等于官网价" if op <= 105 else f"高于官网 {op / 100:.1f}×"))
+        else:
+            pr_fb = "已收录 · 暂无基线"
+    ver_v = str(verif.get("verdict") or "")
+    pb_fb = _VER_LBL.get(ver_v, ("待众测 / 供Key点亮", ""))[0] if ver_v else "待众测 / 供Key点亮"
+
+    verify_url = f"/verify/?station={_q(dom, safe='')}&amp;contribute=1#kv-section"
+    badge_url = f"https://agentied.work/api/badge/{_q(dom, safe='')}.svg?mode=status"
+    site_url = f"https://agentied.work/site/{_q(dom, safe='')}/"
+    md_init = f"[![{dom} 在线状态]({badge_url})]({site_url})"
+
+    seed_json = inline_json({
+        "dom": dom,
+        "hm": hm_seed,
+        "recent": rec_seed,
+        "fallback": {"status": st_fb, "price": pr_fb, "probe": pb_fb},
+    })
+    stat_txt = f"已收录 {len(hm_seed)} 款模型实测档案" if hm_seed else "等待社区众测 / 站长供 Key 点亮"
+
+    return (
+        f'<section class="deep-card crowd-panel" aria-labelledby="cr-h" data-crowd-host="{E(dom)}">'
+        '<div class="cr-head">'
+        '<div class="cr-head-l">'
+        '<h3 id="cr-h">社区用户自测档案与实测热力时间线</h3>'
+        f'<span class="cr-stat muted" data-crowd-stat>{E(stat_txt)}</span>'
+        '</div>'
+        f'<a class="btn sm primary" href="{verify_url}">发起全面体检 →</a>'
+        '</div>'
+        '<div class="hm-wrap">'
+        '<div class="hm-head"><b>实测判决热力时间线</b><span class="hm-leg"><i class="hm-sq ok"></i>通过 <i class="hm-sq warn"></i>存疑 <i class="hm-sq fail"></i>异常</span></div>'
+        f'<div class="hm-list" data-crowd-hm>{hm_rows_html}</div>'
+        '</div>'
+        f'<div class="cr-grid" data-crowd-list>{cr_cards_html}</div>'
+        f'<div class="bdg-wrap" data-badge-builder="{E(dom)}">'
+        '<div class="bdg-h">'
+        '<div><h4>站长实时监控徽章（SVG）</h4><p class="muted">可嵌入站点首页、文档或 GitHub README，实时同步本站档案评级、官价折扣与真伪验真状态</p></div>'
+        '<a class="btn sm" href="/submit/#probe">站长供 Key 免费接入 →</a>'
+        '</div>'
+        '<div class="bdg-ctrl">'
+        '<div class="bdg-modes" role="group" aria-label="选择徽章类型">'
+        '<button type="button" class="btn sm primary" data-bdg-mode="status" aria-pressed="true">在线与评级</button>'
+        '<button type="button" class="btn sm" data-bdg-mode="price" aria-pressed="false">官价折扣</button>'
+        '<button type="button" class="btn sm" data-bdg-mode="probe" aria-pressed="false">真伪验真</button>'
+        '</div>'
+        '<div class="bdg-fmts" role="group" aria-label="选择嵌入代码格式">'
+        '<button type="button" class="btn sm primary" data-bdg-fmt="md" aria-pressed="true">Markdown</button>'
+        '<button type="button" class="btn sm" data-bdg-fmt="html" aria-pressed="false">HTML</button>'
+        '</div>'
+        '</div>'
+        '<div class="bdg-preview">'
+        f'<img class="bdg-img" data-bdg-img src="/api/badge/{_q(dom, safe="")}.svg?mode=status" alt="{E(dom)} 实时监控徽章" height="22">'
+        '<span class="muted">点击上方按钮切换徽章样式，自动实时更新</span>'
+        '</div>'
+        '<div class="bdg-codebox">'
+        f'<pre class="bdg-code" data-bdg-code>{E(md_init)}</pre>'
+        '<button type="button" class="btn sm bdg-copy" data-bdg-copy>复制代码</button>'
+        '</div>'
+        '</div>'
+        f'<script type="application/json" class="crowd-seed">{seed_json}</script>'
+        '</section>'
+    )
 
 
 # ---------------------------------------------------------------- 2b. tracked-model price trend card

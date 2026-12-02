@@ -146,6 +146,10 @@ BODY_HEAD = """
         <button type="button" class="btn sm" id="v-batch-stop" hidden>停止批量测试</button>
       </div>
     </div>
+    <label class="kv-optin" id="v-share-wrap">
+      <input type="checkbox" id="v-share-tel">
+      <span><b>匿名贡献本次测速与验真结果</b>（仅聚合站点域名、模型名、首字/吞吐与通过结论，<b>绝不上传或保存 API Key 与对话正文</b>；勾选后将点亮该站档案页的速度与热力时间线）</span>
+    </label>
     <p class="muted kv-msg" id="v-key-msg" role="status" aria-live="polite">隐私保障：边缘函数仅内存转发、绝不落盘、记录或回显 API Key；建议使用小额临时 Key 测试。</p>
     <div id="v-billing-wrap" hidden></div>
 
@@ -305,6 +309,43 @@ BODY_TAIL = r"""</ol>
   var keyFile = document.getElementById('v-key-file');
   var dropZone = document.getElementById('v-dropzone');
   var keyMsg = document.getElementById('v-key-msg');
+  var shareTel = document.getElementById('v-share-tel');
+  var shareWrap = document.getElementById('v-share-wrap');
+  var CROWD_LS_KEY = 'rc_crowd_v1';
+  var SHARE_PREF_KEY = 'rc_share_tel';
+  if(shareTel){
+    try { if(localStorage.getItem(SHARE_PREF_KEY) === '1') shareTel.checked = true; } catch(e){}
+    shareTel.addEventListener('change', function(){
+      try { localStorage.setItem(SHARE_PREF_KEY, shareTel.checked ? '1' : '0'); } catch(e){}
+    });
+    if(params.get('contribute') === '1' && shareWrap) shareWrap.classList.add('hi');
+  }
+  function wantShare(){ return Boolean(shareTel && shareTel.checked); }
+  function saveCrowdLocal(rec){
+    if(!rec || !rec.d || !rec.m) return;
+    try {
+      var list = JSON.parse(localStorage.getItem(CROWD_LS_KEY) || '[]');
+      if(!Array.isArray(list)) list = [];
+      var idx = rec.s != null ? list.findIndex(function(x){ return x && x.d === rec.d && x.m === rec.m && x.s === rec.s && x.a === rec.a; }) : -1;
+      var clean = {
+        d: String(rec.d).toLowerCase(), m: String(rec.m).slice(0, 80), p: String(rec.p || ''), a: String(rec.a || ''),
+        s: rec.s != null ? rec.s : null, ok: Boolean(rec.ok),
+        st: rec.st === 'pass' ? 'pass' : (rec.st === 'warn' ? 'warn' : 'fail'),
+        ttfb: typeof rec.ttfb === 'number' ? Math.round(rec.ttfb) : null,
+        ms: typeof rec.ms === 'number' ? Math.round(rec.ms) : null,
+        tps: typeof rec.tps === 'number' ? Math.round(rec.tps * 10) / 10 : null,
+        auth: typeof rec.auth === 'number' ? rec.auth : null,
+        iq: typeof rec.iq === 'number' ? rec.iq : null,
+        cache: typeof rec.cache === 'boolean' ? rec.cache : null,
+        tool: typeof rec.tool === 'boolean' ? rec.tool : null,
+        drift: typeof rec.drift === 'number' ? rec.drift : null,
+        diag: String(rec.diag || '').slice(0, 90),
+        ts: String(rec.ts || new Date().toISOString())
+      };
+      if(idx >= 0) list[idx] = clean; else list.unshift(clean);
+      localStorage.setItem(CROWD_LS_KEY, JSON.stringify(list.slice(0, 60)));
+    } catch(e){}
+  }
   var discBtn = document.getElementById('v-discover-btn');
   var batchBtn = document.getElementById('v-batch-run');
   var billingBtn = document.getElementById('v-billing-btn');
@@ -1004,11 +1045,12 @@ BODY_TAIL = r"""</ol>
       renderBatchRow(id, 'running', null);
       return fetch('/api/verify', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({action: 'quick_probe', base_url: base_url, api_key: api_key, model: id, protocol: proIn.value})
+        body: JSON.stringify({action: 'quick_probe', base_url: base_url, api_key: api_key, model: id, protocol: proIn.value, share_telemetry: wantShare()})
       }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
         .then(function(res){
           done++; batchBar.style.width = Math.round(done / targets.length * 100) + '%';
           var rec = res.ok && res.data && !res.data.error ? res.data : {model: id, ok: false, status: 'fail', diagnosis: (res.data && res.data.error) || ('HTTP ' + res.status)};
+          if(rec && rec.telemetry && rec.telemetry.receipt) saveCrowdLocal(rec.telemetry.receipt);
           outs.push(rec);
           renderBatchRow(id, 'done', rec);
           return next();
@@ -1049,12 +1091,13 @@ BODY_TAIL = r"""</ol>
     keyMsg.textContent = '正在对比 ' + model + ' 请求前后的令牌账面余额差分与公开标价…';
     fetch('/api/verify', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({action: 'billing_probe', base_url: base_url, api_key: api_key, model: model, protocol: proIn.value})
+      body: JSON.stringify({action: 'billing_probe', base_url: base_url, api_key: api_key, model: model, protocol: proIn.value, share_telemetry: wantShare()})
     }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
       .then(function(res){
         billingBtn.disabled = false; billingBtn.textContent = '实扣核价（查标价偏差）';
         if(!res.ok || !res.data){ keyMsg.textContent = '实扣核价未完成（HTTP ' + res.status + '）'; return; }
         var d = res.data;
+        if(d.telemetry && d.telemetry.receipt) saveCrowdLocal(d.telemetry.receipt);
         billingWrap.hidden = false;
         var clsB = d.level === 'ok' ? 'ok' : (d.level === 'danger' ? 'danger' : 'warn');
         var chgTxt = d.charged_usd != null ? ('$' + Number(d.charged_usd).toFixed(6) + (d.charged_cny != null ? (' / ¥' + Number(d.charged_cny).toFixed(6)) : '')) : '接口未开放';
@@ -1346,7 +1389,7 @@ BODY_TAIL = r"""</ol>
       setStep(id, 'running', '执行中…');
       return fetch('/api/verify', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({base_url: base_url, api_key: api_key, model: model, protocol: protocol, checks: [id], seed: seed, context_tokens: ctx})
+        body: JSON.stringify({base_url: base_url, api_key: api_key, model: model, protocol: protocol, checks: [id], seed: seed, context_tokens: ctx, share_telemetry: wantShare()})
       }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
         .then(function(res){
           done++; bar.style.width = Math.round(done / checks.length * 100) + '%';
@@ -1362,6 +1405,22 @@ BODY_TAIL = r"""</ol>
     }
     function report(skipped, ff){
       var s = summarize(results);
+      if(wantShare()){
+        var ttfbV = null, msV = null, tpsV = null, cacheV = null, toolV = null;
+        results.forEach(function(x){
+          var t = (x && x.telemetry) || {};
+          if(ttfbV == null && typeof t.ttfb_ms === 'number' && t.ttfb_ms > 0) ttfbV = t.ttfb_ms;
+          if(msV == null && typeof (t.total_ms || x.ms) === 'number') msV = t.total_ms || x.ms;
+          if(typeof t.tok_per_sec === 'number' && t.tok_per_sec > 0) tpsV = tpsV == null ? t.tok_per_sec : Math.max(tpsV, t.tok_per_sec);
+          if(x.id === 'cache') cacheV = x.status === 'pass';
+          if(x.id === 'tool') toolV = x.status === 'pass';
+        });
+        saveCrowdLocal({
+          d: extractHost(meta.base_url || base_url), m: model, p: protocol, a: 'verify', s: seed,
+          ok: s.level !== 'fail', st: s.level, ttfb: ttfbV, ms: msV, tps: tpsV,
+          auth: s.auth_score, iq: s.iq_score, cache: cacheV, tool: toolV, diag: s.verdict, ts: meta.checked_at
+        });
+      }
       render({checked_at: meta.checked_at, base_url: meta.base_url, model: model, requested_protocol: requested,
               protocol: protocol, protocol_fallback: meta.protocol_fallback, tier: tier, checks: checks, seed: seed,
               context_tokens: ctx, skipped: skipped, fail_fast: ff, score: s.score, auth_score: s.auth_score,

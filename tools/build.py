@@ -2438,7 +2438,14 @@ def ensure_ctags(stations: dict[str, dict[str, Any]], by_station, intel: dict[st
             st["ctags"] = CM.station_tags(st, by_station.get(dom, []), intel.get(dom) or {})
 
 
-def consumer_layer1(dom: str, st: dict[str, Any], stations, cx: dict[str, Any]) -> tuple[str, str, str]:
+def consumer_layer1(
+    dom: str,
+    st: dict[str, Any],
+    stations,
+    cx: dict[str, Any],
+    *,
+    verif: dict[str, Any] | None = None,
+) -> tuple[str, str, str]:
     """(hero verdict, Section 01 dashboard + peer comparison, Section 02 flagship price bars) for one priced station."""
     sc: S.StationScore = st["score"]
     m = cx["cm"].get(dom) or {}
@@ -2457,7 +2464,7 @@ def consumer_layer1(dom: str, st: dict[str, Any], stations, cx: dict[str, Any]) 
     verdict = DB.verdict_card(grade_html=grade_badge(sc.total), score=sc.total, headline=CM.price_headline(m), greens=greens,
                               warns=warns, chips=CM.client_chips(st.get("endpoints")), tags=st.get("ctags") or ())
     aliases = list(st.get("aliases") or [])
-    dash = DB.dashboard(DB.heartbeat_card(ledger_series(cx["ledger"], dom, aliases)),
+    dash = DB.dashboard(DB.heartbeat_card(ledger_series(cx["ledger"], dom, aliases), dom=dom, probe=sc.probe, verif=verif),
                         DB.price_trend_card(_trend_models(dom, cx, peers, aliases), TS.LABELS.values()))
     bars = DB.price_bars(_bar_rows(dom, cx, peers))
     mine_idx = m.get("mkt_idx")
@@ -2554,9 +2561,19 @@ def build_station_pages(
         if st.get("telegram_oauth"):
             oauth_tags.append("支持 Telegram 登录")
 
+        st_verif = verif_map.get(dom)
         trust_html, raw_cards = station_deep_dive(dom, st, qs, it, run_stats.get(dom) or {}, stability_map.get(dom),
-                                                  reviews_map.get(dom) or [], now=now, verif=verif_map.get(dom))
-        verdict_html, trend_html, bars_html = consumer_layer1(dom, st, stations, cx) if cx else ("", "", "")
+                                                  reviews_map.get(dom) or [], now=now, verif=st_verif)
+        verdict_html, trend_html, bars_html = consumer_layer1(dom, st, stations, cx, verif=st_verif) if cx else ("", "", "")
+        crowd_html = DB.crowd_and_badge_panel(
+            dom,
+            verif=st_verif,
+            probe=sc.probe,
+            grade=sc.grade,
+            score=sc.total,
+            up_pct=_uptime_pct(st, dom, run_stats),
+            off_pct=((cx["cm"].get(dom) if cx else None) or st.get("cm") or {}).get("off_pct"),
+        )
         stage_short = ("已通过真实调用实测" if sc.stage == 2 and not sc.cap_reason else
                        ("实测未达标" if sc.stage == 2 else "仅公开报价"))
         tp_lbl, tp_cls, tp_tip = P.topup_provenance(st, sc.stage)
@@ -2591,9 +2608,10 @@ def build_station_pages(
                              f"先看热门模型相对同行与官网的价格（{tp_lbl}），再在完整价目表里按分组、接口和计费方式筛选",
                              bars_html + DB.group_legend(groups) + filter_bar("s", show_mode=True, show_ep=True, show_view=True) + tbl))
         raw_sections.append(("sec-setup", "接入与验真口碑", "接入教程与深度核验",
-                             "决定试用后：复制配置接进你的软件，再看七维评分拆解、现场抽检真伪与社区实测口碑",
+                             "决定试用后：复制配置接进你的软件，再看七维评分拆解、现场抽检真伪、社区众测热力与站长监控徽章",
                              DB.setup_card(dom, st)
-                             + f'<div class="deep-grid">{score_panel(st, cfg, market_dims)}{trust_html}</div>'))
+                             + f'<div class="deep-grid">{score_panel(st, cfg, market_dims)}{trust_html}</div>'
+                             + crowd_html))
         raw_sections.append(("sec-raw", "原始参数", "原始参数与完整记录",
                              "给进阶用户核对：站内实拍与公告、站点基础信息、原始规格、全部分组倍率、调价记录与评分原始证据，默认收起",
                              peek_drawer

@@ -142,6 +142,32 @@ function renderStage0Html(dom, rec, meta) {
   const title = `${name} 靠谱吗？站点档案（未公开报价 · Stage 0） | ${siteName}`;
   const desc = `${name}（${dom}）AI API 中转站基础档案：${reason}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。`;
 
+  const badgeUrl = `https://agentied.work/api/badge/${encodeURIComponent(dom)}.svg?mode=status`;
+  const siteUrl = `https://agentied.work/site/${encodeURIComponent(dom)}/`;
+  const mdInit = `[![${dom} 在线状态](${badgeUrl})](${siteUrl})`;
+  const seedJson = JSON.stringify({
+    dom,
+    hm: [],
+    recent: [],
+    fallback: {
+      status: gwOk ? "Stage 0 · 网关存活" : "Stage 0 · 仅建档",
+      price: "Stage 0 · 未公开报价",
+      probe: (verif && verif[0] && VERIF_LABELS[verif[0]]) ? VERIF_LABELS[verif[0]][0] : "待众测 / 供Key点亮",
+    },
+  }).replace(/</g, "\\u003c");
+  const crowdPanelHtml = `<section class="deep-card crowd-panel" aria-labelledby="cr-h" data-crowd-host="${esc(dom)}">`
+    + `<div class="cr-head"><div class="cr-head-l"><h3 id="cr-h">社区用户自测档案与实测热力时间线</h3><span class="cr-stat muted" data-crowd-stat>等待社区众测 / 站长供 Key 点亮</span></div>`
+    + `<a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}&amp;contribute=1#kv-section">发起全面体检 →</a></div>`
+    + `<div class="hm-wrap"><div class="hm-head"><b>实测判决热力时间线</b><span class="hm-leg"><i class="hm-sq ok"></i>通过 <i class="hm-sq warn"></i>存疑 <i class="hm-sq fail"></i>异常</span></div>`
+    + `<div class="hm-list" data-crowd-hm><p class="hm-empty muted">闭源/鉴权站同样支持社区匿名众测点亮。任一用户在验真台测试并勾选匿名贡献，即可在此聚合首字耗时、吞吐与模型通过热力图。</p></div></div>`
+    + `<div class="cr-grid" data-crowd-list><div class="cr-empty"><p><b>用你的 Key 测 1 次，帮大家点亮这家站的速度与可用性</b></p><p class="muted">绝不上传也不保存 API Key 与对话正文。</p><div class="cr-empty-acts"><a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}&amp;contribute=1#kv-section">去测 1 次点亮速度 →</a><a class="btn sm" href="/submit/#probe">我是站长 · 免费供 Key 接入 →</a></div></div></div>`
+    + `<div class="bdg-wrap" data-badge-builder="${esc(dom)}"><div class="bdg-h"><div><h4>站长实时监控徽章（SVG）</h4><p class="muted">可嵌入站点首页或文档，实时同步档案状态与验真结果</p></div><a class="btn sm" href="/submit/#probe">站长供 Key 免费接入 →</a></div>`
+    + `<div class="bdg-ctrl"><div class="bdg-modes" role="group" aria-label="选择徽章类型"><button type="button" class="btn sm primary" data-bdg-mode="status" aria-pressed="true">在线与评级</button><button type="button" class="btn sm" data-bdg-mode="price" aria-pressed="false">官价折扣</button><button type="button" class="btn sm" data-bdg-mode="probe" aria-pressed="false">真伪验真</button></div>`
+    + `<div class="bdg-fmts" role="group" aria-label="选择嵌入代码格式"><button type="button" class="btn sm primary" data-bdg-fmt="md" aria-pressed="true">Markdown</button><button type="button" class="btn sm" data-bdg-fmt="html" aria-pressed="false">HTML</button></div></div>`
+    + `<div class="bdg-preview"><img class="bdg-img" data-bdg-img src="/api/badge/${encodeURIComponent(dom)}.svg?mode=status" alt="${esc(dom)} 实时监控徽章" height="22"><span class="muted">点击上方按钮切换徽章样式</span></div>`
+    + `<div class="bdg-codebox"><pre class="bdg-code" data-bdg-code>${esc(mdInit)}</pre><button type="button" class="btn sm bdg-copy" data-bdg-copy>复制代码</button></div></div>`
+    + `<script type="application/json" class="crowd-seed">${seedJson}</script></section>`;
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -188,6 +214,7 @@ ${verifHtml}
   <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>
 </div>
 ${shotsDrawer}
+${crowdPanelHtml}
 </main>
 <footer class="foot">
   <div class="wrap">
