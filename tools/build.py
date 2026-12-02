@@ -810,7 +810,7 @@ class Site:
 
     def page(self, path: str, title: str, desc: str, body: str, *, crumbs=None, ld=None,
              lastmod: datetime | None = None, priority: float = 0.5, noindex: bool = False,
-             lang: str = "zh-CN") -> None:
+             lang: str = "zh-CN", main_cls: str = "wrap") -> None:
         canonical = self.url(path)
         crumbs_html = ""
         ld = list(ld or [])
@@ -897,7 +897,7 @@ class Site:
     </div>
   </div>
 </header>
-<main class="wrap">
+<main class="{E(main_cls)}">
 {crumbs_html}
 {body}
 </main>
@@ -3505,6 +3505,7 @@ def build_home(
         )
     act_strip_html = DF.render_home_activity_strip(deals_doc, cfg)
     body = f"""
+<div class="hz-band hz-z0"><div class="wrap">
 {DB.fav_bar()}
 <section class="hero hero-home">
   <p class="eyebrow">{E(cfg.get('site_tagline', site.name))}</p>
@@ -3523,6 +3524,9 @@ def build_home(
   <p class="hero-meta muted">共收录 <b>{len(stations) + len(closed_stations)}</b> 家中转站（<b>{fresh_24h}</b>/{len(stations)} 家近 2 天有公开价格 · <b>{len(closed_stations)}</b> 家仅建档）· <b>{len(model_pages)}</b> 个型号{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
 </section>
 {act_strip_html}
+</div></div>
+<div class="hz-band hz-z1"><div class="wrap">
+<div class="hz-banner"><span class="hz-k">ZONE 01 · 新手选站与避坑决策</span><p class="hz-desc">30 秒给方案 → 模型看图对比 → 红黑雷达排雷 → 综合靠谱 Top 10</p></div>
 {sec_wiz}
 {sec_showcase}
 {sec_trust}
@@ -3531,7 +3535,9 @@ def build_home(
   {station_rank_table(stations, {}, site.now, limit=10, compact=True, shots_manifest=shots_manifest)}
 </section>
 {CMTY.card(cfg, "配不好、不确定哪家稳？", "加入交流群，" + CMTY.tagline(cfg) + "；群内讨论仅供参考，充值前仍请小额实测。")}
-<div class="adv-div" id="sec-advanced"><b>进阶数据 · 给开发者与老手</b><span>旗舰模型 token 单价矩阵、热门模型最低价、调价监控与权威榜单</span></div>
+</div></div>
+<div class="hz-band hz-z2"><div class="wrap">
+<div class="hz-banner" id="sec-advanced"><span class="hz-k">ZONE 02 · 开发者进阶比价与全网榜单</span><p class="hz-desc">6 大旗舰 token 单价矩阵 · 热门模型低价 · 调价监控 · 权威评测榜</p></div>
 {sec_matrix}
 <section class="sec-block">
   {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 已剔除超 48h 未同步及逆向/特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}
@@ -3552,12 +3558,13 @@ def build_home(
   </div>
   </div>
 </section>
-{sec_lb}"""
+{sec_lb}
+</div></div>"""
     site.page(
         "/", f"{site.name} - {cfg.get('site_tagline', '')}", desc, body,
         ld=[{"@context": "https://schema.org", "@type": "WebSite", "name": site.name, "url": site.url("/"), "description": desc,
              "potentialAction": {"@type": "SearchAction", "target": site.url("/models/?q={search_term_string}"), "query-input": "required name=search_term_string"}}],
-        lastmod=latest, priority=1.0,
+        lastmod=latest, priority=1.0, main_cls="home-zones",
     )
 
 

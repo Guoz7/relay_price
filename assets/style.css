@@ -1527,3 +1527,62 @@ html[data-theme=dark] .deal-tag.c-charity{background:#0b323b;color:#22d3ee}
 .ad-more:hover{color:var(--accent)}
 @media (max-width:860px){.act-strip{grid-template-columns:1fr}.act-board,.ad-slot{padding:13px 14px}}
 @media (max-width:520px){.act-row{flex-wrap:wrap;gap:4px 6px}.act-sum{flex-basis:100%;order:5}.act-dt{margin-left:auto}.act-nm{max-width:165px}}
+
+/* ---- Homepage A+ Visual Hierarchy: 3 Full-Bleed Functional Zones + Hero De-box + Bold 2px Chapter Anchors */
+.home-zones{overflow-x:clip;--band-z0:#ffffff;--band-z1:#eef2f7;--band-z2:#e3eaf4;--home-h2:28px}
+html[data-theme=dark] .home-zones{--band-z0:#0d1424;--band-z1:#070b14;--band-z2:#111c30}
+@media (prefers-color-scheme:dark){html:not([data-theme=light]) .home-zones{--band-z0:#0d1424;--band-z1:#070b14;--band-z2:#111c30}}
+.home-zones+.foot{margin-top:0}
+.hz-band{width:100%;border-bottom:1px solid var(--line2)}
+.hz-band.hz-z0{background:var(--band-z0);padding:0 0 44px}
+.hz-band.hz-z1{background:var(--band-z1);padding:52px 0 64px}
+.hz-band.hz-z2{background:var(--band-z2);padding:56px 0 72px;border-bottom:0}
+/* De-box secondary Hero cells & tool cards so chapter anchors own visual weight */
+.home-zones .hero-home{padding:42px 0 18px}
+.home-zones .hv-cell{border-color:transparent;background:color-mix(in srgb,var(--ink) 3.8%,var(--surface));box-shadow:none}
+.home-zones .hv-cell.ok{border-color:color-mix(in srgb,var(--ok) 28%,transparent);background:color-mix(in srgb,var(--ok-bg) 85%,var(--surface));box-shadow:none}
+.home-zones .tool-card,.home-zones .tool-card.ok,.home-zones .tool-card.info{border-color:transparent;background:color-mix(in srgb,var(--ink) 3.2%,var(--surface));box-shadow:none}
+.home-zones .tool-card:hover{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 35%,var(--line));box-shadow:0 4px 16px rgba(15,23,42,.08)}
+.home-zones .act-strip{margin:28px 0 0;padding-top:24px;border-top:1px solid var(--line)}
+.home-zones .act-board{background:color-mix(in srgb,var(--ink) 2.5%,var(--surface));border-color:color-mix(in srgb,var(--line) 85%,transparent);box-shadow:none}
+.home-zones .act-row{background:var(--surface)}
+/* Macro zone banner */
+.hz-banner{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:0 0 32px;padding:0 0 14px;border-bottom:2px solid color-mix(in srgb,var(--accent) 34%,var(--line2));scroll-margin-top:84px}
+.hz-k{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:12.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.hz-k::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent);flex:none}
+.hz-desc{margin:0;font-size:13.5px;color:var(--ink2)}
+/* Intra-zone bold chapter anchor */
+.home-zones .sec-block{margin:0}
+.home-zones .sec-block+.sec-block{margin-top:72px}
+.home-zones .sec-head{margin:0 0 22px;padding-top:26px;border-top:2px solid color-mix(in srgb,var(--ink) 18%,var(--line));gap:8px 14px}
+.home-zones .hz-banner+.sec-block>.sec-head{padding-top:0;border-top:0}
+.home-zones .sec-head h2{font-size:var(--home-h2);font-weight:800;letter-spacing:-.025em;line-height:1.22}
+.home-zones .sec-num{margin-top:5px;padding:3px 10px;font-size:12px;font-weight:800;background:var(--accent);color:#fff}
+.home-zones .sec-sub{font-size:14px;color:var(--ink2)}
+.home-zones .wiz-box,.home-zones .plain-card,.home-zones .tbl-wrap,.home-zones .ms-card{border-color:color-mix(in srgb,var(--line2) 65%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.05),0 6px 20px rgba(15,23,42,.035)}
+.home-zones .community-card{margin:48px 0 0;background:var(--surface);border-color:color-mix(in srgb,var(--accent) 28%,var(--line));box-shadow:0 2px 10px rgba(15,23,42,.04)}
+/* Dark mode parity (explicit theme toggle + OS preference) */
+html[data-theme=dark] .home-zones .hv-cell,html[data-theme=dark] .home-zones .tool-card,html[data-theme=dark] .home-zones .tool-card.ok,html[data-theme=dark] .home-zones .tool-card.info{background:color-mix(in srgb,#fff 4.5%,var(--band-z0));border-color:color-mix(in srgb,#fff 7%,transparent);box-shadow:none}
+html[data-theme=dark] .home-zones .hv-cell.ok{border-color:color-mix(in srgb,var(--ok) 32%,transparent);background:color-mix(in srgb,var(--ok-bg) 75%,var(--band-z0))}
+html[data-theme=dark] .home-zones .tool-card:hover{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:0 8px 22px rgba(0,0,0,.4)}
+html[data-theme=dark] .home-zones .act-board{background:color-mix(in srgb,#fff 4%,var(--band-z0));border-color:var(--line)}
+html[data-theme=dark] .home-zones .act-row{background:color-mix(in srgb,#fff 3%,var(--surface))}
+html[data-theme=dark] .home-zones .sec-num{color:#0a0f1a}
+html[data-theme=dark] .home-zones .wiz-box,html[data-theme=dark] .home-zones .plain-card,html[data-theme=dark] .home-zones .tbl-wrap,html[data-theme=dark] .home-zones .ms-card{border-color:var(--line);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme=light]) .home-zones .hv-cell,html:not([data-theme=light]) .home-zones .tool-card,html:not([data-theme=light]) .home-zones .tool-card.ok,html:not([data-theme=light]) .home-zones .tool-card.info{background:color-mix(in srgb,#fff 4.5%,var(--band-z0));border-color:color-mix(in srgb,#fff 7%,transparent);box-shadow:none}
+  html:not([data-theme=light]) .home-zones .hv-cell.ok{border-color:color-mix(in srgb,var(--ok) 32%,transparent);background:color-mix(in srgb,var(--ok-bg) 75%,var(--band-z0))}
+  html:not([data-theme=light]) .home-zones .tool-card:hover{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:0 8px 22px rgba(0,0,0,.4)}
+  html:not([data-theme=light]) .home-zones .act-board{background:color-mix(in srgb,#fff 4%,var(--band-z0));border-color:var(--line)}
+  html:not([data-theme=light]) .home-zones .act-row{background:color-mix(in srgb,#fff 3%,var(--surface))}
+  html:not([data-theme=light]) .home-zones .sec-num{color:#0a0f1a}
+  html:not([data-theme=light]) .home-zones .wiz-box,html:not([data-theme=light]) .home-zones .plain-card,html:not([data-theme=light]) .home-zones .tbl-wrap,html:not([data-theme=light]) .home-zones .ms-card{border-color:var(--line);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+}
+@media (max-width:860px){
+  .home-zones{--home-h2:23px}
+  .hz-band.hz-z0{padding-bottom:34px}
+  .hz-band.hz-z1,.hz-band.hz-z2{padding:38px 0 48px}
+  .hz-banner{margin-bottom:24px}
+  .home-zones .sec-block+.sec-block{margin-top:52px}
+  .home-zones .sec-head{padding-top:20px}
+}

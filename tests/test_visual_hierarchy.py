@@ -131,6 +131,21 @@ class TypeScaleTests(unittest.TestCase):
         self.assertRegex(self.css, r"--measure:\s*66ch")
         self.assertRegex(self.css, r"\.sec-sub\{[^}]*max-width:\s*var\(--measure\)")
 
+    def test_homepage_zone_hierarchy_tokens(self):
+        c = self.css
+        m = re.search(r"\.home-zones\{([^}]*)\}", c)
+        self.assertIsNotNone(m, ".home-zones scope missing")
+        rule = m.group(1)
+        for tok in ("--band-z0:", "--band-z1:", "--band-z2:", "--home-h2:"):
+            self.assertIn(tok, rule, f"missing {tok} in .home-zones")
+        h2_px = float(re.search(r"--home-h2:\s*([\d.]+)px", rule).group(1))
+        self.assertGreaterEqual(h2_px, 28.0, "homepage h2 must visually beat 26px card KPIs")
+        self.assertIn("html[data-theme=dark] .home-zones{", c)
+        self.assertIn("html:not([data-theme=light]) .home-zones{", c)
+        self.assertIn(".home-zones+.foot{margin-top:0}", c)
+        self.assertRegex(c, r"\.home-zones \.sec-head\{[^}]*border-top:2px solid")
+        self.assertRegex(c, r"\.home-zones \.sec-block\+\.sec-block\{margin-top:72px\}")
+
     def test_self_hosted_font(self):
         for host in CDN:
             self.assertNotIn(host, self.css)
@@ -341,6 +356,20 @@ class EditorialStationPageTests(unittest.TestCase):
             self.assertGreaterEqual(len(heads), 2, name)
             self.assertEqual(page.count("<h2"), sum(h.count("<h2") for h in heads), f"{name}: every <h2> lives in .sec-head")
         self.assertNotIn("OpenAI Responses", VD.first_screen_text(home))
+        # Homepage A+ 3-zone full-bleed layout stays strictly scoped to / (other pages keep <main class="wrap">)
+        self.assertIn('<main class="home-zones">', home)
+        self.assertIn('<main class="wrap">', st)
+        self.assertIn('<main class="wrap">', self.site("jbbt.pages.dev"))
+        for cls in ("hz-band hz-z0", "hz-band hz-z1", "hz-band hz-z2"):
+            self.assertEqual(home.count(f'class="{cls}"'), 1, f"home missing {cls}")
+        for blk in _blocks(home, "hz-banner"):
+            self.assertNotIn("<h2", blk, "zone banner must not add extra <h2>")
+        marks = [home.index(m) for m in (
+            'class="hz-band hz-z0"', 'class="hero hero-home"', 'class="act-strip"',
+            'class="hz-band hz-z1"', 'id="sec-top"', 'class="community-card"',
+            'class="hz-band hz-z2"', 'id="sec-advanced"', 'id="sec-hot"', 'id="sec-changes"',
+        )]
+        self.assertEqual(marks, sorted(marks), "homepage zone and module order must stay intact")
 
     def test_guards_stay_green(self):
         self.assertEqual(VD.check_zero_download(self.tmp), [])
