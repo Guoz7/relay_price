@@ -1,0 +1,75 @@
+name: Daily Redacted Shots Capture
+
+on:
+  schedule:
+    - cron: "20 19 * * *" # 每天 03:20 北京时间抓取 Top 活跃站与 watchlist 实拍快照
+  workflow_dispatch:
+    inputs:
+      top_n:
+        description: "Number of top live Stage-1 stations to capture"
+        required: false
+        default: "60"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-shots
+  cancel-in-progress: false
+
+jobs:
+  capture-shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright & Pillow
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright pillow
+          playwright install chromium --with-deps
+
+      - name: Capture redacted WebP shots (Top stations + watchlist)
+        env:
+          TOP_N: ${{ inputs.top_n || '60' }}
+          R2_SHOTS_BUCKET: ${{ secrets.R2_SHOTS_BUCKET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$R2_SHOTS_BUCKET" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "R2 bucket configured; capturing Top ${TOP_N} and uploading WebP files to R2..."
+            python tools/capture_shots.py --top "${TOP_N}" --from-watchlist data/ops/watchlist.json --workers 4 --upload-r2-bucket "$R2_SHOTS_BUCKET"
+          else
+            echo "R2 secrets not configured; capturing locally with --max-local-shots 30 cap..."
+            python tools/capture_shots.py --top "${TOP_N}" --from-watchlist data/ops/watchlist.json --workers 4 --max-local-shots 30
+          fi
+
+      - name: Commit updated shots manifest (and capped local shots if R2 unset)
+        env:
+          R2_SHOTS_BUCKET: ${{ secrets.R2_SHOTS_BUCKET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$R2_SHOTS_BUCKET" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            [ -f data/shots/manifest.json ] && git add data/shots/manifest.json
+          else
+            [ -d data/shots ] && git add data/shots
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: daily redacted station shots refresh [skip ci]"
+            git push
+          else
+            echo "No shot manifest changes to commit."
+          fi

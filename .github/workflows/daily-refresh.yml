@@ -62,6 +62,7 @@ jobs:
           python tools/model_benchmarks.py || true
           python tools/model_specs.py || true
           python tools/verifications.py sync-external || true
+          python tools/verifications.py import-probes || true
           python tools/intel.py --rdap-only --workers 24 --deadline 120 || true
 
       - name: Build static site & sync README rankings
@@ -73,12 +74,17 @@ jobs:
       - name: Run 7-gate truthfulness & completeness audit
         run: python tools/audit_data.py --strict
 
+      - name: Run Gate 8 cross-run diff circuit breaker & watchlist
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: python tools/diff_gate.py --baseline-git-ref HEAD --strict
+
       - name: Commit refreshed metadata & README rankings
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md data/stations-state.json data/changes.json data/last-run.json data/intel.json data/model-specs.json
-          for f in data/model-benchmarks.json data/station-config-state.json data/station-config-changes.json data/station-contacts.json data/timeseries.json.gz data/verifications/events.jsonl data/verifications/latest.json; do
+          for f in data/model-benchmarks.json data/station-config-state.json data/station-config-changes.json data/station-contacts.json data/timeseries.json.gz data/verifications/events.jsonl data/verifications/latest.json data/ops/watchlist.json; do
             [ -f "$f" ] && git add "$f"
           done
           if ! git diff --cached --quiet; then

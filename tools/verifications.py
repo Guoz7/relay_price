@@ -566,19 +566,64 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
     for dom, pr in (doc.get("stations") or doc if isinstance(doc, dict) else {}).items():
         if not isinstance(pr, dict) or not pr.get("total_samples"):
             continue
+        total = int(pr.get("total_samples") or 0)
+        ok_n = int(pr.get("ok_samples") or 0)
+        sr = float(pr.get("success_rate") or 0.0)
         tamper = int(pr.get("tamper_accepted_count") or 0)
         auth_r = pr.get("auth_pass_rate")
         iq_r = pr.get("iq_pass_rate")
+        ctx_r = pr.get("context_pass_rate")
+        drift = pr.get("billing_drift_pct")
+        billing_n = int(pr.get("billing_samples") or 0)
+        reasons = pr.get("downgrade_reasons") or []
+
         if tamper > 0:
             verdict = "fake"
-        elif pr.get("downgrade_alert") or (isinstance(iq_r, (int, float)) and iq_r < 0.65):
+        elif (
+            pr.get("downgrade_alert")
+            or (isinstance(iq_r, (int, float)) and iq_r < 0.65)
+            or (isinstance(ctx_r, (int, float)) and ctx_r < 0.65)
+        ):
             verdict = "downgraded"
-        elif isinstance(auth_r, (int, float)) and auth_r < 0.85:
+        elif isinstance(drift, (int, float)) and billing_n >= 2 and drift > 50.0:
+            verdict = "fake"
+        elif (isinstance(auth_r, (int, float)) and auth_r < 0.85) or (
+            isinstance(drift, (int, float)) and billing_n >= 2 and drift > 15.0
+        ):
             verdict = "suspect"
-        elif pr.get("stage2_eligible"):
+        elif ok_n <= 0:
+            # All probes failed operationally (e.g. 402 low_balance / 503); never misclassify as verified_live or fake.
+            continue
+        elif (
+            pr.get("passed_stage2")
+            or pr.get("stage2_eligible")
+            or (
+                isinstance(auth_r, (int, float))
+                and auth_r >= 0.85
+                and isinstance(iq_r, (int, float))
+                and iq_r >= 0.65
+            )
+        ):
             verdict = "authentic"
-        else:
+        elif sr >= 0.5:
             verdict = "verified_live"
+        else:
+            verdict = "suspect"
+
+        bits = [f"成功率 {sr:.0%}"]
+        if isinstance(auth_r, (int, float)):
+            bits.append(f"真伪 {auth_r:.0%}")
+        if isinstance(iq_r, (int, float)):
+            bits.append(f"智商 {iq_r:.0%}")
+        if isinstance(ctx_r, (int, float)):
+            bits.append(f"长文 {ctx_r:.0%}")
+        if isinstance(drift, (int, float)) and billing_n > 0:
+            bits.append(f"计费漂移 {drift:+.1f}%")
+        if tamper > 0:
+            bits.append(f"接受篡改签名 {tamper} 次")
+        if reasons:
+            bits.append("；".join(str(x) for x in reasons[:2]))
+
         out.append(make_event(
             domain=dom,
             verdict=verdict,
@@ -586,13 +631,15 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
             source_name="agentied",
             verified_at=str(pr.get("last_probed_at") or R.now_iso()),
             tier=str(pr.get("verified_tier") or "L1"),
-            summary=f"本站探针实测（{pr.get('total_samples')} 样本）：成功率 {pr.get('success_rate', 0):.0%}",
+            summary=f"本站探针实测（{total} 样本）：{' · '.join(bits)}",
             metrics={
                 "success_rate": pr.get("success_rate"),
                 "auth_pass_rate": auth_r,
                 "iq_pass_rate": iq_r,
+                "context_pass_rate": ctx_r,
+                "billing_drift_pct": drift,
                 "tamper_accepted_count": tamper,
-                "samples": pr.get("total_samples"),
+                "samples": total,
             },
             proof_url=f"https://agentied.work/site/{norm_domain(dom)}/",
         ))

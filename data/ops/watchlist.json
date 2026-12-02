@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-02T09:46:01+00:00",
+  "passed": true,
+  "resnap_domains": [
+    "555aiapi.com",
+    "arcaiapi.com",
+    "buddycode.cloud",
+    "daaiapi.com",
+    "dunduntoken.com",
+    "fuelapi.top",
+    "layso.ai",
+    "nekocode.io",
+    "qfgapi.com",
+    "sourcesdata.com",
+    "apijing.com",
+    "useapi.xyz",
+    "x.ailzd.com",
+    "lsapi.cloud",
+    "opentu.ai",
+    "new.984275579.xyz",
+    "ai.lcodex.cc",
+    "tkcreazy.top",
+    "lingzhan.top",
+    "ai.lgdfort.com",
+    "api2.4xapi.com",
+    "mcapple.top",
+    "autorouter.net",
+    "xn--15q04w3tg4kio0a.com",
+    "botcf.com",
+    "wanapis.com",
+    "rumeng-ai.com",
+    "sub.666api.ai",
+    "pomoai.ai",
+    "routeeasy.ai",
+    "ai.beehears.com",
+    "new.hahajimi.top",
+    "quickrouter.ai",
+    "treerouter.com",
+    "uiuiapi.com",
+    "nextpro.top",
+    "xh.v1api.cc",
+    "worldcodes.online",
+    "api4.jiushi.cyou",
+    "kimera.cc"
+  ],
+  "verdict_alerts": [
+    {
+      "domain": "555aiapi.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 89.5% · 7d 智商 1/2 · 真缓存命中 0%"
+    },
+    {
+      "domain": "arcaiapi.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.2% · 7d 智商 2/2 · 真缓存命中 88%"
+    },
+    {
+      "domain": "buddycode.cloud",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/7 · 真缓存命中 95%"
+    },
+    {
+      "domain": "daaiapi.com",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/2 · 真缓存命中 87%"
+    },
+    {
+      "domain": "dunduntoken.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%"
+    },
+    {
+      "domain": "fuelapi.top",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 1/5 · 真缓存命中 47%"
+    },
+    {
+      "domain": "layso.ai",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 86.4% · 7d 智商 0/5 · 真缓存命中 97%"
+    },
+    {
+      "domain": "nekocode.io",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 89.5% · 7d 智商 0/4 · 真缓存命中 95%"
+    },
+    {
+      "domain": "qfgapi.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 5 次） · 24h 可用率 95.5% · 7d 智商 4/7 · 真缓存命中 78%"
+    },
+    {
+      "domain": "sourcesdata.com",
+      "verdict": "downgraded",
+      "source": "hvoyai",
+      "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 63%（43 次样本，延迟 14.4s）"
+    }
+  ],
+  "low_balance_alerts": []
+}

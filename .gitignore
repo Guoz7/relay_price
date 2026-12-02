@@ -10,7 +10,8 @@ data/auth-targets.local.json
 data/email-observer.local.json
 data/*.local.json
 data/rdap-bootstrap.json
-data/ops/
+data/ops/*
+!data/ops/watchlist.json
 data/*.log
 data/*.err
 data/alt-probe.json

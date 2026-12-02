@@ -50,6 +50,11 @@ jobs:
       - name: Verify generated dist/
         run: python tools/verify_dist.py
 
+      - name: Run Gate 8 cross-run diff circuit breaker & watchlist
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: python tools/diff_gate.py --baseline-git-ref HEAD --strict
+
       - name: Deploy dist/ to Cloudflare Pages (agentied.work)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

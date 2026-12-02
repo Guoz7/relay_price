@@ -15,14 +15,12 @@ import html as html_mod
 import io
 import json
 import re
+import subprocess
 import sys
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
-
-from PIL import Image, ImageStat
-from playwright.sync_api import sync_playwright
+from typing import Any, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -255,6 +253,8 @@ def _dismiss_modals(page: Any) -> None:
 
 def _png_to_webp(png_bytes: bytes, dest: Path, quality: int = 80) -> tuple[int, int, int] | None:
     """Convert PNG bytes to WebP; returns (width, height, byte_size) or None if image looks blank."""
+    from PIL import Image, ImageStat
+
     img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
     stat = ImageStat.Stat(img)
     if max(stat.stddev) < 4.0:
@@ -264,8 +264,21 @@ def _png_to_webp(png_bytes: bytes, dest: Path, quality: int = 80) -> tuple[int, 
     return img.width, img.height, dest.stat().st_size
 
 
+def _launch_browser(p: Any, *, platform: str | None = None) -> Any:
+    """Launch headless Edge on Windows (falling back to bundled Chromium) and bundled Chromium on Linux/macOS."""
+    plat = platform if platform is not None else sys.platform
+    if plat == "win32":
+        try:
+            return p.chromium.launch(channel="msedge", headless=True)
+        except Exception:  # noqa: BLE001
+            pass
+    return p.chromium.launch(headless=True)
+
+
 def capture_station(domain: str, *, timeout_ms: int = 28000, quality: int = 80) -> dict[str, Any]:
     """Capture public pricing screenshot + live sanitized announcements/notice for a single domain."""
+    from playwright.sync_api import sync_playwright
+
     now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     result: dict[str, Any] = {
         "domain": domain,
@@ -296,7 +309,7 @@ def capture_station(domain: str, *, timeout_ms: int = 28000, quality: int = 80) 
         f"https://{domain}/",
     ]
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=True)
+        browser = _launch_browser(p)
         try:
             ctx = browser.new_context(
                 viewport=VIEWPORT,
@@ -399,25 +412,242 @@ def save_manifest(manifest: dict[str, Any], path: Path = MANIFEST_PATH) -> None:
     path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def load_watchlist_domains(path: Path) -> list[str]:
+    """Read `resnap_domains` from `data/ops/watchlist.json` (gracefully returns [] if missing/invalid)."""
+    if not path.is_file():
+        return []
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
+    raw = doc.get("resnap_domains") if isinstance(doc, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for d in raw:
+        s = str(d or "").strip().lower()
+        if s and "." in s and "/" not in s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def select_top_domains(
+    top_n: int,
+    *,
+    state_path: Path = DATA / "stations-state.json",
+    station_index_path: Path = ROOT / "dist" / "station-index.json",
+    pilot_domains: Sequence[str] = PILOT_DOMAINS,
+) -> list[str]:
+    """Pick Top-N live Stage-1 domains: curated pilots first, then highest-scored / healthiest stations."""
+    if top_n <= 0:
+        return []
+    state: dict[str, Any] = {}
+    if state_path.is_file():
+        try:
+            obj = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(obj, dict):
+                state = obj
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _is_live(dom: str) -> bool:
+        st = state.get(dom)
+        if not isinstance(st, dict):
+            return not bool(state)
+        if int(st.get("consecutive_failures") or 0) >= 3:
+            return False
+        if not st.get("last_success_at"):
+            return False
+        http_c = st.get("last_pricing_http")
+        if isinstance(http_c, int) and http_c in (401, 403, 404, 500, 502, 503):
+            return False
+        return True
+
+    picked: list[str] = []
+    seen: set[str] = set()
+
+    def _add(dom: str) -> None:
+        d = str(dom or "").strip().lower()
+        if d and "." in d and d not in seen and len(picked) < top_n:
+            seen.add(d)
+            picked.append(d)
+
+    # 1. Live curated pilot stations
+    for d in pilot_domains:
+        if _is_live(d.lower()):
+            _add(d)
+
+    # 2. Highest-scored & richest live Stage-1 stations from dist/station-index.json (when available)
+    if len(picked) < top_n and station_index_path.is_file():
+        try:
+            idx_doc = json.loads(station_index_path.read_text(encoding="utf-8"))
+            rows = idx_doc.get("rows") if isinstance(idx_doc, dict) else None
+            if isinstance(rows, list):
+                ranked = sorted(
+                    (r for r in rows if isinstance(r, dict) and r.get("d")),
+                    key=lambda r: (-float(r.get("sc") or 0.0), -int(r.get("mc") or 0), str(r.get("d") or "")),
+                )
+                for r in ranked:
+                    d = str(r["d"]).strip().lower()
+                    if _is_live(d):
+                        _add(d)
+                    if len(picked) >= top_n:
+                        break
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 3. Fallback / fill from stations-state.json live HTTP 200 Stage-1 stations
+    if len(picked) < top_n and state:
+        cands: list[tuple[tuple[int, int, int], str, str]] = []
+        for dom, st in state.items():
+            if dom.lower() in seen or not _is_live(dom):
+                continue
+            fails = int(st.get("consecutive_failures") or 0)
+            p_ok = 0 if st.get("last_pricing_http") == 200 else 1
+            s_ok = 0 if st.get("last_status_http") == 200 else 1
+            ts = str(st.get("last_success_at") or "")
+            cands.append(((fails, p_ok, s_ok), ts, dom.lower()))
+        cands.sort(key=lambda x: x[2])
+        cands.sort(key=lambda x: x[1], reverse=True)
+        cands.sort(key=lambda x: x[0])
+        for _, _, d in cands:
+            _add(d)
+            if len(picked) >= top_n:
+                break
+
+    return picked
+
+
+_R2_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+_SAFE_REL_WEBP_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.webp$")
+
+
+def upload_shots_to_r2(
+    rel_files: Sequence[str],
+    bucket: str,
+    *,
+    shots_dir: Path = SHOTS_DIR,
+    runner: Any = subprocess.run,
+) -> tuple[int, list[str]]:
+    """Upload captured `.webp` files to a Cloudflare R2 bucket via wrangler."""
+    b = str(bucket or "").strip()
+    if not _R2_BUCKET_RE.match(b):
+        return 0, [f"invalid_bucket:{b}"]
+    uploaded = 0
+    failed: list[str] = []
+    seen: set[str] = set()
+    root_res = shots_dir.resolve()
+    for rel in rel_files:
+        norm = str(rel or "").strip().replace("\\", "/")
+        if not norm or ".." in norm or norm.startswith("/") or norm in seen or not _SAFE_REL_WEBP_RE.match(norm):
+            continue
+        seen.add(norm)
+        src = (shots_dir / norm).resolve()
+        if not src.is_relative_to(root_res) or not src.is_file():
+            failed.append(f"{norm}:missing")
+            continue
+        cmd = [
+            "npx", "--yes", "wrangler", "r2", "object", "put",
+            f"{b}/{norm}", "--file", str(src), "--content-type", "image/webp", "--remote",
+        ]
+        try:
+            r = runner(cmd, capture_output=True, text=True, timeout=60)
+            if getattr(r, "returncode", 1) == 0:
+                uploaded += 1
+            else:
+                failed.append(f"{norm}:rc={getattr(r, 'returncode', 1)}")
+        except Exception as exc:  # noqa: BLE001
+            failed.append(f"{norm}:{type(exc).__name__}")
+    return uploaded, failed
+
+
+def enforce_max_local_shots(
+    manifest: dict[str, Any],
+    max_local: int,
+    *,
+    priority_domains: Sequence[str] = (),
+    shots_dir: Path = SHOTS_DIR,
+) -> int:
+    """Cap local `.webp` files kept in `data/shots/` when not uploading to R2; prunes excess files + manifest shots."""
+    if max_local <= 0:
+        return 0
+    sts = manifest.get("stations")
+    if not isinstance(sts, dict):
+        return 0
+    with_shots = [d for d, ent in sts.items() if isinstance(ent, dict) and ent.get("shots")]
+    if len(with_shots) <= max_local:
+        return 0
+    prio_rank: dict[str, int] = {}
+    for i, d in enumerate(list(priority_domains) + list(PILOT_DOMAINS)):
+        dl = str(d).strip().lower()
+        if dl and dl not in prio_rank:
+            prio_rank[dl] = i
+    with_shots.sort(key=lambda d: (prio_rank.get(d.lower(), 10_000), d))
+    # For non-priority ties, keep newest captured_at first
+    non_prio = [d for d in with_shots if d.lower() not in prio_rank]
+    non_prio.sort(key=lambda d: str((sts.get(d) or {}).get("captured_at") or ""), reverse=True)
+    ordered = [d for d in with_shots if d.lower() in prio_rank] + non_prio
+    pruned = 0
+    for dom in ordered[max_local:]:
+        ent = sts.get(dom)
+        if not isinstance(ent, dict):
+            continue
+        for sh in list(ent.get("shots") or []):
+            rel = str((sh or {}).get("file") or "").replace("\\", "/")
+            if rel and ".." not in rel and not rel.startswith("/") and _SAFE_REL_WEBP_RE.match(rel):
+                f = (shots_dir / rel).resolve()
+                if f.is_relative_to(shots_dir.resolve()) and f.is_file():
+                    try:
+                        f.unlink()
+                        if f.parent.is_dir() and not any(f.parent.iterdir()):
+                            f.parent.rmdir()
+                    except OSError:
+                        pass
+        ent["shots"] = []
+        if not (ent.get("announcements") or ent.get("notice_excerpt")):
+            sts.pop(dom, None)
+        pruned += 1
+    return pruned
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Capture redacted WebP station screenshots into data/shots/")
     ap.add_argument("--domains", nargs="*", help="Explicit domains to capture")
     ap.add_argument("--pilot", action="store_true", help="Capture the curated 30-station pilot set")
-    ap.add_argument("--workers", type=int, default=4, help="Parallel Edge workers (default 4)")
+    ap.add_argument("--top", type=int, default=0, help="Auto-select Top N live Stage-1 stations (pilots + highest scored)")
+    ap.add_argument("--from-watchlist", default="", help="Path to data/ops/watchlist.json to merge resnap_domains at front")
+    ap.add_argument("--upload-r2-bucket", default="", help="Optional Cloudflare R2 bucket name to upload captured WebP files")
+    ap.add_argument("--max-local-shots", type=int, default=0, help="Cap local WebP shot stations kept on disk when not uploading to R2")
+    ap.add_argument("--workers", type=int, default=4, help="Parallel browser workers (default 4)")
     ap.add_argument("--timeout", type=int, default=26000, help="Navigation timeout ms (default 26000)")
     ap.add_argument("--quality", type=int, default=80, help="WebP quality (default 80)")
     args = ap.parse_args(argv)
 
     domains: list[str] = []
+
+    def _extend_unique(items: Sequence[str]) -> None:
+        for raw in items:
+            d = str(raw or "").strip().lower()
+            if d and d not in domains:
+                domains.append(d)
+
+    watchlist_doms = load_watchlist_domains(Path(args.from_watchlist)) if args.from_watchlist else []
+    if watchlist_doms:
+        _extend_unique(watchlist_doms)
     if args.domains:
-        domains.extend(d.strip().lower() for d in args.domains if d.strip())
+        _extend_unique(args.domains)
+    if args.top and args.top > 0:
+        _extend_unique(select_top_domains(args.top))
     if args.pilot or not domains:
-        domains.extend(d for d in PILOT_DOMAINS if d not in domains)
+        _extend_unique(PILOT_DOMAINS)
 
     manifest = load_manifest()
     ok_shots = 0
     ok_meta = 0
     failed: list[str] = []
+    captured_files: list[str] = []
 
     print(f"Capturing {len(domains)} stations with {args.workers} workers...", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
@@ -451,6 +681,7 @@ def main(argv: list[str] | None = None) -> int:
                 manifest["stations"][dom] = entry
                 if has_shot:
                     ok_shots += 1
+                    captured_files.extend(str(sh["file"]) for sh in res["shots"] if sh.get("file"))
                     kb = res["shots"][0]["bytes"] / 1024
                     print(f"  [OK]  {dom}: shot={kb:.1f}KB, ann={len(res['announcements'])}, notice={len(res['notice_excerpt'])}ch", flush=True)
                 else:
@@ -460,6 +691,14 @@ def main(argv: list[str] | None = None) -> int:
                 manifest["stations"].pop(dom, None)
                 failed.append(f"{dom}:{'|'.join(res['skipped_reasons'][:2])}")
                 print(f"  [SKIP] {dom}: {'; '.join(res['skipped_reasons'][:2])}", flush=True)
+
+    if args.upload_r2_bucket:
+        up_ok, up_err = upload_shots_to_r2(captured_files, args.upload_r2_bucket)
+        print(f"R2 upload ({args.upload_r2_bucket}): {up_ok} uploaded, {len(up_err)} failed", flush=True)
+    elif args.max_local_shots and args.max_local_shots > 0:
+        pruned = enforce_max_local_shots(manifest, args.max_local_shots, priority_domains=watchlist_doms)
+        if pruned:
+            print(f"Capped local shots at {args.max_local_shots}: pruned {pruned} excess station shot(s)", flush=True)
 
     save_manifest(manifest)
     print(f"\nDone: {ok_shots} stations with WebP shots, {ok_meta} metadata-only, {len(failed)} skipped/failed. Manifest: {MANIFEST_PATH}")

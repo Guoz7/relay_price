@@ -26,7 +26,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
+import random
+import re
 import statistics
 import sys
 import time
@@ -467,6 +470,33 @@ def _cache_probe(target: dict[str, Any], route: dict[str, Any]) -> dict[str, Any
     }
 
 
+_LOW_BALANCE_RE = re.compile(
+    r"(?:http\s*402\b|\b402\b|insufficient[_\s-]?quota|insufficient[_\s-]?balance|quota[_\s-]?exhausted|"
+    r"exceeded\s+your\s+current\s+quota|余额不足|额度不足|额度已用尽|账户欠费|请充值)",
+    re.I,
+)
+_TRANSIENT_ERR_RE = re.compile(
+    r"(?:http\s*(?:429|500|502|503|504)\b|\b(?:429|502|503|504)\b|rate[_\s-]?limit|too\s+many\s+requests|"
+    r"timed?\s*out|timeout|connection\s+reset|temporarily\s+unavailable|bad\s+gateway|service\s+unavailable|"
+    r"upstream\s+error|overloaded)",
+    re.I,
+)
+
+
+def classify_probe_error(http_status: Any = None, error: Any = None) -> str | None:
+    """Classify non-authenticity operational failures so empty wallets or 429/503 never trigger fake verdicts."""
+    try:
+        code = int(http_status) if http_status is not None else None
+    except (TypeError, ValueError):
+        code = None
+    msg = str(error or "")
+    if code == 402 or (msg and _LOW_BALANCE_RE.search(msg)):
+        return "low_balance"
+    if code in (0, 429, 500, 502, 503, 504) or (msg and _TRANSIENT_ERR_RE.search(msg)):
+        return "transient"
+    return None
+
+
 def _suite_probe(target: dict[str, Any], route: dict[str, Any], mode: str, seed: Any = None) -> dict[str, Any]:
     """Run an authenticity / IQ / context suite through verify_model.run_suite (zero duplicated logic)."""
     spec = SUITE_MODES[mode]
@@ -490,9 +520,30 @@ def suite_record(mode: str, rep: dict[str, Any]) -> dict[str, Any]:
     iq_st = [by_id[c] for c in ("iq_trace", "iq_logic", "iq_constraints") if c in by_id]
     tamper = bool(rep.get("tamper_accepted"))
     ff = rep.get("fail_fast")
+    ev_errors = [
+        str(x["evidence"].get("error") or "")
+        for x in results
+        if isinstance(x.get("evidence"), dict) and x["evidence"].get("error")
+    ]
+    ev_codes = [
+        x["evidence"].get("http_status") or x["evidence"].get("status")
+        for x in results
+        if isinstance(x.get("evidence"), dict) and (x["evidence"].get("http_status") or x["evidence"].get("status"))
+    ]
+    err_blob = " | ".join([str(ff or "")] + ev_errors).strip(" |")
+    is_ok = not ff and bool(results) and not all(
+        isinstance(x.get("evidence"), dict) and "error" in x["evidence"] for x in results
+    )
+    err_kind = None
+    if not is_ok and not tamper:
+        for c in ev_codes:
+            err_kind = classify_probe_error(c, err_blob)
+            if err_kind:
+                break
+        if not err_kind:
+            err_kind = classify_probe_error(None, err_blob)
     rec: dict[str, Any] = {
-        "ok": not ff and bool(results) and not all(
-            isinstance(x.get("evidence"), dict) and "error" in x["evidence"] for x in results),
+        "ok": is_ok,
         "calls": int(rep.get("upstream_calls") or 0),
         "seed": rep.get("seed"),
         "tier": rep.get("tier"),
@@ -504,19 +555,26 @@ def suite_record(mode: str, rep: dict[str, Any]) -> dict[str, Any]:
         "veto": rep.get("veto") or [],
         "tamper_accepted": tamper,
         "statuses": by_id,
-        "error": ff,
+        "error": ff or (ev_errors[0][:200] if (not is_ok and ev_errors) else None),
     }
-    if auth_st:
-        rec["auth_pass"] = (not tamper) and all(st != "fail" for st in auth_st)
-    if iq_st:
-        rec["iq_pass"] = all(st != "fail" for st in iq_st)
-    if "context_hop" in by_id:
-        rec["context_ok"] = by_id["context_hop"] == "pass"
-        ev = next((x.get("evidence") for x in results if x.get("id") == "context_hop"), None)
-        if isinstance(ev, dict):
-            for k in ("prompt_tokens", "est_tokens", "token_ratio_pct", "token_flag"):
-                if k in ev:
-                    rec[k] = ev[k]
+    if err_kind == "low_balance":
+        rec["low_balance"] = True
+    elif err_kind == "transient":
+        rec["transient_error"] = True
+
+    # Operational failures (empty sentinel wallet / 429 / 503) must NEVER poison authenticity/IQ pass rates.
+    if not (err_kind in ("low_balance", "transient") and not tamper):
+        if auth_st:
+            rec["auth_pass"] = (not tamper) and all(st != "fail" for st in auth_st)
+        if iq_st:
+            rec["iq_pass"] = all(st != "fail" for st in iq_st)
+        if "context_hop" in by_id:
+            rec["context_ok"] = by_id["context_hop"] == "pass"
+            ev = next((x.get("evidence") for x in results if x.get("id") == "context_hop"), None)
+            if isinstance(ev, dict):
+                for k in ("prompt_tokens", "est_tokens", "token_ratio_pct", "token_flag"):
+                    if k in ev:
+                        rec[k] = ev[k]
     rec["verified_tier"] = record_tier(mode, rec)
     return rec
 
@@ -549,18 +607,35 @@ def calls_logged_today(runs_dir: Path, day: str) -> dict[str, int]:
     return spent
 
 
+def _suite_failed_fidelity(mode: str, res: dict[str, Any]) -> bool:
+    if res.get("low_balance") or res.get("transient_error"):
+        return False
+    if mode == "auth":
+        return res.get("auth_pass") is False
+    if mode == "iq":
+        return res.get("iq_pass") is False
+    if mode == "context":
+        return res.get("context_ok") is False
+    return False
+
+
 def run_probes(
     config_path: Path,
     mode: str,
     dry_run: bool = False,
     runs_dir: Path | None = None,
     max_calls: int | None = None,
+    confirm_failures: bool = False,
+    confirm_delay: float = 5.0,
+    jitter_max: float = 0.0,
 ) -> list[dict[str, Any]]:
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     targets = cfg.get("targets") or []
     if mode not in ALL_MODES:
         raise ValueError(f"mode 仅支持 {' / '.join(ALL_MODES)}")
     modes = list(LEGACY_MODES) if mode == "all" else [mode]
+    if not dry_run and jitter_max > 0:
+        time.sleep(random.uniform(0.0, float(jitter_max)))
     now = datetime.now(timezone.utc)
     out_dir = runs_dir or RUNS_DIR
     records: list[dict[str, Any]] = []
@@ -603,6 +678,29 @@ def run_probes(
                     continue
                 if m in SUITE_MODES:
                     res = _suite_probe(tgt, rt, m)
+                    if res.get("tamper_accepted"):
+                        res["confirmed_failure"] = True
+                        res["confirm_reprobe"] = "tamper_immediate"
+                    elif confirm_failures and _suite_failed_fidelity(m, res):
+                        c1 = int(res.get("calls") or est)
+                        within_max = max_calls is None or (run_calls + c1 + est <= max_calls)
+                        within_cap = spent_today[dom] + c1 + est <= cap
+                        if within_max and within_cap:
+                            if confirm_delay > 0:
+                                time.sleep(confirm_delay)
+                            retry_seed = random.SystemRandom().randrange(1, 2**31 - 1)
+                            res2 = _suite_probe(tgt, rt, m, seed=retry_seed)
+                            total_calls = c1 + int(res2.get("calls") or 0)
+                            if res2.get("tamper_accepted"):
+                                res = {**res2, "calls": total_calls, "confirmed_failure": True, "confirm_reprobe": "confirmed_tamper"}
+                            elif not _suite_failed_fidelity(m, res2) and not res2.get("low_balance") and not res2.get("transient_error"):
+                                res = {**res2, "calls": total_calls, "flaky_recovered": True, "confirm_reprobe": "recovered"}
+                            elif res2.get("low_balance") or res2.get("transient_error"):
+                                # Keep first result untouched if retry hit operational blip
+                                res["calls"] = total_calls
+                                res["confirm_reprobe"] = "retry_operational_error"
+                            else:
+                                res = {**res2, "calls": total_calls, "confirmed_failure": True, "confirm_reprobe": "confirmed"}
                 elif m == "check":
                     rk = rt.get("api_key") or tgt["api_key"]
                     res = (
@@ -614,6 +712,12 @@ def run_probes(
                     res = _tool_and_billing_probe(tgt, rt)
                 else:
                     res = _cache_probe(tgt, rt)
+                if m not in SUITE_MODES and not res.get("ok"):
+                    ek = classify_probe_error(res.get("http_status"), res.get("error"))
+                    if ek == "low_balance":
+                        res["low_balance"] = True
+                    elif ek == "transient":
+                        res["transient_error"] = True
                 if not isinstance(res.get("calls"), int):
                     res["calls"] = 2 if (m == "cache" and res.get("ok")) else 1
                 run_calls += res["calls"]
@@ -710,12 +814,20 @@ def _summarize_bucket(rows: list[dict[str, Any]], window_days: int, now: datetim
     daily = [[d, sum(v), len(v)] for d, v in sorted(by_day.items())[-window_days:]]
 
     med_drift = round(statistics.median(drifts), 2) if drifts else None
-    fid = _fidelity(rows)
+    fid_rows = [r for r in rows if not r.get("low_balance") and not r.get("transient_error")]
+    fid = _fidelity(fid_rows)
     ref_now = now or datetime.now(timezone.utc)
     recent_cut = (ref_now - timedelta(hours=DUAL_WINDOW_HOURS)).isoformat()
     recent_rows = [r for r in rows if str(r.get("ts") or "") >= recent_cut]
-    recent = _fidelity(recent_rows)
+    recent_fid_rows = [r for r in recent_rows if not r.get("low_balance") and not r.get("transient_error")]
+    recent = _fidelity(recent_fid_rows)
     recent["samples"] = len(recent_rows)
+
+    lb_rows = [r for r in rows if r.get("low_balance")]
+    recent_lb_ts = max((str(r.get("ts") or "") for r in recent_rows if r.get("low_balance")), default="")
+    recent_ok_ts = max((str(r.get("ts") or "") for r in recent_rows if r.get("ok")), default="")
+    low_balance_alert = bool(recent_lb_ts and recent_lb_ts >= recent_ok_ts)
+
     alerts = downgrade_signals(fid, recent)
     fidelity_ok = (
         not fid["tamper_accepted_count"]
@@ -746,6 +858,8 @@ def _summarize_bucket(rows: list[dict[str, Any]], window_days: int, now: datetim
         "window_24h": recent,
         "downgrade_alert": bool(alerts),
         "downgrade_reasons": alerts,
+        "low_balance_count": len(lb_rows),
+        "low_balance_alert": low_balance_alert,
         "passed_stage2": passed,
         "last_probed_at": max((str(r.get("ts") or "") for r in rows), default=""),
         "daily": daily,
@@ -800,16 +914,199 @@ def aggregate_runs(runs_dir: Path | None = None, out_path: Path | None = None, w
     return doc
 
 
+_PREFERRED_PROBE_MODELS: tuple[str, ...] = (
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gemini-4-carbon",
+    "gemini-3.8-flash",
+    "deepseek-v4.1-flash",
+    "deepseek-chat",
+    "gpt-4o-mini",
+    "claude-haiku-5-5",
+)
+
+
+def _pick_routes_for_domain(data_dir: Path, dom: str, key_meta: dict[str, Any], max_routes: int = 2) -> list[dict[str, Any]]:
+    """Choose up to `max_routes` high-signal chat routes from raw station catalog or tested_model."""
+    raw_file = data_dir / "raw" / f"{dom}.json.gz"
+    models_found: list[str] = []
+    if raw_file.is_file():
+        try:
+            snap = json.loads(gzip.decompress(raw_file.read_bytes()).decode("utf-8", "replace"))
+            pr = snap.get("pricing") if isinstance(snap, dict) else None
+            rows = pr.get("data") if isinstance(pr, dict) and isinstance(pr.get("data"), list) else []
+            models_found = [str(r.get("model_name") or "").strip() for r in rows if isinstance(r, dict) and r.get("model_name")]
+        except Exception:
+            pass
+    by_lower = {m.lower(): m for m in models_found}
+    chosen: list[str] = []
+    for pref in _PREFERRED_PROBE_MODELS:
+        if pref in by_lower and by_lower[pref] not in chosen:
+            chosen.append(by_lower[pref])
+            if len(chosen) >= max_routes:
+                break
+    tested = str(key_meta.get("tested_model") or "").strip()
+    if tested and tested not in chosen and len(chosen) < max_routes:
+        chosen.append(tested)
+    if not chosen and models_found:
+        chosen.append(models_found[0])
+    grp = str(key_meta.get("group") or "default")
+    routes: list[dict[str, Any]] = []
+    for m in chosen[:max_routes]:
+        proto = "anthropic" if m.lower().startswith("claude-") else "openai"
+        routes.append({"canonical": m, "model": m, "protocol": proto, "group": grp})
+    return routes
+
+
+def sync_probe_targets(
+    data_dir: Path = DATA,
+    out_path: Path | None = None,
+    *,
+    top_n: int = 30,
+    max_auto_targets: int = 25,
+    daily_call_cap: int = 60,
+) -> dict[str, Any]:
+    """Build or update gitignored `probe-targets.local.json` from existing manual entries + `probe-keys.local.json`.
+
+    Manual targets already in `out_path` are always preserved verbatim. Raw API keys are NEVER printed.
+    """
+    target_file = out_path or (data_dir / "probe-targets.local.json")
+    existing_doc: dict[str, Any] = {}
+    if target_file.is_file():
+        try:
+            existing_doc = json.loads(target_file.read_text(encoding="utf-8"))
+        except Exception:
+            existing_doc = {}
+    existing_targets = existing_doc.get("targets") if isinstance(existing_doc.get("targets"), list) else []
+    by_dom: dict[str, dict[str, Any]] = {}
+    manual_count = 0
+    for t in existing_targets:
+        if isinstance(t, dict) and t.get("domain"):
+            d = str(t["domain"]).strip().lower()
+            by_dom[d] = t
+            if not t.get("auto_synced"):
+                manual_count += 1
+
+    # Load ranking order from dist/station-index.json if available, else stations-state.json
+    ranked_domains: list[str] = []
+    idx_models: dict[str, int] = {}
+    idx_file = data_dir.parent / "dist" / "station-index.json"
+    if idx_file.is_file():
+        try:
+            idx_doc = json.loads(idx_file.read_text(encoding="utf-8"))
+            for r in (idx_doc.get("rows") or []):
+                if isinstance(r, dict) and r.get("d"):
+                    dom_l = str(r["d"]).lower()
+                    ranked_domains.append(dom_l)
+                    if isinstance(r.get("m"), int):
+                        idx_models[dom_l] = r["m"]
+        except Exception:
+            pass
+    st_file = data_dir / "stations-state.json"
+    st_map: dict[str, Any] = {}
+    if st_file.is_file():
+        try:
+            st_map = json.loads(st_file.read_text(encoding="utf-8"))
+        except Exception:
+            st_map = {}
+    rank_pos = {d: i for i, d in enumerate(ranked_domains)}
+
+    keys_file = data_dir / "probe-keys.local.json"
+    pkeys: dict[str, Any] = {}
+    if keys_file.is_file():
+        try:
+            pkeys = json.loads(keys_file.read_text(encoding="utf-8"))
+        except Exception:
+            pkeys = {}
+
+    candidates: list[tuple[int, str, dict[str, Any]]] = []
+    for dom, km in pkeys.items():
+        if not isinstance(km, dict):
+            continue
+        d = str(dom).strip().lower()
+        key = str(km.get("api_key") or "").strip()
+        quota = km.get("quota")
+        if not key or key == "sk-REPLACE_ME" or (isinstance(quota, (int, float)) and quota <= 0):
+            continue
+        if d in by_dom and not by_dom[d].get("auto_synced"):
+            continue
+        candidates.append((rank_pos.get(d, 999999), d, km))
+    candidates.sort(key=lambda x: (x[0], x[1]))
+
+    added_auto = 0
+    for _, d, km in candidates[:max_auto_targets]:
+        routes = _pick_routes_for_domain(data_dir, d, km, max_routes=2)
+        if not routes:
+            continue
+        base = str(km.get("base_url") or f"https://{d}").rstrip("/")
+        if not base.endswith("/v1"):
+            base = base + "/v1"
+        by_dom[d] = {
+            "domain": d,
+            "enabled": True,
+            "auto_synced": True,
+            "base_url": base,
+            "api_key": str(km["api_key"]).strip(),
+            "daily_call_cap": daily_call_cap,
+            "routes": routes,
+        }
+        added_auto += 1
+
+    ordered_targets = sorted(by_dom.values(), key=lambda t: (rank_pos.get(str(t["domain"]).lower(), 999999), str(t["domain"]).lower()))
+    out_doc = {
+        "_comment": "Auto-synced local sentinel targets (gitignored). Manual targets are preserved; paste into GitHub Secret PROBE_TARGETS_JSON to activate cloud v2-probes.",
+        "daily_call_cap": int(existing_doc.get("daily_call_cap") or daily_call_cap),
+        "targets": ordered_targets,
+    }
+    target_file.parent.mkdir(parents=True, exist_ok=True)
+    target_file.write_text(json.dumps(out_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    top_gaps: list[dict[str, Any]] = []
+    for d in ranked_domains[:top_n]:
+        if d in by_dom and by_dom[d].get("enabled", True):
+            continue
+        meta = st_map.get(d) if isinstance(st_map, dict) else None
+        top_gaps.append({
+            "domain": d,
+            "rank": rank_pos.get(d, 0) + 1,
+            "models": idx_models.get(d) or (meta or {}).get("parsed") or (meta or {}).get("models_count"),
+        })
+
+    return {
+        "out": str(target_file),
+        "total_targets": len(ordered_targets),
+        "manual_preserved": manual_count,
+        "auto_synced": added_auto,
+        "top_n": top_n,
+        "top_covered": top_n - len(top_gaps),
+        "top_gaps_sample": top_gaps[:15],
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="V2A micro-probe runner & Stage 2 aggregator")
     ap.add_argument("--config", type=Path, default=DATA / "probe-targets.local.json")
     ap.add_argument("--mode", choices=ALL_MODES, default="check",
                     help="check/tool/cache/all = 连通与计费; auth = L1 真伪; iq = 智商抽检; context = 长文多跳防截断")
     ap.add_argument("--max-calls", type=int, default=None, help="Budget circuit breaker: max upstream calls this run")
+    ap.add_argument("--confirm-failures", action="store_true",
+                    help="Re-probe once with a fresh random seed before confirming auth/iq/context failures")
+    ap.add_argument("--confirm-delay", type=float, default=5.0, help="Cooldown seconds before confirmation re-probe")
+    ap.add_argument("--jitter-max", type=float, default=0.0, help="Optional random startup jitter in seconds (anti-detection)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--aggregate", action="store_true", help="Only aggregate existing probe-runs/*.jsonl -> data/probes.json")
+    ap.add_argument("--sync-targets", action="store_true",
+                    help="Sync active local keys from data/probe-keys.local.json into --config (preserving manual targets)")
+    ap.add_argument("--top-n", type=int, default=30, help="Top-N ranked stations to audit for sentinel target coverage")
     ap.add_argument("--window-days", type=int, default=7)
     args = ap.parse_args()
+
+    if args.sync_targets:
+        rep = sync_probe_targets(DATA, args.config, top_n=args.top_n)
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+        return
 
     if args.aggregate:
         doc = aggregate_runs(window_days=args.window_days)
@@ -818,15 +1115,24 @@ def main() -> None:
 
     if not args.config.exists():
         sys.exit(f"probe target config not found: {args.config} (copy data/probe-targets.example.json first)")
-    recs = run_probes(args.config, args.mode, dry_run=args.dry_run, max_calls=args.max_calls)
+    recs = run_probes(
+        args.config,
+        args.mode,
+        dry_run=args.dry_run,
+        max_calls=args.max_calls,
+        confirm_failures=args.confirm_failures,
+        confirm_delay=args.confirm_delay,
+        jitter_max=args.jitter_max,
+    )
     skipped = sum(1 for r in recs if r.get("budget_skipped"))
     if args.dry_run:
         print(json.dumps({"dry_run_planned": len(recs), "sample": recs[:5]}, ensure_ascii=False, indent=2))
         return
     doc = aggregate_runs(window_days=args.window_days)
     ok_n = sum(1 for r in recs if r.get("ok"))
+    lb_n = sum(1 for r in recs if r.get("low_balance"))
     print(json.dumps({"probed": len(recs) - skipped, "budget_skipped": skipped, "ok": ok_n,
-                      "stations_aggregated": len(doc["stations"])}, ensure_ascii=False))
+                      "low_balance": lb_n, "stations_aggregated": len(doc["stations"])}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
