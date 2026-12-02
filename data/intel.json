@@ -72097,6 +72097,20 @@
   ],
   "umbrella_rank": null
  },
+ "yunshuzhilian.asia": {
+  "domain_age_days": 224,
+  "domain_expires_at": "2027-04-21",
+  "domain_registered_at": "2026-04-21",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-02T10:37:59+00:00",
+  "rdap_checked_at": "2026-12-02T10:37:59+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
+  "root": "yunshuzhilian.asia",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "umbrella_rank": null
+ },
  "yunvps.cn": {
   "domain_age_days": 1138,
   "domain_expires_at": "2027-10-18",
