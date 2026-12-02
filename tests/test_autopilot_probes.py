@@ -59,12 +59,13 @@ class AutopilotProbesTests(unittest.TestCase):
     def test_classify_probe_error_separates_low_balance_and_transient(self):
         self.assertEqual(PR.classify_probe_error(402, "payment required"), "low_balance")
         self.assertEqual(PR.classify_probe_error(400, "insufficient_quota: 余额不足"), "low_balance")
+        self.assertEqual(PR.classify_probe_error(403, "Insufficient user quota, remaining quota: -0.002"), "low_balance")
         self.assertEqual(PR.classify_probe_error(429, "rate limit exceeded"), "transient")
         self.assertEqual(PR.classify_probe_error(503, "upstream error"), "transient")
         self.assertEqual(PR.classify_probe_error(None, "request timed out"), "transient")
         self.assertIsNone(PR.classify_probe_error(200, "model mismatch"))
 
-    def test_suite_record_does_not_poison_fidelity_on_low_balance_or_503(self):
+    def test_suite_record_does_not_poison_fidelity_on_low_balance_or_503_or_403_fail_fast(self):
         rep402 = _fake_suite_report(["fingerprint", "thinking", "tool", "cache"],
                                     fail_fast="HTTP 402 insufficient_quota", http_status=402)
         rec402 = PR.suite_record("auth", rep402)
@@ -78,6 +79,12 @@ class AutopilotProbesTests(unittest.TestCase):
         self.assertFalse(rec503["ok"])
         self.assertTrue(rec503.get("transient_error"))
         self.assertNotIn("iq_pass", rec503)
+
+        rep403 = _fake_suite_report(["fingerprint"],
+                                    fail_fast="指纹探测 HTTP 403：Key / URL / 模型不可用，已跳过其余 3 项以免浪费 token", http_status=403)
+        rec403 = PR.suite_record("auth", rep403)
+        self.assertFalse(rec403["ok"])
+        self.assertNotIn("auth_pass", rec403)
 
     def test_confirm_reprobe_recovers_flaky_and_confirms_real_downgrade(self):
         with tempfile.TemporaryDirectory() as td:

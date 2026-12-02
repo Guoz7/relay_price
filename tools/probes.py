@@ -471,7 +471,7 @@ def _cache_probe(target: dict[str, Any], route: dict[str, Any]) -> dict[str, Any
 
 
 _LOW_BALANCE_RE = re.compile(
-    r"(?:http\s*402\b|\b402\b|insufficient[_\s-]?quota|insufficient[_\s-]?balance|quota[_\s-]?exhausted|"
+    r"(?:http\s*402\b|\b402\b|insufficient[\w\s-]{0,16}(?:quota|balance|credit|fund)|quota[_\s-]?exhausted|"
     r"exceeded\s+your\s+current\s+quota|余额不足|额度不足|额度已用尽|账户欠费|请充值)",
     re.I,
 )
@@ -562,8 +562,8 @@ def suite_record(mode: str, rep: dict[str, Any]) -> dict[str, Any]:
     elif err_kind == "transient":
         rec["transient_error"] = True
 
-    # Operational failures (empty sentinel wallet / 429 / 503) must NEVER poison authenticity/IQ pass rates.
-    if not (err_kind in ("low_balance", "transient") and not tamper):
+    # Never emit auth_pass/iq_pass/context_ok when fail_fast or operational errors stopped execution before grading.
+    if (is_ok or tamper) and not (err_kind in ("low_balance", "transient") and not tamper):
         if auth_st:
             rec["auth_pass"] = (not tamper) and all(st != "fail" for st in auth_st)
         if iq_st:
@@ -814,12 +814,22 @@ def _summarize_bucket(rows: list[dict[str, Any]], window_days: int, now: datetim
     daily = [[d, sum(v), len(v)] for d, v in sorted(by_day.items())[-window_days:]]
 
     med_drift = round(statistics.median(drifts), 2) if drifts else None
-    fid_rows = [r for r in rows if not r.get("low_balance") and not r.get("transient_error")]
+    fid_rows = [
+        r for r in rows
+        if (r.get("ok") or r.get("tamper_accepted"))
+        and not r.get("low_balance")
+        and not r.get("transient_error")
+    ]
     fid = _fidelity(fid_rows)
     ref_now = now or datetime.now(timezone.utc)
     recent_cut = (ref_now - timedelta(hours=DUAL_WINDOW_HOURS)).isoformat()
     recent_rows = [r for r in rows if str(r.get("ts") or "") >= recent_cut]
-    recent_fid_rows = [r for r in recent_rows if not r.get("low_balance") and not r.get("transient_error")]
+    recent_fid_rows = [
+        r for r in recent_rows
+        if (r.get("ok") or r.get("tamper_accepted"))
+        and not r.get("low_balance")
+        and not r.get("transient_error")
+    ]
     recent = _fidelity(recent_fid_rows)
     recent["samples"] = len(recent_rows)
 
@@ -929,7 +939,8 @@ _PREFERRED_PROBE_MODELS: tuple[str, ...] = (
 
 
 def _pick_routes_for_domain(data_dir: Path, dom: str, key_meta: dict[str, Any], max_routes: int = 2) -> list[dict[str, Any]]:
-    """Choose up to `max_routes` high-signal chat routes from raw station catalog or tested_model."""
+    """Choose up to `max_routes` high-signal chat routes, prioritizing already-verified `tested_model` and group-enabled models."""
+    grp = str(key_meta.get("group") or "default")
     raw_file = data_dir / "raw" / f"{dom}.json.gz"
     models_found: list[str] = []
     if raw_file.is_file():
@@ -937,22 +948,27 @@ def _pick_routes_for_domain(data_dir: Path, dom: str, key_meta: dict[str, Any], 
             snap = json.loads(gzip.decompress(raw_file.read_bytes()).decode("utf-8", "replace"))
             pr = snap.get("pricing") if isinstance(snap, dict) else None
             rows = pr.get("data") if isinstance(pr, dict) and isinstance(pr.get("data"), list) else []
-            models_found = [str(r.get("model_name") or "").strip() for r in rows if isinstance(r, dict) and r.get("model_name")]
+            for r in rows:
+                if not isinstance(r, dict) or not r.get("model_name"):
+                    continue
+                egs = r.get("enable_groups")
+                if isinstance(egs, list) and egs and grp not in egs:
+                    continue
+                models_found.append(str(r["model_name"]).strip())
         except Exception:
             pass
     by_lower = {m.lower(): m for m in models_found}
     chosen: list[str] = []
+    tested = str(key_meta.get("tested_model") or "").strip()
+    if tested:
+        chosen.append(tested)
     for pref in _PREFERRED_PROBE_MODELS:
+        if len(chosen) >= max_routes:
+            break
         if pref in by_lower and by_lower[pref] not in chosen:
             chosen.append(by_lower[pref])
-            if len(chosen) >= max_routes:
-                break
-    tested = str(key_meta.get("tested_model") or "").strip()
-    if tested and tested not in chosen and len(chosen) < max_routes:
-        chosen.append(tested)
     if not chosen and models_found:
         chosen.append(models_found[0])
-    grp = str(key_meta.get("group") or "default")
     routes: list[dict[str, Any]] = []
     for m in chosen[:max_routes]:
         proto = "anthropic" if m.lower().startswith("claude-") else "openai"

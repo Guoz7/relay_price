@@ -1,8 +1,8 @@
 {
- "reduced_at": "2026-12-02T09:54:09+00:00",
+ "reduced_at": "2026-12-02T10:30:21+00:00",
  "schema_version": 1,
  "source_station_counts": {
-  "agentied": 25,
+  "agentied": 26,
   "aiapipk": 21,
   "hvoyai": 55,
   "routerhubs": 23
@@ -889,27 +889,27 @@
   },
   "ai.soisp.xyz": {
    "domain": "ai.soisp.xyz",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [],
    "latest_self": {
     "domain": "ai.soisp.xyz",
-    "event_id": "c2ba3683eba428dc",
+    "event_id": "570f9b38289b0155",
     "group": "",
     "metrics": {
-     "samples": 1,
-     "success_rate": 1.0,
+     "samples": 3,
+     "success_rate": 0.3333,
      "tamper_accepted_count": 0
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.soisp.xyz/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（1 样本）：成功率 100%",
+    "summary": "本站探针实测（3 样本）：成功率 33%",
     "tier": "L0",
-    "verdict": "verified_live",
-    "verified_at": "2026-11-30T05:00:02+00:00"
+    "verdict": "suspect",
+    "verified_at": "2026-12-02T10:26:24+00:00"
    },
    "models": {
     "gpt-6-astra": {
@@ -934,37 +934,38 @@
    "proof_url": "https://agentied.work/site/ai.soisp.xyz/",
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（1 样本）：成功率 100%",
-   "verdict": "verified_live",
-   "verdict_flipped": false,
+   "summary": "本站探针实测（3 样本）：成功率 33%",
+   "verdict": "suspect",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "verified_live"
+    "verified_live",
+    "suspect"
    ],
-   "verified_at": "2026-11-30T05:00:02+00:00"
+   "verified_at": "2026-12-02T10:26:24+00:00"
   },
   "ai.xingqingyi.cn": {
    "domain": "ai.xingqingyi.cn",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [],
    "latest_self": {
     "domain": "ai.xingqingyi.cn",
-    "event_id": "e8fbf5acaac30d3f",
+    "event_id": "afdef16ae2ea2989",
     "group": "",
     "metrics": {
-     "samples": 1,
-     "success_rate": 1.0,
+     "samples": 3,
+     "success_rate": 0.3333,
      "tamper_accepted_count": 0
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.xingqingyi.cn/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（1 样本）：成功率 100%",
+    "summary": "本站探针实测（3 样本）：成功率 33%",
     "tier": "L0",
-    "verdict": "verified_live",
-    "verified_at": "2026-11-30T06:19:59+00:00"
+    "verdict": "suspect",
+    "verified_at": "2026-12-02T10:26:27+00:00"
    },
    "models": {
     "gpt-6-astra": {
@@ -989,13 +990,14 @@
    "proof_url": "https://agentied.work/site/ai.xingqingyi.cn/",
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（1 样本）：成功率 100%",
-   "verdict": "verified_live",
-   "verdict_flipped": false,
+   "summary": "本站探针实测（3 样本）：成功率 33%",
+   "verdict": "suspect",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "verified_live"
+    "verified_live",
+    "suspect"
    ],
-   "verified_at": "2026-11-30T06:19:59+00:00"
+   "verified_at": "2026-12-02T10:26:27+00:00"
   },
   "aiaimark.com": {
    "domain": "aiaimark.com",
@@ -1055,15 +1057,15 @@
    "domain": "aiapi.live",
    "has_active_flag": false,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [],
    "latest_self": {
     "domain": "aiapi.live",
-    "event_id": "75b7bc9d2e3b6a56",
+    "event_id": "fb7ec0381dd80200",
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
-     "samples": 1,
+     "samples": 2,
      "success_rate": 1.0,
      "tamper_accepted_count": 0
     },
@@ -1071,10 +1073,10 @@
     "proof_url": "https://agentied.work/site/aiapi.live/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（1 样本）：成功率 100% · 真伪 100%",
+    "summary": "本站探针实测（2 样本）：成功率 100% · 真伪 100%",
     "tier": "L1",
     "verdict": "verified_live",
-    "verified_at": "2026-11-30T08:32:45+00:00"
+    "verified_at": "2026-12-02T10:26:15+00:00"
    },
    "models": {
     "claude-opus-4-6": {
@@ -1101,14 +1103,14 @@
    "proof_url": "https://agentied.work/site/aiapi.live/",
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（1 样本）：成功率 100% · 真伪 100%",
+   "summary": "本站探针实测（2 样本）：成功率 100% · 真伪 100%",
    "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
     "verified_live"
    ],
-   "verified_at": "2026-11-30T08:32:45+00:00"
+   "verified_at": "2026-12-02T10:26:15+00:00"
   },
   "aihubmix.com": {
    "domain": "aihubmix.com",
@@ -1717,33 +1719,28 @@
   },
   "api.nyxos.shop": {
    "domain": "api.nyxos.shop",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [],
    "latest_self": {
     "domain": "api.nyxos.shop",
-    "event_id": "9403867ef7cbd1e2",
-    "group": "AUTO-V2",
+    "event_id": "6c29c2376ea9fa9e",
+    "group": "",
     "metrics": {
-     "calls": 2,
-     "echo_ok": true,
-     "free_model": false,
-     "latency_ms": 3018,
-     "math_ok": true,
-     "protocol": "openai-response",
-     "quota_delta": 30365,
-     "tool_status": "pass",
-     "ttfb_ms": 3018
+     "auth_pass_rate": 1.0,
+     "samples": 4,
+     "success_rate": 0.25,
+     "tamper_accepted_count": 0
     },
-    "model": "gpt-6-astra",
+    "model": "",
     "proof_url": "https://agentied.work/site/api.nyxos.shop/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站自动建 Key 实测（gpt-6-astra）：动态指纹与工具调用校验通过（3018ms）",
-    "tier": "L1_partial",
-    "verdict": "authentic",
-    "verified_at": "2026-11-30T04:59:59+00:00"
+    "summary": "本站探针实测（4 样本）：成功率 25% · 真伪 100%",
+    "tier": "L1",
+    "verdict": "suspect",
+    "verified_at": "2026-12-02T10:27:54+00:00"
    },
    "models": {
     "gpt-6-astra": {
@@ -1769,14 +1766,15 @@
    "proof_url": "https://agentied.work/site/api.nyxos.shop/",
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站自动建 Key 实测（gpt-6-astra）：动态指纹与工具调用校验通过（3018ms）",
-   "verdict": "authentic",
+   "summary": "本站探针实测（4 样本）：成功率 25% · 真伪 100%",
+   "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
     "verified_live",
-    "authentic"
+    "authentic",
+    "suspect"
    ],
-   "verified_at": "2026-11-30T04:59:59+00:00"
+   "verified_at": "2026-12-02T10:27:54+00:00"
   },
   "api.skyapi.asia": {
    "domain": "api.skyapi.asia",
@@ -2492,34 +2490,28 @@
   },
   "cloud.yiyongai.cn": {
    "domain": "cloud.yiyongai.cn",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [],
    "latest_self": {
     "domain": "cloud.yiyongai.cn",
-    "event_id": "6ff3bb0cb15b7b24",
-    "group": "default",
+    "event_id": "1acbe191bbbcbb0e",
+    "group": "",
     "metrics": {
-     "calls": 3,
-     "echo_ok": true,
-     "free_model": false,
-     "latency_ms": 6642,
-     "math_ok": true,
-     "protocol": "openai",
-     "quota_delta": 2197,
-     "thinking_status": "warn",
-     "tool_status": "pass",
-     "ttfb_ms": 6641
+     "auth_pass_rate": 0.0,
+     "samples": 5,
+     "success_rate": 1.0,
+     "tamper_accepted_count": 1
     },
-    "model": "claude-sonnet-5-5",
+    "model": "",
     "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站自动建 Key 实测（claude-sonnet-5-5）：建 Key 真实推理可用（6642ms）",
-    "tier": "L1_basic",
-    "verdict": "verified_live",
-    "verified_at": "2026-11-30T08:39:24+00:00"
+    "summary": "本站探针实测（5 样本）：成功率 100% · 真伪 0% · 接受篡改签名 1 次 · 近 24h 篡改签名被接受 1 次；近 24h 真伪通过率 0%（低于 85%）",
+    "tier": "L0",
+    "verdict": "fake",
+    "verified_at": "2026-12-02T10:27:02+00:00"
    },
    "models": {
     "claude-sonnet-5-5": {
@@ -2546,13 +2538,14 @@
    "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站自动建 Key 实测（claude-sonnet-5-5）：建 Key 真实推理可用（6642ms）",
-   "verdict": "verified_live",
-   "verdict_flipped": false,
+   "summary": "本站探针实测（5 样本）：成功率 100% · 真伪 0% · 接受篡改签名 1 次 · 近 24h 篡改签名被接受 1 次；近 24h 真伪通过率 0%（低于 85%）",
+   "verdict": "fake",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "verified_live"
+    "verified_live",
+    "fake"
    ],
-   "verified_at": "2026-11-30T08:39:24+00:00"
+   "verified_at": "2026-12-02T10:27:02+00:00"
   },
   "cnapi.kksj.org": {
    "domain": "cnapi.kksj.org",
@@ -4031,30 +4024,25 @@
    "domain": "hxzdq.aiflow321.cn",
    "has_active_flag": false,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [],
    "latest_self": {
     "domain": "hxzdq.aiflow321.cn",
-    "event_id": "2423fb5ce75bcad4",
-    "group": "default",
+    "event_id": "4a7745f3984f7e7c",
+    "group": "",
     "metrics": {
-     "calls": 1,
-     "echo_ok": true,
-     "free_model": false,
-     "latency_ms": 7544,
-     "math_ok": true,
-     "protocol": "openai",
-     "quota_delta": 90,
-     "ttfb_ms": 7544
+     "samples": 3,
+     "success_rate": 0.6667,
+     "tamper_accepted_count": 0
     },
-    "model": "deepseek-v4.1-flash",
+    "model": "",
     "proof_url": "https://agentied.work/site/hxzdq.aiflow321.cn/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站自动建 Key 实测（deepseek-v4.1-flash）：建 Key 真实推理可用（7544ms）",
-    "tier": "L1_basic",
+    "summary": "本站探针实测（3 样本）：成功率 67%",
+    "tier": "L0",
     "verdict": "verified_live",
-    "verified_at": "2026-11-30T04:54:36+00:00"
+    "verified_at": "2026-12-02T10:26:11+00:00"
    },
    "models": {
     "deepseek-v4.1-flash": {
@@ -4079,13 +4067,13 @@
    "proof_url": "https://agentied.work/site/hxzdq.aiflow321.cn/",
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站自动建 Key 实测（deepseek-v4.1-flash）：建 Key 真实推理可用（7544ms）",
+   "summary": "本站探针实测（3 样本）：成功率 67%",
    "verdict": "verified_live",
    "verdict_flipped": false,
    "verdict_timeline": [
     "verified_live"
    ],
-   "verified_at": "2026-11-30T04:54:36+00:00"
+   "verified_at": "2026-12-02T10:26:11+00:00"
   },
   "hyperapi.cc": {
    "domain": "hyperapi.cc",
@@ -4339,6 +4327,42 @@
     "downgraded"
    ],
    "verified_at": "2026-12-02T08:07:55+00:00"
+  },
+  "lbwcxknb.ccwu.cc": {
+   "domain": "lbwcxknb.ccwu.cc",
+   "has_active_flag": true,
+   "has_self_probe": true,
+   "history_count": 1,
+   "latest_external": [],
+   "latest_self": {
+    "domain": "lbwcxknb.ccwu.cc",
+    "event_id": "76395539b7e7efdb",
+    "group": "",
+    "metrics": {
+     "samples": 5,
+     "success_rate": 0.2,
+     "tamper_accepted_count": 0
+    },
+    "model": "",
+    "proof_url": "https://agentied.work/site/lbwcxknb.ccwu.cc/",
+    "source_name": "agentied",
+    "source_type": "self_probe",
+    "summary": "本站探针实测（5 样本）：成功率 20%",
+    "tier": "L0",
+    "verdict": "suspect",
+    "verified_at": "2026-12-02T10:26:37+00:00"
+   },
+   "models": {},
+   "proof_url": "https://agentied.work/site/lbwcxknb.ccwu.cc/",
+   "source_name": "agentied",
+   "source_type": "self_probe",
+   "summary": "本站探针实测（5 样本）：成功率 20%",
+   "verdict": "suspect",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "suspect"
+   ],
+   "verified_at": "2026-12-02T10:26:37+00:00"
   },
   "lingqu.io": {
    "domain": "lingqu.io",
@@ -8842,13 +8866,13 @@
    "verified_at": "2026-12-02T01:10:15+00:00"
   }
  },
- "total_events": 736,
+ "total_events": 743,
  "verdict_counts": {
-  "authentic": 41,
+  "authentic": 40,
   "downgraded": 8,
-  "fake": 5,
-  "suspect": 13,
-  "verified_live": 56
+  "fake": 6,
+  "suspect": 17,
+  "verified_live": 53
  },
- "verified_stations": 123
+ "verified_stations": 124
 }

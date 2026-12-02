@@ -1,12 +1,13 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T10:04:40+00:00",
+  "generated_at": "2026-12-02T10:30:21+00:00",
   "passed": true,
   "resnap_domains": [
     "555aiapi.com",
     "api.skyapi.asia",
     "arcaiapi.com",
     "buddycode.cloud",
+    "cloud.yiyongai.cn",
     "daaiapi.com",
     "dunduntoken.com",
     "fuelapi.top",
@@ -41,8 +42,7 @@
     "4022543.xyz",
     "aikong.top",
     "foryouai.cc",
-    "videocaptioner.cn",
-    "yw123.cc"
+    "videocaptioner.cn"
   ],
   "verdict_alerts": [
     {
@@ -68,6 +68,12 @@
       "verdict": "downgraded",
       "source": "aiapipk",
       "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/8 · 真缓存命中 95%"
+    },
+    {
+      "domain": "cloud.yiyongai.cn",
+      "verdict": "fake",
+      "source": "agentied",
+      "summary": "本站探针实测（5 样本）：成功率 100% · 真伪 0% · 接受篡改签名 1 次 · 近 24h 篡改签名被接受 1 次；近 24h 真伪通过率 0%（低于 85%）"
     },
     {
       "domain": "daaiapi.com",
@@ -124,5 +130,12 @@
       "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 7d 智商 1/1 · 真缓存命中 99%"
     }
   ],
-  "low_balance_alerts": []
+  "low_balance_alerts": [
+    {
+      "domain": "api-log.home.lxiange.com",
+      "balance_cny": null,
+      "balance_usd": null,
+      "note": "sentinel balance below threshold"
+    }
+  ]
 }
