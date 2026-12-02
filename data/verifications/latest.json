@@ -1,9 +1,9 @@
 {
- "reduced_at": "2026-12-02T12:05:08+00:00",
+ "reduced_at": "2026-12-02T12:50:59+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 26,
-  "aiapipk": 21,
+  "aiapipk": 22,
   "hvoyai": 55,
   "routerhubs": 23
  },
@@ -2961,6 +2961,90 @@
     "verified_live"
    ],
    "verified_at": "2026-11-30T04:59:27+00:00"
+  },
+  "darkin.ai": {
+   "domain": "darkin.ai",
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 3,
+   "latest_external": [
+    {
+     "domain": "darkin.ai",
+     "event_id": "7c129312529aa9ac",
+     "group": "default",
+     "metrics": {
+      "billing_fraud_24h": 0,
+      "iq_passed": 0,
+      "iq_total": 0,
+      "uptime_24h": 100.0
+     },
+     "model": "glm-5.3-flash-abliterated",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0%",
+     "tier": "external_cn_models",
+     "verdict": "authentic",
+     "verified_at": "2026-12-02T12:28:01+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "deepseek-v4.1-flash-abliterated": {
+     "metrics": {
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.948,
+      "iq_passed": 0,
+      "iq_total": 1,
+      "uptime_24h": 100.0
+     },
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 7d 智商 0/1 · 真缓存命中 95%",
+     "verdict": "authentic",
+     "verified_at": "2026-12-02T12:18:27+00:00"
+    },
+    "glm-5.3-abliterated": {
+     "metrics": {
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.928,
+      "iq_passed": 0,
+      "iq_total": 1,
+      "uptime_24h": 100.0
+     },
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（glm-5.3-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 7d 智商 0/1 · 真缓存命中 93%",
+     "verdict": "authentic",
+     "verified_at": "2026-12-02T12:23:10+00:00"
+    },
+    "glm-5.3-flash-abliterated": {
+     "metrics": {
+      "billing_fraud_24h": 0,
+      "iq_passed": 0,
+      "iq_total": 0,
+      "uptime_24h": 100.0
+     },
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0%",
+     "verdict": "authentic",
+     "verified_at": "2026-12-02T12:28:01+00:00"
+    }
+   },
+   "proof_url": "https://aiapipk.com/",
+   "source_name": "aiapipk",
+   "source_type": "external_attestation",
+   "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0%",
+   "verdict": "authentic",
+   "verdict_flipped": false,
+   "verdict_timeline": [
+    "authentic"
+   ],
+   "verified_at": "2026-12-02T12:28:01+00:00"
   },
   "datuchui.com": {
    "domain": "datuchui.com",
@@ -8866,13 +8950,13 @@
    "verified_at": "2026-12-02T01:10:15+00:00"
   }
  },
- "total_events": 746,
+ "total_events": 749,
  "verdict_counts": {
-  "authentic": 40,
+  "authentic": 41,
   "downgraded": 8,
   "fake": 6,
   "suspect": 17,
   "verified_live": 53
  },
- "verified_stations": 124
+ "verified_stations": 125
 }
