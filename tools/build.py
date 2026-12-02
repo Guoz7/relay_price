@@ -1522,7 +1522,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     n_shots_copied = SHP.copy_shots_to_dist(shots_manifest, DATA, DIST, shots_base)
     deals_doc = DF.build_deals_feed(
         stations, by_station, changes,
-        verif_map=verif_map, shots_manifest=shots_manifest, now=now, data_dir=DATA,
+        verif_map=verif_map, shots_manifest=shots_manifest, now=now, data_dir=DATA, cfg=cfg,
     )
     site.deals_ver = str(deals_doc.get("version") or "")
     write(DIST / "deals-feed.json", json.dumps(deals_doc, ensure_ascii=False, separators=(",", ":")))
@@ -1556,7 +1556,8 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     CP.build_compare(site, cmp_payload)
     en_page.build_en(site, model_pages, stations, specs, len(closed_stations), helpers)
     build_home(site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs=specs, benchmarks=benchmarks,
-               by_station=by_station, intel=intel, state=raw_state, verif_map=verif_map, shots_manifest=shots_manifest)
+               by_station=by_station, intel=intel, state=raw_state, verif_map=verif_map, shots_manifest=shots_manifest,
+               deals_doc=deals_doc)
     site.page("/404.html", "页面不存在", "页面不存在",
               '<section class="hero sm"><h1>页面不存在</h1><p class="lead">试试顶部搜索框，或 <a href="/scenes/">按场景选站</a> / <a href="/models/">浏览全部模型</a>。</p></section>', noindex=True)
     _log(f"rendered {len(site._pending)} HTML pages in memory, flushing to disk")
@@ -3348,6 +3349,7 @@ def build_home(
     state: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
     shots_manifest: dict[str, Any] | None = None,
+    deals_doc: dict[str, Any] | None = None,
 ) -> None:
     specs = specs or {}
     rate = float(cfg.get("usd_cny_rate", 6.67))
@@ -3496,6 +3498,12 @@ def build_home(
         f'<small>未实测最高 B 级 · 更新于 {E(ago_short(latest, site.now))}</small></div>'
         '</div>'
     )
+    if deals_doc is None:
+        deals_doc = DF.build_deals_feed(
+            stations, by_station or {}, changes,
+            verif_map=verif_map, shots_manifest=shots_manifest, now=site.now, cfg=cfg,
+        )
+    act_strip_html = DF.render_home_activity_strip(deals_doc, cfg)
     body = f"""
 {DB.fav_bar()}
 <section class="hero hero-home">
@@ -3514,6 +3522,7 @@ def build_home(
   <div class="tool-strip">{tool_cards}</div>
   <p class="hero-meta muted">共收录 <b>{len(stations) + len(closed_stations)}</b> 家中转站（<b>{fresh_24h}</b>/{len(stations)} 家近 2 天有公开价格 · <b>{len(closed_stations)}</b> 家仅建档）· <b>{len(model_pages)}</b> 个型号{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
 </section>
+{act_strip_html}
 {sec_wiz}
 {sec_showcase}
 {sec_trust}

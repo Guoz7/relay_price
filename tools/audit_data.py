@@ -307,6 +307,7 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
     wiz_leaks: list[str] = []
     fx_leaks: list[str] = []
     deals_leaks: list[str] = []
+    sponsor_leaks: list[str] = []
 
     if not home_path.exists():
         hard_fails.append("缺少 dist/index.html")
@@ -346,7 +347,25 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
             for it in (ddoc.get("items") or [])
             if isinstance(it, dict) and it.get("domain")
         }
-        deals_leaks = sorted(hard_bad_ver & deals_doms)
+        sponsor_doms: set[str] = set()
+        for sp in (ddoc.get("sponsors") or []):
+            if not isinstance(sp, dict):
+                continue
+            sd = str(sp.get("domain") or "").strip().lower()
+            if sd:
+                sponsor_doms.add(sd)
+            sh = str(sp.get("href") or "").strip()
+            if sh.startswith("/site/"):
+                seg = sh[len("/site/"):].split("/", 1)[0].strip().lower()
+                if seg:
+                    sponsor_doms.add(seg)
+            elif sh.startswith("https://"):
+                from urllib.parse import urlsplit
+                host = (urlsplit(sh).hostname or "").strip().lower()
+                if host:
+                    sponsor_doms.add(host)
+        sponsor_leaks = sorted(hard_bad_ver & sponsor_doms)
+        deals_leaks = sorted(hard_bad_ver & (deals_doms | sponsor_doms))
 
     if wiz_leaks:
         hard_fails.append(f"30 秒选站向导混入红牌/可疑/降智站: {wiz_leaks}")
@@ -354,6 +373,8 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
         hard_fails.append(f"首页旗舰矩阵推荐混入红牌/可疑/降智站: {fx_leaks}")
     if deals_leaks:
         hard_fails.append(f"活动消息流 deals-feed.json 混入红牌/降智站: {deals_leaks}")
+    if sponsor_leaks:
+        hard_fails.append(f"推广位 sponsors 混入红牌/降智站: {sponsor_leaks}")
 
     verdicts = dict(Counter(str(v.get("verdict") or "") for v in v_st.values() if isinstance(v, dict)))
     return {
@@ -367,6 +388,7 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
             "wiz_leaks": wiz_leaks,
             "flagship_matrix_leaks": fx_leaks,
             "deals_feed_leaks": deals_leaks,
+            "sponsor_leaks": sponsor_leaks,
         },
     }
 

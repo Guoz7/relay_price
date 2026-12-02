@@ -91,7 +91,7 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
 <p>下面的表单只在你的浏览器里拼出 Markdown 文本，不会上传任何数据。{channel_note}</p>
 <form id="sub-form" class="subform" novalidate data-email="{E(email)}" data-gh="{E(gh_issues)}">
 <div class="row2">
-<label>请求类型<select name="kind"><option value="收录">申请收录 / 升级公开报价</option><option value="纠错">数据纠错 / 异动复测</option><option value="实测申请">申请进入 V2 实测队列</option><option value="下架">要求下架</option></select></label>
+<label>请求类型<select name="kind"><option value="收录">申请收录 / 升级公开报价</option><option value="纠错">数据纠错 / 异动复测</option><option value="实测申请">申请进入 V2 实测队列</option><option value="广告位合作">广告位出租 / 品牌合作咨询</option><option value="下架">要求下架</option></select></label>
 <label>站点域名 <em>*</em><input name="domain" required placeholder="example.com" autocomplete="off" spellcheck="false"></label>
 </div>
 <div class="row2">
@@ -116,6 +116,21 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
 <li><b>要求下架</b>：站长可选择「要求下架」，请从站点域名的邮箱发送，或在站点公告里放一段我们能公开核对的说明。核实后会加入排除名单，不再抓取。</li>
 <li>价格以站点实时页面为准。本站展示的是公开接口的快照，最长约一天更新一次。</li>
 </ul>
+
+<h2 id="sponsor">六、广告位出租与合作说明</h2>
+<p>本站面向合规中转站、AI 客户端工具及算力服务开放 <b>2 个透明推广位</b>，用于补贴探针实测与服务器成本：</p>
+<ul>
+<li><b>首页活动窗右侧推广位</b>：位于首页首屏下方「近期活动 · 公益站 · 免费送 Token」右侧，独立推广卡片展示。</li>
+<li><b>全站活动消息窗置顶位</b>：位于全站顶栏活动消息窗内，用户主动点击打开活动窗时展示。</li>
+</ul>
+<p>为守住中立比价底线，所有推广合作严格执行以下 <b>4 条编辑红线</b>：</p>
+<ol>
+<li><b>公开可查、拒绝造假站</b>：必须为公开可查且无造假 / 降智红牌记录的站点；</li>
+<li><b>显著标注赞助身份</b>：所有推广位统一显著标注「赞助 / 广告」，不伪装成自然榜单或编辑推荐；</li>
+<li><b>绝不干涉评分与排序</b>：广告合作与靠谱分、Stage 1/2 分层封顶、选站向导及榜单排序完全隔离；</li>
+<li><b>触发风控立即下架</b>：若后续探针或公开复核检出造假、降智或长期失联，立即下架推广位。</li>
+</ol>
+<p>合作咨询可在上方 <a href="#sub-form">提交表单</a> 中选择「广告位出租 / 品牌合作咨询」，或直接联系邮箱 <code>{E(email or 'submit@agentied.work')}</code>{(f'、{CMTY.inline(cfg)}' if CMTY.qq_group(cfg) else '')}。</p>
 </section>"""
     site.page("/submit/", "提交收录 / 纠错", "申请收录 AI API 中转站、提交价格纠错、申请实测复核或下架请求：收录标准、支持的公开价格接口格式、WAF 放行说明与邮箱/GitHub Issue 双通道提交模板。",
               body, crumbs=[("提交收录 / 纠错", "/submit/")], priority=0.4)

@@ -250,6 +250,21 @@ def check_deals_feed(dist: Path) -> list[str]:
         href = str(it.get("href") or "")
         if "javascript:" in href.lower() or not href.startswith("/site/"):
             errs.append(f"deals-feed.json: unsafe href {href!r}")
+    sponsors = doc.get("sponsors")
+    if sponsors is not None:
+        if not isinstance(sponsors, list):
+            errs.append("deals-feed.json: sponsors must be list")
+        else:
+            for sp in sponsors:
+                if not isinstance(sp, dict):
+                    errs.append("deals-feed.json: non-object sponsor")
+                    continue
+                shref = str(sp.get("href") or "")
+                low = shref.lower()
+                if "javascript:" in low or "data:" in low or not (shref.startswith("/site/") or shref.startswith("https://")):
+                    errs.append(f"deals-feed.json: unsafe sponsor href {shref!r}")
+                if not str(sp.get("title") or "").strip():
+                    errs.append("deals-feed.json: sponsor missing title")
     return errs
 
 
