@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-12-02T10:37:59+00:00",
+ "reduced_at": "2026-12-02T12:05:08+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 26,
@@ -3550,27 +3550,27 @@
    "domain": "fuelapi.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 23,
+   "history_count": 24,
    "latest_external": [
     {
      "domain": "fuelapi.top",
-     "event_id": "d6f2c773a43f9f55",
+     "event_id": "ee18b7522f6e16ae",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.0,
-      "iq_passed": 5,
+      "cache_hit_rate": 0.931,
+      "iq_passed": 6,
       "iq_total": 6,
-      "uptime_24h": 100.0
+      "uptime_24h": 95.2
      },
-     "model": "gpt-6.2-sol",
+     "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 7d 智商 5/6 · 真缓存命中 0%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.2% · 7d 智商 6/6 · 真缓存命中 93%",
      "tier": "external_codex",
      "verdict": "authentic",
-     "verified_at": "2026-12-02T08:07:59+00:00"
+     "verified_at": "2026-12-02T11:27:15+00:00"
     },
     {
      "domain": "fuelapi.top",
@@ -3640,17 +3640,17 @@
     "gpt-6.1-sol": {
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.929,
-      "iq_passed": 5,
-      "iq_total": 5,
-      "uptime_24h": 100.0
+      "cache_hit_rate": 0.931,
+      "iq_passed": 6,
+      "iq_total": 6,
+      "uptime_24h": 95.2
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 7d 智商 5/5 · 真缓存命中 93%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 95.2% · 7d 智商 6/6 · 真缓存命中 93%",
      "verdict": "authentic",
-     "verified_at": "2026-12-01T09:44:32+00:00"
+     "verified_at": "2026-12-02T11:27:15+00:00"
     },
     "gpt-6.2-astra": {
      "metrics": {
@@ -8866,7 +8866,7 @@
    "verified_at": "2026-12-02T01:10:15+00:00"
   }
  },
- "total_events": 745,
+ "total_events": 746,
  "verdict_counts": {
   "authentic": 40,
   "downgraded": 8,
