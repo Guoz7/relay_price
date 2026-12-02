@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-12-02T12:50:59+00:00",
+ "reduced_at": "2026-12-02T14:34:47+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 26,
@@ -2964,27 +2964,27 @@
   },
   "darkin.ai": {
    "domain": "darkin.ai",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 3,
+   "history_count": 6,
    "latest_external": [
     {
      "domain": "darkin.ai",
-     "event_id": "7c129312529aa9ac",
+     "event_id": "b0efee93bfcc14dc",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
       "iq_passed": 0,
       "iq_total": 0,
-      "uptime_24h": 100.0
+      "uptime_24h": 50.0
      },
      "model": "glm-5.3-flash-abliterated",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0%",
+     "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：24h 可用率偏低或服务异常 · 24h 可用率 50.0%",
      "tier": "external_cn_models",
-     "verdict": "authentic",
+     "verdict": "suspect",
      "verified_at": "2026-12-02T12:28:01+00:00"
     }
    ],
@@ -3025,24 +3025,28 @@
       "billing_fraud_24h": 0,
       "iq_passed": 0,
       "iq_total": 0,
-      "uptime_24h": 100.0
+      "uptime_24h": 50.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0%",
-     "verdict": "authentic",
+     "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：24h 可用率偏低或服务异常 · 24h 可用率 50.0%",
+     "verdict": "suspect",
      "verified_at": "2026-12-02T12:28:01+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0%",
-   "verdict": "authentic",
-   "verdict_flipped": false,
+   "summary": "AIAPIPK 盲测（glm-5.3-flash-abliterated）：24h 可用率偏低或服务异常 · 24h 可用率 50.0%",
+   "verdict": "suspect",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "authentic"
+    "suspect",
+    "authentic",
+    "suspect",
+    "authentic",
+    "suspect"
    ],
    "verified_at": "2026-12-02T12:28:01+00:00"
   },
@@ -3634,7 +3638,7 @@
    "domain": "fuelapi.top",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 24,
+   "history_count": 25,
    "latest_external": [
     {
      "domain": "fuelapi.top",
@@ -8950,12 +8954,12 @@
    "verified_at": "2026-12-02T01:10:15+00:00"
   }
  },
- "total_events": 749,
+ "total_events": 753,
  "verdict_counts": {
-  "authentic": 41,
+  "authentic": 40,
   "downgraded": 8,
   "fake": 6,
-  "suspect": 17,
+  "suspect": 18,
   "verified_live": 53
  },
  "verified_stations": 125
