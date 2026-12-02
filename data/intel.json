@@ -29279,6 +29279,23 @@
   ],
   "umbrella_rank": 466750
  },
+ "fastaitoken.com": {
+  "domain_age_days": 160,
+  "domain_expires_at": "2027-06-24",
+  "domain_registered_at": "2026-06-24",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-02T09:54:09+00:00",
+  "rdap_checked_at": "2026-12-02T09:54:09+00:00",
+  "registrar": "Cloudflare, Inc.",
+  "root": "fastaitoken.com",
+  "sources": [
+   "1sh1ro/ai-api-zhongzhuan",
+   "daheiai/awesome-api-proxy",
+   "sub2api+stage0-reprobe",
+   "veridrop+hub+links"
+  ],
+  "umbrella_rank": null
+ },
  "fastapi.ltd": {
   "domain_age_days": 186,
   "domain_expires_at": "2027-05-27",

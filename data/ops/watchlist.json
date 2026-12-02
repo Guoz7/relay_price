@@ -1,9 +1,10 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T09:46:01+00:00",
+  "generated_at": "2026-12-02T10:04:40+00:00",
   "passed": true,
   "resnap_domains": [
     "555aiapi.com",
+    "api.skyapi.asia",
     "arcaiapi.com",
     "buddycode.cloud",
     "daaiapi.com",
@@ -11,38 +12,37 @@
     "fuelapi.top",
     "layso.ai",
     "nekocode.io",
+    "neonfluxai.com",
     "qfgapi.com",
     "sourcesdata.com",
-    "apijing.com",
-    "useapi.xyz",
-    "x.ailzd.com",
-    "lsapi.cloud",
-    "opentu.ai",
-    "new.984275579.xyz",
-    "ai.lcodex.cc",
-    "tkcreazy.top",
-    "lingzhan.top",
-    "ai.lgdfort.com",
-    "api2.4xapi.com",
+    "weifengyun.xyz",
+    "ai.comfly.org",
+    "api.bltcy.ai",
+    "api.cocoapi.top",
+    "ycapi.xyz",
+    "kamiapi.top",
+    "kam1soft.com",
+    "cf-ai.mnxai.top",
+    "mnxapi.cn",
+    "unorouter.ai",
+    "catrouter.net",
+    "api.chatshare.one",
+    "ai.yuliapi.com",
+    "nioflow.com",
+    "vectorengine.online",
+    "aikeliya.fun",
+    "kfcv50.link",
+    "api.foo",
+    "biz.fcloudai.com",
     "mcapple.top",
-    "autorouter.net",
-    "xn--15q04w3tg4kio0a.com",
-    "botcf.com",
-    "wanapis.com",
-    "rumeng-ai.com",
-    "sub.666api.ai",
-    "pomoai.ai",
-    "routeeasy.ai",
-    "ai.beehears.com",
-    "new.hahajimi.top",
-    "quickrouter.ai",
-    "treerouter.com",
-    "uiuiapi.com",
-    "nextpro.top",
-    "xh.v1api.cc",
-    "worldcodes.online",
-    "api4.jiushi.cyou",
-    "kimera.cc"
+    "aifamily.online",
+    "nexoapi.work",
+    "sixai.cc",
+    "4022543.xyz",
+    "aikong.top",
+    "foryouai.cc",
+    "videocaptioner.cn",
+    "yw123.cc"
   ],
   "verdict_alerts": [
     {
@@ -50,6 +50,12 @@
       "verdict": "fake",
       "source": "aiapipk",
       "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 89.5% · 7d 智商 1/2 · 真缓存命中 0%"
+    },
+    {
+      "domain": "api.skyapi.asia",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 0/2 · 真缓存命中 48%"
     },
     {
       "domain": "arcaiapi.com",
@@ -61,13 +67,13 @@
       "domain": "buddycode.cloud",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/7 · 真缓存命中 95%"
+      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 7d 智商 2/8 · 真缓存命中 95%"
     },
     {
       "domain": "daaiapi.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/2 · 真缓存命中 87%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 95.0% · 7d 智商 1/3 · 真缓存命中 44%"
     },
     {
       "domain": "dunduntoken.com",
@@ -79,19 +85,25 @@
       "domain": "fuelapi.top",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 1/5 · 真缓存命中 47%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 90.0% · 7d 智商 1/6 · 真缓存命中 96%"
     },
     {
       "domain": "layso.ai",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 86.4% · 7d 智商 0/5 · 真缓存命中 97%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 86.4% · 7d 智商 0/6 · 真缓存命中 65%"
     },
     {
       "domain": "nekocode.io",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 89.5% · 7d 智商 0/4 · 真缓存命中 95%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 85.0% · 7d 智商 0/5 · 真缓存命中 95%"
+    },
+    {
+      "domain": "neonfluxai.com",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 94.7% · 7d 智商 0/2 · 真缓存命中 0%"
     },
     {
       "domain": "qfgapi.com",
@@ -104,6 +116,12 @@
       "verdict": "downgraded",
       "source": "hvoyai",
       "summary": "HvoyAI 满血实测（gemini-4-carbon）：通过/在线率 63%（43 次样本，延迟 14.4s）"
+    },
+    {
+      "domain": "weifengyun.xyz",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 7d 智商 1/1 · 真缓存命中 99%"
     }
   ],
   "low_balance_alerts": []
