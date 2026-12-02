@@ -154,6 +154,20 @@ class StationRegistryTests(unittest.TestCase):
             SR.extract_verification_code("Verify", "Your verification code will expire in 5 minutes. Code: 912485"),
             "912485",
         )
+        self.assertEqual(
+            SR.extract_verification_code(
+                "[CD-token] Email verification code",
+                "<p>Email verification code</p><p>Hello 547366488,</p><p>Your verification code is:</p><b>589488</b>",
+            ),
+            "589488",
+        )
+        self.assertEqual(
+            SR.extract_verification_code(
+                "[启悟流] Email verification code",
+                "EMAIL VERIFICATION CODE\n\nHello 547366488,\n\nYour verification code is:\n\n539144\n\nThis code expires in 15 minutes.",
+            ),
+            "539144",
+        )
         self.assertIsNone(SR.extract_verification_code("Welcome 2026", "<p>See https://demo.cc for 2026 updates.</p>"))
 
     def test_load_email_observer_supports_email_mcp_token_file(self):
@@ -489,6 +503,191 @@ class StationRegistryTests(unittest.TestCase):
                 )
         self.assertTrue(r_qq["ok"])
         self.assertEqual(r_qq["inbox"], "qq")
+
+    def test_sub2api_gate_open_email_oauth_preserve_and_refresh(self):
+        from unittest import mock
+
+        self.assertEqual(SR.classify_sub2api_gate({"registration_enabled": False}), "reg_closed")
+        self.assertEqual(SR.classify_sub2api_gate({"registration_enabled": True, "invitation_code_enabled": True}), "invite_only")
+        self.assertEqual(SR.classify_sub2api_gate({"registration_enabled": True, "turnstile_enabled": True}), "turnstile_or_captcha")
+        self.assertEqual(SR.classify_sub2api_gate({"registration_enabled": True, "email_verify_enabled": True}), "email_only_no_turnstile")
+        self.assertEqual(SR.classify_sub2api_gate({"registration_enabled": True, "email_verify_enabled": False}), "open_no_verify")
+
+        merged = SR.merge_auth_record(
+            {"oauth_provider": "google", "oauth_email": "guozq777@gmail.com", "refresh_token": "rt_keep"},
+            {"system": "sub2api", "access_token": "jwt_new", "pricing_url": "https://sub.test/api/v1/model-plaza"},
+        )
+        self.assertEqual(merged["oauth_provider"], "google")
+        self.assertEqual(merged["oauth_email"], "guozq777@gmail.com")
+        self.assertEqual(merged["refresh_token"], "rt_keep")
+        self.assertEqual(merged["access_token"], "jwt_new")
+
+        # GO_CAPTCHA_INVALID skipped cleanly; valid code registers with verify_code
+        seen_reg: list[dict] = []
+
+        def fake_origin_req(gw, ua, timeout):
+            def _req(method, path, payload=None, extra=None):
+                if path == "/api/v1/auth/send-verify-code":
+                    if "cap" in gw:
+                        return 400, {"code": 400, "message": "验证未通过，请换一题重试", "reason": "GO_CAPTCHA_INVALID"}, ""
+                    return 200, {"code": 0}, ""
+                if path == "/api/v1/auth/register":
+                    seen_reg.append(dict(payload or {}))
+                    return 200, {
+                        "code": 0,
+                        "data": {
+                            "access_token": "eyJ_sub_acc",
+                            "refresh_token": "sub_rt",
+                            "expires_in": 86400,
+                            "token_type": "Bearer",
+                            "user": {"id": 42},
+                        },
+                    }, ""
+                return 404, {}, ""
+            return _req
+
+        cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "qq",
+            "email": "547366488@qq.com",
+            "plus_alias": False,
+        }
+        plaza_ok = {"pricing": {"data": [{"model_name": "gpt-6"}]}, "system": "sub2api", "pricing_url": "https://sub.test/api/v1/model-plaza"}
+        with mock.patch.object(SR, "_snapshot_email_mcp_uids", return_value={"INBOX": set(), "Junk": set()}):
+            with mock.patch.object(SR, "poll_email_mcp_code", return_value=("662288", [])):
+                with mock.patch.object(SR.R, "fetch_one", return_value=plaza_ok):
+                    cap_res = SR._sub2api_send_and_register(
+                        "cap.test", "https://cap.sub", cfg, "UA", 5.0, req_fn=fake_origin_req("https://cap.sub", "UA", 5.0),
+                    )
+                    ok_res = SR._sub2api_send_and_register(
+                        "sub.test", "https://sub.test", cfg, "UA", 5.0, req_fn=fake_origin_req("https://sub.sub", "UA", 5.0),
+                    )
+        self.assertTrue(cap_res["skipped_captcha"])
+        self.assertTrue(ok_res["ok"])
+        self.assertEqual(seen_reg[0]["verify_code"], "662288")
+        self.assertEqual(ok_res["auth"]["refresh_token"], "sub_rt")
+        self.assertEqual(ok_res["auth"]["system"], "sub2api")
+
+        # Refresh token renewal on 401 inside refresh.fetch_one
+        plaza_body = {
+            "code": 0,
+            "data": {
+                "groups": [
+                    {"id": 1, "name": "G", "rate_multiplier": 0.5, "models": [{"name": "gpt-6", "pricing": {"billing_mode": "token", "input_price": 2e-6, "output_price": 8e-6}}]}
+                ]
+            },
+        }
+        calls: list[tuple[str, str | None]] = []
+
+        def fake_get(url, ua, to, extra=None):
+            auth_h = (extra or {}).get("Authorization")
+            calls.append((url, auth_h))
+            if url.endswith("/api/status"):
+                return 404, b"", "HTTP 404"
+            if auth_h == "Bearer stale":
+                return 401, b'{"code":401}', "HTTP 401"
+            if auth_h == "Bearer fresh":
+                return 200, __import__("json").dumps(plaza_body).encode("utf-8"), None
+            return 404, b"", "HTTP 404"
+
+        with mock.patch.object(SR.R, "_get", side_effect=fake_get):
+            with mock.patch.object(SR.R, "_sub2api_obtain_jwt", return_value="fresh"):
+                res = SR.R.fetch_one(
+                    "sub.test", "UA", 5.0,
+                    auth={"system": "sub2api", "access_token": "stale", "refresh_token": "sub_rt", "pricing_url": "https://gw.sub.test/api/v1/model-plaza"},
+                )
+        self.assertIsNotNone(res["pricing"])
+        self.assertEqual(res["system"], "sub2api")
+        self.assertIn(("https://gw.sub.test/api/v1/model-plaza", "Bearer fresh"), calls)
+
+    def test_imap_inbox_router_concurrent_multi_site_and_exclude(self):
+        cfg = {
+            "mode": "email_mcp",
+            "runtime_url": "http://127.0.0.1:3847",
+            "token": "tok",
+            "connection": "qq",
+            "email": "547366488@qq.com",
+            "plus_alias": False,
+        }
+        inbox_mails = [{"uid": 10, "subject": "old"}]
+        mail_bodies = {
+            11: {
+                "subject": "[AlphaHub] Email verification code",
+                "from": {"name": "AlphaHub", "email": "111111@qq.com"},
+                "html": "<p>Email verification code</p><p>Your verification code is: <b>112233</b></p>",
+            },
+            12: {
+                "subject": "[Mystery] Email verification code",
+                "from": {"name": "Relay", "email": "222222@qq.com"},
+                "text": "Your verification code is: 778899",
+            },
+        }
+
+        def fake_action(_cfg, action, inp):
+            if action == "generic_imap.search_emails":
+                return {"data": {"emails": list(inbox_mails) if inp.get("folder") == "INBOX" else []}}
+            if action == "generic_imap.get_email":
+                return {"data": dict(mail_bodies.get(inp.get("uid")) or {})}
+            return None
+
+        with SR.ImapInboxRouter(cfg, poll_interval=0.05, unclaimed_delay=0.05, action_fn=fake_action) as router:
+            router.register_waiter("547366488@qq.com", domain="alpha.test", site_name="AlphaHub")
+            router.register_waiter("547366488@qq.com", domain="beta.test", site_name="Sub2API")
+            inbox_mails.extend([{"uid": 11, "subject": mail_bodies[11]["subject"]}, {"uid": 12, "subject": mail_bodies[12]["subject"]}])
+            c_alpha, _ = router.wait_code("547366488@qq.com", domain="alpha.test", timeout_s=2.0)
+            c_beta, _ = router.wait_code("547366488@qq.com", domain="beta.test", timeout_s=2.0)
+            # exclude must wait for genuinely fresh mail rather than returning stale code immediately
+            c_stale, _ = router.wait_code("547366488@qq.com", domain="alpha.test", timeout_s=0.15, exclude={"112233"})
+            router.unregister_waiter("547366488@qq.com", domain="alpha.test")
+            router.unregister_waiter("547366488@qq.com", domain="beta.test")
+
+        self.assertEqual(c_alpha, "112233")
+        self.assertEqual(c_beta, "778899")
+        self.assertIsNone(c_stale)
+
+    def test_sub2api_falls_back_to_qq_when_gmail_exists_or_illegal(self):
+        from unittest import mock
+        cfg = {
+            "mode": "email_mcp",
+            "connection": "gmail",
+            "action_prefix": "gmail",
+            "email": "user@gmail.com",
+            "plus_alias": True,
+            "dot_alias_fallback": True,
+            "fallback": {
+                "mode": "email_mcp",
+                "connection": "qq",
+                "action_prefix": "generic_imap",
+                "email": "999999@qq.com",
+                "plus_alias": False,
+            },
+        }
+        sent = []
+
+        def fake_req(method, path, payload=None):
+            if path == "/api/v1/auth/send-verify-code":
+                em = (payload or {}).get("email", "")
+                sent.append(em)
+                if "@gmail.com" in em:
+                    return 400, {"code": 400, "message": "email already exists"}, None
+                return 200, {"code": 0, "message": "ok"}, None
+            if path == "/api/v1/auth/register":
+                return 200, {"code": 0, "data": {"access_token": "jwt_qq", "user": {"id": 9}}}, None
+            return 404, {}, None
+
+        with (
+            mock.patch.object(SR, "_snapshot_email_mcp_uids", return_value={"inbox": set()}),
+            mock.patch.object(SR, "poll_email_mcp_code", return_value=("654321", [])),
+            mock.patch.object(SR, "_pack_sub2api_auth", return_value={"ok": True, "domain": "sub.test", "models": 5, "auth": {"domain": "sub.test"}}),
+        ):
+            res = SR._sub2api_send_and_register(
+                "sub.test", "https://sub.test", cfg, "UA", 5.0, 5.0, req_fn=fake_req
+            )
+        self.assertTrue(res.get("ok"), msg=res)
+        self.assertTrue(any("@gmail.com" in e for e in sent))
+        self.assertEqual(sent[-1], "999999@qq.com")
 
 
 if __name__ == "__main__":

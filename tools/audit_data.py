@@ -318,12 +318,14 @@ def audit_gate5_verification_anti_spoof(root: Path) -> dict[str, Any]:
                 wdoc = {}
                 hard_fails.append("首页 #wiz-data JSON 解析失败")
             wiz_doms: set[str] = set()
-            for sc_picks in (wdoc.get("results") or {}).values():
-                if isinstance(sc_picks, dict):
-                    for rows in sc_picks.values():
-                        for row in (rows or []):
-                            if isinstance(row, dict) and row.get("dom"):
-                                wiz_doms.add(str(row["dom"]))
+            # Live payload shape is picks -> scene -> goal -> [{"d": domain}]; legacy "results"/"dom" kept for compatibility.
+            for key, dkey in (("picks", "d"), ("results", "dom")):
+                for sc_picks in (wdoc.get(key) or {}).values():
+                    if isinstance(sc_picks, dict):
+                        for rows in sc_picks.values():
+                            for row in (rows or []):
+                                if isinstance(row, dict) and row.get(dkey):
+                                    wiz_doms.add(str(row[dkey]))
             wiz_leaks = sorted(bad_ver & wiz_doms)
         m_fx = re.search(r'<table class="plain fx-tbl">.*?</table>', home_html, re.S)
         if m_fx:
@@ -489,8 +491,9 @@ def audit_gate7_secret_hygiene(root: Path) -> dict[str, Any]:
                 if not isinstance(v, dict):
                     continue
                 tok = str(v.get("access_token") or "")
-                has_login = bool(v.get("username") and v.get("password"))
-                if tok.startswith("eyJ") or (v.get("cookie") and not tok and not has_login):
+                has_login = bool((v.get("username") or v.get("email")) and v.get("password"))
+                has_refresh = bool(v.get("refresh_token"))
+                if (tok.startswith("eyJ") and not (has_login or has_refresh)) or (v.get("cookie") and not tok and not has_login):
                     expiring_count += 1
     if expiring_count:
         warnings.append(f"auth-targets.local.json 中有 {expiring_count} 条易失效 JWT/Cookie 凭证建议转永久化")

@@ -10,11 +10,232 @@
     try { localStorage.setItem("theme", next); } catch (e) {}
   });
 
+  // ---------- model query parser & multi-surface matcher (shared by #q/#q2, /models/, /leaderboard/)
   // ---------- unified search (relays + models) & inline homepage station analyzer
+  var MODEL_ALIASES = {
+    ds: ["deepseek"],
+    zhipu: ["glm", "zhipu", "chatglm"],
+    "智谱": ["glm", "zhipu", "chatglm"],
+    "通义": ["qwen", "qwq"],
+    "千问": ["qwen", "qwq"],
+    "通义千问": ["qwen", "qwq"],
+    "豆包": ["doubao", "seedance", "seedream"],
+    "月之暗面": ["kimi", "moonshot"],
+    kimi: ["kimi", "moonshot"],
+    moonshot: ["moonshot", "kimi"],
+    "海螺": ["minimax", "hailuo"],
+    "即梦": ["jimeng", "seedance", "seedream"],
+    "可灵": ["kling"],
+    "香蕉": ["nano-banana"],
+    "纳米香蕉": ["nano-banana"],
+    nanobanana: ["nano-banana"],
+    oai: ["gpt", "o1", "o3", "o4", "openai"],
+    openai: ["openai", "gpt", "o1", "o3", "o4"],
+    "文心": ["ernie"],
+    "混元": ["hunyuan"]
+  };
+  var MODEL_PREFIX_NUM_RE = /^(ds|deepseek|gpt|claude|sonnet|opus|haiku|fable|gemini|glm|qwen|qwq|kimi|grok|doubao|minimax|codex|ernie|hunyuan|kling|seedance|seedream|flux|veo|sora|imagen)(v?\d[\d.]*[a-z]*)$/i;
+  var MODEL_O_SERIES_RE = /^(o[134])([a-z]+)$/i;
+  function norm(s) { return String(s || "").toLowerCase().replace(/[\s_]+/g, "-"); }
+  function sepNorm(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, ""); }
+  function compactNorm(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ""); }
+  function stripVDigit(s) { return String(s || "").replace(/(^|-)v(?=\d)/g, "$1"); }
+  function hasSeg(s, tok) {
+    if (!tok) return false;
+    var pos = 0, n = tok.length;
+    while ((pos = s.indexOf(tok, pos)) >= 0) {
+      var leftOk = pos === 0 || s.charCodeAt(pos - 1) === 45;
+      var rightPos = pos + n;
+      var rightOk = rightPos === s.length || s.charCodeAt(rightPos) === 45;
+      if (leftOk && rightOk) return true;
+      pos += 1;
+    }
+    return false;
+  }
+  function isShortNumTrail(tok) { return /(?:^|-)v?\d{1,2}$/.test(tok); }
+  function findClean(s, tok) {
+    if (!tok) return -1;
+    var shortNum = isShortNumTrail(tok), pos = 0, n = tok.length;
+    while ((pos = s.indexOf(tok, pos)) >= 0) {
+      if (!shortNum) return pos;
+      var nextCode = pos + n < s.length ? s.charCodeAt(pos + n) : 0;
+      if (nextCode < 48 || nextCode > 57) return pos;
+      pos += 1;
+    }
+    return -1;
+  }
+  function pushUniqCand(list, seen, text, compact, boundary) {
+    if (!text || seen[text]) return;
+    seen[text] = 1;
+    list.push({ text: text, compact: compact || "", boundary: Boolean(boundary) });
+  }
+  function splitRawTokens(raw) {
+    var base = String(raw || "").toLowerCase().trim().split(/[\s_/,:，;|\\-]+/).filter(Boolean);
+    var out = [];
+    for (var i = 0; i < base.length; i++) {
+      var t = base[i];
+      var m1 = MODEL_PREFIX_NUM_RE.exec(t);
+      if (m1) { out.push(m1[1], m1[2]); continue; }
+      var m2 = MODEL_O_SERIES_RE.exec(t);
+      if (m2) { out.push(m2[1], m2[2]); continue; }
+      out.push(t);
+    }
+    return out;
+  }
+  function prepareModelQuery(raw) {
+    var s = String(raw || "").trim();
+    var rawNorm = norm(s);
+    var sep = sepNorm(s);
+    var compact = compactNorm(s);
+    var rawTokens = splitRawTokens(s);
+    var tokenGroups = [], expHeads = [];
+    for (var i = 0; i < rawTokens.length; i++) {
+      var tk = rawTokens[i], tSep = sepNorm(tk), tCmp = compactNorm(tk);
+      if (!tSep) continue;
+      var grp = [], seen = {};
+      var isShortAscii = tSep.length <= 2 && /^[a-z0-9]+$/.test(tSep);
+      var tCompact = (tSep === tCmp && tCmp.length >= 3) ? tCmp : "";
+      pushUniqCand(grp, seen, tSep, tCompact, isShortAscii);
+      var aliases = MODEL_ALIASES[tk] || MODEL_ALIASES[tSep];
+      if (aliases) {
+        for (var a = 0; a < aliases.length; a++) {
+          var aSep = sepNorm(aliases[a]);
+          pushUniqCand(grp, seen, aSep, compactNorm(aSep), false);
+        }
+        expHeads.push(sepNorm(aliases[0]));
+      } else {
+        expHeads.push(tSep);
+      }
+      if (/^v\d/.test(tSep)) {
+        var noV = tSep.slice(1);
+        pushUniqCand(grp, seen, noV, "", noV.length <= 2);
+      }
+      if (/^\d+(?:-\d+)+$/.test(tSep)) {
+        pushUniqCand(grp, seen, "v" + tSep, "", false);
+      }
+      var md = /^v?(\d)(\d)$/.exec(tSep);
+      if (md && (rawTokens.length > 1 || tSep.charCodeAt(0) === 118)) {
+        pushUniqCand(grp, seen, md[1] + "-" + md[2], "", false);
+        pushUniqCand(grp, seen, "v" + md[1] + "-" + md[2], "", false);
+      }
+      tokenGroups.push(grp);
+    }
+    var expandedSep = expHeads.join("-");
+    if (expandedSep === sep) expandedSep = "";
+    var expandedSepNoV = expandedSep ? stripVDigit(expandedSep) : "";
+    return {
+      rawNorm: rawNorm,
+      sep: sep,
+      compact: compact,
+      tokenGroups: tokenGroups,
+      expandedSep: expandedSep,
+      expandedSepNoV: expandedSepNoV,
+      singleShort: rawTokens.length <= 1 && sep.length <= 2 && /^[a-z0-9]+$/.test(sep)
+    };
+  }
+  function prepModelTarget(canon, vars) {
+    var m = String(canon || "").toLowerCase();
+    var ms = sepNorm(m);
+    var mv = stripVDigit(ms);
+    var mc = compactNorm(m);
+    var vList = Array.isArray(vars) ? vars : [];
+    var vn = [], vs = [], vv = [], vc = [];
+    for (var i = 0; i < vList.length; i++) {
+      var x = String(vList[i] || "").toLowerCase();
+      var xs = sepNorm(x);
+      vn.push(norm(x));
+      vs.push(xs);
+      vv.push(stripVDigit(xs));
+      vc.push(compactNorm(x));
+    }
+    return { m: m, ms: ms, mv: mv, mc: mc, vn: vn, vs: vs, vv: vv, vc: vc };
+  }
+  function matchCandInForm(cand, s, v, c) {
+    if (cand.boundary) return hasSeg(s, cand.text) || (v && hasSeg(v, cand.text));
+    if (findClean(s, cand.text) >= 0) return true;
+    if (v && findClean(v, cand.text) >= 0) return true;
+    if (cand.compact && c && findClean(c, cand.compact) >= 0) return true;
+    return false;
+  }
+  function matchTokenGroups(groups, t) {
+    var allCanon = true, allCombined = true, headMatch = false, lastPos = -1, inOrder = true;
+    for (var g = 0; g < groups.length; g++) {
+      var cands = groups[g], hitCanon = false, hitVar = false;
+      for (var c = 0; c < cands.length; c++) {
+        var cand = cands[c];
+        if (matchCandInForm(cand, t.ms, t.mv, t.mc)) {
+          hitCanon = true;
+          var pos = findClean(t.ms, cand.text);
+          if (pos < 0) pos = findClean(t.mv, cand.text);
+          if (g === 0 && pos === 0) headMatch = true;
+          if (pos >= 0) {
+            if (pos < lastPos) inOrder = false;
+            lastPos = pos;
+          }
+          break;
+        }
+      }
+      if (!hitCanon) {
+        allCanon = false;
+        for (var k = 0; k < t.vs.length; k++) {
+          for (var c2 = 0; c2 < cands.length; c2++) {
+            if (matchCandInForm(cands[c2], t.vs[k], t.vv[k], t.vc[k])) {
+              hitVar = true;
+              break;
+            }
+          }
+          if (hitVar) break;
+        }
+        if (!hitVar) { allCombined = false; break; }
+      }
+    }
+    return { allCanon: allCanon, allCombined: allCombined, headMatch: headMatch, inOrder: inOrder };
+  }
+  function scoreModelTarget(t, pq, pop) {
+    var n = Number(pop) || 0;
+    if (!pq || !pq.sep) return -1;
+    if (t.m === pq.rawNorm || (pq.sep.length >= 2 && t.ms === pq.sep)) return 1200 + n;
+    if (pq.compact.length >= 3 && t.mc === pq.compact) return 1100 + n;
+    if (pq.expandedSep && (t.ms === pq.expandedSep || t.mv === pq.expandedSepNoV)) return 1050 + n;
+    if (!pq.singleShort && (findClean(t.m, pq.rawNorm) === 0 || findClean(t.ms, pq.sep) === 0)) return 750 + n;
+    if (pq.expandedSep && (findClean(t.ms, pq.expandedSep) === 0 || (pq.expandedSepNoV && findClean(t.mv, pq.expandedSepNoV) === 0))) return 700 + n;
+    if (pq.singleShort && hasSeg(t.ms, pq.sep)) return 620 + n;
+    if (!pq.singleShort && (findClean(t.m, pq.rawNorm) > 0 || findClean(t.ms, pq.sep) > 0)) return 520 + n;
+    if (pq.tokenGroups.length) {
+      var tg = matchTokenGroups(pq.tokenGroups, t);
+      if (tg.allCanon) {
+        var bonus = (tg.headMatch ? 120 : 0) + (tg.inOrder ? 40 : 0) + Math.max(0, 80 - t.ms.length);
+        return 300 + bonus + n;
+      }
+    }
+    for (var k = 0; k < t.vs.length; k++) {
+      if (t.vn[k] === pq.rawNorm || (pq.sep.length >= 2 && t.vs[k] === pq.sep)) return 420 + n;
+      if (pq.compact.length >= 3 && t.vc[k] === pq.compact) return 400 + n;
+      if (pq.expandedSep && (findClean(t.vs[k], pq.expandedSep) >= 0 || (pq.expandedSepNoV && findClean(t.vv[k], pq.expandedSepNoV) >= 0))) return 340 + n;
+      if (pq.singleShort ? hasSeg(t.vs[k], pq.sep) : (findClean(t.vn[k], pq.rawNorm) >= 0 || findClean(t.vs[k], pq.sep) >= 0)) return 260 + n;
+    }
+    if (pq.tokenGroups.length) {
+      var tg2 = tg || matchTokenGroups(pq.tokenGroups, t);
+      if (tg2.allCombined) return 200 + n;
+    }
+    return -1;
+  }
+  function prepIdxItem(item) {
+    if (!item._t) item._t = prepModelTarget(item.m, item.v);
+    return item._t;
+  }
+  function score(item, pq) {
+    var qObj = typeof pq === "string" ? prepareModelQuery(pq) : pq;
+    return scoreModelTarget(prepIdxItem(item), qObj, item.n);
+  }
   var idx = null, loading = null, stIdx = null, stLoading = null;
   function load() {
     if (idx) return Promise.resolve(idx);
-    if (!loading) loading = fetch("/search-index.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (d) { idx = Array.isArray(d) ? d : []; return idx; }, function () { idx = []; return idx; });
+    if (!loading) loading = fetch("/search-index.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (d) {
+      idx = Array.isArray(d) ? d : [];
+      for (var i = 0; i < idx.length; i++) prepIdxItem(idx[i]);
+      return idx;
+    }, function () { idx = []; return idx; });
     return loading;
   }
   function loadStations() {
@@ -25,22 +246,11 @@
     }, function () { stIdx = { flagships: [], rows: [], closed: [] }; return stIdx; });
     return stLoading;
   }
-  function norm(s) { return String(s || "").toLowerCase().replace(/[\s_]+/g, "-"); }
   function money(v) {
     if (v == null) return "";
     if (v >= 1) return "¥" + (+v.toFixed(2));
     if (v >= 0.01) return "¥" + (+v.toFixed(4));
     return "¥" + (+v.toFixed(6));
-  }
-  function score(item, q) {
-    var m = item.m, i = m.indexOf(q);
-    if (m === q) return 1000 + item.n;
-    if (i === 0) return 600 + item.n;
-    if (i > 0) return 400 + item.n;
-    for (var k = 0; k < item.v.length; k++) if (norm(item.v[k]).indexOf(q) >= 0) return 200 + item.n;
-    var parts = q.split("-").filter(Boolean);
-    if (parts.length > 1 && parts.every(function (p) { return m.indexOf(p) >= 0; })) return 100 + item.n;
-    return -1;
   }
   function extractHost(raw) {
     var s = String(raw || "").trim();
@@ -116,58 +326,86 @@
   function bind(input, box, inlineHome) {
     if (!input || !box) return;
     var sel = -1, items = [];
+    function paintResults() {
+      var raw = input.value.trim();
+      var pq = prepareModelQuery(raw);
+      if (!pq.sep) { box.hidden = true; items = []; return; }
+      if (!idx && !stIdx) {
+        items = [];
+        box.innerHTML = '<div class="empty">正在加载模型与站点索引…</div>';
+        box.hidden = false;
+        return;
+      }
+      var rawLow = raw.toLowerCase(), host = extractHost(raw);
+      var md = idx || [], sd = stIdx || { rows: [], closed: [] };
+      var stHits = [];
+      (sd.rows || []).forEach(function (r) {
+        var s = scoreStation(r, rawLow, host);
+        if (s >= 0) stHits.push([s, { type: "station", kind: "priced", row: r, href: "/verify/?station=" + encodeURIComponent(r.d) }]);
+      });
+      (sd.closed || []).forEach(function (c) {
+        var d = String(c[0] || "").toLowerCase();
+        var s = (d === rawLow || d === host) ? 950 : (d.indexOf(rawLow) === 0 ? 640 : (d.indexOf(rawLow) >= 0 ? 340 : -1));
+        if (s >= 0) stHits.push([s, { type: "station", kind: "closed", d: c[0], http: c[1], href: "/verify/?station=" + encodeURIComponent(c[0]) }]);
+      });
+      stHits.sort(function (a, b) { return b[0] - a[0]; });
+      var mHits = [];
+      for (var mi = 0; mi < md.length; mi++) {
+        var ms = score(md[mi], pq);
+        if (ms >= 0) mHits.push([ms, { type: "model", item: md[mi], href: "/model/" + md[mi].s + "/" }]);
+      }
+      mHits.sort(function (a, b) { return b[0] - a[0]; });
+
+      var sTop = stHits.length ? stHits[0][0] : -1;
+      var mTop = mHits.length ? mHits[0][0] : -1;
+      var modelsFirst = !looksLikeDomain(raw) && mTop >= 700 && (sTop < 900 || rawLow.length <= 2);
+      var topSt, topM;
+      if (modelsFirst) {
+        topM = mHits.slice(0, 7).map(function (x) { return x[1]; });
+        topSt = stHits.slice(0, Math.max(3, 10 - topM.length)).map(function (x) { return x[1]; });
+        items = topM.concat(topSt);
+      } else {
+        topSt = stHits.slice(0, 6).map(function (x) { return x[1]; });
+        topM = mHits.slice(0, Math.max(4, 10 - topSt.length)).map(function (x) { return x[1]; });
+        items = topSt.concat(topM);
+      }
+      if (looksLikeDomain(raw) && stIdx && !topSt.some(function (x) { return (x.kind === "closed" ? x.d : x.row.d) === host; })) {
+        items.unshift({ type: "live", host: host, href: "/verify/?station=" + encodeURIComponent(host) + "&live=1" });
+      }
+      sel = items.length ? 0 : -1;
+      if (!items.length) {
+        if (!idx) {
+          box.innerHTML = '<div class="empty">正在加载模型索引…</div>';
+        } else {
+          box.innerHTML = '<div class="empty">未找到匹配的中转站或模型；输入完整域名（如 api.example.com）可实时在线体检</div>';
+        }
+        box.hidden = false;
+        return;
+      }
+      box.innerHTML = items.map(function (it, i) {
+        var on = i === sel ? " on" : "";
+        if (it.type === "live") {
+          return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge info">在线体检</span> <code>' + esc(it.host) + '</code> <small>未收录站点，现抓公开接口分析</small></span><span class="p">立即体检 →</span></a>';
+        }
+        if (it.type === "station") {
+          if (it.kind === "closed") {
+            return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge warn">建档站</span> <b>' + esc(it.d) + '</b> <small>HTTP ' + esc(it.http) + ' 未公开价格</small></span><span class="p">查看分析 / 测 Key</span></a>';
+          }
+          var r = it.row, disc = shortDisc(r.off);
+          return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="gr g' + esc(r.g) + '">' + esc(r.g) + '</span> <b>' + esc(r.n || r.d) + '</b> <small>' + esc(r.d) + '</small></span><span class="p">' + r.sc + '分' + (disc ? " · " + disc : "") + " · 分析</span></a>";
+        }
+        var m = it.item;
+        var p = m.p != null ? money(m.p) + " / " + money(m.o) : (m.c != null ? money(m.c) + "/次" : "");
+        return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge">模型</span> <code>' + esc(m.m) + '</code> <small>' + m.n + ' 家</small></span><span class="p">' + p + "</span></a>";
+      }).join("");
+      box.hidden = false;
+    }
     function render() {
       var raw = input.value.trim();
-      var q = norm(raw);
-      if (!q) { box.hidden = true; return; }
-      var rawLow = raw.toLowerCase(), host = extractHost(raw);
-      Promise.all([load(), loadStations()]).then(function (pair) {
-        var md = pair[0], sd = pair[1];
-        var stHits = [];
-        (sd.rows || []).forEach(function (r) {
-          var s = scoreStation(r, rawLow, host);
-          if (s >= 0) stHits.push([s, { type: "station", kind: "priced", row: r, href: "/verify/?station=" + encodeURIComponent(r.d) }]);
-        });
-        (sd.closed || []).forEach(function (c) {
-          var d = String(c[0] || "").toLowerCase();
-          var s = (d === rawLow || d === host) ? 950 : (d.indexOf(rawLow) === 0 ? 640 : (d.indexOf(rawLow) >= 0 ? 340 : -1));
-          if (s >= 0) stHits.push([s, { type: "station", kind: "closed", d: c[0], http: c[1], href: "/verify/?station=" + encodeURIComponent(c[0]) }]);
-        });
-        stHits.sort(function (a, b) { return b[0] - a[0]; });
-        var mHits = md.map(function (it) { return [score(it, q), { type: "model", item: it, href: "/model/" + it.s + "/" }]; })
-          .filter(function (x) { return x[0] >= 0; })
-          .sort(function (a, b) { return b[0] - a[0]; });
-
-        var topSt = stHits.slice(0, 6).map(function (x) { return x[1]; });
-        var topM = mHits.slice(0, Math.max(4, 10 - topSt.length)).map(function (x) { return x[1]; });
-        items = topSt.concat(topM);
-        if (looksLikeDomain(raw) && !topSt.some(function (x) { return (x.kind === "closed" ? x.d : x.row.d) === host; })) {
-          items.unshift({ type: "live", host: host, href: "/verify/?station=" + encodeURIComponent(host) + "&live=1" });
-        }
-        sel = items.length ? 0 : -1;
-        if (!items.length) {
-          box.innerHTML = '<div class="empty">未找到匹配的中转站或模型；输入完整域名（如 api.example.com）可实时在线体检</div>';
-          box.hidden = false;
-          return;
-        }
-        box.innerHTML = items.map(function (it, i) {
-          var on = i === sel ? " on" : "";
-          if (it.type === "live") {
-            return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge info">在线体检</span> <code>' + esc(it.host) + '</code> <small>未收录站点，现抓公开接口分析</small></span><span class="p">立即体检 →</span></a>';
-          }
-          if (it.type === "station") {
-            if (it.kind === "closed") {
-              return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge warn">建档站</span> <b>' + esc(it.d) + '</b> <small>HTTP ' + esc(it.http) + ' 未公开价格</small></span><span class="p">查看分析 / 测 Key</span></a>';
-            }
-            var r = it.row, disc = shortDisc(r.off);
-            return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="gr g' + esc(r.g) + '">' + esc(r.g) + '</span> <b>' + esc(r.n || r.d) + '</b> <small>' + esc(r.d) + '</small></span><span class="p">' + r.sc + '分' + (disc ? " · " + disc : "") + " · 分析</span></a>";
-          }
-          var m = it.item;
-          var p = m.p != null ? money(m.p) + " / " + money(m.o) : (m.c != null ? money(m.c) + "/次" : "");
-          return '<a href="' + it.href + '" data-si="' + i + '" class="sug-it' + on + '"><span><span class="badge">模型</span> <code>' + esc(m.m) + '</code> <small>' + m.n + ' 家</small></span><span class="p">' + p + "</span></a>";
-        }).join("");
-        box.hidden = false;
-      });
+      if (!raw) { box.hidden = true; items = []; return; }
+      paintResults();
+      if (!idx) load().then(function () { if (input.value.trim()) paintResults(); });
+      if (!stIdx) loadStations().then(function () { if (input.value.trim()) paintResults(); });
     }
     function mark() {
       var as = box.querySelectorAll("a.sug-it");
@@ -190,23 +428,29 @@
       var it = items[Number(a.dataset.si)];
       activate(it, e);
     });
-    input.addEventListener("focus", function () { load(); loadStations(); if (input.value) render(); });
+    input.addEventListener("focus", function () { load(); loadStations(); if (input.value.trim()) render(); });
     input.addEventListener("input", render);
     input.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown") { sel = Math.min(sel + 1, items.length - 1); mark(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); mark(); e.preventDefault(); }
-      else if (e.key === "Enter" && items[sel]) { activate(items[sel], e); if (!inlineHome || items[sel].type !== "station") location.href = items[sel].href; }
+      else if (e.key === "Enter") {
+        if (items[sel]) {
+          activate(items[sel], e);
+          if (!inlineHome || items[sel].type !== "station") location.href = items[sel].href;
+        } else if (input.value.trim() && !idx) {
+          e.preventDefault();
+          load().then(function () {
+            paintResults();
+            if (items[0]) activate(items[0], null);
+          });
+        }
+      }
       else if (e.key === "Escape") { box.hidden = true; }
     });
     document.addEventListener("click", function (e) { if (!box.contains(e.target) && e.target !== input) box.hidden = true; });
   }
   bind(document.getElementById("q"), document.getElementById("sug"), false);
   bind(document.getElementById("q2"), document.getElementById("sug2"), true);
-  var qp = new URLSearchParams(location.search).get("q");
-  if (qp && !document.getElementById("sa-input")) {
-    var i2 = document.getElementById("q2") || document.getElementById("q");
-    if (i2) { i2.value = qp; i2.focus(); i2.dispatchEvent(new Event("input")); }
-  }
   if (location.pathname === "/" && document.getElementById("q2") && matchMedia("(min-width: 861px)").matches) document.getElementById("q2").focus();
 
   // ---------- progressive table hydration (defers long-tail <tr> DOM nodes until scroll/load-more/sort/filter)
@@ -406,7 +650,8 @@
       if (!btn) return;
       btn.textContent = ok ? (btn.getAttribute("data-done") || "已复制") : "请手动复制";
       btn.classList.toggle("done", ok);
-      setTimeout(function () { btn.textContent = label; btn.classList.remove("done"); }, 1600);
+      btn.classList.toggle("is-copied", ok);
+      setTimeout(function () { btn.textContent = label; btn.classList.remove("done", "is-copied"); }, 1600);
     }
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
@@ -425,6 +670,11 @@
       var el = document.getElementById(b.dataset.copy);
       if (el) copyText(el.textContent, b, label);
     });
+  });
+  // literal-text copy buttons (e.g. community QQ group in footer / homepage / start / submit / about)
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-copy-text]"), function (b) {
+    var label = b.textContent;
+    b.addEventListener("click", function () { copyText(b.getAttribute("data-copy-text") || "", b, label); });
   });
 
   // ---------- 本地「收藏我的常用站」 (localStorage only, max 8, zero login)
@@ -1091,7 +1341,8 @@
       var wantOpen = !!(lbOpen && lbOpen.checked);
       var wantPriced = !!(lbPriced && lbPriced.checked);
       var wantCr = lbCreator ? lbCreator.value : "";
-      var q = lbSearch ? lbSearch.value.trim().toLowerCase() : "";
+      var qRaw = lbSearch ? lbSearch.value.trim() : "";
+      var pq = qRaw ? prepareModelQuery(qRaw) : null;
       var gs = groups(lbTbl.tBodies[0]);
       var visCols = 0;
       Array.prototype.forEach.call(lbTbl.querySelectorAll("thead th"), function (th) {
@@ -1106,7 +1357,10 @@
         if (ok && wantCr && tr.dataset.creator !== wantCr) ok = false;
         if (ok && lbCurView === "coding" && tr.dataset.coding !== "1") ok = false;
         if (ok && lbCurView === "market" && tr.dataset.market !== "1") ok = false;
-        if (ok && q && (tr.dataset.q || "").indexOf(q) < 0) ok = false;
+        if (ok && pq && pq.sep) {
+          if (!tr._mt) tr._mt = prepModelTarget(tr.dataset.q || "", []);
+          if (scoreModelTarget(tr._mt, pq, 0) < 0) ok = false;
+        }
         tr.hidden = !ok;
         if (ok) {
           shown++;
@@ -1307,27 +1561,62 @@
   }
 
   // ---------- /models/ & /family/ instant in-memory model list filter (never forces 9,800 DOM nodes)
+  function extractRowModel(trHtml) {
+    var m = /<td\b[^>]*\bclass="mn"[^>]*\bdata-v="([^"]*)"/i.exec(trHtml);
+    if (m && m[1]) return m[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    var m2 = /<code>([^<]*)<\/code>/i.exec(trHtml);
+    return m2 ? m2[1] : "";
+  }
   Array.prototype.forEach.call(document.querySelectorAll("input.ml-q[data-ml-for]"), function (inp) {
     var tid = inp.getAttribute("data-ml-for");
     var tbl = tid && document.getElementById(tid);
     var cnt = document.querySelector('output[data-ml-cnt="' + tid + '"]');
     if (!tbl || !tbl.tBodies[0]) return;
-    var allHtml = null;
+    var poolItems = null;
     function ensurePool() {
-      if (allHtml) return allHtml;
+      if (poolItems) return poolItems;
       var initRows = Array.prototype.map.call(tbl.tBodies[0].rows, function (tr) { return tr.outerHTML; });
-      var tail = getTail(tid) || [];
-      allHtml = initRows.concat(tail);
-      return allHtml;
+      var tail = (getTail(tid) || []).slice();
+      var raw = initRows.concat(tail);
+      poolItems = raw.map(function (h, i) {
+        var name = extractRowModel(h);
+        return { html: h, name: name, idx: i, t: prepModelTarget(name, []) };
+      });
+      return poolItems;
     }
     inp.addEventListener("input", function () {
-      var q = inp.value.trim().toLowerCase();
+      var q = inp.value.trim();
       var pool = ensurePool();
       var bar = document.querySelector('.tbl-more[data-more-for="' + tid + '"]');
-      var matched = q ? pool.filter(function (h) { return h.toLowerCase().indexOf(q) >= 0; }) : pool;
+      var matched;
+      if (!q) {
+        matched = pool;
+      } else {
+        var pq = prepareModelQuery(q);
+        if (!pq.sep) {
+          matched = pool;
+        } else {
+          var scored = [];
+          for (var i = 0; i < pool.length; i++) {
+            var it = pool[i];
+            var sc = scoreModelTarget(it.t, pq, Math.max(0, pool.length - it.idx) / 10000);
+            if (sc >= 0) scored.push([sc, it]);
+          }
+          scored.sort(function (a, b) { return b[0] - a[0]; });
+          matched = scored.map(function (x) { return x[1]; });
+        }
+      }
       var show = matched.slice(0, 150);
-      tbl.tBodies[0].innerHTML = show.join("");
-      if (bar) bar.hidden = Boolean(q) || !(tblTailCache[tid] && tblTailCache[tid].length);
+      tbl.tBodies[0].innerHTML = show.map(function (x) { return x.html; }).join("");
+      if (!q && bar && bar.parentNode) {
+        var remRows = pool.slice(150).map(function (x) { return x.html; });
+        tblTailCache[tid] = remRows;
+        bar.hidden = !remRows.length;
+        var bStep = bar.querySelector("[data-more-step]");
+        if (bStep) bStep.textContent = bStep.textContent.replace(/剩余 \d+/, "剩余 " + remRows.length);
+      } else if (bar) {
+        bar.hidden = true;
+      }
       if (cnt) {
         cnt.textContent = q
           ? ("匹配 " + matched.length + " 个模型" + (matched.length > 150 ? "（展示前 150 个）" : ""))
@@ -1335,82 +1624,248 @@
       }
     });
   });
+  // Handle ?q= URL landing cleanly after listeners (including ml-q on /models/) are bound
+  var qp = new URLSearchParams(location.search).get("q");
+  if (qp && !document.getElementById("sa-input")) {
+    var mlIn = document.querySelector("input.ml-q[data-ml-for]");
+    if (mlIn) {
+      mlIn.value = qp;
+      mlIn.dispatchEvent(new Event("input"));
+    } else {
+      var i2 = document.getElementById("q2") || document.getElementById("q");
+      if (i2) { i2.value = qp; i2.focus(); i2.dispatchEvent(new Event("input")); }
+    }
+  }
 
-  // ---------- Homepage 30s Onboarding Wizard (#wiz-app)
+  // ---------- top nav「更多」dropdown: close on outside click / Esc (pure <details>, works without JS too)
+  (function () {
+    var dd = document.querySelector("details.nav-more");
+    if (!dd) return;
+    document.addEventListener("click", function (e) { if (dd.open && !dd.contains(e.target)) dd.open = false; });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && dd.open) { dd.open = false; var s = dd.querySelector("summary"); if (s) s.focus(); }
+    });
+  })();
+
+  // ---------- Hero spotlight search「查价格」: open the first live suggestion, else /models/?q= (search core untouched)
+  (function () {
+    var go = document.getElementById("q2-go");
+    var inp = document.getElementById("q2");
+    var sug = document.getElementById("sug2");
+    if (!go || !inp) return;
+    go.addEventListener("click", function () {
+      var first = sug && !sug.hidden ? sug.querySelector("a[href],button") : null;
+      if (first) {
+        if (first.tagName === "A") location.href = first.getAttribute("href");
+        else first.click();
+        return;
+      }
+      var v = (inp.value || "").trim();
+      if (v) location.href = "/models/?q=" + encodeURIComponent(v);
+      else inp.focus();
+    });
+  })();
+
+  // ---------- Homepage 30s Onboarding Wizard (#wiz-app) — dual mode 普通用户 / 开发者
   (function () {
     var app = document.getElementById("wiz-app");
     var dataEl = document.getElementById("wiz-data");
     if (!app || !dataEl) return;
     var wiz;
     try { wiz = JSON.parse(dataEl.textContent); } catch (e) { return; }
-    var scBtns = Array.prototype.slice.call(app.querySelectorAll("[data-wiz-sc]"));
-    var gBtns = Array.prototype.slice.call(app.querySelectorAll("[data-wiz-g]"));
+    var scenes = wiz.scenes || [];
+    if (!scenes.length) return;
+    var labels = wiz.setup_labels || {};
+    var plan = +wiz.plan || 0;
+    var levels = wiz.levels || [];
     var tipEl = document.getElementById("wiz-tip");
     var cardsEl = document.getElementById("wiz-cards");
-    var codeEl = document.getElementById("wiz-code");
     var cmpEl = document.getElementById("wiz-cmp");
-    var copyBtn = document.getElementById("wiz-copy");
-    var curSc = (wiz.scenes && wiz.scenes[0] && wiz.scenes[0].id) || "claude-code";
+    var setupEl = document.getElementById("wiz-setup");
+    var tabsEl = document.getElementById("wiz-setup-tabs");
+    var unitEl = document.getElementById("wiz-unit");
+    var goalStep = document.getElementById("wiz-goal-step");
+    var curSc = scenes[0].id;
     var curG = (wiz.goals && wiz.goals[0] && wiz.goals[0].id) || "stable";
+    var curLv = "mid";
+    var curSetup = null;
+    var mode = app.getAttribute("data-mode") || scenes[0].mode || "dev";
 
-    function renderWiz() {
-      var meta = (wiz.scenes || []).filter(function (s) { return s.id === curSc; })[0] || wiz.scenes[0];
-      var picks = ((wiz.picks && wiz.picks[curSc]) || {})[curG] || [];
-      if (tipEl && meta) tipEl.textContent = meta.tip || "";
-      if (cardsEl) {
-        if (!picks.length) {
-          cardsEl.innerHTML = "<p class=\"muted\">当前条件下暂无匹配常规站，建议切回「稳妥省心」或前往 <a href=\"/trial/\">0 元试水专区</a>。</p>";
-        } else {
-          cardsEl.innerHTML = picks.slice(0, 2).map(function (it, idx) {
-            var role = idx === 0 ? "主用推荐" : "独立备用";
-            var rCls = idx === 0 ? "ok" : "";
-            var verH = it.ver ? ('<span class="badge ok">' + esc(it.ver) + "</span>") : "";
-            var tgs = (it.tags || []).map(function (t) { return '<span class="ptag info">' + esc(t) + "</span>"; }).join("");
-            return '<article class="wiz-card">'
-              + '<div class="wiz-ch"><span class="badge ' + rCls + '">' + role + '</span>'
-              + '<b class="gr gr-' + esc(it.g) + '">' + esc(it.g) + '</b> <b>' + esc(it.sc) + ' 分</b> ' + verH + '</div>'
-              + '<div class="wiz-cn"><a href="/site/' + encodeURIComponent(it.d) + '/">' + esc(it.n) + '</a> <code>' + esc(it.d) + '</code></div>'
-              + '<p class="wiz-cm">' + esc(it.disc) + ' · 充值 ' + esc(it.tp) + '（' + esc(it.tpv) + '） · ' + esc(it.age) + '</p>'
-              + '<p class="wiz-cp">代表报价：<code>' + esc(it.m) + '</code> · 建 Key 推荐选分组 <code>' + esc(it.grp) + '</code></p>'
-              + '<div class="wiz-ct">' + tgs + '</div>'
-              + '<div class="wiz-ca"><a class="btn sm primary" href="/site/' + encodeURIComponent(it.d) + '/">查看档案与接线 →</a>'
-              + '<a class="btn sm" href="/verify/?site=' + encodeURIComponent(it.d) + '#kv-section">验真测速</a></div>'
-              + '</article>';
-          }).join("");
-        }
+    function meta(id) { return scenes.filter(function (s) { return s.id === id; })[0] || scenes[0]; }
+    function lvK() { var l = levels.filter(function (x) { return x.id === curLv; })[0]; return l ? +l.k : 1; }
+    function fmtMon(v) { // mirrors tools/model_showcase.fmt_month_cny
+      if (v == null || v < 0) return "—";
+      if (v === 0) return "¥0";
+      if (v < 0.01) return "不到 1 分";
+      if (v < 10) return "¥" + v.toFixed(2);
+      if (v < 100) return "¥" + v.toFixed(1);
+      return "¥" + v.toFixed(0);
+    }
+    function shareTxt(v) { // mirrors tools/model_showcase.plan_share_txt
+      if (v == null || v < 0 || !plan) return "";
+      var pct = v / plan * 100;
+      if (pct < 1) return "不到官方会员的 1%";
+      if (pct > 300) return "约官方会员的 " + (pct / 100).toFixed(1) + " 倍";
+      return "约官方会员的 " + pct.toFixed(0) + "%";
+    }
+    function shareShort(v) { // mirrors tools/model_showcase.plan_share_short
+      if (v == null || v < 0 || !plan) return "";
+      var pct = v / plan * 100;
+      if (pct < 1) return "不到官方 1%";
+      if (pct > 300) return "约官方 " + (pct / 100).toFixed(1) + " 倍";
+      return "约官方 " + pct.toFixed(0) + "%";
+    }
+    function monHtml(it) { // mirrors tools/trust_trial_pages._wiz_mon_html
+      if (it.mon == null) return '<div class="wiz-mon na"><span class="wiz-mv"><b>—</b><small>/月</small></span><span class="wiz-share">暂无按量价</span></div>';
+      var v = it.mon * lvK();
+      var sh = shareTxt(v), ss = shareShort(v);
+      return '<div class="wiz-mon"' + (sh ? ' title="' + esc(sh) + "（官方会员约 ¥" + plan.toFixed(0) + '/月）"' : "") + ">"
+        + '<span class="wiz-mv"><small>≈</small><b>' + esc(fmtMon(v)) + "</b><small>/月</small></span>"
+        + (ss ? '<span class="wiz-share">' + esc(ss) + "</span>" : "") + "</div>";
+    }
+    function basisTxt(it, m) {
+      if (it.mon == null) return "该站此模型暂无可换算的人民币按量价，请看站点详情";
+      return "按「" + (m.unit || "") + "」" + (curLv === "mid" ? "" : "×" + (curLv === "light" ? "1/3" : "3")) + "估算";
+    }
+    function cardHtml(it, idx, m) {
+      var role = idx === 0 ? "主用推荐" : "独立备用";
+      var verH = it.ver ? ('<span class="badge ok">' + esc(it.ver) + "</span>") : "";
+      var webH = it.web ? '<span class="badge info">支持网页直聊</span>' : "";
+      var tgs = (it.tags || []).map(function (t) { return '<span class="ptag info">' + esc(t) + "</span>"; }).join("");
+      var unitLbl = String(it.m || "").indexOf("/次") >= 0 ? "" : " <small>元 / 百万 token（入 / 出）</small>";
+      var d = encodeURIComponent(it.d);
+      return '<article class="wiz-card">'
+        + '<div class="wiz-ch"><span class="badge ' + (idx === 0 ? "ok" : "") + '">' + role + "</span>"
+        + '<b class="gr gr-' + esc(it.g) + '">' + esc(it.g) + "</b> <b>" + esc(it.sc) + " 分</b> " + verH + webH + "</div>"
+        + '<div class="wiz-top"><div class="wiz-cn"><a href="/site/' + d + '/">' + esc(it.n) + "</a> <code>" + esc(it.d) + "</code></div>"
+        + monHtml(it) + "</div>"
+        + '<p class="wiz-basis">' + esc(basisTxt(it, m)) + "</p>"
+        + '<p class="wiz-cm">' + esc(it.disc) + " · 充值 " + esc(it.tp) + "（" + esc(it.tpv) + "） · " + esc(it.age) + "</p>"
+        + '<div class="wiz-cp"><span>代表报价 <code>' + esc(it.m) + "</code>" + unitLbl + "</span><span>建 Key 选分组 <code>" + esc(it.grp) + "</code></span></div>"
+        + '<div class="wiz-ct">' + tgs + "</div>"
+        + '<div class="wiz-ca"><a class="btn sm primary" href="/site/' + d + '/">查看档案与接线 →</a>'
+        + '<a class="btn sm" href="/verify/?site=' + d + '#kv-section">验真测速</a></div>'
+        + "</article>";
+    }
+    function snippet(m, p0) {
+      var dom = p0 ? p0.d : "站内选中的域名";
+      var url = "https://" + dom + (m.suf || "");
+      var grp = p0 ? p0.grp : "default";
+      return m.ek === "anthropic"
+        ? ('export ANTHROPIC_BASE_URL="' + url + '"\nexport ANTHROPIC_AUTH_TOKEN="sk-你在该站新建的密钥（分组选 ' + grp + '）"\nclaude  # 建议先小额充值，并在 /verify/ 测一次缓存命中与防降级')
+        : ('export OPENAI_BASE_URL="' + url + '"\nexport OPENAI_API_KEY="sk-你在该站新建的密钥（分组选 ' + grp + '）"\n# 在软件自定义接口地址里填写上方 URL 与密钥即可使用');
+    }
+    function field(label, value, copy) {
+      return '<div class="wiz-f"><span class="wiz-fk">' + esc(label) + '</span><code class="wiz-fv">' + esc(value) + "</code>"
+        + (copy ? '<button type="button" class="btn sm" data-wiz-cp="' + esc(value) + '">复制</button>' : "") + "</div>";
+    }
+    function setupsFor(m, p0) {
+      var out = (m.setups || ["cli"]).filter(function (s) { return labels[s] && (s !== "web" || (p0 && p0.web)); });
+      return out.length ? out : ["cli"];
+    }
+    function setupHtml(kind, m, p0) { // mirrors tools/trust_trial_pages.wiz_setup_html
+      var dom = p0 ? p0.d : "站点域名";
+      var grp = p0 ? p0.grp : "default";
+      var mdl = (p0 && p0.mdl) || "模型名";
+      var keyTxt = "在该站「令牌 / API Key」页新建，分组选 " + grp;
+      if (kind === "web") {
+        return '<ol class="wiz-steps"><li>打开 <a class="ext" href="https://' + esc(dom) + '/" rel="nofollow noopener" target="_blank">' + esc(dom) + "</a> 注册并登录</li>"
+          + "<li>进入站内「操练场 / Playground / 对话」页面</li>"
+          + "<li>模型选 <code>" + esc(mdl) + "</code> 直接开聊，无需装软件（按量扣费，先小额充值）</li></ol>";
       }
-      var p0 = picks[0];
-      if (codeEl && meta) {
-        var dom = p0 ? p0.d : "站内选中的域名";
-        var url = "https://" + dom + (meta.suf || "");
-        var grp = p0 ? p0.grp : "default";
-        var txt = meta.ek === "anthropic"
-          ? ('export ANTHROPIC_BASE_URL="' + url + '"\nexport ANTHROPIC_AUTH_TOKEN="sk-你在该站新建的密钥（分组选 ' + grp + '）"\nclaude  # 建议先小额充值，并在 /verify/ 测一次缓存命中与防降级')
-          : ('export OPENAI_BASE_URL="' + url + '"\nexport OPENAI_API_KEY="sk-你在该站新建的密钥（分组选 ' + grp + '）"\n# 在软件自定义接口地址里填写上方 URL 与密钥即可使用');
-        codeEl.textContent = txt;
+      if (kind === "cherry") {
+        return '<ol class="wiz-steps"><li>打开 Cherry Studio → 设置 → 模型服务 → 添加，提供商类型选 <b>OpenAI</b></li>'
+          + "<li>照下面 3 项填好</li><li>点「检查」通过后，在对话里选这个模型即可</li></ol>"
+          + '<div class="wiz-fields">' + field("API 地址", "https://" + dom, true) + field("API 密钥", keyTxt, false) + field("模型 ID", mdl, true) + "</div>"
+          + '<p class="wiz-note muted">Cherry Studio 会自动补 <code>/v1</code>；若其他客户端（如 Chatbox）未自动补，填 <code>https://' + esc(dom) + "/v1</code>。</p>";
+      }
+      if (kind === "immersive") {
+        return '<ol class="wiz-steps"><li>安装「沉浸式翻译」浏览器插件 → 设置 → 翻译服务，选 <b>OpenAI</b>（自定义接口）</li>'
+          + "<li>照下面 3 项填好</li><li>保存后点「测试服务」，打开任意外文网页即可双语对照</li></ol>"
+          + '<div class="wiz-fields">' + field("自定义 API 接口地址", "https://" + dom + "/v1/chat/completions", true) + field("API Key", keyTxt, false) + field("模型", mdl, true) + "</div>";
+      }
+      return '<pre id="wiz-code"><code>' + esc(snippet(m, p0)) + "</code></pre>"
+        + '<div class="wiz-code-acts"><button type="button" class="btn sm" id="wiz-copy">复制配置</button></div>';
+    }
+    function setPressed(sel, attr, val) {
+      Array.prototype.forEach.call(app.querySelectorAll(sel), function (x) {
+        var on = x.getAttribute(attr) === val;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    function rowHas(md, id) {
+      var row = app.querySelector('[data-wiz-row="' + md + '"]');
+      return !!(row && row.querySelector('[data-wiz-sc="' + id + '"]'));
+    }
+    function setMode(md) {
+      if (!app.querySelector('[data-wiz-row="' + md + '"]')) return;
+      mode = md;
+      app.setAttribute("data-mode", md);
+      Array.prototype.forEach.call(app.querySelectorAll("[data-wiz-row]"), function (r) { r.hidden = r.getAttribute("data-wiz-row") !== md; });
+      setPressed("[data-wiz-mode]", "data-wiz-mode", md);
+      if (!rowHas(md, curSc) || (meta(curSc).mode === "user") !== (md === "user")) {
+        var first = app.querySelector('[data-wiz-row="' + md + '"] [data-wiz-sc]');
+        if (first) curSc = first.getAttribute("data-wiz-sc");
+      }
+    }
+    function renderWiz() {
+      var m = meta(curSc);
+      var picks = ((wiz.picks && wiz.picks[curSc]) || {})[curG] || [];
+      var p0 = picks[0] || null;
+      setPressed("[data-wiz-sc]", "data-wiz-sc", curSc);
+      setPressed("[data-wiz-g]", "data-wiz-g", curG);
+      setPressed("[data-wiz-lv]", "data-wiz-lv", curLv);
+      if (goalStep) goalStep.hidden = !!m.goal;
+      if (tipEl) tipEl.textContent = m.tip || "";
+      if (unitEl) unitEl.textContent = "中度 = " + (m.unit || "") + "；轻度约 1/3，重度约 3 倍";
+      if (cardsEl) {
+        cardsEl.innerHTML = picks.length
+          ? picks.slice(0, 2).map(function (it, idx) { return cardHtml(it, idx, m); }).join("")
+          : "<p class=\"muted\">当前条件下暂无匹配常规站，建议切回「稳妥省心」或前往 <a href=\"/trial/\">0 元试水专区</a>。</p>";
       }
       if (cmpEl) {
         cmpEl.href = picks.length >= 2 ? ("/compare/?s=" + picks.slice(0, 3).map(function (p) { return encodeURIComponent(p.d); }).join(",")) : "/compare/";
       }
+      var sets = setupsFor(m, p0);
+      if (sets.indexOf(curSetup) < 0) curSetup = sets[0];
+      if (tabsEl) {
+        tabsEl.innerHTML = sets.map(function (k) {
+          var on = k === curSetup;
+          return '<button type="button" class="wiz-st' + (on ? " on" : "") + '" data-wiz-setup="' + esc(k) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(labels[k] || k) + "</button>";
+        }).join("");
+      }
+      if (setupEl) setupEl.innerHTML = setupHtml(curSetup, m, p0);
+    }
+    function pickScene(id) {
+      if (!id || !scenes.some(function (s) { return s.id === id; })) return;
+      var m = meta(id);
+      // e.g. "写代码 / Agent" in the consumer row is a developer scene: switch the whole wizard to 开发者 mode
+      var want = m.mode === "user" ? "user" : "dev";
+      if (want !== mode) setMode(want);
+      curSc = id;
+      curSetup = null;
+      renderWiz();
     }
 
-    scBtns.forEach(function (b) {
-      b.addEventListener("click", function () {
-        curSc = b.getAttribute("data-wiz-sc") || curSc;
-        scBtns.forEach(function (x) { var on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
-        renderWiz();
+    app.addEventListener("click", function (e) {
+      var t = e.target.closest ? e.target.closest("button") : null;
+      if (!t || !app.contains(t)) return;
+      if (t.hasAttribute("data-wiz-mode")) { setMode(t.getAttribute("data-wiz-mode")); curSetup = null; renderWiz(); }
+      else if (t.hasAttribute("data-wiz-sc")) pickScene(t.getAttribute("data-wiz-sc"));
+      else if (t.hasAttribute("data-wiz-g")) { curG = t.getAttribute("data-wiz-g") || curG; renderWiz(); }
+      else if (t.hasAttribute("data-wiz-lv")) { curLv = t.getAttribute("data-wiz-lv") || curLv; renderWiz(); }
+      else if (t.hasAttribute("data-wiz-setup")) { curSetup = t.getAttribute("data-wiz-setup"); renderWiz(); }
+      else if (t.hasAttribute("data-wiz-cp")) copyText(t.getAttribute("data-wiz-cp") || "", t, "复制");
+      else if (t.id === "wiz-copy") { var c = document.getElementById("wiz-code"); if (c) copyText(c.textContent || "", t, "复制配置"); }
+    });
+    // Hero intent chips (#sec-wizard anchors) preselect the matching wizard task; the anchor still scrolls.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-wiz-jump]"), function (a) {
+      a.addEventListener("click", function () {
+        var id = a.getAttribute("data-wiz-jump");
+        if (meta(id).id === id) pickScene(id);
       });
     });
-    gBtns.forEach(function (b) {
-      b.addEventListener("click", function () {
-        curG = b.getAttribute("data-wiz-g") || curG;
-        gBtns.forEach(function (x) { var on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
-        renderWiz();
-      });
-    });
-    if (copyBtn && codeEl) {
-      copyBtn.addEventListener("click", function () { copyText(codeEl.textContent || "", copyBtn, "复制配置"); });
-    }
   })();
 
   // ---------- /trust/ Tab Switcher & Hash Deep-Link
@@ -1466,6 +1921,64 @@
             : ("当前匹配 " + shown + " 家低门槛可试水站点");
         }
       });
+    });
+  })();
+
+  // ---------- Station Peek Screenshot Lightbox ([data-shot-zoom])
+  (function () {
+    var lb = null, imgEl = null, tEl = null, mEl = null, uEl = null, xBtn = null, lastFocus = null;
+    function ensureLb() {
+      if (lb) return lb;
+      lb = document.createElement("div");
+      lb.id = "shot-lb";
+      lb.className = "shot-lb";
+      lb.setAttribute("role", "dialog");
+      lb.setAttribute("aria-modal", "true");
+      lb.setAttribute("aria-labelledby", "shot-lb-t");
+      lb.hidden = true;
+      lb.innerHTML =
+        '<div class="shot-lb-box">' +
+        '<div class="shot-lb-h"><b id="shot-lb-t"></b><button type="button" class="btn sm shot-lb-x" aria-label="关闭大图">关闭 ✕</button></div>' +
+        '<div class="shot-lb-stage"><img id="shot-lb-img" alt=""></div>' +
+        '<div class="shot-lb-f"><span id="shot-lb-m" class="muted"></span><a id="shot-lb-u" class="ext" rel="nofollow noopener" target="_blank" hidden>原站页面 →</a></div>' +
+        "</div>";
+      document.body.appendChild(lb);
+      imgEl = document.getElementById("shot-lb-img");
+      tEl = document.getElementById("shot-lb-t");
+      mEl = document.getElementById("shot-lb-m");
+      uEl = document.getElementById("shot-lb-u");
+      xBtn = lb.querySelector(".shot-lb-x");
+      xBtn.addEventListener("click", closeLb);
+      lb.addEventListener("click", function (e) { if (e.target === lb) closeLb(); });
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape" && lb && !lb.hidden) closeLb(); });
+      return lb;
+    }
+    function closeLb() {
+      if (!lb || lb.hidden) return;
+      lb.hidden = true;
+      document.body.style.overflow = "";
+      if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
+      lastFocus = null;
+    }
+    document.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("button[data-shot-zoom]") : null;
+      if (!btn) return;
+      var src = btn.getAttribute("data-src") || "";
+      if (!src || !(/^(\/|https?:\/\/)/.test(src))) return;
+      var title = btn.getAttribute("data-title") || "站内实拍快照";
+      var meta = btn.getAttribute("data-meta") || "";
+      var url = btn.getAttribute("data-url") || "";
+      ensureLb();
+      lastFocus = btn;
+      tEl.textContent = title;
+      mEl.textContent = meta;
+      imgEl.src = src;
+      imgEl.alt = title;
+      if (url && /^https?:\/\//i.test(url)) { uEl.href = url; uEl.hidden = false; }
+      else { uEl.removeAttribute("href"); uEl.hidden = true; }
+      lb.hidden = false;
+      document.body.style.overflow = "hidden";
+      xBtn.focus();
     });
   })();
 })();

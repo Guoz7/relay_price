@@ -6,6 +6,8 @@ from html import escape as E
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+import community as CMTY
+
 PUBLIC_SCHEMA_EXAMPLE = {
     "success": True,
     "data": {
@@ -46,6 +48,8 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
     else:
         channel_parts.append("GitHub Issue 模板（复制后直接发帖）")
     channel_note = "支持双通道提交：" + " 或 ".join(channel_parts) + "。"
+    if CMTY.qq_group(cfg):
+        channel_note += f"不确定怎么填，或想先聊聊再提交？也可以加入{CMTY.inline(cfg)}，{E(CMTY.tagline(cfg))}。"
     gh_btn = (
         f'<a class="btn" id="sub-gh" href="{E(gh_issues)}" target="_blank" rel="noopener" aria-disabled="true" tabindex="-1">打开 GitHub Issue</a>'
         if gh_issues else ""
@@ -63,14 +67,14 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
 </ul>
 {mined}
 <h2>二、支持的公开价格格式</h2>
-<table class="plain">
+<div class="tbl-wrap"><table class="plain">
 <thead><tr><th>系统</th><th>默认地址</th><th>说明</th></tr></thead>
 <tbody>
 <tr><td>New API</td><td><code>/api/pricing</code></td><td>按「模型倍率 × 分组倍率 × 充值比例」换算；充值比例读 <code>/api/status</code> 的公开设置。支持新版嵌套 <code>data.data</code> 结构、多分组展开与分档表达式。</td></tr>
 <tr><td>One API（旧版）</td><td><code>/api/pricing</code></td><td><code>data</code> 内含 <code>ModelRatio</code>、<code>CompletionRatio</code>、<code>ModelFixedPrice</code>、<code>GroupRatio</code>。</td></tr>
 <tr><td>VoAPI</td><td><code>/api/pricing</code></td><td><code>data.group_info</code> 与 <code>data.model_info[].price_info</code>。</td></tr>
 <tr><td>自报价格表 public-schema</td><td>任意公开地址，常用 <code>/api/public/pricing</code></td><td>适合自研系统。直接写每百万 token 的价格，币种为 <code>CNY</code> 或 <code>USD</code>。</td></tr>
-</tbody></table>
+</tbody></table></div>
 <p>public-schema 最小示例（<code>price_unit</code> 必须为 <code>per_1m_tokens</code>；<code>cache_input_price</code> 可省略；<code>"enabled": false</code> 的条目会被忽略）：</p>
 <div class="codebox"><button class="btn sm copy" type="button" data-copy="schema-ex">复制</button><pre id="schema-ex"><code>{E(example)}</code></pre></div>
 

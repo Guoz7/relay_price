@@ -414,15 +414,73 @@ def _session_fetch_pricing(
                     break
 
 
+def _sub2api_obtain_jwt(origin: str, ua: str, timeout: float, auth: dict[str, Any]) -> str | None:
+    """Refresh or login on Sub2API (`/api/v1/auth/refresh` -> `/api/v1/auth/login`) returning a fresh Bearer JWT."""
+    opener = _get_opener()
+    base_hdrs = {
+        "User-Agent": ua,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Origin": origin,
+        "Referer": f"{origin}/",
+    }
+
+    def _post(path: str, payload: dict[str, Any]) -> str | None:
+        req = urllib.request.Request(
+            f"{origin}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers=base_hdrs,
+            method="POST",
+        )
+        try:
+            with opener.open(req, timeout=timeout) as r:
+                j = _json(r.read(65536))
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(j, dict):
+            return None
+        d = j.get("data") if isinstance(j.get("data"), dict) else j
+        tok = str(d.get("access_token") or d.get("token") or "").strip()
+        return tok or None
+
+    rt = str(auth.get("refresh_token") or "").strip()
+    if rt:
+        tok = _post("/api/v1/auth/refresh", {"refresh_token": rt})
+        if tok:
+            return tok
+    email = str(auth.get("email") or auth.get("username") or "").strip()
+    pwd = str(auth.get("password") or "").strip()
+    if email and pwd:
+        return _post("/api/v1/auth/login", {"email": email, "password": pwd})
+    return None
+
+
+def _sub2api_session_fetch_pricing(
+    origin: str,
+    pricing_url: str,
+    ua: str,
+    timeout: float,
+    auth: dict[str, Any],
+    extra: dict[str, str],
+) -> tuple[int | None, bytes, str | None]:
+    tok = _sub2api_obtain_jwt(origin, ua, timeout, auth)
+    if not tok:
+        return 401, b"", "sub2api auth failed"
+    hdrs = {**extra, "Authorization": tok if tok.lower().startswith("bearer ") else f"Bearer {tok}"}
+    return _get(pricing_url, ua, timeout, hdrs)
+
+
 def fetch_one(
     domain: str,
     ua: str,
     timeout: float,
     pricing_url: str | None = None,
     auth: dict[str, Any] | None = None,
+    prev_gateway_url: str | None = None,
 ) -> dict[str, Any]:
     auth = auth or {}
-    pricing_url = auth.get("pricing_url") or pricing_url or f"https://{domain}/api/pricing"
+    default_url = f"https://{domain}/api/pricing"
+    pricing_url = auth.get("pricing_url") or pricing_url or default_url
     sp = urlsplit(pricing_url)
     origin = f"{sp.scheme}://{sp.netloc}"
     extra: dict[str, str] = {}
@@ -433,15 +491,29 @@ def fetch_one(
         extra["New-Api-User"] = str(auth["user_id"]).strip()
     if auth.get("cookie"):
         extra["Cookie"] = str(auth["cookie"]).strip()
+    is_sub2_auth = str(auth.get("system") or "").lower() == "sub2api" or "/api/v1/" in pricing_url
     has_login = bool(str(auth.get("username") or "").strip() and str(auth.get("password") or "").strip())
+    has_sub2_login = bool(
+        str(auth.get("refresh_token") or "").strip()
+        or (str(auth.get("email") or auth.get("username") or "").strip() and str(auth.get("password") or "").strip())
+    )
     t0 = time.time()
     st_code, st_body, st_err = _get(f"{origin}/api/status", ua, timeout)
     status = None
     sj = _json(st_body) if st_body else None
     if isinstance(sj, dict):
         status = sj.get("data") if isinstance(sj.get("data"), dict) else sj
-    if st_code is None and not auth and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
+    if st_code is None and not auth and not prev_gateway_url and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
         pr_code, pr_body, pr_err = None, b"", st_err
+    elif is_sub2_auth:
+        if extra:
+            pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra)
+            if pr_code == 401 and has_sub2_login:
+                pr_code, pr_body, pr_err = _sub2api_session_fetch_pricing(origin, pricing_url, ua, timeout, auth, extra)
+        elif has_sub2_login:
+            pr_code, pr_body, pr_err = _sub2api_session_fetch_pricing(origin, pricing_url, ua, timeout, auth, extra)
+        else:
+            pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout)
     elif not extra and has_login:
         pr_code, pr_body, pr_err = _session_fetch_pricing(
             origin, pricing_url, ua, timeout, str(auth["username"]), str(auth["password"])
@@ -456,14 +528,38 @@ def fetch_one(
     system = None
     pj = _json(pr_body) if pr_body else None
     ad = adapters.adapt(pj) if pj is not None else None
-    if ad is None and pr_code == 404 and not auth and pricing_url == f"https://{domain}/api/pricing":
-        pc2, pb2, pe2 = _get(f"{origin}/api/v1/model-plaza", ua, timeout)
-        pj2 = _json(pb2) if pb2 else None
-        ad2 = adapters.adapt(pj2) if pj2 is not None else None
-        if ad2 is not None:
-            ad = ad2
-            pr_code, pr_body, pr_err = pc2, pb2, pe2
-            pricing_url = f"{origin}/api/v1/model-plaza"
+    if ad is None and (
+        is_sub2_auth
+        or (
+            pricing_url == default_url
+            and (pr_code in (None, 404) or (pr_code == 200 and pj is None) or prev_gateway_url is not None)
+        )
+    ):
+        cand_origins = [origin]
+        safe_gw = _safe_public_url(prev_gateway_url)
+        if safe_gw:
+            gsp = urlsplit(safe_gw)
+            gorig = f"{gsp.scheme}://{gsp.netloc}"
+            if gorig not in cand_origins:
+                cand_origins.append(gorig)
+        for cand_orig in cand_origins:
+            for ep_path in ("/api/v1/model-plaza", "/api/v1/pricing/models", "/api/v1/channels/available"):
+                cand_url = f"{cand_orig}{ep_path}"
+                if cand_url == pricing_url:
+                    continue
+                pc2, pb2, pe2 = _get(cand_url, ua, timeout, extra) if extra else _get(cand_url, ua, timeout)
+                if pc2 == 401 and (has_sub2_login or is_sub2_auth):
+                    pc2, pb2, pe2 = _sub2api_session_fetch_pricing(cand_orig, cand_url, ua, timeout, auth, extra)
+                pj2 = _json(pb2) if pb2 else None
+                ad2 = adapters.adapt(pj2) if pj2 is not None else None
+                if ad2 is not None:
+                    ad = ad2
+                    pr_code, pr_body, pr_err = pc2, pb2, pe2
+                    pricing_url = cand_url
+                    origin = cand_orig
+                    break
+            if ad is not None:
+                break
     if ad is not None:
         pricing, st_override, system = ad
         if system == "sub2api" and not status:
@@ -774,16 +870,44 @@ def _slim_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
 
     ann = status.get("announcements")
     if isinstance(ann, list):
+        def _clean_ann_txt(raw: Any, limit: int) -> str:
+            s = str(raw or "")
+            if not s:
+                return ""
+            s = html_mod.unescape(s)
+            s = re_.sub(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", " ", s, flags=re_.I | re_.S)
+            s = re_.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+            s = re_.sub(r"<[^>]+>", " ", s)
+            s = re_.sub(r"\b(?:sk-[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,})\b", "[已脱敏]", s)
+            s = re_.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[已脱敏]", s)
+            s = re_.sub(r"https?://\S+", "", s, flags=re_.I)
+            s = re_.sub(r"[#>*`~_]+", " ", s)
+            s = re_.sub(r"\s+", " ", s).strip()
+            return (s[: limit - 1].rstrip() + "…") if len(s) > limit else s
+
         dates: list[str] = []
+        ann_items: list[tuple[str, dict[str, str]]] = []
         for it in ann:
             if not isinstance(it, dict):
                 continue
-            pd = str(it.get("publishDate") or it.get("publish_date") or "").strip()
+            pd = str(it.get("publishDate") or it.get("publish_date") or it.get("date") or "").strip()
             m_dt = re_.match(r"^(20[2-3]\d-\d{2}-\d{2})(?:$|[^0-9])", pd)
-            if m_dt:
-                dates.append(m_dt.group(1))
+            dt_s = m_dt.group(1) if m_dt else ""
+            if dt_s:
+                dates.append(dt_s)
+            title = _clean_ann_txt(it.get("title") or "", 80)
+            excerpt = _clean_ann_txt(it.get("content") or it.get("excerpt") or "", 180)
+            if not title and not excerpt:
+                continue
+            kind = str(it.get("type") or "info").lower()
+            if kind not in ("warning", "danger", "error", "success", "info", "ongoing"):
+                kind = "info"
+            ann_items.append((dt_s, {"date": dt_s, "title": title or excerpt[:48], "excerpt": excerpt, "type": kind}))
         if dates:
             out["last_announcement_at"] = max(dates)
+        if ann_items:
+            ann_items.sort(key=lambda pair: pair[0], reverse=True)
+            out["announcements"] = [obj for _, obj in ann_items[:3]]
 
     faq = status.get("faq")
     if isinstance(faq, list) and faq:
@@ -801,7 +925,7 @@ def _fetch_one_with_gateway(
     prev_gateway_ok: bool = False,
     prev_gateway_url: str | None = None,
 ) -> dict[str, Any]:
-    res = fetch_one(domain, ua, timeout, pricing_url, auth)
+    res = fetch_one(domain, ua, timeout, pricing_url, auth, prev_gateway_url=prev_gateway_url)
     if res.get("pricing") is None and res.get("pricing_http") not in (401, 403) and prev_gateway_ok:
         gw_host = urlsplit(str(prev_gateway_url or "")).hostname
         res["gateway"] = verify_gateway(domain, ua, timeout, first_res=res, extra_hosts=[gw_host] if gw_host else None)
@@ -859,6 +983,11 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 st["consecutive_failures"] = 0
                 st["last_error"] = None
                 st.pop("last_gateway_ok", None)
+                pu = str(res.get("pricing_url") or "")
+                if pu:
+                    psp = urlsplit(pu)
+                    if psp.hostname and norm_domain(psp.hostname) != norm_domain(d):
+                        st["last_gateway_url"] = f"{psp.scheme}://{psp.netloc}"
                 snap = {
                     "domain": d,
                     "fetched_at": res["fetched_at"],

@@ -948,6 +948,26 @@ def station_billing_meta(domain: str, status: dict[str, Any] | None, price: floa
     laa = str(st.get("last_announcement_at") or "").strip()
     if re.match(r"^20[2-3]\d-\d{2}-\d{2}$", laa):
         out["last_announcement_at"] = laa
+    anns = st.get("announcements")
+    if isinstance(anns, list) and anns:
+        clean_anns: list[dict[str, str]] = []
+        for it in anns:
+            if not isinstance(it, dict):
+                continue
+            title = str(it.get("title") or "").strip()[:80]
+            excerpt = str(it.get("excerpt") or it.get("content") or "").strip()[:180]
+            if not title and not excerpt:
+                continue
+            dt_s = str(it.get("date") or it.get("publishDate") or it.get("publish_date") or "").strip()
+            m_dt = re.match(r"^(20[2-3]\d-\d{2}-\d{2})", dt_s)
+            kind = str(it.get("type") or "info").lower()
+            if kind not in ("warning", "danger", "error", "success", "info", "ongoing"):
+                kind = "info"
+            clean_anns.append({"date": m_dt.group(1) if m_dt else "", "title": title or excerpt[:48], "excerpt": excerpt, "type": kind})
+            if len(clean_anns) >= 3:
+                break
+        if clean_anns:
+            out["announcements"] = clean_anns
     for sk in ("status_page_url", "logo"):
         su = sanitize_station_url(st.get(sk), domain)
         if su:

@@ -59,7 +59,7 @@ const VERIF_SOURCES = {
 };
 
 function renderStage0Html(dom, rec, meta) {
-  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst, verif?]
+  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst, verif?, shots?]
   const rawName = String(rec[0] || "").trim();
   const normName = rawName.replace(/[\s_-]+/g, " ").toLowerCase();
   const name = (!rawName || GENERIC_NAMES.has(normName)) ? dom : rawName;
@@ -69,6 +69,8 @@ function renderStage0Html(dom, rec, meta) {
   const gwUrl = String(rec[4] || ("https://" + dom));
   const lastAt = String(rec[5] || "—");
   const verif = Array.isArray(rec[6]) ? rec[6] : null;
+  const shots = Array.isArray(rec[7]) ? rec[7] : [];
+  const shotsBase = String(meta.shots_base || "/shots").replace(/\/+$/, "");
   let verifHtml = "";
   if (verif && verif[0]) {
     const vm = VERIF_LABELS[verif[0]] || [verif[0], ""];
@@ -80,6 +82,48 @@ function renderStage0Html(dom, rec, meta) {
       ? ` <a class="ext" href="${esc(pUrl)}" target="_blank" rel="noopener noreferrer nofollow">查看原证明 →</a>`
       : "";
     verifHtml = `<div class="callout"><p><b>最新已存验证证明（按最新保留）：</b> <span class="badge ${esc(vm[1])}">${esc(vm[0])}</span> <b>${esc(srcLbl)}</b>${dt ? ` · ${esc(dt)}` : ""}${pLink}</p><p>${esc(sum)}</p></div>`;
+  }
+  let peekBtn = "";
+  let shotsDrawer = "";
+  if (shots.length) {
+    const cards = [];
+    let firstCapDate = "";
+    for (const sh of shots.slice(0, 3)) {
+      if (!Array.isArray(sh) || !sh[0]) continue;
+      const rel = String(sh[0]).replace(/\\/g, "/");
+      if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.webp$/.test(rel)) continue;
+      const lbl = String(sh[1] || "模型广场实拍");
+      const w = Math.max(320, Math.min(2560, Number(sh[2] || 1280)));
+      const h = Math.max(200, Math.min(1600, Number(sh[3] || 800)));
+      const isPub = String(sh[4] || "public") === "public";
+      const cap = String(sh[5] || "");
+      const sUrl = String(sh[6] || "");
+      const safeUrl = (sUrl.startsWith("https://") || sUrl.startsWith("http://")) ? sUrl : "";
+      const note = String(sh[7] || "");
+      const src = `${shotsBase}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+      const metaTxt = (cap ? `实拍于 ${cap}（北京时间）` : "站内实拍") + (note ? ` · ${note}` : "");
+      const ext = safeUrl ? `<a class="ext" href="${esc(safeUrl)}" rel="nofollow noopener" target="_blank">原站页面 →</a>` : "";
+      if (!peekBtn) {
+        firstCapDate = cap.slice(0, 10);
+        peekBtn = ` <button type="button" class="peek-btn" data-shot-zoom data-src="${esc(src)}" data-title="${esc(dom + " · " + lbl)}" data-meta="${esc(metaTxt)}" data-url="${esc(safeUrl)}" aria-label="免登录查看 ${esc(dom)} 站内实拍">站内实拍</button>`;
+      }
+      cards.push(
+        `<figure class="shot-card">` +
+        `<div class="shot-h"><span class="shot-lbl">${esc(lbl)}</span><span class="shot-auth ${isPub ? "ok" : "info"}">${isPub ? "公开页实拍" : "脱敏实拍"}</span></div>` +
+        `<button type="button" class="shot-thumb" data-shot-zoom data-src="${esc(src)}" data-title="${esc(dom + " · " + lbl)}" data-meta="${esc(metaTxt)}" data-url="${esc(safeUrl)}" aria-label="放大查看 ${esc(dom)} ${esc(lbl)}">` +
+        `<img loading="lazy" decoding="async" width="${w}" height="${h}" src="${esc(src)}" alt="${esc(dom + " " + lbl)}">` +
+        `<span class="shot-zoom-pill" aria-hidden="true">点击放大</span></button>` +
+        `<figcaption class="shot-foot"><span class="shot-ts">${cap ? `实拍于 ${esc(cap)}` : "站内页面实拍"}</span>${ext}</figcaption>` +
+        `</figure>`
+      );
+    }
+    if (cards.length) {
+      const dtPart = firstCapDate ? ` · 实拍于 ${esc(firstCapDate)}` : "";
+      shotsDrawer =
+        `<details class="groups peek-fold"><summary>站内实拍快照（点击展开${dtPart}）</summary>` +
+        `<div class="peek-wrap"><div class="peek-block peek-shots"><div class="shot-grid${cards.length === 1 ? " single" : ""}">${cards.join("")}</div>` +
+        `<p class="peek-note muted">仅作拍摄当时页面留证，已自动脱敏处理；最新信息请以原站为准。</p></div></div></details>`;
+    }
   }
 
   const sysTxt = SYS_LABELS[sysKey] || "";
@@ -132,13 +176,14 @@ function renderStage0Html(dom, rec, meta) {
   <p class="eyebrow">站点档案 · Stage 0 · 仅建档</p>
   <h1>${esc(name)} 靠谱吗？ <small>仅建档 · 未公开报价</small></h1>
   <p class="lead"><span class="stage s0">Stage 0 · 仅建档</span>${sysBadge} <span class="badge warn">${esc(reason)}</span></p>
-  <p class="st-meta"><a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">上传我的 Key 测这家站 →</a> <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问原站 →</a></p>
+  <p class="st-meta"><a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">上传我的 Key 测这家站 →</a> <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问原站 →</a>${peekBtn}</p>
 </section>
 ${verifHtml}
 <div class="callout">
   <p><b>为什么这里没有公开价目表？</b> 本站只采集匿名只读公开价格接口，绝不登录或绕过验证码/WAF。最近一次巡检（${esc(lastAt)} 北京时间）确认 <code>${esc(gwUrl)}</code> 属于 <b>${esc(sysTxt || "中转站")}</b>，但未开放匿名报价，因此按 <b>Stage 0</b> 保留基础档案，不参与价格对比和榜单评分。</p>
   <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>
 </div>
+${shotsDrawer}
 </main>
 <footer class="foot">
   <div class="wrap">

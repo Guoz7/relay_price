@@ -33,6 +33,7 @@ SMOKE = {  # path -> text that must appear
     "/scenes/gemini-image/": "Gemini",
     "/submit/": 'id="sub-form"',
     "/trial/": 'id="trial-app"',
+    "/start/": 'id="start-app"',
     "/trust/": 'id="trust-app"',
     "/stations/": "<table",
     "/model/gpt-6-astra/": "gpt-6-astra",
@@ -157,6 +158,7 @@ def check_plain_language(dist: Path, sample: int = 40) -> list[str]:
         dist / "compare" / "index.html",
         dist / "trial" / "index.html",
         dist / "trust" / "index.html",
+        dist / "start" / "index.html",
     ]
     site_pages = sorted((dist / "site").glob("*/index.html")) if (dist / "site").exists() else []
     if site_pages:
@@ -196,6 +198,25 @@ def check_fonts(dist: Path) -> list[str]:
     return errs
 
 
+def check_shots(dist: Path) -> list[str]:
+    """Validate copied local WebP shots under dist/shots/ (valid RIFF/WEBP header, no non-WebP leaks)."""
+    shots_dir = dist / "shots"
+    if not shots_dir.is_dir():
+        return []
+    errs: list[str] = []
+    for f in shots_dir.rglob("*"):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(dist).as_posix()
+        if f.suffix.lower() != ".webp":
+            errs.append(f"{rel}: unexpected non-webp file under shots/")
+            continue
+        hdr = f.read_bytes()[:12]
+        if len(hdr) < 12 or hdr[:4] != b"RIFF" or hdr[8:12] != b"WEBP":
+            errs.append(f"{rel}: invalid webp header")
+    return errs
+
+
 def check_files() -> list[str]:
     errs: list[str] = []
     pages = list(DIST.rglob("*.html"))
@@ -209,7 +230,7 @@ def check_files() -> list[str]:
                 noindex_paths.add(ni)
     try:
         locs = [e.text or "" for e in ET.parse(DIST / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-        for req in ("/submit/", "/scenes/", "/scenes/claude-code/", "/calc/", "/verify/", "/trial/", "/trust/", "/compare/", "/en/"):
+        for req in ("/submit/", "/scenes/", "/scenes/claude-code/", "/calc/", "/verify/", "/trial/", "/trust/", "/compare/", "/en/", "/start/"):
             if not any(x.endswith(req) for x in locs):
                 errs.append(f"sitemap.xml: {req} missing")
         if any("example.com" in x for x in locs):
@@ -260,6 +281,7 @@ def check_files() -> list[str]:
     errs += check_zero_download(DIST)
     errs += check_plain_language(DIST)
     errs += check_fonts(DIST)
+    errs += check_shots(DIST)
     llms = (DIST / "llms.txt").read_text(encoding="utf-8")
     if "/compare/" not in llms:
         errs.append("llms.txt: /compare/ missing")

@@ -194,77 +194,269 @@ def _add_group_entry(
     ent["group_price"][g] = entry
 
 
-def sub2api(j: Any) -> Result | None:
-    """Sub2API `/api/v1/model-plaza`: supports both Schema A (`data.models`) and Schema B (`data.groups[].models`)."""
-    d = j.get("data") if isinstance(j, dict) else None
-    if not (isinstance(d, dict) and isinstance(d.get("groups"), list)):
+def _sub2api_token_or_call_entry(
+    *,
+    mode: str,
+    mult: float,
+    ip_tok: float | None = None,
+    op_tok: float | None = None,
+    cr_tok: float | None = None,
+    cw_tok: float | None = None,
+    req_p: float | None = None,
+    img_out: float | None = None,
+    per_1m_in: float | None = None,
+    per_1m_out: float | None = None,
+    per_1m_cr: float | None = None,
+    per_1m_cw: float | None = None,
+) -> dict[str, Any] | None:
+    if mode == "token":
+        in_u = per_1m_in if per_1m_in is not None else (ip_tok * 1_000_000.0 if ip_tok is not None else None)
+        if in_u is None:
+            return None
+        out_u = per_1m_out if per_1m_out is not None else (op_tok * 1_000_000.0 if op_tok is not None else None)
+        cr_u = per_1m_cr if per_1m_cr is not None else (cr_tok * 1_000_000.0 if cr_tok is not None else None)
+        cw_u = per_1m_cw if per_1m_cw is not None else (cw_tok * 1_000_000.0 if cw_tok is not None else None)
+        if in_u > 0 or (out_u is not None and out_u > 0):
+            if in_u <= 0:
+                return None
+            out_val = out_u if (out_u is not None and out_u >= 0) else in_u
+            entry: dict[str, Any] = {
+                "type": 0,
+                "price": in_u / 2.0,
+                "group_ratio": mult,
+                "completion_ratio": out_val / in_u,
+            }
+            if cr_u is not None and cr_u >= 0:
+                entry["cache_hits_ratio"] = cr_u / in_u
+            if cw_u is not None and cw_u > 0:
+                entry["cache_creation_ratio"] = cw_u / in_u
+            return entry
+    call_p = req_p if (req_p is not None and req_p > 0) else img_out
+    if call_p is not None and call_p > 0:
+        return {"type": 1, "price": call_p, "group_ratio": mult}
+    return None
+
+
+def _sub2api_nested_groups(d: dict[str, Any], plat_map: dict[str, str]) -> Result | None:
+    """Schema B / B2: `groups[i].models` with `pricing`, `display_pricing`, or `official_pricing`."""
+    gr: dict[str, float] = {}
+    ug: dict[str, str] = {}
+    by_model: dict[str, dict[str, Any]] = {}
+    for g in d["groups"]:
+        if not isinstance(g, dict):
+            continue
+        gname = str(g.get("name") or g.get("id") or "default").strip() or "default"
+        raw_umult = g.get("user_rate_multiplier")
+        mult = _num(raw_umult) if raw_umult is not None else _num(g.get("rate_multiplier"))
+        if mult is None:
+            mult = _num(g.get("rate_multiplier"))
+        r = mult if (mult is not None and mult >= 0) else 1.0
+        desc = str(g.get("description") or "").strip()
+        gr[gname] = r
+        ug[gname] = desc
+        ep_default = plat_map.get(str(g.get("platform") or "").lower())
+        for m in g.get("models") or []:
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or m.get("model_id") or "").strip()
+            pr = next((m.get(k) for k in ("pricing", "display_pricing") if isinstance(m.get(k), dict)), None)
+            if pr is None and mult is not None and isinstance(m.get("official_pricing"), dict):
+                pr = m["official_pricing"]
+            if not name or not pr:
+                continue
+            ep = plat_map.get(str(m.get("platform") or "").lower()) or ep_default
+            eps = [ep] if ep else None
+            mode = str(pr.get("billing_mode") or "token").lower()
+            src = pr
+            if _num(src.get("input_price")) is None and _num(src.get("per_request_price")) is None:
+                ivs = src.get("intervals")
+                if isinstance(ivs, list) and ivs and isinstance(ivs[0], dict):
+                    src = ivs[0]
+            entry = _sub2api_token_or_call_entry(
+                mode="token" if mode in ("token", "") else mode,
+                mult=r,
+                ip_tok=_num(src.get("input_price")),
+                op_tok=_num(src.get("output_price")),
+                cr_tok=_num(src.get("cache_read_price")),
+                cw_tok=_num(src.get("cache_write_price")),
+                req_p=_num(src.get("per_request_price")),
+                img_out=_num(src.get("image_output_price")),
+            )
+            if entry is not None:
+                _add_group_entry(by_model, gr, ug, name, gname, r, desc, entry, eps)
+    rows = list(by_model.values())
+    if not rows:
         return None
+    cur = str(d.get("currency") or (d.get("config") or {}).get("default_currency") or "").upper()
+    st = {"price": 1.0, "quota_display_type": "CNY", "quota_per_unit": 500000} if cur == "CNY" else {"quota_per_unit": 500000}
+    return {"data": rows, "group_ratio": gr, "usable_group": ug}, st, "sub2api"
+
+
+def _sub2api_items_plaza(d: dict[str, Any], plat_map: dict[str, str]) -> Result | None:
+    """Schema C (`data.items`): flattened Sub2API plaza rows with pre-computed `sale_*_cny_per_million`."""
+    items = d.get("items")
+    if not isinstance(items, list) or not any(isinstance(it, dict) and "sale_input_cny_per_million" in it for it in items):
+        return None
+    gr: dict[str, float] = {}
+    ug: dict[str, str] = {}
+    by_model: dict[str, dict[str, Any]] = {}
+    for it in items:
+        if not isinstance(it, dict) or it.get("pricing_available") is False:
+            continue
+        name = str(it.get("model_id") or it.get("display_name") or it.get("name") or "").strip()
+        if not name:
+            continue
+        gname = str(it.get("group_name") or it.get("group_id") or "default").strip() or "default"
+        desc = str(it.get("group_description") or "").strip()
+        ep = plat_map.get(str(it.get("platform") or "").lower())
+        entry = _sub2api_token_or_call_entry(
+            mode="token",
+            mult=1.0,
+            per_1m_in=_num(it.get("sale_input_cny_per_million")),
+            per_1m_out=_num(it.get("sale_output_cny_per_million")),
+            per_1m_cr=_num(it.get("sale_cache_read_cny_per_million")),
+            per_1m_cw=_num(it.get("sale_cache_write_cny_per_million")),
+        )
+        if entry is not None:
+            _add_group_entry(by_model, gr, ug, name, gname, 1.0, desc, entry, [ep] if ep else None)
+    rows = list(by_model.values())
+    if not rows:
+        return None
+    return {"data": rows, "group_ratio": gr, "usable_group": ug}, {"price": 1.0, "quota_display_type": "CNY", "quota_per_unit": 500000}, "sub2api"
+
+
+def _sub2api_flat_models(d: dict[str, Any], plat_map: dict[str, str]) -> Result | None:
+    """Schema D/E (`data.models` with `input_usd_per_million` or `pricing.input_per_million`), skipping ungrouped reference lists."""
+    models = d.get("models")
+    if not isinstance(models, list) or not models:
+        return None
+    if d.get("pricing_basis") == "system_reference" and not (d.get("groups") or []):
+        return None
+    gr: dict[str, float] = {}
+    ug: dict[str, str] = {}
+    by_model: dict[str, dict[str, Any]] = {}
+    default_g = "default"
+    raw_groups = d.get("groups") if isinstance(d.get("groups"), list) else []
+    if len(raw_groups) == 1 and isinstance(raw_groups[0], dict):
+        default_g = str(raw_groups[0].get("name") or raw_groups[0].get("id") or "default").strip() or "default"
+    cur_hint = str(d.get("currency") or "").upper()
+    saw_usd = False
+    saw_cny = cur_hint == "CNY"
+    for m in models:
+        if not isinstance(m, dict):
+            continue
+        name = str(m.get("model_id") or m.get("name") or m.get("id") or "").strip()
+        if not name:
+            continue
+        pr = m.get("pricing") if isinstance(m.get("pricing"), dict) else None
+        ep = plat_map.get(str(m.get("platform") or m.get("provider") or "").lower())
+        entry: dict[str, Any] | None = None
+        if "input_usd_per_million" in m or "starting_unit_usd" in m or "billing_unit" in m:
+            saw_usd = True
+            unit = str(m.get("billing_unit") or "token").lower()
+            entry = _sub2api_token_or_call_entry(
+                mode="token" if unit == "token" else "call",
+                mult=1.0,
+                per_1m_in=_num(m.get("input_usd_per_million")),
+                per_1m_out=_num(m.get("output_usd_per_million")),
+                per_1m_cr=_num(m.get("cache_read_usd_per_million")),
+                per_1m_cw=_num(m.get("cache_write_usd_per_million")),
+                req_p=_num(m.get("starting_unit_usd")),
+            )
+        elif pr and ("input_per_million" in pr or "amount" in pr):
+            if str(pr.get("status") or "available").lower() not in ("available", "active", ""):
+                continue
+            mc = str(pr.get("currency") or cur_hint or "").upper()
+            if mc == "CNY":
+                saw_cny = True
+            elif mc == "USD":
+                saw_usd = True
+            bm = str(pr.get("billing_mode") or "token").lower()
+            entry = _sub2api_token_or_call_entry(
+                mode=bm,
+                mult=1.0,
+                per_1m_in=_num(pr.get("input_per_million")),
+                per_1m_out=_num(pr.get("output_per_million")),
+                per_1m_cr=_num(pr.get("cache_read_per_million")),
+                per_1m_cw=_num(pr.get("cache_write_per_million")),
+                req_p=_num(pr.get("amount")),
+            )
+        if entry is not None:
+            _add_group_entry(by_model, gr, ug, name, default_g, 1.0, "", entry, [ep] if ep else None)
+    rows = list(by_model.values())
+    if not rows:
+        return None
+    st: dict[str, Any] = {"quota_per_unit": 500000}
+    if saw_cny and not saw_usd:
+        st.update({"price": 1.0, "quota_display_type": "CNY"})
+    else:
+        st["quota_display_type"] = "USD"
+    return {"data": rows, "group_ratio": gr, "usable_group": ug}, st, "sub2api"
+
+
+def _sub2api_channels_available(channels: list[Any], plat_map: dict[str, str]) -> Result | None:
+    """Schema F (`/api/v1/channels/available`): `data[].platforms[].{groups, supported_models}`."""
+    flat_groups: list[dict[str, Any]] = []
+    for ch in channels:
+        if not isinstance(ch, dict):
+            continue
+        ch_name = str(ch.get("name") or "").strip()
+        ch_desc = str(ch.get("description") or "").strip()
+        for plat in ch.get("platforms") or []:
+            if not isinstance(plat, dict):
+                continue
+            models = plat.get("supported_models")
+            if not isinstance(models, list) or not models:
+                continue
+            groups = [g for g in (plat.get("groups") or []) if isinstance(g, dict)]
+            if not groups:
+                groups = [{
+                    "name": ch_name or str(plat.get("platform") or "default"),
+                    "platform": plat.get("platform"),
+                    "rate_multiplier": 1.0,
+                    "description": ch_desc,
+                }]
+            for g in groups:
+                item = dict(g)
+                item.setdefault("platform", plat.get("platform"))
+                if ch_desc and not item.get("description"):
+                    item["description"] = ch_desc
+                item["models"] = models
+                flat_groups.append(item)
+    if not flat_groups:
+        return None
+    return _sub2api_nested_groups({"groups": flat_groups}, plat_map)
+
+
+def sub2api(j: Any) -> Result | None:
+    """Sub2API `/api/v1/model-plaza` & `/api/v1/channels/available`: Schemas A..F."""
+    d = j.get("data") if isinstance(j, dict) else None
+    plat_map = {"anthropic": "anthropic", "openai": "openai", "gemini": "gemini"}
+    if isinstance(d, list):
+        return _sub2api_channels_available(d, plat_map)
+    if not isinstance(d, dict):
+        return None
+    if isinstance(d.get("groups"), list) and any(isinstance(g, dict) and isinstance(g.get("models"), list) and g["models"] for g in d["groups"]):
+        res = _sub2api_nested_groups(d, plat_map)
+        if res is not None:
+            return res
+    if isinstance(d.get("items"), list):
+        res = _sub2api_items_plaza(d, plat_map)
+        if res is not None:
+            return res
+    if not isinstance(d.get("groups"), list):
+        return _sub2api_flat_models(d, plat_map)
     gr: dict[str, float] = {}
     ug: dict[str, str] = {}
     id_to_group: dict[Any, str] = {}
     by_model: dict[str, dict[str, Any]] = {}
-    plat_map = {"anthropic": "anthropic", "openai": "openai", "gemini": "gemini"}
-
-    # Schema B: nested `groups[i].models` with per-token USD `pricing: {billing_mode, input_price, output_price, ...}`
-    has_nested = any(isinstance(g, dict) and isinstance(g.get("models"), list) and g["models"] for g in d["groups"])
-    if has_nested:
-        for g in d["groups"]:
-            if not isinstance(g, dict):
-                continue
-            gname = str(g.get("name") or g.get("id") or "default").strip() or "default"
-            mult = _num(g.get("rate_multiplier"))
-            r = mult if (mult is not None and mult >= 0) else 1.0
-            desc = str(g.get("description") or "").strip()
-            gr[gname] = r
-            ug[gname] = desc
-            ep_default = plat_map.get(str(g.get("platform") or "").lower())
-            for m in g.get("models") or []:
-                if not isinstance(m, dict):
-                    continue
-                name = str(m.get("name") or m.get("model_id") or "").strip()
-                pr = m.get("pricing") if isinstance(m.get("pricing"), dict) else None
-                if not name or not pr:
-                    continue
-                ep = plat_map.get(str(m.get("platform") or "").lower()) or ep_default
-                eps = [ep] if ep else None
-                mode = str(pr.get("billing_mode") or "token").lower()
-                ip_tok = _num(pr.get("input_price"))
-                op_tok = _num(pr.get("output_price"))
-                cr_tok = _num(pr.get("cache_read_price"))
-                cw_tok = _num(pr.get("cache_write_price"))
-                req_p = _num(pr.get("per_request_price"))
-                img_out = _num(pr.get("image_output_price"))
-                entry: dict[str, Any] | None = None
-                if mode == "token" and ip_tok is not None and ip_tok > 0:
-                    in_usd = ip_tok * 1_000_000.0
-                    out_usd = (op_tok * 1_000_000.0) if (op_tok is not None and op_tok >= 0) else in_usd
-                    entry = {
-                        "type": 0,
-                        "price": in_usd / 2.0,
-                        "group_ratio": r,
-                        "completion_ratio": (out_usd / in_usd) if in_usd > 0 else 1.0,
-                    }
-                    if cr_tok is not None and cr_tok >= 0 and in_usd > 0:
-                        entry["cache_hits_ratio"] = (cr_tok * 1_000_000.0) / in_usd
-                    if cw_tok is not None and cw_tok > 0 and in_usd > 0:
-                        entry["cache_creation_ratio"] = (cw_tok * 1_000_000.0) / in_usd
-                elif (req_p is not None and req_p > 0) or (img_out is not None and img_out > 0):
-                    call_p = req_p if (req_p is not None and req_p > 0) else img_out
-                    if call_p is not None and call_p > 0:
-                        entry = {"type": 1, "price": call_p, "group_ratio": r}
-                if entry is not None:
-                    _add_group_entry(by_model, gr, ug, name, gname, r, desc, entry, eps)
-        rows = list(by_model.values())
-        if not rows:
-            return None
-        return {"data": rows, "group_ratio": gr, "usable_group": ug}, {"quota_per_unit": 500000}, "sub2api"
 
     # Schema A: top-level `models` array (`model_id`, `input_price` per 1M tokens)
     if not isinstance(d.get("models"), list):
         return None
     models = d["models"]
     if not any(isinstance(m, dict) and "model_id" in m and ("pricing_type" in m or "input_price" in m) for m in models):
-        return None
+        return _sub2api_flat_models(d, plat_map)
     for g in d["groups"]:
         if not isinstance(g, dict):
             continue
@@ -324,7 +516,101 @@ def sub2api(j: Any) -> Result | None:
     return {"data": rows, "group_ratio": gr, "usable_group": ug}, status, "sub2api"
 
 
-ADAPTERS = (newapi, voapi, sub2api, legacy_ratio_maps, public_schema, openrouter)
+def gateway_models(j: Any) -> Result | None:
+    """Custom API-gateway `/api/pricing` JSON schemas (CodeFlow, ApiVai, TokModel, MassiveTokens, Flint, CreditSwap, iTokens, Apiarium, TokenWay)."""
+    if not isinstance(j, dict):
+        return None
+    # Variant 1: top-level or `data`-wrapped list under `models` (or `data` dict w/ `models`)
+    d = j.get("data") if isinstance(j.get("data"), dict) and isinstance(j["data"].get("models"), list) else j
+    models = d.get("models") if isinstance(d, dict) and isinstance(d.get("models"), list) else None
+    rows: list[dict[str, Any]] = []
+    status: dict[str, Any] = {"quota_display_type": "USD", "quota_per_unit": 500000}
+    if models:
+        cny_per_usd = _num(d.get("cnyPerUsd"))
+        qpu = _num(d.get("quotaPerUsd")) or 500000
+        cur_top = str(d.get("currency") or "").upper()
+        is_fx_cny = isinstance(d.get("fx"), dict) and "vendors" in d
+        if cny_per_usd is not None and cny_per_usd > 0:
+            status = {"price": float(cny_per_usd), "quota_per_unit": int(qpu), "quota_display_type": "USD"}
+        elif cur_top == "CNY" or is_fx_cny:
+            status = {"price": 1.0, "quota_per_unit": int(qpu), "quota_display_type": "CNY"}
+        for m in models:
+            if not isinstance(m, dict) or m.get("active") is False or m.get("enabled") is False:
+                continue
+            name = str(m.get("model") or m.get("id") or m.get("name") or "").strip()
+            if not name:
+                continue
+            ip = op = cr = cw = None
+            if isinstance(m.get("usd_per_mtok"), dict):
+                u = m["usd_per_mtok"]
+                ip, op = _num(u.get("input")), _num(u.get("output"))
+                cr = _num(u.get("cache_read"))
+                cw = _num(u.get("cache_write_5m")) or _num(u.get("cache_write"))
+            elif is_fx_cny and isinstance(m.get("price") or m.get("standard"), dict):
+                pobj = m.get("price") if isinstance(m.get("price"), dict) else m["standard"]
+                ip, op = _num(pobj.get("input")), _num(pobj.get("output"))
+                cr, cw = _num(pobj.get("cacheRead")), _num(pobj.get("cacheWrite"))
+            elif "usd_per_1m_input" in m:
+                ip, op = _num(m.get("usd_per_1m_input")), _num(m.get("usd_per_1m_output"))
+            elif "inputPricePerMillionTokens" in m:
+                ip, op = _num(m.get("inputPricePerMillionTokens")), _num(m.get("outputPricePerMillionTokens"))
+                cr = _num(m.get("cachedInputPricePerMillionTokens"))
+                cw = _num(m.get("cacheWritePricePerMillionTokens"))
+            elif "inputPrice" in m:
+                ip, op = _num(m.get("inputPrice")), _num(m.get("outputPrice"))
+                cr = _num(m.get("cacheRead")) if m.get("cacheRead") is not None else _num(m.get("cachedInputPrice"))
+                cw = _num(m.get("cacheWrite"))
+                if ip is not None and 0 < ip < 1e-4:
+                    ip *= 1_000_000.0
+                    op = (op * 1_000_000.0) if op is not None else None
+                    cr = (cr * 1_000_000.0) if cr is not None else None
+                    cw = (cw * 1_000_000.0) if cw is not None else None
+            elif ("input_price" in m or "input" in m) and str(d.get("unit") or "").lower() in ("1m tokens", "per_million_tokens"):
+                ip = _num(m.get("input_price")) if m.get("input_price") is not None else _num(m.get("input"))
+                op = _num(m.get("output_price")) if m.get("output_price") is not None else _num(m.get("output"))
+                cr = _num(m.get("cache_read_price")) if m.get("cache_read_price") is not None else _num(m.get("cached"))
+                cw = _num(m.get("cache_write_price"))
+            if ip is None or ip <= 0:
+                continue
+            row: dict[str, Any] = {
+                "model_name": name,
+                "quota_type": 0,
+                "model_ratio": ip / 2.0,
+                "completion_ratio": (op / ip) if (op is not None and op >= 0) else 1.0,
+                "enable_groups": ["default"],
+            }
+            if cr is not None and cr >= 0:
+                row["cache_ratio"] = cr / ip
+            if cw is not None and cw > 0:
+                row["create_cache_ratio"] = cw / ip
+            rows.append(row)
+    elif isinstance(j.get("data"), list) and j["data"] and isinstance(j["data"][0], dict) and "input_price" in j["data"][0] and "output_price" in j["data"][0]:
+        # Variant 2: iTokens `{"data": [{name, input_price, output_price, cache_price, current_discount}]}`
+        for m in j["data"]:
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or m.get("model_id") or "").strip()
+            ip, op, cr = _num(m.get("input_price")), _num(m.get("output_price")), _num(m.get("cache_price"))
+            if not name or ip is None or ip <= 0:
+                continue
+            disc = _num(m.get("current_discount"))
+            mult = disc if (disc is not None and 0 < disc <= 2.0) else 1.0
+            row = {
+                "model_name": name,
+                "quota_type": 0,
+                "model_ratio": (ip * mult) / 2.0,
+                "completion_ratio": (op / ip) if (op is not None and op >= 0) else 1.0,
+                "enable_groups": ["default"],
+            }
+            if cr is not None and cr >= 0:
+                row["cache_ratio"] = cr / ip
+            rows.append(row)
+    if not rows:
+        return None
+    return {"data": rows, "group_ratio": {"default": 1.0}, "usable_group": {"default": "默认"}}, status, "api-gateway"
+
+
+ADAPTERS = (newapi, voapi, sub2api, legacy_ratio_maps, public_schema, gateway_models, openrouter)
 
 
 def adapt(j: Any) -> Result | None:

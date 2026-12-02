@@ -138,6 +138,165 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(img.kind, "call")
         self.assertAlmostEqual(img.call_cny, 0.04 * 0.06, places=5)
 
+    def test_sub2api_extended_plaza_schemas_and_skip_reference_only(self):
+        # B2: display_pricing + official_pricing with group multiplier
+        j_b2 = {
+            "code": 0,
+            "data": {
+                "groups": [
+                    {
+                        "id": 1,
+                        "name": "Pro",
+                        "platform": "openai",
+                        "rate_multiplier": 0.5,
+                        "models": [
+                            {
+                                "name": "gpt-5.6-sol",
+                                "pricing": None,
+                                "official_pricing": {"input_price": 4e-6, "output_price": 2e-5, "cache_read_price": 4e-7},
+                            },
+                            {
+                                "name": "hy3-free",
+                                "display_pricing": {"billing_mode": "token", "input_price": 8e-6, "output_price": 1.6e-5},
+                            },
+                        ],
+                    }
+                ]
+            },
+        }
+        pr, st, sysname = A.adapt(j_b2)
+        self.assertEqual(sysname, "sub2api")
+        qs, _ = P.normalize_station("b2.test", pr, {"price": 1.0, **st})
+        m_sol = next(q for q in qs if q.model == "gpt-5.6-sol")
+        self.assertAlmostEqual(m_sol.input_cny, 2.0)
+        self.assertAlmostEqual(m_sol.output_cny, 10.0)
+        m_hy = next(q for q in qs if q.model == "hy3-free")
+        self.assertAlmostEqual(m_hy.input_cny, 4.0)
+
+        # C: kitool items schema with sale_*_cny_per_million
+        j_c = {
+            "code": 0,
+            "data": {
+                "exchange_rate": 6.8,
+                "items": [
+                    {
+                        "group_name": "Codex - 特惠",
+                        "platform": "openai",
+                        "rate_multiplier": 0.3,
+                        "model_id": "gpt-6.2-astra",
+                        "pricing_available": True,
+                        "sale_input_cny_per_million": 2.4,
+                        "sale_output_cny_per_million": 12.0,
+                        "sale_cache_read_cny_per_million": 0.12,
+                    }
+                ],
+            },
+        }
+        pr_c, st_c, _ = A.adapt(j_c)
+        self.assertEqual(st_c["price"], 1.0)
+        qs_c, _ = P.normalize_station("kitool.test", pr_c, st_c)
+        self.assertAlmostEqual(qs_c[0].input_cny, 2.4)
+        self.assertAlmostEqual(qs_c[0].output_cny, 12.0)
+
+        # D: flat input_usd_per_million schema
+        j_d = {
+            "code": 0,
+            "data": {
+                "models": [
+                    {"name": "claude-fable-5-2", "billing_unit": "token", "input_usd_per_million": 4.8, "output_usd_per_million": 24.0},
+                    {"name": "claude-haiku-4-5", "billing_unit": "credit", "starting_unit_usd": 0.05},
+                ]
+            },
+        }
+        pr_d, st_d, _ = A.adapt(j_d)
+        qs_d, _ = P.normalize_station("apiconn.test", pr_d, st_d)
+        self.assertAlmostEqual(next(q for q in qs_d if q.model == "claude-fable-5-2").input_usd, 4.8)
+        self.assertEqual(next(q for q in qs_d if q.model == "claude-haiku-4-5").kind, "call")
+
+        # E: CNY per_million nested pricing
+        j_e = {
+            "code": 0,
+            "data": {
+                "currency": "CNY",
+                "groups": [{"id": 36, "name": "vibedev"}],
+                "models": [
+                    {"id": "MiniMax-M3.1-Flash", "pricing": {"status": "available", "currency": "CNY", "billing_mode": "token", "input_per_million": 0.693, "output_per_million": 2.772, "cache_read_per_million": 0.0693}},
+                ],
+            },
+        }
+        pr_e, st_e, _ = A.adapt(j_e)
+        qs_e, _ = P.normalize_station("vibe.test", pr_e, st_e)
+        self.assertAlmostEqual(qs_e[0].input_cny, 0.693)
+
+        # Guard: ungrouped system_reference must NOT be treated as station pricing
+        j_ref = {
+            "code": 0,
+            "data": {
+                "groups": [],
+                "pricing_basis": "system_reference",
+                "models": [{"name": "claude-fable-5-2", "pricing": {"input_price": 8e-6, "output_price": 4e-5}}],
+            },
+        }
+        self.assertIsNone(A.adapt(j_ref))
+
+        # F: /api/v1/channels/available nested platforms[].supported_models + groups
+        j_f = {
+            "code": 0,
+            "data": [
+                {
+                    "name": "deepseek",
+                    "description": "",
+                    "platforms": [
+                        {
+                            "platform": "deepseek",
+                            "groups": [{"id": 107, "name": "deepseek", "platform": "deepseek", "rate_multiplier": 0.15}],
+                            "supported_models": [
+                                {
+                                    "name": "deepseek-v4.1-flash",
+                                    "platform": "deepseek",
+                                    "pricing": {"billing_mode": "token", "input_price": 1e-6, "output_price": 4e-6, "cache_read_price": 2e-8},
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+        pr_f, st_f, sys_f = A.adapt(j_f)
+        self.assertEqual(sys_f, "sub2api")
+        qs_f, _ = P.normalize_station("chan.test", pr_f, {"price": 1.0, **st_f})
+        self.assertAlmostEqual(qs_f[0].input_cny, 0.15)
+        self.assertAlmostEqual(qs_f[0].output_cny, 0.60)
+        self.assertAlmostEqual(qs_f[0].cache_cny, 0.003)
+
+    def test_gateway_models_variants(self):
+        j_cf = {"quotaPerUsd": 500000, "cnyPerUsd": 0.2, "models": [{"model": "claude-fable-5", "inputPricePerMillionTokens": 10, "outputPricePerMillionTokens": 50, "cachedInputPricePerMillionTokens": 1}]}
+        pr, st, sysname = A.adapt(j_cf)
+        self.assertEqual(sysname, "api-gateway")
+        qs, _ = P.normalize_station("cf.test", pr, st)
+        self.assertAlmostEqual(qs[0].input_cny, 2.0)
+        self.assertAlmostEqual(qs[0].cache_cny, 0.2)
+
+        j_mt = {"models": [{"id": "claude-fable-5-1", "usd_per_mtok": {"input": "2.39", "output": "11.95", "cache_read": "0.05975"}}]}
+        pr2, st2, _ = A.adapt(j_mt)
+        qs2, _ = P.normalize_station("mt.test", pr2, st2)
+        self.assertAlmostEqual(qs2[0].input_usd, 2.39)
+
+        j_it = {"data": [{"name": "deepseek/deepseek-v4-flash", "input_price": 0.14, "output_price": 0.28, "cache_price": 0.028, "current_discount": 0.8}]}
+        pr3, st3, _ = A.adapt(j_it)
+        qs3, _ = P.normalize_station("it.test", pr3, st3)
+        self.assertAlmostEqual(qs3[0].input_usd, 0.112)
+
+        j_fl = {"ok": True, "currency": "USD", "unit": "1M tokens", "models": [{"id": "deepseek-v4-flash", "input": 0.6, "output": 2.0}]}
+        pr4, st4, _ = A.adapt(j_fl)
+        qs4, _ = P.normalize_station("fl.test", pr4, st4)
+        self.assertAlmostEqual(qs4[0].input_usd, 0.6)
+
+        j_tw = {"fx": {"rate": 6.66}, "vendors": [{"id": "openai"}], "models": [{"model": "claude-opus-5-5", "kind": "fixed", "price": {"input": 7.5429, "output": 37.7143, "cacheRead": 0.33, "cacheWrite": 13.2}}]}
+        pr5, st5, _ = A.adapt(j_tw)
+        qs5, _ = P.normalize_station("tw.test", pr5, st5)
+        self.assertAlmostEqual(qs5[0].input_cny, 7.5429)
+
     def test_unknown_returns_none(self):
         self.assertIsNone(A.adapt({"data": None, "group_ratio": {"a": 1}}))
         self.assertIsNone(A.adapt("<html>"))

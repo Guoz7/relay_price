@@ -6,6 +6,8 @@ import re
 from html import escape as _html_escape
 from typing import Any
 
+import icons as IC
+import model_showcase as MSH
 import psl
 import pricing as P
 import scoring as S
@@ -16,9 +18,83 @@ def E(s: Any) -> str:
     return _html_escape("" if s is None else str(s), quote=True)
 
 
+# Setup output kinds shown under the wizard cards (order = tab order when a scene lists several).
+SETUP_LABELS: dict[str, str] = {
+    "web": "网页直聊",
+    "cherry": "Cherry Studio",
+    "immersive": "沉浸式翻译",
+    "cli": "命令行 / 开发者",
+}
+
+# Consumer-first tasks (mode=user) come first so the homepage default is plain-language; developer scenes
+# (mode=dev) keep their historical ids (claude-code, codex-gpt, …) so deep links, tests and audits stay stable.
 WIZARD_SCENES: list[dict[str, Any]] = [
     {
+        "id": "u-chat",
+        "mode": "user",
+        "label": "日常聊天 / 写文案",
+        "models": ("deepseek-v4.1-flash", "gpt-5.4", "claude-sonnet-5-5", "gemini-4-carbon"),
+        "req_ep": ("openai",),
+        "url_suffix": "/v1",
+        "env_kind": "openai",
+        "task": "chat",
+        "setups": ("web", "cherry", "cli"),
+        "tip": "选一家老站，注册后用免费聊天软件（如 Cherry Studio）填好地址和密钥就能聊；首次先充 ¥10 以内试试。",
+    },
+    {
+        "id": "u-pdf",
+        "mode": "user",
+        "label": "读论文 / 长 PDF",
+        "models": ("gemini-4-carbon", "claude-sonnet-5-5", "gpt-5.4", "deepseek-v4.1-flash"),
+        "req_ep": ("openai",),
+        "url_suffix": "/v1",
+        "env_kind": "openai",
+        "task": "pdf",
+        "setups": ("cherry", "web", "cli"),
+        "tip": "长文优先选能一次读得多的模型（如 Gemini 4 Carbon）；Cherry Studio 支持直接拖入 PDF 提问。",
+    },
+    {
+        "id": "u-translate",
+        "mode": "user",
+        "label": "网页 / 文献翻译",
+        "models": ("deepseek-v4.1-flash", "gemini-4-carbon", "gpt-5.4", "claude-sonnet-5-5"),
+        "req_ep": ("openai",),
+        "url_suffix": "/v1",
+        "env_kind": "openai",
+        "task": "translate",
+        "setups": ("immersive", "cherry", "cli"),
+        "tip": "装「沉浸式翻译」浏览器插件，把翻译服务换成下方自定义接口，即可双语对照读网页和论文。",
+    },
+    {
+        "id": "u-media",
+        "mode": "user",
+        "label": "AI 画图 / 做视频",
+        "models": ("gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-flare", "gpt-image-2"),
+        "req_ep": ("image", "video", "openai"),
+        "url_suffix": "/v1",
+        "env_kind": "openai",
+        "task": "media",
+        "setups": ("web", "cherry", "cli"),
+        "tip": "画图大多按张计费，先看单张价格；高分辨率可能按更高档扣费，生成前确认尺寸。",
+    },
+    {
+        "id": "u-free",
+        "mode": "user",
+        "label": "0 元先免费试",
+        "models": ("deepseek-v4.1-flash", "gpt-5.4", "gemini-4-carbon", "claude-sonnet-5-5"),
+        "req_ep": ("openai",),
+        "url_suffix": "/v1",
+        "env_kind": "openai",
+        "task": "chat",
+        "goal": "trial",
+        "setups": ("web", "cherry", "cli"),
+        "tip": "先用免费模型、签到额度或体验分组试一试，满意再小额充值；免费额度由站点随时调整，以站内为准。",
+    },
+    {
         "id": "claude-code",
+        "mode": "dev",
+        "task": "code",
+        "setups": ("cli",),
         "label": "Claude Code / 编程 Agent",
         "models": ("claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-haiku-5-5"),
         "req_ep": ("anthropic",),
@@ -28,6 +104,9 @@ WIZARD_SCENES: list[dict[str, Any]] = [
     },
     {
         "id": "codex-gpt",
+        "mode": "dev",
+        "task": "code",
+        "setups": ("cli", "cherry"),
         "label": "Codex CLI / GPT-6 开发",
         "models": ("gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-astra", "gpt-5.4"),
         "req_ep": ("openai-response", "openai"),
@@ -37,6 +116,9 @@ WIZARD_SCENES: list[dict[str, Any]] = [
     },
     {
         "id": "cursor-cherry",
+        "mode": "dev",
+        "task": "chat",
+        "setups": ("cherry", "cli"),
         "label": "Cursor / Cherry Studio 日常",
         "models": ("claude-sonnet-5-5", "gpt-5.4", "deepseek-v4.1-flash", "gemini-4-carbon"),
         "req_ep": ("openai",),
@@ -46,6 +128,9 @@ WIZARD_SCENES: list[dict[str, Any]] = [
     },
     {
         "id": "deepseek",
+        "mode": "dev",
+        "task": "chat",
+        "setups": ("cli", "cherry"),
         "label": "DeepSeek 省钱批量",
         "models": ("deepseek-v4.1-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"),
         "req_ep": (),
@@ -55,6 +140,9 @@ WIZARD_SCENES: list[dict[str, Any]] = [
     },
     {
         "id": "gemini-media",
+        "mode": "dev",
+        "task": "media",
+        "setups": ("cli", "cherry"),
         "label": "Gemini / 生图与视频",
         "models": ("gemini-4-carbon", "gemini-4-neon", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare"),
         "req_ep": ("gemini", "image", "video"),
@@ -199,6 +287,7 @@ def build_wizard_payload(
             "pure": pure_groups,
             "trials": trials,
             "grp": _pick_std_group(st, qs),
+            "web": bool(st.get("web_playground")),
         })
 
     # Precompute compact headline helper
@@ -217,6 +306,7 @@ def build_wizard_payload(
     scenes_meta: list[dict[str, Any]] = []
     for scene in WIZARD_SCENES:
         sid = scene["id"]
+        task = scene.get("task") or "chat"
         req_ep = set(scene["req_ep"])
         target_models = scene["models"]
         results[sid] = {}
@@ -242,12 +332,13 @@ def build_wizard_payload(
                     matched.append((item, q_hit))
 
         for gid, _glbl in WIZARD_GOALS:
+            geff = scene.get("goal") or gid  # e.g. "0 元先免费试" always ranks trial-friendly stations
             cands = list(matched)
-            if gid == "trial":
+            if geff == "trial":
                 tr_cands = [(it, q) for it, q in cands if it["trials"]]
                 if tr_cands:
                     cands = tr_cands
-            elif gid == "value":
+            elif geff == "value":
                 val_cands = [(it, q) for it, q in cands if it["sc"] >= 55.0 and it["off"] is not None]
                 if len(val_cands) >= 2:
                     cands = val_cands
@@ -257,14 +348,14 @@ def build_wizard_payload(
                 ver_bonus = 1 if it["ver_ok"] else 0
                 age_val = it["age"] if it["age"] is not None else 0
                 pure_b = 1 if it["pure"] else 0
-                if gid == "stable":
+                if geff == "stable":
                     return (
                         -(ver_bonus * 12 + (4 if age_val >= 365 else (2 if age_val >= 180 else 0)) + pure_b * 3 + it["sc"]),
                         -(age_val),
                         it["off"] if it["off"] is not None else 9e9,
                         it["dom"],
                     )
-                if gid == "value":
+                if geff == "value":
                     off_v = it["off"] if it["off"] is not None else 999.0
                     # Penalize unverified <10 day newborn slightly even in value mode
                     new_pen = 30.0 if (it["age"] is not None and it["age"] < 30) or it["shared"] else 0.0
@@ -288,6 +379,10 @@ def build_wizard_payload(
                 tags_show = [lbl for _, lbl in it["trials"][:2]]
                 if it["pure"]:
                     tags_show.append("无逆向纯常规")
+                mon = (
+                    MSH.monthly_cost(task, q.input_cny, q.output_cny, q.cache_cny)
+                    if q.kind == "token" else MSH.monthly_cost(task, call_cny=q.call_cny)
+                )
                 picked.append({
                     "d": it["dom"],
                     "n": it["name"],
@@ -300,6 +395,9 @@ def build_wizard_payload(
                     "ver": ("本站已实测" if it["ver_self"] else f"外部已验真({it['ver_src']})") if it["ver_ok"] and it["ver_src"] else "",
                     "grp": it["grp"],
                     "m": m_px,
+                    "mdl": q.canonical,
+                    "mon": round(mon, 4) if mon is not None else None,
+                    "web": it["web"],
                     "tags": tags_show[:3],
                 })
                 if len(picked) >= 4:
@@ -308,25 +406,67 @@ def build_wizard_payload(
 
         scenes_meta.append({
             "id": sid,
+            "mode": scene.get("mode", "dev"),
             "label": scene["label"],
             "suf": scene["url_suffix"],
             "ek": scene["env_kind"],
             "tip": scene["tip"],
+            "task": task,
+            "unit": (MSH.MONTHLY_PROFILES.get(task) or {}).get("label", ""),
+            "setups": list(scene.get("setups") or ("cli",)),
+            "goal": scene.get("goal") or "",
         })
 
-    return {"scenes": scenes_meta, "goals": [{"id": g, "label": l} for g, l in WIZARD_GOALS], "picks": results}
+    return {
+        "scenes": scenes_meta,
+        "goals": [{"id": g, "label": l} for g, l in WIZARD_GOALS],
+        "levels": [{"id": k, "label": l, "k": round(m, 4)} for k, l, m in MSH.USAGE_LEVELS],
+        "plan": MSH.official_plan_cny(cfg),
+        "setup_labels": SETUP_LABELS,
+        "picks": results,
+    }
 
 
-def _wiz_card_html(role: str, item: dict[str, Any]) -> str:
+def _wiz_mon_html(item: dict[str, Any], meta: dict[str, Any], plan: float, k: float = 1.0) -> str:
+    """Structured top-right monthly price callout (mirrored by assets/app.js monHtml)."""
+    mon = item.get("mon")
+    if mon is None:
+        return (
+            '<div class="wiz-mon na"><span class="wiz-mv"><b>—</b><small>/月</small></span>'
+            '<span class="wiz-share">暂无按量价</span></div>'
+        )
+    v = float(mon) * k
+    share = MSH.plan_share_txt(v, plan)
+    short = MSH.plan_share_short(v, plan)
+    title = f' title="{E(share)}（官方会员约 ¥{plan:.0f}/月）"' if share else ""
+    share_html = f'<span class="wiz-share">{E(short)}</span>' if short else ""
+    return (
+        f'<div class="wiz-mon"{title}><span class="wiz-mv"><small>≈</small><b>{E(MSH.fmt_month_cny(v))}</b><small>/月</small></span>'
+        f'{share_html}</div>'
+    )
+
+
+def _wiz_basis(item: dict[str, Any], meta: dict[str, Any]) -> str:
+    if item.get("mon") is None:
+        return "该站此模型暂无可换算的人民币按量价，请看站点详情"
+    return f"按「{meta.get('unit') or ''}」估算"
+
+
+def _wiz_card_html(role: str, item: dict[str, Any], meta: dict[str, Any] | None = None, plan: float = 0.0) -> str:
+    meta = meta or {}
     ver_html = f'<span class="badge ok">{E(item["ver"])}</span>' if item.get("ver") else ""
+    web_html = '<span class="badge info">支持网页直聊</span>' if item.get("web") else ""
     tgs = "".join(f'<span class="ptag info">{E(t)}</span>' for t in (item.get("tags") or []))
+    unit_lbl = "" if "/次" in str(item.get("m") or "") else ' <small>元 / 百万 token（入 / 出）</small>'
     return (
         f'<article class="wiz-card">'
         f'<div class="wiz-ch"><span class="badge {"ok" if role == "主用推荐" else ""}">{E(role)}</span>'
-        f'<b class="gr gr-{E(item["g"])}">{E(item["g"])}</b> <b>{E(item["sc"])} 分</b> {ver_html}</div>'
-        f'<div class="wiz-cn"><a href="/site/{E(item["d"])}/">{E(item["n"])}</a> <code>{E(item["d"])}</code></div>'
+        f'<b class="gr gr-{E(item["g"])}">{E(item["g"])}</b> <b>{E(item["sc"])} 分</b> {ver_html}{web_html}</div>'
+        f'<div class="wiz-top"><div class="wiz-cn"><a href="/site/{E(item["d"])}/">{E(item["n"])}</a> <code>{E(item["d"])}</code></div>'
+        f'{_wiz_mon_html(item, meta, plan)}</div>'
+        f'<p class="wiz-basis">{E(_wiz_basis(item, meta))}</p>'
         f'<p class="wiz-cm">{E(item["disc"])} · 充值 {E(item["tp"])}（{E(item["tpv"])}） · {E(item["age"])}</p>'
-        f'<p class="wiz-cp">代表报价：<code>{E(item["m"])}</code> · 建 Key 推荐选分组 <code>{E(item["grp"])}</code></p>'
+        f'<div class="wiz-cp"><span>代表报价 <code>{E(item["m"])}</code>{unit_lbl}</span><span>建 Key 选分组 <code>{E(item["grp"])}</code></span></div>'
         f'<div class="wiz-ct">{tgs}</div>'
         f'<div class="wiz-ca"><a class="btn sm primary" href="/site/{E(item["d"])}/">查看档案与接线 →</a>'
         f'<a class="btn sm" href="/verify/?site={E(item["d"])}#kv-section">验真测速</a></div>'
@@ -350,47 +490,148 @@ def _wiz_snippet(scene_meta: dict[str, Any], primary: dict[str, Any] | None) -> 
     )
 
 
+def wiz_setups_for(scene_meta: dict[str, Any], primary: dict[str, Any] | None) -> list[str]:
+    """Setup tabs actually offered: 网页直聊 only when the primary station exposes a web playground."""
+    out = [s for s in (scene_meta.get("setups") or ["cli"]) if s in SETUP_LABELS and (s != "web" or (primary or {}).get("web"))]
+    return out or ["cli"]
+
+
+def _wiz_field(label: str, value: str, copy: bool = True) -> str:
+    btn = f'<button type="button" class="btn sm" data-wiz-cp="{E(value)}">复制</button>' if copy else ""
+    return f'<div class="wiz-f"><span class="wiz-fk">{E(label)}</span><code class="wiz-fv">{E(value)}</code>{btn}</div>'
+
+
+def wiz_setup_html(kind: str, scene_meta: dict[str, Any], primary: dict[str, Any] | None) -> str:
+    """Role-appropriate copyable setup panel (mirrored by assets/app.js setupHtml)."""
+    dom = primary["d"] if primary else "站点域名"
+    grp = primary["grp"] if primary else "default"
+    mdl = (primary or {}).get("mdl") or "模型名"
+    key_txt = f"在该站「令牌 / API Key」页新建，分组选 {grp}"
+    if kind == "web":
+        return (
+            '<ol class="wiz-steps">'
+            f'<li>打开 <a class="ext" href="https://{E(dom)}/" rel="nofollow noopener" target="_blank">{E(dom)}</a> 注册并登录</li>'
+            '<li>进入站内「操练场 / Playground / 对话」页面</li>'
+            f'<li>模型选 <code>{E(mdl)}</code> 直接开聊，无需装软件（按量扣费，先小额充值）</li></ol>'
+        )
+    if kind == "cherry":
+        return (
+            '<ol class="wiz-steps"><li>打开 Cherry Studio → 设置 → 模型服务 → 添加，提供商类型选 <b>OpenAI</b></li>'
+            '<li>照下面 3 项填好</li><li>点「检查」通过后，在对话里选这个模型即可</li></ol>'
+            '<div class="wiz-fields">'
+            + _wiz_field("API 地址", f"https://{dom}")
+            + _wiz_field("API 密钥", key_txt, copy=False)
+            + _wiz_field("模型 ID", mdl)
+            + '</div>'
+            f'<p class="wiz-note muted">Cherry Studio 会自动补 <code>/v1</code>；若其他客户端（如 Chatbox）未自动补，填 <code>https://{E(dom)}/v1</code>。</p>'
+        )
+    if kind == "immersive":
+        return (
+            '<ol class="wiz-steps"><li>安装「沉浸式翻译」浏览器插件 → 设置 → 翻译服务，选 <b>OpenAI</b>（自定义接口）</li>'
+            '<li>照下面 3 项填好</li><li>保存后点「测试服务」，打开任意外文网页即可双语对照</li></ol>'
+            '<div class="wiz-fields">'
+            + _wiz_field("自定义 API 接口地址", f"https://{dom}/v1/chat/completions")
+            + _wiz_field("API Key", key_txt, copy=False)
+            + _wiz_field("模型", mdl)
+            + '</div>'
+        )
+    snip = _wiz_snippet(scene_meta, primary)
+    return (
+        f'<pre id="wiz-code"><code>{E(snip)}</code></pre>'
+        '<div class="wiz-code-acts"><button type="button" class="btn sm" id="wiz-copy">复制配置</button></div>'
+    )
+
+
 def render_home_wizard(wiz: dict[str, Any]) -> str:
-    """Render homepage Section 01: 30-second interactive Primary + Backup setup wizard (with full SSR fallback)."""
+    """Render homepage Section 01: dual-mode (普通用户 / 开发者) 30-second Primary + Backup wizard with full SSR fallback."""
     scenes = wiz.get("scenes") or []
     goals = wiz.get("goals") or []
+    levels = wiz.get("levels") or []
+    labels = wiz.get("setup_labels") or SETUP_LABELS
+    plan = float(wiz.get("plan") or 0)
     if not scenes:
         return ""
     sc0 = scenes[0]
+    mode0 = sc0.get("mode") or "dev"
     g0 = goals[0]["id"] if goals else "stable"
     picks = ((wiz.get("picks") or {}).get(sc0["id"]) or {}).get(g0) or []
-    sc_btns = "".join(
-        f'<button type="button" class="chip{" on" if i == 0 else ""}" data-wiz-sc="{E(s["id"])}" '
-        f'aria-pressed="{"true" if i == 0 else "false"}">{E(s["label"])}</button>'
-        for i, s in enumerate(scenes)
-    )
+
+    def _chip(s: dict[str, Any], on: bool, label: str | None = None) -> str:
+        return (
+            f'<button type="button" class="chip{" on" if on else ""}" data-wiz-sc="{E(s["id"])}" '
+            f'aria-pressed="{"true" if on else "false"}">{IC.icon(IC.SCENE_ICONS.get(s["id"], "chat"), 14)}{E(label or s["label"])}</button>'
+        )
+
+    user_sc = [s for s in scenes if s.get("mode") == "user"]
+    dev_sc = [s for s in scenes if s.get("mode") != "user"]
+    code_sc = next((s for s in dev_sc if s["id"] == "claude-code"), None)
+    user_btns = "".join(_chip(s, s["id"] == sc0["id"]) for s in user_sc)
+    if code_sc:
+        user_btns += _chip(code_sc, code_sc["id"] == sc0["id"], "写代码 / Agent")
+    dev_btns = "".join(_chip(s, s["id"] == sc0["id"]) for s in dev_sc)
+    rows = ""
+    if user_sc:
+        rows += f'<div class="chips" role="group" aria-label="选择用途" data-wiz-row="user"{"" if mode0 == "user" else " hidden"}>{user_btns}</div>'
+    rows += f'<div class="chips" role="group" aria-label="选择开发工具" data-wiz-row="dev"{"" if (mode0 != "user" or not user_sc) else " hidden"}>{dev_btns}</div>'
+    mode_bar = (
+        '<div class="wiz-mode" role="group" aria-label="选择身份">'
+        f'<button type="button" class="wiz-mt{" on" if mode0 == "user" else ""}" data-wiz-mode="user" aria-pressed="{"true" if mode0 == "user" else "false"}">我是普通用户</button>'
+        f'<button type="button" class="wiz-mt{" on" if mode0 != "user" else ""}" data-wiz-mode="dev" aria-pressed="{"true" if mode0 != "user" else "false"}">我是开发者</button>'
+        '</div>'
+    ) if user_sc else ""
     g_btns = "".join(
         f'<button type="button" class="chip{" on" if i == 0 else ""}" data-wiz-g="{E(g["id"])}" '
         f'aria-pressed="{"true" if i == 0 else "false"}">{E(g["label"])}</button>'
         for i, g in enumerate(goals)
     )
+    lv_btns = "".join(
+        f'<button type="button" class="chip{" on" if lv["id"] == "mid" else ""}" data-wiz-lv="{E(lv["id"])}" '
+        f'aria-pressed="{"true" if lv["id"] == "mid" else "false"}">{E(lv["label"])}</button>'
+        for lv in levels
+    )
+    lv_step = (
+        '<div class="wiz-step"><span class="wiz-lbl">第 3 步 · 大概用多少？</span>'
+        f'<div class="chips" role="group" aria-label="选择使用量">{lv_btns}'
+        f'<small class="muted wiz-unit" id="wiz-unit">中度 = {E(sc0.get("unit") or "")}；轻度约 1/3，重度约 3 倍</small></div></div>'
+    ) if levels else ""
     cards_html = ""
     if picks:
-        cards_html += _wiz_card_html("主用推荐", picks[0])
+        cards_html += _wiz_card_html("主用推荐", picks[0], sc0, plan)
     if len(picks) > 1:
-        cards_html += _wiz_card_html("独立备用", picks[1])
+        cards_html += _wiz_card_html("独立备用", picks[1], sc0, plan)
     cmp_href = f'/compare/?s={",".join(E(p["d"]) for p in picks[:3])}' if len(picks) >= 2 else "/compare/"
-    snip = _wiz_snippet(sc0, picks[0] if picks else None)
+    p0 = picks[0] if picks else None
+    setups = wiz_setups_for(sc0, p0)
+    tabs = "".join(
+        f'<button type="button" class="wiz-st{" on" if i == 0 else ""}" data-wiz-setup="{E(k)}" '
+        f'aria-pressed="{"true" if i == 0 else "false"}">{E(labels.get(k, k))}</button>'
+        for i, k in enumerate(setups)
+    )
+    plan_note = ""
+    if plan:
+        plan_note = (
+            f'<p class="wiz-plan muted">对照：官方会员（如 ChatGPT Plus / Claude Pro）公开标价约 ¥{plan:.0f}/月，以官网为准；'
+            '会员有用量上限、按量是用多少扣多少，两者不完全等价。月费按当前公开价换算，未计入卡密折扣与活动。</p>'
+        )
     data_json = json.dumps(wiz, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return (
-        '<div id="wiz-app" class="wiz-box">'
-        '<div class="wiz-step"><span class="wiz-lbl">第 1 步 · 你用什么工具 / 场景？</span>'
-        f'<div class="chips" role="group" aria-label="选择使用场景">{sc_btns}</div></div>'
-        '<div class="wiz-step"><span class="wiz-lbl">第 2 步 · 优先看重什么？</span>'
+        f'<div id="wiz-app" class="wiz-box" data-mode="{E(mode0)}">'
+        f'{mode_bar}'
+        '<div class="wiz-step"><span class="wiz-lbl">第 1 步 · 你想用 AI 做什么？</span>'
+        f'{rows}</div>'
+        f'<div class="wiz-step" id="wiz-goal-step"{" hidden" if sc0.get("goal") else ""}><span class="wiz-lbl">第 2 步 · 更看重什么？</span>'
         f'<div class="chips" role="group" aria-label="选择选站偏好">{g_btns}</div></div>'
+        f'{lv_step}'
         '<div id="wiz-out" aria-live="polite">'
         f'<p class="wiz-tip" id="wiz-tip">{E(sc0["tip"])}</p>'
         f'<div class="wiz-cards" id="wiz-cards">{cards_html or "<p class=muted>暂无匹配常规站，请切换条件或前往试水专区查看。</p>"}</div>'
+        f'{plan_note}'
         '<div class="wiz-code-wrap">'
-        '<div class="wiz-code-h"><b>可直接复制的接入配置</b>'
-        f'<div class="wiz-code-acts"><a class="btn sm" id="wiz-cmp" href="{cmp_href}">并排对比这些站 →</a>'
-        '<button type="button" class="btn sm" id="wiz-copy">复制配置</button></div></div>'
-        f'<pre id="wiz-code"><code>{E(snip)}</code></pre>'
+        '<div class="wiz-code-h"><b>照着填就能用</b>'
+        f'<div class="wiz-setup-tabs" id="wiz-setup-tabs" role="group" aria-label="选择接入方式">{tabs}</div>'
+        f'<div class="wiz-code-acts"><a class="btn sm" id="wiz-cmp" href="{cmp_href}">并排对比这些站 →</a></div></div>'
+        f'<div id="wiz-setup">{wiz_setup_html(setups[0], sc0, p0)}</div>'
+        '<p class="wiz-warn">先小额充值（建议 ¥10 以内），用 <a href="/verify/">验真测速</a> 测一次真伪和速度，满意再长期用。</p>'
         '</div></div>'
         f'<script type="application/json" id="wiz-data">{data_json}</script>'
         '</div>'

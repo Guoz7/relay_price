@@ -615,6 +615,84 @@ class VerifyAndInsightsTests(unittest.TestCase):
         self.assertEqual(sorted(desc[3:]), ["9e9", "na", "na"])
         self.assertEqual(asc, ["30", "400", "1200", "na"])
 
+    def test_app_js_model_search_aliases_and_versions(self):
+        import re, subprocess
+        root = Path(__file__).resolve().parent.parent
+        src = (root / "assets" / "app.js").read_text(encoding="utf-8")
+        m = re.search(r"(var MODEL_ALIASES = .*?function score\(item, pq\) \{.*?\n  \})", src, re.S)
+        self.assertIsNotNone(m)
+        ex_m = re.search(r"(function extractRowModel\(trHtml\) \{.*?\n  \})", src, re.S)
+        self.assertIsNotNone(ex_m)
+        sample_idx = [
+            {"m": "deepseek-v3.2", "s": "deepseek-v3.2", "n": 382, "v": ["DeepSeek-V3.2"]},
+            {"m": "deepseek-v3-2", "s": "deepseek-v3-2", "n": 6, "v": []},
+            {"m": "deepseek-v3-250324", "s": "deepseek-v3-250324", "n": 44, "v": []},
+            {"m": "deepseek-v4.1-flash", "s": "deepseek-v4.1-flash", "n": 2802, "v": []},
+            {"m": "deepseek-r1", "s": "deepseek-r1", "n": 192, "v": []},
+            {"m": "suno_uploads", "s": "suno_uploads", "n": 486, "v": []},
+            {"m": "gpt-4o", "s": "gpt-4o", "n": 686, "v": []},
+            {"m": "gpt-4o-mini", "s": "gpt-4o-mini", "n": 656, "v": []},
+            {"m": "claude-sonnet-4-5-20250929", "s": "claude-sonnet-4-5-20250929", "n": 1626, "v": []},
+            {"m": "claude-sonnet-4.5", "s": "claude-sonnet-4.5", "n": 203, "v": []},
+            {"m": "claude-opus-5-5", "s": "claude-opus-5-5", "n": 3566, "v": []},
+            {"m": "glm-5.3", "s": "glm-5.3", "n": 2474, "v": []},
+            {"m": "nano-banana", "s": "nano-banana", "n": 131, "v": []},
+            {"m": "claude-fable-5-2", "s": "claude-fable-5-2", "n": 2531, "v": []},
+        ]
+        harness = (
+            m.group(1) + "\n" + ex_m.group(1) + "\n"
+            f"const idx = {json.dumps(sample_idx)};\n"
+            "function hits(q){ const pq = prepareModelQuery(q); return idx.map(it=>[score(it,pq),it.m]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0]).map(x=>x[1]); }\n"
+            "const out = {\n"
+            "  ds_v32: hits('ds v3.2'), ds32: hits('ds3.2'), dsv32: hits('dsv3.2'), ds_32: hits('ds 3.2'),\n"
+            "  ds_only: hits('ds'), ds_r1: hits('ds r1'), deepseek_sp: hits('deepseek v3.2'),\n"
+            "  gpt4o: hits('gpt4o'), sonnet45: hits('sonnet45'), sonnet_sp: hits('sonnet 4.5'),\n"
+            "  claude55: hits('claude 5.5'), zhipu: hits('智谱'), nb: hits('nanobanana'), fable: hits('fable 5.2'),\n"
+            "  row_model: extractRowModel('<tr><td class=\"mn\" data-v=\"deepseek-v3.2\"><a href=\"/model/deepseek-v3.2/\"><code>deepseek-v3.2</code></a></td></tr>')\n"
+            "};\n"
+            "console.log(JSON.stringify(out));\n"
+        )
+        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        res = json.loads(r.stdout)
+        for k in ("ds_v32", "ds32", "dsv32", "ds_32", "deepseek_sp"):
+            self.assertGreater(len(res[k]), 0, msg=k)
+            self.assertEqual(res[k][0], "deepseek-v3.2", msg=f"{k}: {res[k]}")
+            self.assertIn("deepseek-v3-2", res[k], msg=k)
+            self.assertNotIn("deepseek-v3-250324", res[k], msg=k)
+        self.assertEqual(res["ds_only"][0], "deepseek-v4.1-flash")
+        self.assertNotIn("suno_uploads", res["ds_only"])
+        self.assertEqual(res["ds_r1"][0], "deepseek-r1")
+        self.assertEqual(res["gpt4o"][0], "gpt-4o")
+        self.assertIn("claude-sonnet-4.5", res["sonnet45"])
+        self.assertIn("claude-sonnet-4-5-20250929", res["sonnet_sp"])
+        self.assertEqual(res["claude55"][0], "claude-opus-5-5")
+        self.assertEqual(res["zhipu"][0], "glm-5.3")
+        self.assertEqual(res["nb"][0], "nano-banana")
+        self.assertEqual(res["fable"][0], "claude-fable-5-2")
+        self.assertEqual(res["row_model"], "deepseek-v3.2")
+
+    def test_verify_page_disc_filter_aliases(self):
+        import re, subprocess
+        from tools import verify_page as VP
+        root = Path(__file__).resolve().parent.parent
+        html = VP.render_verify({"base_url": "https://agentied.work"}) if hasattr(VP, "render_verify") else None
+        src = (root / "tools" / "verify_page.py").read_text(encoding="utf-8")
+        m = re.search(r"(  var V_ALIASES = .*?function matchDiscModel\(id, raw\)\{.*?\n  \})", src, re.S)
+        self.assertIsNotNone(m)
+        harness = (
+            m.group(1) + "\n"
+            "console.log(JSON.stringify(["
+            "matchDiscModel('deepseek-v3.2','ds v3.2'),"
+            "matchDiscModel('deepseek-v3.2','dsv3.2'),"
+            "matchDiscModel('gpt-4o','gpt4o'),"
+            "matchDiscModel('suno_uploads','ds')"
+            "]));"
+        )
+        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(json.loads(r.stdout), [True, True, True, False])
+
 
 if __name__ == "__main__":
     unittest.main()

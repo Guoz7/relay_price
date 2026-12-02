@@ -815,12 +815,38 @@ BODY_TAIL = r"""</ol>
     var n = selectedModelIds().length;
     batchBtn.textContent = n ? ('一键批量测试选中模型（' + n + ' 个）') : '一键批量测试常用主力模型';
   }
+  var V_ALIASES = {ds:'deepseek', zhipu:'glm', '智谱':'glm', '通义':'qwen', '千问':'qwen', '豆包':'doubao', '月之暗面':'kimi', '香蕉':'nano-banana'};
+  function matchDiscModel(id, raw){
+    var kw = String(raw||'').trim().toLowerCase();
+    if(!kw) return true;
+    var idS = String(id||'').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-').replace(/^-+|-+$/g, '');
+    var idV = idS.replace(/(^|-)v(?=\d)/g, '$1');
+    var idC = idS.replace(/-/g, '');
+    var kwC = kw.replace(/[^a-z0-9\u4e00-\u9fff]+/g, '');
+    if((kw.length > 2 || !/^[a-z0-9]+$/.test(kw)) && idS.indexOf(kw) >= 0) return true;
+    if(kwC.length >= 3 && idC.indexOf(kwC) >= 0 && !/(?:^|-)v?\d{1,2}$/.test(kw)) return true;
+    var toks = kw.split(/[\s_/,:，;|\\-]+/).filter(Boolean), splitToks = [];
+    toks.forEach(function(t){
+      var m = /^(ds|deepseek|gpt|claude|sonnet|opus|haiku|gemini|glm|qwen|kimi|grok)(v?\d[\d.]*[a-z]*)$/i.exec(t);
+      if(m) splitToks.push(m[1], m[2]); else splitToks.push(t);
+    });
+    return splitToks.every(function(tk){
+      var s = tk.replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-').replace(/^-+|-+$/g, '');
+      if(!s) return true;
+      var al = V_ALIASES[tk] || V_ALIASES[s];
+      if(al && idS.indexOf(al) >= 0) return true;
+      if(s.length <= 2 && /^[a-z0-9]+$/.test(s)){
+        if((' ' + idS.replace(/-/g, ' ') + ' ').indexOf(' ' + s + ' ') >= 0) return true;
+      } else if(idS.indexOf(s) >= 0 || idV.indexOf(s) >= 0) return true;
+      if(/^v\d/.test(s) && idS.indexOf(s.slice(1)) >= 0) return true;
+      return false;
+    });
+  }
   function filteredDiscModels(){
-    var kw = discFilter.value.trim().toLowerCase();
+    var kw = discFilter.value.trim();
     return discModels.filter(function(m){
       if(activeFam !== 'all' && m.fam !== activeFam) return false;
-      if(kw && m.id.toLowerCase().indexOf(kw) < 0) return false;
-      return true;
+      return matchDiscModel(m.id, kw);
     });
   }
   function renderDiscGrid(){

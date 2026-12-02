@@ -566,6 +566,89 @@ def real_task_costs(
     return {"chat100": chat100, "doc10k": doc10k, "code1h": code1h}
 
 
+# Plain-language monthly usage profiles ("中度" level). Token volumes are in millions and reuse the same
+# per-task assumptions as real_task_costs (1 万汉字 ≈ 2 万 token input; chat turn ≈ 1.5k in + 300 out).
+OFFICIAL_PLAN_USD_DEFAULT = 20.0
+MONTHLY_PROFILES: dict[str, dict[str, Any]] = {
+    "chat": {"label": "每天聊 30 轮", "in": 1.35, "out": 0.27},                      # 9 × chat100
+    "pdf": {"label": "每天读 1 篇 3 万字 PDF", "in": 1.8, "out": 0.54},               # 90 × doc10k
+    "translate": {"label": "每天翻译 3 万字网页 / 文献", "in": 1.8, "out": 1.8},      # 译文约与原文等长
+    "code": {"label": "每月写代码 22 小时", "in": 2.2, "out": 1.1, "cache": 7.7},     # 22 × code1h
+    "media": {"label": "每月画 30 张图", "calls": 30},
+}
+USAGE_LEVELS: tuple[tuple[str, str, float], ...] = (("light", "轻度", 1 / 3), ("mid", "中度", 1.0), ("heavy", "重度", 3.0))
+
+
+def official_plan_cny(cfg: dict[str, Any]) -> float:
+    """Official consumer membership reference (e.g. ChatGPT Plus / Claude Pro list price) in CNY, from config rate."""
+    usd = float(cfg.get("official_plan_usd_month", OFFICIAL_PLAN_USD_DEFAULT) or OFFICIAL_PLAN_USD_DEFAULT)
+    return round(usd * float(cfg.get("usd_cny_rate", 6.67)))
+
+
+def monthly_cost(
+    task: str,
+    in_cny: float | None = None,
+    out_cny: float | None = None,
+    cache_cny: float | None = None,
+    call_cny: float | None = None,
+    level: float = 1.0,
+) -> float | None:
+    """Monthly CNY for a plain-language usage profile; None when the needed real price is missing (never guessed)."""
+    prof = MONTHLY_PROFILES.get(task)
+    if not prof:
+        return None
+    if "calls" in prof:
+        if call_cny is None or call_cny < 0:
+            return None
+        return prof["calls"] * call_cny * level
+    if in_cny is None or in_cny < 0:
+        return None
+    o = out_cny if (out_cny is not None and out_cny >= 0) else in_cny
+    tok_in, tok_cache = prof["in"], prof.get("cache", 0.0)
+    if tok_cache and (cache_cny is None or cache_cny < 0):
+        tok_in, tok_cache = tok_in + tok_cache, 0.0
+    return (tok_in * in_cny + prof["out"] * o + tok_cache * (cache_cny or 0.0)) * level
+
+
+def fmt_month_cny(v: float | None) -> str:
+    """Monthly budget formatter (mirrored by assets/app.js fmtMon)."""
+    if v is None or v < 0:
+        return "—"
+    if v == 0:
+        return "¥0"
+    if v < 0.01:
+        return "不到 1 分"
+    if v < 10:
+        return f"¥{v:.2f}"
+    if v < 100:
+        return f"¥{v:.1f}"
+    return f"¥{v:.0f}"
+
+
+def plan_share_txt(v: float | None, plan_cny: float) -> str:
+    """'约官方会员的 x%' helper (mirrored by assets/app.js)."""
+    if v is None or v < 0 or not plan_cny:
+        return ""
+    pct = v / plan_cny * 100.0
+    if pct < 1:
+        return "不到官方会员的 1%"
+    if pct > 300:
+        return f"约官方会员的 {pct / 100:.1f} 倍"
+    return f"约官方会员的 {pct:.0f}%"
+
+
+def plan_share_short(v: float | None, plan_cny: float) -> str:
+    """Compact badge variant: '约官方 5%' (mirrored by assets/app.js shareShort)."""
+    if v is None or v < 0 or not plan_cny:
+        return ""
+    pct = v / plan_cny * 100.0
+    if pct < 1:
+        return "不到官方 1%"
+    if pct > 300:
+        return f"约官方 {pct / 100:.1f} 倍"
+    return f"约官方 {pct:.0f}%"
+
+
 def profile_for(canon: str, family: str, sp: dict[str, Any] | None, cheap: P.Quote | None) -> dict[str, Any]:
     """Return a clean consumer profile dict (never mutates module constants)."""
     sp = sp or {}

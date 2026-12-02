@@ -36,6 +36,8 @@ sys.path.insert(0, str(TOOLS))
 
 import calc_page  # noqa: E402
 import charts as CH  # noqa: E402
+import community as CMTY  # noqa: E402
+import icons as IC  # noqa: E402
 import compare_page as CP  # noqa: E402
 import consumer as CM  # noqa: E402
 import contacts as CT  # noqa: E402
@@ -51,6 +53,8 @@ import probes  # noqa: E402
 import psl  # noqa: E402
 import scenes  # noqa: E402
 import scoring as S  # noqa: E402
+import shots_panel as SHP  # noqa: E402
+import start_page  # noqa: E402
 import station_insights as SI  # noqa: E402
 import submit_page  # noqa: E402
 import timeseries as TS  # noqa: E402
@@ -580,6 +584,7 @@ def build_station_index(
     cx: dict[str, Any],
     *,
     verif_map: dict[str, dict[str, Any]] | None = None,
+    shots_manifest: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compact display-only station analysis index for instant lookup by name/domain (zero forbidden raw config keys)."""
     ensure_ctags(stations, by_station, cx.get("intel"))
@@ -654,6 +659,8 @@ def build_station_index(
             entry["ver"] = str(vr["verdict"])
             if vr.get("source_name"):
                 entry["vs"] = V.SOURCE_LABELS.get(str(vr["source_name"]), str(vr["source_name"]))
+        if SHP.has_shots(shots_manifest, dom):
+            entry["shot"] = 1
         rows.append(entry)
     closed = [[d, int(st.get("http_status") or 0)] for d, st in sorted(closed_stations.items())]
     return {"v": 1, "flagships": list(FLAGSHIP_MODELS), "rows": rows, "closed": closed}
@@ -824,17 +831,22 @@ class Site:
             '<a href="/scenes/claude-code/">Claude Code</a><a href="/stations/">Relays</a>'
             '<a href="/about/">Method</a><a href="/submit/">Submit</a><a href="/">中文</a>'
             if is_en else
-            '<a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/verify/">验真</a>'
-            '<a href="/trial/">试水</a><a href="/trust/">避坑</a>'
-            '<a href="/stations/">排行</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a>'
+            '<a href="/start/">新手上手</a><a href="/scenes/">场景</a><a href="/calc/">算账</a>'
+            '<a href="/stations/">排行</a><a href="/trial/">试水</a><a href="/trust/">避坑</a>'
+            '<details class="nav-more"><summary>更多</summary><div class="nav-menu">'
+            '<a href="/verify/">验真</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a>'
             '<a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a>'
+            '</div></details>'
         )
+        if path not in ("/", "/en/"):  # highlight the current section in the nav (first matching link only)
+            nav_html = nav_html.replace(f'<a href="{path}">', f'<a href="{path}" aria-current="page">', 1)
         foot_html = (
             f'<p>Unprobed relays are hard-capped at Stage 1 (Grade B / 74). Only relays passing 7-day real-call probes unlock Stage 2 (A/S). Prices come from read-only public APIs and official models.dev / LiteLLM baselines; verify with small top-ups first.</p>'
             f'<p>Built {fmt_cst(self.now)} (UTC+8) · <a href="/calc/">TCO Calculator</a> · <a href="/verify/">Model Verifier</a> · <a href="/about/">Methodology &amp; Disclosure</a> · <a href="/submit/">Submit / Correct</a> · <a href="/">中文主站</a> · <a href="/sitemap.xml">Sitemap</a></p>'
             if is_en else
             f'<p>没有经过真实调用实测的站点最高只给 B 级（74 分），实测达标才能拿到 A / S 级。价格按站点公开只读接口、分组倍率与公开充值比例换算，未计入卡密折扣与活动；请以站点实时页面为准，大额充值前先小额测试。</p>'
-            f'<p>本页生成于 {fmt_cst(self.now)}（北京时间）· <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/trial/">0 元试水</a> · <a href="/trust/">验真避坑榜</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/en/">English</a> · <a href="/changes.xml">RSS</a> · <a href="/sitemap.xml">Sitemap</a></p>'
+            f'<p>本页生成于 {fmt_cst(self.now)}（北京时间）· <a href="/start/">3 分钟新手上手</a> · <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/trial/">0 元试水</a> · <a href="/trust/">验真避坑榜</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/en/">English</a> · <a href="/changes.xml">RSS</a> · <a href="/sitemap.xml">Sitemap</a></p>'
+            f'{CMTY.foot_line(self.cfg)}'
         )
         search_ph = "Search relays or models, e.g. aiberm / claude-sonnet-5-5" if is_en else "搜中转站名或模型，如 老张 / deepseek-v4.1-flash"
         doc = f"""<!doctype html>
@@ -862,7 +874,7 @@ class Site:
 <body>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="{'/' if not is_en else '/en/'}"><span class="logo" aria-hidden="true">◎</span>{E(brand_lbl)}</a>
+    <a class="brand" href="{'/' if not is_en else '/en/'}">{IC.brand_mark()}{E(brand_lbl)}</a>
     <div class="search" role="search">
       <input id="q" type="search" placeholder="{E(search_ph)}" autocomplete="off" aria-label="搜索模型">
       <div id="sug" class="sug" hidden></div>
@@ -1493,14 +1505,17 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
 
     reviews_map = SI.load_reviews(DATA)
     raw_state = load_json(DATA / "stations-state.json", {})
-    _log(f"scored {len(model_pages)} models, loaded {len(verif_map)} verified stations, starting page render")
+    shots_manifest = SHP.load_manifest(DATA)
+    shots_base = SHP.shots_base_url(cfg)
+    n_shots_copied = SHP.copy_shots_to_dist(shots_manifest, DATA, DIST, shots_base)
+    _log(f"scored {len(model_pages)} models, loaded {len(verif_map)} verified stations, {len(shots_manifest.get('stations') or {})} shot records ({n_shots_copied} webp copied), starting page render")
     build_model_pages(site, model_pages, stations, cfg, specs, benchmarks=benchmarks)
     market_px = flagship_market(by_model, specs, cfg)
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
                         reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx, verif_map=verif_map,
-                        contacts_map=contacts_map)
-    build_closed_station_pages(site, closed_stations, verif_map=verif_map)
-    fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks, verif_map=verif_map)
+                        contacts_map=contacts_map, shots_manifest=shots_manifest, shots_base=shots_base)
+    build_closed_station_pages(site, closed_stations, verif_map=verif_map, shots_manifest=shots_manifest, shots_base=shots_base)
+    fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks, verif_map=verif_map, shots_manifest=shots_manifest)
     build_changes(site, changes, stations, model_pages)
     build_about(site, cfg)
     submit_page.build_submit(site, cfg, len(stations), load_json(DATA / "mine-last.json", None), n_stage0=len(closed_stations))
@@ -1512,6 +1527,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     }
     scenes.build_scenes(site, model_pages, stations, helpers)
     calc_page.build_calc(site, model_pages, stations, specs, helpers, DIST)
+    start_page.build_start(site, model_pages, len(stations) + len(closed_stations))
     verify_page.build_verify(site)
     risk_data = TTP.classify_risk_stations(stations, closed_stations, raw_state, intel, verif_map)
     TTP.build_trust_page(site, risk_data, stations)
@@ -1522,7 +1538,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     CP.build_compare(site, cmp_payload)
     en_page.build_en(site, model_pages, stations, specs, len(closed_stations), helpers)
     build_home(site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes, specs=specs, benchmarks=benchmarks,
-               by_station=by_station, intel=intel, state=raw_state, verif_map=verif_map)
+               by_station=by_station, intel=intel, state=raw_state, verif_map=verif_map, shots_manifest=shots_manifest)
     site.page("/404.html", "页面不存在", "页面不存在",
               '<section class="hero sm"><h1>页面不存在</h1><p class="lead">试试顶部搜索框，或 <a href="/scenes/">按场景选站</a> / <a href="/models/">浏览全部模型</a>。</p></section>', noindex=True)
     _log(f"rendered {len(site._pending)} HTML pages in memory, flushing to disk")
@@ -1541,7 +1557,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         })
     idx.sort(key=lambda x: -x["n"])
     write(DIST / SEARCH_INDEX, json.dumps(idx, ensure_ascii=False, separators=(",", ":")))
-    st_idx = build_station_index(stations, by_station, closed_stations, cx, verif_map=verif_map)
+    st_idx = build_station_index(stations, by_station, closed_stations, cx, verif_map=verif_map, shots_manifest=shots_manifest)
     write(DIST / STATION_INDEX, json.dumps(st_idx, ensure_ascii=False, separators=(",", ":")))
     _log(f"station config changes this run: {sum(len(v) for v in config_log.values())}")
     build_seo_files(site, model_pages, stations, len(closed_stations))
@@ -1557,6 +1573,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     write(
         DIST / "_headers",
         "/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+        "/shots/*\n  Cache-Control: public, max-age=86400, stale-while-revalidate=604800\n"
         f"/{SEARCH_INDEX}\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
         f"/{STATION_INDEX}\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
         "/stage0-index.json\n  Cache-Control: public, max-age=600, stale-while-revalidate=3600\n"
@@ -2451,6 +2468,8 @@ def build_station_pages(
     cx: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
     contacts_map: dict[str, dict[str, Any]] | None = None,
+    shots_manifest: dict[str, Any] | None = None,
+    shots_base: str = "/shots",
 ) -> None:
     now = site.now
     market_px = market_px or {}
@@ -2541,29 +2560,34 @@ def build_station_pages(
             raw_kv.append(("收录来源", E("、".join(srcs[:8])) + ("…" if len(srcs) > 8 else "")))
         raw_kv_html = '<dl class="raw-kv">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in raw_kv) + "</dl>"
         probe_html = probe_panel(sc)
-        sections = []
+        shot_entry = SHP.station_entry(shots_manifest, dom)
+        peek_btn = SHP.render_peek_trigger(dom, shot_entry, base_url=shots_base)
+        peek_drawer = SHP.render_peek_drawer(dom, st, groups, shot_entry, base_url=shots_base)
+        raw_sections: list[tuple[str, str, str, str, str]] = []
         if trend_html:
-            sections.append(("sec-trend", "01", "动态与同行", "动态走势与同行对比",
-                             "近 30 天站内定时巡检在线率、热门模型调价阶梯，以及同级别同行横向位置", trend_html))
-        sections.append(("sec-pricing", "02", "比价与价目表", "模型比价与完整价目表",
-                         f"先看热门模型相对同行与官网的价格（{tp_lbl}），再在完整价目表里按分组、接口和计费方式筛选",
-                         bars_html + DB.group_legend(groups) + filter_bar("s", show_mode=True, show_ep=True, show_view=True) + tbl))
-        sections.append(("sec-setup", "03", "接入与验真口碑", "接入教程与深度核验",
-                         "决定试用后：复制配置接进你的软件，再看七维评分拆解、现场抽检真伪与社区实测口碑",
-                         DB.setup_card(dom, st)
-                         + f'<div class="deep-grid">{score_panel(st, cfg, market_dims)}{trust_html}</div>'))
-        sections.append(("sec-raw", "04", "原始参数", "原始参数与完整记录",
-                         "给进阶用户核对：站点基础信息、原始规格、全部分组倍率、调价记录与评分原始证据，默认收起",
-                         '<details class="groups"><summary>站点基础信息（访问地址、系统版本、登录方式、接口与型号分布）</summary>'
-                         + raw_kv_html + '</details>'
-                         + '<details class="adv-drawer"><summary>给进阶用户核对：站点原始规格参数与公开联系方式（充值汇率、额度单位、API 地址、风控项）</summary>'
-                         + fact_sheet(dom, st, qs, contact=st_contact) + '</details>'
-                         + f'<details class="groups"><summary>全部分组倍率与自认标签（{len(groups)}）</summary>'
-                         '<div class="tbl-wrap"><table class="plain"><thead><tr><th>分组</th><th class="n">倍率</th><th>状态 / 提醒</th>'
-                         f'<th>通俗解释</th><th>站点原文说明</th></tr></thead><tbody>{g_rows}</tbody></table></div></details>'
-                         + chg_html
-                         + f'<details class="groups"><summary>近 30 天防暗涨与开站时长原始记录</summary>{raw_cards}</details>'
-                         + (f'<details class="groups"><summary>真实调用实测原始证据</summary>{probe_html}</details>' if probe_html else "")))
+            raw_sections.append(("sec-trend", "动态与同行", "动态走势与同行对比",
+                                 "近 30 天站内定时巡检在线率、热门模型调价阶梯，以及同级别同行横向位置", trend_html))
+        raw_sections.append(("sec-pricing", "比价与价目表", "模型比价与完整价目表",
+                             f"先看热门模型相对同行与官网的价格（{tp_lbl}），再在完整价目表里按分组、接口和计费方式筛选",
+                             bars_html + DB.group_legend(groups) + filter_bar("s", show_mode=True, show_ep=True, show_view=True) + tbl))
+        raw_sections.append(("sec-setup", "接入与验真口碑", "接入教程与深度核验",
+                             "决定试用后：复制配置接进你的软件，再看七维评分拆解、现场抽检真伪与社区实测口碑",
+                             DB.setup_card(dom, st)
+                             + f'<div class="deep-grid">{score_panel(st, cfg, market_dims)}{trust_html}</div>'))
+        raw_sections.append(("sec-raw", "原始参数", "原始参数与完整记录",
+                             "给进阶用户核对：站内实拍与公告、站点基础信息、原始规格、全部分组倍率、调价记录与评分原始证据，默认收起",
+                             peek_drawer
+                             + '<details class="groups"><summary>站点基础信息（访问地址、系统版本、登录方式、接口与型号分布）</summary>'
+                             + raw_kv_html + '</details>'
+                             + '<details class="adv-drawer"><summary>给进阶用户核对：站点原始规格参数与公开联系方式（充值汇率、额度单位、API 地址、风控项）</summary>'
+                             + fact_sheet(dom, st, qs, contact=st_contact) + '</details>'
+                             + f'<details class="groups"><summary>全部分组倍率与自认标签（{len(groups)}）</summary>'
+                             '<div class="tbl-wrap"><table class="plain"><thead><tr><th>分组</th><th class="n">倍率</th><th>状态 / 提醒</th>'
+                             f'<th>通俗解释</th><th>站点原文说明</th></tr></thead><tbody>{g_rows}</tbody></table></div></details>'
+                             + chg_html
+                             + f'<details class="groups"><summary>近 30 天防暗涨与开站时长原始记录</summary>{raw_cards}</details>'
+                             + (f'<details class="groups"><summary>真实调用实测原始证据</summary>{probe_html}</details>' if probe_html else "")))
+        sections = [(sid, f"{idx:02d}", short, title, sub, inner) for idx, (sid, short, title, sub, inner) in enumerate(raw_sections, 1)]
         toc = DB.toc_bar([(sid, num, short) for sid, num, short, *_ in sections], "站点档案目录")
         sec_html = "".join(f'<section class="sec-block">{DB.section_head(num, title, sub, sid)}{inner}</section>'
                            for sid, num, _short, title, sub, inner in sections)
@@ -2571,7 +2595,7 @@ def build_station_pages(
 <section class="hero sm st-hero">
   <p class="eyebrow">站点体检档案 · {E(stage_short)}</p>
   <h1>{E(name)} 靠谱吗？<span class="dom-tag">{E(dom)}</span></h1>
-  <div class="st-meta">{live}{site.ext_link(dom, "访问官网 →")}{DB.fav_button(dom, name)}</div>
+  <div class="st-meta">{live}{site.ext_link(dom, "访问官网 →")}{DB.fav_button(dom, name)}{peek_btn}</div>
   <p class="st-sum">{summary_html}</p>
   {verdict_html}
 </section>
@@ -2592,12 +2616,14 @@ def build_closed_station_pages(
     closed_stations: dict[str, dict[str, Any]],
     *,
     verif_map: dict[str, dict[str, Any]] | None = None,
+    shots_manifest: dict[str, Any] | None = None,
+    shots_base: str = "/shots",
 ) -> None:
     """Write compact `/stage0-index.json` consumed by Cloudflare Pages Function `functions/site/[[slug]].js`.
 
     Serving Stage 0 archive pages dynamically removes Cloudflare Pages' 20,000 static-file cap
     while keeping every Stage 0 `/site/<domain>/` URL live with full metadata, latest persisted
-    verification proof (when available), and `/verify/` CTA.
+    verification proof (when available), optional WebP peek shots (`rec[7]`), and `/verify/` CTA.
     """
     verif_map = verif_map or {}
     st_entries: dict[str, list[Any]] = {}
@@ -2619,12 +2645,18 @@ def build_closed_station_pages(
                 str(vr.get("summary") or "")[:160],
                 str(vr.get("proof_url") or ""),
             ])
+        st_shots = SHP.stage0_shots_tuple(shots_manifest, dom)
+        if st_shots:
+            if len(rec) < 7:
+                rec.append(None)
+            rec.append(st_shots)
         st_entries[dom] = rec
     payload = {
         "built_at": fmt_cst(site.now),
         "asset_ver": site.asset_ver,
         "site_name": site.name,
         "base_url": site.base,
+        "shots_base": shots_base,
         "count": len(closed_stations),
         "stations": st_entries,
     }
@@ -2698,6 +2730,7 @@ def station_rank_table(
     intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None,
     run_stats: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
+    shots_manifest: dict[str, Any] | None = None,
 ) -> str:
     intel = intel or {}
     stability_map = stability_map or {}
@@ -2822,6 +2855,7 @@ def build_indexes(
     *, intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None,
     cx: dict[str, Any] | None = None, benchmarks: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
+    shots_manifest: dict[str, Any] | None = None,
 ):
     intel = intel or {}
     stability_map = stability_map or {}
@@ -2919,7 +2953,7 @@ def build_indexes(
         + '<div id="st-panel-priced" role="tabpanel" aria-labelledby="st-tab-priced">'
         + '<p class="sec-lead muted">「相对价格」是热门型号价格约为官网价的几折；「防暗涨」越高说明近 30 天越少偷偷涨价；「近 30 天在线」是站内定时巡检能打开接口的比例。数值列首次点击按从高到低排序，未知值始终排在末尾。</p>'
         + facet_bar(len(stations))
-        + station_rank_table(stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats, verif_map=verif_map)
+        + station_rank_table(stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats, verif_map=verif_map, shots_manifest=shots_manifest)
         + compare_bar()
         + '</div>'
         + s0_panel
@@ -3165,7 +3199,7 @@ def build_about(site: Site, cfg: dict[str, Any]) -> None:
 <h2>五、收录、纠错与数据边界</h2>
 <ul>
 <li>每次刷新只读请求各站 <code>/api/status</code> 与 <code>/api/pricing</code>，绝不绕过验证码或防火墙；超过 {cfg.get('stale_days', 7)} 天未刷新标「待刷新」，超过 {cfg.get('hide_after_days', 30)} 天下线。</li>
-<li>收录标准、WAF 放行方法与邮箱 / GitHub Issue 双通道纠错入口见 <a href="/submit/">提交收录 / 纠错</a>。</li>
+<li>收录标准、WAF 放行方法与邮箱 / GitHub Issue 双通道纠错入口见 <a href="/submit/">提交收录 / 纠错</a>。</li>{('<li>交流与反馈：' + CMTY.inline(cfg) + '（' + E(CMTY.tagline(cfg)) + '）。</li>') if CMTY.qq_group(cfg) else ''}
 </ul>
 
 <h2>六、利益披露与独立性声明</h2>
@@ -3276,6 +3310,15 @@ def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], spec
     )
 
 
+# Homepage hero: plain-language monthly estimate uses the reliable recommended station price of these models.
+HERO_EST_MODELS = ("deepseek-v4.1-flash", "claude-sonnet-5-5")
+# Consumer intent chips under the hero search -> wizard scene ids (tools/trust_trial_pages.WIZARD_SCENES).
+INTENT_CHIPS = (
+    ("u-chat", "日常聊天 / 写文案"), ("u-pdf", "读论文 / 长 PDF"), ("u-translate", "网页 / 文献翻译"),
+    ("u-media", "AI 画图 / 做视频"), ("u-free", "0 元先免费试"), ("claude-code", "写代码 / Agent"),
+)
+
+
 def build_home(
     site: Site, cfg, model_pages, stations, closed_stations, fam_order, fam_models, changes,
     specs: dict[str, Any] | None = None,
@@ -3284,6 +3327,7 @@ def build_home(
     intel: dict[str, Any] | None = None,
     state: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
+    shots_manifest: dict[str, Any] | None = None,
 ) -> None:
     specs = specs or {}
     rate = float(cfg.get("usd_cny_rate", 6.67))
@@ -3349,6 +3393,14 @@ def build_home(
     risk_data = TTP.classify_risk_stations(stations, closed_stations, state or {}, intel or {}, verif_map or {})
     trust_html = TTP.render_home_trust_strip(risk_data)
     desc = cfg["description"]
+    plan_cny = MSH.official_plan_cny(cfg)
+    chat_est: list[tuple[str, float]] = []
+    for canon in HERO_EST_MODELS:
+        r = (model_pages.get(canon) or {}).get("rec")
+        if r is not None and r.kind == "token" and r.input_cny is not None:
+            v = MSH.monthly_cost("chat", r.input_cny, r.output_cny, r.cache_cny)
+            if v is not None:
+                chat_est.append((canon, v))
     sec_num = 0
 
     def _next_sec() -> str:
@@ -3356,56 +3408,105 @@ def build_home(
         sec_num += 1
         return f"{sec_num:02d}"
 
+    # Consumer-first order: wizard -> plain-language model board -> trust radar -> Top 10, then the
+    # developer data zone (token matrix, hot model cards, price changes, leaderboards). Everything stays in DOM for SEO.
     sec_wiz = (
         f'<section class="sec-block">'
-        f'{DB.section_head(_next_sec(), "30 秒新手选站向导", "点选你用的软件和偏好，直接给出 1 家主力 + 1 家独立备用站、推荐分组与可复制配置", "sec-wizard", "<a class=\"more\" href=\"/calc/\">精确月算账 →</a>")}'
+        f'{DB.section_head(_next_sec(), "30 秒选站向导", "选你想用 AI 做什么，直接给出 1 家主用 + 1 家独立备用、大概每月花多少钱，以及照着填就能用的设置", "sec-wizard", "<a class=\"more\" href=\"/start/\">3 分钟新手上手 →</a><a class=\"more\" href=\"/calc/\">精确月算账 →</a>")}'
         f'{wiz_html}</section>'
     ) if wiz_html else ""
+    sec_showcase = (
+        f'<section class="sec-block">'
+        f'{DB.section_head(_next_sec(), "主流模型怎么选 · 优势图形看板", "不懂参数直接看图：按使用目的点一下，卡片自动换算成「聊 100 轮 / 读万字文 / 写代码 1 小时」花费", "sec-showcase", "<a class=\"more\" href=\"/scenes/\">按软件选站 →</a>")}'
+        f'{showcase_html}</section>'
+    ) if showcase_html else ""
     sec_trust = (
         f'<section class="sec-block">'
         f'{DB.section_head(_next_sec(), "验真与避坑红黑雷达", "外部实测通过名单、疑似虚报/降智预警、连续失联与未满 90 天新站一屏看清", "sec-trust", "<a class=\"more\" href=\"/trust/\">完整红黑榜 →</a><a class=\"more\" href=\"/trial/\">0 元试水 →</a>")}'
         f'{trust_html}</section>'
     ) if (verif_map or risk_data.get("outage_unreachable") or risk_data.get("young_domains")) else ""
+    s_top = _next_sec()
     sec_matrix = (
         f'<section class="sec-block">'
         f'{DB.section_head(_next_sec(), "6 大旗舰模型实时比价", "人民币 / 百万 token · 对比官网原价与全网中位，右侧可秒级现抓核对", "sec-matrix", "<a class=\"more\" href=\"/compare/\">并排对比 →</a>")}'
         f'{matrix_html}</section>'
     ) if matrix_html else ""
     s_hot, s_chg = _next_sec(), _next_sec()
-    sec_showcase = (
-        f'<section class="sec-block">'
-        f'{DB.section_head(_next_sec(), "主流模型怎么选 · 优势图形看板", "不懂参数直接看图：按使用目的点一下，卡片自动换算成「聊 100 轮 / 读万字文 / 写代码 1 小时」花费", "sec-showcase", "<a class=\"more\" href=\"/scenes/\">按软件选站 →</a>")}'
-        f'{showcase_html}</section>'
-    ) if showcase_html else ""
     sec_lb = (
         f'<section class="sec-block">'
         f'{DB.section_head(_next_sec(), "权威榜单与市场占有率", "数据自动同步自 Artificial Analysis 综合评测与 OpenRouter 真实调用统计，点模型名直达全网比价", "sec-leaderboard", "<a class=\"more\" href=\"/leaderboard/\">完整 6 榜汇总 →</a>")}'
         f'{lb_html}</section>'
-    ) if lb_html else ""
-    s_top = _next_sec()
+    )
+    sec_lb = sec_lb if lb_html else ""
+
+    intent_html = "".join(
+        f'<a class="chip intent" href="#sec-wizard" data-wiz-jump="{E(sid)}">{IC.icon(IC.SCENE_ICONS.get(sid, "chat"), 14)}{E(lbl)}</a>' for sid, lbl in INTENT_CHIPS
+    ) if wiz_html else f'<a class="chip intent" href="/start/">{IC.icon("book", 14)}不知道从哪开始？看 3 分钟新手上手</a>'
+
+    def _tool_card(href: str, cls: str, ico: str, tint: str, title: str, sub: str) -> str:
+        return (
+            f'<a class="tool-card{cls}" href="{href}"><span class="tc-ico {tint}">{IC.icon(ico, 18)}</span>'
+            f'<span class="tc-txt"><b>{title}<span class="tc-arr" aria-hidden="true">→</span></b><span class="tc-sub">{sub}</span></span></a>'
+        )
+
+    tool_cards = (
+        _tool_card("/start/", " ok", "book", "t-blue", "3 分钟新手上手", "会员和按量怎么选、装什么软件、怎么填")
+        + _tool_card("#sec-wizard", "", "compass", "t-green", "30 秒选主 + 备站", "按用途给主用、备用、月费估算与照填设置")
+        + _tool_card("/trial/", "", "gift", "t-amber", "0 元 / 免邮箱试水", "免费模型、体验分组与每日签到")
+        + _tool_card("/verify/", " info", "shield", "t-violet", "查中转站分析 &amp; 上传 Key 测模型", "查贵没贵 · 给同协议平替 · 测速防掉包")
+    )
+    if chat_est:
+        lo, hi = min(v for _, v in chat_est), max(v for _, v in chat_est)
+        rng = MSH.fmt_month_cny(lo) if len(chat_est) == 1 or MSH.fmt_month_cny(lo) == MSH.fmt_month_cny(hi) else f"{MSH.fmt_month_cny(lo)} ~ {MSH.fmt_month_cny(hi)}"
+        who_txt = " 到 ".join(c for c, _ in sorted(chat_est, key=lambda x: x[1]))
+        est_cell = (
+            f'<div class="hv-cell ok"><span>按量「{E(MSH.MONTHLY_PROFILES["chat"]["label"])}」</span><b>{E(rng)}/月</b>'
+            f'<small>{E(who_txt)}，按推荐站当前人民币价换算</small></div>'
+        )
+    else:
+        est_cell = (
+            '<div class="hv-cell ok"><span>按量付费</span><b>用多少扣多少</b>'
+            '<small>具体花费见下方向导与算账器</small></div>'
+        )
+    value_strip = (
+        '<div class="hero-value">'
+        f'<div class="hv-cell"><span>官方会员</span><b>≈ ¥{plan_cny:.0f}/月</b><small>如 ChatGPT Plus / Claude Pro 公开标价，以官网为准</small></div>'
+        f'{est_cell}'
+        f'<div class="hv-cell"><span>已收录</span><b>{len(stations) + len(closed_stations)} 家中转站</b>'
+        f'<small>未实测最高 B 级 · 更新于 {E(ago_short(latest, site.now))}</small></div>'
+        '</div>'
+    )
     body = f"""
 {DB.fav_bar()}
-<section class="hero">
-  <h1>{E(cfg.get('site_tagline', site.name))}</h1>
-  <p class="hero-meta">共收录 <b>{len(stations) + len(closed_stations)}</b> 家中转站（<b>{fresh_24h}</b>/{len(stations)} 家 48h 公开比价 · <b>{len(closed_stations)}</b> 家闭源/网关建档）· <b>{len(model_pages)}</b> 个型号{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
+<section class="hero hero-home">
+  <p class="eyebrow">{E(cfg.get('site_tagline', site.name))}</p>
+  <h1>不用每月 ¥{plan_cny:.0f} 买会员，按量用 Claude / GPT / DeepSeek</h1>
+  <p class="hero-lead">先比价、再避坑：帮你从真实人民币价格和靠谱度里挑 1 家主用 + 1 家备用，照着填就能用。</p>
+  {value_strip}
   <div class="search big" role="search">
+    {IC.icon("search", 18, "ico s-ico")}
     <input id="q2" type="search" placeholder="输入中转站名、域名或模型名，如 老张 / aiberm.com / claude-sonnet-5-5" autocomplete="off" aria-label="搜索中转站或模型">
+    <button type="button" class="btn primary s-go" id="q2-go">查价格</button>
     <div id="sug2" class="sug" hidden></div>
   </div>
   <div id="home-sa" class="home-sa" hidden aria-live="polite"></div>
-  <div class="tool-strip">
-    <a class="tool-card ok" href="#sec-wizard"><b>30 秒选主+备站 →</b><span>按软件一键给主用、备胎与配置代码</span></a>
-    <a class="tool-card" href="/trial/"><b>0 元 / 免邮箱试水专区 →</b><span>筛选免费模型、体验分组与每日签到</span></a>
-    <a class="tool-card info" href="/trust/"><b>验真红黑榜 &amp; 避坑 →</b><span>已验真白名单 · 疑似假模型 · 失联与新站</span></a>
-    <a class="tool-card" href="/verify/"><b>查中转站分析 &amp; 上传 Key 测模型 →</b><span>查贵没贵 · 给同协议平替 · 测速防掉包</span></a>
-  </div>
-  <div class="chips">{fam_nav}</div>
+  <div class="chips intent-chips" aria-label="按用途开始"><span class="muted intent-lbl">我想用 AI：</span>{intent_html}</div>
+  <div class="tool-strip">{tool_cards}</div>
+  <p class="hero-meta muted">共收录 <b>{len(stations) + len(closed_stations)}</b> 家中转站（<b>{fresh_24h}</b>/{len(stations)} 家近 2 天有公开价格 · <b>{len(closed_stations)}</b> 家仅建档）· <b>{len(model_pages)}</b> 个型号{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
 </section>
 {sec_wiz}
+{sec_showcase}
 {sec_trust}
+<section class="sec-block">
+  {DB.section_head(s_top, "综合靠谱 Top 10", "七维公开信号综合打分，未实测最高 B 级", "sec-top", '<a class="more" href="/stations/">完整排行 →</a>')}
+  {station_rank_table(stations, {}, site.now, limit=10, compact=True, shots_manifest=shots_manifest)}
+</section>
+{CMTY.card(cfg, "配不好、不确定哪家稳？", "加入交流群，" + CMTY.tagline(cfg) + "；群内讨论仅供参考，充值前仍请小额实测。")}
+<div class="adv-div" id="sec-advanced"><b>进阶数据 · 给开发者与老手</b><span>旗舰模型 token 单价矩阵、热门模型最低价、调价监控与权威榜单</span></div>
 {sec_matrix}
 <section class="sec-block">
   {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 已剔除超 48h 未同步及逆向/特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}
+  <div class="chips" style="margin:0 0 12px">{fam_nav}</div>
   <div class="cards">{''.join(cards)}</div>
   <div class="chips" style="margin-top:14px"><span class="muted" style="align-self:center;font-size:13px">按软件选站：</span>{scene_links}</div>
 </section>
@@ -3422,12 +3523,7 @@ def build_home(
   </div>
   </div>
 </section>
-{sec_showcase}
-{sec_lb}
-<section class="sec-block">
-  {DB.section_head(s_top, "综合靠谱 Top 10", "七维公开信号综合打分，未实测最高 B 级", "sec-top", '<a class="more" href="/stations/">完整排行 →</a>')}
-  {station_rank_table(stations, {}, site.now, limit=10, compact=True)}
-</section>"""
+{sec_lb}"""
     site.page(
         "/", f"{site.name} - {cfg.get('site_tagline', '')}", desc, body,
         ld=[{"@context": "https://schema.org", "@type": "WebSite", "name": site.name, "url": site.url("/"), "description": desc,
@@ -3454,6 +3550,7 @@ def build_seo_files(site: Site, model_pages, stations, n_stage0: int) -> None:
         lines.append(f"- [{sc['name']}]({site.url('/scenes/' + sc['slug'] + '/')})：{sc['tagline']}")
     lines += [
         "", "## 主要页面",
+        f"- [3 分钟新手上手]({site.url('/start/')})：官方会员 vs 按量中转怎么选、免费聊天软件推荐、3 步填好接口地址与密钥、3 条小额避坑铁律",
         f"- [月度成本算账器与主备选站助手]({site.url('/calc/')})：官方直连 vs 常规中转 vs 80/20 混合路由，自动给出 1 主 + 1 备站点组合",
         f"- [0 元/免邮箱试水专区]({site.url('/trial/')})：筛选免费模型、体验分组、免邮箱注册与每日签到站点",
         f"- [验真红黑榜与避坑风险雷达]({site.url('/trust/')})：汇总已验真白名单、疑似降智/虚报预警、连续失联站点与未满 90 天新站",

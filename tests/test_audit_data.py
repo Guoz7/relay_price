@@ -149,6 +149,19 @@ class DataAuditAndHygieneTests(unittest.TestCase):
         self.assertTrue(MS.is_official_price_provider("mimo-v2.6-pro", "xiaomi"))
         self.assertFalse(MS.is_official_price_provider("mimo-v2.6-pro", "xiaomi-token-plan-sgp"))
 
+    def test_gate7_allows_renewable_oauth_and_sub2api_jwt(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "data").mkdir()
+            (root / "data" / "auth-targets.local.json").write_text(json.dumps({
+                "sub_rt.test": {"system": "sub2api", "access_token": "eyJ_sub", "refresh_token": "rt_ok", "oauth_provider": "google"},
+                "sub_pw.test": {"system": "sub2api", "access_token": "eyJ_pw", "email": "a@b.c", "password": "pw"},
+                "bare.test": {"access_token": "eyJ_stale"},
+            }), encoding="utf-8")
+            g7 = AD.audit_gate7_secret_hygiene(root)
+            self.assertEqual(g7["metrics"]["local_auth_targets_count"], 3)
+            self.assertEqual(g7["metrics"]["expiring_jwt_or_cookie_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
