@@ -12232,6 +12232,21 @@
   ],
   "umbrella_rank": null
  },
+ "api-zeno.com": {
+  "domain_age_days": 150,
+  "domain_expires_at": "2027-07-05",
+  "domain_registered_at": "2026-07-05",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
+  "root": "api-zeno.com",
+  "sources": [
+   "dir-align-20261129",
+   "dir-recovery-20261129"
+  ],
+  "umbrella_rank": null
+ },
  "api.033030.xyz": {
   "domain_age_days": 403,
   "domain_expires_at": "2028-10-18",
@@ -21519,6 +21534,20 @@
   ],
   "umbrella_rank": null
  },
+ "chaowen.xyz": {
+  "domain_age_days": 30,
+  "domain_expires_at": "2027-11-02",
+  "domain_registered_at": "2026-11-02",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "DNSPod, Inc.",
+  "root": "chaowen.xyz",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "umbrella_rank": null
+ },
  "chat-api4.087654.xyz": {
   "domain_age_days": 862,
   "domain_expires_at": "2027-07-17",
@@ -29345,6 +29374,20 @@
   "root": "fastapi.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
+  ],
+  "umbrella_rank": null
+ },
+ "fastcc.ai": {
+  "domain_age_days": 193,
+  "domain_expires_at": "2028-05-23",
+  "domain_registered_at": "2026-05-23",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "fastcc.ai",
+  "sources": [
+   "dir-align-20261129"
   ],
   "umbrella_rank": null
  },
@@ -63888,6 +63931,20 @@
   ],
   "umbrella_rank": null
  },
+ "ttapi.store": {
+  "domain_age_days": 112,
+  "domain_expires_at": "2027-08-13",
+  "domain_registered_at": "2026-08-13",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "DNSPod, Inc.",
+  "root": "ttapi.store",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "umbrella_rank": null
+ },
  "ttapi123.xyz": {
   "domain_age_days": 203,
   "domain_expires_at": "2027-05-10",
@@ -70007,6 +70064,20 @@
   "registrar": "Cloudflare, Inc.",
   "root": "xqtd520qidong.com",
   "sources": [],
+  "umbrella_rank": null
+ },
+ "xrelayai.com": {
+  "domain_age_days": 154,
+  "domain_expires_at": "2027-07-02",
+  "domain_registered_at": "2026-07-02",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "Squarespace Domains II LLC",
+  "root": "xrelayai.com",
+  "sources": [
+   "veridrop:p31-100"
+  ],
   "umbrella_rank": null
  },
  "xrok.dev": {
