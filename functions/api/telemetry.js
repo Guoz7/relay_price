@@ -12,15 +12,14 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
 };
 
 const WINDOW_MS = 14 * 24 * 3600 * 1000;
 
-function jsonRes(obj, status = 200) {
+function jsonRes(obj, status = 200, cacheControl = "public, max-age=30, stale-while-revalidate=120") {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": cacheControl, ...CORS_HEADERS },
   });
 }
 
@@ -161,7 +160,7 @@ export async function onRequestGet(context) {
   const url = new URL(context.request.url);
   const dom = normalizeDomainParam(url.searchParams.get("domain") || url.searchParams.get("host"));
   if (!dom) {
-    return jsonRes({ ok: false, error: "请提供合法的 domain 查询参数（如 ?domain=example.com）" }, 400);
+    return jsonRes({ ok: false, error: "请提供合法的 domain 查询参数（如 ?domain=example.com）" }, 400, "no-store");
   }
   const kv = context.env && context.env.TELEMETRY_KV;
   if (!kv || typeof kv.get !== "function") {
@@ -180,7 +179,7 @@ export async function onRequestGet(context) {
       bars_12: [],
       models: [],
       recent: [],
-    }, 200);
+    }, 200, "no-store");
   }
   try {
     const raw = await kv.get(`st:${dom}`);
@@ -203,6 +202,6 @@ export async function onRequestGet(context) {
       bars_12: [],
       models: [],
       recent: [],
-    }, 200);
+    }, 200, "no-store");
   }
 }
