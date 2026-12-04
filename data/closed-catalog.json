@@ -1,5 +1,5 @@
 {
- "station_count": 467,
+ "station_count": 468,
  "stations": {
   "051420.xyz": {
    "collected_at": "2026-12-04T10:43:47+00:00",
@@ -24852,6 +24852,115 @@
    "source": "authenticated_pricing",
    "system": "new-api"
   },
+  "siyu.site": {
+   "collected_at": "2026-12-04T20:45:09+00:00",
+   "domain": "siyu.site",
+   "families": [
+    "openai",
+    "claude",
+    "deepseek",
+    "gemini",
+    "glm",
+    "kimi",
+    "minimax",
+    "mimo",
+    "qwen"
+   ],
+   "groups": [
+    {
+     "name": "全模型分组-按次计费",
+     "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "ChatGPT",
+     "platform": "openai",
+     "ratio": 0.1
+    },
+    {
+     "name": "ChatGPT Pro",
+     "platform": "openai",
+     "ratio": 0.15
+    },
+    {
+     "name": "ChatGPT 生图模型",
+     "platform": "openai",
+     "ratio": 0.02
+    },
+    {
+     "name": "Claude",
+     "platform": "anthropic",
+     "ratio": 0.3
+    },
+    {
+     "name": "Gemini",
+     "platform": "gemini",
+     "ratio": 1.0
+    },
+    {
+     "name": "DeepSeek按量计费",
+     "platform": "openai",
+     "ratio": 0.3
+    },
+    {
+     "name": "DeepSeek按次计费",
+     "platform": "openai",
+     "ratio": 1.0
+    }
+   ],
+   "model_count": 47,
+   "models": [
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "deepseek-flash",
+    "deepseek-flash-latest",
+    "deepseek-v4-pro",
+    "deepseek-v4-pro-0813",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-1017",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "glm-5.3-flashx",
+    "glm-5.4",
+    "glm5.2",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "kimi-k2.6",
+    "kimi-k2.7",
+    "kimi-k2.8-preview",
+    "kimi-k3",
+    "kimi-k3.1-pro",
+    "mimo-v2.6-flash",
+    "mimo-v2.6-pro",
+    "minimax-m3",
+    "minimax-m3.1-flash",
+    "minimax-m4",
+    "qwen3.8-flash",
+    "qwen3.8-max"
+   ],
+   "source": "authenticated_sub2api_plaza",
+   "system": "sub2api"
+  },
   "sjapi.net": {
    "collected_at": "2026-12-04T08:28:21+00:00",
    "domain": "sjapi.net",
@@ -34526,5 +34635,5 @@
    "system": "sub2api"
   }
  },
- "updated_at": "2026-12-04T13:44:45+00:00"
+ "updated_at": "2026-12-04T20:45:10+00:00"
 }

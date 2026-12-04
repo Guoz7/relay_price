@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04T13:55:25+00:00",
+  "generated_at": "2026-12-04T20:56:17+00:00",
   "passed": true,
   "resnap_domains": [
     "555aiapi.com",
@@ -29,20 +29,20 @@
     "wanapis.com",
     "api2.4xapi.com",
     "api.zhiyunai168.com",
-    "quickrouter.ai",
     "yyrouter.cc",
+    "qfgapi.com",
     "sub.666api.ai",
     "token.neuxsbot.com",
     "rumeng-ai.com",
-    "worldcodes.online",
     "kimera.cc",
     "ikun.love",
+    "aabao.ai",
     "yuangeluyou.com",
     "thousandengine.com",
     "v2.cloudmist.cloud",
-    "aabao.ai",
+    "aibridgea.com",
     "gotok.ai",
-    "aibridgea.com"
+    "uiuiapi.com"
   ],
   "verdict_alerts": [
     {
@@ -91,7 +91,7 @@
       "domain": "directapi.cn",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 5 次） · 24h 可用率 100.0% · 首字 5.4s · 48 tok/s · 7d 智商 1/1 · 真缓存命中 47%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 10 次） · 24h 可用率 100.0% · 首字 10.3s · 52 tok/s · 7d 智商 1/1 · 真缓存命中 47%"
     },
     {
       "domain": "dunduntoken.com",
@@ -121,7 +121,7 @@
       "domain": "neonfluxai.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 91.7% · 首字 4.8s · 7d 智商 0/3 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 91.7% · 首字 3.2s · 146 tok/s · 7d 智商 0/4 · 真缓存命中 0%"
     },
     {
       "domain": "openqiao.com",
