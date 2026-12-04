@@ -120,7 +120,7 @@ class StationIndexAndUiTests(unittest.TestCase):
         _node_check(self, "\n".join(scripts), "verify_page.py inline script")
         _node_check(self, (ROOT / "assets" / "app.js").read_text(encoding="utf-8"), "assets/app.js")
 
-    def test_homepage_contains_inline_analyzer_hook(self):
+    def test_homepage_single_search_and_verify_entry(self):
         site = DummySite()
         dims = [S.Dim(k, 80.0, "ok") for k in S.DIM_ORDER]
         sc = S.station_score(dims, S.DEFAULT_STATION_WEIGHTS, attempts=10)
@@ -128,10 +128,9 @@ class StationIndexAndUiTests(unittest.TestCase):
         st = {"display_name": "Demo", "score": sc, "fetched_at": NOW, "parsed": 5, "groups": [], "endpoints": ["openai"]}
         B.build_home(site, site.cfg, {}, {"demo.test": st}, {}, [], {}, [])
         body = site.pages["/"]["body"]
-        self.assertIn('id="q2"', body)
-        self.assertIn('id="home-sa"', body)
-        self.assertIn("查中转站分析", body)
-        self.assertIn("上传 Key 测模型", body)
+        self.assertNotIn('id="q2"', body)
+        self.assertIn('href="/verify/"', body)
+        self.assertIn('id="sec-wizard"', body)
 
     def test_cards_and_hero_no_text_overflow_rules(self):
         css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")

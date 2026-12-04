@@ -11519,3 +11519,75 @@ us.apixly.ai
 web.msairelay.cc
 yna.us.ci
 zai.xiaowumin.top
+# --- mine_sources 2026-12-04T08:31:42+00:00 ---
+38yun.cn
+antmoo.com
+aresaicode.cn
+ccapi.chat
+ggwk1.online
+weapis.bond
+# --- stage0_verified 2026-12-04T08:31:42+00:00 ---
+1982video.cn
+ai02.cn
+allcode.cc
+anyscale.com
+api.jiapi.com
+api.thousandyuan.dpdns.org
+h5sky.cn
+jiuqiuai.top
+kaiycb.com
+lamclod.cn
+pmcat.top
+tygzs.cn
+wappkit.com
+yybb.dog
+# --- mine_sources 2026-12-04T08:35:42+00:00 ---
+huanxuai.com
+kittyrouter.com
+llm.lyzm.xyz
+mikucode.com
+modelpod.me
+# --- stage0_verified 2026-12-04T08:35:42+00:00 ---
+cloud.sealos.io
+coursevideo.s3.bitiful.net
+gateway.rasadseo.ir
+hub.app
+metapi-t9od.onrender.com
+# --- stage0_mirror_s1 2026-12-04T08:39:44+00:00 ---
+canvas.locopalai.com
+# --- mine_sources 2026-12-04T08:42:06+00:00 ---
+ai.i8space.com
+aiapihub.net
+aioncode.com
+aiyungc.cn
+api.skyapi.asia
+awscode.cc
+# --- stage0_verified 2026-12-04T08:42:06+00:00 ---
+aigrow.gg
+aixm.ccwu.cc
+# --- mine_sources 2026-12-04T08:45:10+00:00 ---
+ntoken.dev
+qoraapi.com
+relaycat.best
+sub2api.akakong.cloud
+tokease.cn
+token5u.com
+tokenduo.cc
+yaochenai.xyz
+yfcym.top
+zh1shi.top
+zjrua.top
+# --- stage0_verified 2026-12-04T08:45:10+00:00 ---
+open7x.com
+qingyuapi.com
+stackoverflow.com
+sub2api.aixm.ccwu.cc
+sub2api.whbbit.cn
+tokenstore.me
+trymorse.ai
+uberllm.dev
+weizerouter.com
+xdhdancer.top
+ztoken.pro
+# --- stage0_verified 2026-12-04T08:48:11+00:00 ---
+zynexus.top

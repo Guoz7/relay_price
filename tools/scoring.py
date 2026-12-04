@@ -537,3 +537,30 @@ def quote_score(
 
 def summarize_weights(w: dict[str, Any]) -> str:
     return " · ".join(f"{DIM_LABELS.get(k, k)} {v}%" for k, v in w.items() if k != "probe")
+
+
+FLAGGED_VERDICTS = frozenset({"fake", "suspect", "downgraded"})
+
+
+def is_station_flagged(sc: StationScore, verif: dict[str, Any] | None = None) -> bool:
+    """True when a station failed Stage 2 anti-spoof/health veto or has an active fake/suspect/downgraded verdict."""
+    if sc.stage == 2 and bool(sc.cap_reason):
+        return True
+    v = str((verif or {}).get("verdict") or "").strip().lower()
+    return v in FLAGGED_VERDICTS
+
+
+def station_rank_key(
+    sc: StationScore,
+    dom: str = "",
+    *,
+    flagged: bool = False,
+) -> tuple[int, float, float, str]:
+    """Canonical station sort key: Stage 2 pass (0) > clean Stage 1 (1) > veto-failed / flagged (2)."""
+    if flagged or (sc.stage == 2 and bool(sc.cap_reason)):
+        tier = 2
+    elif sc.stage == 2:
+        tier = 0
+    else:
+        tier = 1
+    return (tier, -sc.total, -sc.raw_total, dom)

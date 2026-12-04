@@ -46,6 +46,8 @@ import deals_feed as DF  # noqa: E402
 import en_page  # noqa: E402
 import export_readme  # noqa: E402
 import leaderboard_page  # noqa: E402
+import merchant_page  # noqa: E402
+import merchants as MC  # noqa: E402
 import model_benchmarks as MB  # noqa: E402
 import model_showcase as MSH  # noqa: E402
 import model_specs as MS  # noqa: E402
@@ -596,7 +598,7 @@ def build_station_index(
     monitored = bool(cx.get("monitored"))
     verif_map = verif_map or {}
     rows: list[dict[str, Any]] = []
-    for dom in CP.rank_order(stations):
+    for dom in CP.rank_order(stations, verif_map=verif_map):
         st = stations[dom]
         sc: S.StationScore = st["score"]
         it = intel.get(dom) or {}
@@ -758,12 +760,14 @@ class Site:
         self.deals_ver = deals_ver
         self.urls: list[tuple[str, str, float]] = []  # (path, lastmod, priority)
         self._pending: list[tuple[Path, str]] = []
+        self._flushed_count = 0
 
     def flush(self) -> None:
         if not self._pending:
             return
         with ThreadPoolExecutor(max_workers=12) as pool:
             list(pool.map(lambda item: write(item[0], item[1]), self._pending))
+        self._flushed_count += len(self._pending)
         self._pending.clear()
 
     def url(self, path: str) -> str:
@@ -810,7 +814,7 @@ class Site:
 
     def page(self, path: str, title: str, desc: str, body: str, *, crumbs=None, ld=None,
              lastmod: datetime | None = None, priority: float = 0.5, noindex: bool = False,
-             lang: str = "zh-CN", main_cls: str = "wrap") -> None:
+             lang: str = "zh-CN", main_cls: str = "wrap", hide_header_search: bool = False) -> None:
         canonical = self.url(path)
         crumbs_html = ""
         ld = list(ld or [])
@@ -837,7 +841,7 @@ class Site:
             '<a href="/stations/">排行</a><a href="/trial/">试水</a><a href="/trust/">避坑</a>'
             '<details class="nav-more"><summary>更多</summary><div class="nav-menu">'
             '<a href="/verify/">验真</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a>'
-            '<a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a>'
+            '<a href="/about/">方法</a><a href="/submit/">收录</a><a href="/merchant/">商家认领</a><a href="/en/" title="English Overview">EN</a>'
             '</div></details>'
         )
         if path not in ("/", "/en/"):  # highlight the current section in the nav (first matching link only)
@@ -847,12 +851,24 @@ class Site:
             f'<p>Built {fmt_cst(self.now)} (UTC+8) · <a href="/calc/">TCO Calculator</a> · <a href="/verify/">Model Verifier</a> · <a href="/about/">Methodology &amp; Disclosure</a> · <a href="/submit/">Submit / Correct</a> · <a href="/">中文主站</a> · <a href="/sitemap.xml">Sitemap</a></p>'
             if is_en else
             f'<p>没有经过真实调用实测的站点最高只给 B 级（74 分），实测达标才能拿到 A / S 级。价格按站点公开只读接口、分组倍率与公开充值比例换算，未计入卡密折扣与活动；请以站点实时页面为准，大额充值前先小额测试。</p>'
-            f'<p>本页生成于 {fmt_cst(self.now)}（北京时间）· <a href="/start/">3 分钟新手上手</a> · <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/trial/">0 元试水</a> · <a href="/trust/">验真避坑榜</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/en/">English</a> · <a href="/changes.xml">RSS</a> · <a href="/sitemap.xml">Sitemap</a></p>'
+            f'<p>本页生成于 {fmt_cst(self.now)}（北京时间）· <a href="/start/">3 分钟新手上手</a> · <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/trial/">0 元试水</a> · <a href="/trust/">验真避坑榜</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/merchant/">商家认领与合作</a> · <a href="/en/">English</a> · <a href="/changes.xml">RSS</a> · <a href="/sitemap.xml">Sitemap</a></p>'
             f'{CMTY.foot_line(self.cfg)}'
         )
         search_ph = "Search relays or models, e.g. aiberm / claude-sonnet-5-5" if is_en else "搜中转站名或模型，如 老张 / deepseek-v4.1-flash"
         deals_title = "Promos & Freebies" if is_en else "站内活动与免费白嫖情报"
         deals_aria = "Open promos and freebies feed" if is_en else "打开活动与免费消息窗口"
+        header_search_html = "" if hide_header_search else (
+            f'    <div class="search" role="search">\n'
+            f'      <input id="q" type="search" placeholder="{E(search_ph)}" autocomplete="off" aria-label="搜索模型">\n'
+            f'      <div id="sug" class="sug" hidden></div>\n'
+            f'    </div>\n'
+        )
+        q_toggle = "" if hide_header_search else (
+            f'<button id="q-toggle" class="ghost msg-btn q-toggle" type="button" '
+            f'title="{"Search relays or models" if is_en else "搜索中转站或模型"}" '
+            f'aria-label="{"Toggle search" if is_en else "展开或收起搜索"}" aria-expanded="false">'
+            f'{IC.icon("search", 15, "ico")}</button>'
+        )
         deals_btn = (
             f'<button id="deals-btn" class="ghost msg-btn" type="button" data-ver="{E(self.deals_ver)}" '
             f'title="{deals_title}" aria-label="{deals_aria}" aria-haspopup="dialog" aria-expanded="false">'
@@ -884,14 +900,11 @@ class Site:
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="{'/' if not is_en else '/en/'}">{IC.brand_mark()}{E(brand_lbl)}</a>
-    <div class="search" role="search">
-      <input id="q" type="search" placeholder="{E(search_ph)}" autocomplete="off" aria-label="搜索模型">
-      <div id="sug" class="sug" hidden></div>
-    </div>
-    <nav class="nav">
+{header_search_html}    <nav class="nav">
       {nav_html}
     </nav>
     <div class="top-acts">
+      {q_toggle}
       {deals_btn}
       <button id="theme" class="ghost" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
     </div>
@@ -916,6 +929,8 @@ class Site:
         self._pending.append((out, doc))
         if not noindex:
             self.urls.append((path, (lastmod or self.now).astimezone(timezone.utc).strftime("%Y-%m-%d"), priority))
+        if len(self._pending) >= 1000:
+            self.flush()
 
 
 # ---------------------------------------------------------------- tables
@@ -1461,6 +1476,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     benchmarks = MB.load_model_benchmarks(DATA)
     quotes = merge_mirrors(quotes, stations, intel)
     closed_stations = load_closed_stations(cfg, stations)
+    closed_catalog = load_closed_catalog(DATA)
 
     by_model: dict[str, list[P.Quote]] = defaultdict(list)
     by_station: dict[str, list[P.Quote]] = defaultdict(list)
@@ -1532,11 +1548,15 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
                         reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx, verif_map=verif_map,
                         contacts_map=contacts_map, shots_manifest=shots_manifest, shots_base=shots_base)
-    build_closed_station_pages(site, closed_stations, verif_map=verif_map, shots_manifest=shots_manifest, shots_base=shots_base)
+    build_closed_station_pages(site, closed_stations, verif_map=verif_map, shots_manifest=shots_manifest, shots_base=shots_base, closed_catalog=closed_catalog)
     fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks, verif_map=verif_map, shots_manifest=shots_manifest)
     build_changes(site, changes, stations, model_pages)
     build_about(site, cfg)
     submit_page.build_submit(site, cfg, len(stations), load_json(DATA / "mine-last.json", None), n_stage0=len(closed_stations))
+    merchants_map = MC.load_merchants(DATA)
+    merchant_notices = MC.load_merchant_notices(DATA)
+    merchant_page.build_merchant_page(site, cfg, merchants_map=merchants_map, notices_list=merchant_notices, verif_map=verif_map)
+    write(DIST / "merchants-index.json", merchant_page.build_merchants_static_index(merchants_map, merchant_notices, verif_map))
 
     helpers = {
         "money": money, "grade_badge": grade_badge, "rank_key": rank_key,
@@ -1551,7 +1571,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     TTP.build_trust_page(site, risk_data, stations)
     TTP.build_trial_page(site, stations, by_station, intel, verif_map, _progressive_table)
     leaderboard_page.build_leaderboard(site, benchmarks, model_pages, cfg, helpers)
-    cmp_payload = CP.stations_payload(stations, by_station, intel, stability_map, now, FLAGSHIP_MODELS)
+    cmp_payload = CP.stations_payload(stations, by_station, intel, stability_map, now, FLAGSHIP_MODELS, verif_map=verif_map)
     _log(f"compare inline data {CP.gz_size(cmp_payload) / 1024:.1f} KB gzipped ({len(cmp_payload['rows'])} stations)")
     CP.build_compare(site, cmp_payload)
     en_page.build_en(site, model_pages, stations, specs, len(closed_stations), helpers)
@@ -1560,7 +1580,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
                deals_doc=deals_doc)
     site.page("/404.html", "页面不存在", "页面不存在",
               '<section class="hero sm"><h1>页面不存在</h1><p class="lead">试试顶部搜索框，或 <a href="/scenes/">按场景选站</a> / <a href="/models/">浏览全部模型</a>。</p></section>', noindex=True)
-    _log(f"rendered {len(site._pending)} HTML pages in memory, flushing to disk")
+    _log(f"rendered {site._flushed_count + len(site._pending)} HTML pages (pre-flushed={site._flushed_count}), flushing remaining {len(site._pending)} to disk")
 
     idx = []
     for canon, mp in model_pages.items():
@@ -1579,7 +1599,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     st_idx = build_station_index(stations, by_station, closed_stations, cx, verif_map=verif_map, shots_manifest=shots_manifest)
     write(DIST / STATION_INDEX, json.dumps(st_idx, ensure_ascii=False, separators=(",", ":")))
     _log(f"station config changes this run: {sum(len(v) for v in config_log.values())}")
-    build_seo_files(site, model_pages, stations, len(closed_stations))
+    build_seo_files(site, model_pages, stations, len(closed_stations), verif_map=verif_map)
     export_readme.export_github_readme(
         site, model_pages, stations, len(closed_stations), helpers,
         [DIST / "GITHUB_README.md"],
@@ -2046,7 +2066,7 @@ def station_deep_dive(
         '<div class="tc-block">'
         '<h4>模型真伪与降智抽检</h4>'
         f'<dl class="bkv">{auth_dl}{verif_dl}</dl>'
-        f'<div class="tc-cta"><a class="btn primary" href="{verify_href}">现场抽检这家站的真伪与智商 →</a></div>'
+        f'<div class="tc-cta"><a class="btn sm" href="{verify_href}">现场抽检这家站的真伪与智商 →</a></div>'
         '</div>'
     )
     srcs_n = len(it.get("sources") or [])
@@ -2461,8 +2481,12 @@ def consumer_layer1(
         cache_cov=st.get("cache_read_coverage"), attempts=int(rs["attempts"]), successes=int(rs["successes"]),
         caveat_groups=caveat_groups, consecutive_failures=int(st.get("consecutive_failures") or 0),
         shared_host=it.get("shared_host"))
-    verdict = DB.verdict_card(grade_html=grade_badge(sc.total), score=sc.total, headline=CM.price_headline(m), greens=greens,
-                              warns=warns, chips=CM.client_chips(st.get("endpoints")), tags=st.get("ctags") or ())
+    href = "/compare/?s=" + ",".join(quote(x, safe="") for x in [dom] + peers[:2])
+    verdict = DB.verdict_card(
+        grade_html=grade_badge(sc.total), score=sc.total, headline=CM.price_headline(m), greens=greens,
+        warns=warns, chips=CM.client_chips(st.get("endpoints")), tags=st.get("ctags") or (),
+        cta_href="#sec-setup", cta_label="30 秒接线教程 →", alt_href=href, alt_label="对比同行",
+    )
     aliases = list(st.get("aliases") or [])
     dash = DB.dashboard(DB.heartbeat_card(ledger_series(cx["ledger"], dom, aliases), dom=dom, probe=sc.probe, verif=verif),
                         DB.price_trend_card(_trend_models(dom, cx, peers, aliases), TS.LABELS.values()))
@@ -2482,7 +2506,6 @@ def consumer_layer1(
             why = f"共同在卖 {shared} 款型号，靠谱分高 {stations[d]['score'].total - sc.total:.0f} 分（{stations[d]['score'].grade} 级）"
         return {"dom": d, "name": str(stations[d].get("display_name") or d)[:24], "why": why}
 
-    href = "/compare/?s=" + ",".join(quote(x, safe="") for x in [dom] + peers[:2])
     pk = DB.peer_pk(rows, cheaper=alt(pinfo.get("cheaper"), "cheaper"), safer=alt(pinfo.get("safer"), "safer"), compare_href=href)
     return verdict, dash + pk, bars
 
@@ -2649,6 +2672,13 @@ def build_station_pages(
         )
 
 
+def load_closed_catalog(data_dir: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Load public secret-free discovered `/v1/models` catalog ledger for Stage 0 closed/Sub2API sites."""
+    doc = load_json((data_dir or DATA) / "closed-catalog.json", {})
+    st = doc.get("stations") if isinstance(doc, dict) else {}
+    return st if isinstance(st, dict) else {}
+
+
 def build_closed_station_pages(
     site: Site,
     closed_stations: dict[str, dict[str, Any]],
@@ -2656,15 +2686,19 @@ def build_closed_station_pages(
     verif_map: dict[str, dict[str, Any]] | None = None,
     shots_manifest: dict[str, Any] | None = None,
     shots_base: str = "/shots",
+    closed_catalog: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Write compact `/stage0-index.json` consumed by Cloudflare Pages Function `functions/site/[[slug]].js`.
 
     Serving Stage 0 archive pages dynamically removes Cloudflare Pages' 20,000 static-file cap
     while keeping every Stage 0 `/site/<domain>/` URL live with full metadata, latest persisted
-    verification proof (when available), optional WebP peek shots (`rec[7]`), and `/verify/` CTA.
+    verification proof (when available), optional WebP peek shots (`rec[7]`), optional discovered
+    authenticated `/v1/models` catalog (`rec[8]`), and `/verify/` CTA.
     """
     verif_map = verif_map or {}
+    closed_catalog = closed_catalog or {}
     st_entries: dict[str, list[Any]] = {}
+    catalog_count = 0
     for dom, st in sorted(closed_stations.items()):
         rec: list[Any] = [
             st.get("display_name") or dom,
@@ -2688,6 +2722,25 @@ def build_closed_station_pages(
             if len(rec) < 7:
                 rec.append(None)
             rec.append(st_shots)
+        cat = closed_catalog.get(dom)
+        if isinstance(cat, dict) and (cat.get("models") or cat.get("groups") or (cat.get("model_count") or 0) > 0):
+            mods = [str(m) for m in (cat.get("models") or []) if m][:80]
+            fams = [str(f) for f in (cat.get("families") or []) if f][:8]
+            grps = [
+                [str(g.get("name") or "")[:40], str(g.get("platform") or "")[:20], g.get("ratio")]
+                for g in (cat.get("groups") or [])[:20]
+                if isinstance(g, dict) and g.get("name")
+            ]
+            while len(rec) < 8:
+                rec.append(None)
+            rec.append([
+                int(cat.get("model_count") or len(mods)),
+                fams,
+                mods,
+                grps,
+                str(cat.get("collected_at") or "")[:10],
+            ])
+            catalog_count += 1
         st_entries[dom] = rec
     payload = {
         "built_at": fmt_cst(site.now),
@@ -2697,6 +2750,7 @@ def build_closed_station_pages(
         "base_url": site.base,
         "shots_base": shots_base,
         "count": len(closed_stations),
+        "catalog_count": catalog_count,
         "stations": st_entries,
     }
     write(DIST / "stage0-index.json", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
@@ -2744,7 +2798,7 @@ def facet_bar(total: int) -> str:
         f'<div class="facets" id="facets" data-total="{total}">{groups}'
         f'<div class="fc-foot"><output id="facet-count" aria-live="polite">当前显示 {total} / {total} 家站点</output>'
         '<button type="button" class="btn sm" id="facet-reset">重置筛选</button>'
-        '<a class="btn sm primary" href="/compare/">并排对比 →</a></div></div>'
+        '<a class="btn sm" href="/compare/">并排对比 →</a></div></div>'
     )
 
 
@@ -2770,6 +2824,7 @@ def station_rank_table(
     run_stats: dict[str, Any] | None = None,
     verif_map: dict[str, dict[str, Any]] | None = None,
     shots_manifest: dict[str, Any] | None = None,
+    exclude_flagged: bool = True,
 ) -> str:
     intel = intel or {}
     stability_map = stability_map or {}
@@ -2777,9 +2832,17 @@ def station_rank_table(
     verif_map = verif_map or {}
     if not compact:
         ensure_ctags(stations, by_station, intel)
+    pool = [
+        kv for kv in stations.items()
+        if not (exclude_flagged and S.is_station_flagged(kv[1]["score"], verif_map.get(kv[0])))
+    ]
+    if not pool and stations:
+        pool = list(stations.items())
     items = sorted(
-        stations.items(),
-        key=lambda kv: (-kv[1]["score"].stage, -kv[1]["score"].total, -kv[1]["score"].raw_total, kv[0]),
+        pool,
+        key=lambda kv: S.station_rank_key(
+            kv[1]["score"], kv[0], flagged=S.is_station_flagged(kv[1]["score"], verif_map.get(kv[0]))
+        ),
     )
     if limit:
         items = items[:limit]
@@ -2924,16 +2987,25 @@ def build_indexes(
         crumbs=[("模型", "/models/")], priority=0.7,
     )
     w = cfg.get("station_weights") or S.DEFAULT_STATION_WEIGHTS
+    verif_map = verif_map or {}
+    clean_stations = {
+        dom: st for dom, st in stations.items()
+        if not S.is_station_flagged(st["score"], verif_map.get(dom))
+    }
+    flagged_priced = {
+        dom: st for dom, st in stations.items()
+        if S.is_station_flagged(st["score"], verif_map.get(dom))
+    }
     grades: dict[str, int] = defaultdict(int)
     n_stage2 = 0
-    for st in stations.values():
+    for st in clean_stations.values():
         grades[st["score"].grade] += 1
-        if st["score"].stage == 2:
+        if st["score"].stage == 2 and not st["score"].cap_reason:
             n_stage2 += 1
     gtxt = " · ".join(f"{g} 级 {grades.get(g, 0)} 家" for g in ("S", "A", "B", "C", "D"))
     bubble_rows = []
     ensure_ctags(stations, by_station, intel)
-    for dom, st in stations.items():
+    for dom, st in clean_stations.items():
         cm = st.get("cm") or {}
         days = (intel.get(dom) or {}).get("domain_age_days")
         bubble_rows.append({
@@ -2942,13 +3014,72 @@ def build_indexes(
             "uptime": _uptime_pct(st, dom, run_stats), "n_models": st.get("parsed") or cm.get("n_models") or 0,
             "facets": station_facets(st, st["score"], stability_map.get(dom), days),
         })
-    bubble_html = DB.bubble_section(DB.bubble_payload(bubble_rows), len(stations))
+    bubble_html = DB.bubble_section(DB.bubble_payload(bubble_rows), len(clean_stations))
     total_live = len(stations) + len(closed_stations)
+
+    # Risk / Red-Black Isolation Tab (3a): expose fake / downgraded / suspect / veto-failed stations outside main rank
+    _sev_ord = {"fake": 0, "downgraded": 1, "suspect": 2, "veto": 3}
+    risk_rows_data: list[tuple[int, str, str, str, str, str, str]] = []
+    seen_risk: set[str] = set()
+    for dom, st in flagged_priced.items():
+        seen_risk.add(dom)
+        sc = st["score"]
+        vr = verif_map.get(dom) or {}
+        vd = str(vr.get("verdict") or "").lower()
+        if vd in S.FLAGGED_VERDICTS:
+            lbl, cls = V.VERDICT_META.get(vd, (vd, "danger"))
+            sev = _sev_ord.get(vd, 2)
+            note = str(vr.get("summary") or sc.cap_reason or "触发真伪/降智预警")[:140]
+        else:
+            lbl, cls, sev = "实测未达标", "danger", 3
+            note = str(sc.cap_reason or "未通过 Stage 2 实测门槛")[:140]
+        risk_rows_data.append((sev, dom, str(st.get("display_name") or dom), lbl, cls, f"{sc.grade} {sc.total:.1f}", note))
+    for dom, vr in verif_map.items():
+        if dom in seen_risk:
+            continue
+        vd = str((vr or {}).get("verdict") or "").lower()
+        if vd not in S.FLAGGED_VERDICTS:
+            continue
+        cs = closed_stations.get(dom)
+        if not cs:
+            continue
+        seen_risk.add(dom)
+        lbl, cls = V.VERDICT_META.get(vd, (vd, "danger"))
+        note = str(vr.get("summary") or "触发外部/自测风险预警")[:140]
+        risk_rows_data.append((_sev_ord.get(vd, 2), dom, str(cs.get("display_name") or dom), lbl, cls, "Stage 0", note))
+    risk_rows_data.sort(key=lambda x: (x[0], x[1]))
+    if risk_rows_data:
+        risk_trs = "".join(
+            f'<tr><td class="st"><a href="/site/{E(dom)}/"><b>{E(nm)}</b></a><small>{E(dom)}</small></td>'
+            f'<td><span class="badge {E(cls)}">{E(lbl)}</span></td>'
+            f'<td class="n"><code>{E(st_s)}</code></td>'
+            f'<td class="desc">{E(note)}</td>'
+            f'<td><a class="btn sm" href="/site/{E(dom)}/">查看证据 →</a></td></tr>'
+            for _sev, dom, nm, lbl, cls, st_s, note in risk_rows_data
+        )
+    else:
+        risk_trs = '<tr><td colspan="5" class="muted">当前无触发造假或降智预警的站点。</td></tr>'
+    risk_panel = (
+        '<div id="st-panel-risk" role="tabpanel" aria-labelledby="st-tab-risk" hidden>'
+        + DB.section_head("02", f"避坑 / 红黑榜（{len(risk_rows_data)} 家已隔离）",
+                          "以下站点因实测核实造假、疑似降智或存在疑点，已从默认综合排行中强制隔离，防止误选；点击可核查原始证据。",
+                          "sec-risk", '<a class="more" href="/trust/">完整红黑雷达 →</a>')
+        + '<div class="tbl-wrap"><table class="plain"><thead><tr><th>站点 / 域名</th><th>预警结论</th><th>状态 / 评分</th><th>风险证据摘要</th><th>档案</th></tr></thead>'
+        f'<tbody>{risk_trs}</tbody></table></div></div>'
+    )
+    map_panel = (
+        '<div id="st-panel-map" role="tabpanel" aria-labelledby="st-tab-map" hidden>'
+        + DB.section_head("03", "省钱 vs 靠谱 分布图",
+                          f"展示 {len(clean_stations)} 家常规公开报价站，越靠右越省钱、越靠上越靠谱，右上角最值得先看",
+                          "sec-map")
+        + bubble_html
+        + '</div>'
+    )
     s0_panel = (
         '<div id="st-panel-stage0" role="tabpanel" aria-labelledby="st-tab-stage0" hidden>'
         f'<p class="sec-lead muted">以下 <b>{len(closed_stations)}</b> 家站点已通过只读探测核验为存活中转站（含闭源 401/403、Sub2API 未开价格广场及仅开放 <code>/v1/models</code> 的 API 网关站）。因未开放匿名价格接口不参与比价打分，均已建档并支持直达 <a href="/verify/">验真台</a> 上传 Key 实测可用模型；站长可前往 <a href="/submit/">提交收录</a> 开放只读价格接口。</p>'
         '<div class="s0-bar" id="s0-app" data-total="' + str(len(closed_stations)) + '">'
-        '<input id="s0-q" type="search" placeholder="搜索闭源 / 网关站名或域名，如 302.ai / aicodemirror / sub2api" autocomplete="off" aria-label="搜索闭源或网关中转站">'
+        '<input id="s0-q" type="search" placeholder="搜索闭源 / 网关站名、域名或已探模型，如 302.ai / claude / sub2api" autocomplete="off" aria-label="搜索闭源或网关中转站">'
         '<div class="s0-chips" role="group" aria-label="按系统筛选">'
         '<button type="button" class="chip on" data-s0-sys="" aria-pressed="true">全部</button>'
         '<button type="button" class="chip" data-s0-sys="sub2api" aria-pressed="false">Sub2API</button>'
@@ -2964,37 +3095,36 @@ def build_indexes(
         '</div>'
     ) if closed_stations else ""
     tab_bar = (
-        '<div class="tab-list" role="tablist" aria-label="站点分类视图">'
-        f'<button type="button" id="st-tab-priced" role="tab" class="on" aria-selected="true" aria-controls="st-panel-priced">公开报价排行（{len(stations)} 家）</button>'
-        + (f'<button type="button" id="st-tab-stage0" role="tab" aria-selected="false" tabindex="-1" aria-controls="st-panel-stage0">闭源 / 网关建档 Stage 0（{len(closed_stations)} 家）</button>' if closed_stations else "")
-        + '</div>'
-    )
-    hero_chips = (
-        '<div class="chips">'
-        f'<a class="chip" href="#sec-rank" data-jump-tab="st-tab-priced">公开报价排行 <b>{len(stations)}</b> 家 ↓</a>'
-        + (f'<a class="chip" href="#sec-rank" data-jump-tab="st-tab-stage0">闭源 / 网关建档 <b>{len(closed_stations)}</b> 家 →</a>' if closed_stations else "")
+        '<div class="tab-list st-tabs" role="tablist" aria-label="站点分类视图">'
+        f'<button type="button" id="st-tab-priced" role="tab" class="on" aria-selected="true" aria-controls="st-panel-priced">综合排行（{len(clean_stations)}）</button>'
+        f'<button type="button" id="st-tab-risk" role="tab" aria-selected="false" tabindex="-1" aria-controls="st-panel-risk">避坑 / 红黑榜（{len(risk_rows_data)}）</button>'
+        '<button type="button" id="st-tab-map" role="tab" aria-selected="false" tabindex="-1" aria-controls="st-panel-map">分布散点图</button>'
+        + (f'<button type="button" id="st-tab-stage0" role="tab" aria-selected="false" tabindex="-1" aria-controls="st-panel-stage0">闭源 / 网关建档（{len(closed_stations)}）</button>' if closed_stations else "")
         + '</div>'
     )
     site.page(
         "/stations/", "AI API 中转站大全与分层评分排行榜",
-        f"共收录 {total_live} 家活跃 AI API 中转站：其中 {len(stations)} 家公开报价站参与分层信誉评分排行（实测认证 {n_stage2} 家，公开校验 {len(stations) - n_stage2} 家：{gtxt}），另有 {len(closed_stations)} 家闭源/网关站按 Stage 0 建档。",
+        f"共收录 {total_live} 家活跃 AI API 中转站：{len(clean_stations)} 家常规公开报价站参与分层信誉评分排行（实测认证 {n_stage2} 家，{gtxt}），已隔离 {len(risk_rows_data)} 家造假/存疑站至避坑榜，另有 {len(closed_stations)} 家闭源/网关站按 Stage 0 建档。",
         DB.fav_bar()
-        + f'<section class="hero sm"><p class="eyebrow">站点大全与排行 · 共收录 {total_live} 家活跃中转站（{len(stations)} 家公开报价 · {len(closed_stations)} 家闭源/网关建档）</p><h1>AI API 中转站靠谱度排行榜</h1>'
-        f'<p class="lead">当前共核验收录 <b>{total_live}</b> 家存活中转站：其中 <b>{len(stations)}</b> 家开放公开报价参与散点图与比价排行（未人工实测封顶 B 级 74 分；当前分布：{gtxt}）；'
-        f'另有 <b>{len(closed_stations)}</b> 家闭源 / Sub2API / 仅 API 网关站已建档，可切下方标签检索并前往验真台实测。<a href="/about/">评分方法 →</a></p>{hero_chips}</section>'
-        + '<section class="sec-block">'
-        + DB.section_head("01", "省钱 vs 靠谱 分布图", f"展示 {len(stations)} 家公开报价站，越靠右越省钱、越靠上越靠谱，右上角最值得先看", "sec-map")
-        + bubble_html + '</section>'
-        + '<section class="sec-block">'
-        + DB.section_head("02", f"全部 {total_live} 家中转站目录与排行", f"{len(stations)} 家公开报价可筛选对比 · {len(closed_stations)} 家闭源/网关建档站可按域名和系统即时搜索", "sec-rank")
+        + '<section class="hero sm st-hero-compact">'
+        '<h1>AI API 中转站靠谱度排行榜</h1>'
+        f'<p class="lead">共收录 {total_live} 家活跃中转站：<b>{len(clean_stations)}</b> 家常规排行（未人工实测封顶 B 级；{gtxt}），已隔离 <b>{len(risk_rows_data)}</b> 家预警站至避坑榜，另有 <b>{len(closed_stations)}</b> 家闭源建档。<a href="/about/">评分规则 →</a></p>'
+        '</section>'
+        + '<section class="st-board" id="sec-rank">'
         + '<div class="tabs" data-tabs>'
         + tab_bar
         + '<div id="st-panel-priced" role="tabpanel" aria-labelledby="st-tab-priced">'
-        + '<p class="sec-lead muted">「相对价格」是热门型号价格约为官网价的几折；「防暗涨」越高说明近 30 天越少偷偷涨价；「近 30 天在线」是站内定时巡检能打开接口的比例。数值列首次点击按从高到低排序，未知值始终排在末尾。</p>'
-        + facet_bar(len(stations))
-        + station_rank_table(stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats, verif_map=verif_map, shots_manifest=shots_manifest)
+        + '<div class="st-tbl-bar">'
+        + '<details class="st-facet-drawer"><summary>按场景 / 偏好筛选（12 项条件）</summary>'
+        + facet_bar(len(clean_stations))
+        + '</details>'
+        + '<a class="btn sm primary" href="/compare/">并排对比选中站 →</a>'
+        + '</div>'
+        + station_rank_table(clean_stations, by_station, site.now, intel=intel, stability_map=stability_map, run_stats=run_stats, verif_map=verif_map, shots_manifest=shots_manifest, exclude_flagged=True)
         + compare_bar()
         + '</div>'
+        + risk_panel
+        + map_panel
         + s0_panel
         + '</div>'
         + '</section>',
@@ -3427,9 +3557,6 @@ def build_home(
     showcase_html = MSH.home_showcase(model_pages, specs, cfg, showcase_models, benchmarks=benchmarks)
     lb_html = MSH.leaderboard_section(benchmarks, model_pages)
     matrix_html = _flagship_matrix(model_pages, stations, specs, cfg, site.now)
-    wiz_html = ""
-    if by_station:
-        wiz_html = TTP.render_home_wizard(TTP.build_wizard_payload(stations, by_station, intel or {}, verif_map or {}, cfg))
     risk_data = TTP.classify_risk_stations(stations, closed_stations, state or {}, intel or {}, verif_map or {})
     trust_html = TTP.render_home_trust_strip(risk_data)
     desc = cfg["description"]
@@ -3441,6 +3568,26 @@ def build_home(
             v = MSH.monthly_cost("chat", r.input_cny, r.output_cny, r.cache_cny)
             if v is not None:
                 chat_est.append((canon, v))
+    if chat_est:
+        lo, hi = min(v for _, v in chat_est), max(v for _, v in chat_est)
+        rng = MSH.fmt_month_cny(lo) if len(chat_est) == 1 or MSH.fmt_month_cny(lo) == MSH.fmt_month_cny(hi) else f"{MSH.fmt_month_cny(lo)} ~ {MSH.fmt_month_cny(hi)}"
+        est_txt = f"按量「{MSH.MONTHLY_PROFILES['chat']['label']}」<b>{E(rng)}/月</b>"
+    else:
+        est_txt = "按量付费 · 用多少扣多少"
+    quiet_meta = (
+        f"官方会员 ≈ ¥{plan_cny:.0f}/月 · {est_txt} · 收录 <b>{len(stations) + len(closed_stations)}</b> 站"
+        f"（<b>{fresh_24h}</b>/{len(stations)} 近 2 天报价{f' · <b>{n_stage2}</b> 家实测' if n_stage2 else ''} · 更新于 {E(ago_short(latest, site.now))}）"
+    )
+    hero_title = f"不用每月 ¥{plan_cny:.0f} 买会员，按量用 Claude / GPT / DeepSeek"
+    hero_sub = "按用途点一下，首屏直接给出 1 家主用 + 1 家独立备用方案与月费估算；未人工实测最高 B 级。"
+    wiz_html = ""
+    if by_station:
+        wiz_html = TTP.render_home_wizard(
+            TTP.build_wizard_payload(stations, by_station, intel or {}, verif_map or {}, cfg),
+            hero_title=hero_title,
+            hero_sub=hero_sub,
+            quiet_meta=quiet_meta,
+        )
     sec_num = 0
 
     def _next_sec() -> str:
@@ -3448,13 +3595,6 @@ def build_home(
         sec_num += 1
         return f"{sec_num:02d}"
 
-    # Consumer-first order: wizard -> plain-language model board -> trust radar -> Top 10, then the
-    # developer data zone (token matrix, hot model cards, price changes, leaderboards). Everything stays in DOM for SEO.
-    sec_wiz = (
-        f'<section class="sec-block">'
-        f'{DB.section_head(_next_sec(), "30 秒选站向导", "选你想用 AI 做什么，直接给出 1 家主用 + 1 家独立备用、大概每月花多少钱，以及照着填就能用的设置", "sec-wizard", "<a class=\"more\" href=\"/start/\">3 分钟新手上手 →</a><a class=\"more\" href=\"/calc/\">精确月算账 →</a>")}'
-        f'{wiz_html}</section>'
-    ) if wiz_html else ""
     sec_showcase = (
         f'<section class="sec-block">'
         f'{DB.section_head(_next_sec(), "主流模型怎么选 · 优势图形看板", "不懂参数直接看图：按使用目的点一下，卡片自动换算成「聊 100 轮 / 读万字文 / 写代码 1 小时」花费", "sec-showcase", "<a class=\"more\" href=\"/scenes/\">按软件选站 →</a>")}'
@@ -3479,78 +3619,33 @@ def build_home(
     )
     sec_lb = sec_lb if lb_html else ""
 
-    intent_html = "".join(
-        f'<a class="chip intent" href="#sec-wizard" data-wiz-jump="{E(sid)}">{IC.icon(IC.SCENE_ICONS.get(sid, "chat"), 14)}{E(lbl)}</a>' for sid, lbl in INTENT_CHIPS
-    ) if wiz_html else f'<a class="chip intent" href="/start/">{IC.icon("book", 14)}不知道从哪开始？看 3 分钟新手上手</a>'
-
-    def _tool_card(href: str, cls: str, ico: str, tint: str, title: str, sub: str) -> str:
-        return (
-            f'<a class="tool-card{cls}" href="{href}"><span class="tc-ico {tint}">{IC.icon(ico, 18)}</span>'
-            f'<span class="tc-txt"><b>{title}<span class="tc-arr" aria-hidden="true">→</span></b><span class="tc-sub">{sub}</span></span></a>'
-        )
-
-    tool_cards = (
-        _tool_card("/start/", " ok", "book", "t-blue", "3 分钟新手上手", "会员和按量怎么选、装什么软件、怎么填")
-        + _tool_card("#sec-wizard", "", "compass", "t-green", "30 秒选主 + 备站", "按用途给主用、备用、月费估算与照填设置")
-        + _tool_card("/trial/", "", "gift", "t-amber", "0 元 / 免邮箱试水", "免费模型、体验分组与每日签到")
-        + _tool_card("/verify/", " info", "shield", "t-violet", "查中转站分析 &amp; 上传 Key 测模型", "查贵没贵 · 给同协议平替 · 测速防掉包")
-    )
-    if chat_est:
-        lo, hi = min(v for _, v in chat_est), max(v for _, v in chat_est)
-        rng = MSH.fmt_month_cny(lo) if len(chat_est) == 1 or MSH.fmt_month_cny(lo) == MSH.fmt_month_cny(hi) else f"{MSH.fmt_month_cny(lo)} ~ {MSH.fmt_month_cny(hi)}"
-        who_txt = " 到 ".join(c for c, _ in sorted(chat_est, key=lambda x: x[1]))
-        est_cell = (
-            f'<div class="hv-cell ok"><span>按量「{E(MSH.MONTHLY_PROFILES["chat"]["label"])}」</span><b>{E(rng)}/月</b>'
-            f'<small>{E(who_txt)}，按推荐站当前人民币价换算</small></div>'
-        )
-    else:
-        est_cell = (
-            '<div class="hv-cell ok"><span>按量付费</span><b>用多少扣多少</b>'
-            '<small>具体花费见下方向导与算账器</small></div>'
-        )
-    value_strip = (
-        '<div class="hero-value">'
-        f'<div class="hv-cell"><span>官方会员</span><b>≈ ¥{plan_cny:.0f}/月</b><small>如 ChatGPT Plus / Claude Pro 公开标价，以官网为准</small></div>'
-        f'{est_cell}'
-        f'<div class="hv-cell"><span>已收录</span><b>{len(stations) + len(closed_stations)} 家中转站</b>'
-        f'<small>未实测最高 B 级 · 更新于 {E(ago_short(latest, site.now))}</small></div>'
-        '</div>'
-    )
     if deals_doc is None:
         deals_doc = DF.build_deals_feed(
             stations, by_station or {}, changes,
             verif_map=verif_map, shots_manifest=shots_manifest, now=site.now, cfg=cfg,
         )
     act_strip_html = DF.render_home_activity_strip(deals_doc, cfg)
+    hero_inner = wiz_html if wiz_html else (
+        f'<div class="wiz-hero-head"><h1>{E(hero_title)}</h1></div>'
+        f'<p class="hero-lead">{E(hero_sub)}</p>'
+        f'<div class="wiz-quiet-foot"><span class="wiz-qm">{quiet_meta}</span>'
+        '<div class="wiz-ql"><a href="/start/">3 分钟上手 →</a><a href="/stations/">完整排行 →</a><a href="/verify/">Key 验真测速 →</a></div></div>'
+    )
     body = f"""
 <div class="hz-band hz-z0"><div class="wrap">
 {DB.fav_bar()}
-<section class="hero hero-home">
-  <p class="eyebrow">{E(cfg.get('site_tagline', site.name))}</p>
-  <h1>不用每月 ¥{plan_cny:.0f} 买会员，按量用 Claude / GPT / DeepSeek</h1>
-  <p class="hero-lead">先比价、再避坑：帮你从真实人民币价格和靠谱度里挑 1 家主用 + 1 家备用，照着填就能用。</p>
-  {value_strip}
-  <div class="search big" role="search">
-    {IC.icon("search", 18, "ico s-ico")}
-    <input id="q2" type="search" placeholder="输入中转站名、域名或模型名，如 老张 / aiberm.com / claude-sonnet-5-5" autocomplete="off" aria-label="搜索中转站或模型">
-    <button type="button" class="btn primary s-go" id="q2-go">查价格</button>
-    <div id="sug2" class="sug" hidden></div>
-  </div>
-  <div id="home-sa" class="home-sa" hidden aria-live="polite"></div>
-  <div class="chips intent-chips" aria-label="按用途开始"><span class="muted intent-lbl">我想用 AI：</span>{intent_html}</div>
-  <div class="tool-strip">{tool_cards}</div>
-  <p class="hero-meta muted">共收录 <b>{len(stations) + len(closed_stations)}</b> 家中转站（<b>{fresh_24h}</b>/{len(stations)} 家近 2 天有公开价格 · <b>{len(closed_stations)}</b> 家仅建档）· <b>{len(model_pages)}</b> 个型号{f" · <b>{n_stage2}</b> 家实扣认证" if n_stage2 else ""} · 更新于 <b>{E(ago_short(latest, site.now))}</b>（{E(fmt_cst(latest))}）</p>
+<section class="hero hero-home" id="sec-wizard">
+  {hero_inner}
 </section>
-{act_strip_html}
 </div></div>
 <div class="hz-band hz-z1"><div class="wrap">
-<div class="hz-banner"><span class="hz-k">ZONE 01 · 新手选站与避坑决策</span><p class="hz-desc">30 秒给方案 → 模型看图对比 → 红黑雷达排雷 → 综合靠谱 Top 10</p></div>
-{sec_wiz}
+<div class="hz-banner"><span class="hz-k">ZONE 01 · 近期活动、模型对比与避坑榜单</span><p class="hz-desc">公益与免费活动 → 模型看图对比 → 红黑雷达排雷 → 综合靠谱 Top 10</p></div>
+{act_strip_html}
 {sec_showcase}
 {sec_trust}
 <section class="sec-block">
-  {DB.section_head(s_top, "综合靠谱 Top 10", "七维公开信号综合打分，未实测最高 B 级", "sec-top", '<a class="more" href="/stations/">完整排行 →</a>')}
-  {station_rank_table(stations, {}, site.now, limit=10, compact=True, shots_manifest=shots_manifest)}
+  {DB.section_head(s_top, "综合靠谱 Top 10", "七维公开信号综合打分，已隔离核实造假与存疑站，未实测最高 B 级", "sec-top", '<a class="more" href="/stations/">完整排行 →</a>')}
+  {station_rank_table(stations, {}, site.now, limit=10, compact=True, verif_map=verif_map, shots_manifest=shots_manifest, exclude_flagged=True)}
 </section>
 {CMTY.card(cfg, "配不好、不确定哪家稳？", "加入交流群，" + CMTY.tagline(cfg) + "；群内讨论仅供参考，充值前仍请小额实测。")}
 </div></div>
@@ -3587,7 +3682,7 @@ def build_home(
 
 
 # ---------------------------------------------------------------- seo files
-def build_seo_files(site: Site, model_pages, stations, n_stage0: int) -> None:
+def build_seo_files(site: Site, model_pages, stations, n_stage0: int, verif_map: dict[str, dict[str, Any]] | None = None) -> None:
     urls = "".join(
         f"<url><loc>{E(site.url(quote(p)))}</loc><lastmod>{lm}</lastmod><priority>{pr:.1f}</priority></url>"
         for p, lm, pr in sorted(site.urls, key=lambda x: -x[2])
@@ -3618,7 +3713,9 @@ def build_seo_files(site: Site, model_pages, stations, n_stage0: int) -> None:
         f"- [English Overview]({site.url('/en/')})：Open-source AI API relay pricing & trust benchmark in USD",
         "", "## 站点信誉 Top 20",
     ]
-    for i, (dom, st) in enumerate(sorted(stations.items(), key=lambda kv: (-kv[1]["score"].stage, -kv[1]["score"].total, -kv[1]["score"].raw_total))[:20], 1):
+    vm = verif_map or {}
+    clean_llms = [kv for kv in stations.items() if not S.is_station_flagged(kv[1]["score"], vm.get(kv[0]))] or list(stations.items())
+    for i, (dom, st) in enumerate(sorted(clean_llms, key=lambda kv: S.station_rank_key(kv[1]["score"], kv[0], flagged=S.is_station_flagged(kv[1]["score"], vm.get(kv[0]))))[:20], 1):
         sc = st["score"]
         lines.append(f"{i}. [{st['display_name']}]({site.url('/site/' + dom + '/')})（{dom}）：{sc.stage_label}，{sc.grade} 级 {sc.total:.0f} 分")
     lines += ["", "## 热门模型：常规按量推荐 / 常规最低价"]

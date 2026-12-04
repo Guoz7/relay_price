@@ -57,6 +57,7 @@ def build_submit(site: Any, cfg: dict[str, Any], n_stations: int, mine_stats: di
     body = f"""
 <section class="hero sm"><h1>提交收录 / 纠错</h1>
 <p class="lead">本站目前收录 {n_stations} 家公开报价站点{stage0_txt}。收录不收费，也不接受付费改分；所有公开数据来自站点只读接口，实测认证均由独立匿名小号跑通真金白银探针后自动授予。</p></section>
+<div class="callout"><p><b>我是中转站站长，想主动入驻认领并发布优惠活动？</b> 请直接前往 <a href="/merchant/">商家入驻认领与活动管理中心 →</a> 完成域名所有权验证（支持 <code>.well-known</code> 文件 / DNS TXT / 公告栏），签约反掉包契约后即可提交审核发公告。</p></div>
 <section class="prose">
 <h2>一、收录与分层标准</h2>
 <ul>

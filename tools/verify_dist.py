@@ -32,6 +32,7 @@ SMOKE = {  # path -> text that must appear
     "/scenes/codex-gpt/": "OpenAI",
     "/scenes/gemini-image/": "Gemini",
     "/submit/": 'id="sub-form"',
+    "/merchant/": 'id="merchant-app"',
     "/trial/": 'id="trial-app"',
     "/start/": 'id="start-app"',
     "/trust/": 'id="trust-app"',

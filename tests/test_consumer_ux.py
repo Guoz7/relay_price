@@ -199,10 +199,12 @@ class NavHomeStartTests(unittest.TestCase):
         B.build_home(site, cfg, mp, stations, {}, [], {}, [], specs={}, by_station=by_station, intel=intel, verif_map={})
         body = site.pages["/"]["body"]
         self.assertIn("不用每月 ¥133 买会员", body)
-        self.assertIn('data-wiz-jump="u-pdf"', body)
-        self.assertIn('class="tool-card ok" href="/start/"', body)
-        self.assertIn("查中转站分析", body)
-        self.assertIn("上传 Key 测模型", body)
+        self.assertIn('data-wiz-mode="user"', body)
+        self.assertIn('data-wiz-mode="dev"', body)
+        self.assertIn('data-wiz-sc="u-pdf"', body)
+        self.assertIn('href="/start/"', body)
+        self.assertIn('href="/verify/"', body)
+        self.assertNotIn('id="q2"', body)
         r = mp["deepseek-v4.1-flash"]["rec"]
         self.assertIn(MSH.fmt_month_cny(MSH.monthly_cost("chat", r.input_cny, r.output_cny, r.cache_cny)), body)
         order = [body.index(f'id="{k}"') for k in ("sec-wizard", "sec-showcase", "sec-top", "sec-advanced", "sec-matrix", "sec-hot", "sec-changes")]
@@ -340,12 +342,12 @@ class DesignSystemV2Tests(unittest.TestCase):
         ds = _DummySite(cfg)
         B.build_home(ds, cfg, mp, stations, {}, [], {}, [], specs={}, by_station=by_station, intel=intel, verif_map={})
         body = ds.pages["/"]["body"]
-        self.assertIn('id="q2-go"', body)
-        self.assertIn('class="ico s-ico"', body)
-        self.assertEqual(body.count('class="tc-ico'), 4)
-        self.assertIn('data-wiz-jump="u-pdf"><svg', body)
+        self.assertIn('class="wiz-box wiz-hero-box"', body)
+        self.assertIn('data-wiz-mode="user"', body)
+        self.assertIn('data-wiz-sc="u-pdf"', body)
         self.assertIn('class="wiz-share"', body)
         self.assertIn('class="cc-ico"', body)
+        self.assertNotIn('id="q2-go"', body)
         _balanced(self, body, tags=("table", "thead", "tbody", "tr", "form", "pre", "details", "section", "svg"))
         css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
         v2 = css[css.index("v2 design system"):]

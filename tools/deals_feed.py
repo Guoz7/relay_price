@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 import community as CMTY
+import merchants as MC
 import shots_panel as SHP
 
 CST = timezone(timedelta(hours=8))
@@ -207,11 +208,15 @@ def _load_sponsors(
         if not _is_safe_sponsor_href(href):
             continue
         dom = _extract_domain(sp.get("domain"), href)
-        # Hard anti-spoof: never render a fake/downgraded sponsor
+        # Hard anti-spoof: never render a fake/suspect/downgraded or suspended sponsor
         if dom:
             vr = verif_map.get(dom) or verif_map.get(dom.lower())
-            if str((vr or {}).get("verdict") or "").lower() in ("fake", "downgraded"):
+            if str((vr or {}).get("verdict") or "").lower() in ("fake", "suspect", "downgraded"):
                 continue
+            if data_dir is not None:
+                m_map = MC.load_merchants(data_dir)
+                if (m_map.get(dom) or {}).get("status") in ("suspended", "revoked"):
+                    continue
         title = SHP.sanitize_public_text(sp.get("title") or "", 56)
         desc = SHP.sanitize_public_text(sp.get("desc") or "", 140)
         tag = SHP.sanitize_public_text(sp.get("tag") or "赞助", 12) or "赞助"
@@ -611,10 +616,14 @@ def build_deals_feed(
 
     drop_items = [it for _, it in sorted(best_drop_by_dom.values(), key=lambda pair: pair[0])[:CAP_PROMO_TAB]]
 
-    # 7. Interleave into a balanced, deduplicated feed honoring per-tab caps
+    # 7. Interleave verified merchant notices + organic buckets while honoring per-tab caps
+    merchant_items = (
+        MC.active_notices_for_deals(data_dir, verif_map=verif_map, stations=stations, now=now)
+        if data_dir is not None else []
+    )
     tab_caps = {"charity": CAP_CHARITY, "free": CAP_FREE_TAB, "promo": CAP_PROMO_TAB}
     tab_used = {"charity": 0, "free": 0, "promo": 0}
-    buckets = [charity_items, free_items, promo_items, checkin_items, drop_items]
+    buckets = [merchant_items, charity_items, free_items, promo_items, checkin_items, drop_items]
     items: list[dict[str, Any]] = []
     seen_key: set[tuple[str, str]] = set()
     idx_ptrs = [0] * len(buckets)

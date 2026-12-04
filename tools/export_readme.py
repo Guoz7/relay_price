@@ -83,9 +83,13 @@ def render_rank_markdown(
         "| # | 站点 | 认证阶段 | 评级 / 分数 | 充值比例 | 支持协议 | 档案 |",
         "| ---: | --- | --- | --- | ---: | --- | --- |",
     ]
+    clean_sts = [
+        kv for kv in stations.items()
+        if not S.is_station_flagged(kv[1]["score"])
+    ] or list(stations.items())
     top_sts = sorted(
-        stations.items(),
-        key=lambda kv: (-kv[1]["score"].stage, -kv[1]["score"].total, -kv[1]["score"].raw_total, kv[0]),
+        clean_sts,
+        key=lambda kv: S.station_rank_key(kv[1]["score"], kv[0]),
     )[:20]
     for i, (dom, st) in enumerate(top_sts, 1):
         sc: S.StationScore = st["score"]

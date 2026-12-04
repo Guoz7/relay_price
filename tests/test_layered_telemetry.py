@@ -174,6 +174,22 @@ class LayeredTelemetryPythonTests(unittest.TestCase):
         self.assertIn("/api/badge/l2.test.svg?mode=status", cp)
         self.assertEqual(VD.jargon_hits(cp), [])
 
+        # Regression: 2-sample spot check with empty metrics (like agentied.top) must NOT claim L4 or L2
+        verif_spot = {
+            "verdict": "authentic",
+            "has_self_probe": True,
+            "latest_self": {"source_type": "self_probe", "tier": "L2", "verdict": "authentic", "metrics": {}},
+            "latest_external": [],
+            "models": {
+                "deepseek-v4.1-flash": {"source_type": "self_probe", "source_name": "agentied", "verdict": "authentic", "metrics": {}},
+            },
+        }
+        probe_spot = {"total_samples": 2, "passed_stage2": False, "success_rate": 1.0}
+        h_spot = DB.heartbeat_card(series, dom="spot.test", probe=probe_spot, verif=verif_spot)
+        self.assertNotIn("L4 本站实扣实测", h_spot)
+        self.assertNotIn("L2 第三方持续拨测", h_spot)
+        self.assertIn("L0 仅控制面探活", h_spot)
+
     def test_submit_page_probe_section_and_verify_optin(self):
         pages: dict[str, str] = {}
 

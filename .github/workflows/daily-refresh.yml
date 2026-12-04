@@ -57,12 +57,18 @@ jobs:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
         run: python tools/refresh.py fetch --workers 96 --deadline 2100
 
+      - name: Refresh closed/Sub2API authenticated model catalogs (non-fatal, secret-free)
+        env:
+          RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
+        run: python tools/auto_probe.py run --source closed-all --catalog-only --workers 16 --deadline 180 || true
+
       - name: Sync official model specs, authoritative leaderboards & external verification proofs (non-fatal)
         run: |
           python tools/model_benchmarks.py || true
           python tools/model_specs.py || true
           python tools/verifications.py sync-external || true
           python tools/verifications.py import-probes || true
+          python tools/merchants.py reconcile || true
           python tools/intel.py --rdap-only --workers 24 --deadline 120 || true
 
       - name: Build static site & sync README rankings
@@ -84,7 +90,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md data/stations-state.json data/changes.json data/last-run.json data/intel.json data/model-specs.json
-          for f in data/model-benchmarks.json data/station-config-state.json data/station-config-changes.json data/station-contacts.json data/timeseries.json.gz data/verifications/events.jsonl data/verifications/latest.json data/ops/watchlist.json; do
+          for f in data/model-benchmarks.json data/station-config-state.json data/station-config-changes.json data/station-contacts.json data/closed-catalog.json data/merchants.json data/merchant-notices.json data/closed-auth-audit.json data/sub2api-auth-audit.json data/timeseries.json.gz data/verifications/events.jsonl data/verifications/latest.json data/ops/watchlist.json; do
             [ -f "$f" ] && git add "$f"
           done
           if ! git diff --cached --quiet; then

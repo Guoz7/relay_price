@@ -1,7 +1,457 @@
 {
-  "generated_at": "2026-12-02T10:30:21.225859+00:00",
+  "generated_at": "2026-12-04T11:14:54.178890+00:00",
   "window_days": 7,
   "stations": {
+    "20021004.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3149.0,
+      "p95_ttft_ms": 3149.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T10:55:05.702414+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3149.0,
+          "p95_ttft_ms": 3149.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T10:55:05.702414+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "51bestai.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3481.0,
+      "p95_ttft_ms": 3481.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T05:39:44.020821+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3481.0,
+          "p95_ttft_ms": 3481.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T05:39:44.020821+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "8800808.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 7818.0,
+      "p95_ttft_ms": 7818.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T05:39:53.355570+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 7818.0,
+          "p95_ttft_ms": 7818.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T05:39:53.355570+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "98742xx.online": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 6438.0,
+      "p95_ttft_ms": 6438.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T05:39:50.475829+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 6438.0,
+          "p95_ttft_ms": 6438.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T05:39:50.475829+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aaaapi.cc": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3732.0,
+      "p95_ttft_ms": 3732.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T10:54:16.326102+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3732.0,
+          "p95_ttft_ms": 3732.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T10:54:16.326102+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "agentied.top": {
       "window_days": 7,
       "total_samples": 2,
@@ -226,6 +676,96 @@
         }
       }
     },
+    "ai.image.mohuajz.eu.org": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4100.0,
+      "p95_ttft_ms": 4100.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:11:06.812527+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4100.0,
+          "p95_ttft_ms": 4100.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:11:06.812527+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "ai.jiegejd.eu.org": {
       "window_days": 7,
       "total_samples": 1,
@@ -316,6 +856,96 @@
         }
       }
     },
+    "ai.showkin.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 8566.0,
+      "p95_ttft_ms": 8566.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:15:30.130891+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 8566.0,
+          "p95_ttft_ms": 8566.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:15:30.130891+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "ai.soisp.xyz": {
       "window_days": 7,
       "total_samples": 3,
@@ -344,7 +974,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -393,7 +1023,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -442,7 +1072,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -488,7 +1118,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 4
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -532,7 +1162,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -576,7 +1206,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -622,7 +1252,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -671,7 +1301,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -715,7 +1345,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -777,19 +1407,109 @@
         }
       }
     },
+    "ai.xxsc.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 10209.0,
+      "p95_ttft_ms": 10209.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T08:25:35.374337+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 10209.0,
+          "p95_ttft_ms": 10209.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T08:25:35.374337+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "aiapi.live": {
       "window_days": 7,
-      "total_samples": 2,
-      "ok_samples": 2,
+      "total_samples": 3,
+      "ok_samples": 3,
       "success_rate": 1.0,
-      "avg_ttft_ms": 3426.8,
+      "avg_ttft_ms": 3105.0,
       "p95_ttft_ms": 3748.6,
       "avg_tpot_ms": 11.8,
       "tool_call_pass_rate": null,
       "cache_hit_rate": null,
       "billing_drift_pct": null,
       "billing_samples": 0,
-      "auth_samples": 1,
+      "auth_samples": 2,
       "auth_pass_rate": 1.0,
       "iq_samples": 0,
       "iq_pass_rate": null,
@@ -805,7 +1525,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -816,8 +1536,8 @@
       "daily": [
         [
           "2026-11-30",
-          1,
-          1
+          2,
+          2
         ],
         [
           "2026-12-02",
@@ -828,17 +1548,17 @@
       "routes": {
         "claude-opus-4-6": {
           "window_days": 7,
-          "total_samples": 2,
-          "ok_samples": 2,
+          "total_samples": 3,
+          "ok_samples": 3,
           "success_rate": 1.0,
-          "avg_ttft_ms": 3426.8,
+          "avg_ttft_ms": 3105.0,
           "p95_ttft_ms": 3748.6,
           "avg_tpot_ms": 11.8,
           "tool_call_pass_rate": null,
           "cache_hit_rate": null,
           "billing_drift_pct": null,
           "billing_samples": 0,
-          "auth_samples": 1,
+          "auth_samples": 2,
           "auth_pass_rate": 1.0,
           "iq_samples": 0,
           "iq_pass_rate": null,
@@ -854,7 +1574,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -865,11 +1585,821 @@
           "daily": [
             [
               "2026-11-30",
-              1,
-              1
+              2,
+              2
             ],
             [
               "2026-12-02",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aibinghe.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3647.0,
+      "p95_ttft_ms": 3647.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:52.116657+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6.1-sol": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3647.0,
+          "p95_ttft_ms": 3647.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:52.116657+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aifox.pro": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 10627.0,
+      "p95_ttft_ms": 10627.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T10:54:04.084964+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 10627.0,
+          "p95_ttft_ms": 10627.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T10:54:04.084964+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aisale.best": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 5558.0,
+      "p95_ttft_ms": 5558.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:06:22.658051+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 5558.0,
+          "p95_ttft_ms": 5558.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:06:22.658051+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aitkpro.online": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4808.0,
+      "p95_ttft_ms": 4808.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:10:25.043947+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4808.0,
+          "p95_ttft_ms": 4808.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:10:25.043947+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aiwahaha.shop": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 11717.0,
+      "p95_ttft_ms": 11717.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:07:13.347659+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gemini-3.8-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 11717.0,
+          "p95_ttft_ms": 11717.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:13.347659+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aiwork.fans": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2779.0,
+      "p95_ttft_ms": 2779.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:17.877808+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2779.0,
+          "p95_ttft_ms": 2779.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:17.877808+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "allapilink.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2442.0,
+      "p95_ttft_ms": 2442.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:13:18.427502+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2442.0,
+          "p95_ttft_ms": 2442.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:13:18.427502+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "alsai.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 17976.0,
+      "p95_ttft_ms": 17976.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:46.405677+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 17976.0,
+          "p95_ttft_ms": 17976.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:46.405677+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "anmoxuan.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2513.0,
+      "p95_ttft_ms": 2513.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:12:19.732553+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2513.0,
+          "p95_ttft_ms": 2513.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:12:19.732553+00:00",
+          "daily": [
+            [
+              "2026-12-04",
               1,
               1
             ]
@@ -905,12 +2435,12 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 4
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 1,
-      "low_balance_alert": true,
+      "low_balance_alert": false,
       "passed_stage2": false,
       "last_probed_at": "2026-12-02T10:27:21.163571+00:00",
       "daily": [
@@ -949,7 +2479,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -993,12 +2523,12 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 1,
-          "low_balance_alert": true,
+          "low_balance_alert": false,
           "passed_stage2": false,
           "last_probed_at": "2026-12-02T10:27:14.716738+00:00",
           "daily": [
@@ -1006,6 +2536,186 @@
               "2026-12-02",
               0,
               2
+            ]
+          ]
+        }
+      }
+    },
+    "api.259aitoken.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2966.0,
+      "p95_ttft_ms": 2966.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:07:40.887318+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2966.0,
+          "p95_ttft_ms": 2966.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:40.887318+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "api.mziapi.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 5280.0,
+      "p95_ttft_ms": 5280.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:10:49.733119+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 5280.0,
+          "p95_ttft_ms": 5280.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:10:49.733119+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
             ]
           ]
         }
@@ -1039,7 +2749,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 3
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1088,7 +2798,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1132,7 +2842,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1187,6 +2897,816 @@
           "daily": [
             [
               "2026-11-30",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "api.omnirouter.dpdns.org": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 9528.0,
+      "p95_ttft_ms": 9528.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:06.610880+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 9528.0,
+          "p95_ttft_ms": 9528.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:06.610880+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "api.xnnapi.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2896.0,
+      "p95_ttft_ms": 2896.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:06:29.896652+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2896.0,
+          "p95_ttft_ms": 2896.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:06:29.896652+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "api.zhangsan.shop": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 10427.0,
+      "p95_ttft_ms": 10427.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:13:17.758242+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 10427.0,
+          "p95_ttft_ms": 10427.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:13:17.758242+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "apifuli.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2600.0,
+      "p95_ttft_ms": 2600.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:17:02.199628+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2600.0,
+          "p95_ttft_ms": 2600.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:17:02.199628+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "buzzidoo.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3191.0,
+      "p95_ttft_ms": 3191.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:09:06.424413+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3191.0,
+          "p95_ttft_ms": 3191.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:09:06.424413+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "buzzidoo2026.lol": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3270.0,
+      "p95_ttft_ms": 3270.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:37.594198+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3270.0,
+          "p95_ttft_ms": 3270.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:37.594198+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "catbook.icu": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 8956.0,
+      "p95_ttft_ms": 8956.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:12.933955+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 8956.0,
+          "p95_ttft_ms": 8956.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:12.933955+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "cbaapi.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4762.0,
+      "p95_ttft_ms": 4762.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T11:12:47.483142+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4762.0,
+          "p95_ttft_ms": 4762.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T11:12:47.483142+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "cingsi.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2729.0,
+      "p95_ttft_ms": 2729.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:12:45.699796+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2729.0,
+          "p95_ttft_ms": 2729.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:12:45.699796+00:00",
+          "daily": [
+            [
+              "2026-12-04",
               1,
               1
             ]
@@ -1305,20 +3825,17 @@
       "tamper_accepted_count": 1,
       "verified_tier": "L0",
       "window_24h": {
-        "auth_samples": 2,
-        "auth_pass_rate": 0.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
-        "tamper_accepted_count": 1,
-        "samples": 4
+        "tamper_accepted_count": 0,
+        "samples": 0
       },
-      "downgrade_alert": true,
-      "downgrade_reasons": [
-        "近 24h 篡改签名被接受 1 次",
-        "近 24h 真伪通过率 0%（低于 85%）"
-      ],
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
@@ -1357,14 +3874,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L0",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 0.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1401,19 +3918,17 @@
           "tamper_accepted_count": 1,
           "verified_tier": "L0",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 0.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
-            "tamper_accepted_count": 1,
-            "samples": 2
+            "tamper_accepted_count": 0,
+            "samples": 0
           },
-          "downgrade_alert": true,
-          "downgrade_reasons": [
-            "近 24h 篡改签名被接受 1 次"
-          ],
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
@@ -1428,6 +3943,366 @@
               "2026-12-02",
               2,
               2
+            ]
+          ]
+        }
+      }
+    },
+    "cnhall.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3598.0,
+      "p95_ttft_ms": 3598.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:07:25.051522+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3598.0,
+          "p95_ttft_ms": 3598.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:25.051522+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "code-us.urpg.net": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4164.0,
+      "p95_ttft_ms": 4164.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:17:43.266713+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4164.0,
+          "p95_ttft_ms": 4164.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:17:43.266713+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "codebestie.org": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2514.0,
+      "p95_ttft_ms": 2514.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:12:25.683068+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2514.0,
+          "p95_ttft_ms": 2514.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:12:25.683068+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "codex.cooskin.cc": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 8050.0,
+      "p95_ttft_ms": 8050.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:33.578534+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6.1-sol": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 8050.0,
+          "p95_ttft_ms": 8050.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:33.578534+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
             ]
           ]
         }
@@ -1613,6 +4488,96 @@
         }
       }
     },
+    "dev.one-blog.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3724.0,
+      "p95_ttft_ms": 3724.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:17:51.916532+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3724.0,
+          "p95_ttft_ms": 3724.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:17:51.916532+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "docode.cc": {
       "window_days": 7,
       "total_samples": 1,
@@ -1703,6 +4668,96 @@
         }
       }
     },
+    "fairapi.tw": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2727.0,
+      "p95_ttft_ms": 2727.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:28:08.136604+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "claude-opus-4-6": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2727.0,
+          "p95_ttft_ms": 2727.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:28:08.136604+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "go.sbgpt.site": {
       "window_days": 7,
       "total_samples": 4,
@@ -1731,7 +4786,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 4
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1775,7 +4830,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1819,7 +4874,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1832,6 +4887,96 @@
               "2026-12-02",
               0,
               2
+            ]
+          ]
+        }
+      }
+    },
+    "gw.momoapi.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4637.0,
+      "p95_ttft_ms": 4637.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:07:16.113178+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4637.0,
+          "p95_ttft_ms": 4637.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:16.113178+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
             ]
           ]
         }
@@ -2045,7 +5190,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2094,7 +5239,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2138,7 +5283,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2228,7 +5373,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2272,7 +5417,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2284,6 +5429,186 @@
             [
               "2026-12-02",
               0,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "jmax.cc": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4936.0,
+      "p95_ttft_ms": 4936.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:18:33.570226+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4936.0,
+          "p95_ttft_ms": 4936.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:18:33.570226+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "kukuluo.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 6744.0,
+      "p95_ttft_ms": 6744.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:32.622201+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 6744.0,
+          "p95_ttft_ms": 6744.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:32.622201+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
               1
             ]
           ]
@@ -2318,7 +5643,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 5
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2362,7 +5687,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2406,7 +5731,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2450,7 +5775,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 2
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2463,6 +5788,546 @@
               "2026-12-02",
               0,
               2
+            ]
+          ]
+        }
+      }
+    },
+    "likeopenai.cn": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3900.0,
+      "p95_ttft_ms": 3900.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:13:54.031913+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3900.0,
+          "p95_ttft_ms": 3900.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:13:54.031913+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "linkai.pics": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3055.0,
+      "p95_ttft_ms": 3055.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:02.999396+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3055.0,
+          "p95_ttft_ms": 3055.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:02.999396+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "llmapi.524228.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 13113.0,
+      "p95_ttft_ms": 13113.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:10:16.447014+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 13113.0,
+          "p95_ttft_ms": 13113.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:10:16.447014+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "longyuan521.cn": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 5954.0,
+      "p95_ttft_ms": 5954.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:12:26.753915+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 5954.0,
+          "p95_ttft_ms": 5954.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:12:26.753915+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "m-c-api.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2177.0,
+      "p95_ttft_ms": 2177.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:10:17.535466+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2177.0,
+          "p95_ttft_ms": 2177.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:10:17.535466+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "mlyapi.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3851.0,
+      "p95_ttft_ms": 3851.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:09:51.311677+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3851.0,
+          "p95_ttft_ms": 3851.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:09:51.311677+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
             ]
           ]
         }
@@ -2551,6 +6416,96 @@
           "daily": [
             [
               "2026-11-30",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "myautoapi.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3857.0,
+      "p95_ttft_ms": 3857.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:12:53.949586+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6.1-sol": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3857.0,
+          "p95_ttft_ms": 3857.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:12:53.949586+00:00",
+          "daily": [
+            [
+              "2026-12-04",
               1,
               1
             ]
@@ -2648,6 +6603,96 @@
         }
       }
     },
+    "mzunitst.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 5432.0,
+      "p95_ttft_ms": 5432.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:16.586681+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6.1-sol": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 5432.0,
+          "p95_ttft_ms": 5432.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:16.586681+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "n.codexapi.cc": {
       "window_days": 7,
       "total_samples": 2,
@@ -2676,7 +6721,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2720,7 +6765,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2764,7 +6809,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2776,6 +6821,96 @@
             [
               "2026-12-02",
               0,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "oceanzoo.shop": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 18157.0,
+      "p95_ttft_ms": 18157.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:10:08.273322+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 18157.0,
+          "p95_ttft_ms": 18157.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:10:08.273322+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
               1
             ]
           ]
@@ -2955,6 +7090,276 @@
           "daily": [
             [
               "2026-11-30",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "openqi.sbs": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 18761.0,
+      "p95_ttft_ms": 18761.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:02.443817+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 18761.0,
+          "p95_ttft_ms": 18761.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:02.443817+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "panda-api.cn": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2651.0,
+      "p95_ttft_ms": 2651.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:09:53.685661+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2651.0,
+          "p95_ttft_ms": 2651.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:09:53.685661+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "pandaproxy.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 14810.0,
+      "p95_ttft_ms": 14810.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:08.742942+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 14810.0,
+          "p95_ttft_ms": 14810.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:08.742942+00:00",
+          "daily": [
+            [
+              "2026-12-04",
               1,
               1
             ]
@@ -3260,7 +7665,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3304,7 +7709,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3348,7 +7753,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3394,7 +7799,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3438,7 +7843,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3456,13 +7861,13 @@
         }
       }
     },
-    "token.nbaky.cn": {
+    "starport.openainotopen.com": {
       "window_days": 7,
-      "total_samples": 2,
-      "ok_samples": 0,
-      "success_rate": 0.0,
-      "avg_ttft_ms": null,
-      "p95_ttft_ms": null,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2792.0,
+      "p95_ttft_ms": 2792.0,
       "avg_tpot_ms": null,
       "tool_call_pass_rate": null,
       "cache_hit_rate": null,
@@ -3484,19 +7889,564 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 1
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-02T10:25:38.412919+00:00",
+      "last_probed_at": "2026-12-04T07:07:09.815268+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2792.0,
+          "p95_ttft_ms": 2792.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:09.815268+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "sub.aiuapi.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3710.0,
+      "p95_ttft_ms": 3710.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:11.098073+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3710.0,
+          "p95_ttft_ms": 3710.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:11.098073+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "sub.cilicili.club": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 2983.0,
+      "p95_ttft_ms": 2983.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:19:46.246952+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "claude-haiku-4-5": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 2983.0,
+          "p95_ttft_ms": 2983.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:19:46.246952+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "subtoken.3esmart.org": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 5216.0,
+      "p95_ttft_ms": 5216.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:09:22.935171+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 5216.0,
+          "p95_ttft_ms": 5216.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:09:22.935171+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "subtoken.shop": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 5787.0,
+      "p95_ttft_ms": 5787.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:09:28.678381+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 5787.0,
+          "p95_ttft_ms": 5787.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:09:28.678381+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "superapi.store": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3075.0,
+      "p95_ttft_ms": 3075.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:13:14.077862+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3075.0,
+          "p95_ttft_ms": 3075.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:13:14.077862+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "token.nbaky.cn": {
+      "window_days": 7,
+      "total_samples": 3,
+      "ok_samples": 1,
+      "success_rate": 0.3333,
+      "avg_ttft_ms": 3182.0,
+      "p95_ttft_ms": 3182.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:10:38.055090+00:00",
       "daily": [
         [
           "2026-12-02",
           0,
           2
+        ],
+        [
+          "2026-12-04",
+          1,
+          1
         ]
       ],
       "routes": {
@@ -3528,7 +8478,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3572,7 +8522,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3584,6 +8534,140 @@
             [
               "2026-12-02",
               0,
+              1
+            ]
+          ]
+        },
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3182.0,
+          "p95_ttft_ms": 3182.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:10:38.055090+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "tokenclub.hk": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 8952.0,
+      "p95_ttft_ms": 8952.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:09:43.981681+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 8952.0,
+          "p95_ttft_ms": 8952.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:09:43.981681+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
               1
             ]
           ]
@@ -3618,7 +8702,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 2
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3662,7 +8746,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3706,7 +8790,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3718,6 +8802,96 @@
             [
               "2026-12-02",
               0,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "tyas.cc": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4744.0,
+      "p95_ttft_ms": 4744.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:23.712286+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4744.0,
+          "p95_ttft_ms": 4744.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:23.712286+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
               1
             ]
           ]
@@ -3752,7 +8926,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3796,7 +8970,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3904,6 +9078,186 @@
         }
       }
     },
+    "visgen.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 18581.0,
+      "p95_ttft_ms": 18581.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:08:30.920767+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gemini-3.8-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 18581.0,
+          "p95_ttft_ms": 18581.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:08:30.920767+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "wdlink.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 6718.0,
+      "p95_ttft_ms": 6718.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:52.071914+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 6718.0,
+          "p95_ttft_ms": 6718.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:52.071914+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "xiaomaiapi.cn": {
       "window_days": 7,
       "total_samples": 1,
@@ -3987,6 +9341,726 @@
           "daily": [
             [
               "2026-11-30",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "xinyuapi.cc.cd": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3646.0,
+      "p95_ttft_ms": 3646.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:06:02.736841+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3646.0,
+          "p95_ttft_ms": 3646.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:06:02.736841+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "xyleisure.site": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 13600.0,
+      "p95_ttft_ms": 13600.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:07:07.517699+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gemini-3.8-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 13600.0,
+          "p95_ttft_ms": 13600.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:07.517699+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "yangyue99.store": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4222.0,
+      "p95_ttft_ms": 4222.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:07:54.174809+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4222.0,
+          "p95_ttft_ms": 4222.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:07:54.174809+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "ydw.cool": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3716.0,
+      "p95_ttft_ms": 3716.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:11:20.736770+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3716.0,
+          "p95_ttft_ms": 3716.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:11:20.736770+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "yixo.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 4750.0,
+      "p95_ttft_ms": 4750.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:12:23.545912+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 4750.0,
+          "p95_ttft_ms": 4750.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:12:23.545912+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "yt.19851117.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3300.0,
+      "p95_ttft_ms": 3300.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:05:57.238079+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3300.0,
+          "p95_ttft_ms": 3300.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:05:57.238079+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "yuanyuanwithli.top": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 6933.0,
+      "p95_ttft_ms": 6933.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:14:45.827930+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 6933.0,
+          "p95_ttft_ms": 6933.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:14:45.827930+00:00",
+          "daily": [
+            [
+              "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "yunbay.xyz": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 13446.0,
+      "p95_ttft_ms": 13446.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 1,
+      "auth_pass_rate": 1.0,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L1",
+      "window_24h": {
+        "auth_samples": 1,
+        "auth_pass_rate": 1.0,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-04T07:06:32.390479+00:00",
+      "daily": [
+        [
+          "2026-12-04",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gpt-6-astra": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 13446.0,
+          "p95_ttft_ms": 13446.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 1,
+          "auth_pass_rate": 1.0,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L1",
+          "window_24h": {
+            "auth_samples": 1,
+            "auth_pass_rate": 1.0,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-04T07:06:32.390479+00:00",
+          "daily": [
+            [
+              "2026-12-04",
               1,
               1
             ]

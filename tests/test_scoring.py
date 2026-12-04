@@ -237,6 +237,25 @@ class ScoringTests(unittest.TestCase):
         self.assertNotIn("真伪", legacy[0].evidence)
         self.assertEqual(legacy[2], "")
 
+    def test_station_rank_key_demotes_stage2_failed_veto_and_flagged_below_clean_stage1(self):
+        s2_ok = S.station_score(self._top_dims(), S.DEFAULT_STATION_WEIGHTS, attempts=12, probe=self._perfect_probe())
+        s1_b = S.station_score(self._top_dims(), S.DEFAULT_STATION_WEIGHTS, attempts=12)
+        s2_fail = S.station_score(
+            self._top_dims(), S.DEFAULT_STATION_WEIGHTS, attempts=12,
+            probe=self._perfect_probe(passed_stage2=False, tamper_accepted_count=1, verified_tier="L0"),
+        )
+        s1_fake = S.station_score(self._top_dims(), S.DEFAULT_STATION_WEIGHTS, attempts=12)
+        self.assertEqual((s2_fail.stage, s2_fail.grade), (2, "C"))
+        self.assertTrue(S.is_station_flagged(s2_fail))
+        self.assertFalse(S.is_station_flagged(s1_b))
+        self.assertTrue(S.is_station_flagged(s1_fake, {"verdict": "fake"}))
+        self.assertTrue(S.is_station_flagged(s1_fake, {"verdict": "suspect"}))
+        ordered = sorted(
+            [("veto.bad", s2_fail, False), ("clean.b", s1_b, False), ("flag.fake", s1_fake, True), ("cert.s", s2_ok, False)],
+            key=lambda x: S.station_rank_key(x[1], x[0], flagged=x[2]),
+        )
+        self.assertEqual([x[0] for x in ordered], ["cert.s", "clean.b", "flag.fake", "veto.bad"])
+
 
 if __name__ == "__main__":
     unittest.main()

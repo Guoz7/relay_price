@@ -57,9 +57,19 @@ def _b(v: Any) -> int | None:
     return None if v is None else (1 if v else 0)
 
 
-def rank_order(stations: dict[str, dict[str, Any]]) -> list[str]:
-    return [d for d, _ in sorted(stations.items(), key=lambda kv: (-kv[1]["score"].stage, -kv[1]["score"].total,
-                                                                    -kv[1]["score"].raw_total, kv[0]))]
+def rank_order(
+    stations: dict[str, dict[str, Any]],
+    verif_map: dict[str, dict[str, Any]] | None = None,
+) -> list[str]:
+    vm = verif_map or {}
+    return [
+        d for d, _ in sorted(
+            stations.items(),
+            key=lambda kv: S.station_rank_key(
+                kv[1]["score"], kv[0], flagged=S.is_station_flagged(kv[1]["score"], vm.get(kv[0]))
+            ),
+        )
+    ]
 
 
 def _cache_cell(q: P.Quote, val: float | None) -> Any:
@@ -119,9 +129,10 @@ def station_row(dom: str, st: dict[str, Any], qs: list[P.Quote], it: dict[str, A
 
 
 def stations_payload(stations: dict[str, dict[str, Any]], by_station: dict[str, list[P.Quote]], intel: dict[str, Any],
-                     stability_map: dict[str, Any], now: datetime, flagships) -> dict[str, Any]:
+                     stability_map: dict[str, Any], now: datetime, flagships,
+                     verif_map: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     rows = [station_row(d, stations[d], by_station.get(d, []), intel.get(d) or {}, stability_map.get(d), flagships)
-            for d in rank_order(stations)]
+            for d in rank_order(stations, verif_map=verif_map)]
     return {
         "v": SCHEMA_VERSION,
         "generated_at": now.isoformat(timespec="seconds"),

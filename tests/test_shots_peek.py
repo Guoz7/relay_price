@@ -382,6 +382,84 @@ class BuildAndStage0IntegrationTests(unittest.TestCase):
             finally:
                 B.DIST = old
 
+    def test_stage0_closed_catalog_rec8_encoding_and_worker_render(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        fn_path = (ROOT / "functions" / "site" / "[[slug]].js").resolve().as_uri()
+        closed = {
+            "cat.example": {
+                "display_name": "Cat <Relay>",
+                "http_status": 401,
+                "system": "sub2api",
+                "gateway_ok": True,
+                "gateway_url": "https://cat.example",
+                "last_attempt_at": NOW,
+            },
+            "plain0.example": {
+                "display_name": "Plain0",
+                "http_status": 403,
+                "system": "waf-or-closed",
+                "gateway_ok": False,
+                "gateway_url": "https://plain0.example",
+                "last_attempt_at": NOW,
+            },
+        }
+        cat_map = {
+            "cat.example": {
+                "domain": "cat.example",
+                "model_count": 3,
+                "families": ["qwen", "claude"],
+                "models": ["qwen-image-2.1", "claude-sonnet-5-5", "gpt-4o-mini"],
+                "groups": [{"name": "deepseek-vip", "platform": "deepseek", "ratio": 0.5}],
+                "collected_at": "2026-12-04T01:00:00+00:00",
+            }
+        }
+        with tempfile.TemporaryDirectory() as td:
+            old = B.DIST
+            B.DIST = Path(td)
+            try:
+                class _S:
+                    now = NOW
+                    asset_ver = "v2"
+                    name = "API 比价雷达"
+                    base = "https://agentied.work"
+                B.build_closed_station_pages(_S(), closed, closed_catalog=cat_map)
+                idx_file = Path(td) / "stage0-index.json"
+                doc = json.loads(idx_file.read_text(encoding="utf-8"))
+                self.assertEqual(doc["catalog_count"], 1)
+                self.assertEqual(len(doc["stations"]["plain0.example"]), 6)
+                rec = doc["stations"]["cat.example"]
+                self.assertEqual(len(rec), 9)
+                self.assertIsNone(rec[6])
+                self.assertIsNone(rec[7])
+                self.assertEqual(rec[8][0], 3)
+
+                harness = (
+                    f"import fs from 'node:fs';\n"
+                    f"import {{ onRequestGet }} from {json.dumps(fn_path)};\n"
+                    f"const raw = fs.readFileSync({json.dumps(str(idx_file))}, 'utf8');\n"
+                    f"const mk = s => ({{\n"
+                    f"  request: new Request('https://agentied.work/site/' + s + '/'),\n"
+                    f"  params: {{ slug: [s] }},\n"
+                    f"  next: async () => new Response('NF', {{ status: 404 }}),\n"
+                    f"  env: {{ ASSETS: {{ fetch: async () => new Response(raw, {{ status: 200 }}) }} }},\n"
+                    f"}});\n"
+                    f"const a = await (await onRequestGet(mk('cat.example'))).text();\n"
+                    f"const b = await (await onRequestGet(mk('plain0.example'))).text();\n"
+                    f"console.log(JSON.stringify({{ a, b }}));\n"
+                )
+                r = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, msg=r.stderr)
+                out = json.loads(r.stdout)
+                self.assertIn('id="sec-closed-catalog"', out["a"])
+                self.assertIn("qwen-image-2.1", out["a"])
+                self.assertIn("deepseek-vip", out["a"])
+                self.assertIn("Cat &lt;Relay&gt;", out["a"])
+                self.assertNotIn('id="sec-closed-catalog"', out["b"])
+            finally:
+                B.DIST = old
+
 
 class FrontendLightboxTests(unittest.TestCase):
     def test_js_syntax_and_lightbox_hooks(self):

@@ -86,33 +86,38 @@ def _steps() -> str:
 
 
 BODY_HEAD = """
-<section class="hero sm">
-  <p class="eyebrow">中转站体检分析 · 上传 Key 测模型 · 防套壳降智抽检</p>
-  <h1>中转站分析与 API Key 模型实测工作台</h1>
-  <p class="lead">买中转前先查两件事：<b>① 输入站名或网址看体检分析</b>（靠谱度、约官网几折、开站资历、托管/暗涨/混池风险，未收录站支持实时抓取）；<b>② 上传或粘贴测试 Key 实测模型</b>（自动拉取该 Key 实际可用模型，一键批量测速防掉包，并可对任意模型做真伪特征 + 智商保真深度抽检）。</p>
+<section class="hero sm st-hero-compact">
+  <h1>中转站体检与 API Key 真伪实测台</h1>
+  <p class="lead">选一个任务开始：边缘无状态转发、配置文件仅本地内存解析，测试 Key 绝不落盘。</p>
 </section>
 
-<section class="verify-box" id="verify-app">
-  <div class="wb-stage" id="sa-section">
+<section class="verify-box wb-tabs-wrap" id="verify-app" data-tabs>
+  <div class="tab-list wb-tabs" role="tablist" aria-label="选择体检与验真任务">
+    <button type="button" id="wb-tab-sa" role="tab" class="on" aria-selected="true" aria-controls="sa-section">① 查中转站分析（无需 Key）</button>
+    <button type="button" id="wb-tab-kv" role="tab" aria-selected="false" tabindex="-1" aria-controls="kv-section">② 上传 Key 批量测模型</button>
+    <button type="button" id="wb-tab-deep" role="tab" aria-selected="false" tabindex="-1" aria-controls="deep-section">③ L1–L3 深度防掉包抽检</button>
+  </div>
+
+  <div class="wb-stage" id="sa-section" role="tabpanel" aria-labelledby="wb-tab-sa">
     <div class="wb-head">
       <span class="sec-num" aria-hidden="true">01</span>
       <div>
         <h2>查中转站分析</h2>
-        <p class="muted">输入中转站中文名、英文名或域名立即看体检结论；数据库未收录的站点，可直接点「实时在线体检」。</p>
+        <p class="muted">输入中转站中文名、英文名或域名秒出体检结论；未收录站点可直接点「实时在线体检」。</p>
       </div>
     </div>
     <div class="sa-bar">
       <div class="search sa-search" role="search">
-        <input id="sa-input" type="search" placeholder="输入中转站名或网址，如 老张 / Aiberm / PackyAPI / https://api.example.com" autocomplete="off" aria-label="输入中转站名称或网址">
+        <input id="sa-input" type="text" inputmode="search" placeholder="输入中转站名或网址，如 老张 / Aiberm / PackyAPI / https://api.example.com" autocomplete="off" aria-label="输入中转站名称或网址">
         <div id="sa-sug" class="sug" hidden></div>
       </div>
       <button type="button" class="btn primary" id="sa-live-btn">实时在线体检</button>
     </div>
-    <p class="muted sa-msg" id="sa-status" role="status" aria-live="polite">输入站名即可从站内档案秒出分析并自动填入下方接口地址；未收录域名可点「实时在线体检」现抓公开报价与风险信号。</p>
+    <p class="muted sa-msg" id="sa-status" role="status" aria-live="polite">输入站名即可从站内档案秒出分析并自动带入接口地址；未收录域名点「实时在线体检」现抓公开报价与风险信号。</p>
     <div id="sa-card" class="sa-card" hidden></div>
   </div>
 
-  <div class="wb-stage" id="kv-section">
+  <div class="wb-stage" id="kv-section" role="tabpanel" aria-labelledby="wb-tab-kv" hidden>
     <div class="wb-head">
       <span class="sec-num" aria-hidden="true">02</span>
       <div>
@@ -184,7 +189,7 @@ BODY_HEAD = """
     </div>
   </div>
 
-  <div class="wb-stage" id="deep-section">
+  <div class="wb-stage" id="deep-section" role="tabpanel" aria-labelledby="wb-tab-deep" hidden>
     <div class="wb-head">
       <span class="sec-num" aria-hidden="true">03</span>
       <div>
@@ -194,7 +199,7 @@ BODY_HEAD = """
     </div>
 
     <div class="verify-tabs" role="tablist" aria-label="检测模式">
-      <button type="button" class="btn sm primary" data-vtab="online" role="tab" aria-selected="true">在线一键验真（Cloudflare 边缘无状态转发）</button>
+      <button type="button" class="btn sm on" data-vtab="online" role="tab" aria-selected="true">在线一键验真（Cloudflare 边缘无状态转发）</button>
       <button type="button" class="btn sm" data-vtab="local" role="tab" aria-selected="false">本机开源脚本验真（Key 完全不离本机）</button>
     </div>
 
@@ -207,7 +212,7 @@ BODY_FORM = """</div>
       <label>底层协议<select id="v-proto">
         <option value="auto">自动匹配（Claude→Anthropic，GPT-6→Responses，Gemini→原生）</option>
         <option value="anthropic">Anthropic 原生（/v1/messages）</option>
-        <option value="openai-response">OpenAI Responses（/v1/responses）</option>
+        <option value="openai-response">OpenAI 新版接口（/v1/responses）</option>
         <option value="openai">OpenAI Chat（/v1/chat/completions）</option>
         <option value="gemini">Gemini 原生（/v1beta/models/…:generateContent）</option>
       </select></label>
@@ -238,7 +243,7 @@ BODY_PANES = """</div>
 
     <div id="v-pane-online">
       <div class="v-key-row">
-        <p class="muted" id="v-deep-target" style="flex:1;margin:0">将使用上方第 02 步填写的 Base URL 与 API Key 执行单模型深度抽检。</p>
+        <p class="muted" id="v-deep-target" style="flex:1;margin:0">将使用「② 上传 Key 批量测模型」中填写的 Base URL 与 API Key 执行单模型深度抽检。<button type="button" class="btn sm" id="v-goto-kv" style="margin-left:8px">去填 URL 与 Key →</button></p>
         <button type="button" class="btn primary" id="v-run">开始深度鉴别</button>
       </div>
       <p class="muted" id="v-status" role="status" aria-live="polite">先跑协议指纹（Key / URL / 模型不可用时立即停止，不浪费 token），其余项每批 3 个并行。token 与费用为粗估（按约 ¥10 / 百万 token），实际以中转站账单为准。代码完全开源：<a href="https://github.com/Guoz7/relay_price/blob/main/functions/api/verify.js" target="_blank" rel="noopener">functions/api/verify.js</a>。</p>
@@ -1211,7 +1216,7 @@ BODY_TAIL = r"""</ol>
     btn.addEventListener('click', function(){
       var t = btn.dataset.vtab;
       all('button[data-vtab]').forEach(function(b){
-        b.classList.toggle('primary', b===btn); b.setAttribute('aria-selected', b===btn ? 'true' : 'false');
+        b.classList.toggle('on', b===btn); b.setAttribute('aria-selected', b===btn ? 'true' : 'false');
       });
       document.getElementById('v-pane-online').hidden = (t !== 'online');
       document.getElementById('v-pane-local').hidden = (t !== 'local');
@@ -1474,6 +1479,29 @@ BODY_TAIL = r"""</ol>
     copy(lines.join('\n'), this, '复制 Markdown 验真报告（可贴社区 / 纠错）', '已复制 Markdown');
   });
 
+  // Workbench 3-tab deep-link routing (#kv-section / #deep-section / ?contribute=1 / ?base_url=&model=)
+  function wbPick(tabId){
+    var btn = document.getElementById(tabId);
+    if(btn) btn.click();
+  }
+  var gotoKvBtn = document.getElementById('v-goto-kv');
+  if(gotoKvBtn) gotoKvBtn.addEventListener('click', function(){ wbPick('wb-tab-kv'); if(keyIn) keyIn.focus(); });
+  document.addEventListener('click', function(e){
+    var el = e.target && e.target.closest ? e.target.closest('[data-wb-jump], [data-deep-model], a[href="#kv-section"], a[href="#deep-section"]') : null;
+    if(!el) return;
+    if(el.hasAttribute('data-deep-model') || el.getAttribute('href') === '#deep-section' || el.getAttribute('data-wb-jump') === 'deep'){
+      wbPick('wb-tab-deep');
+    } else if(el.getAttribute('href') === '#kv-section' || el.getAttribute('data-wb-jump') === 'kv'){
+      wbPick('wb-tab-kv');
+    }
+  });
+  var initHash = (location.hash || '').toLowerCase();
+  if(initHash === '#kv-section' || params.get('contribute') === '1'){
+    wbPick('wb-tab-kv');
+  } else if(initHash === '#deep-section' || (params.get('base_url') && params.get('model'))){
+    wbPick('wb-tab-deep');
+  }
+
   // Auto-init from URL query (?site=..., ?station=..., ?q=..., ?base_url=..., ?live=1)
   var initSt = params.get('site') || params.get('station') || params.get('q') || params.get('base_url') || '';
   if(initSt){
@@ -1516,4 +1544,5 @@ def build_verify(site: Any) -> None:
         crumbs=[("中转站体检 & 测模型", "/verify/")],
         ld=[{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq}],
         priority=0.95,
+        hide_header_search=True,
     )

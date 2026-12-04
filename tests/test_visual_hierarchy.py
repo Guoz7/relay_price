@@ -13,10 +13,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import build as B  # noqa: E402
 import compare_page as CP  # noqa: E402
+import merchant_page as MP  # noqa: E402
 import pricing as P  # noqa: E402
 import psl  # noqa: E402
+import scoring as S  # noqa: E402
 import timeseries as TS  # noqa: E402
 import verify_dist as VD  # noqa: E402
+import verify_page as VP  # noqa: E402
 
 CSS = ROOT / "assets" / "style.css"
 FONT = ROOT / "assets" / "fonts" / "inter-latin-var.woff2"
@@ -249,11 +252,14 @@ class EditorialStationPageTests(unittest.TestCase):
             site = B.Site(cfg, NOW, "t1")
             B.build_station_pages(site, stations, by_station, intel, [], cfg, run_stats={}, stability_map={}, reviews_map={},
                                   market_dims=md, market_px=B.flagship_market(by_model, specs, cfg), cx=cx)
-            B.build_indexes(site, {}, stations, by_station, {}, cfg, 3, intel=intel, stability_map={}, cx=cx)
-            CP.build_compare(site, CP.stations_payload(stations, by_station, intel, {}, NOW, B.FLAGSHIP_MODELS))
-            B.build_home(site, cfg, {}, stations, {}, [], {}, [])
+            verif_fixture = {"sparse.example.org": {"verdict": "fake", "source_name": "agentied", "summary": "篡改签名被接受"}}
+            B.build_indexes(site, {}, stations, by_station, {}, cfg, 3, intel=intel, stability_map={}, cx=cx, verif_map=verif_fixture)
+            CP.build_compare(site, CP.stations_payload(stations, by_station, intel, {}, NOW, B.FLAGSHIP_MODELS, verif_map=verif_fixture))
+            VP.build_verify(site)
+            MP.build_merchant_page(site, cfg, merchants_map={}, notices_list=[], verif_map=verif_fixture)
+            B.build_home(site, cfg, {}, stations, {}, [], {}, [], by_station=by_station, intel=intel, verif_map=verif_fixture)
             site.flush()
-            B.build_seo_files(site, {}, stations, 0)
+            B.build_seo_files(site, {}, stations, 0, verif_map=verif_fixture)
         finally:
             B.DIST = old
         cls.stations = stations
@@ -346,10 +352,16 @@ class EditorialStationPageTests(unittest.TestCase):
 
     def test_index_pages_share_hierarchy(self):
         st = self.read("stations/index.html")
-        for sid in ("sec-map", "sec-rank"):
+        self.assertIn('id="sec-rank"', st)
+        for sid in ("sec-risk", "sec-map"):
             self.assertRegex(st, r'<header class="sec-head" id="%s"' % sid)
         for blk in _blocks(st, "bubble-card"):
             self.assertNotIn("<h2", blk)
+        # 3a: flagged fake station is isolated out of main priced table and exposed in risk panel
+        priced_seg = st[st.index('id="st-panel-priced"'):st.index('id="st-panel-risk"')]
+        risk_seg = st[st.index('id="st-panel-risk"'):st.index('id="st-panel-map"')]
+        self.assertNotIn("sparse.example.org", priced_seg)
+        self.assertIn("sparse.example.org", risk_seg)
         home = self.read("index.html")
         for page, name in ((st, "stations"), (home, "home")):
             heads = _blocks(page, "sec-head")
@@ -365,11 +377,112 @@ class EditorialStationPageTests(unittest.TestCase):
         for blk in _blocks(home, "hz-banner"):
             self.assertNotIn("<h2", blk, "zone banner must not add extra <h2>")
         marks = [home.index(m) for m in (
-            'class="hz-band hz-z0"', 'class="hero hero-home"', 'class="act-strip"',
-            'class="hz-band hz-z1"', 'id="sec-top"', 'class="community-card"',
+            'class="hz-band hz-z0"', 'class="hero hero-home"',
+            'class="hz-band hz-z1"', 'class="act-strip"', 'id="sec-top"', 'class="community-card"',
             'class="hz-band hz-z2"', 'id="sec-advanced"', 'id="sec-hot"', 'id="sec-changes"',
         )]
         self.assertEqual(marks, sorted(marks), "homepage zone and module order must stay intact")
+
+    def test_real_viewport_fold_geometry_gate(self):
+        """Playwright real-viewport gate (1280x800 + 390x844): above-the-fold result, <=1 primary CTA, 0 fold clipping, clean toc."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+        import functools
+        import http.server
+        import socketserver
+        import threading
+
+        class _Q(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+        class _Srv(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        srv = _Srv(("127.0.0.1", 0), functools.partial(_Q, directory=str(self.tmp)))
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        measure_js = r"""({ sel, vh }) => {
+          const vis = (el) => {
+            if (!el) return false;
+            const st = getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 1 && r.height > 1;
+          };
+          const inFold = (el) => vis(el) && el.getBoundingClientRect().top < vh && el.getBoundingClientRect().bottom > 0;
+          const hdr = document.querySelector('header.top');
+          const res = Array.from(document.querySelectorAll(sel)).find(vis);
+          const rr = res ? res.getBoundingClientRect() : null;
+          const primAll = Array.from(document.querySelectorAll('.btn.primary, button.primary, a.primary')).filter(vis);
+          const primFold = primAll.filter(inFold);
+          const srch = Array.from(document.querySelectorAll('input[type=search], .search input')).filter(inFold);
+          const clipSel = 'h1, h2, .act-board, .ad-slot, .verdict, .wb-stage, .subform, .sec-head, .hz-banner';
+          const clipped = [];
+          for (const el of document.querySelectorAll(clipSel)) {
+            if (!vis(el)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.top < vh - 6 && r.bottom > vh + 10) clipped.push(el.className || el.tagName);
+          }
+          const tocOn = Array.from(document.querySelectorAll('.toc-bar a.on')).map(a => a.dataset.toc);
+          return {
+            header_px: hdr ? Math.round(hdr.getBoundingClientRect().height) : 0,
+            res_in_fold: Boolean(rr && rr.top < vh - 20),
+            res_full: Boolean(rr && rr.bottom <= vh),
+            prim_fold: primFold.length,
+            prim_page: primAll.length,
+            srch_fold: srch.length,
+            clipped,
+            toc_on: tocOn,
+          };
+        }"""
+        routes = [
+            ("/", "#wiz-cards"),
+            ("/stations/", "#st-panel-priced table tbody tr"),
+            ("/site/jbbt.pages.dev/", ".verdict"),
+            ("/verify/", "#sa-section"),
+            ("/merchant/", "#mc-claim-form"),
+        ]
+        try:
+            with sync_playwright() as p:
+                browser = None
+                for kw in ({"channel": "chrome"}, {"channel": "msedge"}, {}):
+                    try:
+                        browser = p.chromium.launch(headless=True, **kw)
+                        break
+                    except Exception:
+                        continue
+                if browser is None:
+                    self.skipTest("no chromium/chrome/edge binary available")
+                try:
+                    for vp, w, h in (("desktop", 1280, 800), ("mobile", 390, 844)):
+                        ctx = browser.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce")
+                        for path, sel in routes:
+                            pg = ctx.new_page()
+                            pg.goto(f"http://127.0.0.1:{port}{path}", wait_until="load")
+                            pg.wait_for_timeout(120)
+                            m = pg.evaluate(measure_js, {"sel": sel, "vh": h})
+                            pg.close()
+                            self.assertTrue(m["res_in_fold"], f"{vp} {path}: first result out of fold ({m})")
+                            self.assertLessEqual(m["prim_fold"], 1, f"{vp} {path}: >1 primary CTA in fold ({m})")
+                            self.assertLessEqual(m["srch_fold"], 1, f"{vp} {path}: duplicate search inputs ({m})")
+                            if vp == "mobile":
+                                self.assertLessEqual(m["header_px"], 96, f"mobile {path}: header too tall ({m['header_px']}px)")
+                            else:
+                                self.assertTrue(m["res_full"], f"desktop {path}: first result not fully in fold ({m})")
+                                self.assertEqual(m["clipped"], [], f"desktop {path}: fold clipping ({m['clipped']})")
+                                if path == "/site/jbbt.pages.dev/":
+                                    self.assertEqual(m["toc_on"], [], f"site detail toc-bar falsely active at y=0: {m['toc_on']}")
+                                    self.assertEqual(m["prim_fold"], 1, f"site detail missing above-fold primary CTA ({m})")
+                        ctx.close()
+                finally:
+                    browser.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_guards_stay_green(self):
         self.assertEqual(VD.check_zero_download(self.tmp), [])

@@ -80,8 +80,9 @@ def tag_pills(tags: Iterable[dict[str, str]]) -> str:
 
 
 def verdict_card(*, grade_html: str, score: float, headline: str, greens: Iterable[str], warns: Iterable[tuple[str, str]],
-                 chips: Iterable[tuple[str, str]], cap_note: str = "", tags: Iterable[dict[str, str]] = ()) -> str:
-    """Single focal verdict: grade + score on the left; price headline, dot-led verdict points and a restrained tag line on the right.
+                 chips: Iterable[tuple[str, str]], cap_note: str = "", tags: Iterable[dict[str, str]] = (),
+                 cta_href: str = "", cta_label: str = "", alt_href: str = "", alt_label: str = "") -> str:
+    """Single focal verdict: grade + score on the left; price headline, dot-led verdict points, tag line and 1 primary CTA on the right.
 
     At most VD_TAG_LIMIT practical tags stay visible; the rest fold into a `+N` disclosure so the hero never turns into a pill wall.
     """
@@ -93,6 +94,14 @@ def verdict_card(*, grade_html: str, score: float, headline: str, greens: Iterab
             if extra else "")
     apps = '<span class="sep" aria-hidden="true">·</span>'.join(
         f'<span class="app-name" data-tip="{E(tip)}" tabindex="0">{E(lbl)}</span>' for lbl, tip in chips)
+    acts = ""
+    if cta_href and cta_label:
+        acts = (
+            '<div class="vd-acts">'
+            f'<a class="btn sm primary" href="{E(cta_href)}">{E(cta_label)}</a>'
+            + (f'<a class="btn sm" href="{E(alt_href)}">{E(alt_label)}</a>' if (alt_href and alt_label) else "")
+            + '</div>'
+        )
     return (
         '<section class="verdict" aria-label="体检结论">'
         f'<div class="vd-main">{grade_html}<b class="vd-score">{score:.0f}</b><span class="vd-sub">综合靠谱分</span>'
@@ -103,6 +112,7 @@ def verdict_card(*, grade_html: str, score: float, headline: str, greens: Iterab
         + (f'<div class="vd-ptags"><span class="vd-k">实用标签</span>{tag_pills(shown)}{more}</div>' if shown else "")
         + (f'<p class="vd-apps"><span class="vd-k">能直接用在</span>{apps}</p>' if apps else
            '<p class="vd-apps"><span class="vd-k">站点未声明支持的接口类型，接入前请先看站点文档</span></p>')
+        + acts
         + '</div></section>'
     )
 
@@ -164,7 +174,7 @@ def setup_card(dom: str, st: dict[str, Any] | None) -> str:
                       f'<div class="su-row"><span class="su-k">{E(field)}</span><code class="su-url" id="su-u{i}">{E(url)}</code>'
                       f'<button type="button" class="btn sm" data-copy="su-u{i}" data-done="已复制 ✓">复制地址</button></div>'
                       f'<pre class="su-pre" id="su-c{i}">{E(cfg)}</pre>'
-                      f'<button type="button" class="btn sm primary" data-copy="su-c{i}" data-done="已复制 ✓">复制配置</button>{warn}'))
+                      f'<button type="button" class="btn sm" data-copy="su-c{i}" data-done="已复制 ✓">复制配置</button>{warn}'))
     chats = [str(c) for c in (st.get("chats") or []) if str(c).strip()][:4]
     note = (f'<p class="su-note">该站后台还自带一键导入：{E("、".join(chats))}</p>' if chats else "")
     src = ("地址取自站点公开设置" if from_station else "地址按站点域名推断；如站点后台「令牌」页显示了别的接口地址，以后台为准")
@@ -245,10 +255,16 @@ def _extract_layered_telemetry(
     lexts = verif.get("latest_external") if isinstance(verif.get("latest_external"), list) else []
     models_map = verif.get("models") if isinstance(verif.get("models"), dict) else {}
 
-    # 1. L4: our own real-spend Stage 2 probe
-    pr = probe if isinstance(probe, dict) and probe.get("total_samples") else None
-    if pr or (lself and isinstance(lself.get("metrics"), dict)):
-        pm = (lself.get("metrics") or {}) if lself else {}
+    # 1. L4: our own real-spend Stage 2 probe (requires Stage 2 maturity >= 20 samples or passed_stage2; never label 1-2 spot checks as L4!)
+    pr_raw = probe if isinstance(probe, dict) and int(probe.get("total_samples") or 0) > 0 else None
+    pr_samples = int(pr_raw.get("total_samples") or 0) if pr_raw else 0
+    pm = (lself.get("metrics") or {}) if (lself and isinstance(lself.get("metrics"), dict)) else {}
+    pm_samples = int(pm.get("samples") or 0)
+    is_stage2_l4 = bool(pr_raw and (pr_raw.get("passed_stage2") or pr_samples >= 20)) or (
+        pm_samples >= 20 and any(_fin(pm.get(k)) for k in ("success_rate", "ttft_ms", "tps"))
+    )
+    if is_stage2_l4:
+        pr = pr_raw
         sr = pr.get("success_rate") if pr and _fin(pr.get("success_rate")) else pm.get("success_rate")
         up_pct = round(float(sr) * 100.0, 1) if _fin(sr) else None
         ttft = (pr.get("avg_ttft_ms") if pr and _fin(pr.get("avg_ttft_ms")) else pm.get("ttft_ms"))
@@ -257,7 +273,7 @@ def _extract_layered_telemetry(
         cache_r = pr.get("cache_hit_rate") if pr and _fin(pr.get("cache_hit_rate")) else pm.get("cache_hit_rate")
         tool_r = pr.get("tool_call_pass_rate") if pr and _fin(pr.get("tool_call_pass_rate")) else pm.get("tool_call_pass_rate")
         canvas = pm.get("canvas_12") if isinstance(pm.get("canvas_12"), list) else []
-        n_samp = int((pr.get("total_samples") if pr else None) or pm.get("samples") or 0)
+        n_samp = max(pr_samples, pm_samples)
         return {
             "tier": "L4",
             "tier_cls": "t-l4",
@@ -274,14 +290,21 @@ def _extract_layered_telemetry(
             "canvas_title": "近 12 日本站实测画布",
         }
 
-    # 2. L2: external continuous probe attestation (prefer richest metrics across latest_external + models)
+    # 2. L2: external continuous probe attestation (requires real external metrics, never empty {} or self_probe spot checks)
+    _L2_KEYS = ("canvas_6h", "ttft_ms", "tps", "uptime_24h", "cache_hit_rate", "iq_total", "pass_rate", "uptime_7d", "latency_ms")
     cand_mets: list[tuple[str, str, dict[str, Any]]] = []
     for ev in lexts:
-        if isinstance(ev, dict) and isinstance(ev.get("metrics"), dict):
-            cand_mets.append((str(ev.get("source_name") or ""), str(ev.get("model") or ""), ev["metrics"]))
+        met = ev.get("metrics") if isinstance(ev, dict) else None
+        if isinstance(met, dict) and any(met.get(k) is not None for k in _L2_KEYS):
+            cand_mets.append((str(ev.get("source_name") or ""), str(ev.get("model") or ""), met))
     for m_id, m_rec in models_map.items():
-        if isinstance(m_rec, dict) and isinstance(m_rec.get("metrics"), dict):
-            cand_mets.append((str(m_rec.get("source_name") or ""), str(m_id), m_rec["metrics"]))
+        if not isinstance(m_rec, dict):
+            continue
+        if str(m_rec.get("source_type") or "") == "self_probe" or str(m_rec.get("source_name") or "") == "agentied":
+            continue
+        met = m_rec.get("metrics")
+        if isinstance(met, dict) and any(met.get(k) is not None for k in _L2_KEYS):
+            cand_mets.append((str(m_rec.get("source_name") or ""), str(m_id), met))
     if cand_mets:
         # Pick richest metrics record (aiapipk with canvas_6h/tps > hvoyai > routerhubs)
         def _rich(item: tuple[str, str, dict[str, Any]]) -> tuple[int, int, int]:
@@ -579,7 +602,7 @@ def crowd_and_badge_panel(
             '<p><b>成为首位点亮这家站实测速度的开发者</b></p>'
             '<p class="muted">不用登录、不上传也不保存你的 API Key。去验真台测一次连通或深度防降智，勾选匿名贡献即可把真实的「首字耗时 / tok/s / 真缓存」展示给所有后续用户。</p>'
             '<div class="cr-empty-acts">'
-            f'<a class="btn sm primary" href="/verify/?station={_q(dom, safe="")}&amp;contribute=1#kv-section">去测 1 次点亮速度 →</a>'
+            f'<a class="btn sm" href="/verify/?station={_q(dom, safe="")}&amp;contribute=1#kv-section">去测 1 次点亮速度 →</a>'
             '<a class="btn sm" href="/submit/#probe">我是站长 · 免费供 Key 接入定时监控 →</a>'
             '</div></div>'
         )
@@ -758,7 +781,7 @@ def peer_pk(rows: Sequence[dict[str, Any]], *, cheaper: dict[str, Any] | None = 
         '<p class="muted">按“卖的型号重合度、价格水平、靠谱分”自动挑出 4–5 家相近的站，同一品牌的镜像站只保留一家。</p>'
         f'<div class="pk-list">{heads}{"".join(out)}</div>'
         + (f'<div class="pk-alts">{"".join(alts)}</div>' if alts else "")
-        + f'<p><a class="btn sm primary" href="{E(compare_href)}">去对比页深度 PK →</a></p></section>'
+        + f'<p><a class="btn sm" href="{E(compare_href)}">去对比页深度 PK →</a></p></section>'
     )
 
 

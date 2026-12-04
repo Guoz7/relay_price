@@ -539,6 +539,21 @@ def audit_gate7_secret_hygiene(root: Path) -> dict[str, Any]:
     if expiring_count:
         warnings.append(f"auth-targets.local.json 中有 {expiring_count} 条易失效 JWT/Cookie 凭证建议转永久化")
 
+    cat_p = root / "data" / "closed-catalog.json"
+    n_cat_stations = 0
+    if cat_p.exists():
+        cat_raw = cat_p.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}", cat_raw):
+            hard_fails.append("data/closed-catalog.json 检测到疑似 API Key 或 JWT 泄露（高危！）")
+        cat_doc = _read_json(cat_p, {})
+        cat_st = cat_doc.get("stations") if isinstance(cat_doc, dict) else {}
+        if isinstance(cat_st, dict):
+            n_cat_stations = len(cat_st)
+            forbidden_keys = {"password", "access_token", "refresh_token", "api_key", "cookie", "email"}
+            for dom, rec in cat_st.items():
+                if isinstance(rec, dict) and (forbidden_keys & set(rec.keys())):
+                    hard_fails.append(f"data/closed-catalog.json[{dom}] 含禁止公开字段: {sorted(forbidden_keys & set(rec.keys()))}")
+
     return {
         "gate": "7_secret_hygiene",
         "title": "本地凭证防泄漏与永久性校验",
@@ -549,8 +564,64 @@ def audit_gate7_secret_hygiene(root: Path) -> dict[str, Any]:
             "tracked_secret_files": tracked,
             "local_auth_targets_count": n_targets,
             "expiring_jwt_or_cookie_count": expiring_count,
+            "closed_catalog_stations": n_cat_stations,
+            "verified_merchants_audited": _audit_merchant_registry(root, hard_fails),
         },
     }
+
+
+def _audit_merchant_registry(root: Path, hard_fails: list[str]) -> int:
+    """Enforce zero secrets, mandatory ownership proofs & anti-spoof isolation on merchant ledgers."""
+    m_p = root / "data" / "merchants.json"
+    n_p = root / "data" / "merchant-notices.json"
+    verif_doc = _read_json(root / "data" / "verifications" / "latest.json", {})
+    verif_st = verif_doc.get("stations") if isinstance(verif_doc, dict) else {}
+    if not isinstance(verif_st, dict):
+        verif_st = {}
+
+    secret_rx = re.compile(r"sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}")
+    forbidden_fields = {"password", "api_key", "access_token", "refresh_token", "manage_token", "cookie"}
+    merchants: dict[str, Any] = {}
+    if m_p.exists():
+        raw_txt = m_p.read_text(encoding="utf-8", errors="replace")
+        if secret_rx.search(raw_txt):
+            hard_fails.append("data/merchants.json 检测到疑似密钥或 JWT 泄露（高危！）")
+        m_doc = _read_json(m_p, {})
+        m_map = m_doc.get("merchants") if isinstance(m_doc, dict) else {}
+        if isinstance(m_map, dict):
+            merchants = m_map
+            for dom, rec in m_map.items():
+                if not isinstance(rec, dict):
+                    continue
+                if forbidden_fields & set(rec.keys()):
+                    hard_fails.append(f"data/merchants.json[{dom}] 含禁止公开字段: {sorted(forbidden_fields & set(rec.keys()))}")
+                if rec.get("status") == "verified":
+                    proof = rec.get("ownership_proof")
+                    if not isinstance(proof, dict) or not proof.get("verified_at") or not proof.get("token_sha256"):
+                        hard_fails.append(f"data/merchants.json[{dom}] 已认证商家缺少完整 ownership_proof")
+                    vd = str(((verif_st.get(dom) or {}).get("verdict")) or "").lower()
+                    if vd in ("fake", "suspect"):
+                        hard_fails.append(f"data/merchants.json[{dom}] 已触发 {vd} 红牌，禁止保持 verified 状态")
+
+    if n_p.exists():
+        raw_n = n_p.read_text(encoding="utf-8", errors="replace")
+        if secret_rx.search(raw_n):
+            hard_fails.append("data/merchant-notices.json 检测到疑似密钥或 JWT 泄露（高危！）")
+        n_doc = _read_json(n_p, {})
+        n_list = n_doc.get("notices") if isinstance(n_doc, dict) else []
+        if isinstance(n_list, list):
+            for n in n_list:
+                if not isinstance(n, dict) or n.get("status") != "approved":
+                    continue
+                dom = str(n.get("domain") or "").lower()
+                m_rec = merchants.get(dom)
+                if not isinstance(m_rec, dict) or m_rec.get("status") != "verified":
+                    hard_fails.append(f"data/merchant-notices.json 存在未认证或非活跃商家已生效公告: {dom}")
+                vd = str(((verif_st.get(dom) or {}).get("verdict")) or "").lower()
+                if vd in ("fake", "suspect", "downgraded"):
+                    hard_fails.append(f"data/merchant-notices.json 禁止展示 {vd} 站点公告: {dom}")
+
+    return sum(1 for m in merchants.values() if isinstance(m, dict) and m.get("status") == "verified")
 
 
 def run_audit(root: Path, *, skip_raw: bool = False, as_of: date | None = None) -> dict[str, Any]:

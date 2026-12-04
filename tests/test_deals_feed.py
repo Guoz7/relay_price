@@ -302,13 +302,13 @@ class DealsAuditVerifySubmitAndFrontendTests(unittest.TestCase):
         self.assertIn("submit@agentied.work", sub_doc)
         self.assertIn("132871458", sub_doc)
 
-        # Homepage build places .act-strip right after hero and before Section 01 wizard with zero <h2> inside strip
+        # Homepage build (Proto C + 2a) keeps first-fold free of commercial clutter by placing .act-strip in Zone 1 after hero/wizard
         s1, q1 = _mk_station("good.ai", display_name="老魔公益站", score_v=72.0, free_models=("deepseek-v4.1-flash-free",), checkin=True)
         B.build_home(site, cfg, {}, {"good.ai": s1}, {}, [], {}, [], by_station={"good.ai": q1})
         home_doc = site._pending[-1][1]
         self.assertIn('class="act-strip"', home_doc)
-        self.assertLess(home_doc.index('class="hero hero-home"'), home_doc.index('class="act-strip"'))
-        self.assertLess(home_doc.index('class="act-strip"'), home_doc.index('id="sec-wizard"'))
+        self.assertLess(home_doc.index('id="sec-wizard"'), home_doc.index('class="hz-band hz-z1"'))
+        self.assertLess(home_doc.index('class="hz-band hz-z1"'), home_doc.index('class="act-strip"'))
         self.assertEqual(home_doc.count("<svg"), home_doc.count("</svg>"))
 
     def test_header_bell_js_hooks_and_css_balance(self):

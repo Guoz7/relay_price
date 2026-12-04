@@ -59,7 +59,7 @@ const VERIF_SOURCES = {
 };
 
 function renderStage0Html(dom, rec, meta) {
-  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst, verif?, shots?]
+  // rec tuple: [display_name, http_status, system, gateway_ok, gateway_url, last_attempt_cst, verif?, shots?, catalog?]
   const rawName = String(rec[0] || "").trim();
   const normName = rawName.replace(/[\s_-]+/g, " ").toLowerCase();
   const name = (!rawName || GENERIC_NAMES.has(normName)) ? dom : rawName;
@@ -70,6 +70,7 @@ function renderStage0Html(dom, rec, meta) {
   const lastAt = String(rec[5] || "—");
   const verif = Array.isArray(rec[6]) ? rec[6] : null;
   const shots = Array.isArray(rec[7]) ? rec[7] : [];
+  const catalog = Array.isArray(rec[8]) ? rec[8] : null;
   const shotsBase = String(meta.shots_base || "/shots").replace(/\/+$/, "");
   let verifHtml = "";
   if (verif && verif[0]) {
@@ -126,6 +127,45 @@ function renderStage0Html(dom, rec, meta) {
     }
   }
 
+  let catalogHtml = "";
+  let catCnt = 0;
+  if (catalog && (Number(catalog[0] || 0) > 0 || (Array.isArray(catalog[3]) && catalog[3].length))) {
+    catCnt = Number(catalog[0] || 0);
+    const catFams = Array.isArray(catalog[1]) ? catalog[1].filter(Boolean) : [];
+    const catModels = Array.isArray(catalog[2]) ? catalog[2].filter(Boolean) : [];
+    const catGroups = Array.isArray(catalog[3]) ? catalog[3].filter(Array.isArray) : [];
+    const catAt = String(catalog[4] || "");
+    const FAM_LABELS = {
+      claude: "Claude", deepseek: "DeepSeek", gemini: "Gemini", openai: "OpenAI",
+      qwen: "Qwen", glm: "GLM", kimi: "Kimi", minimax: "MiniMax",
+      grok: "Grok", doubao: "Doubao", mimo: "MiMo", mistral: "Mistral",
+    };
+    const famBadges = catFams.map((f) => `<span class="badge info">${esc(FAM_LABELS[String(f).toLowerCase()] || String(f))}</span>`).join(" ");
+    const grpBadges = catGroups.map((g) => {
+      const gn = String(g[0] || "");
+      const gp = String(g[1] || "");
+      const gr = g[2] !== null && g[2] !== undefined && g[2] !== "" ? `${g[2]}x` : "";
+      const pts = [gn, gp, gr].filter(Boolean).join(" · ");
+      return pts ? `<span class="badge">${esc(pts)}</span>` : "";
+    }).filter(Boolean).join(" ");
+    const modChips = catModels.map((m) => `<code>${esc(String(m))}</code>`).join(" ");
+    const moreNote = catCnt > catModels.length
+      ? `<p class="muted">以上展示前 ${catModels.length} 个代表型号（共实探到 ${catCnt} 个）；完整实时可用目录可在 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">验真台</a> 拉取。</p>`
+      : "";
+    const statLine = catCnt > 0
+      ? `通过观察员账号实探共发现 <b>${catCnt}</b> 个模型${catGroups.length ? ` · ${catGroups.length} 个分组` : ""}${catAt ? ` · 采集于 ${esc(catAt)}` : ""}`
+      : `通过观察员账号已探明 <b>${catGroups.length}</b> 个可用分组与倍率（零余额下原站未放行模型列表）${catAt ? ` · 采集于 ${esc(catAt)}` : ""}`;
+    catalogHtml =
+      `<section class="deep-card" id="sec-closed-catalog" aria-labelledby="cat-h">` +
+      `<div class="cr-head"><div class="cr-head-l"><h3 id="cat-h">登录实探 · 已核验可用模型目录与分组</h3>` +
+      `<span class="cr-stat muted">${statLine}</span></div>` +
+      `<a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">用 Key 测速验真 →</a></div>` +
+      (famBadges ? `<p><b>覆盖家族：</b> ${famBadges}</p>` : "") +
+      (grpBadges ? `<p><b>可用分组：</b> ${grpBadges}</p>` : "") +
+      (modChips ? `<details class="groups" open><summary>已探明可用模型清单（${catModels.length}${catCnt > catModels.length ? ` / ${catCnt}` : ""} 个，不含未公开报价）</summary><div class="chips" style="flex-wrap:wrap;gap:6px;margin:10px 0">${modChips}</div>${moreNote}</details>` : "") +
+      `</section>`;
+  }
+
   const sysTxt = SYS_LABELS[sysKey] || "";
   const sysBadge = sysTxt ? ` <span class="badge info">${esc(sysTxt)}</span>` : "";
   let reason = `未公开匿名报价（HTTP ${code || "—"}）`;
@@ -140,7 +180,7 @@ function renderStage0Html(dom, rec, meta) {
   const builtAt = meta.built_at || lastAt;
   const canonical = `${baseUrl}/site/${encodeURIComponent(dom)}/`;
   const title = `${name} 靠谱吗？站点档案（未公开报价 · Stage 0） | ${siteName}`;
-  const desc = `${name}（${dom}）AI API 中转站基础档案：${reason}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。`;
+  const desc = `${name}（${dom}）AI API 中转站基础档案：${reason}${catCnt ? `，已实探发现 ${catCnt} 个可用模型` : ""}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。`;
 
   const badgeUrl = `https://agentied.work/api/badge/${encodeURIComponent(dom)}.svg?mode=status`;
   const siteUrl = `https://agentied.work/site/${encodeURIComponent(dom)}/`;
@@ -192,7 +232,7 @@ function renderStage0Html(dom, rec, meta) {
       <div id="sug" class="sug" hidden></div>
     </div>
     <nav class="nav">
-      <a href="/start/">新手上手</a><a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/stations/">排行</a><a href="/trial/">试水</a><a href="/trust/">避坑</a><details class="nav-more"><summary>更多</summary><div class="nav-menu"><a href="/verify/">验真</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a><a href="/about/">方法</a><a href="/submit/">收录</a><a href="/en/" title="English Overview">EN</a></div></details>
+      <a href="/start/">新手上手</a><a href="/scenes/">场景</a><a href="/calc/">算账</a><a href="/stations/">排行</a><a href="/trial/">试水</a><a href="/trust/">避坑</a><details class="nav-more"><summary>更多</summary><div class="nav-menu"><a href="/verify/">验真</a><a href="/compare/">对比</a><a href="/models/">模型</a><a href="/leaderboard/">榜单</a><a href="/changes/">调价</a><a href="/about/">方法</a><a href="/submit/">收录</a><a href="/merchant/">商家认领</a><a href="/en/" title="English Overview">EN</a></div></details>
     </nav>
     <div class="top-acts">
       <button id="deals-btn" class="ghost msg-btn" type="button" data-ver="${esc(dealsVer)}" title="站内活动与免费白嫖情报" aria-label="打开活动与免费消息窗口" aria-haspopup="dialog" aria-expanded="false"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="msg-dot" hidden aria-hidden="true"></span></button>
@@ -211,15 +251,16 @@ function renderStage0Html(dom, rec, meta) {
 ${verifHtml}
 <div class="callout">
   <p><b>为什么这里没有公开价目表？</b> 本站只采集匿名只读公开价格接口，绝不登录或绕过验证码/WAF。最近一次巡检（${esc(lastAt)} 北京时间）确认 <code>${esc(gwUrl)}</code> 属于 <b>${esc(sysTxt || "中转站")}</b>，但未开放匿名报价，因此按 <b>Stage 0</b> 保留基础档案，不参与价格对比和榜单评分。</p>
-  <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口后自动升级至 Stage 1。</p>
+  <p>如果你手里有该站 Key，可直接点上方按钮去 <a href="/verify/?station=${encodeURIComponent(dom)}#kv-section">模型验真台</a> 拉取可用模型、测速防掉包；如果你是该站站长，可按 <a href="/submit/">收录与接口开放说明</a> 开启只读价格接口自动升级至 Stage 1，或前往 <a href="/merchant/">商家入驻认领中心</a> 完成域名验证并发布官方活动。</p>
 </div>
+${catalogHtml}
 ${shotsDrawer}
 ${crowdPanelHtml}
 </main>
 <footer class="foot">
   <div class="wrap">
     <p>没有经过真实调用实测的站点最高只给 B 级（74 分），实测达标才能拿到 A / S 级。大额充值前请先小额测试。</p>
-    <p>索引生成于 ${esc(builtAt)}（北京时间）· <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/en/">English</a> · <a href="/sitemap.xml">Sitemap</a></p>
+    <p>索引生成于 ${esc(builtAt)}（北京时间）· <a href="/scenes/">场景选站</a> · <a href="/calc/">月度算账器</a> · <a href="/verify/">模型验真</a> · <a href="/about/">评分方法与利益披露</a> · <a href="/submit/">提交收录 / 纠错</a> · <a href="/merchant/">商家认领与合作</a> · <a href="/en/">English</a> · <a href="/sitemap.xml">Sitemap</a></p>
   </div>
 </footer>
 <script src="/assets/app.js${ver}" defer></script>

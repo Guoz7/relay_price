@@ -1,5 +1,25 @@
 (function () {
   "use strict";
+  // ---------- mobile header search drawer toggle (#q-toggle)
+  (function () {
+    var btn = document.getElementById("q-toggle");
+    var hdr = document.querySelector("header.top");
+    var inp = document.getElementById("q");
+    if (!btn || !hdr) return;
+    btn.addEventListener("click", function () {
+      var open = hdr.classList.toggle("search-open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open && inp) inp.focus();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && hdr.classList.contains("search-open")) {
+        hdr.classList.remove("search-open");
+        btn.setAttribute("aria-expanded", "false");
+        btn.focus();
+      }
+    });
+  })();
+
   // ---------- theme
   var tb = document.getElementById("theme");
   if (tb) tb.addEventListener("click", function () {
@@ -451,7 +471,6 @@
   }
   bind(document.getElementById("q"), document.getElementById("sug"), false);
   bind(document.getElementById("q2"), document.getElementById("sug2"), true);
-  if (location.pathname === "/" && document.getElementById("q2") && matchMedia("(min-width: 861px)").matches) document.getElementById("q2").focus();
 
   // ---------- progressive table hydration (defers long-tail <tr> DOM nodes until scroll/load-more/sort/filter)
   var tblTailCache = {};
@@ -792,27 +811,34 @@
     });
   });
 
-  // ---------- sticky jump bar: mark the chapter currently in view (aria-current), no scroll hijacking
+  // ---------- sticky jump bar: mark the chapter currently in view (aria-current), safe with content-visibility:auto
   var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc-bar a[data-toc]"));
-  if (tocLinks.length && "IntersectionObserver" in window) {
-    var tocSeen = {};
+  if (tocLinks.length) {
+    var tocPairs = tocLinks.map(function (a) {
+      var h = document.getElementById(a.dataset.toc);
+      var box = h && (h.closest ? h.closest(".sec-block") : null) || h;
+      return box ? { a: a, box: box } : null;
+    }).filter(Boolean);
+    var tocRaf = 0;
     var tocMark = function () {
-      var cur = null;
-      tocLinks.forEach(function (a) { if (tocSeen[a.dataset.toc]) cur = a; });
+      tocRaf = 0;
+      var cur = null, thresh = window.innerHeight * 0.35;
+      if (window.scrollY > 40) {
+        for (var i = 0; i < tocPairs.length; i++) {
+          var r = tocPairs[i].box.getBoundingClientRect();
+          if (r.height > 0 && r.top <= thresh) cur = tocPairs[i].a;
+        }
+      }
       tocLinks.forEach(function (a) {
         var on = a === cur;
         a.classList.toggle("on", on);
         if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
       });
     };
-    var tocObs = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) { tocSeen[en.target.id] = en.boundingClientRect.top < window.innerHeight * 0.45; });
-      tocMark();
-    }, { rootMargin: "0px 0px -55% 0px", threshold: [0, 1] });
-    tocLinks.forEach(function (a) {
-      var h = document.getElementById(a.dataset.toc);
-      if (h) tocObs.observe(h);
-    });
+    var tocSched = function () { if (!tocRaf) tocRaf = requestAnimationFrame(tocMark); };
+    window.addEventListener("scroll", tocSched, { passive: true });
+    window.addEventListener("resize", tocSched, { passive: true });
+    tocMark();
   }
 
   // ---------- generic accessible tabs ([data-tabs] > [role=tablist] > button[role=tab] + [role=tabpanel])
@@ -825,7 +851,17 @@
         b.tabIndex = on ? 0 : -1;
         b.classList.toggle("on", on);
         var p = document.getElementById(b.getAttribute("aria-controls"));
-        if (p) { p.hidden = !on; if (on) { p.classList.remove("tab-in"); void p.offsetWidth; p.classList.add("tab-in"); } }
+        if (p) {
+          p.hidden = !on;
+          if (on) {
+            p.classList.remove("tab-in");
+            void p.offsetWidth;
+            p.classList.add("tab-in");
+            if (bubbleApi && bubbleApi.redraw && p.querySelector("#bubble-chart")) {
+              setTimeout(bubbleApi.redraw, 0);
+            }
+          }
+        }
       });
       if (focus) t.focus();
     }
@@ -1087,13 +1123,16 @@
     window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(draw, 150); });
     draw();
     wrap.classList.add("ready");
-    bubbleApi = { filter: function (w) { want = w.slice(); var n = applyWant(); if (cur >= 0 && !matches(rows[cur])) mark(-1); return n; } };
+    bubbleApi = {
+      filter: function (w) { want = w.slice(); var n = applyWant(); if (cur >= 0 && !matches(rows[cur])) mark(-1); return n; },
+      redraw: function () { draw(); }
+    };
   })();
 
   // ---------- /stations/ multi-facet filter (AND across pressed chips) + live counter
   var facets = document.getElementById("facets");
   if (facets) {
-    var rankT = facets.parentNode.querySelector("table.rank");
+    var rankT = document.getElementById("st-rank-tbl") || facets.parentNode.querySelector("table.rank");
     var fchips = facets.querySelectorAll("button.chip[data-f]");
     var fcount = document.getElementById("facet-count");
     var applyFacets = function () {
@@ -1499,6 +1538,33 @@
           spSt.className = "badge warn";
           spSt.textContent = it.code ? ("HTTP " + it.code) : "存活网关";
           td3.appendChild(spSt);
+          if (it.catCnt > 0) {
+            var spCat = document.createElement("span");
+            spCat.className = "badge ok";
+            spCat.style.marginLeft = "4px";
+            spCat.textContent = "已探 " + it.catCnt + " 模型";
+            td3.appendChild(spCat);
+            if (it.catFams && it.catFams.length) {
+              var famSm = document.createElement("small");
+              famSm.className = "muted";
+              famSm.style.display = "block";
+              famSm.textContent = it.catFams.slice(0, 4).join(" · ");
+              td3.appendChild(famSm);
+            }
+          } else if (it.grpCnt > 0) {
+            var spGrp = document.createElement("span");
+            spGrp.className = "badge info";
+            spGrp.style.marginLeft = "4px";
+            spGrp.textContent = "已探 " + it.grpCnt + " 分组";
+            td3.appendChild(spGrp);
+            if (it.grpPlats && it.grpPlats.length) {
+              var gpSm = document.createElement("small");
+              gpSm.className = "muted";
+              gpSm.style.display = "block";
+              gpSm.textContent = it.grpPlats.slice(0, 4).join(" · ");
+              td3.appendChild(gpSm);
+            }
+          }
           var td4 = document.createElement("td");
           td4.className = "t";
           td4.textContent = it.at || "—";
@@ -1529,11 +1595,34 @@
         return r.json();
       }).then(function (doc) {
         var st = (doc && doc.stations) || {};
-        s0Rows = Object.keys(st).sort().map(function (dom) {
+        s0Rows = Object.keys(st).map(function (dom) {
           var r = st[dom] || [];
           var nm = s0Name(dom, r[0]);
           var sys = String(r[2] || "");
-          return { dom: dom, name: nm, code: Number(r[1] || 0), sys: sys, at: String(r[5] || ""), q: (dom + " " + nm + " " + sys).toLowerCase() };
+          var cat = Array.isArray(r[8]) ? r[8] : null;
+          var catCnt = cat ? Number(cat[0] || 0) : 0;
+          var catFams = (cat && Array.isArray(cat[1])) ? cat[1].map(String) : [];
+          var catMods = (cat && Array.isArray(cat[2])) ? cat[2].map(String) : [];
+          var catGrps = (cat && Array.isArray(cat[3])) ? cat[3] : [];
+          var grpCnt = catGrps.length;
+          var grpPlats = [], grpWords = [];
+          catGrps.forEach(function (g) {
+            if (!Array.isArray(g)) return;
+            if (g[0]) grpWords.push(String(g[0]));
+            if (g[1]) {
+              var gp = String(g[1]);
+              grpWords.push(gp);
+              if (grpPlats.indexOf(gp) < 0) grpPlats.push(gp);
+            }
+          });
+          var qParts = [dom, nm, sys].concat(catFams, catMods, grpWords);
+          return { dom: dom, name: nm, code: Number(r[1] || 0), sys: sys, at: String(r[5] || ""), catCnt: catCnt, catFams: catFams, grpCnt: grpCnt, grpPlats: grpPlats, q: qParts.join(" ").toLowerCase() };
+        }).sort(function (a, b) {
+          if ((b.catCnt > 0) !== (a.catCnt > 0)) return b.catCnt > 0 ? 1 : -1;
+          if (b.catCnt !== a.catCnt) return b.catCnt - a.catCnt;
+          if ((b.grpCnt > 0) !== (a.grpCnt > 0)) return b.grpCnt > 0 ? 1 : -1;
+          if (b.grpCnt !== a.grpCnt) return b.grpCnt - a.grpCnt;
+          return a.dom < b.dom ? -1 : (a.dom > b.dom ? 1 : 0);
         });
         s0Loading = false;
         s0Render(true);
@@ -1728,14 +1817,18 @@
       return "按「" + (m.unit || "") + "」" + (curLv === "mid" ? "" : "×" + (curLv === "light" ? "1/3" : "3")) + "估算";
     }
     function cardHtml(it, idx, m) {
-      var role = idx === 0 ? "主用推荐" : "独立备用";
+      var isPrimary = idx === 0;
+      var role = isPrimary ? "主用推荐" : "独立备用";
       var verH = it.ver ? ('<span class="badge ok">' + esc(it.ver) + "</span>") : "";
       var webH = it.web ? '<span class="badge info">支持网页直聊</span>' : "";
       var tgs = (it.tags || []).map(function (t) { return '<span class="ptag info">' + esc(t) + "</span>"; }).join("");
       var unitLbl = String(it.m || "").indexOf("/次") >= 0 ? "" : " <small>元 / 百万 token（入 / 出）</small>";
       var d = encodeURIComponent(it.d);
-      return '<article class="wiz-card">'
-        + '<div class="wiz-ch"><span class="badge ' + (idx === 0 ? "ok" : "") + '">' + role + "</span>"
+      var ctaCls = isPrimary ? "btn sm primary" : "btn sm";
+      var ctaTxt = isPrimary ? "查看主用接线 →" : "查看备用档案 →";
+      var verTxt = isPrimary ? "测主用真伪" : "测备用真伪";
+      return '<article class="wiz-card ' + (isPrimary ? "is-primary" : "is-backup") + '">'
+        + '<div class="wiz-ch"><span class="badge ' + (isPrimary ? "ok" : "") + '">' + role + "</span>"
         + '<b class="gr gr-' + esc(it.g) + '">' + esc(it.g) + "</b> <b>" + esc(it.sc) + " 分</b> " + verH + webH + "</div>"
         + '<div class="wiz-top"><div class="wiz-cn"><a href="/site/' + d + '/">' + esc(it.n) + "</a> <code>" + esc(it.d) + "</code></div>"
         + monHtml(it) + "</div>"
@@ -1743,8 +1836,8 @@
         + '<p class="wiz-cm">' + esc(it.disc) + " · 充值 " + esc(it.tp) + "（" + esc(it.tpv) + "） · " + esc(it.age) + "</p>"
         + '<div class="wiz-cp"><span>代表报价 <code>' + esc(it.m) + "</code>" + unitLbl + "</span><span>建 Key 选分组 <code>" + esc(it.grp) + "</code></span></div>"
         + '<div class="wiz-ct">' + tgs + "</div>"
-        + '<div class="wiz-ca"><a class="btn sm primary" href="/site/' + d + '/">查看档案与接线 →</a>'
-        + '<a class="btn sm" href="/verify/?site=' + d + '#kv-section">验真测速</a></div>'
+        + '<div class="wiz-ca"><a class="' + ctaCls + '" href="/site/' + d + '/">' + ctaTxt + "</a>"
+        + '<a class="btn sm" href="/verify/?site=' + d + '#kv-section">' + verTxt + "</a></div>"
         + "</article>";
     }
     function snippet(m, p0) {
@@ -1803,6 +1896,8 @@
       mode = md;
       app.setAttribute("data-mode", md);
       Array.prototype.forEach.call(app.querySelectorAll("[data-wiz-row]"), function (r) { r.hidden = r.getAttribute("data-wiz-row") !== md; });
+      var devBar = app.querySelector("[data-wiz-devbar]");
+      if (devBar) devBar.hidden = md !== "dev";
       setPressed("[data-wiz-mode]", "data-wiz-mode", md);
       if (!rowHas(md, curSc) || (meta(curSc).mode === "user") !== (md === "user")) {
         var first = app.querySelector('[data-wiz-row="' + md + '"] [data-wiz-sc]');
@@ -2494,5 +2589,167 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (doc) { if (doc && doc.ok) applyHydration(doc, localRecs); })
       .catch(function () {});
+  })();
+
+  // ---------- /merchant/ interactive claim & notice submission portal
+  (function initMerchantPortal() {
+    var app = document.getElementById("merchant-app");
+    if (!app) return;
+    var cf = document.getElementById("mc-claim-form");
+    var nf = document.getElementById("mc-notice-form");
+    var initBtn = document.getElementById("mc-init-btn");
+    var copyClaimBtn = document.getElementById("mc-copy-claim");
+    var claimSt = document.getElementById("mc-claim-status");
+    var claimOut = document.getElementById("mc-claim-out");
+    var copyNoticeBtn = document.getElementById("mc-copy-notice");
+    var noticeSt = document.getElementById("mc-notice-status");
+    var noticeOut = document.getElementById("mc-notice-out");
+
+    function showOut(outEl, statusEl, txt, msg, isErr) {
+      if (statusEl) {
+        statusEl.textContent = msg || "";
+        statusEl.style.color = isErr ? "var(--bad)" : "var(--ok)";
+      }
+      if (outEl) {
+        outEl.textContent = txt || "";
+        outEl.hidden = !txt;
+      }
+    }
+
+    function copyText(txt, statusEl) {
+      if (!txt || !navigator.clipboard) return;
+      navigator.clipboard.writeText(txt).then(function () {
+        if (statusEl) statusEl.textContent = "已复制到剪贴板";
+      }).catch(function () {});
+    }
+
+    if (cf && initBtn) {
+      initBtn.addEventListener("click", function () {
+        var fd = new FormData(cf);
+        var dom = String(fd.get("domain") || "").trim();
+        var method = String(fd.get("method") || "well_known_txt");
+        if (!dom) { showOut(claimOut, claimSt, "", "请先输入站点域名", true); return; }
+        showOut(claimOut, claimSt, "", "正在生成所有权挑战码…", false);
+        fetch("/api/merchant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "init_claim", domain: dom, method: method })
+        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.j.ok) {
+              showOut(claimOut, claimSt, "", (res.j && res.j.error) || "挑战码生成失败", true);
+              return;
+            }
+            var codeInp = cf.querySelector('input[name="code"]');
+            if (codeInp) codeInp.value = res.j.code || "";
+            var txt = "验证指令：" + (res.j.instructions || "") + "\n标记全文：\n" + (res.j.marker || "") + "\n\n归档命令示例：\n" + (res.j.cli_preview || "");
+            showOut(claimOut, claimSt, txt, "挑战码已生成，请放置后点「2. 实时机检所有权」", false);
+            if (copyClaimBtn) copyClaimBtn.disabled = false;
+          }).catch(function () {
+            var code = "chk_" + Math.random().toString(16).slice(2, 12);
+            var codeInp = cf.querySelector('input[name="code"]');
+            if (codeInp) codeInp.value = code;
+            var marker = "agentied-claim=" + dom.toLowerCase() + ":" + code;
+            showOut(claimOut, claimSt, "本地静态预览标记（生产环境会通过边缘 API 实时校验）：\n" + marker, "已生成本地预览挑战码", false);
+            if (copyClaimBtn) copyClaimBtn.disabled = false;
+          });
+      });
+
+      cf.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var fd = new FormData(cf);
+        var payload = {
+          action: "verify_claim",
+          domain: String(fd.get("domain") || "").trim(),
+          brand_name: String(fd.get("brand_name") || "").trim(),
+          method: String(fd.get("method") || "well_known_txt"),
+          code: String(fd.get("code") || "").trim(),
+          qq_group: String(fd.get("qq_group") || "").trim(),
+          telegram: String(fd.get("telegram") || "").trim(),
+          open_pricing: cf.querySelector('input[name="open_pricing"]').checked,
+          probe_key: cf.querySelector('input[name="probe_key"]').checked,
+          no_tamper_pledge: cf.querySelector('input[name="no_tamper_pledge"]').checked
+        };
+        if (!payload.domain || !payload.code) {
+          showOut(claimOut, claimSt, "", "请填写域名并先生成挑战码", true);
+          return;
+        }
+        if (!payload.no_tamper_pledge) {
+          showOut(claimOut, claimSt, "", "必须勾选反掉包与客观打分合规契约", true);
+          return;
+        }
+        showOut(claimOut, claimSt, "", "正在发起实时 HTTPS / DNS 所有权机检…", false);
+        fetch("/api/merchant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.j.ok) {
+              showOut(claimOut, claimSt, JSON.stringify(res.j.proof || res.j, null, 2), (res.j && res.j.error) || "所有权核验未通过", true);
+              return;
+            }
+            var lines = ["域名所有权核验通过！"];
+            if (res.j.manage_token) lines.push("商家管理令牌（仅显示一次，请妥善保存）：" + res.j.manage_token);
+            lines.push("归档命令：\n" + (res.j.cli_archive_cmd || ""));
+            lines.push("\n认领凭证 JSON：\n" + JSON.stringify(res.j.claim, null, 2));
+            showOut(claimOut, claimSt, lines.join("\n"), res.j.kv_saved ? "认领已实时入库！" : "核验通过，请复制凭证通过 Issue/审核归档", false);
+            if (copyClaimBtn) copyClaimBtn.disabled = false;
+            if (nf && res.j.manage_token) {
+              var mt = nf.querySelector('input[name="manage_token"]');
+              var nd = nf.querySelector('input[name="domain"]');
+              if (mt) mt.value = res.j.manage_token;
+              if (nd) nd.value = payload.domain;
+            }
+          }).catch(function () {
+            showOut(claimOut, claimSt, "", "当前为静态本地预览，无边缘 /api/merchant 运行时；生产环境可实时机检", true);
+          });
+      });
+
+      if (copyClaimBtn && claimOut) {
+        copyClaimBtn.addEventListener("click", function () { copyText(claimOut.textContent, claimSt); });
+      }
+    }
+
+    if (nf) {
+      nf.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var fd = new FormData(nf);
+        var tok = String(fd.get("manage_token") || "").trim();
+        var payload = {
+          action: "publish_notice",
+          domain: String(fd.get("domain") || "").trim(),
+          kind: String(fd.get("kind") || "promo"),
+          title: String(fd.get("title") || "").trim(),
+          summary: String(fd.get("summary") || "").trim(),
+          cta_url: String(fd.get("cta_url") || "").trim(),
+          days: Number(fd.get("days") || 14)
+        };
+        if (!payload.domain || !payload.title || !payload.summary) {
+          showOut(noticeOut, noticeSt, "", "请完整填写域名、标题与详情说明", true);
+          return;
+        }
+        var hdrs = { "Content-Type": "application/json" };
+        if (tok) hdrs["Authorization"] = "Bearer " + tok;
+        showOut(noticeOut, noticeSt, "", "正在执行严格规则校验…", false);
+        fetch("/api/merchant", { method: "POST", headers: hdrs, body: JSON.stringify(payload) })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.j.ok) {
+              showOut(noticeOut, noticeSt, "", (res.j && res.j.error) || "校验未通过", true);
+              return;
+            }
+            var txt = "严格规则校验通过！\n归档命令：\n" + (res.j.cli_archive_cmd || "") + "\n\n活动 Payload：\n" + JSON.stringify(res.j.notice, null, 2);
+            showOut(noticeOut, noticeSt, txt, res.j.kv_queued ? "已进入边缘待审发布队列！" : "校验通过，请复制清单提交审核", false);
+            if (copyNoticeBtn) copyNoticeBtn.disabled = false;
+          }).catch(function () {
+            showOut(noticeOut, noticeSt, "", "无法连接 /api/merchant，请部署至 Cloudflare Pages 后试用在线校验", true);
+          });
+      });
+
+      if (copyNoticeBtn && noticeOut) {
+        copyNoticeBtn.addEventListener("click", function () { copyText(noticeOut.textContent, noticeSt); });
+      }
+    }
   })();
 })();

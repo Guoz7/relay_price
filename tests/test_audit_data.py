@@ -162,6 +162,30 @@ class DataAuditAndHygieneTests(unittest.TestCase):
             self.assertEqual(g7["metrics"]["local_auth_targets_count"], 3)
             self.assertEqual(g7["metrics"]["expiring_jwt_or_cookie_count"], 1)
 
+    def test_gate7_checks_closed_catalog_for_leaked_secrets(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "data").mkdir()
+            cat_p = root / "data" / "closed-catalog.json"
+            cat_p.write_text(json.dumps({
+                "updated_at": "2026-12-04T00:00:00+00:00",
+                "stations": {
+                    "clean.test": {"domain": "clean.test", "model_count": 2, "models": ["gpt-4o-mini", "claude-sonnet-5-5"]},
+                },
+            }), encoding="utf-8")
+            g_ok = AD.audit_gate7_secret_hygiene(root)
+            self.assertEqual(g_ok["hard_fails"], [])
+            self.assertEqual(g_ok["metrics"]["closed_catalog_stations"], 1)
+
+            cat_p.write_text(json.dumps({
+                "stations": {
+                    "bad.test": {"domain": "bad.test", "password": "oops", "models": ["sk-LEAKED_KEY_0123456789ABCDEF"]},
+                },
+            }), encoding="utf-8")
+            g_bad = AD.audit_gate7_secret_hygiene(root)
+            self.assertEqual(g_bad["status"], "fail")
+            self.assertGreaterEqual(len(g_bad["hard_fails"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

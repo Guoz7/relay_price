@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import csv
 import email as _email_mod
 from datetime import datetime
@@ -133,26 +134,56 @@ def collect_401_domains(state: dict[str, Any]) -> list[str]:
     return sorted(out)
 
 
+def collect_all_stage0_domains(state: dict[str, Any]) -> list[str]:
+    """Return all sorted non-priced reachable Stage 0 domains (401/403/404/200/gateway_ok) not yet in Sub2API audit."""
+    sub_doc = _load_json(SUB2API_AUDIT_FILE, {})
+    sub_map = sub_doc.get("stations") if isinstance(sub_doc, dict) and isinstance(sub_doc.get("stations"), dict) else {}
+    out = []
+    for d, v in state.items():
+        if not isinstance(v, dict) or v.get("last_success_at"):
+            continue
+        if v.get("last_pricing_http") == 401 or (v.get("last_gateway_ok") and d not in sub_map):
+            out.append(d)
+    return sorted(out)
+
+
+def _audit_closed_or_sub2api(domain: str, gw_url: str | None, ua: str, timeout: float, detect_sub2api: bool) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    res = audit_one_status(domain, ua, timeout)
+    if detect_sub2api and res.get("gate") == "non_newapi_or_unreachable":
+        sub_r = _audit_one_sub2api(domain, gw_url, ua, timeout)
+        if sub_r.get("ok"):
+            return res, sub_r
+    return res, None
+
+
 def cmd_audit_closed(args: argparse.Namespace) -> None:
     cfg = R.load_config()
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
     state = _load_json(R.STATE, {})
-    targets = collect_401_domains(state)
+    all_s0 = bool(getattr(args, "all_stage0", False))
+    targets = collect_all_stage0_domains(state) if all_s0 else collect_401_domains(state)
     if args.limit > 0:
         targets = targets[: args.limit]
-    print(f"audit-closed: read-only /api/status check on {len(targets)} HTTP-401 stations (workers={args.workers})", flush=True)
+    print(f"audit-closed: read-only /api/status check on {len(targets)} Stage-0 stations (all_stage0={all_s0}, workers={args.workers})", flush=True)
     t0 = time.time()
     results: dict[str, dict[str, Any]] = {}
+    new_subs: dict[str, dict[str, Any]] = {}
     with R.nowait_pool(args.workers) as ex:
-        futs = {ex.submit(audit_one_status, d, ua, args.timeout): d for d in targets}
+        futs = {
+            ex.submit(_audit_closed_or_sub2api, d, (state.get(d) or {}).get("last_gateway_url"), ua, args.timeout, all_s0): d
+            for d in targets
+        }
         for i, fut in enumerate(R.safe_completed(futs, args.deadline), 1):
             d = futs[fut]
             try:
-                results[d] = fut.result()
+                res, sub_r = fut.result()
+                results[d] = res
+                if isinstance(sub_r, dict):
+                    new_subs[d] = sub_r
             except Exception as e:  # noqa: BLE001
                 results[d] = {"domain": d, "status_http": None, "status_error": type(e).__name__, "gate": "non_newapi_or_unreachable", "oauth": [], "audited_at": R.now_iso()}
-            if i % 100 == 0 or i == len(targets):
-                print(f"  {i}/{len(targets)} ({time.time() - t0:.1f}s)", flush=True)
+            if i % 200 == 0 or i == len(targets):
+                print(f"  {i}/{len(targets)} (sub2api_discovered={len(new_subs)}, {time.time() - t0:.1f}s)", flush=True)
     counts = Counter(v["gate"] for v in results.values())
     doc = {
         "audited_at": R.now_iso(),
@@ -161,7 +192,21 @@ def cmd_audit_closed(args: argparse.Namespace) -> None:
         "stations": dict(sorted(results.items())),
     }
     AUDIT_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"audit-closed done in {time.time() - t0:.1f}s: {dict(counts.most_common())} -> {AUDIT_FILE}")
+    if new_subs:
+        sdoc = _load_json(SUB2API_AUDIT_FILE, {})
+        sst = sdoc.get("stations") if isinstance(sdoc, dict) and isinstance(sdoc.get("stations"), dict) else {}
+        sst.update(new_subs)
+        ok_rows = [v for v in sst.values() if isinstance(v, dict) and v.get("ok")]
+        sdoc = {
+            "audited_at": R.now_iso(),
+            "total_targets": len(sst),
+            "reachable": len(ok_rows),
+            "gate_counts": dict(Counter(v.get("gate") for v in ok_rows).most_common()),
+            "oauth_counts": dict(Counter(p for v in ok_rows for p in (v.get("oauth") or [])).most_common()),
+            "stations": dict(sorted(sst.items())),
+        }
+        SUB2API_AUDIT_FILE.write_text(json.dumps(sdoc, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    print(f"audit-closed done in {time.time() - t0:.1f}s: {dict(counts.most_common())} (sub2api_merged={len(new_subs)}) -> {AUDIT_FILE}")
 
 
 def build_ledger_rows(
@@ -397,9 +442,9 @@ def _onboard_one_open(domain: str, ua: str, timeout: float) -> dict[str, Any]:
     for saving into gitignored `data/auth-targets.local.json`.
     """
     _req = _make_station_req(domain, ua, timeout)
-    uname = "radar" + secrets.token_hex(4)
-    pwd = "Rd!" + secrets.token_hex(8)
-    st_r, j_r, err_r = _req("POST", "/api/user/register", {"username": uname, "password": pwd})
+    uname = "rd" + secrets.token_hex(4)
+    pwd = "Rd!" + secrets.token_hex(6)
+    st_r, j_r, err_r = _req("POST", "/api/user/register", {"username": uname, "password": pwd, "password2": pwd})
     if st_r != 200 or not (isinstance(j_r, dict) and j_r.get("success")):
         msg = str((j_r or {}).get("message") or err_r or f"HTTP {st_r}")[:100]
         return {"domain": domain, "ok": False, "step": "register", "reason": msg}
@@ -407,8 +452,8 @@ def _onboard_one_open(domain: str, ua: str, timeout: float) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- Batch 1B: authorized observer IMAP onboarding
-_CAPTCHA_HINT_RE = re.compile(r"turnstile|captcha|cf[-_]?turnstile|go_captcha|geetest|验证未通过|人机|图形验证|滑块|验证码错误", re.I)
-_PLUS_REJECT_RE = re.compile(r"格式|invalid\s*(?:email|address)|illegal|\+|不支持.*\+|不能包含|特殊字符", re.I)
+_CAPTCHA_HINT_RE = re.compile(r"turnstile|captcha|cf[-_]?turnstile|go_captcha|geetest|slider|验证未通过|人机|图形验证|滑块|验证码错误", re.I)
+_PLUS_REJECT_RE = re.compile(r"格式|invalid\s*(?:email|address)|illegal|\+|不支持.*\+|不能包含|特殊字符|特殊符号|别名|alias", re.I)
 _DOMAIN_REJECT_RE = re.compile(r"白名单|whitelist|后缀|域名|domain|gmail|qq\.com|不支持.*邮箱|仅支持|allowed|not\s+allow|restricted|禁止", re.I)
 _EXISTS_REJECT_RE = re.compile(r"already\s+(?:exists|in\s+use)|已存在|已注册|已被注册|已被占用|重复注册", re.I)
 _IMAP_LOCK = threading.Lock()
@@ -947,7 +992,7 @@ class GmailInboxRouter:
         res = self._action_fn(
             self.cfg,
             "gmail.fetch_emails",
-            {"maxResults": 50, "includeSpamTrash": True, "detail": "ids"},
+            {"maxResults": 100, "includeSpamTrash": True, "detail": "ids"},
         )
         with self._lock:
             for m in _extract_mcp_msgs(res):
@@ -1014,7 +1059,7 @@ class GmailInboxRouter:
         res = self._action_fn(
             self.cfg,
             "gmail.fetch_emails",
-            {"maxResults": 30, "includeSpamTrash": True, "detail": "summary"},
+            {"maxResults": 100, "includeSpamTrash": True, "detail": "summary"},
         )
         msgs = _extract_mcp_msgs(res)
         if not msgs:
@@ -1034,14 +1079,18 @@ class GmailInboxRouter:
                 if matched:
                     to_fetch.append((mid, matched, str(m.get("subject") or "")))
 
-        for mid, matched_keys, sum_subj in to_fetch:
+        if not to_fetch:
+            return
+
+        def _fetch_and_wake(item: tuple[str, list[str], str]) -> None:
+            mid, matched_keys, sum_subj = item
             det = self._action_fn(self.cfg, "gmail.get_message", {"messageId": mid})
             d = (det or {}).get("data") if isinstance((det or {}).get("data"), dict) else {}
             subj = str(d.get("subject") or sum_subj or "")
             body = str(d.get("body") or d.get("messageText") or d.get("text") or d.get("snippet") or "")
             code = extract_verification_code(subj, body)
             if not code:
-                continue
+                return
             with self._lock:
                 for k in matched_keys:
                     slot = self._waiters.get(k)
@@ -1049,6 +1098,12 @@ class GmailInboxRouter:
                         if code not in slot["codes"]:
                             slot["codes"].append(code)
                         slot["event"].set()
+
+        if len(to_fetch) == 1:
+            _fetch_and_wake(to_fetch[0])
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(to_fetch))) as fx:
+                list(fx.map(_fetch_and_wake, to_fetch))
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -1300,8 +1355,8 @@ def _post_register_with_code(
     *,
     poll_retry_fn=None,
 ) -> tuple[bool, str, str, str]:
-    uname = "radar" + secrets.token_hex(4)
-    pwd = "Rd!" + secrets.token_hex(8)
+    uname = "rd" + secrets.token_hex(4)
+    pwd = "Rd!" + secrets.token_hex(6)
     reg_payload = {
         "username": uname,
         "password": pwd,
@@ -1591,7 +1646,7 @@ def cmd_onboard_email(args: argparse.Namespace) -> None:
         and not email_cfg.get("plus_alias")
         and not str(email_cfg.get("catchall_domain") or "").strip()
     )
-    eff_workers = 1 if single_inbox else max(1, min(args.workers, 16))
+    eff_workers = 1 if single_inbox else max(1, min(args.workers, 48 if is_gmail_mcp else 16))
     if single_inbox and args.workers > 1:
         print(f"onboard-email: single plain inbox mode ({email_cfg.get('connection')}), forcing workers=1", flush=True)
     print(f"onboard-email: onboarding {len(targets)} email_only_no_turnstile stations (workers={eff_workers}, mode={email_cfg.get('mode', 'imap')}, conn={email_cfg.get('connection', 'imap')})", flush=True)
@@ -1977,6 +2032,7 @@ def _pack_sub2api_auth(
     timeout: float,
     *,
     oauth_provider: str | None = None,
+    require_pricing: bool = True,
 ) -> dict[str, Any]:
     tok = str(rdata.get("access_token") or rdata.get("token") or "").strip()
     rt = str(rdata.get("refresh_token") or "").strip()
@@ -2014,9 +2070,18 @@ def _pack_sub2api_auth(
     pr = res.get("pricing")
     n_models = len((pr or {}).get("data") or []) if isinstance(pr, dict) else 0
     if pr is None or n_models < 1:
+        if require_pricing:
+            return {
+                "domain": domain, "ok": False, "step": "pricing",
+                "reason": f"http={res.get('pricing_http')} models={n_models} err={res.get('pricing_error')}",
+            }
         return {
-            "domain": domain, "ok": False, "step": "pricing",
-            "reason": f"http={res.get('pricing_http')} models={n_models} err={res.get('pricing_error')}",
+            "domain": domain,
+            "ok": True,
+            "auth_kind": auth_method,
+            "models": 0,
+            "system": "sub2api",
+            "auth": auth,
         }
     auth["pricing_url"] = res.get("pricing_url") or f"{gw_origin}/api/v1/model-plaza"
     return {
@@ -2058,6 +2123,7 @@ def _sub2api_send_and_register(
     refresh_snapshot: bool = False,
     email_router: GmailInboxRouter | ImapInboxRouter | None = None,
     req_fn=None,
+    require_pricing: bool = True,
 ) -> dict[str, Any]:
     _req = req_fn or _make_origin_req(gw_origin, ua, timeout)
     is_mcp = str(email_cfg.get("mode") or "").lower() == "email_mcp"
@@ -2142,7 +2208,7 @@ def _sub2api_send_and_register(
                         if late and late not in tried:
                             st_r, j_r, err_r = _try_reg(late)
             if st_r == 200 and isinstance(j_r, dict) and j_r.get("code") == 0 and isinstance(j_r.get("data"), dict):
-                return _pack_sub2api_auth(domain, gw_origin, recip, pwd, j_r["data"], "sub2api_email", ua, timeout)
+                return _pack_sub2api_auth(domain, gw_origin, recip, pwd, j_r["data"], "sub2api_email", ua, timeout, require_pricing=require_pricing)
             msg_r = str((j_r or {}).get("message") or err_r or f"HTTP {st_r}")[:100]
             if _CAPTCHA_HINT_RE.search(msg_r):
                 return {"domain": domain, "ok": False, "step": "register", "skipped_captcha": True, "reason": f"skipped_captcha: {msg_r}"}
@@ -2258,7 +2324,7 @@ def cmd_onboard_sub2api(args: argparse.Namespace) -> None:
                 and not email_cfg.get("plus_alias")
                 and not str(email_cfg.get("catchall_domain") or "").strip()
             )
-            eff_workers = 1 if single_inbox else max(1, min(args.workers, 16))
+            eff_workers = 1 if single_inbox else max(1, min(args.workers, 48 if is_gmail_mcp else 16))
             print(f"onboard-sub2api[email]: onboarding {len(email_targets)} stations (workers={eff_workers}, conn={email_cfg.get('connection', 'imap')})", flush=True)
             rem_deadline = max(20.0, args.deadline - (time.time() - t0))
             if is_gmail_mcp or is_imap_mcp:
@@ -2358,6 +2424,7 @@ def main() -> None:
     au.add_argument("--timeout", type=float, default=5.0)
     au.add_argument("--deadline", type=float, default=300.0)
     au.add_argument("--limit", type=int, default=0)
+    au.add_argument("--all-stage0", action="store_true", help="audit all non-priced gateway_ok Stage 0 stations (including api-gateway/200/404) & detect hidden Sub2API hosts")
     au.set_defaults(func=cmd_audit_closed)
 
     asu = sub.add_parser("audit-sub2api")

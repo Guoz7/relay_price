@@ -454,13 +454,18 @@ def _wiz_basis(item: dict[str, Any], meta: dict[str, Any]) -> str:
 
 def _wiz_card_html(role: str, item: dict[str, Any], meta: dict[str, Any] | None = None, plan: float = 0.0) -> str:
     meta = meta or {}
+    is_primary = role == "主用推荐"
     ver_html = f'<span class="badge ok">{E(item["ver"])}</span>' if item.get("ver") else ""
     web_html = '<span class="badge info">支持网页直聊</span>' if item.get("web") else ""
     tgs = "".join(f'<span class="ptag info">{E(t)}</span>' for t in (item.get("tags") or []))
     unit_lbl = "" if "/次" in str(item.get("m") or "") else ' <small>元 / 百万 token（入 / 出）</small>'
+    cta_cls = "btn sm primary" if is_primary else "btn sm"
+    cta_txt = "查看主用接线 →" if is_primary else "查看备用档案 →"
+    ver_txt = "测主用真伪" if is_primary else "测备用真伪"
+    card_cls = "wiz-card is-primary" if is_primary else "wiz-card is-backup"
     return (
-        f'<article class="wiz-card">'
-        f'<div class="wiz-ch"><span class="badge {"ok" if role == "主用推荐" else ""}">{E(role)}</span>'
+        f'<article class="{card_cls}">'
+        f'<div class="wiz-ch"><span class="badge {"ok" if is_primary else ""}">{E(role)}</span>'
         f'<b class="gr gr-{E(item["g"])}">{E(item["g"])}</b> <b>{E(item["sc"])} 分</b> {ver_html}{web_html}</div>'
         f'<div class="wiz-top"><div class="wiz-cn"><a href="/site/{E(item["d"])}/">{E(item["n"])}</a> <code>{E(item["d"])}</code></div>'
         f'{_wiz_mon_html(item, meta, plan)}</div>'
@@ -468,8 +473,8 @@ def _wiz_card_html(role: str, item: dict[str, Any], meta: dict[str, Any] | None 
         f'<p class="wiz-cm">{E(item["disc"])} · 充值 {E(item["tp"])}（{E(item["tpv"])}） · {E(item["age"])}</p>'
         f'<div class="wiz-cp"><span>代表报价 <code>{E(item["m"])}</code>{unit_lbl}</span><span>建 Key 选分组 <code>{E(item["grp"])}</code></span></div>'
         f'<div class="wiz-ct">{tgs}</div>'
-        f'<div class="wiz-ca"><a class="btn sm primary" href="/site/{E(item["d"])}/">查看档案与接线 →</a>'
-        f'<a class="btn sm" href="/verify/?site={E(item["d"])}#kv-section">验真测速</a></div>'
+        f'<div class="wiz-ca"><a class="{cta_cls}" href="/site/{E(item["d"])}/">{cta_txt}</a>'
+        f'<a class="btn sm" href="/verify/?site={E(item["d"])}#kv-section">{ver_txt}</a></div>'
         f'</article>'
     )
 
@@ -542,8 +547,14 @@ def wiz_setup_html(kind: str, scene_meta: dict[str, Any], primary: dict[str, Any
     )
 
 
-def render_home_wizard(wiz: dict[str, Any]) -> str:
-    """Render homepage Section 01: dual-mode (普通用户 / 开发者) 30-second Primary + Backup wizard with full SSR fallback."""
+def render_home_wizard(
+    wiz: dict[str, Any],
+    *,
+    hero_title: str = "",
+    hero_sub: str = "",
+    quiet_meta: str = "",
+) -> str:
+    """Render homepage Zone 0 Proto C: Audience Split (普通用户 / 开发者) + instant 1-Primary 1-Backup verdict above the fold."""
     scenes = wiz.get("scenes") or []
     goals = wiz.get("goals") or []
     levels = wiz.get("levels") or []
@@ -571,8 +582,8 @@ def render_home_wizard(wiz: dict[str, Any]) -> str:
     dev_btns = "".join(_chip(s, s["id"] == sc0["id"]) for s in dev_sc)
     rows = ""
     if user_sc:
-        rows += f'<div class="chips" role="group" aria-label="选择用途" data-wiz-row="user"{"" if mode0 == "user" else " hidden"}>{user_btns}</div>'
-    rows += f'<div class="chips" role="group" aria-label="选择开发工具" data-wiz-row="dev"{"" if (mode0 != "user" or not user_sc) else " hidden"}>{dev_btns}</div>'
+        rows += f'<div class="chips wiz-intent-row" role="group" aria-label="选择用途" data-wiz-row="user"{"" if mode0 == "user" else " hidden"}>{user_btns}</div>'
+    rows += f'<div class="chips wiz-intent-row" role="group" aria-label="选择开发工具" data-wiz-row="dev"{"" if (mode0 != "user" or not user_sc) else " hidden"}>{dev_btns}</div>'
     mode_bar = (
         '<div class="wiz-mode" role="group" aria-label="选择身份">'
         f'<button type="button" class="wiz-mt{" on" if mode0 == "user" else ""}" data-wiz-mode="user" aria-pressed="{"true" if mode0 == "user" else "false"}">我是普通用户</button>'
@@ -580,20 +591,15 @@ def render_home_wizard(wiz: dict[str, Any]) -> str:
         '</div>'
     ) if user_sc else ""
     g_btns = "".join(
-        f'<button type="button" class="chip{" on" if i == 0 else ""}" data-wiz-g="{E(g["id"])}" '
+        f'<button type="button" class="chip sm{" on" if i == 0 else ""}" data-wiz-g="{E(g["id"])}" '
         f'aria-pressed="{"true" if i == 0 else "false"}">{E(g["label"])}</button>'
         for i, g in enumerate(goals)
     )
     lv_btns = "".join(
-        f'<button type="button" class="chip{" on" if lv["id"] == "mid" else ""}" data-wiz-lv="{E(lv["id"])}" '
+        f'<button type="button" class="chip sm{" on" if lv["id"] == "mid" else ""}" data-wiz-lv="{E(lv["id"])}" '
         f'aria-pressed="{"true" if lv["id"] == "mid" else "false"}">{E(lv["label"])}</button>'
         for lv in levels
     )
-    lv_step = (
-        '<div class="wiz-step"><span class="wiz-lbl">第 3 步 · 大概用多少？</span>'
-        f'<div class="chips" role="group" aria-label="选择使用量">{lv_btns}'
-        f'<small class="muted wiz-unit" id="wiz-unit">中度 = {E(sc0.get("unit") or "")}；轻度约 1/3，重度约 3 倍</small></div></div>'
-    ) if levels else ""
     cards_html = ""
     if picks:
         cards_html += _wiz_card_html("主用推荐", picks[0], sc0, plan)
@@ -614,25 +620,55 @@ def render_home_wizard(wiz: dict[str, Any]) -> str:
             '会员有用量上限、按量是用多少扣多少，两者不完全等价。月费按当前公开价换算，未计入卡密折扣与活动。</p>'
         )
     data_json = json.dumps(wiz, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    top_bar = (
+        f'<div class="wiz-hero-head"><h1>{E(hero_title)}</h1>{mode_bar}</div>'
+        + (f'<p class="hero-lead">{E(hero_sub)}</p>' if hero_sub else "")
+    ) if hero_title else mode_bar
+    tune_bar = (
+        '<div class="wiz-tune">'
+        f'<div class="wiz-tune-g" id="wiz-goal-step"{" hidden" if sc0.get("goal") else ""}><span class="wiz-tl">更看重</span><div class="chips" role="group" aria-label="选择选站偏好">{g_btns}</div></div>'
+        + (f'<div class="wiz-tune-g"><span class="wiz-tl">用量</span><div class="chips" role="group" aria-label="选择使用量">{lv_btns}</div></div>' if levels else "")
+        + f'<small class="muted wiz-unit" id="wiz-unit">中度 = {E(sc0.get("unit") or "")}；轻度约 1/3，重度约 3 倍</small>'
+        '</div>'
+    )
+    dev_strip = (
+        '<div class="wiz-dev-strip" data-wiz-devbar hidden>'
+        '<span>开发者直达：</span>'
+        '<a href="#sec-matrix">6 大旗舰单价矩阵 ↓</a>'
+        '<a href="/stations/">全部站点排行榜 →</a>'
+        '<a href="/compare/">并排对比 →</a>'
+        '<a href="/verify/">上传 Key 验真测速 →</a>'
+        '</div>'
+    )
+    quiet_foot = (
+        '<div class="wiz-quiet-foot">'
+        f'<span class="wiz-qm">{quiet_meta}</span>'
+        '<div class="wiz-ql">'
+        '<a href="/start/">3 分钟上手 →</a>'
+        '<a href="/calc/">精确算月费 →</a>'
+        '<a href="/verify/">Key 验真测速 →</a>'
+        '</div></div>'
+    ) if quiet_meta else ""
     return (
-        f'<div id="wiz-app" class="wiz-box" data-mode="{E(mode0)}">'
-        f'{mode_bar}'
-        '<div class="wiz-step"><span class="wiz-lbl">第 1 步 · 你想用 AI 做什么？</span>'
-        f'{rows}</div>'
-        f'<div class="wiz-step" id="wiz-goal-step"{" hidden" if sc0.get("goal") else ""}><span class="wiz-lbl">第 2 步 · 更看重什么？</span>'
-        f'<div class="chips" role="group" aria-label="选择选站偏好">{g_btns}</div></div>'
-        f'{lv_step}'
+        f'<div id="wiz-app" class="wiz-box{" wiz-hero-box" if hero_title else ""}" data-mode="{E(mode0)}">'
+        f'<div class="wiz-hero-top">{top_bar}{rows}{dev_strip}</div>'
         '<div id="wiz-out" aria-live="polite">'
-        f'<p class="wiz-tip" id="wiz-tip">{E(sc0["tip"])}</p>'
         f'<div class="wiz-cards" id="wiz-cards">{cards_html or "<p class=muted>暂无匹配常规站，请切换条件或前往试水专区查看。</p>"}</div>'
+        f'{tune_bar}'
+        f'{quiet_foot}'
+        '<details class="wiz-setup-drawer">'
+        '<summary><b>照着填就能用</b> <span class="muted">· 展开复制接口地址、模型名与客户端配置（支持网页直聊 / Cherry Studio / CLI）</span></summary>'
+        '<div class="wiz-setup-body">'
+        f'<p class="wiz-tip" id="wiz-tip">{E(sc0["tip"])}</p>'
         f'{plan_note}'
         '<div class="wiz-code-wrap">'
-        '<div class="wiz-code-h"><b>照着填就能用</b>'
+        '<div class="wiz-code-h"><b>选择接入方式</b>'
         f'<div class="wiz-setup-tabs" id="wiz-setup-tabs" role="group" aria-label="选择接入方式">{tabs}</div>'
         f'<div class="wiz-code-acts"><a class="btn sm" id="wiz-cmp" href="{cmp_href}">并排对比这些站 →</a></div></div>'
         f'<div id="wiz-setup">{wiz_setup_html(setups[0], sc0, p0)}</div>'
         '<p class="wiz-warn">先小额充值（建议 ¥10 以内），用 <a href="/verify/">验真测速</a> 测一次真伪和速度，满意再长期用。</p>'
-        '</div></div>'
+        '</div></div></details>'
+        '</div>'
         f'<script type="application/json" id="wiz-data">{data_json}</script>'
         '</div>'
     )
