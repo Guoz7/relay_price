@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-03T06:53:30+00:00",
+  "generated_at": "2026-12-04T07:57:01+00:00",
   "passed": true,
   "resnap_domains": [
     "555aiapi.com",
@@ -19,37 +19,37 @@
     "x.ailzd.com",
     "lsapi.cloud",
     "new.984275579.xyz",
-    "ai.lcodex.cc",
     "lumiarouter.com",
-    "ai.nexapinode.site",
+    "business.starway.lol",
     "tkcreazy.top",
     "lingzhan.top",
-    "ai.lgdfort.com",
     "wanapis.com",
     "api2.4xapi.com",
-    "pomoai.ai",
-    "botcf.com",
-    "autorouter.net",
     "quickrouter.ai",
-    "rumeng-ai.com",
-    "sub.666api.ai",
+    "botcf.com",
+    "yyrouter.cc",
     "ikun.love",
-    "kimera.cc",
-    "apizoo.top",
-    "deepflowapi.com",
-    "routeeasy.ai",
-    "xiguapi.icu",
-    "aigeek.life",
-    "yuangeluyou.com",
+    "sub.666api.ai",
     "api.zhiyunai168.com",
-    "thousandengine.com"
+    "token.neuxsbot.com",
+    "rumeng-ai.com",
+    "kimera.cc",
+    "yuangeluyou.com",
+    "thousandengine.com",
+    "v2.cloudmist.cloud",
+    "gotok.ai",
+    "aibridgea.com",
+    "worldcodes.online",
+    "smz6.com",
+    "aabao.ai",
+    "pomoai.ai"
   ],
   "verdict_alerts": [
     {
       "domain": "555aiapi.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 94.4% · 首字 2.7s · 38 tok/s · 7d 智商 2/3 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 91.3% · 首字 2.9s · 48 tok/s · 7d 智商 3/4 · 真缓存命中 88%"
     },
     {
       "domain": "api.skyapi.asia",
@@ -67,7 +67,7 @@
       "domain": "buddycode.cloud",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 5.1s · 253 tok/s · 7d 智商 0/7 · 真缓存命中 96%"
+      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 7.3s · 215 tok/s · 7d 智商 0/7 · 真缓存命中 95%"
     },
     {
       "domain": "cloud.yiyongai.cn",
@@ -79,7 +79,7 @@
       "domain": "daaiapi.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 94.7% · 首字 8.1s · 49 tok/s · 7d 智商 2/4 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 86.4% · 首字 4.9s · 48 tok/s · 7d 智商 2/5 · 真缓存命中 44%"
     },
     {
       "domain": "dunduntoken.com",
@@ -91,13 +91,13 @@
       "domain": "fuelapi.top",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 85.7% · 首字 1.4s · 210 tok/s · 7d 智商 1/6 · 真缓存命中 96%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 68.2% · 首字 2.1s · 242 tok/s · 7d 智商 2/8 · 真缓存命中 94%"
     },
     {
       "domain": "layso.ai",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 87.0% · 首字 6.3s · 218 tok/s · 7d 智商 0/6 · 真缓存命中 65%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 78.3% · 首字 5.5s · 7d 智商 0/7 · 真缓存命中 48%"
     },
     {
       "domain": "nekocode.io",
@@ -109,7 +109,7 @@
       "domain": "neonfluxai.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 3.2s · 159 tok/s · 7d 智商 0/2 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 91.3% · 首字 3.9s · 141 tok/s · 7d 智商 0/3 · 真缓存命中 0%"
     },
     {
       "domain": "sourcesdata.com",
