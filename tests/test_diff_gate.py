@@ -78,6 +78,24 @@ class DiffGateCircuitBreakerTests(unittest.TestCase):
         self.assertTrue(any(h.startswith("top50_collapse:") for h in rep["hard_fails"]))
         self.assertEqual(rep["stats"]["top50_collapsed"], 15)
 
+    def test_auth_required_closed_stations_do_not_poison_public_top50_or_drop_gate(self):
+        base = _mk_state(60, parsed=120)
+        # Add 50 newer auth-required stations that succeed locally with credentials
+        auth_base = _mk_state(50, prefix="closed", parsed=200)
+        for rec in auth_base.values():
+            rec["last_success_at"] = "2026-12-04T11:19:00+00:00"
+            rec["auth_required"] = True
+        base.update(auth_base)
+        # Simulate unauthenticated CI run where all 50 closed stations return HTTP 401
+        cur = {k: dict(v) for k, v in base.items()}
+        for d in auth_base:
+            cur[d]["last_pricing_http"] = 401
+            cur[d]["consecutive_failures"] = 1
+        rep = DG.run_diff_gate(cur_state=cur, base_state=base, base_source="fixture")
+        self.assertTrue(rep["passed"], f"Expected pass when only auth_required stations return 401: {rep['hard_fails']}")
+        self.assertEqual(rep["stats"]["top50_collapsed"], 0)
+        self.assertEqual(rep["stats"]["stage1_drop_pct"], 0.0)
+
     def test_price_scale_shift_hard_fail_and_ignores_old_runs_or_small_samples(self):
         # Latest run has 25 flagship reprices: 10 jumped >= 4x or dropped <= 0.25x (40% >= 30%) -> HARD FAIL
         changes = []

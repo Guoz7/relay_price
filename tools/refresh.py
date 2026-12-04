@@ -983,6 +983,13 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 st["consecutive_failures"] = 0
                 st["last_error"] = None
                 st.pop("last_gateway_ok", None)
+                pr_data = res["pricing"].get("data")
+                if isinstance(pr_data, (list, dict)):
+                    st["models_count"] = len(pr_data)
+                if auth_targets.get(d):
+                    st["auth_required"] = True
+                else:
+                    st.pop("auth_required", None)
                 pu = str(res.get("pricing_url") or "")
                 if pu:
                     psp = urlsplit(pu)

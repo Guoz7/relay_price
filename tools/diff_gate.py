@@ -117,10 +117,12 @@ def is_active_stage1(st: Any) -> bool:
 
 
 def _top_baseline_domains(base_state: dict[str, Any], limit: int = 50) -> list[str]:
-    """Select Top-N reliable/richest baseline Stage-1 stations for collapse monitoring."""
+    """Select Top-N reliable/richest public baseline Stage-1 stations for collapse monitoring."""
     active: list[tuple[tuple[int, int, int], str, str]] = []
     for dom, st in base_state.items():
         if not is_active_stage1(st):
+            continue
+        if st.get("auth_required") is True:
             continue
         mc = _model_count(st)
         mc_rank = -(mc if mc is not None else -1)
@@ -194,13 +196,17 @@ def run_diff_gate(
         n_base = len(base_active)
         n_cur = len(cur_active)
         stats["base_stage1_active"] = n_base
-        if n_base >= 20:
-            drop_frac = (n_base - n_cur) / float(n_base)
+        base_pub = {d for d in base_active if base_state[d].get("auth_required") is not True}
+        cur_pub = {d for d in cur_active if cur_state[d].get("auth_required") is not True}
+        n_base_cmp = len(base_pub) if len(base_pub) >= 20 else n_base
+        n_cur_cmp = len(cur_pub) if len(base_pub) >= 20 else n_cur
+        if n_base_cmp >= 20:
+            drop_frac = (n_base_cmp - n_cur_cmp) / float(n_base_cmp)
             stats["stage1_drop_pct"] = round(drop_frac * 100.0, 2)
             if drop_frac > STAGE1_DROP_LIMIT:
                 hard_fails.append(
                     f"stage1_drop: active Stage-1 stations dropped {drop_frac * 100:.1f}% "
-                    f"({n_base} -> {n_cur}, threshold >{STAGE1_DROP_LIMIT * 100:.0f}%)"
+                    f"({n_base_cmp} -> {n_cur_cmp}, threshold >{STAGE1_DROP_LIMIT * 100:.0f}%)"
                 )
 
             top50 = _top_baseline_domains(base_state, limit=50)
