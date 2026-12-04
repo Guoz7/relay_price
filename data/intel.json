@@ -9323,6 +9323,21 @@
   ],
   "umbrella_rank": null
  },
+ "aigo0.com": {
+  "domain_age_days": 212,
+  "domain_expires_at": "2027-05-05",
+  "domain_registered_at": "2026-05-05",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-04T07:48:57+00:00",
+  "rdap_checked_at": "2026-12-04T07:48:57+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "aigo0.com",
+  "sources": [
+   "sub2api+stage0-reprobe",
+   "veridrop+hub+links"
+  ],
+  "umbrella_rank": null
+ },
  "aigo123.net": {
   "domain_age_days": 1319,
   "domain_expires_at": "2027-04-20",
@@ -12229,6 +12244,21 @@
   "root": "api-yue88.xyz",
   "sources": [
    "veridrop:p101-200"
+  ],
+  "umbrella_rank": null
+ },
+ "api-zeno.com": {
+  "domain_age_days": 150,
+  "domain_expires_at": "2027-07-05",
+  "domain_registered_at": "2026-07-05",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
+  "root": "api-zeno.com",
+  "sources": [
+   "dir-align-20261129",
+   "dir-recovery-20261129"
   ],
   "umbrella_rank": null
  },
@@ -21519,6 +21549,20 @@
   ],
   "umbrella_rank": null
  },
+ "chaowen.xyz": {
+  "domain_age_days": 30,
+  "domain_expires_at": "2027-11-02",
+  "domain_registered_at": "2026-11-02",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "DNSPod, Inc.",
+  "root": "chaowen.xyz",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "umbrella_rank": null
+ },
  "chat-api4.087654.xyz": {
   "domain_age_days": 862,
   "domain_expires_at": "2027-07-17",
@@ -26391,6 +26435,20 @@
   "tranco_rank": null,
   "umbrella_rank": null
  },
+ "darkprometheus.top": {
+  "domain_age_days": 226,
+  "domain_expires_at": "2027-04-22",
+  "domain_registered_at": "2026-04-22",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-04T07:48:57+00:00",
+  "rdap_checked_at": "2026-12-04T07:48:57+00:00",
+  "registrar": "NameSilo,LLC",
+  "root": "darkprometheus.top",
+  "sources": [
+   "veridrop:p101-200"
+  ],
+  "umbrella_rank": null
+ },
  "darl.cn": {
   "domain_age_days": 334,
   "domain_expires_at": "2027-12-29",
@@ -29345,6 +29403,20 @@
   "root": "fastapi.top",
   "sources": [
    "subagent:subagent-leads-wave4-gh"
+  ],
+  "umbrella_rank": null
+ },
+ "fastcc.ai": {
+  "domain_age_days": 193,
+  "domain_expires_at": "2028-05-23",
+  "domain_registered_at": "2026-05-23",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "fastcc.ai",
+  "sources": [
+   "dir-align-20261129"
   ],
   "umbrella_rank": null
  },
@@ -35828,6 +35900,22 @@
   "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
   "root": "774966.xyz",
   "sources": [],
+  "umbrella_rank": null
+ },
+ "impact-relay.com": {
+  "domain_age_days": 56,
+  "domain_expires_at": "2027-10-08",
+  "domain_registered_at": "2026-10-08",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-04T07:48:57+00:00",
+  "rdap_checked_at": "2026-12-04T07:48:57+00:00",
+  "registrar": "GMO Internet Group, Inc. d/b/a Onamae.com",
+  "root": "impact-relay.com",
+  "sources": [
+   "dir-align-20261129",
+   "dir-recovery-20261129",
+   "veridrop:p31-100"
+  ],
   "umbrella_rank": null
  },
  "inai.top": {
@@ -42949,6 +43037,20 @@
   "root": "manbeihu.top",
   "sources": [
    "veridrop:p101-200"
+  ],
+  "umbrella_rank": null
+ },
+ "manboapi.com": {
+  "domain_age_days": 24,
+  "domain_expires_at": "2027-11-09",
+  "domain_registered_at": "2026-11-09",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-04T07:48:57+00:00",
+  "rdap_checked_at": "2026-12-04T07:48:57+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "manboapi.com",
+  "sources": [
+   "subagent:subagent-leads-wave2-api"
   ],
   "umbrella_rank": null
  },
@@ -56357,6 +56459,20 @@
   ],
   "umbrella_rank": null
  },
+ "shep-api.com": {
+  "domain_age_days": 99,
+  "domain_expires_at": "2027-08-27",
+  "domain_registered_at": "2026-08-27",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-04T07:48:57+00:00",
+  "rdap_checked_at": "2026-12-04T07:48:57+00:00",
+  "registrar": "Alibaba Cloud Computing Ltd. d/b/a HiChina (www.net.cn)",
+  "root": "shep-api.com",
+  "sources": [
+   "veridrop:p31-100"
+  ],
+  "umbrella_rank": null
+ },
  "shidizai.org": {
   "domain_age_days": 160,
   "domain_expires_at": "2027-06-22",
@@ -60193,6 +60309,20 @@
   "tranco_rank": 4336457,
   "umbrella_rank": null
  },
+ "test.clpude.top": {
+  "domain_age_days": 310,
+  "domain_expires_at": "2027-01-28",
+  "domain_registered_at": "2026-01-28",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-04T07:48:57+00:00",
+  "rdap_checked_at": "2026-12-04T07:48:57+00:00",
+  "registrar": "West263 International Limited",
+  "root": "clpude.top",
+  "sources": [
+   "veridrop:p101-200"
+  ],
+  "umbrella_rank": null
+ },
  "test1122.up.railway.app": {
   "domain_age_days": null,
   "domain_expires_at": null,
@@ -63883,6 +64013,20 @@
   "rdap_checked_at": "2026-11-29T18:56:47+00:00",
   "registrar": "Spaceship, Inc.",
   "root": "ttapi.pro",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "umbrella_rank": null
+ },
+ "ttapi.store": {
+  "domain_age_days": 112,
+  "domain_expires_at": "2027-08-13",
+  "domain_registered_at": "2026-08-13",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "DNSPod, Inc.",
+  "root": "ttapi.store",
   "sources": [
    "dir-align-20261129"
   ],
@@ -70007,6 +70151,20 @@
   "registrar": "Cloudflare, Inc.",
   "root": "xqtd520qidong.com",
   "sources": [],
+  "umbrella_rank": null
+ },
+ "xrelayai.com": {
+  "domain_age_days": 154,
+  "domain_expires_at": "2027-07-02",
+  "domain_registered_at": "2026-07-02",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-03T06:45:18+00:00",
+  "rdap_checked_at": "2026-12-03T06:45:18+00:00",
+  "registrar": "Squarespace Domains II LLC",
+  "root": "xrelayai.com",
+  "sources": [
+   "veridrop:p31-100"
+  ],
   "umbrella_rank": null
  },
  "xrok.dev": {
