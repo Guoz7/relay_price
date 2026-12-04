@@ -4,7 +4,7 @@
 
 <!-- AUTO-RANK-START -->
 - **官网（每 6 小时自动更新）**：[https://agentied.work](https://agentied.work/)
-- **最近构建**：2026-12-04 20:44（北京时间）｜ 收录 **5192** 家公开报价站 + **5657** 家 Stage 0 仅建档闭源站，覆盖 **8795** 个型号
+- **最近构建**：2026-12-04 21:45（北京时间）｜ 收录 **4547** 家公开报价站 + **5908** 家 Stage 0 仅建档闭源站，覆盖 **8508** 个型号
 - **分层封顶**：未接入真金白银实测探针的站点统一 **Stage 1 封顶 B 级（74 分）**，绝不给未实测站点发 A/S 牌；常规推荐自动隔离自称 Kiro/Cursor/逆向/特惠及未核实极端低价分组。
 
 ## 按使用场景选站与算账工具
@@ -22,39 +22,39 @@
 
 | 模型 | 收录站数 | 常规推荐（仅常规按量组） | 推荐价（输入/输出 ¥/1M） | 全网常规中位输入 | 完整比价 |
 | --- | ---: | --- | ---: | ---: | --- |
-| `deepseek-v4.1-flash` | 2848 | 星桥AI (`B 69`) | ¥0.2 / ¥0.8 | ¥0.5 | [查看全部 →](https://agentied.work/model/deepseek-v4.1-flash/) |
-| `claude-sonnet-5-5` | 3249 | 尚智慧 (`B 72`) | ¥1.1 / ¥5.5 | ¥2.8 | [查看全部 →](https://agentied.work/model/claude-sonnet-5-5/) |
-| `claude-opus-5-5` | 3607 | 尚智慧 (`B 72`) | ¥2.2 / ¥11 | ¥5.6 | [查看全部 →](https://agentied.work/model/claude-opus-5-5/) |
-| `claude-fable-5-2` | 2566 | 尚智慧 (`B 73`) | ¥4.4 / ¥22 | ¥12 | [查看全部 →](https://agentied.work/model/claude-fable-5-2/) |
-| `gpt-6-astra` | 4129 | 智领API (`B 69`) | ¥2 / ¥10 | ¥5 | [查看全部 →](https://agentied.work/model/gpt-6-astra/) |
-| `gpt-6.1-sol` | 3950 | 智领API (`B 69`) | ¥0.4 / ¥2 | ¥1 | [查看全部 →](https://agentied.work/model/gpt-6.1-sol/) |
-| `gemini-4-carbon` | 2004 | KK API (`C 58`) | ¥4 / ¥20 | ¥3.2 | [查看全部 →](https://agentied.work/model/gemini-4-carbon/) |
-| `gpt-image-2.6-flare` | 1893 | 菠萝 API (`C 61`) | ¥0.06/次 | 按次计费 | [查看全部 →](https://agentied.work/model/gpt-image-2.6-flare/) |
+| `deepseek-v4.1-flash` | 2484 | apipro.maynor1024.live (`B 74`) | ¥0.198 / ¥0.792 | ¥0.58 | [查看全部 →](https://agentied.work/model/deepseek-v4.1-flash-9ab9da/) |
+| `claude-sonnet-5-5` | 2852 | apipro.maynor1024.live (`B 74`) | ¥0.7765 / ¥3.88 | ¥3 | [查看全部 →](https://agentied.work/model/claude-sonnet-5-5/) |
+| `claude-opus-5-5` | 3137 | apipro.maynor1024.live (`B 74`) | ¥1.55 / ¥7.76 | ¥5.84 | [查看全部 →](https://agentied.work/model/claude-opus-5-5/) |
+| `claude-fable-5-2` | 2276 | YQT API (`B 74`) | ¥3.2 / ¥16 | ¥12.8 | [查看全部 →](https://agentied.work/model/claude-fable-5-2/) |
+| `gpt-6-astra` | 3567 | Buzz · AI (`B 74`) | ¥1.5 / ¥7.5 | ¥5 | [查看全部 →](https://agentied.work/model/gpt-6-astra/) |
+| `gpt-6.1-sol` | 3420 | Buzz · AI (`B 74`) | ¥0.3 / ¥1.5 | ¥1 | [查看全部 →](https://agentied.work/model/gpt-6.1-sol/) |
+| `gemini-4-carbon` | 1906 | apipro.maynor1024.live (`B 74`) | ¥1.32 / ¥6.6 | ¥4 | [查看全部 →](https://agentied.work/model/gemini-4-carbon-b54143/) |
+| `gpt-image-2.6-flare` | 1741 | PackyAPI (`B 74`) | ¥0.0247/次 | 按次计费 | [查看全部 →](https://agentied.work/model/gpt-image-2.6-flare/) |
 
 ## 站点信誉排行 Top 20
 
 | # | 站点 | 认证阶段 | 评级 / 分数 | 充值比例 | 支持协议 | 档案 |
 | ---: | --- | --- | --- | ---: | --- | --- |
-| 1 | **APISHIP** (`apiship.204.13.238.98.sslip.io`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | Anthropic, Gemini, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/apiship.204.13.238.98.sslip.io/) |
-| 2 | **Aiberm** (`aiberm.com`) | Stage 1 公开校验 | `B` 72 | ¥6.95/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/aiberm.com/) |
-| 3 | **Kunkunout API** (`kunkunout.cn`) | Stage 1 公开校验 | `B` 72 | ¥0.05/$1 | Anthropic, OpenAI Chat, OpenAI Responses | [靠谱吗 →](https://agentied.work/site/kunkunout.cn/) |
-| 4 | **apipro.maynor1024.live** (`apipro.maynor1024.live`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/apipro.maynor1024.live/) |
-| 5 | **灵芽API** (`api.lingyaai.cn`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | OpenAI Chat, 视频 | [靠谱吗 →](https://agentied.work/site/api.lingyaai.cn/) |
-| 6 | **全村的API（正式版）** (`new.tianluo.ccwu.cc`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/new.tianluo.ccwu.cc/) |
-| 7 | **zz.ai-wx.cn** (`zz.ai-wx.cn`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/zz.ai-wx.cn/) |
-| 8 | **Quanzil API** (`jeniya.cn`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/jeniya.cn/) |
-| 9 | **LaoZhang API** (`api.laozhang.ai`) | Stage 1 公开校验 | `B` 72 | ¥7/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/api.laozhang.ai/) |
-| 10 | **SSVIP企业平台** (`dmxapi.com`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/dmxapi.com/) |
-| 11 | **接JieAPI** (`chatfire.cn`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/chatfire.cn/) |
-| 12 | **fzu220.ccwu.cc** (`fzu220.ccwu.cc`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | Anthropic, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/fzu220.ccwu.cc/) |
-| 13 | **大耳朵胡图图中转站** (`qweleo.ccwu.cc`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | Anthropic, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/qweleo.ccwu.cc/) |
-| 14 | **napi.144-24-4-217.sslip.io** (`napi.144-24-4-217.sslip.io`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | Anthropic, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/napi.144-24-4-217.sslip.io/) |
-| 15 | **154.37.219.189.sslip.io** (`154.37.219.189.sslip.io`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | OpenAI Chat | [靠谱吗 →](https://agentied.work/site/154.37.219.189.sslip.io/) |
-| 16 | **Kinetik** (`gateway.149-118-137-45.sslip.io`) | Stage 1 公开校验 | `B` 72 | ¥7.3/$1 | OpenAI Chat | [靠谱吗 →](https://agentied.work/site/gateway.149-118-137-45.sslip.io/) |
-| 17 | **PackyAPI** (`packyapi.com`) | Stage 1 公开校验 | `B` 72 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/packyapi.com/) |
-| 18 | **APIYI** (`api.apiyi.com`) | Stage 1 公开校验 | `B` 71 | ¥7/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/api.apiyi.com/) |
-| 19 | **EasyRouter** (`easyrouter.cmcm.com`) | Stage 1 公开校验 | `B` 71 | ¥1/$1 | Anthropic, Gemini, OpenAI Chat, OpenAI Responses | [靠谱吗 →](https://agentied.work/site/easyrouter.cmcm.com/) |
-| 20 | **Online Api** (`spark.ouc-online.com.cn`) | Stage 1 公开校验 | `B` 71 | ¥7.3/$1 | Anthropic, Gemini, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/spark.ouc-online.com.cn/) |
+| 1 | **apipro.maynor1024.live** (`apipro.maynor1024.live`) | Stage 1 公开校验 | `B` 74 | ¥1/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/apipro.maynor1024.live/) |
+| 2 | **PackyAPI** (`packyapi.com`) | Stage 1 公开校验 | `B` 74 | ¥1/$1 | Anthropic, 生图, OpenAI Chat, OpenAI Responses | [靠谱吗 →](https://agentied.work/site/packyapi.com/) |
+| 3 | **Aiberm** (`aiberm.com`) | Stage 1 公开校验 | `B` 74 | ¥6.95/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/aiberm.com/) |
+| 4 | **LaoZhang API** (`api.laozhang.ai`) | Stage 1 公开校验 | `B` 74 | ¥7/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/api.laozhang.ai/) |
+| 5 | **钱多多 API** (`35.aigcbest.top`) | Stage 1 公开校验 | `B` 74 | ¥3.5/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/35.aigcbest.top/) |
+| 6 | **APIYI** (`api.apiyi.com`) | Stage 1 公开校验 | `B` 74 | ¥7/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/api.apiyi.com/) |
+| 7 | **APISHIP** (`apiship.204.13.238.98.sslip.io`) | Stage 1 公开校验 | `B` 73 | ¥7.3/$1 | Anthropic, Gemini, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/apiship.204.13.238.98.sslip.io/) |
+| 8 | **.** (`n1n.ai`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/n1n.ai/) |
+| 9 | **XiuRouter** (`router.xiu.ai`) | Stage 1 公开校验 | `B` 73 | ¥6.75/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/router.xiu.ai/) |
+| 10 | **全村的API（正式版）** (`new.tianluo.ccwu.cc`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/new.tianluo.ccwu.cc/) |
+| 11 | **NekoAPI** (`api.nekoapi.com`) | Stage 1 公开校验 | `B` 73 | ¥2/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/api.nekoapi.com/) |
+| 12 | **Ai实验室** (`openai-labs.com`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/openai-labs.com/) |
+| 13 | **4SAPI** (`4sapi.com`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/4sapi.com/) |
+| 14 | **PoloAPI** (`poloai.top`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/poloai.top/) |
+| 15 | **Crazyrouter** (`crazyrouter.com`) | Stage 1 公开校验 | `B` 73 | ¥7/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/crazyrouter.com/) |
+| 16 | **接JieAPI** (`chatfire.cn`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/chatfire.cn/) |
+| 17 | **灵芽API** (`api.lingyaai.cn`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | OpenAI Chat, 视频 | [靠谱吗 →](https://agentied.work/site/api.lingyaai.cn/) |
+| 18 | **zz.ai-wx.cn** (`zz.ai-wx.cn`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Gemini, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/zz.ai-wx.cn/) |
+| 19 | **大耳朵胡图图中转站** (`qweleo.ccwu.cc`) | Stage 1 公开校验 | `B` 73 | ¥7.3/$1 | Anthropic, 生图, OpenAI Chat | [靠谱吗 →](https://agentied.work/site/qweleo.ccwu.cc/) |
+| 20 | **Quanzil API** (`jeniya.top`) | Stage 1 公开校验 | `B` 73 | ¥1/$1 | Anthropic, Embedding, Gemini, 生图 | [靠谱吗 →](https://agentied.work/site/jeniya.top/) |
 <!-- AUTO-RANK-END -->
 
 ---
