@@ -8945,6 +8945,12 @@
   "tranco_rank": null,
   "umbrella_rank": null
  },
+ "ai.walle.pw": {
+  "root": "walle.pw",
+  "sources": [
+   "dir-recovery-20261129"
+  ]
+ },
  "ai.wcapis.com": {
   "domain_age_days": 100,
   "domain_expires_at": "2027-08-18",
