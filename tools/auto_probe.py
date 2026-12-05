@@ -1932,6 +1932,21 @@ def _load_raw_snap(domain: str) -> dict[str, Any] | None:
         return None
 
 
+def _traffic_rank_key(intel_entry: Any, idx_rank: int = 999_999) -> tuple[int, int, int]:
+    """Order stations with verified global traffic ranks ahead of obscure hosts."""
+    if not isinstance(intel_entry, dict) or intel_entry.get("shared_host"):
+        return (2, 99_999_999, idx_rank)
+    rks = [
+        int(intel_entry[k])
+        for k in ("tranco_rank", "umbrella_rank", "majestic_rank")
+        if isinstance(intel_entry.get(k), (int, float)) and not isinstance(intel_entry.get(k), bool) and int(intel_entry[k]) > 0
+    ]
+    if not rks:
+        return (2, 99_999_999, idx_rank)
+    best = min(rks)
+    return (0 if best <= 2_000_000 else 1, best, idx_rank)
+
+
 def collect_targets(
     source: str = "all",
     *,
@@ -1949,6 +1964,12 @@ def collect_targets(
     if not isinstance(acct_map, dict):
         acct_map = {}
     intel = SR._load_json(DATA / "intel.json", {})
+    idx_doc = SR._load_json(ROOT / "dist" / "station-index.json", {})
+    idx_rank: dict[str, int] = {}
+    if isinstance(idx_doc, dict) and isinstance(idx_doc.get("rows"), list):
+        for i, row in enumerate(idx_doc["rows"]):
+            if isinstance(row, dict) and row.get("d"):
+                idx_rank[str(row["d"]).lower()] = i
     sub2api_audit = (SR._load_json(DATA / "sub2api-auth-audit.json", {}) or {}).get("stations")
     if not isinstance(sub2api_audit, dict):
         sub2api_audit = {}
@@ -1990,7 +2011,7 @@ def collect_targets(
             return {"system": "sub2api", "gateway_url": gw or f"https://{dom}", "status": {"site_name": ae.get("site_name")}}
         return None
 
-    cands: dict[str, tuple[tuple[int, int, int, int, str], dict[str, Any]]] = {}
+    cands: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
 
     if source in ("auth-targets", "all", "closed-all"):
         for dom, entry in sorted(auth_map.items()):
@@ -2003,7 +2024,8 @@ def collect_targets(
             free_m = _find_free_models(snap)
             n_models = len(((snap or {}).get("pricing") or {}).get("data") or [])
             age = (intel.get(dom) or {}).get("domain_age_days")
-            prio = (0, 0 if free_m else 1, 0 if has_u else 1, -n_models, dom)
+            tr_k = _traffic_rank_key(intel.get(dom), idx_rank.get(dom, 999_999))
+            prio = (0, 0 if free_m else 1, tr_k[0], 0 if has_u else 1, tr_k[1], -n_models, dom)
             cands[dom] = (prio, {"domain": dom, "origin": "auth-targets", "snap": _sub2api_audit_snap(dom, snap) if str(entry.get("system") or "").lower() == "sub2api" else snap, "age": age})
 
     if source in ("stage1-open", "all"):
@@ -2031,10 +2053,11 @@ def collect_targets(
                 continue
             free_m = _find_free_models(snap)
             checkin = bool(SR._flag(st.get("checkin_enabled")))
-            n_models = len(((snap.get("pricing") or {}).get("data") or []))
+            n_models = len(((snap or {}).get("pricing") or {}).get("data") or [])
             age = (intel.get(dom) or {}).get("domain_age_days")
             age_v = -int(age) if isinstance(age, (int, float)) else 0
-            prio = (1, 0 if free_m else (1 if checkin else 2), age_v, -n_models, dom)
+            tr_k = _traffic_rank_key(intel.get(dom), idx_rank.get(dom, 999_999))
+            prio = (1, 0 if free_m else (1 if (tr_k[0] <= 1 or checkin) else 2), tr_k[0], tr_k[1], age_v, -n_models, dom)
             cands[dom] = (prio, {"domain": dom, "origin": "stage1-open", "snap": snap, "age": age})
 
     if source == "stage1-email":
@@ -2067,10 +2090,11 @@ def collect_targets(
             q_hint = _new_user_quota_hint(st)
             if yield_only and not (free_m or checkin or (q_hint is not None and q_hint > 0)):
                 continue
-            n_models = len(((snap.get("pricing") or {}).get("data") or []))
+            n_models = len(((snap or {}).get("pricing") or {}).get("data") or [])
             age = (intel.get(dom) or {}).get("domain_age_days")
             age_v = -int(age) if isinstance(age, (int, float)) else 0
-            prio = (1, 0 if free_m else (1 if checkin else 2), age_v, -n_models, dom)
+            tr_k = _traffic_rank_key(intel.get(dom), idx_rank.get(dom, 999_999))
+            prio = (1, 0 if free_m else (1 if (tr_k[0] <= 1 or checkin) else 2), tr_k[0], tr_k[1], age_v, -n_models, dom)
             cands[dom] = (prio, {"domain": dom, "origin": "stage1-email", "snap": snap, "age": age})
 
     if source in ("closed-open", "closed-email", "closed-all"):
@@ -2095,7 +2119,8 @@ def collect_targets(
                     }
                 age = (intel.get(dom) or {}).get("domain_age_days")
                 age_v = -int(age) if isinstance(age, (int, float)) else 0
-                prio = (1, 0 if sys_tag == "sub2api" else 1, age_v, 0, dom)
+                tr_k = _traffic_rank_key(intel.get(dom), idx_rank.get(dom, 999_999))
+                prio = (1, 0 if sys_tag == "sub2api" else 1, tr_k[0], tr_k[1], age_v, 0, dom)
                 cands[dom] = (prio, {"domain": dom, "origin": source, "snap": snap, "age": age})
 
     ordered = [item for _, item in sorted(cands.values(), key=lambda x: x[0])]

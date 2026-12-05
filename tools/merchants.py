@@ -47,6 +47,12 @@ NOTICES_FILE = DATA / "merchant-notices.json"
 PROOF_METHODS: tuple[str, ...] = ("well_known_txt", "dns_txt", "status_notice")
 MERCHANT_STATUSES: tuple[str, ...] = ("pending", "verified", "suspended", "revoked")
 MERCHANT_TIERS: tuple[str, ...] = ("claimed", "probe_partner", "verified_sponsor")
+USAGE_TIER_LABELS: dict[str, str] = {
+    "lt_1m": "日均 < 100 万 Token",
+    "1m_50m": "日均 100 万 – 5,000 万 Token",
+    "50m_500m": "日均 5,000 万 – 5 亿 Token",
+    "gt_500m": "日均 5 亿+ Token（高并发大站）",
+}
 NOTICE_KINDS: tuple[str, ...] = ("promo", "free", "charity", "maintenance")
 NOTICE_STATUSES: tuple[str, ...] = ("pending_review", "approved", "rejected", "expired", "revoked")
 
@@ -573,6 +579,17 @@ def cmd_verify_claim(args: argparse.Namespace) -> None:
     if cur.get("status") == "suspended" and not args.unsuspend:
         sys.exit(f"{dom} is currently suspended; pass --unsuspend only after remediation verification")
     tier = args.tier if args.tier in MERCHANT_TIERS else "claimed"
+    usage_tier = str(getattr(args, "usage_tier", "") or "").strip()
+    if usage_tier not in USAGE_TIER_LABELS:
+        usage_tier = str(cur.get("daily_usage_tier") or "")
+        if usage_tier not in USAGE_TIER_LABELS:
+            usage_tier = ""
+    raw_status_url = str(getattr(args, "status_url", "") or "").strip()
+    pub_status_url = is_safe_notice_cta(raw_status_url, dom) if raw_status_url else ""
+    if not pub_status_url and not raw_status_url:
+        pub_status_url = str(cur.get("public_status_url") or "")
+    if pub_status_url and not pub_status_url.startswith("https://"):
+        pub_status_url = ""
     pub_contact = {
         k: SHP.sanitize_public_text(v, 80)
         for k, v in (("qq_group", args.qq or ""), ("telegram", args.tg or ""), ("support_url", args.support_url or ""))
@@ -584,6 +601,8 @@ def cmd_verify_claim(args: argparse.Namespace) -> None:
         "status": status,
         "tier": tier,
         "official_url": f"https://{dom}/",
+        "daily_usage_tier": usage_tier,
+        "public_status_url": pub_status_url,
         "public_contact": pub_contact or cur.get("public_contact") or {},
         "ownership_proof": proof,
         "sla": {
@@ -642,6 +661,8 @@ def main() -> None:
     vc.add_argument("--qq", default="")
     vc.add_argument("--tg", default="")
     vc.add_argument("--support-url", default="")
+    vc.add_argument("--usage-tier", default="", help="self-reported daily usage tier (lt_1m|1m_50m|50m_500m|gt_500m)")
+    vc.add_argument("--status-url", default="", help="same-domain HTTPS public status/monitor URL")
     vc.add_argument("--open-pricing", action="store_true")
     vc.add_argument("--probe-key", action="store_true")
     vc.add_argument("--no-tamper-pledge", action="store_true")

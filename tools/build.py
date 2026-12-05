@@ -521,10 +521,24 @@ def merged_run_stats(st: dict[str, Any], dom: str, run_stats: dict[str, Any]) ->
     return rs
 
 
+def _ext_samples_count(verif: dict[str, Any] | None, probe: dict[str, Any] | None) -> int:
+    """Total verified external + self probe samples recorded for one station."""
+    total = int((probe or {}).get("total_samples") or 0) if isinstance(probe, dict) else 0
+    if isinstance(verif, dict):
+        for ev in verif.get("latest_external") or []:
+            if not isinstance(ev, dict):
+                continue
+            met = ev.get("metrics") or {}
+            s = met.get("samples") or met.get("iq_total") or 0
+            if isinstance(s, (int, float)) and not isinstance(s, bool) and s > 0:
+                total += int(s)
+    return total
+
+
 def station_dims(
     dom: str, st: dict[str, Any], qs: list[P.Quote], it: dict[str, Any], rs: dict[str, Any],
     stab: dict[str, Any] | None, cfg: dict[str, Any], now: datetime | None,
-    *, monitored: bool = True, drop_sources: int = 0,
+    *, monitored: bool = True, drop_sources: int = 0, ext_samples: int = 0,
 ) -> list[S.Dim]:
     """All 7 public-signal dimensions for one station (shared by build and tools/eval_scoring.py)."""
     groups = [g for g in (st.get("groups") or []) if g.get("selectable")]
@@ -542,7 +556,7 @@ def station_dims(
             quotes=len(qs),
             anomalies=sum(1 for q in qs if q.anomaly),
         ),
-        S.score_reputation(n_src, it.get("tranco_rank"), it.get("umbrella_rank"), it.get("majestic_rank")),
+        S.score_reputation(n_src, it.get("tranco_rank"), it.get("umbrella_rank"), it.get("majestic_rank"), ext_samples=ext_samples),
         S.score_latency(statistics.median(rs["ms"]) if rs["ms"] else None),
         S.score_price_stability(stab, monitored=monitored),
         S.score_purity_protocol(**purity_inputs(st, qs, cfg)),
@@ -560,15 +574,18 @@ def score_params(cfg: dict[str, Any]) -> dict[str, Any]:
 
 def compute_station_scores(stations, by_station, intel, run_stats, cfg, probe_map: dict[str, Any] | None = None,
                            stability_map: dict[str, Any] | None = None, now: datetime | None = None,
-                           monitored: bool = True) -> dict[str, float]:
+                           monitored: bool = True, verif_map: dict[str, Any] | None = None) -> dict[str, float]:
     """Score every priced station, then assign market percentiles. Returns the market median per dimension."""
     weights = cfg.get("station_weights") or S.DEFAULT_STATION_WEIGHTS
     probe_map = probe_map or {}
     stability_map = stability_map or {}
+    verif_map = verif_map or {}
     params = score_params(cfg)
     for dom, st in stations.items():
         rs = merged_run_stats(st, dom, run_stats)
-        dims = station_dims(dom, st, by_station.get(dom, []), intel.get(dom) or {}, rs, stability_map.get(dom), cfg, now, monitored=monitored)
+        ext_n = _ext_samples_count(verif_map.get(dom), probe_map.get(dom))
+        dims = station_dims(dom, st, by_station.get(dom, []), intel.get(dom) or {}, rs, stability_map.get(dom), cfg, now,
+                            monitored=monitored, ext_samples=ext_n)
         st["score"] = S.station_score(dims, weights, attempts=rs["attempts"], probe=probe_map.get(dom), **params)
     scores = [st["score"] for st in stations.values()]
     S.assign_percentiles(scores)
@@ -609,6 +626,7 @@ def build_station_index(
         groups = st.get("groups") or []
         sel_groups = [g for g in groups if g.get("selectable") and not g.get("welfare")]
         cav_groups = [g for g in sel_groups if g.get("caveats")]
+        tr_rank = S.best_traffic_rank(it)
         greens, warns = CM.verdict_tags(
             stage=sc.stage,
             failed=bool(sc.cap_reason and sc.stage == 2),
@@ -622,6 +640,7 @@ def build_station_index(
             caveat_groups=len(cav_groups),
             consecutive_failures=int(st.get("consecutive_failures") or 0),
             shared_host=it.get("shared_host"),
+            traffic_rank=tr_rank,
         )
         name = str(st.get("display_name") or dom)[:32]
         entry: dict[str, Any] = {
@@ -649,6 +668,8 @@ def build_station_index(
         aliases = [a for a in (st.get("aliases") or []) if a and a != dom]
         if aliases:
             entry["al"] = aliases[:4]
+        if tr_rank is not None:
+            entry["tr"] = tr_rank
         if it.get("shared_host"):
             entry["sh"] = str(it["shared_host"])
         if stab.get("label") and int(stab.get("stability_score", 100)) < 100:
@@ -1490,7 +1511,7 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     stability_map = SI.compute_price_stability(changes)
     monitored = len(list(HIST.glob("*.json.gz"))) >= 2
     market_dims = compute_station_scores(stations, by_station, intel, run_stats, cfg, probe_map,
-                                         stability_map=stability_map, now=now, monitored=monitored)
+                                         stability_map=stability_map, now=now, monitored=monitored, verif_map=verif_map)
     compute_quote_scores(by_model, stations, cfg)
     try:
         ledger = TS.update_ledger(DATA, now)
@@ -1532,6 +1553,8 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         }
 
     reviews_map = SI.load_reviews(DATA)
+    merchants_map = MC.load_merchants(DATA)
+    merchant_notices = MC.load_merchant_notices(DATA)
     raw_state = load_json(DATA / "stations-state.json", {})
     shots_manifest = SHP.load_manifest(DATA)
     shots_base = SHP.shots_base_url(cfg)
@@ -1547,14 +1570,13 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     market_px = flagship_market(by_model, specs, cfg)
     build_station_pages(site, stations, by_station, intel, changes, cfg, run_stats=run_stats, stability_map=stability_map,
                         reviews_map=reviews_map, market_dims=market_dims, market_px=market_px, cx=cx, verif_map=verif_map,
-                        contacts_map=contacts_map, shots_manifest=shots_manifest, shots_base=shots_base)
+                        contacts_map=contacts_map, shots_manifest=shots_manifest, shots_base=shots_base,
+                        merchants_map=merchants_map)
     build_closed_station_pages(site, closed_stations, verif_map=verif_map, shots_manifest=shots_manifest, shots_base=shots_base, closed_catalog=closed_catalog)
     fam_order, fam_models = build_indexes(site, model_pages, stations, by_station, closed_stations, cfg, min_st, intel=intel, stability_map=stability_map, cx=cx, benchmarks=benchmarks, verif_map=verif_map, shots_manifest=shots_manifest)
     build_changes(site, changes, stations, model_pages)
     build_about(site, cfg)
     submit_page.build_submit(site, cfg, len(stations), load_json(DATA / "mine-last.json", None), n_stage0=len(closed_stations))
-    merchants_map = MC.load_merchants(DATA)
-    merchant_notices = MC.load_merchant_notices(DATA)
     merchant_page.build_merchant_page(site, cfg, merchants_map=merchants_map, notices_list=merchant_notices, verif_map=verif_map)
     write(DIST / "merchants-index.json", merchant_page.build_merchants_static_index(merchants_map, merchant_notices, verif_map))
 
@@ -1945,6 +1967,7 @@ def station_deep_dive(
     revs: list[dict[str, Any]],
     now: datetime | None = None,
     verif: dict[str, Any] | None = None,
+    merchant: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """(Section 03 card B 「真伪抽检与社区口碑」, Section 04 raw 防暗涨 + 开站时长 evidence cards).
 
@@ -2014,6 +2037,16 @@ def station_deep_dive(
     else:
         reg_line = f"{reg_at} · {age_long}"
         exp_line = None
+    m_usage_line = ""
+    if isinstance(merchant, dict) and merchant.get("status") == "verified":
+        u_lbl = MC.USAGE_TIER_LABELS.get(str(merchant.get("daily_usage_tier") or ""))
+        st_u = str(merchant.get("public_status_url") or "")
+        m_parts = [f"日均用量 {u_lbl}" if u_lbl else ""]
+        if st_u.startswith("https://"):
+            m_parts.append(f'<a class="ext" href="{E(st_u)}" rel="nofollow noopener" target="_blank">公开状态页 →</a>')
+        m_parts = [p for p in m_parts if p]
+        if m_parts:
+            m_usage_line = '<dt>商家自报规模</dt><dd>' + " · ".join(m_parts) + ' <small class="muted">（未经第三方审计）</small></dd>'
     att, suc = int(rs.get("attempts") or 0), int(rs.get("successes") or 0)
     ms_list = rs.get("ms") or []
     med_ms = f"{statistics.median(ms_list):.0f}ms" if ms_list else "—"
@@ -2021,14 +2054,15 @@ def station_deep_dive(
     lm_cls = "muted" if lpct is None else ("ok" if lpct >= 50 else ("info" if lpct >= 17 else "warn"))
     card_domain = (
         '<div class="bcard">'
-        f'<div class="bcard-h"><h3>开站时长与知名度</h3><span class="badge {age_cls}">{E(age_s)}</span></div>'
+        f'<div class="bcard-h"><h3>开站时长与流量规模</h3><span class="badge {age_cls}">{E(age_s)}</span></div>'
         f'<div class="lmeter">{_meter(lpct, lm_cls, "开站时长（满格 3 年）")}'
         '<div class="ticks" aria-hidden="true"><span>0</span><span>1 年</span><span>2 年</span><span>3 年+</span></div></div>'
         '<dl class="bkv">'
         f'<dt>主域名注册</dt><dd>{E(reg_line)}</dd>'
         + (f'<dt>到期 / 注册商</dt><dd>{E(exp_line)}</dd>' if exp_line else
            f'<dt>到期 / 注册商</dt><dd>{E(str(exp_at))}{exp_badge} · {E(registrar)}</dd>') +
-        f'<dt>全球流量排名</dt><dd>{E(rank_s)}</dd>'
+        f'<dt>全球流量排位（用量代理）</dt><dd>{E(rank_s)}</dd>'
+        + m_usage_line +
         f'<dt>近 30 天巡检在线率</dt><dd>{E(uptime_s)}</dd>'
         '</dl></div>'
     )
@@ -2480,7 +2514,7 @@ def consumer_layer1(
         ups=int(stab.get("ups") or 0), sharp=int(stab.get("sharp_events") or 0), monitored=cx["monitored"],
         cache_cov=st.get("cache_read_coverage"), attempts=int(rs["attempts"]), successes=int(rs["successes"]),
         caveat_groups=caveat_groups, consecutive_failures=int(st.get("consecutive_failures") or 0),
-        shared_host=it.get("shared_host"))
+        shared_host=it.get("shared_host"), traffic_rank=S.best_traffic_rank(it))
     href = "/compare/?s=" + ",".join(quote(x, safe="") for x in [dom] + peers[:2])
     verdict = DB.verdict_card(
         grade_html=grade_badge(sc.total), score=sc.total, headline=CM.price_headline(m), greens=greens,
@@ -2520,6 +2554,7 @@ def build_station_pages(
     contacts_map: dict[str, dict[str, Any]] | None = None,
     shots_manifest: dict[str, Any] | None = None,
     shots_base: str = "/shots",
+    merchants_map: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     now = site.now
     market_px = market_px or {}
@@ -2528,6 +2563,7 @@ def build_station_pages(
     reviews_map = reviews_map or {}
     verif_map = verif_map or {}
     contacts_map = contacts_map or {}
+    merchants_map = merchants_map or {}
     chg_by_dom: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c in sorted(changes, key=lambda x: x.get("run_at") or "", reverse=True):
         if len(chg_by_dom[c["domain"]]) < 15:
@@ -2586,7 +2622,8 @@ def build_station_pages(
 
         st_verif = verif_map.get(dom)
         trust_html, raw_cards = station_deep_dive(dom, st, qs, it, run_stats.get(dom) or {}, stability_map.get(dom),
-                                                  reviews_map.get(dom) or [], now=now, verif=st_verif)
+                                                  reviews_map.get(dom) or [], now=now, verif=st_verif,
+                                                  merchant=merchants_map.get(dom))
         verdict_html, trend_html, bars_html = consumer_layer1(dom, st, stations, cx, verif=st_verif) if cx else ("", "", "")
         crowd_html = DB.crowd_and_badge_panel(
             dom,
@@ -2763,17 +2800,19 @@ RANK_DIMS = ("stability", "longevity", "transparency", "reputation", "latency", 
 FACETS = (
     ("按使用场景", (("ep-a", "写代码 / Claude Code"), ("ep-o", "日常聊天 / 翻译"), ("ep-g", "Gemini 模型"), ("cw", "长对话省钱缓存"))),
     ("按选站偏好", (("cheap", "省钱优选（前 30% 便宜）"), ("age1", "老牌稳用（1 年以上）"), ("stab", "近期没涨价"),
-                ("gb", "高分优先（B 级+）"), ("easy", "好注册（支持快捷登录）"))),
+                ("gb", "高分优先（B 级+）"), ("traffic", "高流量热门"), ("easy", "好注册（支持快捷登录）"))),
     ("按省心福利", (("free", "有免费/可试测"), ("noemail", "免邮箱秒注册"), ("pure", "无逆向纯常规"))),
 )
 RANK_TAG_SHORT = {"free": "可白嫖试用", "noemail": "免邮箱注册", "pure": "纯常规线路"}
 
 
-def station_facets(st: dict[str, Any], sc: S.StationScore, stab: dict[str, Any] | None, days: Any) -> str:
+def station_facets(st: dict[str, Any], sc: S.StationScore, stab: dict[str, Any] | None, days: Any,
+                   it: dict[str, Any] | None = None) -> str:
     """Space-separated facet tokens for the /stations/ scenario filter and bubble map (AND across selected chips)."""
     eps = set(st.get("endpoints") or [])
     stab = stab or SI.default_stability()
     chp = (st.get("cm") or {}).get("cheaper_pct")
+    tr_rank = S.best_traffic_rank(it)
     toks = [t for t, ok in (
         ("ep-a", "anthropic" in eps), ("ep-o", "openai" in eps or "openai-response" in eps), ("ep-g", "gemini" in eps),
         ("cw", (st.get("cache_read_coverage") or 0) > 0),
@@ -2781,6 +2820,7 @@ def station_facets(st: dict[str, Any], sc: S.StationScore, stab: dict[str, Any] 
         ("age1", isinstance(days, (int, float)) and days >= 365),
         ("stab", int(stab.get("ups") or 0) == 0 and int(stab.get("stability_score", 100)) >= 80),
         ("gb", sc.grade in ("S", "A", "B")),
+        ("traffic", tr_rank is not None and tr_rank <= 3_000_000),
         ("easy", bool(st.get("github_oauth") or st.get("linuxdo_oauth") or st.get("telegram_oauth"))),
     ) if ok]
     toks += CM.tag_facets(st.get("ctags") or ())
@@ -2878,7 +2918,14 @@ def station_rank_table(
         )
         up = _uptime_pct(st, dom, run_stats)
         ctags = st.get("ctags") or []
-        rtags = "".join(f'<span class="rtag {t}" data-tip="{E(chr(65307).join(x["tip"] for x in ctags if x["key"] in CM.TAG_FACETS[t]))}" tabindex="0">'
+        it = intel.get(dom) or {}
+        tr_rank = S.best_traffic_rank(it)
+        tr_pill = (
+            f'<span class="rtag traffic" data-tip="全球流量排位 #{tr_rank:,}（第三方公网流量代理，非后台流水）" tabindex="0">'
+            f'热门 {E(S.format_traffic_short(tr_rank))}</span>'
+            if tr_rank is not None and tr_rank <= 3_000_000 else ""
+        )
+        rtags = tr_pill + "".join(f'<span class="rtag {t}" data-tip="{E(chr(65307).join(x["tip"] for x in ctags if x["key"] in CM.TAG_FACETS[t]))}" tabindex="0">'
                         f'{E(RANK_TAG_SHORT[t])}</span>' for t in CM.tag_facets(ctags))
         fav_attrs = (f' data-dom="{E(dom)}" data-name="{E(str(st["display_name"])[:24])}" data-g="{E(sc.grade)}"'
                      f' data-disc="{E(CM.fmt_discount_short(off))}" data-up="{"" if up is None else f"{up:.0f}"}"')
@@ -2889,7 +2936,7 @@ def station_rank_table(
         up_cell = (f'<td class="n" data-v="{up:.1f}"><span class="sbar {SI.stability_band(up)}" style="--v:{up:.0f}%">{up:.0f}%</span></td>'
                    if up is not None else '<td class="n" data-v="na"><span class="muted">累积中</span></td>')
         rows.append(
-            f'<tr><td class="n" data-v="{i}" data-f="{station_facets(st, sc, sb, days)}">{i}</td>{name_cell}{score_cell}{price_cell}'
+            f'<tr><td class="n" data-v="{i}" data-f="{station_facets(st, sc, sb, days, it)}">{i}</td>{name_cell}{score_cell}{price_cell}'
             f'<td class="n" data-v="{sb_v}" title="{sb_tip}"><span class="sbar {sb_band}" style="--v:{sb_v}%">{sb_v}</span></td>'
             f'<td class="n" data-v="{age_v}"><span class="badge {age_cls}">{E(age_s)}</span></td>'
             f'{up_cell}<td class="n" data-v="{n_models}">{n_models}</td>'
@@ -3115,7 +3162,7 @@ def build_indexes(
         + tab_bar
         + '<div id="st-panel-priced" role="tabpanel" aria-labelledby="st-tab-priced">'
         + '<div class="st-tbl-bar">'
-        + '<details class="st-facet-drawer"><summary>按场景 / 偏好筛选（12 项条件）</summary>'
+        + '<details class="st-facet-drawer"><summary>按场景 / 偏好筛选（13 项条件）</summary>'
         + facet_bar(len(clean_stations))
         + '</details>'
         + '<a class="btn sm primary" href="/compare/">并排对比选中站 →</a>'

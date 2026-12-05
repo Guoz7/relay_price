@@ -38,6 +38,7 @@ COLS: list[tuple[str, str]] = [
     ("eps", "能接的软件类型代码"),
     ("crc", "公开缓存读取价的型号占比 %"),
     ("models", "在售型号数"),
+    ("tr", "全球流量排位（Tranco/Umbrella/Majestic，越小流量越大，null=未入榜）"),
     ("fs", "热门模型日常价 [[序号, 输入, 输出, 缓存读取]]；¥/百万 token；缓存 null=未公开 \"na\"=不适用"),
 ]
 COL_NAMES = [c for c, _ in COLS]
@@ -123,6 +124,7 @@ def station_row(dom: str, st: dict[str, Any], qs: list[P.Quote], it: dict[str, A
         "eps": "".join(EP_CODES[e] for e in (st.get("endpoints") or []) if e in EP_CODES),
         "crc": _s(st.get("cache_read_coverage"), 2),
         "models": int(st.get("parsed") or len({q.model for q in qs})),
+        "tr": S.best_traffic_rank(it),
         "fs": flagship_cells(qs, flagships),
     }
     return [row[c] for c in COL_NAMES]
@@ -232,7 +234,8 @@ COMPARE_JS = r"""
     ]]);
     S.push(["长对话缓存与规模", [
       { l: "公开缓存读取价的型号", best: "max", f: function (r) { var v = get(r, "crc"); return v == null ? cell(muted("不适用"), "") : cell(v + "%", String(v), v); } },
-      { l: "在售型号数", best: "max", f: function (r) { var v = get(r, "models"); return cell(String(v), String(v), v); } }
+      { l: "在售型号数", best: "max", f: function (r) { var v = get(r, "models"); return cell(String(v), String(v), v); } },
+      { l: "全球流量排位（用量代理）", best: "min", f: function (r) { var v = get(r, "tr"); return v == null ? cell(muted("暂未入榜"), "") : cell("#" + Number(v).toLocaleString(), String(v), v); } }
     ]]);
     (data.flagships || []).forEach(function (m, i) {
       var cols = [["日常输入价", 1, false], ["输出价", 2, false], ["长对话缓存读取价", 3, true]];

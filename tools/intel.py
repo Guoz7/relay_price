@@ -18,6 +18,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import datetime, timedelta, timezone
@@ -41,7 +43,13 @@ DATA = ROOT / "data"
 RAW = DATA / "raw"
 OUT = DATA / "intel.json"
 RDAP_CACHE = DATA / "rdap-bootstrap.json"
+RANK_CACHE = DATA / "rank-cache"
 RDAP_BOOTSTRAP_URL = "https://data.iana.org/rdap/dns.json"
+TRANCO_LATEST_URL = "https://tranco-list.eu/api/lists/date/latest"
+TRANCO_BULK_URL = "https://tranco-list.eu/download/daily/top-1m.csv.zip"
+UMBRELLA_BULK_URL = "https://s3-us-west-1.amazonaws.com/umbrella-static/top-1m.csv.zip"
+MAJESTIC_BULK_URL = "https://downloads.majestic.com/majestic_million.csv"
+MAX_RANK_AGE = timedelta(days=7)
 HUB_TOOLS = ROOT.parent / "priceai-research" / "tools"
 HUB_DB = ROOT.parent / "priceai-research" / "data" / "relay-hub.sqlite3"
 if HUB_TOOLS.exists():
@@ -421,11 +429,168 @@ def hub_sources(domains: list[str]) -> dict[str, list[str]]:
     return {d: sorted(v) for d, v in out.items()}
 
 
+def parse_rank_csv_lines(lines: Any, target_domains: set[str], *, majestic: bool = False) -> dict[str, Any]:
+    """Stream-parse `rank,domain` (Tranco/Umbrella) or Majestic Million CSV filtering to `target_domains`."""
+    out: dict[str, Any] = {}
+    if not target_domains:
+        return out
+    for raw_line in lines:
+        line = raw_line.decode("utf-8", "ignore") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+        line = line.rstrip("\r\n")
+        if not line:
+            continue
+        if majestic:
+            parts = line.split(",")
+            if len(parts) < 6 or not parts[0].isdigit():
+                continue
+            dom = parts[2].strip().lower()
+            if dom in target_domains:
+                try:
+                    out.setdefault(dom, (int(parts[0]), int(parts[4]), int(parts[5])))
+                except ValueError:
+                    pass
+        else:
+            comma = line.find(",")
+            if comma <= 0:
+                continue
+            rank_s = line[:comma].strip()
+            if not rank_s.isdigit():
+                continue
+            dom = line[comma + 1 :].strip().lower()
+            if dom in target_domains:
+                out.setdefault(dom, int(rank_s))
+    return out
+
+
+def _ensure_cached_download(url: str, dest: Path, *, allow_network: bool, force: bool, max_bytes: int = 120_000_000) -> bool:
+    """Ensure `dest` exists and is fresh (< MAX_RANK_AGE). Returns True if usable local file exists."""
+    if dest.is_file() and not force:
+        try:
+            age_s = time.time() - dest.stat().st_mtime
+            if age_s <= MAX_RANK_AGE.total_seconds() and dest.stat().st_size > 32:
+                return True
+        except OSError:
+            pass
+    if not allow_network:
+        return dest.is_file() and dest.stat().st_size > 32
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(url, headers={**_HDR, "Accept": "*/*"})
+    try:
+        with _OPENER.open(req, timeout=35.0) as r:
+            if int(r.status) != 200:
+                return dest.is_file() and dest.stat().st_size > 32
+            total = 0
+            with tmp.open("wb") as fh:
+                while True:
+                    chunk = r.read(131072)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError("bulk rank payload exceeded cap")
+                    fh.write(chunk)
+        if tmp.stat().st_size > 32:
+            tmp.replace(dest)
+            return True
+    except Exception as exc:  # noqa: BLE001
+        print(f"  bulk rank fetch warn ({dest.name}): {type(exc).__name__}", flush=True)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return dest.is_file() and dest.stat().st_size > 32
+
+
+def _read_rank_archive(path: Path, target_domains: set[str], *, is_zip: bool, majestic: bool = False) -> dict[str, Any]:
+    if not path.is_file() or not target_domains:
+        return {}
+    if is_zip:
+        with zipfile.ZipFile(path, "r") as zf:
+            csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")] or zf.namelist()
+            if not csv_names:
+                return {}
+            with zf.open(csv_names[0], "r") as fh:
+                return parse_rank_csv_lines(fh, target_domains, majestic=majestic)
+    with path.open("rb") as fh:
+        return parse_rank_csv_lines(fh, target_domains, majestic=majestic)
+
+
+def _resolve_tranco_full_url() -> str | None:
+    """Resolve current Tranco full (~7M–8M) list CSV URL from Tranco's latest metadata API."""
+    code, doc = _http_get_json(TRANCO_LATEST_URL, timeout=10.0)
+    if code == 200 and isinstance(doc, dict) and doc.get("list_id"):
+        lid = re.sub(r"[^A-Za-z0-9_-]", "", str(doc["list_id"]))
+        if lid:
+            return f"https://tranco-list.eu/download/{lid}/full"
+    return None
+
+
+def load_bulk_ranks(
+    target_domains: set[str],
+    *,
+    cache_dir: Path = RANK_CACHE,
+    allow_network: bool = True,
+    force: bool = False,
+) -> tuple[dict[str, int], dict[str, int], dict[str, tuple[int, int, int]]]:
+    """Load Tranco full (~7M) / Top 1M, Cisco Umbrella Top 1M, and Majestic Million matches."""
+    tranco: dict[str, int] = {}
+    umb: dict[str, int] = {}
+    maj: dict[str, tuple[int, int, int]] = {}
+    if not target_domains:
+        return tranco, umb, maj
+
+    tr_full = cache_dir / "tranco-full.csv"
+    tr_path = cache_dir / "tranco-top-1m.csv.zip"
+    um_path = cache_dir / "umbrella-top-1m.csv.zip"
+    mj_path = cache_dir / "majestic_million.csv"
+
+    tr_full_fresh = (
+        tr_full.is_file()
+        and not force
+        and (time.time() - tr_full.stat().st_mtime) <= MAX_RANK_AGE.total_seconds()
+        and tr_full.stat().st_size > 32
+    )
+    if not tr_full_fresh and allow_network:
+        full_url = _resolve_tranco_full_url()
+        if full_url:
+            tr_full_fresh = _ensure_cached_download(
+                full_url, tr_full, allow_network=True, force=force, max_bytes=260_000_000
+            )
+    if tr_full.is_file() and tr_full.stat().st_size > 32 and (tr_full_fresh or not tr_path.is_file()):
+        try:
+            tranco = _read_rank_archive(tr_full, target_domains, is_zip=False)
+        except Exception:  # noqa: BLE001
+            tranco = {}
+    if not tranco and _ensure_cached_download(TRANCO_BULK_URL, tr_path, allow_network=allow_network, force=force):
+        try:
+            tranco = _read_rank_archive(tr_path, target_domains, is_zip=True)
+        except Exception:  # noqa: BLE001
+            tranco = {}
+    if _ensure_cached_download(UMBRELLA_BULK_URL, um_path, allow_network=allow_network, force=force):
+        try:
+            umb = _read_rank_archive(um_path, target_domains, is_zip=True)
+        except Exception:  # noqa: BLE001
+            umb = {}
+    if _ensure_cached_download(MAJESTIC_BULK_URL, mj_path, allow_network=allow_network, force=force):
+        try:
+            maj = _read_rank_archive(mj_path, target_domains, is_zip=False, majestic=True)
+        except Exception:  # noqa: BLE001
+            maj = {}
+
+    if (not umb or not maj) and relay_intel is not None:
+        r_umb, r_maj = relay_intel.scan_local_rank_csvs(target_domains)
+        if not umb and r_umb:
+            umb = r_umb
+        if not maj and r_maj:
+            maj = r_maj
+    return tranco, umb, maj
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--no-network", action="store_true", help="only refresh local signals (sources, local rank CSVs)")
-    ap.add_argument("--rdap-only", action="store_true", help="only backfill/refresh RDAP & port-43 WHOIS domain ages (no Tranco)")
+    ap.add_argument("--rdap-only", action="store_true", help="only backfill/refresh RDAP & port-43 WHOIS domain ages")
+    ap.add_argument("--bulk-ranks", action="store_true", help="refresh bulk Tranco/Umbrella/Majestic Top 1M traffic ranks (can combine with --rdap-only)")
     ap.add_argument("--retry-missing", action="store_true", help="retry previously-checked domains that still lack domain_age_days")
     ap.add_argument("--workers", type=int, default=24)
     ap.add_argument("--checkpoint-every", type=int, default=250)
@@ -433,16 +598,29 @@ def main() -> None:
     args = ap.parse_args()
     now = datetime.now(timezone.utc)
     intel: dict[str, Any] = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
-    domains = sorted(f.name[: -len(".json.gz")] for f in RAW.glob("*.json.gz"))
+    raw_domains = sorted(f.name[: -len(".json.gz")] for f in RAW.glob("*.json.gz"))
+    closed_doms: list[str] = []
+    closed_path = DATA / "closed-catalog.json"
+    if closed_path.is_file():
+        try:
+            closed_doc = json.loads(closed_path.read_text(encoding="utf-8"))
+            closed_st = closed_doc.get("stations") if isinstance(closed_doc, dict) else None
+            if isinstance(closed_st, dict):
+                closed_doms = sorted(str(d).strip().lower() for d in closed_st if str(d).strip())
+        except Exception:  # noqa: BLE001
+            closed_doms = []
+    domains = sorted(set(raw_domains) | set(closed_doms))
     roots = {d: psl.registrable_root(d) for d in domains}
     shared = {d for d in domains if psl.shared_host_of(d)}
 
     srcs = hub_sources(domains)
     mdirs, mlinks = mined_sources(domains)
-    if relay_intel is not None:
-        umb, maj = relay_intel.scan_local_rank_csvs(set(domains) | set(roots.values()))
-    else:
-        umb, maj = {}, {}
+    want_bulk_net = (not args.no_network) and ((not args.rdap_only) or args.bulk_ranks)
+    tranco_map, umb, maj = load_bulk_ranks(
+        {d for d in domains if d not in shared} | {roots[d] for d in domains if d not in shared},
+        allow_network=want_bulk_net,
+        force=args.force,
+    )
     for d in domains:
         e = intel[d] = psl.sanitize_intel_entry(d, intel.get(d) or {})
         e["root"] = roots[d]
@@ -452,10 +630,24 @@ def main() -> None:
         if d in shared:
             continue
         r = roots[d]
-        if umb or d not in e or e.get("umbrella_rank") is None:
-            e["umbrella_rank"] = umb.get(d) or umb.get(r) or e.get("umbrella_rank")
-        if maj or d not in e or e.get("majestic_rank") is None:
-            e["majestic_rank"] = (maj.get(d) or maj.get(r) or (e.get("majestic_rank"),))[0]
+        if tranco_map:
+            tr_val = tranco_map.get(d) or tranco_map.get(r)
+            if tr_val is not None or want_bulk_net:
+                e["tranco_rank"] = tr_val
+        if umb:
+            um_val = umb.get(d) or umb.get(r)
+            if um_val is not None or want_bulk_net:
+                e["umbrella_rank"] = um_val
+        if maj:
+            mj = maj.get(d) or maj.get(r)
+            if mj is not None:
+                e["majestic_rank"] = mj[0]
+                e["majestic_ref_subnets"] = mj[1]
+                e["majestic_ref_ips"] = mj[2]
+            elif want_bulk_net:
+                e["majestic_rank"] = None
+                e.pop("majestic_ref_subnets", None)
+                e.pop("majestic_ref_ips", None)
 
     def _flush() -> None:
         clean = psl.sanitize_intel(intel)
@@ -470,7 +662,7 @@ def main() -> None:
             for k in ("domain_registered_at", "domain_expires_at", "domain_age_days", "registrar"):
                 if res.get(k) is not None or not args.rdap_only:
                     e[k] = res.get(k)
-            if "tranco_rank" in res:
+            if res.get("tranco_rank") is not None:
                 e["tranco_rank"] = res.get("tranco_rank")
             if args.rdap_only:
                 e["rdap_checked_at"] = stamp
@@ -531,11 +723,7 @@ def main() -> None:
         last_ckpt = 0
 
         def work(root: str) -> tuple[str, dict[str, Any]]:
-            age = fetch_domain_age_fast(root, now, bootstrap)
-            if args.rdap_only or relay_intel is None:
-                return root, age
-            tr = relay_intel.fetch_tranco(root)
-            return root, {**age, "tranco_rank": tr.get("tranco_rank")}
+            return root, fetch_domain_age_fast(root, now, bootstrap)
 
         ex = ThreadPoolExecutor(max_workers=max(1, args.workers))
         futs = [ex.submit(work, r) for r in todo_roots]

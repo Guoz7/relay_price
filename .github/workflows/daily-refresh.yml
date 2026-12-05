@@ -45,6 +45,7 @@ jobs:
             data/raw
             data/history
             data/fetch-runs
+            data/rank-cache
           key: snapshots-${{ github.run_id }}
           restore-keys: |
             snapshots-
@@ -69,7 +70,7 @@ jobs:
           python tools/verifications.py sync-external || true
           python tools/verifications.py import-probes || true
           python tools/merchants.py reconcile || true
-          python tools/intel.py --rdap-only --workers 24 --deadline 120 || true
+          python tools/intel.py --rdap-only --bulk-ranks --workers 24 --deadline 120 || true
 
       - name: Build static site & sync README rankings
         run: python tools/build.py

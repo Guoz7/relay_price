@@ -5,6 +5,7 @@ data/raw/
 data/history/
 data/fetch-runs/
 data/probe-runs/
+data/rank-cache/
 data/probe-targets.local.json
 data/auth-targets.local.json
 data/email-observer.local.json

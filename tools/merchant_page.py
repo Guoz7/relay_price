@@ -119,6 +119,18 @@ def build_merchant_page(
           <label>公开 Telegram / 频道（可选）<input name="telegram" placeholder="例如 https://t.me/your_channel" autocomplete="off"></label>
         </div>
         <div class="row2">
+          <label>自报日均用量（可选，展示标「商家自报」）
+            <select name="daily_usage_tier">
+              <option value="">不公开</option>
+              <option value="lt_1m">日均 &lt; 100 万 Token</option>
+              <option value="1m_50m">日均 100 万 – 5,000 万 Token</option>
+              <option value="50m_500m">日均 5,000 万 – 5 亿 Token</option>
+              <option value="gt_500m">日均 5 亿+ Token（高并发大站）</option>
+            </select>
+          </label>
+          <label>同域公开监控 / 状态页（可选 HTTPS）<input name="public_status_url" placeholder="https://status.your-relay.com/" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="row2">
           <label><input type="checkbox" name="open_pricing"> 已/将开放只读公开价格接口（申请 Stage 1 比价）</label>
           <label><input type="checkbox" name="probe_key"> 免费供测试 Key 接入 L4 定时探针（解锁 A/S 级）</label>
         </div>

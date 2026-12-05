@@ -222,13 +222,13 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("data-cmp", compact)
         bar = B.facet_bar(2)
         for txt in ("按使用场景", "按选站偏好", "写代码 / Claude Code", "日常聊天 / 翻译", "Gemini 模型", "长对话省钱缓存",
-                    "省钱优选（前 30% 便宜）", "老牌稳用（1 年以上）", "近期没涨价", "高分优先（B 级+）", "好注册（支持快捷登录）",
+                    "省钱优选（前 30% 便宜）", "老牌稳用（1 年以上）", "近期没涨价", "高分优先（B 级+）", "高流量热门", "好注册（支持快捷登录）",
                     "当前显示 2 / 2 家站点", "重置筛选", 'href="/compare/"'):
             self.assertIn(txt, bar)
         for bad in ("下载 JSON", "导出 CSV", "/data/", "Turnstile", "OpenAI Responses"):
             self.assertNotIn(bad, bar)
         self.assertEqual({t for _, chips in B.FACETS for t, _ in chips},
-                         {"ep-a", "ep-o", "ep-g", "cw", "cheap", "age1", "stab", "gb", "easy", "free", "noemail", "pure"})
+                         {"ep-a", "ep-o", "ep-g", "cw", "cheap", "age1", "stab", "gb", "traffic", "easy", "free", "noemail", "pure"})
         self.assertEqual(bar.count("<div"), bar.count("</div>"))
         self.assertIn("已选", B.compare_bar())
         self.assertIn("开始并排对比", B.compare_bar())

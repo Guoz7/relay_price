@@ -256,6 +256,16 @@ class ScoringTests(unittest.TestCase):
         )
         self.assertEqual([x[0] for x in ordered], ["cert.s", "clean.b", "flag.fake", "veto.bad"])
 
+    def test_best_traffic_rank_respects_shared_hosts_and_ext_samples(self):
+        self.assertEqual(S.best_traffic_rank({"tranco_rank": 350000, "majestic_rank": 600000}), 350000)
+        self.assertIsNone(S.best_traffic_rank({"shared_host": "pages.dev", "tranco_rank": 162}))
+        self.assertEqual(S.format_traffic_short(357063), "#35.7万")
+        self.assertEqual(S.format_traffic_short(1250000), "#125万")
+        d_plain = S.score_reputation(2, None, None, None)
+        d_high_traffic = S.score_reputation(2, 280000, None, None, ext_samples=45)
+        self.assertGreater(d_high_traffic.score, d_plain.score + 15)
+        self.assertIn("外部高频实测 45 次样本", d_high_traffic.evidence)
+
 
 if __name__ == "__main__":
     unittest.main()

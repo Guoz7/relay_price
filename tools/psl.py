@@ -30,11 +30,15 @@ SHARED_HOST_SUFFIXES: frozenset[str] = frozenset({
     "hopto.org", "sytes.net", "serveo.net", "cloudns.ch", "cloudns.org", "cloudns.be", "cloudns.asia", "cloudns.nz",
     "nyc.mn", "hidns.co", "dynv6.net", "is-a.dev", "js.org", "deno.dev", "replit.dev", "repl.co", "clawcloudrun.com",
     "koyeb.app", "glitch.me", "pythonanywhere.com", "streamlit.app", "dedyn.io",
+    "sslip.io", "nip.io", "xip.io", "traefik.me", "lvh.me", "localtest.me", "ts.net", "ccwu.cc", "kdns.fr",
+    "myddns.me", "abrdns.com", "serv00.net", "ct8.pl", "cloud-ip.cc", "ip.cc", "dns.navy", "no-ip.org",
+    "no-ip.biz", "mooo.com", "strangled.net", "chickenkiller.com", "dynu.net", "cpolar.cn", "cpolar.top",
+    "natappfree.cc",
 })
 
 REGISTRY_FIELDS = (
     "domain_age_days", "domain_registered_at", "domain_expires_at", "registrar",
-    "tranco_rank", "umbrella_rank", "majestic_rank",
+    "tranco_rank", "umbrella_rank", "majestic_rank", "majestic_ref_subnets", "majestic_ref_ips",
 )
 
 

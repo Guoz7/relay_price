@@ -20,6 +20,7 @@ const CORS_HEADERS = {
 };
 
 export const PROOF_METHODS = ["well_known_txt", "dns_txt", "status_notice"];
+export const USAGE_TIERS = ["lt_1m", "1m_50m", "50m_500m", "gt_500m"];
 export const NOTICE_KINDS = ["promo", "free", "charity", "maintenance"];
 export const MAX_ACTIVE_NOTICES = 2;
 export const MAX_NOTICE_DAYS = 30;
@@ -398,12 +399,18 @@ export async function onRequestPost(context) {
     const brand = cleanText(body.brand_name || dom, 40) || dom;
     const qq = cleanText(body.qq_group || "", 32);
     const tg = cleanText(body.telegram || "", 60);
+    const usageTier = USAGE_TIERS.includes(String(body.daily_usage_tier || "")) ? String(body.daily_usage_tier) : "";
+    const rawStatusUrl = String(body.public_status_url || "").trim();
+    const safeStatusUrl = rawStatusUrl ? isSafeNoticeCta(rawStatusUrl, dom) : "";
+    const pubStatusUrl = safeStatusUrl && safeStatusUrl.startsWith("https://") ? safeStatusUrl : "";
     const claimRec = {
       domain: dom,
       brand_name: brand,
       status: kv ? "verified" : "pending_review",
       tier: "claimed",
       official_url: `https://${dom}/`,
+      daily_usage_tier: usageTier,
+      public_status_url: pubStatusUrl,
       public_contact: { ...(qq ? { qq_group: qq } : {}), ...(tg ? { telegram: tg } : {}) },
       ownership_proof: res.proof,
       sla: { no_tamper_pledge: true, open_readonly_pricing: Boolean(body.open_pricing), probe_key_submitted: Boolean(body.probe_key), pledge_accepted_at: res.proof.verified_at },

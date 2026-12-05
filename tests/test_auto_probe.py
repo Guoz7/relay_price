@@ -612,6 +612,32 @@ class AutoProbeTests(unittest.TestCase):
         self.assertEqual(res["catalog"]["source"], "authenticated_sub2api_plaza")
         self.assertIn("qwen-image-2.1", res["catalog"]["models"])
 
+    def test_collect_targets_prioritizes_high_traffic_stage1_open_stations(self):
+        import gzip
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            raw = root / "raw"
+            raw.mkdir()
+            for d in ("obscure-old.test", "popular-relay.test"):
+                snap = {"system": "new-api", "status": {"turnstile_check": False, "email_verification": False},
+                        "pricing": {"data": [{"model_name": "gpt-4o", "quota_type": 0, "model_ratio": 1}]}}
+                with gzip.open(raw / f"{d}.json.gz", "wt", encoding="utf-8") as fh:
+                    json.dump(snap, fh)
+            (root / "intel.json").write_text(json.dumps({
+                "obscure-old.test": {"domain_age_days": 2000},
+                "popular-relay.test": {"domain_age_days": 300, "tranco_rank": 350000},
+            }), encoding="utf-8")
+            old_raw, old_data, old_at, old_cc = AP.R.RAW, AP.DATA, AP.R.AUTH_TARGETS, AP.CLOSED_CATALOG
+            try:
+                AP.R.RAW = raw
+                AP.DATA = root
+                AP.R.AUTH_TARGETS = root / "missing-auth.json"
+                AP.CLOSED_CATALOG = root / "closed-catalog.json"
+                order = [t["domain"] for t in AP.collect_targets("stage1-open", include_done=True)]
+                self.assertEqual(order, ["popular-relay.test", "obscure-old.test"])
+            finally:
+                AP.R.RAW, AP.DATA, AP.R.AUTH_TARGETS, AP.CLOSED_CATALOG = old_raw, old_data, old_at, old_cc
+
 
 if __name__ == "__main__":
     unittest.main()

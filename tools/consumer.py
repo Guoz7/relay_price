@@ -340,13 +340,17 @@ def client_chips(endpoints: Iterable[str] | None) -> list[tuple[str, str]]:
 
 def verdict_tags(*, stage: int, failed: bool, age_days: Any, ups: int, sharp: int, monitored: bool,
                  cache_cov: Any, attempts: int, successes: int, caveat_groups: int,
-                 consecutive_failures: int = 0, shared_host: str | None = None) -> tuple[list[str], list[tuple[str, str]]]:
+                 consecutive_failures: int = 0, shared_host: str | None = None,
+                 traffic_rank: int | None = None) -> tuple[list[str], list[tuple[str, str]]]:
     """(green highlights <= 3, [(warning text, "warn" | "danger"), ...]) in plain Chinese."""
     greens: list[str] = []
     warns: list[tuple[str, str]] = []
     up = (successes / attempts) if attempts else None
     if stage == 2 and not failed:
         greens.append("已通过真实调用实测")
+    if isinstance(traffic_rank, int) and traffic_rank > 0 and not shared_host and traffic_rank <= 3_000_000:
+        tier_txt = "前 50 万大站" if traffic_rank <= 500_000 else ("前 200 万热门站" if traffic_rank <= 2_000_000 else "前 300 万")
+        greens.append(f"全球流量{tier_txt}（#{traffic_rank:,}）")
     if isinstance(age_days, (int, float)) and age_days >= 365:
         greens.append(f"开站 {age_days / 365:.1f} 年老站")
     if monitored and not ups:

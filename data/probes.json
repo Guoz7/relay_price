@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-04T11:14:54.178890+00:00",
+  "generated_at": "2026-12-05T17:26:45.950789+00:00",
   "window_days": 7,
   "stations": {
     "20021004.xyz": {
@@ -23,14 +23,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -67,14 +67,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -113,14 +113,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -157,14 +157,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -210,7 +210,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -254,7 +254,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -300,7 +300,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -344,7 +344,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -383,14 +383,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -427,14 +427,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -704,7 +704,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -748,7 +748,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -877,14 +877,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -921,14 +921,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1428,14 +1428,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1472,14 +1472,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1618,14 +1618,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1662,14 +1662,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1715,7 +1715,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1759,7 +1759,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1770,6 +1770,96 @@
           "daily": [
             [
               "2026-12-04",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "aigo0.com": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 3764.0,
+      "p95_ttft_ms": 3764.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-05T17:25:55.279170+00:00",
+      "daily": [
+        [
+          "2026-12-05",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "deepseek-v4.1-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 3764.0,
+          "p95_ttft_ms": 3764.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-05T17:25:55.279170+00:00",
+          "daily": [
+            [
+              "2026-12-05",
               1,
               1
             ]
@@ -1798,14 +1888,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1842,14 +1932,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1895,7 +1985,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -1939,7 +2029,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -1978,14 +2068,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2022,14 +2112,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2075,7 +2165,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2119,7 +2209,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2158,14 +2248,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2202,14 +2292,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2255,7 +2345,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2299,7 +2389,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2345,7 +2435,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2389,7 +2479,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2569,7 +2659,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2613,7 +2703,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2652,14 +2742,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2696,14 +2786,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -2932,7 +3022,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -2976,7 +3066,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3022,7 +3112,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3066,7 +3156,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3105,14 +3195,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3149,14 +3239,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3195,14 +3285,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3239,14 +3329,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3292,7 +3382,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3336,7 +3426,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3382,7 +3472,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3426,7 +3516,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3465,14 +3555,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3509,14 +3599,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3555,14 +3645,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3599,14 +3689,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3652,7 +3742,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -3696,7 +3786,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -3969,14 +4059,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4013,14 +4103,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -4059,14 +4149,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4103,14 +4193,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -4149,14 +4239,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4193,14 +4283,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -4239,14 +4329,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4283,14 +4373,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -4509,14 +4599,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4553,14 +4643,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -4689,14 +4779,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4733,14 +4823,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -4913,14 +5003,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -4957,14 +5047,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -5456,14 +5546,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -5500,14 +5590,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -5553,7 +5643,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -5597,7 +5687,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -5814,14 +5904,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -5858,14 +5948,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -5904,14 +5994,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -5948,14 +6038,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6001,7 +6091,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6045,7 +6135,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6091,7 +6181,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6135,7 +6225,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6181,7 +6271,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6225,7 +6315,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6271,7 +6361,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6315,7 +6405,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6451,7 +6541,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6495,7 +6585,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6624,14 +6714,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6668,14 +6758,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -6855,7 +6945,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -6899,7 +6989,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -7125,7 +7215,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -7169,7 +7259,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -7215,7 +7305,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -7259,7 +7349,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -7298,14 +7388,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -7342,14 +7432,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -7771,6 +7861,96 @@
         }
       }
     },
+    "solov.cc": {
+      "window_days": 7,
+      "total_samples": 1,
+      "ok_samples": 1,
+      "success_rate": 1.0,
+      "avg_ttft_ms": 6468.0,
+      "p95_ttft_ms": 6468.0,
+      "avg_tpot_ms": null,
+      "tool_call_pass_rate": null,
+      "cache_hit_rate": null,
+      "billing_drift_pct": null,
+      "billing_samples": 0,
+      "auth_samples": 0,
+      "auth_pass_rate": null,
+      "iq_samples": 0,
+      "iq_pass_rate": null,
+      "context_samples": 0,
+      "context_pass_rate": null,
+      "tamper_accepted_count": 0,
+      "verified_tier": "L0",
+      "window_24h": {
+        "auth_samples": 0,
+        "auth_pass_rate": null,
+        "iq_samples": 0,
+        "iq_pass_rate": null,
+        "context_samples": 0,
+        "context_pass_rate": null,
+        "tamper_accepted_count": 0,
+        "samples": 1
+      },
+      "downgrade_alert": false,
+      "downgrade_reasons": [],
+      "low_balance_count": 0,
+      "low_balance_alert": false,
+      "passed_stage2": false,
+      "last_probed_at": "2026-12-05T17:26:44.150208+00:00",
+      "daily": [
+        [
+          "2026-12-05",
+          1,
+          1
+        ]
+      ],
+      "routes": {
+        "gemini-3.8-flash": {
+          "window_days": 7,
+          "total_samples": 1,
+          "ok_samples": 1,
+          "success_rate": 1.0,
+          "avg_ttft_ms": 6468.0,
+          "p95_ttft_ms": 6468.0,
+          "avg_tpot_ms": null,
+          "tool_call_pass_rate": null,
+          "cache_hit_rate": null,
+          "billing_drift_pct": null,
+          "billing_samples": 0,
+          "auth_samples": 0,
+          "auth_pass_rate": null,
+          "iq_samples": 0,
+          "iq_pass_rate": null,
+          "context_samples": 0,
+          "context_pass_rate": null,
+          "tamper_accepted_count": 0,
+          "verified_tier": "L0",
+          "window_24h": {
+            "auth_samples": 0,
+            "auth_pass_rate": null,
+            "iq_samples": 0,
+            "iq_pass_rate": null,
+            "context_samples": 0,
+            "context_pass_rate": null,
+            "tamper_accepted_count": 0,
+            "samples": 1
+          },
+          "downgrade_alert": false,
+          "downgrade_reasons": [],
+          "low_balance_count": 0,
+          "low_balance_alert": false,
+          "passed_stage2": false,
+          "last_probed_at": "2026-12-05T17:26:44.150208+00:00",
+          "daily": [
+            [
+              "2026-12-05",
+              1,
+              1
+            ]
+          ]
+        }
+      }
+    },
     "starapi.vip": {
       "window_days": 7,
       "total_samples": 1,
@@ -7889,7 +8069,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -7933,7 +8113,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -7972,14 +8152,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8016,14 +8196,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8062,14 +8242,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8106,14 +8286,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8159,7 +8339,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8203,7 +8383,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8249,7 +8429,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8293,7 +8473,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8339,7 +8519,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8383,7 +8563,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8429,7 +8609,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8566,7 +8746,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8612,7 +8792,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8656,7 +8836,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8829,14 +9009,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -8873,14 +9053,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9106,7 +9286,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9150,7 +9330,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9189,14 +9369,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9233,14 +9413,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9376,7 +9556,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9420,7 +9600,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9459,14 +9639,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9503,14 +9683,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9549,14 +9729,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9593,14 +9773,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9639,14 +9819,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9683,14 +9863,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9729,14 +9909,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9773,14 +9953,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9826,7 +10006,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9870,7 +10050,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9909,14 +10089,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -9953,14 +10133,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -9999,14 +10179,14 @@
       "tamper_accepted_count": 0,
       "verified_tier": "L1",
       "window_24h": {
-        "auth_samples": 1,
-        "auth_pass_rate": 1.0,
+        "auth_samples": 0,
+        "auth_pass_rate": null,
         "iq_samples": 0,
         "iq_pass_rate": null,
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 1
+        "samples": 0
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
@@ -10043,14 +10223,14 @@
           "tamper_accepted_count": 0,
           "verified_tier": "L1",
           "window_24h": {
-            "auth_samples": 1,
-            "auth_pass_rate": 1.0,
+            "auth_samples": 0,
+            "auth_pass_rate": null,
             "iq_samples": 0,
             "iq_pass_rate": null,
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 1
+            "samples": 0
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],

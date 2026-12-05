@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 DEFAULT_STATION_WEIGHTS = {
-    "stability": 18, "longevity": 16, "transparency": 14, "reputation": 12, "latency": 8,
+    "stability": 18, "longevity": 14, "transparency": 14, "reputation": 16, "latency": 6,
     "price_stability": 17, "purity_protocol": 15,
 }
 LEGACY_STATION_WEIGHTS = {"stability": 30, "longevity": 25, "transparency": 20, "reputation": 15, "latency": 10}
@@ -206,7 +206,37 @@ def score_transparency(topup_known: bool, priced: int, placeholders: int, groups
     return Dim("transparency", clamp(s), "，".join(parts))
 
 
-def score_reputation(n_sources: int, tranco: int | None, umbrella: int | None, majestic: int | None) -> Dim:
+def best_traffic_rank(it: dict[str, Any] | None) -> int | None:
+    """Return best (lowest) global traffic rank across Tranco/Umbrella/Majestic when host is not shared."""
+    if not isinstance(it, dict) or it.get("shared_host"):
+        return None
+    ranks = [
+        int(it[k])
+        for k in ("tranco_rank", "umbrella_rank", "majestic_rank")
+        if isinstance(it.get(k), (int, float)) and not isinstance(it.get(k), bool) and int(it[k]) > 0
+    ]
+    return min(ranks) if ranks else None
+
+
+def format_traffic_short(rank: int | None) -> str:
+    """Compact human label such as `1.3万` / `35.7万` / `120万` for high-traffic pills."""
+    if not isinstance(rank, int) or rank <= 0:
+        return ""
+    if rank < 10_000:
+        return f"#{rank:,}"
+    if rank < 1_000_000:
+        return f"#{rank / 10_000:.1f}万"
+    return f"#{int(round(rank / 10_000))}万"
+
+
+def score_reputation(
+    n_sources: int,
+    tranco: int | None,
+    umbrella: int | None,
+    majestic: int | None,
+    *,
+    ext_samples: int = 0,
+) -> Dim:
     s = interp(n_sources, [(0, 10), (1, 30), (2, 50), (3, 65), (4, 78), (6, 90)])
     ranks = []
     if tranco:
@@ -217,10 +247,14 @@ def score_reputation(n_sources: int, tranco: int | None, umbrella: int | None, m
         ranks.append(f"Majestic #{majestic:,}")
     if ranks:
         best = min(r for r in (tranco, umbrella, majestic) if r)
-        s += interp(math.log10(best), [(4, 25), (5, 18), (6, 10)])  # top 10k +25 … top 1M +10
+        s += interp(math.log10(best), [(4, 28), (5, 22), (6, 15), (6.5, 9), (7, 5)])
+    if ext_samples >= 10:
+        s += interp(ext_samples, [(10, 3), (30, 6), (80, 10)])
     ev = f"被 {n_sources} 个独立导航 / 社区 / 榜单收录"
     if ranks:
         ev += "；流量榜：" + "、".join(ranks)
+    if ext_samples >= 10:
+        ev += f"；外部高频实测 {int(ext_samples)} 次样本"
     return Dim("reputation", clamp(s), ev)
 
 

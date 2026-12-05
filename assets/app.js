@@ -2666,6 +2666,8 @@
           code: String(fd.get("code") || "").trim(),
           qq_group: String(fd.get("qq_group") || "").trim(),
           telegram: String(fd.get("telegram") || "").trim(),
+          daily_usage_tier: String(fd.get("daily_usage_tier") || "").trim(),
+          public_status_url: String(fd.get("public_status_url") || "").trim(),
           open_pricing: cf.querySelector('input[name="open_pricing"]').checked,
           probe_key: cf.querySelector('input[name="probe_key"]').checked,
           no_tamper_pledge: cf.querySelector('input[name="no_tamper_pledge"]').checked

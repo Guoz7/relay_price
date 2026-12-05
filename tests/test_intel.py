@@ -1,5 +1,8 @@
+import io
 import sys
+import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -107,6 +110,28 @@ class IntelTests(unittest.TestCase):
             self.assertEqual(got2["domain_age_days"], 1064)
             self.assertEqual(calls, ["https://rdap.verisign.com/com/v1/domain/example.com"])
             m_who.assert_called_once()
+
+    def test_load_bulk_ranks_parses_tranco_umbrella_zips_and_majestic_csv(self):
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            with zipfile.ZipFile(cdir / "tranco-top-1m.csv.zip", "w") as zf:
+                zf.writestr("top-1m.csv", "1234,alpha-relay.com\n999999,other.org\n")
+            with zipfile.ZipFile(cdir / "umbrella-top-1m.csv.zip", "w") as zf:
+                zf.writestr("top-1m.csv", "5678,api.alpha-relay.com\n42,big.test\n")
+            (cdir / "majestic_million.csv").write_text(
+                "GlobalRank,TldRank,Domain,TLD,RefSubNets,RefIPs,IDN_Domain,IDN_TLD,PrevGlobalRank,PrevTldRank,PrevRefSubNets,PrevRefIPs\n"
+                "888,10,alpha-relay.com,com,321,654,alpha-relay.com,com,900,11,300,600\n",
+                encoding="utf-8",
+            )
+            with patch.object(I, "relay_intel", None):
+                tr, um, mj = I.load_bulk_ranks(
+                    {"alpha-relay.com", "api.alpha-relay.com"},
+                    cache_dir=cdir,
+                    allow_network=False,
+                )
+            self.assertEqual(tr, {"alpha-relay.com": 1234})
+            self.assertEqual(um, {"api.alpha-relay.com": 5678})
+            self.assertEqual(mj, {"alpha-relay.com": (888, 321, 654)})
 
 
 if __name__ == "__main__":
