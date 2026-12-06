@@ -7389,7 +7389,7 @@
  "ai.lazymo.qzz.io": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "lazymo.qzz.io",
   "sources": [
    "veridrop:p101-200"
@@ -13711,9 +13711,13 @@
   "umbrella_rank": null
  },
  "aixlau.me": {
+  "domain_age_days": 194,
+  "domain_expires_at": "2028-05-26",
+  "domain_registered_at": "2026-05-26",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "aixlau.me",
   "sources": [],
   "tranco_rank": null,
@@ -19013,9 +19017,7 @@
   "rdap_checked_at": "2026-11-30T11:29:17+00:00",
   "registrar": "Spaceship, Inc.",
   "root": "xcdw.us",
-  "sources": [
-   "tokencosting.com/claude+openai+rankings"
-  ],
+  "sources": [],
   "tranco_rank": 2827914,
   "umbrella_rank": null
  },
@@ -19263,9 +19265,7 @@
   "net_checked_at": "2026-11-26T12:16:00+00:00",
   "registrar": "Spaceship, Inc.",
   "root": "zectai.com",
-  "sources": [
-   "tokencosting.com/claude+openai+rankings"
-  ],
+  "sources": [],
   "tranco_rank": null,
   "umbrella_rank": null
  },
@@ -31327,7 +31327,6 @@
   "root": "comput.chat",
   "sources": [
    "daheiai/awesome-api-proxy",
-   "tokencosting.com/claude+openai+rankings",
    "tokenprice-cc/ai-coding-prices"
   ],
   "tranco_rank": null,
@@ -37951,6 +37950,7 @@
   "sources": [
    "subagent:subagent-leads-wave3-urlscan"
   ],
+  "tranco_rank": null,
   "umbrella_rank": null
  },
  "freegpt.tech": {
@@ -38122,7 +38122,7 @@
  "fugui.im": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "fugui.im",
   "sources": [
    "wave2:links+veridrop-p1-30"
@@ -38209,7 +38209,7 @@
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "fushengyunsuan.cn",
   "sources": [],
   "tranco_rank": 2158713,
@@ -57440,7 +57440,7 @@
  "new.bohr.de5.net": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "bohr.de5.net",
   "sources": [
    "dir-recovery-20261129"
@@ -57478,7 +57478,7 @@
  "new.fusheng.qzz.io": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "fusheng.qzz.io",
   "sources": [
    "dir-align-20261129",
@@ -60454,6 +60454,21 @@
   "tranco_rank": null,
   "umbrella_rank": null
  },
+ "nuoapi.com": {
+  "domain_age_days": 247,
+  "domain_expires_at": "2027-04-03",
+  "domain_registered_at": "2026-04-03",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-06T19:55:45+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "nuoapi.com",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "tranco_rank": null,
+  "umbrella_rank": null
+ },
  "nuoapi.net": {
   "domain_age_days": 107,
   "domain_expires_at": "2027-08-14",
@@ -60933,7 +60948,7 @@
  "oenai.cc.cd": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "oenai.cc.cd",
   "sources": [
    "dir-recovery-20261129"
@@ -66887,9 +66902,13 @@
   "umbrella_rank": null
  },
  "relaycore.cn": {
+  "domain_age_days": 151,
+  "domain_expires_at": "2027-07-08",
+  "domain_registered_at": "2026-07-08",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "腾讯云计算（北京）有限责任公司",
   "root": "relaycore.cn",
   "sources": [
    "1sh1ro/ai-api-zhongzhuan",
@@ -71681,9 +71700,13 @@
   "umbrella_rank": null
  },
  "sub.hk-apple.shop": {
+  "domain_age_days": 226,
+  "domain_expires_at": "2027-04-24",
+  "domain_registered_at": "2026-04-24",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "Namecheap, Inc.",
   "root": "hk-apple.shop",
   "sources": [
    "veridrop:p31-100"
@@ -72856,6 +72879,21 @@
   "rdap_checked_at": "2026-11-29T18:50:41+00:00",
   "registrar": "NameSilo, LLC",
   "root": "aigcfast.com",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "tranco_rank": null,
+  "umbrella_rank": null
+ },
+ "subapi.duomi.cloud": {
+  "domain_age_days": 128,
+  "domain_expires_at": "2027-07-31",
+  "domain_registered_at": "2026-07-31",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-06T19:55:45+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "DNSPod, Inc.",
+  "root": "duomi.cloud",
   "sources": [
    "dir-align-20261129"
   ],
@@ -74182,7 +74220,7 @@
  "tdwai.tdw-web.eu.org": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
   "root": "tdw-web.eu.org",
   "sources": [
    "dir-align-20261129",
@@ -76811,6 +76849,21 @@
    "wave2:links+veridrop-p1-30"
   ],
   "tranco_rank": null,
+  "umbrella_rank": null
+ },
+ "tokenfuture.si": {
+  "domain_age_days": 34,
+  "domain_expires_at": "2027-11-02",
+  "domain_registered_at": "2026-11-02",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-06T19:55:45+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "tokenfuture.si",
+  "sources": [
+   "dir-recovery-20261129"
+  ],
+  "tranco_rank": 2292872,
   "umbrella_rank": null
  },
  "tokenfy.net": {
@@ -79999,9 +80052,13 @@
   "umbrella_rank": null
  },
  "uuapi.io": {
+  "domain_age_days": 118,
+  "domain_expires_at": "2027-08-10",
+  "domain_registered_at": "2026-08-10",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "Spaceship, Inc.",
   "root": "uuapi.io",
   "sources": [
    "APIRanking",
@@ -80281,6 +80338,21 @@
   "root": "vantyr.xyz",
   "sources": [
    "veridrop:p101-200"
+  ],
+  "tranco_rank": null,
+  "umbrella_rank": null
+ },
+ "vanyospace.com": {
+  "domain_age_days": 190,
+  "domain_expires_at": "2027-05-30",
+  "domain_registered_at": "2026-05-30",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-06T19:55:45+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "Spaceship, Inc.",
+  "root": "vanyospace.com",
+  "sources": [
+   "veridrop:p31-100"
   ],
   "tranco_rank": null,
   "umbrella_rank": null
@@ -87877,9 +87949,13 @@
   "umbrella_rank": null
  },
  "yourapi.cn": {
+  "domain_age_days": 569,
+  "domain_expires_at": "2027-05-16",
+  "domain_registered_at": "2025-05-16",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:18:32+00:00",
-  "rdap_checked_at": "2026-11-29T19:18:32+00:00",
+  "rdap_checked_at": "2026-12-06T19:55:45+00:00",
+  "registrar": "阿里云计算有限公司（万网）",
   "root": "yourapi.cn",
   "sources": [
    "daheiai/awesome-api-proxy"
