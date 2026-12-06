@@ -2754,4 +2754,797 @@
       }
     }
   })();
+
+  // ---------- Unified Market Workbench, 5 Cell-Level Primitives & /stations/ Index Tail Hydration
+  (function () {
+    var stIdxPromise = null;
+    var searchIdxPromise = null;
+    var shardCache = {};
+    var popEl = null;
+    var modalBg = null;
+    var toastEl = null;
+    var toastTimer = null;
+
+    var FLAG_OFFICIAL = {
+      "claude-sonnet-5-5": [20.0, 100.0],
+      "claude-opus-5-5": [33.4, 166.8],
+      "gpt-6-astra": [66.7, 266.8],
+      "gpt-6.1-sol": [13.3, 53.4],
+      "deepseek-v4.1-flash": [1.0, 4.0],
+      "gemini-4-carbon": [8.3, 33.4]
+    };
+    var DIM_LABELS = ["在线", "资历", "透明", "口碑", "速度", "防暗涨", "干净"];
+    var DIM_MED_DEF = [70, 52, 92, 30, 50, 100, 80];
+    var FLAGGED_VER = { fake: 1, downgraded: 1, suspect: 1 };
+
+    function escH(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+    function fmtMoney(v) {
+      if (v == null || !isFinite(v)) return "—";
+      if (v === 0) return "¥0";
+      if (v >= 100) return "¥" + Math.round(v).toLocaleString();
+      if (v >= 1) return "¥" + Number(v).toFixed(2).replace(/\.?0+$/, "");
+      if (v >= 0.01) return "¥" + Number(v).toFixed(4).replace(/\.?0+$/, "");
+      return "¥" + Number(v).toFixed(6).replace(/\.?0+$/, "");
+    }
+    function fmtRank(tr) {
+      if (!tr) return "未上榜";
+      if (tr >= 10000) return tr < 1000000 ? "#" + (tr / 10000).toFixed(1) + "万" : "#" + Math.round(tr / 10000) + "万";
+      return "#" + Number(tr).toLocaleString();
+    }
+    function fmtAge(days) {
+      if (days == null) return "—";
+      return days >= 365 ? (days / 365).toFixed(1) + "年" : Math.max(1, Math.round(days / 30)) + "个月";
+    }
+    function showToast(msg) {
+      if (!toastEl) {
+        toastEl = document.createElement("div");
+        toastEl.className = "mkt-toast";
+        toastEl.hidden = true;
+        document.body.appendChild(toastEl);
+      }
+      toastEl.textContent = msg;
+      toastEl.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toastEl.hidden = true; }, 1600);
+    }
+    function loadStIdx() {
+      if (!stIdxPromise) {
+        stIdxPromise = fetch("/station-index.json").then(function (r) { return r.json(); }).then(function (doc) {
+          var byDom = {};
+          var rows = Array.isArray(doc.rows) ? doc.rows : [];
+          for (var i = 0; i < rows.length; i++) byDom[rows[i].d] = rows[i];
+          doc.byDom = byDom;
+          return doc;
+        });
+      }
+      return stIdxPromise;
+    }
+    function loadSearchIdx() {
+      if (!searchIdxPromise) {
+        searchIdxPromise = fetch("/search-index.json").then(function (r) { return r.json(); });
+      }
+      return searchIdxPromise;
+    }
+    function loadEntity(row) {
+      if (!row || !row.shd) return Promise.resolve(null);
+      if (!shardCache[row.shd]) {
+        shardCache[row.shd] = fetch("/shards/" + row.shd + ".json").then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
+      }
+      return shardCache[row.shd].then(function (bucket) { return (bucket && bucket[row.d]) || null; });
+    }
+    function ensurePop() {
+      if (!popEl) {
+        popEl = document.createElement("div");
+        popEl.className = "mkt-pop";
+        popEl.hidden = true;
+        document.body.appendChild(popEl);
+      }
+      return popEl;
+    }
+    function closePop() { if (popEl) popEl.hidden = true; }
+    function ensureModal() {
+      if (!modalBg) {
+        modalBg = document.createElement("div");
+        modalBg.className = "mkt-modal-bg";
+        modalBg.hidden = true;
+        modalBg.addEventListener("click", function (e) { if (e.target === modalBg) closeModal(); });
+        document.body.appendChild(modalBg);
+      }
+      return modalBg;
+    }
+    function closeModal() { if (modalBg) modalBg.hidden = true; }
+    function openModal(title, sub, bodyHtml, footHtml) {
+      closePop();
+      var bg = ensureModal();
+      bg.innerHTML =
+        '<div class="mkt-modal" role="dialog" aria-modal="true">' +
+        '<div class="mkt-modal-h"><div><strong>' + escH(title) + '</strong>' + (sub ? '<div class="muted" style="font-size:12px;margin-top:2px">' + escH(sub) + '</div>' : '') + '</div>' +
+        '<button type="button" class="mkt-abtn" data-mkt-close="1">关闭 ✕</button></div>' +
+        '<div class="mkt-modal-b" id="mkt-modal-b">' + bodyHtml + '</div>' +
+        (footHtml ? '<div class="mkt-modal-f">' + footHtml + '</div>' : '') +
+        '</div>';
+      bg.hidden = false;
+      var cb = bg.querySelector('[data-mkt-close]');
+      if (cb) cb.addEventListener("click", closeModal);
+      return bg;
+    }
+
+    function renderFpSvg(d7) {
+      var arr = Array.isArray(d7) && d7.length === 7 ? d7 : [50, 50, 50, 50, 50, 100, 70];
+      var out = [];
+      for (var i = 0; i < 7; i++) {
+        var v = Math.max(0, Math.min(100, Number(arr[i]) || 0));
+        var h = Math.max(2, Math.round(v / 100 * 16));
+        var col = v >= 90 ? "#22c55e" : (v >= 60 ? "#3662e3" : "#f59e0b");
+        out.push('<rect x="' + (i * 6 + 1) + '" y="' + (17 - h) + '" width="4.5" height="' + h + '" rx="1.2" fill="' + col + '"/>');
+      }
+      return '<svg class="mkt-fp" viewBox="0 0 44 18" aria-hidden="true">' + out.join("") + '</svg>';
+    }
+    function renderHbStrip(hb) {
+      var s = String(hb || "............");
+      var out = [];
+      for (var i = 0; i < 12; i++) {
+        var c = s.charAt(i);
+        var cls = (c === "o" || c === "s" || c === "x" || c === "l" || c === "e") ? c : "n";
+        out.push('<i class="mkt-hb-b ' + cls + '"></i>');
+      }
+      return '<div class="mkt-hb-strip">' + out.join("") + '</div>';
+    }
+    function getOfficial(doc, canon) {
+      var o = doc && doc.official && doc.official[canon];
+      if (Array.isArray(o) && o.length >= 2) return o;
+      return FLAG_OFFICIAL[canon] || [20.0, 100.0];
+    }
+
+    // Shared 5 Cell-Level Primitives (callable on /, /stations/, /site/*/)
+    var activeModelIdx = 0;
+    function activeCanon(doc) {
+      var fl = (doc && doc.flagships) || Object.keys(FLAG_OFFICIAL);
+      return fl[activeModelIdx] || fl[0] || "claude-sonnet-5-5";
+    }
+    function openPopover(dom, anchorEl) {
+      closeModal();
+      var pop = ensurePop();
+      pop.innerHTML = '<div class="muted">正在加载站点实体…</div>';
+      pop.hidden = false;
+      var rect = anchorEl ? anchorEl.getBoundingClientRect() : { left: 40, bottom: 120 };
+      var left = Math.min(window.innerWidth - 426, Math.max(12, rect.left - 20));
+      var top = Math.min(window.innerHeight - 320, Math.max(66, rect.bottom + 8));
+      pop.style.left = left + "px";
+      pop.style.top = top + "px";
+      loadStIdx().then(function (doc) {
+        var row = doc.byDom[dom];
+        if (!row) { pop.innerHTML = '<div class="muted">未找到该站点档案</div>'; return; }
+        return loadEntity(row).then(function (ent) {
+          var nm = row.n || row.d;
+          var grps = (ent && ent.grps) || [];
+          var grpHtml = grps.length ? grps.slice(0, 8).map(function (g) {
+            return '<span class="mkt-tag ' + (g.k ? "warn" : "blue") + '">' + escH(g.n) + ' ×' + g.r + (g.k ? ' ⚠' : '') + '</span>';
+          }).join(" ") : '<span class="muted">单默认分组</span>';
+          var epHtml = (ent && ent.ep && ent.ep.length) ? ent.ep.join(" · ") : "OpenAI 兼容";
+          pop.innerHTML =
+            '<div class="mkt-pop-h"><div><strong style="font-size:15px">' + escH(nm) + '</strong> ' +
+            '<span class="mkt-tag ' + (row.sc >= 70 ? "ok" : (row.sc >= 55 ? "warn" : "bad")) + '">' + escH(row.g) + '·' + row.sc + '</span>' +
+            '<div class="mono muted" style="font-size:11.5px;margin-top:2px">https://' + escH(dom) + '</div></div>' +
+            '<button type="button" class="mkt-abtn" data-pop-close="1">✕</button></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px">' +
+            '<button type="button" class="mkt-abtn" data-pop-cp="https://' + escH(dom) + '">复制接口地址</button>' +
+            '<span class="mkt-tag blue">流量 ' + escH(fmtRank(row.tr)) + '</span>' +
+            '<span class="mkt-tag mute">站龄 ' + escH(fmtAge(row.age)) + '</span>' +
+            (row.tp != null ? '<span class="mkt-tag mute">充值 ¥' + row.tp + '/$1</span>' : '') +
+            '</div>' +
+            '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:5px"><strong>真实内部自分组（共 ' + grps.length + ' 组）</strong></div>' +
+            '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px">' + grpHtml + '</div>' +
+            '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:10px">协议支持：' + escH(epHtml) + '</div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--line)">' +
+            '<div style="display:flex;gap:6px">' +
+            '<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="' + escH(dom) + '">完整计价</button>' +
+            '<button type="button" class="mkt-abtn" data-mkt-open="health" data-dom="' + escH(dom) + '">7维与心跳</button>' +
+            '</div>' +
+            '<a class="mkt-abtn go" href="/site/' + escH(dom) + '/" style="display:inline-flex;align-items:center">完整档案页 →</a></div>';
+          pop.querySelector("[data-pop-close]").addEventListener("click", closePop);
+          var cp = pop.querySelector("[data-pop-cp]");
+          if (cp) cp.addEventListener("click", function () { copyText(cp.getAttribute("data-pop-cp")); showToast("已复制接口地址"); });
+        });
+      });
+    }
+
+    function openPricingModal(dom) {
+      openModal("完整计价与分组建模", dom, '<div class="muted">正在加载站点分组与价目模型…</div>', "");
+      loadStIdx().then(function (doc) {
+        var row = doc.byDom[dom];
+        if (!row) return;
+        return loadEntity(row).then(function (ent) {
+          var canon = activeCanon(doc);
+          var off = getOfficial(doc, canon);
+          var offIn = off[0], offOut = off[1], offBlend = offIn * 0.7 + offOut * 0.3;
+          var fsHit = null;
+          if (Array.isArray(row.fs)) {
+            for (var i = 0; i < row.fs.length; i++) if (row.fs[i][0] === activeModelIdx) { fsHit = row.fs[i]; break; }
+          }
+          var pxHit = null;
+          if (ent && Array.isArray(ent.px)) {
+            for (var j = 0; j < ent.px.length; j++) if (ent.px[j][0] === canon) { pxHit = ent.px[j]; break; }
+            if (!pxHit && ent.px.length) { pxHit = ent.px[0]; canon = pxHit[0]; }
+          }
+          var baseIn = fsHit ? fsHit[1] : (pxHit ? pxHit[1] : offIn * (row.off ? row.off / 100 : 0.35));
+          var baseOut = fsHit ? fsHit[2] : (pxHit ? pxHit[2] : offOut * (row.off ? row.off / 100 : 0.35));
+          var baseCache = (pxHit && pxHit[3]) ? pxHit[3] : +(baseIn * 0.1).toFixed(4);
+          var grps = (ent && ent.grps && ent.grps.length) ? ent.grps : [{ n: "default", r: 1, s: 1, k: 0, b: "常规", t: "" }];
+          var selIdx = 0, rounds = 50, cachePct = 70;
+          var baseRatio = grps[0].r > 0 ? grps[0].r : 1;
+
+          function renderInner() {
+            var g = grps[selIdx] || grps[0];
+            var scale = baseRatio > 0 ? (g.r / baseRatio) : 1;
+            var sIn = baseIn * scale, sOut = baseOut * scale, sCache = baseCache * scale;
+            var sBlend = sIn * 0.7 + sOut * 0.3;
+            var mul = offBlend > 0 ? sBlend / offBlend : 1;
+            var savePct = Math.round((1 - mul) * 100);
+            var mIn = (rounds * 30 * 2400) / 1e6;
+            var mOut = (rounds * 30 * 600) / 1e6;
+            var offMon = mIn * offIn + mOut * offOut;
+            var stMon = mIn * sIn * (1 - (cachePct / 100) * 0.78) + mOut * sOut;
+            var monSave = offMon > 0 ? Math.round((1 - stMon / offMon) * 100) : 0;
+
+            var grpBtns = grps.slice(0, 12).map(function (it, idx) {
+              return '<button type="button" class="mkt-grp-btn' + (idx === selIdx ? " on" : "") + (it.k ? " risk" : "") + '" data-pg="' + idx + '">' +
+                '<span class="mono">' + escH(it.n) + '</span><span class="mkt-tag ' + (it.k ? "warn" : "blue") + '">×' + it.r + '</span>' +
+                (it.k ? '<span style="color:var(--warn)">⚠</span>' : '') + '</button>';
+            }).join("");
+
+            var html =
+              '<div><div style="font-size:12px;font-weight:700;color:var(--ink3);margin-bottom:6px">① 切该站真实内部自分组（共 ' + grps.length + ' 组 · 充值口径 ' + (row.tp != null ? ("¥" + row.tp + "/$1") : "未公开") + '）</div>' +
+              '<div class="mkt-grp-grid">' + grpBtns + '</div>' +
+              (g.k ? '<div style="margin-top:6px;font-size:12px;color:var(--warn)">提醒：分组 <code>' + escH(g.n) + '</code> 含特惠/逆向标记（' + escH(g.b) + '），主力生产建议优先选常规按量组。</div>' : '') +
+              '</div>' +
+              '<table class="mkt-ptbl"><thead><tr><th>计价项目（' + escH(canon) + ' · ' + escH(g.n) + '）</th><th>本站实付</th><th>官方参考</th><th>相对折算</th></tr></thead><tbody>' +
+              '<tr><td>输入价格（每百万 token）</td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sIn) + '</td><td class="mono">' + fmtMoney(offIn) + '</td><td class="mono">×' + (offIn > 0 ? (sIn / offIn).toFixed(2) : "—") + '</td></tr>' +
+              '<tr><td>输出价格（每百万 token）</td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sOut) + '</td><td class="mono">' + fmtMoney(offOut) + '</td><td class="mono">×' + (offOut > 0 ? (sOut / offOut).toFixed(2) : "—") + '</td></tr>' +
+              '<tr><td>缓存读取（长对话命中）</td><td class="mono" style="color:var(--accent);font-weight:700">' + fmtMoney(sCache) + '</td><td class="mono">' + fmtMoney(offIn * 0.1) + '</td><td class="mono">约 1 折读取</td></tr>' +
+              '<tr><td><strong>7:2:1 综合折合</strong></td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sBlend) + '</td><td class="mono">' + fmtMoney(offBlend) + '</td><td><span class="mkt-tag ' + (savePct >= 0 ? "ok" : "bad") + '">' + (savePct >= 0 ? ("省 " + savePct + "% · ×" + mul.toFixed(2)) : ("高 " + (-savePct) + "%")) + '</span></td></tr>' +
+              '</tbody></table>' +
+              '<div class="mkt-sim-box">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+              '<strong>② 单站实时月费模拟（每天 ' + rounds + ' 轮）</strong>' +
+              '<div class="mkt-seg">' +
+              [0, 50, 70].map(function (c) { return '<button type="button" class="' + (cachePct === c ? "on" : "") + '" data-pc="' + c + '">缓存 ' + c + '%</button>'; }).join("") +
+              '</div></div>' +
+              '<input type="range" min="10" max="200" step="10" value="' + rounds + '" id="mkt-sim-rng" style="width:100%;accent-color:var(--accent)">' +
+              '<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-top:8px"><span class="muted">官方 API 月账单</span><strong class="mono">' + fmtMoney(offMon) + ' / 月</strong></div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px"><span><strong>' + escH(row.n || dom) + '（' + escH(g.n) + '）</strong>预估实付</span><span><span class="mkt-tag ok">省 ' + monSave + '%</span> <strong class="mono" style="font-size:16px;color:var(--ok);margin-left:6px">' + fmtMoney(stMon) + ' / 月</strong></span></div>' +
+              '</div>';
+            var mb = document.getElementById("mkt-modal-b");
+            if (!mb) return;
+            mb.innerHTML = html;
+            mb.querySelectorAll("[data-pg]").forEach(function (b) { b.addEventListener("click", function () { selIdx = Number(b.getAttribute("data-pg")); renderInner(); }); });
+            mb.querySelectorAll("[data-pc]").forEach(function (b) { b.addEventListener("click", function () { cachePct = Number(b.getAttribute("data-pc")); renderInner(); }); });
+            var rng = mb.querySelector("#mkt-sim-rng");
+            if (rng) rng.addEventListener("input", function () { rounds = Number(rng.value); renderInner(); });
+          }
+          openModal((row.n || dom) + " · 完整计价与内部分组建模", "https://" + dom + " · 清洗后人民币实付口径（未计入充值卡密折扣）", "", '<a href="/site/' + escH(dom) + '/">查看全部 ' + row.mc + ' 款模型完整价目 →</a><button type="button" class="mkt-abtn go" data-mkt-open="setup" data-dom="' + escH(dom) + '">30 秒接入此站</button>');
+          renderInner();
+        });
+      });
+    }
+
+    function openHealthModal(dom) {
+      openModal("可用性心跳与 7 维评分拆解", dom, '<div class="muted">正在加载逐点心跳与 7 维数据…</div>', "");
+      loadStIdx().then(function (doc) {
+        var row = doc.byDom[dom];
+        if (!row) return;
+        return loadEntity(row).then(function (ent) {
+          var hb2 = (ent && ent.hb2) || [];
+          var hb0 = (ent && ent.hb0) || [];
+          var useL2 = hb2.length > 0;
+          var ticks = useL2 ? hb2 : hb0;
+          var maxMs = 1000;
+          for (var i = 0; i < ticks.length; i++) {
+            var msv = useL2 ? ticks[i][2] : ticks[i][2];
+            if (msv && msv > maxMs) maxMs = msv;
+          }
+          var bars = ticks.map(function (tk, idx) {
+            var ms = tk[2];
+            var ok = useL2 ? (tk[0] !== "x") : Boolean(tk[0]);
+            var h = ms ? Math.max(8, Math.round(ms / maxMs * 66)) : 10;
+            var x = 8 + idx * 34;
+            var fill = !ok ? "#ef4444" : (useL2 ? (tk[0] === "s" ? "#f59e0b" : "#22c55e") : "#3662e3");
+            var lbl = !ok ? "失败" : (ms ? (ms >= 1000 ? (ms / 1000).toFixed(1) + "s" : ms + "ms") : "—");
+            return '<rect x="' + x + '" y="' + (80 - h) + '" width="22" height="' + h + '" rx="4" fill="' + fill + '"/>' +
+              '<text x="' + (x + 11) + '" y="' + (76 - h) + '" text-anchor="middle" font-size="8.5" fill="#64748b" font-family="monospace">' + lbl + '</text>' +
+              '<text x="' + (x + 11) + '" y="94" text-anchor="middle" font-size="8.5" fill="#94a3b8">#' + (idx + 1) + '</text>';
+          }).join("");
+          var svgBlock = ticks.length
+            ? '<svg viewBox="0 0 ' + Math.max(240, ticks.length * 34 + 16) + ' 102" style="width:100%;height:112px;display:block;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:6px">' + bars + '</svg>'
+            : '<div class="muted">暂无逐点心跳记录，仅保留最近刷新状态。</div>';
+
+          var d7 = (ent && ent.d7) || row.d7 || [50, 50, 50, 50, 50, 100, 70];
+          var med = (ent && ent.med) || doc.med7 || DIM_MED_DEF;
+          var dimRows = DIM_LABELS.map(function (lbl, idx) {
+            var v = d7[idx] != null ? d7[idx] : 50;
+            var mv = med[idx] != null ? med[idx] : 50;
+            var col = v >= 90 ? "#22c55e" : (v >= 60 ? "#3662e3" : "#f59e0b");
+            return '<div class="mkt-dim-row"><span>' + lbl + '</span><div class="mkt-dim-t"><div class="mkt-dim-f" style="width:' + v + '%;background:' + col + '"></div><i style="position:absolute;left:' + mv + '%;top:0;bottom:0;width:2px;background:var(--ink);opacity:.45"></i></div><strong class="mono">' + v + '</strong></div>';
+          }).join("");
+
+          var proofHtml = (ent && ent.v) ? (
+            '<div style="padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:12px">' +
+            '<strong>外部/实测证据（' + escH(ent.v.src) + ' · ' + escH(ent.v.dt) + '）</strong>' +
+            '<div style="margin-top:4px;color:var(--ink2)">' + escH(ent.v.sum || "") + '</div>' +
+            (ent.v.url ? '<a href="' + escH(ent.v.url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:4px">查看原始证明链接 ↗</a>' : '') +
+            '</div>'
+          ) : "";
+
+          var body =
+            '<div><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+            '<strong>' + (useL2 ? "L2 盲测逐点延迟柱图（真模型实测）" : "L0 控制面近 12 次接口巡检（非对话实测）") + '</strong>' +
+            '<span class="mkt-tag ' + (useL2 ? (row.vl === "L2!" ? "bad" : "ok") : "blue") + '">' + (useL2 ? "L2 盲测" : "L0 公开巡检") + '</span></div>' +
+            svgBlock + '</div>' +
+            '<div><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>七维公开信号拆解（竖线 = 全网中位）</strong><span class="mkt-tag ok">' + escH(row.g) + ' 级 · ' + row.sc + ' 分</span></div>' +
+            dimRows +
+            '<div class="muted" style="font-size:11.5px;margin-top:6px">' + escH((ent && ent.cap) || "仅抓取公开报价，未人工实测（最高 B 级 74 分）") + '</div></div>' +
+            proofHtml;
+          openModal((row.n || dom) + " · 可用性与 7 维评分诊断", "https://" + dom + " · 严格区分 L2 真对话盲测与 L0 公开接口巡检", body,
+            '<a href="/site/' + escH(dom) + '/">进入完整站点档案 →</a><button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(dom) + '">带我的 Key 现场实测</button>');
+        });
+      });
+    }
+
+    function openSetupModal(dom) {
+      loadStIdx().then(function (doc) {
+        var row = doc.byDom[dom] || { d: dom, n: dom };
+        var canon = activeCanon(doc);
+        var cli = "Cherry Studio";
+        function snippet(c) {
+          if (c === "Claude Code") return 'export ANTHROPIC_BASE_URL="https://' + dom + '"\nexport ANTHROPIC_AUTH_TOKEN="sk-换成你的令牌"\nclaude --model ' + canon;
+          if (c === "Cursor") return "OpenAI Base URL：https://" + dom + "/v1\nAPI Key：sk-换成你的令牌\n自定义模型名：" + canon;
+          if (c === "cURL 测速") return 'curl -sS https://' + dom + '/v1/chat/completions \\\n  -H "Authorization: Bearer $API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model":"' + canon + '","messages":[{"role":"user","content":"ping"}]}\'';
+          return "提供商类型：OpenAI 兼容\nAPI 地址：https://" + dom + "\nAPI 密钥：sk-换成你的令牌\n模型名称：" + canon;
+        }
+        function render() {
+          var mb = document.getElementById("mkt-modal-b");
+          if (!mb) return;
+          mb.innerHTML =
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<div class="mkt-seg">' + ["Cherry Studio", "Claude Code", "Cursor", "cURL 测速"].map(function (c) {
+              return '<button type="button" class="' + (cli === c ? "on" : "") + '" data-sc="' + c + '">' + c + '</button>';
+            }).join("") + '</div>' +
+            '<button type="button" class="mkt-abtn go" id="mkt-sc-cp">一键复制配置</button></div>' +
+            '<pre class="mkt-term" id="mkt-sc-pre">' + escH(snippet(cli)) + '</pre>' +
+            '<div class="muted" style="font-size:12px">安全提示：首次使用任何中转站建议首充不超过 ¥10，并优先小额实测核对真实账单。</div>';
+          mb.querySelectorAll("[data-sc]").forEach(function (b) { b.addEventListener("click", function () { cli = b.getAttribute("data-sc"); render(); }); });
+          mb.querySelector("#mkt-sc-cp").addEventListener("click", function () { copyText(snippet(cli)); showToast("配置已复制"); });
+        }
+        openModal((row.n || dom) + " · 30 秒接入配置", "目标模型：" + canon, "", '<a href="https://' + escH(dom) + '/" target="_blank" rel="nofollow noopener">打开中转站官网 ↗</a><a href="/site/' + escH(dom) + '/">查看完整档案 →</a>');
+        render();
+      });
+    }
+
+    function openTestTerminal(dom) {
+      loadStIdx().then(function (doc) {
+        var row = doc.byDom[dom] || { d: dom, n: dom };
+        var canon = activeCanon(doc);
+        var body =
+          '<div class="mkt-term">' +
+          '<div class="mkt-term-in">' +
+          '<input type="password" id="mkt-tk-key" placeholder="粘贴小额临时 API Key（sk-...），仅内存转发不落盘">' +
+          '<input type="text" id="mkt-tk-mdl" value="' + escH(canon) + '" style="flex:0 0 185px">' +
+          '<button type="button" class="mkt-abtn go" id="mkt-tk-run">发起实测</button>' +
+          '</div>' +
+          '<div class="mkt-term-log" id="mkt-tk-log">$ ready — 目标站 https://' + escH(dom) + '\n提示：在线检测经开源 Cloudflare Pages Function 无状态转发，不存 Key、不落盘；也可直接前往完整验真台做批量模型与智商盲测。</div>' +
+          '</div>';
+        openModal((row.n || dom) + " · 现场测 Key 终端", "实时测试连通性、首字延迟与真实返回模型", body,
+          '<a href="/verify/?site=' + encodeURIComponent(dom) + '">前往完整验真台（支持上传 .env/.json 批量测）→</a>');
+        var runBtn = document.getElementById("mkt-tk-run");
+        if (runBtn) runBtn.addEventListener("click", function () {
+          var key = (document.getElementById("mkt-tk-key").value || "").trim();
+          var mdl = (document.getElementById("mkt-tk-mdl").value || canon).trim();
+          var log = document.getElementById("mkt-tk-log");
+          if (!key) { log.textContent = "! 请先粘贴一把小额临时 API Key（或点下方前往完整验真台）"; return; }
+          log.textContent = "$ POST /api/verify -> https://" + dom + " (" + mdl + ") ...";
+          var t0 = Date.now();
+          fetch("/api/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ base_url: "https://" + dom, api_key: key, model: mdl, action: "ping" })
+          }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, st: r.status, j: j }; }); })
+            .then(function (res) {
+              var ms = Date.now() - t0;
+              log.textContent = "$ HTTP " + res.st + " (" + ms + "ms)\n" + JSON.stringify(res.j, null, 2);
+            }).catch(function () {
+              log.textContent = "! 当前为静态本地预览，无边缘 /api/verify 运行时。\n可点击下方链接前往生产环境 /verify/ 完整验真台或复制 cURL 在本机运行。";
+            });
+        });
+      });
+    }
+
+    // Global delegated triggers for [data-mkt-open] (works across /, /stations/, /site/*/)
+    document.addEventListener("click", function (e) {
+      var trg = e.target.closest("[data-mkt-open]");
+      if (trg) {
+        e.preventDefault();
+        var kind = trg.getAttribute("data-mkt-open");
+        var dom = trg.getAttribute("data-dom");
+        if (!dom) return;
+        if (kind === "pop") openPopover(dom, trg);
+        else if (kind === "price") openPricingModal(dom);
+        else if (kind === "health") openHealthModal(dom);
+        else if (kind === "setup") openSetupModal(dom);
+        else if (kind === "term") openTestTerminal(dom);
+        return;
+      }
+      if (popEl && !popEl.hidden && !e.target.closest(".mkt-pop")) closePop();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { closePop(); closeModal(); }
+    });
+
+    // ---------- Homepage Full-Width Interactive Market Workbench (#mkt-app)
+    var mktApp = document.getElementById("mkt-app");
+    if (mktApp) {
+      var mState = {
+        brand: "all",
+        mid: 0,
+        sort: "score",
+        q: "",
+        onlyL2: false,
+        onlyClean: false,
+        page: 1,
+        pageSize: 15,
+        cmp: [],
+        pins: [],
+        hiddenCols: {}
+      };
+      try { mState.pins = JSON.parse(localStorage.getItem("mkt_pins") || "[]") || []; } catch (e) {}
+      try { mState.cmp = JSON.parse(localStorage.getItem("mkt_cmp") || "[]") || []; } catch (e) {}
+      var stDoc = null;
+
+      function savePrefs() {
+        try { localStorage.setItem("mkt_pins", JSON.stringify(mState.pins.slice(0, 12))); } catch (e) {}
+        try { localStorage.setItem("mkt_cmp", JSON.stringify(mState.cmp.slice(0, 4))); } catch (e) {}
+      }
+      function updateCtxBar() {
+        var chips = document.getElementById("mkt-cmp-chips");
+        var go = document.getElementById("mkt-cmp-go");
+        if (!chips || !go) return;
+        if (!mState.cmp.length) {
+          chips.innerHTML = '点击任意行「+对比」加入同屏 PK，免登录即用' + (mState.pins.length ? (' · 已固定置顶 <b>' + mState.pins.length + '</b> 家') : '');
+          go.href = "/compare/";
+          return;
+        }
+        chips.innerHTML = mState.cmp.map(function (d) {
+          var nm = (stDoc && stDoc.byDom[d] && stDoc.byDom[d].n) || d;
+          return '<span class="mkt-chip-rm">' + escH(nm) + ' <button type="button" data-mkt-rmcmp="' + escH(d) + '">×</button></span>';
+        }).join(" ");
+        go.href = "/compare/?s=" + encodeURIComponent(mState.cmp.join(","));
+      }
+
+      function renderMarketRows() {
+        if (!stDoc) return;
+        activeModelIdx = mState.mid;
+        var canon = activeCanon(stDoc);
+        var off = getOfficial(stDoc, canon);
+        var offBlend = off[0] * 0.7 + off[1] * 0.3;
+        var q = mState.q.trim().toLowerCase();
+        var matched = [];
+        for (var i = 0; i < stDoc.rows.length; i++) {
+          var r = stDoc.rows[i];
+          if (r.ver && FLAGGED_VER[r.ver] && !mState.onlyL2) continue;
+          var cell = null;
+          if (Array.isArray(r.fs)) {
+            for (var k = 0; k < r.fs.length; k++) if (r.fs[k][0] === mState.mid) { cell = r.fs[k]; break; }
+          }
+          if (!cell) continue;
+          if (mState.onlyL2 && r.vl === "L0") continue;
+          if (mState.onlyClean && r.cg > 0) continue;
+          if (q) {
+            var hay = (r.d + " " + (r.n || "") + " " + (r.tg || []).join(" ")).toLowerCase();
+            if (hay.indexOf(q) === -1) continue;
+          }
+          var blend = cell[1] * 0.7 + cell[2] * 0.3;
+          matched.push({ r: r, pi: cell[1], po: cell[2], blend: blend, pin: mState.pins.indexOf(r.d) !== -1 });
+        }
+        matched.sort(function (a, b) {
+          if (a.pin !== b.pin) return a.pin ? -1 : 1;
+          if (mState.sort === "price") return a.blend - b.blend;
+          if (mState.sort === "traffic") return (a.r.tr || 9e9) - (b.r.tr || 9e9);
+          if (mState.sort === "cache") return (b.r.chr != null ? b.r.chr : -1) - (a.r.chr != null ? a.r.chr : -1);
+          return (b.r.sc || 0) - (a.r.sc || 0);
+        });
+        var total = matched.length;
+        var pages = Math.max(1, Math.ceil(total / mState.pageSize));
+        if (mState.page > pages) mState.page = pages;
+        var start = (mState.page - 1) * mState.pageSize;
+        var slice = matched.slice(start, start + mState.pageSize);
+        var cntEl = document.getElementById("mkt-count");
+        if (cntEl) cntEl.textContent = total.toLocaleString() + " 家中转站支持 " + canon;
+
+        var body = document.getElementById("mkt-body");
+        if (!slice.length) {
+          body.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">当前筛选条件下暂无匹配站点，可尝试取消勾选筛选条件。</td></tr>';
+        } else {
+          body.innerHTML = slice.map(function (item) {
+            var r = item.r;
+            var nm = r.n || r.d;
+            var mul = offBlend > 0 ? item.blend / offBlend : 1;
+            var save = Math.round((1 - mul) * 100);
+            var isCmp = mState.cmp.indexOf(r.d) !== -1;
+            var isPin = item.pin;
+            var rowCls = r.vl === "L2!" ? "is-warn" : (isPin ? "is-pin" : (isCmp ? "is-cmp" : ""));
+            var scCls = r.sc >= 70 ? "ok" : (r.sc >= 55 ? "warn" : "bad");
+            var vTag = r.vl === "L2+" ? '<span class="mkt-tag ok">L2 实测</span>' : (r.vl === "L2!" ? '<span class="mkt-tag bad">L2 预警</span>' : '<span class="mkt-tag mute">L0 报价</span>');
+            var diffH = save >= 0 ? '<span class="mkt-save">↓省' + save + '%</span>' : '<span class="mkt-over">↑高' + (-save) + '%</span>';
+            var hbPct = r.up7 != null ? r.up7 : (r.up != null ? Math.round(r.up) : 100);
+            var hbLbl = r.vl !== "L0" ? "L2 盲测" : "L0 巡检";
+            var latH = (r.vl !== "L0" && r.ms)
+              ? '<span class="mkt-ul ' + (r.ms < 5000 ? "ok" : (r.ms < 15000 ? "warn" : "bad")) + '">' + (r.ms / 1000).toFixed(1) + 's</span><span class="mkt-ksub">L2 首字</span>'
+              : (r.ms ? '<span class="mkt-ul mute">' + r.ms + 'ms</span><span class="mkt-ksub">L0 控制面</span>' : '<span class="mkt-ul mute">—</span><span class="mkt-ksub">待采集</span>');
+            var spdH = r.tps != null
+              ? '<span class="mkt-ul ok">' + r.tps + ' t/s</span><span class="mkt-ksub">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + '</span>'
+              : '<span class="mkt-ul ' + (r.tr ? "blue" : "mute") + '">' + escH(fmtRank(r.tr)) + '</span><span class="mkt-ksub">' + escH(fmtAge(r.age)) + ' · ' + r.mc + '模</span>';
+            var chrH = r.chr != null
+              ? '<span class="mkt-ul blue">' + r.chr + '%</span><span class="mkt-ksub">真实命中</span>'
+              : '<span class="mkt-ul mute">待实测</span><span class="mkt-ksub">未盲测</span>';
+            var evH = '<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="' + escH(r.d) + '">在线</button>' +
+              '<button type="button" class="mkt-ev ' + (r.stab >= 95 ? "ok" : "") + '" data-mkt-open="health" data-dom="' + escH(r.d) + '">' + (r.stab >= 95 ? "稳价" : "调价") + '</button>' +
+              (r.iq ? '<button type="button" class="mkt-ev ' + (r.vl === "L2!" ? "bad" : "ok") + '" data-mkt-open="health" data-dom="' + escH(r.d) + '">智' + escH(r.iq) + '</button>' : '');
+            return '<tr class="' + rowCls + '" data-mkt-row="' + escH(r.d) + '">' +
+              '<td><div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
+              '<span class="mkt-tag ' + scCls + '">' + escH(r.g) + '·' + r.sc + '</span>' + vTag +
+              '<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '" title="站点详情与内部分组">i</button></div>' +
+              '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (r.cg ? ' ⚠含特惠' : '') + '</div></td>' +
+              '<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
+              '<div><div class="mkt-px">' + fmtMoney(item.pi) + ' / ' + fmtMoney(item.po) + '</div><div class="mkt-px-sub"><s>官' + fmtMoney(offBlend) + '</s>' + diffH + '</div></div>' +
+              '<div class="mkt-mul"><small>折合</small>×' + mul.toFixed(2) + '</div></div></td>' +
+              '<td><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
+              '<div class="mkt-hb-top"><span>' + hbPct + '%</span><span style="color:var(--ink3);font-weight:500">' + hbLbl + '</span></div>' +
+              renderHbStrip(r.hb) + '</div></td>' +
+              '<td class="col-lat">' + latH + '</td>' +
+              '<td class="col-spd">' + spdH + '</td>' +
+              '<td class="col-chr">' + chrH + '</td>' +
+              '<td class="col-fp" data-mkt-open="health" data-dom="' + escH(r.d) + '">' + renderFpSvg(r.d7) + '</td>' +
+              '<td class="col-ev"><div class="mkt-ev-chips">' + evH + '</div></td>' +
+              '<td><div class="mkt-acts">' +
+              '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(r.d) + '">测Key</button>' +
+              '<button type="button" class="mkt-abtn ' + (isCmp ? "on" : "") + '" data-mkt-cmp="' + escH(r.d) + '">' + (isCmp ? "✓已加" : "+对比") + '</button>' +
+              '<button type="button" class="mkt-abtn ' + (isPin ? "pin-on" : "") + '" data-mkt-pin="' + escH(r.d) + '" title="固定置顶">' + (isPin ? "★" : "☆") + '</button>' +
+              '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(r.d) + '">接入</button>' +
+              '</div></td></tr>';
+          }).join("");
+        }
+
+        var piEl = document.getElementById("mkt-page-info");
+        if (piEl) piEl.textContent = "显示第 " + (total ? (start + 1) : 0) + " – " + Math.min(total, start + mState.pageSize) + " 家 / 共 " + total.toLocaleString() + " 家（第 " + mState.page + " / " + pages + " 页）";
+        var pg = document.getElementById("mkt-pager");
+        if (pg) {
+          pg.innerHTML =
+            '<button type="button" class="mkt-abtn" data-mkt-pg="' + Math.max(1, mState.page - 1) + '"' + (mState.page <= 1 ? " disabled" : "") + '>上一页</button>' +
+            '<button type="button" class="mkt-abtn" data-mkt-pg="' + Math.min(pages, mState.page + 1) + '"' + (mState.page >= pages ? " disabled" : "") + '>下一页</button>';
+        }
+        updateCtxBar();
+      }
+
+      // Wire Market Workbench controls
+      var bmore = document.getElementById("mkt-bmore");
+      if (bmore) bmore.addEventListener("click", function () {
+        var ex = mktApp.querySelectorAll("[data-mkt-bextra]");
+        var open = ex.length && ex[0].hidden;
+        ex.forEach(function (el) { el.hidden = !open; });
+        bmore.textContent = open ? "收起品牌 ⌃" : "全部品牌 +" + ex.length + " ⌄";
+      });
+      var mmore = document.getElementById("mkt-mmore");
+      if (mmore) mmore.addEventListener("click", function () {
+        openModal("全部模型系列快搜", "直连 search-index.json（8,800+ 型号），点任意型号直达比价页",
+          '<input type="text" class="mkt-q" id="mkt-am-q" placeholder="搜索任意型号，如 deepseek / claude / gpt / gemini / qwen…" style="width:100%">' +
+          '<div class="mkt-mdl-grid" id="mkt-am-grid"><div class="muted">正在加载模型目录…</div></div>', "");
+        loadSearchIdx().then(function (list) {
+          var qIn = document.getElementById("mkt-am-q");
+          var grid = document.getElementById("mkt-am-grid");
+          function draw(kw) {
+            var s = (kw || "").trim().toLowerCase();
+            var hits = [];
+            for (var i = 0; i < list.length && hits.length < 48; i++) {
+              if (!s || list[i].m.toLowerCase().indexOf(s) !== -1) hits.push(list[i]);
+            }
+            grid.innerHTML = hits.map(function (x) {
+              return '<a class="mkt-mdl-card" href="/model/' + escH(x.s) + '/"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escH(x.m) + '</span><span class="mkt-tag blue">' + x.n + '站</span></a>';
+            }).join("") || '<div class="muted">无匹配型号</div>';
+          }
+          draw("");
+          if (qIn) { qIn.focus(); qIn.addEventListener("input", function () { draw(qIn.value); }); }
+        });
+      });
+      var colsBtn = document.getElementById("mkt-cols-btn");
+      if (colsBtn) colsBtn.addEventListener("click", function () {
+        var defs = [
+          ["lat", "延迟（首字 / 控制面）"],
+          ["spd", "速度与全球流量排名"],
+          ["chr", "真缓存命中率"],
+          ["fp", "7 维评分微柱指纹"],
+          ["ev", "证据芯片（在线/稳价/智商）"]
+        ];
+        var html = '<div class="muted" style="font-size:12px">固定显示 4 核心列（站点实体、实付价/倍率、心跳健康、快捷操作），以下 5 列可按需勾选显隐：</div><div class="mkt-col-grid">' +
+          defs.map(function (d) {
+            var on = !mState.hiddenCols[d[0]];
+            return '<label class="mkt-col-opt"><span>' + d[1] + '</span><input type="checkbox" data-col-k="' + d[0] + '"' + (on ? " checked" : "") + '></label>';
+          }).join("") + '</div>';
+        var bg = openModal("列设置", "自定义市场表格显示维度", html, '<button type="button" class="mkt-abtn" id="mkt-col-rst">恢复默认</button><button type="button" class="mkt-abtn go" data-mkt-close="1">完成</button>');
+        var tbl = document.getElementById("mkt-tbl");
+        bg.querySelectorAll("[data-col-k]").forEach(function (chk) {
+          chk.addEventListener("change", function () {
+            var k = chk.getAttribute("data-col-k");
+            mState.hiddenCols[k] = !chk.checked;
+            if (tbl) tbl.classList.toggle("hide-" + k, !chk.checked);
+          });
+        });
+        var rst = bg.querySelector("#mkt-col-rst");
+        if (rst) rst.addEventListener("click", function () {
+          mState.hiddenCols = {};
+          if (tbl) defs.forEach(function (d) { tbl.classList.remove("hide-" + d[0]); });
+          bg.querySelectorAll("[data-col-k]").forEach(function (c) { c.checked = true; });
+        });
+      });
+      var legBtn = document.getElementById("mkt-legend-btn");
+      if (legBtn) legBtn.addEventListener("click", function () {
+        openModal("心跳块、证据等级与色彩图例", "所有公开数据严格分层，绝不拿控制面巡检冒充真对话实测",
+          '<div style="display:flex;flex-direction:column;gap:10px;font-size:13px">' +
+          '<div><i class="mkt-hb-b o" style="vertical-align:-2px;margin-right:6px"></i><strong>实心绿块（L2 实测正常）</strong>：真实模型盲测成功且首字 &lt; 15s</div>' +
+          '<div><i class="mkt-hb-b s" style="vertical-align:-2px;margin-right:6px"></i><strong>实心橙块（L2 偏慢）</strong>：实测成功但首字延迟 &gt; 15s</div>' +
+          '<div><i class="mkt-hb-b x" style="vertical-align:-2px;margin-right:6px"></i><strong>实心红块（L2 失败）</strong>：当次盲测报错或超时</div>' +
+          '<div><i class="mkt-hb-b l" style="vertical-align:-2px;margin-right:6px"></i><strong>蓝斜纹块（L0 控制面巡检）</strong>：仅定时拉取公开接口存活状态，不代表模型真伪或吐字速度</div>' +
+          '<div style="padding-top:8px;border-top:1px solid var(--line)"><strong>4 色语义规则</strong>：洋红锁价格与折合倍率；蓝锁操作与真缓存；绿锁省钱幅度与健康；琥珀/橙红锁固定置顶与降智预警。</div>' +
+          '</div>', '<button type="button" class="mkt-abtn go" data-mkt-close="1">我知道了</button>');
+      });
+
+      mktApp.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-mkt-brand]");
+        if (b) {
+          mState.brand = b.getAttribute("data-mkt-brand");
+          mktApp.querySelectorAll("[data-mkt-brand]").forEach(function (x) { x.classList.toggle("on", x === b); });
+          var mBtns = mktApp.querySelectorAll("[data-mkt-mid]");
+          var firstVis = null;
+          mBtns.forEach(function (mb) {
+            var ok = mState.brand === "all" || mb.getAttribute("data-mkt-fam") === mState.brand;
+            mb.hidden = !ok;
+            if (ok && !firstVis) firstVis = mb;
+          });
+          if (firstVis && mState.brand !== "all") {
+            mState.mid = Number(firstVis.getAttribute("data-mkt-mid"));
+            mBtns.forEach(function (x) { x.classList.toggle("on", x === firstVis); });
+          }
+          mState.page = 1;
+          renderMarketRows();
+          return;
+        }
+        var mb = e.target.closest("[data-mkt-mid]");
+        if (mb) {
+          mState.mid = Number(mb.getAttribute("data-mkt-mid"));
+          mktApp.querySelectorAll("[data-mkt-mid]").forEach(function (x) { x.classList.toggle("on", x === mb); });
+          mState.page = 1;
+          renderMarketRows();
+          return;
+        }
+        var sb = e.target.closest("#mkt-sort button");
+        if (sb) {
+          mState.sort = sb.getAttribute("data-sort");
+          mktApp.querySelectorAll("#mkt-sort button").forEach(function (x) { x.classList.toggle("on", x === sb); });
+          mState.page = 1;
+          renderMarketRows();
+          return;
+        }
+        var cmpB = e.target.closest("[data-mkt-cmp]");
+        if (cmpB) {
+          var d = cmpB.getAttribute("data-mkt-cmp");
+          var ix = mState.cmp.indexOf(d);
+          if (ix !== -1) mState.cmp.splice(ix, 1);
+          else if (mState.cmp.length < 4) mState.cmp.push(d);
+          else showToast("同屏对比最多选 4 家");
+          savePrefs();
+          renderMarketRows();
+          return;
+        }
+        var rmB = e.target.closest("[data-mkt-rmcmp]");
+        if (rmB) {
+          var rd = rmB.getAttribute("data-mkt-rmcmp");
+          mState.cmp = mState.cmp.filter(function (x) { return x !== rd; });
+          savePrefs();
+          renderMarketRows();
+          return;
+        }
+        var pinB = e.target.closest("[data-mkt-pin]");
+        if (pinB) {
+          var pd = pinB.getAttribute("data-mkt-pin");
+          var pix = mState.pins.indexOf(pd);
+          if (pix !== -1) mState.pins.splice(pix, 1);
+          else mState.pins.unshift(pd);
+          savePrefs();
+          renderMarketRows();
+          return;
+        }
+        var pgB = e.target.closest("[data-mkt-pg]");
+        if (pgB && !pgB.disabled) {
+          mState.page = Number(pgB.getAttribute("data-mkt-pg"));
+          renderMarketRows();
+        }
+      });
+      var mq = document.getElementById("mkt-q");
+      if (mq) mq.addEventListener("input", function () { mState.q = mq.value; mState.page = 1; renderMarketRows(); });
+      var l2c = document.getElementById("mkt-only-l2");
+      if (l2c) l2c.addEventListener("change", function () {
+        mState.onlyL2 = l2c.checked;
+        document.getElementById("mkt-l2-lbl").classList.toggle("on", l2c.checked);
+        mState.page = 1;
+        renderMarketRows();
+      });
+      var clc = document.getElementById("mkt-only-clean");
+      if (clc) clc.addEventListener("change", function () {
+        mState.onlyClean = clc.checked;
+        document.getElementById("mkt-clean-lbl").classList.toggle("on", clc.checked);
+        mState.page = 1;
+        renderMarketRows();
+      });
+
+      loadStIdx().then(function (doc) { stDoc = doc; renderMarketRows(); }).catch(function () {});
+    }
+
+    // ---------- /stations/ Index-Backed Tail Hydration (replaces 7.6 MB inline HTML dump)
+    var stMore = document.querySelector("[data-st-idx-more]");
+    if (stMore) {
+      var stTbl = document.getElementById(stMore.getAttribute("data-st-idx-more"));
+      var stBody = stTbl && stTbl.tBodies[0];
+      var loaded = Number(stMore.getAttribute("data-loaded") || 60);
+      var cleanRows = null;
+
+      function rowHtmlFromIdx(r, rankNum) {
+        var nm = r.n || r.d;
+        var offTxt = r.off != null ? (r.off >= 100 ? ("官网 " + (r.off / 100).toFixed(1) + " 倍") : ("约 " + (r.off / 10).toFixed(1) + " 折")) : "暂无基线";
+        var offCls = r.off != null ? (r.off < 95 ? "ok" : (r.off <= 105 ? "" : "danger")) : "";
+        var upHtml = r.up != null ? ('<span class="sbar ' + (r.up >= 95 ? "ok" : (r.up >= 80 ? "warn" : "bad")) + '" style="--v:' + Math.round(r.up) + '%;cursor:pointer" data-mkt-open="health" data-dom="' + escH(r.d) + '">' + Math.round(r.up) + '%</span>') : '<span class="muted">累积中</span>';
+        var trPill = (r.tr && r.tr <= 3000000) ? ('<span class="rtag traffic">热门 ' + escH(fmtRank(r.tr)) + '</span>') : "";
+        return '<tr>' +
+          '<td class="n" data-v="' + rankNum + '">' + rankNum + '</td>' +
+          '<td class="st" data-v="' + escH(r.d) + '" data-dom="' + escH(r.d) + '"><a href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a> <button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '">i</button><small>' + escH(r.d) + '</small>' + (trPill ? '<span class="rtags">' + trPill + '</span>' : '') + '</td>' +
+          '<td class="sc" data-v="' + (r.sc || 0) + '"><b class="gr gr-' + escH(r.g || "x") + '">' + escH(r.g || "—") + '</b> <b>' + Number(r.sc || 0).toFixed(1) + '</b><small>' + (r.st === 2 ? "已通过实测" : "仅抓取公开报价（未人工实测，最高 B 级）") + '</small></td>' +
+          '<td class="pr" data-v="' + (r.off != null ? r.off : 9e9) + '"><button type="button" class="mkt-px-cell" style="border:0;background:none;text-align:left;width:100%" data-mkt-open="price" data-dom="' + escH(r.d) + '"><span class="badge ' + offCls + '">' + escH(offTxt) + '</span></button></td>' +
+          '<td class="n" data-v="' + (r.stab || 100) + '"><span class="sbar ok" style="--v:' + (r.stab || 100) + '%">' + (r.stab || 100) + '</span></td>' +
+          '<td class="n" data-v="' + (r.age != null ? r.age : "na") + '"><span class="badge">' + escH(fmtAge(r.age)) + '</span></td>' +
+          '<td class="n" data-v="' + (r.up != null ? r.up : "na") + '">' + upHtml + '</td>' +
+          '<td class="n" data-v="' + (r.mc || 0) + '">' + (r.mc || 0) + '</td>' +
+          '<td class="cmp"><input type="checkbox" data-cmp="' + escH(r.d) + '" data-name="' + escH(nm) + '" aria-label="加入对比：' + escH(nm) + '"></td>' +
+          '</tr>';
+      }
+      function appendFromIdx(count) {
+        if (!stBody) return;
+        loadStIdx().then(function (doc) {
+          if (!cleanRows) {
+            cleanRows = doc.rows.filter(function (r) { return !(r.ver && FLAGGED_VER[r.ver]); });
+          }
+          var end = count === -1 ? cleanRows.length : Math.min(cleanRows.length, loaded + count);
+          if (end <= loaded) { stMore.hidden = true; return; }
+          var frag = [];
+          for (var i = loaded; i < end; i++) frag.push(rowHtmlFromIdx(cleanRows[i], i + 1));
+          stBody.insertAdjacentHTML("beforeend", frag.join(""));
+          loaded = end;
+          var rem = cleanRows.length - loaded;
+          if (rem <= 0) stMore.hidden = true;
+          else {
+            var bStep = stMore.querySelector("[data-st-idx-step]");
+            if (bStep) bStep.textContent = "按需加载更多（剩余 " + rem + " 家站点）→";
+          }
+        });
+      }
+      stMore.addEventListener("click", function (e) {
+        var bStep = e.target.closest("[data-st-idx-step]");
+        var bAll = e.target.closest("[data-st-idx-all]");
+        if (bStep) appendFromIdx(Number(bStep.getAttribute("data-st-idx-step") || 100));
+        else if (bAll) appendFromIdx(-1);
+      });
+    }
+  })();
 })();
