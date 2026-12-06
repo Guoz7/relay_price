@@ -81,10 +81,10 @@ def tag_pills(tags: Iterable[dict[str, str]]) -> str:
 
 def verdict_card(*, grade_html: str, score: float, headline: str, greens: Iterable[str], warns: Iterable[tuple[str, str]],
                  chips: Iterable[tuple[str, str]], cap_note: str = "", tags: Iterable[dict[str, str]] = (),
-                 cta_href: str = "", cta_label: str = "", alt_href: str = "", alt_label: str = "") -> str:
-    """Single focal verdict: grade + score on the left; price headline, dot-led verdict points, tag line and 1 primary CTA on the right.
-
-    At most VD_TAG_LIMIT practical tags stay visible; the rest fold into a `+N` disclosure so the hero never turns into a pill wall.
+                 cta_href: str = "", cta_label: str = "", alt_href: str = "", alt_label: str = "",
+                 telemetry_html: str = "", goods_html: str = "") -> str:
+    """High-density Store Command Center inside .verdict: left = grade/score, headline, live heartbeat/7-dim, tags & CTA;
+    right = live Top-6 model prices & internal groups shelf (optional, keeps 1 focal box and zero pill bloat).
     """
     tag_list = [t for t in tags or () if t.get("label")]
     shown, extra = tag_list[:VD_TAG_LIMIT], tag_list[VD_TAG_LIMIT:]
@@ -102,18 +102,27 @@ def verdict_card(*, grade_html: str, score: float, headline: str, greens: Iterab
             + (f'<a class="btn sm" href="{E(alt_href)}">{E(alt_label)}</a>' if (alt_href and alt_label) else "")
             + '</div>'
         )
+    has_goods = bool(goods_html)
+    cls = "verdict has-goods" if has_goods else "verdict"
     return (
-        '<section class="verdict" aria-label="体检结论">'
-        f'<div class="vd-main">{grade_html}<b class="vd-score">{score:.0f}</b><span class="vd-sub">综合靠谱分</span>'
+        f'<section class="{cls}" aria-label="站点实时概览">'
+        '<div class="vd-left">'
+        '<div class="vd-top">'
+        f'<div class="vd-main">{grade_html}<b class="vd-score">{score:.0f}</b><span class="vd-sub">综合分</span>'
         + (f'<small class="vd-cap">{E(cap_note)}</small>' if cap_note else "") + '</div>'
-        '<div class="vd-body">'
+        '<div class="vd-head-r">'
         f'<p class="vd-price">{E(headline)}</p>'
+        + telemetry_html
+        + '</div></div>'
+        '<div class="vd-body">'
         + (f'<ul class="vd-points">{"".join(points)}</ul>' if points else "")
-        + (f'<div class="vd-ptags"><span class="vd-k">实用标签</span>{tag_pills(shown)}{more}</div>' if shown else "")
-        + (f'<p class="vd-apps"><span class="vd-k">能直接用在</span>{apps}</p>' if apps else
-           '<p class="vd-apps"><span class="vd-k">站点未声明支持的接口类型，接入前请先看站点文档</span></p>')
+        + (f'<div class="vd-ptags"><span class="vd-k">特性</span>{tag_pills(shown)}{more}</div>' if shown else "")
+        + (f'<p class="vd-apps"><span class="vd-k">兼容</span>{apps}</p>' if apps else
+           '<p class="vd-apps"><span class="vd-k">接口</span>未声明兼容客户端，请先核对文档</p>')
         + acts
-        + '</div></section>'
+        + '</div></div>'
+        + (f'<div class="vd-goods">{goods_html}</div>' if has_goods else "")
+        + '</section>'
     )
 
 

@@ -3593,45 +3593,71 @@
       loadStIdx().then(function (doc) { stDoc = doc; renderMarketRows(); }).catch(function () {});
     }
 
-    // ---------- /stations/ Index-Backed Tail Hydration (replaces 7.6 MB inline HTML dump)
+    // ---------- /stations/ Index-Backed Tail Hydration & Instant Search (replaces 7.6 MB inline HTML dump)
+    var stTbl = document.getElementById("st-rank-tbl");
     var stMore = document.querySelector("[data-st-idx-more]");
-    if (stMore) {
-      var stTbl = document.getElementById(stMore.getAttribute("data-st-idx-more"));
-      var stBody = stTbl && stTbl.tBodies[0];
-      var loaded = Number(stMore.getAttribute("data-loaded") || 60);
+    var stQ = document.getElementById("st-rank-q");
+    if (stTbl) {
+      var stBody = stTbl.tBodies[0];
+      var loaded = stMore ? Number(stMore.getAttribute("data-loaded") || 60) : (stBody ? stBody.rows.length : 0);
       var cleanRows = null;
+      var origSsrHtml = stBody ? stBody.innerHTML : "";
+      var searchingIdx = false;
 
       function rowHtmlFromIdx(r, rankNum) {
         var nm = r.n || r.d;
-        var offTxt = r.off != null ? (r.off >= 100 ? ("官网 " + (r.off / 100).toFixed(1) + " 倍") : ("约 " + (r.off / 10).toFixed(1) + " 折")) : "暂无基线";
-        var offCls = r.off != null ? (r.off < 95 ? "ok" : (r.off <= 105 ? "" : "danger")) : "";
-        var upHtml = r.up != null ? ('<span class="sbar ' + (r.up >= 95 ? "ok" : (r.up >= 80 ? "warn" : "bad")) + '" style="--v:' + Math.round(r.up) + '%;cursor:pointer" data-mkt-open="health" data-dom="' + escH(r.d) + '">' + Math.round(r.up) + '%</span>') : '<span class="muted">累积中</span>';
-        var trPill = (r.tr && r.tr <= 3000000) ? ('<span class="rtag traffic">热门 ' + escH(fmtRank(r.tr)) + '</span>') : "";
+        var scNum = Number(r.sc || 0);
+        var scCls = scNum >= 70 ? "ok" : (scNum >= 55 ? "warn" : "bad");
+        var vTag = r.vl === "L2+" ? '<span class="mkt-tag ok">L2 实测</span>' : '<span class="mkt-tag mute">L0 报价</span>';
+        var offTxt = r.off != null ? (r.off >= 100 ? ("官网 " + (r.off / 100).toFixed(1) + " 倍") : ("约 " + (r.off / 10).toFixed(1) + " 折")) : "";
+        var pxCls = r.off != null ? (r.off < 95 ? "mkt-save" : (r.off > 105 ? "mkt-over" : "mkt-ksub")) : "mkt-ksub";
+        var subTxt = r.chp != null ? ("比全网 " + Math.round(r.chp) + "% 同行便宜") : "点击模拟分组";
+        var pxCell = r.off != null
+          ? ('<td class="pr" data-v="' + r.off + '"><div class="mkt-px-cell" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><div><div class="mkt-px">' + escH(offTxt) + '</div><div class="mkt-px-sub"><span class="' + pxCls + '">' + escH(subTxt) + '</span></div></div></div></td>')
+          : '<td class="pr" data-v="na"><span class="muted">暂无比价基线</span></td>';
+        var hbPct = r.up7 != null ? r.up7 : (r.up != null ? Math.round(r.up) : null);
+        var hbLbl = r.vl !== "L0" ? "L2 盲测" : (r.ms ? (r.ms + "ms") : (hbPct != null ? "L0 巡检" : "累积中"));
+        var stabV = r.stab != null ? r.stab : 100;
+        var stabBand = stabV >= 90 ? "ok" : (stabV < 70 ? "danger" : "warn");
         return '<tr>' +
-          '<td class="n" data-v="' + rankNum + '">' + rankNum + '</td>' +
-          '<td class="st" data-v="' + escH(r.d) + '" data-dom="' + escH(r.d) + '"><a href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a> <button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '">i</button><small>' + escH(r.d) + '</small>' + (trPill ? '<span class="rtags">' + trPill + '</span>' : '') + '</td>' +
-          '<td class="sc" data-v="' + (r.sc || 0) + '"><b class="gr gr-' + escH(r.g || "x") + '">' + escH(r.g || "—") + '</b> <b>' + Number(r.sc || 0).toFixed(1) + '</b><small>' + (r.st === 2 ? "已通过实测" : "仅抓取公开报价（未人工实测，最高 B 级）") + '</small></td>' +
-          '<td class="pr" data-v="' + (r.off != null ? r.off : 9e9) + '"><button type="button" class="mkt-px-cell" style="border:0;background:none;text-align:left;width:100%" data-mkt-open="price" data-dom="' + escH(r.d) + '"><span class="badge ' + offCls + '">' + escH(offTxt) + '</span></button></td>' +
-          '<td class="n" data-v="' + (r.stab || 100) + '"><span class="sbar ok" style="--v:' + (r.stab || 100) + '%">' + (r.stab || 100) + '</span></td>' +
-          '<td class="n" data-v="' + (r.age != null ? r.age : "na") + '"><span class="badge">' + escH(fmtAge(r.age)) + '</span></td>' +
-          '<td class="n" data-v="' + (r.up != null ? r.up : "na") + '">' + upHtml + '</td>' +
-          '<td class="n" data-v="' + (r.mc || 0) + '">' + (r.mc || 0) + '</td>' +
-          '<td class="cmp"><input type="checkbox" data-cmp="' + escH(r.d) + '" data-name="' + escH(nm) + '" aria-label="加入对比：' + escH(nm) + '"></td>' +
-          '</tr>';
+          '<td class="n st-rk" data-v="' + rankNum + '">' + rankNum + '</td>' +
+          '<td class="st" data-dom="' + escH(r.d) + '" data-v="' + escH(r.d) + '">' +
+          '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
+          '<span class="mkt-tag ' + scCls + '">' + escH(r.g || "—") + '·' + scNum.toFixed(1) + '</span>' + vTag +
+          '<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '">i</button></div>' +
+          '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (r.cg ? ' ⚠含特惠' : '') + '</div></td>' +
+          '<td class="sc" data-v="' + scNum + '"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
+          '<div class="mkt-hb-top"><b class="gr gr-' + escH((r.g || "x").toLowerCase()) + '">' + escH(r.g || "—") + '</b> <b>' + scNum.toFixed(1) + '</b></div>' +
+          renderFpSvg(r.d7) + '</div></td>' +
+          pxCell +
+          '<td class="n" data-v="' + stabV + '"><span class="sbar ' + stabBand + '" style="--v:' + stabV + '%">' + stabV + '</span></td>' +
+          '<td class="n col-spd" data-v="' + (r.age != null ? r.age : "na") + '"><span class="mkt-ul ' + (r.tr ? "blue" : "mute") + '">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + '</span><span class="mkt-ksub">' + escH(r.tr ? fmtAge(r.age) : "未上榜") + '</span></td>' +
+          '<td data-v="' + (r.up != null ? r.up : "na") + '"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
+          '<div class="mkt-hb-top"><span>' + (hbPct != null ? (hbPct + '%') : '—') + '</span><span style="color:var(--ink3);font-weight:500">' + escH(hbLbl) + '</span></div>' +
+          renderHbStrip(r.hb) + '</div></td>' +
+          '<td class="n" data-v="' + (r.mc || 0) + '"><span class="mkt-ul">' + (r.mc || 0) + '</span><span class="mkt-ksub">' + (r.gc || 1) + '组</span></td>' +
+          '<td class="cmp"><div class="mkt-acts">' +
+          '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(r.d) + '">测Key</button>' +
+          '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(r.d) + '">接入</button>' +
+          '<label class="st-cmp-lbl" title="加入对比"><input type="checkbox" data-cmp="' + escH(r.d) + '" data-name="' + escH(nm) + '" aria-label="加入对比：' + escH(nm) + '">对比</label>' +
+          '</div></td></tr>';
+      }
+      function getCleanRows() {
+        return loadStIdx().then(function (doc) {
+          if (!cleanRows) cleanRows = doc.rows.filter(function (r) { return !(r.ver && FLAGGED_VER[r.ver]); });
+          return cleanRows;
+        });
       }
       function appendFromIdx(count) {
-        if (!stBody) return;
-        loadStIdx().then(function (doc) {
-          if (!cleanRows) {
-            cleanRows = doc.rows.filter(function (r) { return !(r.ver && FLAGGED_VER[r.ver]); });
-          }
-          var end = count === -1 ? cleanRows.length : Math.min(cleanRows.length, loaded + count);
+        if (!stBody || !stMore) return;
+        getCleanRows().then(function (rows) {
+          var end = count === -1 ? rows.length : Math.min(rows.length, loaded + count);
           if (end <= loaded) { stMore.hidden = true; return; }
           var frag = [];
-          for (var i = loaded; i < end; i++) frag.push(rowHtmlFromIdx(cleanRows[i], i + 1));
+          for (var i = loaded; i < end; i++) frag.push(rowHtmlFromIdx(rows[i], i + 1));
           stBody.insertAdjacentHTML("beforeend", frag.join(""));
           loaded = end;
-          var rem = cleanRows.length - loaded;
+          var rem = rows.length - loaded;
           if (rem <= 0) stMore.hidden = true;
           else {
             var bStep = stMore.querySelector("[data-st-idx-step]");
@@ -3639,12 +3665,39 @@
           }
         });
       }
-      stMore.addEventListener("click", function (e) {
-        var bStep = e.target.closest("[data-st-idx-step]");
-        var bAll = e.target.closest("[data-st-idx-all]");
-        if (bStep) appendFromIdx(Number(bStep.getAttribute("data-st-idx-step") || 100));
-        else if (bAll) appendFromIdx(-1);
-      });
+      if (stMore) {
+        stMore.addEventListener("click", function (e) {
+          var bStep = e.target.closest("[data-st-idx-step]");
+          var bAll = e.target.closest("[data-st-idx-all]");
+          if (bStep) appendFromIdx(Number(bStep.getAttribute("data-st-idx-step") || 100));
+          else if (bAll) appendFromIdx(-1);
+        });
+      }
+      if (stQ && stBody) {
+        stQ.addEventListener("input", function () {
+          var kw = stQ.value.trim().toLowerCase();
+          if (!kw) {
+            if (searchingIdx) {
+              stBody.innerHTML = origSsrHtml;
+              loaded = stMore ? Number(stMore.getAttribute("data-loaded") || 60) : stBody.rows.length;
+              if (stMore) stMore.hidden = false;
+              searchingIdx = false;
+            }
+            return;
+          }
+          searchingIdx = true;
+          if (stMore) stMore.hidden = true;
+          getCleanRows().then(function (rows) {
+            var hits = [];
+            for (var i = 0; i < rows.length && hits.length < 100; i++) {
+              var r = rows[i];
+              var hay = (r.d + " " + (r.n || "") + " " + (r.tg || []).join(" ")).toLowerCase();
+              if (hay.indexOf(kw) !== -1) hits.push(rowHtmlFromIdx(r, i + 1));
+            }
+            stBody.innerHTML = hits.length ? hits.join("") : '<tr><td colspan="9" class="muted" style="text-align:center;padding:20px">未找到匹配站点</td></tr>';
+          });
+        });
+      }
     }
   })();
 })();
