@@ -440,7 +440,7 @@ class EditorialStationPageTests(unittest.TestCase):
           };
         }"""
         routes = [
-            ("/", "#wiz-cards"),
+            ("/", "#mkt-body tr"),
             ("/stations/", "#st-panel-priced table tbody tr"),
             ("/site/jbbt.pages.dev/", ".verdict"),
             ("/verify/", "#sa-section"),

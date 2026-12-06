@@ -650,7 +650,7 @@ def render_home_wizard(
         '</div></div>'
     ) if quiet_meta else ""
     return (
-        f'<div id="wiz-app" class="wiz-box{" wiz-hero-box" if hero_title else ""}" data-mode="{E(mode0)}">'
+        f'<div id="wiz-app" class="wiz-box{" wiz-hero-box" if (hero_title or quiet_meta) else ""}" data-mode="{E(mode0)}">'
         f'<div class="wiz-hero-top">{top_bar}{rows}{dev_strip}</div>'
         '<div id="wiz-out" aria-live="polite">'
         f'<div class="wiz-cards" id="wiz-cards">{cards_html or "<p class=muted>暂无匹配常规站，请切换条件或前往试水专区查看。</p>"}</div>'

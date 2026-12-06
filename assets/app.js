@@ -3196,7 +3196,7 @@
         onlyL2: false,
         onlyClean: false,
         page: 1,
-        pageSize: 15,
+        pageSize: 20,
         cmp: [],
         pins: [],
         hiddenCols: {}
@@ -3214,15 +3214,17 @@
         var go = document.getElementById("mkt-cmp-go");
         if (!chips || !go) return;
         if (!mState.cmp.length) {
-          chips.innerHTML = '点击任意行「+对比」加入同屏 PK，免登录即用' + (mState.pins.length ? (' · 已固定置顶 <b>' + mState.pins.length + '</b> 家') : '');
+          chips.innerHTML = mState.pins.length ? ('<span class="mkt-tag warn">★' + mState.pins.length + '</span>') : "";
           go.href = "/compare/";
+          go.textContent = "对比 →";
           return;
         }
         chips.innerHTML = mState.cmp.map(function (d) {
           var nm = (stDoc && stDoc.byDom[d] && stDoc.byDom[d].n) || d;
           return '<span class="mkt-chip-rm">' + escH(nm) + ' <button type="button" data-mkt-rmcmp="' + escH(d) + '">×</button></span>';
-        }).join(" ");
+        }).join("");
         go.href = "/compare/?s=" + encodeURIComponent(mState.cmp.join(","));
+        go.textContent = "对比(" + mState.cmp.length + ") →";
       }
 
       function renderMarketRows() {

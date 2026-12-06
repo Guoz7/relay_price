@@ -3929,12 +3929,6 @@ def render_market_workbench(
         f'<div class="mkt-frow"><span class="mkt-flbl">选定模型</span><div class="mkt-pills" id="mkt-models">{mdl_btns}</div>'
         f'<button type="button" class="mkt-more-btn" id="mkt-mmore">更多模型 ({total_models:,}) ⌄</button></div>'
         '</div>'
-        '<div class="mkt-ctx" id="mkt-ctx">'
-        '<div class="mkt-ctx-l"><strong>我的选站篮</strong><span id="mkt-cmp-chips" class="muted">点击任意行「+对比」加入同屏 PK，免登录即用</span></div>'
-        '<div class="mkt-ctx-r">'
-        '<a class="mkt-abtn" id="mkt-cmp-go" href="/compare/" style="display:inline-flex;align-items:center">并排对比 →</a>'
-        '<a class="mkt-abtn" href="/verify/" style="display:inline-flex;align-items:center">验真台自测 Key →</a>'
-        '</div></div>'
         '<div class="mkt-bar">'
         '<div class="mkt-bar-l">'
         f'<strong id="mkt-count">正在匹配 {E(init_canon)} 报价站…</strong>'
@@ -3947,9 +3941,11 @@ def render_market_workbench(
         '<input type="text" class="mkt-q" id="mkt-q" placeholder="搜站名、域名或分组…" aria-label="筛选匹配中转站">'
         '</div>'
         '<div class="mkt-bar-r">'
-        '<label class="mkt-chk" id="mkt-l2-lbl"><input type="checkbox" id="mkt-only-l2">仅看实测过</label>'
-        '<label class="mkt-chk" id="mkt-clean-lbl"><input type="checkbox" id="mkt-only-clean">仅看纯常规</label>'
-        '<button type="button" class="mkt-abtn" id="mkt-cols-btn">列设置</button>'
+        '<span id="mkt-cmp-chips" class="mkt-cmp-inline"></span>'
+        '<a class="mkt-abtn" id="mkt-cmp-go" href="/compare/" style="display:inline-flex;align-items:center">对比 →</a>'
+        '<label class="mkt-chk" id="mkt-l2-lbl"><input type="checkbox" id="mkt-only-l2">实测过</label>'
+        '<label class="mkt-chk" id="mkt-clean-lbl"><input type="checkbox" id="mkt-only-clean">纯常规</label>'
+        '<button type="button" class="mkt-abtn" id="mkt-cols-btn">列</button>'
         '<button type="button" class="mkt-abtn" id="mkt-legend-btn">图例</button>'
         '</div></div>'
         '<div class="mkt-tbl-wrap"><table class="mkt-tbl" id="mkt-tbl"><thead><tr>'
@@ -4066,8 +4062,8 @@ def build_home(
     if by_station:
         wiz_html = TTP.render_home_wizard(
             TTP.build_wizard_payload(stations, by_station, intel or {}, verif_map or {}, cfg),
-            hero_title=hero_title,
-            hero_sub=hero_sub,
+            hero_title="",
+            hero_sub="",
             quiet_meta=quiet_meta,
         )
     sec_num = 0
@@ -4077,11 +4073,8 @@ def build_home(
         sec_num += 1
         return f"{sec_num:02d}"
 
-    sec_market = (
-        f'<section class="sec-block">'
-        f'{DB.section_head(_next_sec(), "模型 × 中转站实时比价市场", "按品牌与型号秒切全网报价；点击站点 i 看内部分组、点击价格看完整 5 项计价与月费模拟、点击心跳看逐点柱图与 7 维拆解", "sec-market", "<a class=\"more\" href=\"/stations/\">全部站点排行 →</a><a class=\"more\" href=\"/models/\">全部模型 →</a>")}'
-        f'{render_market_workbench(stations, by_station or {}, model_pages, fam_models, specs, cfg, intel=intel, verif_map=verif_map, cx=cx)}'
-        f'</section>'
+    mkt_html = (
+        render_market_workbench(stations, by_station or {}, model_pages, fam_models, specs, cfg, intel=intel, verif_map=verif_map, cx=cx)
     ) if (stations and by_station) else ""
     sec_showcase = (
         f'<section class="sec-block">'
@@ -4113,12 +4106,28 @@ def build_home(
             verif_map=verif_map, shots_manifest=shots_manifest, now=site.now, cfg=cfg,
         )
     act_strip_html = DF.render_home_activity_strip(deals_doc, cfg)
-    hero_inner = wiz_html if wiz_html else (
-        f'<div class="wiz-hero-head"><h1>{E(hero_title)}</h1></div>'
-        f'<p class="hero-lead">{E(hero_sub)}</p>'
-        f'<div class="wiz-quiet-foot"><span class="wiz-qm">{quiet_meta}</span>'
-        '<div class="wiz-ql"><a href="/start/">3 分钟上手 →</a><a href="/stations/">完整排行 →</a><a href="/verify/">Key 验真测速 →</a></div></div>'
+    n_tr = sum(1 for d in stations if S.best_traffic_rank((intel or {}).get(d) or {}) is not None)
+    n_ver = len(verif_map or {})
+    n_deals = int((deals_doc.get("counts") or {}).get("all") or 0)
+    wiz_drawer = (
+        f'<details class="wiz-fold"><summary><span class="wiz-fold-t">🧭 新手 30 秒按用途自动配站（1 主 + 1 备与月费估算）</span>'
+        f'<span class="wiz-fold-m">{quiet_meta}</span><span class="wiz-fold-c">展开向导 ▾</span></summary>'
+        f'<div class="wiz-fold-b">{wiz_html}</div></details>'
+    ) if wiz_html else ""
+    hero_head = (
+        '<div class="mkt-hero-bar">'
+        f'<div class="mkt-hero-l"><h1 class="mkt-h1">{E(hero_title)}</h1>'
+        f'<div class="mkt-kpis"><span><b>{len(stations):,}</b> 站</span><span><b>{len(model_pages):,}</b> 模型</span>'
+        + (f'<span><b>{n_tr}</b> 流量</span>' if n_tr else "")
+        + (f'<span><b>{n_ver}</b> 实测</span>' if n_ver else "")
+        + '</div></div>'
+        '<div class="mkt-hero-r">'
+        + (f'<button type="button" class="mkt-abtn" data-open-deals="all">公益/活动 ({n_deals})</button>' if n_deals else "")
+        + '<a class="mkt-abtn" href="/start/">3 分钟上手</a>'
+        '<a class="mkt-abtn go" href="/verify/">测 Key 真伪</a>'
+        '</div></div>'
     )
+    hero_inner = hero_head + wiz_drawer + mkt_html
     body = f"""
 <div class="hz-band hz-z0"><div class="wrap">
 {DB.fav_bar()}
@@ -4129,7 +4138,6 @@ def build_home(
 <div class="hz-band hz-z1"><div class="wrap">
 <div class="hz-banner"><span class="hz-k">ZONE 01 · 近期活动、模型对比与避坑榜单</span><p class="hz-desc">公益与免费活动 → 模型看图对比 → 红黑雷达排雷 → 综合靠谱 Top 10</p></div>
 {act_strip_html}
-{sec_market}
 {sec_showcase}
 {sec_trust}
 <section class="sec-block">
