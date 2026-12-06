@@ -47386,9 +47386,13 @@
   "umbrella_rank": null
  },
  "kk-vibe.top": {
+  "domain_age_days": 213,
+  "domain_expires_at": "2027-05-07",
+  "domain_registered_at": "2026-05-07",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T20:19:24+00:00",
-  "rdap_checked_at": "2026-11-29T20:19:24+00:00",
+  "rdap_checked_at": "2026-12-06T20:39:19+00:00",
+  "registrar": "NameSilo,LLC",
   "root": "kk-vibe.top",
   "sources": [
    "wave2:links+veridrop-p1-30"
