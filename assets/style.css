@@ -1764,18 +1764,27 @@ html[data-theme=dark] .wiz-intent-row .chip.on{background:var(--accent);color:#f
 }
 
 /* ---- Unified Market Workbench & 5 Cell-Level Primitives (high-density first fold, 4-color semantics, zero glue) */
-.mkt-hero-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin:0 0 8px}
-.mkt-hero-l{display:flex;align-items:baseline;gap:8px 14px;flex-wrap:wrap;min-width:0}
-.mkt-h1{margin:0!important;font-size:clamp(19px,1.9vw,23px)!important;line-height:1.25!important;letter-spacing:-.025em;font-weight:800}
-.mkt-kpis{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--ink3)}
-.mkt-kpis b{color:var(--ink);font-variant-numeric:tabular-nums}
+.mkt-hero-bar{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin:0 0 8px}
+.mkt-hero-l{display:flex;align-items:baseline;gap:8px 12px;flex-wrap:wrap;min-width:0}
+.mkt-h1{margin:0!important;font-size:clamp(18px,1.7vw,21px)!important;line-height:1.25!important;letter-spacing:-.025em;font-weight:800}
 .mkt-hero-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
 .mkt-hero-r a.mkt-abtn{display:inline-flex;align-items:center;text-decoration:none}
-.wiz-fold{margin:0 0 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
-.wiz-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 12px;font-size:12px;cursor:pointer;list-style:none;user-select:none}
+.mkt-kstrip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0 0 8px}
+.mkt-kcard{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;cursor:pointer;text-decoration:none;transition:border-color .12s,background .12s,transform .1s;box-shadow:var(--shadow)}
+.mkt-kcard:hover{border-color:var(--accent);background:var(--accent-bg);text-decoration:none;transform:translateY(-1px)}
+.mkt-kcard.on{border-color:var(--accent);background:var(--accent-bg);box-shadow:0 0 0 1px var(--accent)}
+.mkt-kcard.warn:hover{border-color:var(--danger);background:var(--danger-bg)}
+.mkt-kl{font-size:11px;font-weight:600;color:var(--ink3);white-space:nowrap}
+.mkt-kv{font-family:var(--mono);font-size:17px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mkt-kv.rose{color:var(--rose-dark)}
+.mkt-kv.blue{color:var(--accent)}
+.mkt-kv.ok{color:var(--ok)}
+.mkt-kv.bad{color:var(--danger)}
+.mkt-ks{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.wiz-fold{margin:8px 0 0;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
+.wiz-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;font-size:12px;cursor:pointer;list-style:none;user-select:none}
 .wiz-fold>summary::-webkit-details-marker{display:none}
 .wiz-fold-t{font-weight:700;color:var(--ink);white-space:nowrap}
-.wiz-fold-m{color:var(--ink3);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .wiz-fold-c{color:var(--accent);font-weight:700;white-space:nowrap;flex:none}
 .wiz-fold[open]>summary{border-bottom:1px solid var(--line);background:var(--surface2)}
 .wiz-fold-b{padding:12px 14px}
@@ -1913,7 +1922,10 @@ html[data-theme=dark] .wiz-intent-row .chip.on{background:var(--accent);color:#f
 .mkt-toast{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:100;background:#1f7a4d;color:#fff;padding:7px 14px;border-radius:999px;font-size:12.5px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .mkt-toast[hidden]{display:none}
 @media (max-width:860px){
-  .wiz-fold-m{display:none}
+  .mkt-kstrip{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .mkt-kcard{padding:6px 9px}
+  .mkt-kv{font-size:15px}
+  .mkt-kstrip .mkt-kcard:last-child{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
   .mkt-hero-r{width:100%}
   .mkt-frow{align-items:center}
   .mkt-frow .mkt-pills{flex-basis:100%;order:3}

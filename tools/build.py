@@ -3836,19 +3836,25 @@ def render_market_workbench(
         f'# {E(canon)} <span class="mkt-cnt">{(model_pages.get(canon) or {}).get("n", 0)}</span></button>'
         for idx, canon, fam in flag_meta
     )
-    # SSR initial 12 clean stations for flagship[0] (claude-sonnet-5-5) so first paint is rich & zero-CLS
+    # SSR initial 12 clean stations + live KPI stats for flagship[0] so first paint has real numbers & zero flash
     init_canon = FLAGSHIP_MODELS[0]
+    plan_cny = float(MSH.official_plan_cny(cfg) or 133.0)
     off_t = MS.official_cny(specs.get(init_canon), rate)
     off_in = off_t[0] if off_t else None
     off_out = off_t[1] if off_t and len(off_t) > 1 else None
     off_blend = (off_in * 0.7 + (off_out or off_in * 4) * 0.3) if isinstance(off_in, (int, float)) and off_in > 0 else 26.7
+    free_tags = {"有免费模型", "支持每日签到", "有免费/体验分组", "注册送额度"}
+    k_blends: list[tuple[float, float, float]] = []
+    k_top_tr: tuple[int, str] | None = None
+    k_l2 = 0
+    k_free = 0
+    k_risk = 0
     ssr_rows: list[str] = []
     for dom in CP.rank_order(stations, verif_map=verif_map):
-        if len(ssr_rows) >= 12:
-            break
         st = stations[dom]
         sc: S.StationScore = st["score"]
         if S.is_station_flagged(sc, verif_map.get(dom)):
+            k_risk += 1
             continue
         fcells = CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)
         c0 = next((c for c in fcells if c[0] == 0), None)
@@ -3856,21 +3862,34 @@ def render_market_workbench(
             continue
         pi, po = float(c0[1]), float(c0[2])
         blend = pi * 0.7 + po * 0.3
-        mul = blend / off_blend if off_blend > 0 else 1.0
-        save = int(round((1.0 - mul) * 100))
+        k_blends.append((blend, pi, po))
         vr = verif_map.get(dom)
         vt = _extract_verif_telemetry(vr)
+        if vt["vl"] == "L2+":
+            k_l2 += 1
+        tgs = {t["label"] for t in (st.get("ctags") or []) if t.get("label")}
+        if tgs & free_tags:
+            k_free += 1
+        it = intel.get(dom) or {}
+        tr_rank = S.best_traffic_rank(it)
+        nm = str(st.get("display_name") or dom)
+        if tr_rank is not None and (k_top_tr is None or tr_rank < k_top_tr[0]):
+            k_top_tr = (tr_rank, nm)
+        if len(ssr_rows) >= 12:
+            continue
+        est_mon = max(0.01, 3.6 * pi * 0.45 + 0.9 * po)
+        mon_save = int(round((1.0 - est_mon / plan_cny) * 100)) if plan_cny > 0 else 0
+        ten_m = min(99.0, 10.0 / est_mon) if est_mon > 0 else 0.0
+        ten_s = f"{round(ten_m)}" if ten_m >= 10 else f"{ten_m:.1f}"
+        mon_diff = f'<span class="mkt-save">比会员省{mon_save}%</span>' if mon_save >= 0 else f'<span class="mkt-over">高{-mon_save}%</span>'
         l0_ticks, l0_ms = _extract_l0_ticks(st, dom, led)
         up = _uptime_pct(st, dom, run_stats)
         hb = _compact_hb(vt["l2_ticks"], l0_ticks, up)
         d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
-        it = intel.get(dom) or {}
-        tr_rank = S.best_traffic_rank(it)
         age_d = it.get("domain_age_days")
         age_s = f"{age_d / 365:.1f}年" if isinstance(age_d, (int, float)) and age_d >= 365 else (f"{max(1, round(age_d / 30))}个月" if isinstance(age_d, (int, float)) else "—")
         v_tag = '<span class="mkt-tag ok">L2 实测</span>' if vt["vl"] == "L2+" else '<span class="mkt-tag mute">L0 报价</span>'
         sc_cls = "ok" if sc.total >= 70 else ("warn" if sc.total >= 55 else "bad")
-        diff_html = f'<span class="mkt-save">↓省{save}%</span>' if save >= 0 else f'<span class="mkt-over">↑高{-save}%</span>'
         ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
         if vt["ms"] is not None:
             lat_cls = "ok" if vt["ms"] < 5000 else ("warn" if vt["ms"] < 15000 else "bad")
@@ -3896,7 +3915,6 @@ def render_market_workbench(
             + (f'<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="{E(dom)}">稳价</button>' if stab_v >= 95 else f'<button type="button" class="mkt-ev" data-mkt-open="health" data-dom="{E(dom)}">调价</button>')
             + (f'<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="{E(dom)}">智{E(vt["iq"])}</button>' if vt["iq"] else "")
         )
-        nm = str(st.get("display_name") or dom)
         ssr_rows.append(
             f'<tr data-mkt-row="{E(dom)}">'
             f'<td><div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>'
@@ -3904,8 +3922,9 @@ def render_market_workbench(
             f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" title="站点详情与内部分组" aria-label="站点详情">i</button></div>'
             f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span> · {len(st.get("groups") or [])}分组</div></td>'
             f'<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看完整 5 项计价与内部分组模拟">'
-            f'<div><div class="mkt-px">{money(pi)} / {money(po)}</div><div class="mkt-px-sub"><s>官{money(off_blend)}</s>{diff_html}</div></div>'
-            f'<div class="mkt-mul"><small>折合</small>×{mul:.2f}</div></div></td>'
+            f'<div><div class="mkt-px">≈{money(est_mon)}<small style="font-size:10px;font-weight:600">/月</small></div>'
+            f'<div class="mkt-px-sub">{mon_diff} · ¥10用{ten_s}月</div></div>'
+            f'<div class="mkt-mul"><small>单价</small>{money(pi)}</div></div></td>'
             f'<td><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看逐点心跳柱图与 7 维拆解">'
             f'<div class="mkt-hb-top"><span>{hb_pct:g}%</span><span style="color:var(--ink3);font-weight:500">{hb_lbl}</span></div>'
             f'{_render_mkt_hb(hb)}</div></td>'
@@ -3921,45 +3940,70 @@ def render_market_workbench(
             f'<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="{E(dom)}">接入</button>'
             f'</div></td></tr>'
         )
+    if k_blends:
+        k_blends.sort(key=lambda x: x[0])
+        _, med_pi, med_po = k_blends[len(k_blends) // 2]
+        med_mon = max(0.01, 3.6 * med_pi * 0.45 + 0.9 * med_po)
+        med_save = int(round((1.0 - med_mon / plan_cny) * 100)) if plan_cny > 0 else 0
+        ssr_kv_cheap = f"≈{money(med_mon)}/月"
+        ssr_ks_cheap = f"比会员省{med_save}% · 点按低价 ↓" if med_save >= 0 else "全网中位 · 点按低价 ↓"
+    else:
+        ssr_kv_cheap, ssr_ks_cheap = "—", "点按低价 ↓"
+    ssr_kv_tr = S.format_traffic_short(k_top_tr[0]) if k_top_tr else "—"
+    ssr_ks_tr = f"{E(k_top_tr[1])} · 点按流量 ↓" if k_top_tr else "按全球流量排 ↓"
+    ssr_kv_risk = f"{k_risk} 家已隔离" if k_risk else "红黑榜"
     return (
-        f'<div class="mkt-app" id="mkt-app" data-total-models="{total_models}">'
+        f'<div class="mkt-app" id="mkt-app" data-total-models="{total_models}" data-plan="{plan_cny:.0f}">'
+        '<div class="mkt-kstrip" id="mkt-kstrip">'
+        f'<button type="button" class="mkt-kcard" data-mkt-kpi="cheap"><span class="mkt-kl" id="mkt-kl-cheap">全网中位月费</span><strong class="mkt-kv rose" id="mkt-kv-cheap">{ssr_kv_cheap}</strong><span class="mkt-ks" id="mkt-ks-cheap">{ssr_ks_cheap}</span></button>'
+        f'<button type="button" class="mkt-kcard" data-mkt-kpi="traffic"><span class="mkt-kl">大流量大站</span><strong class="mkt-kv blue" id="mkt-kv-tr">{E(ssr_kv_tr)}</strong><span class="mkt-ks" id="mkt-ks-tr">{ssr_ks_tr}</span></button>'
+        f'<button type="button" class="mkt-kcard" data-mkt-kpi="l2"><span class="mkt-kl">L2 真伪实测</span><strong class="mkt-kv ok" id="mkt-kv-l2">{k_l2} 家</strong><span class="mkt-ks">只看实测过 ▸</span></button>'
+        f'<button type="button" class="mkt-kcard" data-mkt-kpi="free"><span class="mkt-kl">0 元免费试</span><strong class="mkt-kv" id="mkt-kv-free">{k_free} 家</strong><span class="mkt-ks">免费/签到先试 ▸</span></button>'
+        f'<a class="mkt-kcard warn" href="/trust/"><span class="mkt-kl">避坑预警隔离</span><strong class="mkt-kv bad" id="mkt-kv-risk">{ssr_kv_risk}</strong><span class="mkt-ks">查降智/假站 ↗</span></a>'
+        '</div>'
         '<div class="mkt-filter">'
-        f'<div class="mkt-frow"><span class="mkt-flbl">品牌筛选</span><div class="mkt-pills" id="mkt-brands">{brand_btns}</div>'
-        '<button type="button" class="mkt-more-btn" id="mkt-bmore">全部品牌 +3 ⌄</button></div>'
-        f'<div class="mkt-frow"><span class="mkt-flbl">选定模型</span><div class="mkt-pills" id="mkt-models">{mdl_btns}</div>'
-        f'<button type="button" class="mkt-more-btn" id="mkt-mmore">更多模型 ({total_models:,}) ⌄</button></div>'
+        f'<div class="mkt-frow"><span class="mkt-flbl">品牌</span><div class="mkt-pills" id="mkt-brands">{brand_btns}</div>'
+        '<button type="button" class="mkt-more-btn" id="mkt-bmore">+3 ⌄</button></div>'
+        f'<div class="mkt-frow"><span class="mkt-flbl">模型</span><div class="mkt-pills" id="mkt-models">{mdl_btns}</div>'
+        f'<button type="button" class="mkt-more-btn" id="mkt-mmore">全部 {total_models:,} ⌄</button></div>'
         '</div>'
         '<div class="mkt-bar">'
         '<div class="mkt-bar-l">'
-        f'<strong id="mkt-count">正在匹配 {E(init_canon)} 报价站…</strong>'
-        '<div class="mkt-seg" id="mkt-sort">'
-        '<button type="button" class="on" data-sort="score">综合靠谱</button>'
-        '<button type="button" data-sort="price">实付最低</button>'
-        '<button type="button" data-sort="traffic">全球流量</button>'
-        '<button type="button" data-sort="cache">真缓存率</button>'
+        f'<strong id="mkt-count">{len(k_blends):,} 站</strong>'
+        '<div class="mkt-seg" id="mkt-pmode" title="切换普通人月费视角 / 开发者百万Token原价">'
+        '<button type="button" class="on" data-pm="month">按月约花</button>'
+        '<button type="button" data-pm="token">百万Token</button>'
         '</div>'
-        '<input type="text" class="mkt-q" id="mkt-q" placeholder="搜站名、域名或分组…" aria-label="筛选匹配中转站">'
+        '<div class="mkt-seg" id="mkt-sort">'
+        '<button type="button" class="on" data-sort="score">靠谱分</button>'
+        '<button type="button" data-sort="price">最低价</button>'
+        '<button type="button" data-sort="traffic">大流量</button>'
+        '<button type="button" data-sort="cache">真缓存</button>'
+        '</div>'
+        '<input type="text" class="mkt-q" id="mkt-q" placeholder="查站名 / 域名 / 找平替…" aria-label="筛选匹配中转站">'
         '</div>'
         '<div class="mkt-bar-r">'
         '<span id="mkt-cmp-chips" class="mkt-cmp-inline"></span>'
         '<a class="mkt-abtn" id="mkt-cmp-go" href="/compare/" style="display:inline-flex;align-items:center">对比 →</a>'
+        '<label class="mkt-chk" id="mkt-web-lbl"><input type="checkbox" id="mkt-only-web">网页直聊</label>'
+        '<label class="mkt-chk" id="mkt-free-lbl"><input type="checkbox" id="mkt-only-free">免费试</label>'
         '<label class="mkt-chk" id="mkt-l2-lbl"><input type="checkbox" id="mkt-only-l2">实测过</label>'
         '<label class="mkt-chk" id="mkt-clean-lbl"><input type="checkbox" id="mkt-only-clean">纯常规</label>'
         '<button type="button" class="mkt-abtn" id="mkt-cols-btn">列</button>'
-        '<button type="button" class="mkt-abtn" id="mkt-legend-btn">图例</button>'
+        '<button type="button" class="mkt-abtn" id="mkt-legend-btn">?</button>'
         '</div></div>'
         '<div class="mkt-tbl-wrap"><table class="mkt-tbl" id="mkt-tbl"><thead><tr>'
-        '<th>站点实体 / 来源<small>点 i 看内部分组与详情</small></th>'
-        '<th>实付价 / 折合倍率<small>CNY/百万 · 点开完整计价</small></th>'
-        '<th>心跳健康 / 巡检<small>点开逐点柱图与 7 维</small></th>'
-        '<th class="col-lat">延迟<small>首字 / 控制面</small></th>'
-        '<th class="col-spd">速度 / 流量<small>tok/s · 排名</small></th>'
-        '<th class="col-chr">缓存率<small>真实命中</small></th>'
-        '<th class="col-fp">7维指纹<small>在资透口速稳净</small></th>'
-        '<th class="col-ev">证据芯片<small>点击核查</small></th>'
-        '<th style="text-align:right">快捷操作<small>测Key · 对比 · 接入</small></th>'
+        '<th>站点</th>'
+        '<th id="mkt-th-px">月费 / 省幅</th>'
+        '<th>心跳</th>'
+        '<th class="col-lat">延迟</th>'
+        '<th class="col-spd">流量 / 速度</th>'
+        '<th class="col-chr">缓存</th>'
+        '<th class="col-fp">7维</th>'
+        '<th class="col-ev">核验</th>'
+        '<th style="text-align:right">操作</th>'
         f'</tr></thead><tbody id="mkt-body">{"".join(ssr_rows)}</tbody></table>'
-        '<div class="mkt-foot"><span id="mkt-page-info">默认展示前 12 家，完整索引加载后支持全网瞬时筛选与分页</span>'
+        f'<div class="mkt-foot"><span id="mkt-page-info">加载全量 {len(stations):,} 站索引中…</span>'
         '<div class="mkt-pager" id="mkt-pager"></div></div>'
         '</div></div>'
     )
@@ -4106,28 +4150,22 @@ def build_home(
             verif_map=verif_map, shots_manifest=shots_manifest, now=site.now, cfg=cfg,
         )
     act_strip_html = DF.render_home_activity_strip(deals_doc, cfg)
-    n_tr = sum(1 for d in stations if S.best_traffic_rank((intel or {}).get(d) or {}) is not None)
-    n_ver = len(verif_map or {})
     n_deals = int((deals_doc.get("counts") or {}).get("all") or 0)
     wiz_drawer = (
-        f'<details class="wiz-fold"><summary><span class="wiz-fold-t">🧭 新手 30 秒按用途自动配站（1 主 + 1 备与月费估算）</span>'
-        f'<span class="wiz-fold-m">{quiet_meta}</span><span class="wiz-fold-c">展开向导 ▾</span></summary>'
+        f'<details class="wiz-fold" id="wiz-fold"><summary><span class="wiz-fold-t">🧭 不会选？点此展开 30 秒按用途自动配站</span>'
+        f'<span class="wiz-fold-c">展开 ▾</span></summary>'
         f'<div class="wiz-fold-b">{wiz_html}</div></details>'
     ) if wiz_html else ""
     hero_head = (
         '<div class="mkt-hero-bar">'
-        f'<div class="mkt-hero-l"><h1 class="mkt-h1">{E(hero_title)}</h1>'
-        f'<div class="mkt-kpis"><span><b>{len(stations):,}</b> 站</span><span><b>{len(model_pages):,}</b> 模型</span>'
-        + (f'<span><b>{n_tr}</b> 流量</span>' if n_tr else "")
-        + (f'<span><b>{n_ver}</b> 实测</span>' if n_ver else "")
-        + '</div></div>'
+        f'<div class="mkt-hero-l"><h1 class="mkt-h1">{E(hero_title)}</h1></div>'
         '<div class="mkt-hero-r">'
-        + (f'<button type="button" class="mkt-abtn" data-open-deals="all">公益/活动 ({n_deals})</button>' if n_deals else "")
+        + (f'<button type="button" class="mkt-abtn" data-open-deals="all">公益/免费 ({n_deals})</button>' if n_deals else "")
         + '<a class="mkt-abtn" href="/start/">3 分钟上手</a>'
         '<a class="mkt-abtn go" href="/verify/">测 Key 真伪</a>'
         '</div></div>'
     )
-    hero_inner = hero_head + wiz_drawer + mkt_html
+    hero_inner = hero_head + mkt_html + wiz_drawer
     body = f"""
 <div class="hz-band hz-z0"><div class="wrap">
 {DB.fav_bar()}
