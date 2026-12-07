@@ -9688,7 +9688,7 @@
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T19:00:40+00:00",
-  "rdap_checked_at": "2026-11-30T17:35:34+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
   "root": "yzy15.dpdns.org",
   "sources": [
    "dir-align-20261129"
@@ -10946,7 +10946,7 @@
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T07:41:54+00:00",
-  "rdap_checked_at": "2026-11-30T07:41:54+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
   "root": "yzy15.dpdns.org",
   "sources": [
    "dir-align-20261129"
@@ -23070,9 +23070,13 @@
   "umbrella_rank": null
  },
  "banyane.top": {
+  "domain_age_days": 171,
+  "domain_expires_at": "2027-06-18",
+  "domain_registered_at": "2026-06-18",
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T07:41:54+00:00",
-  "rdap_checked_at": "2026-11-30T07:41:54+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
+  "registrar": "阿里云计算有限公司",
   "root": "banyane.top",
   "sources": [
    "dir:apiranking_sm"
@@ -42978,7 +42982,7 @@
  "host5funny.eu.cc": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T07:41:54+00:00",
-  "rdap_checked_at": "2026-11-30T07:41:54+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
   "root": "host5funny.eu.cc",
   "sources": [
    "subagent:subagent-leads-wave4-global"
@@ -56220,7 +56224,7 @@
  "mx1.momoo.dpdns.org": {
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T07:41:54+00:00",
-  "rdap_checked_at": "2026-11-30T07:41:54+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
   "root": "momoo.dpdns.org",
   "sources": [
    "subagent:subagent-leads-wave2-api"
@@ -72434,7 +72438,7 @@
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T07:41:54+00:00",
-  "rdap_checked_at": "2026-11-30T07:41:54+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
   "root": "yzy15.dpdns.org",
   "sources": [
    "dir-align-20261129"
@@ -72833,7 +72837,7 @@
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T07:41:54+00:00",
-  "rdap_checked_at": "2026-11-30T07:41:54+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
   "root": "yzy15.dpdns.org",
   "sources": [
    "dir-align-20261129"
@@ -73684,7 +73688,13 @@
   "umbrella_rank": null
  },
  "switchbase.vip": {
+  "domain_age_days": 263,
+  "domain_expires_at": "2027-03-18",
+  "domain_registered_at": "2026-03-18",
   "majestic_rank": null,
+  "net_checked_at": "2026-12-07T08:02:27+00:00",
+  "rdap_checked_at": "2026-12-07T08:02:27+00:00",
+  "registrar": "DNSPod, Inc.",
   "root": "switchbase.vip",
   "sources": [
    "deverzh/ai-api-proxy-list",
