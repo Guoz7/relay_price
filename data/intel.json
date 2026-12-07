@@ -10310,9 +10310,13 @@
   "umbrella_rank": null
  },
  "aiapi.luxvault.top": {
+  "domain_age_days": 254,
+  "domain_expires_at": "2027-03-27",
+  "domain_registered_at": "2026-03-27",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T20:44:24+00:00",
-  "rdap_checked_at": "2026-11-29T20:44:24+00:00",
+  "rdap_checked_at": "2026-12-07T06:13:49+00:00",
+  "registrar": "NameSilo,LLC",
   "root": "luxvault.top",
   "sources": [
    "veridrop:p31-100"
@@ -52970,9 +52974,13 @@
   "umbrella_rank": null
  },
  "maitokens.top": {
+  "domain_age_days": 128,
+  "domain_expires_at": "2027-07-31",
+  "domain_registered_at": "2026-07-31",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T20:44:24+00:00",
-  "rdap_checked_at": "2026-11-29T20:44:24+00:00",
+  "rdap_checked_at": "2026-12-07T06:13:49+00:00",
+  "registrar": "厦门易名科技股份有限公司",
   "root": "maitokens.top",
   "sources": [
    "veridrop:p101-200"
@@ -80281,6 +80289,7 @@
    "dir-align-20261129",
    "veridrop:p101-200"
   ],
+  "tranco_rank": null,
   "umbrella_rank": null
  },
  "vai666.com": {
