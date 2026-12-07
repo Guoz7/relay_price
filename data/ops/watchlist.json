@@ -1,8 +1,9 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T11:08:54+00:00",
+  "generated_at": "2026-12-07T17:04:57+00:00",
   "passed": true,
   "resnap_domains": [
+    "555aiapi.com",
     "aicod.uk",
     "api.cheapdirectapi.asia",
     "api.skyapi.asia",
@@ -24,32 +25,37 @@
     "weifengyun.xyz",
     "weipangai.com",
     "wowaiai.com",
-    "ai.comfly.org",
-    "maidiantoken.com",
-    "api.cocoapi.top",
-    "api.bltcy.ai",
-    "newtonrouter.com",
-    "yujianwudi.top",
-    "neartoken.cc",
-    "mnapi.com",
-    "ycapi.xyz",
-    "hk-api.jianbao.online",
-    "susu.wiki",
-    "unorouter.ai",
-    "ai.gpt666claude.top",
-    "superapi.buzz",
-    "fzu220.ccwu.cc",
-    "ai.easy2ai.click",
-    "newapi.xingqiaoapi.cn",
-    "hoxkai.top",
-    "aixinghuo.net"
+    "yuanapi.org",
+    "augmentproxy.com",
+    "api.augmentproxy.top",
+    "newapi.tumbler.cloud",
+    "tina-cooper.top",
+    "tccxy.top",
+    "api09.apiopen.com.cn",
+    "nexoapi.work",
+    "cf.rule91.wtf",
+    "pingtoken.ai",
+    "r9api.cyou",
+    "lt-api.site",
+    "newapi.deepwisdom.ai",
+    "ai.sggai.site",
+    "aipi.talilosis.site",
+    "top.qingyuntop.ai",
+    "api.gemiaude.com",
+    "code.viwo50when4.xyz"
   ],
   "verdict_alerts": [
+    {
+      "domain": "555aiapi.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 首字 22.4s · 58 tok/s · 7d 智商 6/7 · 真缓存命中 51%"
+    },
     {
       "domain": "aicod.uk",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 11.0s · 53 tok/s · 7d 智商 0/3 · 真缓存命中 79%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 22.1s · 57 tok/s · 7d 智商 0/4 · 真缓存命中 93%"
     },
     {
       "domain": "api.cheapdirectapi.asia",
@@ -85,7 +91,7 @@
       "domain": "daaiapi.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 95.8% · 首字 12.0s · 50 tok/s · 7d 智商 3/7 · 真缓存命中 85%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 95.8% · 首字 11.3s · 51 tok/s · 7d 智商 4/8 · 真缓存命中 87%"
     },
     {
       "domain": "directapi.cn",
@@ -97,7 +103,7 @@
       "domain": "dunduntoken.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 9.0s · 52 tok/s · 7d 智商 6/9 · 真缓存命中 45%"
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%"
     },
     {
       "domain": "fuelapi.top",
@@ -127,13 +133,13 @@
       "domain": "neonfluxai.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 91.7% · 首字 3.2s · 133 tok/s · 7d 智商 1/6 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 91.7% · 首字 3.5s · 203 tok/s · 7d 智商 1/7 · 真缓存命中 0%"
     },
     {
       "domain": "openqiao.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 34.8s · 66 tok/s · 7d 智商 4/4 · 真缓存命中 92%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 7 次） · 24h 可用率 100.0% · 首字 12.2s · 51 tok/s · 7d 智商 4/4 · 真缓存命中 92%"
     },
     {
       "domain": "qfgapi.com",
@@ -163,7 +169,7 @@
       "domain": "weipangai.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 21 次） · 24h 可用率 100.0% · 首字 5.8s · 113 tok/s · 7d 智商 0/2 · 真缓存命中 77%"
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 23 次） · 24h 可用率 100.0% · 首字 10.0s · 113 tok/s · 7d 智商 0/2 · 真缓存命中 77%"
     },
     {
       "domain": "wowaiai.com",
