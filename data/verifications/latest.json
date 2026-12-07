@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-12-07T08:02:27+00:00",
+ "reduced_at": "2026-12-07T08:51:51+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 96,
@@ -4164,12 +4164,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:25",
-        19177,
-        50.7
-       ],
-       [
-        "ok",
         "2026-12-06 21:25",
         15073,
         56.1
@@ -4233,6 +4227,12 @@
         "2026-12-07 07:22",
         10028,
         51.8
+       ],
+       [
+        "ok",
+        "2026-12-07 08:28",
+        17513,
+        55.5
        ]
       ],
       "clean_rate_24h": 87.5,
@@ -4297,12 +4297,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:25",
-        19177,
-        50.7
-       ],
-       [
-        "ok",
         "2026-12-06 21:25",
         15073,
         56.1
@@ -4366,6 +4360,12 @@
         "2026-12-07 07:22",
         10028,
         51.8
+       ],
+       [
+        "ok",
+        "2026-12-07 08:28",
+        17513,
+        55.5
        ]
       ],
       "clean_rate_24h": 87.5,
@@ -6685,22 +6685,16 @@
    "domain": "api.cheapdirectapi.asia",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 3,
+   "history_count": 4,
    "latest_external": [
     {
      "domain": "api.cheapdirectapi.asia",
-     "event_id": "19d294d4bf26b2fd",
+     "event_id": "515b3c4ed4f8763c",
      "group": "CDA GPT Lite V1",
      "metrics": {
       "billing_fraud_24h": 2,
-      "cache_hit_rate": 0.465,
+      "cache_hit_rate": 0.91,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:22",
-        4847,
-        49.9
-       ],
        [
         "ok",
         "2026-12-06 21:23",
@@ -6766,29 +6760,35 @@
         "2026-12-07 07:20",
         4477,
         70.7
+       ],
+       [
+        "ok",
+        "2026-12-07 08:25",
+        8766,
+        50.6
        ]
       ],
-      "clean_rate_24h": 82.6,
+      "clean_rate_24h": 91.7,
       "injection_tier": "zero",
-      "iq_passed": 3,
-      "iq_total": 3,
-      "peak_ttft_ms": 11213,
-      "peak_uptime_7d": 87.5,
-      "stream_truncated_24h": 2,
+      "iq_passed": 4,
+      "iq_total": 4,
+      "peak_ttft_ms": 10267,
+      "peak_uptime_7d": 91.7,
+      "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 49.5,
-      "ttft_ms": 4968,
-      "uptime_24h": 91.3,
-      "uptime_6h": 80.0
+      "tps": 50.6,
+      "ttft_ms": 8766,
+      "uptime_24h": 100.0,
+      "uptime_6h": 100.0
      },
      "model": "gpt-6.2-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 91.3% · 首字 5.0s · 49 tok/s · 7d 智商 3/3 · 真缓存命中 46%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 8.8s · 51 tok/s · 7d 智商 4/4 · 真缓存命中 91%",
      "tier": "external_codex",
      "verdict": "fake",
-     "verified_at": "2026-12-06T04:25:03+00:00"
+     "verified_at": "2026-12-07T08:26:45+00:00"
     }
    ],
    "latest_self": null,
@@ -6815,18 +6815,19 @@
        "aiapipk",
        4968,
        49.5
+      ],
+      [
+       "fake",
+       "2026-12-07",
+       "aiapipk",
+       8766,
+       50.6
       ]
      ],
      "metrics": {
       "billing_fraud_24h": 2,
-      "cache_hit_rate": 0.465,
+      "cache_hit_rate": 0.91,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:22",
-        4847,
-        49.9
-       ],
        [
         "ok",
         "2026-12-06 21:23",
@@ -6892,31 +6893,50 @@
         "2026-12-07 07:20",
         4477,
         70.7
+       ],
+       [
+        "ok",
+        "2026-12-07 08:25",
+        8766,
+        50.6
        ]
       ],
-      "clean_rate_24h": 82.6,
+      "clean_rate_24h": 91.7,
       "injection_tier": "zero",
-      "iq_passed": 3,
-      "iq_total": 3,
-      "peak_ttft_ms": 11213,
-      "peak_uptime_7d": 87.5,
-      "stream_truncated_24h": 2,
+      "iq_passed": 4,
+      "iq_total": 4,
+      "peak_ttft_ms": 10267,
+      "peak_uptime_7d": 91.7,
+      "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 49.5,
-      "ttft_ms": 4968,
-      "uptime_24h": 91.3,
-      "uptime_6h": 80.0
+      "tps": 50.6,
+      "ttft_ms": 8766,
+      "uptime_24h": 100.0,
+      "uptime_6h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 91.3% · 首字 5.0s · 49 tok/s · 7d 智商 3/3 · 真缓存命中 46%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 8.8s · 51 tok/s · 7d 智商 4/4 · 真缓存命中 91%",
      "verdict": "fake",
-     "verified_at": "2026-12-06T04:25:03+00:00"
+     "verified_at": "2026-12-07T08:26:45+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.91,
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 8.8s · 51 tok/s · 7d 智商 4/4 · 真缓存命中 91%",
+     "tps": 50.6,
+     "ttft_ms": 8766,
+     "uptime_24h": 100.0,
+     "verdict": "fake",
+     "verified_at": "2026-12-07T08:26:45+00:00"
+    },
     {
      "cache_hit_rate": 0.465,
      "model": "gpt-6.2-sol",
@@ -6959,13 +6979,13 @@
    ],
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 91.3% · 首字 5.0s · 49 tok/s · 7d 智商 3/3 · 真缓存命中 46%",
+   "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 8.8s · 51 tok/s · 7d 智商 4/4 · 真缓存命中 91%",
    "verdict": "fake",
    "verdict_flipped": false,
    "verdict_timeline": [
     "fake"
    ],
-   "verified_at": "2026-12-06T04:25:03+00:00"
+   "verified_at": "2026-12-07T08:26:45+00:00"
   },
   "api.mziapi.com": {
    "domain": "api.mziapi.com",
@@ -8556,22 +8576,16 @@
    "domain": "buddycode.cloud",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 7,
+   "history_count": 8,
    "latest_external": [
     {
      "domain": "buddycode.cloud",
-     "event_id": "f4fd32fda94f9cad",
+     "event_id": "987d124349afd793",
      "group": "default",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.968,
+      "cache_hit_rate": 0.924,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:07",
-        7643,
-        154.4
-       ],
        [
         "ok",
         "2026-12-06 21:06",
@@ -8637,18 +8651,24 @@
         "2026-12-07 07:06",
         3615,
         260.2
+       ],
+       [
+        "ok",
+        "2026-12-07 08:06",
+        5578,
+        227.8
        ]
       ],
       "clean_rate_24h": 100.0,
       "injection_tier": "zero",
       "iq_passed": 0,
-      "iq_total": 7,
+      "iq_total": 8,
       "peak_ttft_ms": 5770,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 271.7,
-      "ttft_ms": 5209,
+      "tps": 227.8,
+      "ttft_ms": 5578,
       "uptime_24h": 100.0,
       "uptime_6h": 100.0
      },
@@ -8656,10 +8676,10 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 13.6s · 202 tok/s · 7d 智商 0/7 · 真缓存命中 97%",
+     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 5.6s · 228 tok/s · 7d 智商 0/8 · 真缓存命中 92%",
      "tier": "external_cn_models",
      "verdict": "downgraded",
-     "verified_at": "2026-12-06T13:08:32+00:00"
+     "verified_at": "2026-12-07T08:08:18+00:00"
     }
    ],
    "latest_self": null,
@@ -8714,18 +8734,19 @@
        "aiapipk",
        5209,
        271.7
+      ],
+      [
+       "downgraded",
+       "2026-12-07",
+       "aiapipk",
+       5578,
+       227.8
       ]
      ],
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.968,
+      "cache_hit_rate": 0.924,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:07",
-        7643,
-        154.4
-       ],
        [
         "ok",
         "2026-12-06 21:06",
@@ -8791,31 +8812,50 @@
         "2026-12-07 07:06",
         3615,
         260.2
+       ],
+       [
+        "ok",
+        "2026-12-07 08:06",
+        5578,
+        227.8
        ]
       ],
       "clean_rate_24h": 100.0,
       "injection_tier": "zero",
       "iq_passed": 0,
-      "iq_total": 7,
+      "iq_total": 8,
       "peak_ttft_ms": 5770,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 271.7,
-      "ttft_ms": 5209,
+      "tps": 227.8,
+      "ttft_ms": 5578,
       "uptime_24h": 100.0,
       "uptime_6h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 13.6s · 202 tok/s · 7d 智商 0/7 · 真缓存命中 97%",
+     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 5.6s · 228 tok/s · 7d 智商 0/8 · 真缓存命中 92%",
      "verdict": "downgraded",
-     "verified_at": "2026-12-06T13:08:32+00:00"
+     "verified_at": "2026-12-07T08:08:18+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.924,
+     "model": "deepseek-v4.1-flash-1017",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 5.6s · 228 tok/s · 7d 智商 0/8 · 真缓存命中 92%",
+     "tps": 227.8,
+     "ttft_ms": 5578,
+     "uptime_24h": 100.0,
+     "verdict": "downgraded",
+     "verified_at": "2026-12-07T08:08:18+00:00"
+    },
     {
      "cache_hit_rate": 0.968,
      "model": "deepseek-v4.1-flash-1017",
@@ -8910,13 +8950,13 @@
    ],
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 13.6s · 202 tok/s · 7d 智商 0/7 · 真缓存命中 97%",
+   "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 5.6s · 228 tok/s · 7d 智商 0/8 · 真缓存命中 92%",
    "verdict": "downgraded",
    "verdict_flipped": false,
    "verdict_timeline": [
     "downgraded"
    ],
-   "verified_at": "2026-12-06T13:08:32+00:00"
+   "verified_at": "2026-12-07T08:08:18+00:00"
   },
   "buytoken.work": {
    "domain": "buytoken.work",
@@ -9766,6 +9806,12 @@
         "2026-12-07 07:37",
         12291,
         51.1
+       ],
+       [
+        "ok",
+        "2026-12-07 08:42",
+        14984,
+        56.3
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -9822,6 +9868,12 @@
         "2026-12-07 07:37",
         12291,
         51.1
+       ],
+       [
+        "ok",
+        "2026-12-07 08:42",
+        14984,
+        56.3
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -9873,6 +9925,12 @@
         "2026-12-07 07:35",
         13594,
         42.6
+       ],
+       [
+        "ok",
+        "2026-12-07 08:40",
+        3520,
+        41.8
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -9924,6 +9982,12 @@
         "2026-12-07 07:33",
         4977,
         49.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:39",
+        11003,
+        52.6
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -9940,7 +10004,7 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 100.0% · 首字 3.1s · 50 tok/s · 7d 智商 1/1 · 真缓存命中 47%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 100.0% · 首字 11.0s · 53 tok/s · 7d 智商 1/1 · 真缓存命中 47%",
      "verdict": "verified_live",
      "verified_at": "2026-12-07T05:45:04+00:00"
     }
@@ -9979,7 +10043,7 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 100.0% · 首字 3.1s · 50 tok/s · 7d 智商 1/1 · 真缓存命中 47%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 100.0% · 首字 11.0s · 53 tok/s · 7d 智商 1/1 · 真缓存命中 47%",
      "tps": 49.6,
      "ttft_ms": 3121,
      "uptime_24h": 100.0,
@@ -11789,12 +11853,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:11",
-        8068,
-        50.0
-       ],
-       [
-        "ok",
         "2026-12-06 21:12",
         4900,
         49.9
@@ -11858,6 +11916,12 @@
         "2026-12-07 07:11",
         6360,
         50.0
+       ],
+       [
+        "ok",
+        "2026-12-07 08:11",
+        4233,
+        49.4
        ]
       ],
       "clean_rate_24h": 87.0,
@@ -11950,12 +12014,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:11",
-        8068,
-        50.0
-       ],
-       [
-        "ok",
         "2026-12-06 21:12",
         4900,
         49.9
@@ -12019,6 +12077,12 @@
         "2026-12-07 07:11",
         6360,
         50.0
+       ],
+       [
+        "ok",
+        "2026-12-07 08:11",
+        4233,
+        49.4
        ]
       ],
       "clean_rate_24h": 87.0,
@@ -13400,12 +13464,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:12",
-        4693,
-        47.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:13",
         13821,
         53.0
@@ -13469,6 +13527,12 @@
         "2026-12-07 07:12",
         3276,
         48.7
+       ],
+       [
+        "ok",
+        "2026-12-07 08:11",
+        3504,
+        49.4
        ]
       ],
       "clean_rate_24h": 91.3,
@@ -13630,12 +13694,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:12",
-        4693,
-        47.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:13",
         13821,
         53.0
@@ -13699,6 +13757,12 @@
         "2026-12-07 07:12",
         3276,
         48.7
+       ],
+       [
+        "ok",
+        "2026-12-07 08:11",
+        3504,
+        49.4
        ]
       ],
       "clean_rate_24h": 91.3,
@@ -13962,12 +14026,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:13",
-        4793,
-        160.1
-       ],
-       [
-        "ok",
         "2026-12-06 21:13",
         5682,
         161.7
@@ -14031,6 +14089,12 @@
         "2026-12-07 07:16",
         4246,
         49.4
+       ],
+       [
+        "ok",
+        "2026-12-07 08:14",
+        5979,
+        130.0
        ]
       ],
       "clean_rate_24h": 95.7,
@@ -14093,12 +14157,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.956,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:14",
-        1967,
-        71.4
-       ],
        [
         "ok",
         "2026-12-06 21:15",
@@ -14164,6 +14222,12 @@
         "2026-12-07 07:17",
         4622,
         60.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:15",
+        3022,
+        54.2
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -14221,12 +14285,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.459,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:13",
-        4793,
-        160.1
-       ],
        [
         "ok",
         "2026-12-06 21:13",
@@ -14292,6 +14350,12 @@
         "2026-12-07 07:16",
         4246,
         49.4
+       ],
+       [
+        "ok",
+        "2026-12-07 08:14",
+        5979,
+        130.0
        ]
       ],
       "clean_rate_24h": 95.7,
@@ -14720,12 +14784,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:10",
-        13952,
-        51.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:10",
         12793,
         55.2
@@ -14789,6 +14847,12 @@
         "2026-12-07 07:10",
         31779,
         60.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:10",
+        3603,
+        50.3
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -15102,12 +15166,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:10",
-        13952,
-        51.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:10",
         12793,
         55.2
@@ -15171,6 +15229,12 @@
         "2026-12-07 07:10",
         31779,
         60.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:10",
+        3603,
+        50.3
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -15272,12 +15336,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:11",
-        2324,
-        45.1
-       ],
-       [
-        "ok",
         "2026-12-06 21:11",
         3355,
         48.8
@@ -15341,6 +15399,12 @@
         "2026-12-07 07:11",
         3006,
         41.7
+       ],
+       [
+        "ok",
+        "2026-12-07 08:11",
+        3032,
+        40.8
        ]
       ],
       "clean_rate_24h": 95.7,
@@ -15442,12 +15506,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:08",
-        4473,
-        50.4
-       ],
-       [
-        "ok",
         "2026-12-06 21:08",
         3044,
         49.7
@@ -15511,6 +15569,12 @@
         "2026-12-07 07:08",
         7030,
         51.2
+       ],
+       [
+        "ok",
+        "2026-12-07 08:08",
+        7003,
+        50.4
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -17545,110 +17609,110 @@
    "domain": "lingqu.io",
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 30,
+   "history_count": 31,
    "latest_external": [
     {
      "domain": "lingqu.io",
-     "event_id": "cfeddb5674084b20",
-     "group": "OpenAI (官方)",
+     "event_id": "a46bf28fb96be612",
+     "group": "Claude (官方)",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.956,
+      "cache_hit_rate": 0.929,
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:22",
-        1710,
-        80.1
+        "2026-12-06 21:17",
+        927,
+        113.8
        ],
        [
         "ok",
-        "2026-12-06 21:23",
-        1709,
-        81.0
+        "2026-12-06 22:16",
+        943,
+        112.7
        ],
        [
         "ok",
-        "2026-12-06 22:24",
-        2312,
-        89.1
+        "2026-12-06 23:15",
+        946,
+        108.2
        ],
        [
         "ok",
-        "2026-12-06 23:22",
-        2107,
-        90.7
+        "2026-12-07 00:18",
+        701,
+        111.7
        ],
        [
         "ok",
-        "2026-12-07 00:25",
-        1996,
-        90.9
+        "2026-12-07 01:15",
+        668,
+        110.7
        ],
        [
         "ok",
-        "2026-12-07 01:22",
-        1932,
-        90.5
+        "2026-12-07 02:16",
+        945,
+        105.5
        ],
        [
         "ok",
-        "2026-12-07 02:21",
-        947,
-        90.9
+        "2026-12-07 03:14",
+        1024,
+        115.2
        ],
        [
         "ok",
-        "2026-12-07 03:20",
-        1157,
-        89.6
+        "2026-12-07 04:15",
+        1044,
+        112.0
        ],
        [
         "ok",
-        "2026-12-07 04:21",
-        2049,
-        83.7
+        "2026-12-07 05:16",
+        1028,
+        104.0
        ],
        [
         "ok",
-        "2026-12-07 05:23",
-        2661,
-        85.4
+        "2026-12-07 06:17",
+        1314,
+        110.4
        ],
        [
         "ok",
-        "2026-12-07 06:25",
-        1854,
-        79.8
+        "2026-12-07 07:17",
+        1012,
+        107.5
        ],
        [
         "ok",
-        "2026-12-07 07:19",
-        1317,
-        71.3
+        "2026-12-07 08:17",
+        1018,
+        109.3
        ]
       ],
       "clean_rate_24h": 100.0,
       "injection_tier": "zero",
-      "iq_passed": 5,
+      "iq_passed": 4,
       "iq_total": 7,
-      "peak_ttft_ms": 2886,
+      "peak_ttft_ms": 1104,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 71.3,
-      "ttft_ms": 1317,
+      "tps": 109.3,
+      "ttft_ms": 1018,
       "uptime_24h": 100.0,
       "uptime_6h": 100.0
      },
-     "model": "gpt-6.2-sol",
+     "model": "claude-sonnet-5-5",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 1.3s · 71 tok/s · 7d 智商 5/7 · 真缓存命中 96%",
-     "tier": "external_codex",
-     "verdict": "authentic",
-     "verified_at": "2026-12-07T06:28:06+00:00"
+     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.0s · 109 tok/s · 7d 智商 4/7 · 真缓存命中 93%",
+     "tier": "external_claude_code",
+     "verdict": "downgraded",
+     "verified_at": "2026-12-07T08:23:32+00:00"
     }
    ],
    "latest_self": null,
@@ -17701,7 +17765,7 @@
        "verified_live",
        "2026-12-07",
        "aiapipk",
-       null,
+       650,
        0.1
       ],
       [
@@ -17846,12 +17910,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:15",
-        2145,
-        90.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:16",
         2404,
         90.1
@@ -17915,6 +17973,12 @@
         "2026-12-07 07:16",
         1966,
         86.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:17",
+        2343,
+        92.3
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -17959,18 +18023,19 @@
        "aiapipk",
        1400,
        117.1
+      ],
+      [
+       "downgraded",
+       "2026-12-07",
+       "aiapipk",
+       1018,
+       109.3
       ]
      ],
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.945,
+      "cache_hit_rate": 0.929,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:15",
-        739,
-        106.0
-       ],
        [
         "ok",
         "2026-12-06 21:17",
@@ -18036,27 +18101,33 @@
         "2026-12-07 07:17",
         1012,
         107.5
+       ],
+       [
+        "ok",
+        "2026-12-07 08:17",
+        1018,
+        109.3
        ]
       ],
       "clean_rate_24h": 100.0,
       "injection_tier": "zero",
       "iq_passed": 4,
-      "iq_total": 6,
-      "peak_ttft_ms": 1028,
+      "iq_total": 7,
+      "peak_ttft_ms": 1104,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 117.1,
-      "ttft_ms": 1400,
+      "tps": 109.3,
+      "ttft_ms": 1018,
       "uptime_24h": 100.0,
       "uptime_6h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.4s · 117 tok/s · 7d 智商 4/6 · 真缓存命中 94%",
+     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.0s · 109 tok/s · 7d 智商 4/7 · 真缓存命中 93%",
      "verdict": "downgraded",
-     "verified_at": "2026-12-06T04:21:32+00:00"
+     "verified_at": "2026-12-07T08:23:32+00:00"
     },
     "gpt-6.1-sol": {
      "history": [
@@ -18140,12 +18211,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:23",
-        1742,
-        49.3
-       ],
-       [
-        "ok",
         "2026-12-06 21:24",
         2473,
         50.7
@@ -18209,6 +18274,12 @@
         "2026-12-07 07:21",
         4263,
         52.4
+       ],
+       [
+        "ok",
+        "2026-12-07 08:26",
+        2369,
+        54.5
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -18289,12 +18360,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:22",
-        1710,
-        80.1
-       ],
-       [
-        "ok",
         "2026-12-06 21:23",
         1709,
         81.0
@@ -18358,6 +18423,12 @@
         "2026-12-07 07:19",
         1317,
         71.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:24",
+        1935,
+        77.4
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -18383,6 +18454,19 @@
    },
    "proof_url": "https://aiapipk.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.929,
+     "model": "claude-sonnet-5-5",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.0s · 109 tok/s · 7d 智商 4/7 · 真缓存命中 93%",
+     "tps": 109.3,
+     "ttft_ms": 1018,
+     "uptime_24h": 100.0,
+     "verdict": "downgraded",
+     "verified_at": "2026-12-07T08:23:32+00:00"
+    },
     {
      "cache_hit_rate": 0.956,
      "model": "gpt-6.2-sol",
@@ -18428,9 +18512,9 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（claude-fable-5-2）：24h 可用率观测中（偶发波动） · 24h 可用率 91.7% · 0 tok/s · 7d 智商 7/7 · 真缓存命中 95%",
+     "summary": "AIAPIPK 盲测（claude-fable-5-2）：24h 可用率观测中（偶发波动） · 24h 可用率 91.7% · 首字 0.7s · 88 tok/s · 7d 智商 7/7 · 真缓存命中 95%",
      "tps": 0.1,
-     "ttft_ms": null,
+     "ttft_ms": 650,
      "uptime_24h": 91.7,
      "verdict": "verified_live",
      "verified_at": "2026-12-07T05:25:28+00:00"
@@ -18473,35 +18557,22 @@
      "uptime_24h": 100.0,
      "verdict": "authentic",
      "verified_at": "2026-12-06T11:19:13+00:00"
-    },
-    {
-     "cache_hit_rate": 0.945,
-     "model": "claude-sonnet-5-5",
-     "proof_url": "https://aiapipk.com/",
-     "source_name": "aiapipk",
-     "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.4s · 117 tok/s · 7d 智商 4/6 · 真缓存命中 94%",
-     "tps": 117.1,
-     "ttft_ms": 1400,
-     "uptime_24h": 100.0,
-     "verdict": "downgraded",
-     "verified_at": "2026-12-06T04:21:32+00:00"
     }
    ],
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.4s · 117 tok/s · 7d 智商 4/6 · 真缓存命中 94%",
+   "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.0s · 109 tok/s · 7d 智商 4/7 · 真缓存命中 93%",
    "verdict": "downgraded",
    "verdict_flipped": true,
    "verdict_timeline": [
-    "authentic",
     "downgraded",
     "authentic",
     "downgraded",
     "verified_live",
-    "authentic"
+    "authentic",
+    "downgraded"
    ],
-   "verified_at": "2026-12-06T04:21:32+00:00"
+   "verified_at": "2026-12-07T08:23:32+00:00"
   },
   "lingsuan.si": {
    "domain": "lingsuan.si",
@@ -20518,6 +20589,12 @@
         "2026-12-07 07:10",
         23572,
         72.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:40",
+        6508,
+        71.4
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -20562,6 +20639,12 @@
         "2026-12-07 07:10",
         23572,
         72.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:40",
+        6508,
+        71.4
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -22077,12 +22160,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:16",
-        3199,
-        132.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:17",
         3340,
         144.1
@@ -22146,6 +22223,12 @@
         "2026-12-07 07:15",
         3095,
         150.2
+       ],
+       [
+        "ok",
+        "2026-12-07 08:18",
+        4355,
+        96.2
        ]
       ],
       "clean_rate_24h": 91.3,
@@ -22224,12 +22307,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:16",
-        3199,
-        132.8
-       ],
-       [
-        "ok",
         "2026-12-06 21:17",
         3340,
         144.1
@@ -22293,6 +22370,12 @@
         "2026-12-07 07:15",
         3095,
         150.2
+       ],
+       [
+        "ok",
+        "2026-12-07 08:18",
+        4355,
+        96.2
        ]
       ],
       "clean_rate_24h": 91.3,
@@ -23131,12 +23214,6 @@
       "canvas_6h": [
        [
         "fail",
-        "2026-12-06 20:08",
-        57331,
-        52.9
-       ],
-       [
-        "fail",
         "2026-12-06 21:09",
         88585,
         56.4
@@ -23200,6 +23277,12 @@
         "2026-12-07 07:07",
         36351,
         70.0
+       ],
+       [
+        "ok",
+        "2026-12-07 08:08",
+        27412,
+        53.5
        ]
       ],
       "clean_rate_24h": 87.0,
@@ -23313,12 +23396,6 @@
       "canvas_6h": [
        [
         "fail",
-        "2026-12-06 20:08",
-        57331,
-        52.9
-       ],
-       [
-        "fail",
         "2026-12-06 21:09",
         88585,
         56.4
@@ -23382,6 +23459,12 @@
         "2026-12-07 07:07",
         36351,
         70.0
+       ],
+       [
+        "ok",
+        "2026-12-07 08:08",
+        27412,
+        53.5
        ]
       ],
       "clean_rate_24h": 87.0,
@@ -23741,12 +23824,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:24",
-        7275,
-        51.0
-       ],
-       [
-        "ok",
         "2026-12-06 21:25",
         13431,
         53.7
@@ -23810,6 +23887,12 @@
         "2026-12-07 07:21",
         5848,
         49.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:26",
+        34765,
+        66.1
        ]
       ],
       "clean_rate_24h": 66.7,
@@ -23829,7 +23912,7 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 5.8s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 34.8s · 66 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
      "tier": "external_codex",
      "verdict": "fake",
      "verified_at": "2026-12-07T06:31:44+00:00"
@@ -23874,12 +23957,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:24",
-        7275,
-        51.0
-       ],
-       [
-        "ok",
         "2026-12-06 21:25",
         13431,
         53.7
@@ -23943,6 +24020,12 @@
         "2026-12-07 07:21",
         5848,
         49.3
+       ],
+       [
+        "ok",
+        "2026-12-07 08:26",
+        34765,
+        66.1
        ]
       ],
       "clean_rate_24h": 66.7,
@@ -23961,7 +24044,7 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 5.8s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 34.8s · 66 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
      "verdict": "fake",
      "verified_at": "2026-12-07T06:31:44+00:00"
     }
@@ -23974,7 +24057,7 @@
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 5.8s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 34.8s · 66 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
      "tps": 49.3,
      "ttft_ms": 5848,
      "uptime_24h": 95.8,
@@ -24023,7 +24106,7 @@
    ],
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 5.8s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
+   "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 34.8s · 66 tok/s · 7d 智商 4/4 · 真缓存命中 92%",
    "verdict": "fake",
    "verdict_flipped": false,
    "verdict_timeline": [
@@ -29246,6 +29329,12 @@
         "2026-12-07 07:33",
         null,
         0.0
+       ],
+       [
+        "fail",
+        "2026-12-07 08:39",
+        null,
+        0.0
        ]
       ],
       "clean_rate_24h": 0.0,
@@ -29313,6 +29402,12 @@
         "2026-12-07 07:33",
         87230,
         4250.0
+       ],
+       [
+        "fail",
+        "2026-12-07 08:38",
+        91155,
+        5865.4
        ]
       ],
       "clean_rate_24h": 0.0,
@@ -29374,6 +29469,12 @@
        [
         "fail",
         "2026-12-07 07:33",
+        null,
+        0.0
+       ],
+       [
+        "fail",
+        "2026-12-07 08:39",
         null,
         0.0
        ]
@@ -29438,6 +29539,12 @@
         "2026-12-07 07:29",
         21887,
         73.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:35",
+        16222,
+        70.9
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -29501,6 +29608,12 @@
         "2026-12-07 07:31",
         37850,
         69.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:37",
+        9140,
+        65.6
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -29564,6 +29677,12 @@
         "2026-12-07 07:28",
         11104,
         71.5
+       ],
+       [
+        "ok",
+        "2026-12-07 08:34",
+        15243,
+        71.1
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -31313,112 +31432,112 @@
   },
   "weifengyun.xyz": {
    "domain": "weifengyun.xyz",
-   "has_active_flag": false,
+   "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 5,
+   "history_count": 6,
    "latest_external": [
     {
      "domain": "weifengyun.xyz",
-     "event_id": "d05325b0f7727b88",
+     "event_id": "5a86c52b507bd60e",
      "group": "GPT特惠0.06x",
      "metrics": {
-      "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.455,
+      "billing_fraud_24h": 1,
+      "cache_hit_rate": 0.456,
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 09:17",
-        8038,
-        49.9
+        "2026-12-06 21:14",
+        20082,
+        52.9
        ],
        [
         "ok",
-        "2026-12-06 10:14",
-        6189,
-        49.8
+        "2026-12-06 22:13",
+        14746,
+        55.9
        ],
        [
         "ok",
-        "2026-12-06 11:14",
-        8013,
-        50.4
+        "2026-12-06 23:14",
+        8995,
+        52.6
        ],
        [
         "ok",
-        "2026-12-06 12:17",
-        12745,
-        51.6
+        "2026-12-07 00:15",
+        23900,
+        60.2
        ],
        [
         "ok",
-        "2026-12-06 13:16",
-        12297,
-        53.5
+        "2026-12-07 01:13",
+        13900,
+        55.1
        ],
        [
         "ok",
-        "2026-12-06 14:16",
-        23369,
-        57.7
+        "2026-12-07 02:14",
+        10665,
+        53.4
        ],
        [
         "ok",
-        "2026-12-06 15:16",
-        6387,
-        50.4
+        "2026-12-07 03:13",
+        9397,
+        52.7
        ],
        [
         "ok",
-        "2026-12-06 16:14",
-        13137,
-        53.5
+        "2026-12-07 04:13",
+        16356,
+        56.8
        ],
        [
         "ok",
-        "2026-12-06 17:15",
-        21256,
-        57.7
+        "2026-12-07 05:13",
+        19725,
+        79.2
        ],
        [
         "ok",
-        "2026-12-06 18:16",
-        24075,
-        57.5
+        "2026-12-07 06:14",
+        26461,
+        32.9
+       ],
+       [
+        "fail",
+        "2026-12-07 07:16",
+        130484,
+        33.2
        ],
        [
         "ok",
-        "2026-12-06 19:13",
-        18253,
-        55.4
-       ],
-       [
-        "ok",
-        "2026-12-06 20:13",
-        17546,
-        53.8
+        "2026-12-07 08:13",
+        30923,
+        31.1
        ]
       ],
-      "clean_rate_24h": 100.0,
+      "clean_rate_24h": 91.7,
       "injection_tier": "zero",
-      "iq_passed": 5,
-      "iq_total": 5,
+      "iq_passed": 6,
+      "iq_total": 6,
       "peak_ttft_ms": 16313,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 55.4,
-      "ttft_ms": 18253,
-      "uptime_24h": 100.0,
-      "uptime_6h": 100.0
+      "tps": 31.1,
+      "ttft_ms": 30923,
+      "uptime_24h": 95.8,
+      "uptime_6h": 83.3
      },
      "model": "gpt-6.1-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 18.3s · 55 tok/s · 7d 智商 5/5 · 真缓存命中 46%",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.8% · 首字 30.9s · 31 tok/s · 7d 智商 6/6 · 真缓存命中 46%",
      "tier": "external_codex",
-     "verdict": "authentic",
-     "verified_at": "2026-12-06T07:16:25+00:00"
+     "verdict": "fake",
+     "verified_at": "2026-12-07T08:15:13+00:00"
     }
    ],
    "latest_self": null,
@@ -31459,108 +31578,128 @@
        "aiapipk",
        18253,
        55.4
+      ],
+      [
+       "fake",
+       "2026-12-07",
+       "aiapipk",
+       30923,
+       31.1
       ]
      ],
      "metrics": {
-      "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.455,
+      "billing_fraud_24h": 1,
+      "cache_hit_rate": 0.456,
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 09:17",
-        8038,
-        49.9
+        "2026-12-06 21:14",
+        20082,
+        52.9
        ],
        [
         "ok",
-        "2026-12-06 10:14",
-        6189,
-        49.8
+        "2026-12-06 22:13",
+        14746,
+        55.9
        ],
        [
         "ok",
-        "2026-12-06 11:14",
-        8013,
-        50.4
+        "2026-12-06 23:14",
+        8995,
+        52.6
        ],
        [
         "ok",
-        "2026-12-06 12:17",
-        12745,
-        51.6
+        "2026-12-07 00:15",
+        23900,
+        60.2
        ],
        [
         "ok",
-        "2026-12-06 13:16",
-        12297,
-        53.5
+        "2026-12-07 01:13",
+        13900,
+        55.1
        ],
        [
         "ok",
-        "2026-12-06 14:16",
-        23369,
-        57.7
+        "2026-12-07 02:14",
+        10665,
+        53.4
        ],
        [
         "ok",
-        "2026-12-06 15:16",
-        6387,
-        50.4
+        "2026-12-07 03:13",
+        9397,
+        52.7
        ],
        [
         "ok",
-        "2026-12-06 16:14",
-        13137,
-        53.5
+        "2026-12-07 04:13",
+        16356,
+        56.8
        ],
        [
         "ok",
-        "2026-12-06 17:15",
-        21256,
-        57.7
+        "2026-12-07 05:13",
+        19725,
+        79.2
        ],
        [
         "ok",
-        "2026-12-06 18:16",
-        24075,
-        57.5
+        "2026-12-07 06:14",
+        26461,
+        32.9
+       ],
+       [
+        "fail",
+        "2026-12-07 07:16",
+        130484,
+        33.2
        ],
        [
         "ok",
-        "2026-12-06 19:13",
-        18253,
-        55.4
-       ],
-       [
-        "ok",
-        "2026-12-06 20:13",
-        17546,
-        53.8
+        "2026-12-07 08:13",
+        30923,
+        31.1
        ]
       ],
-      "clean_rate_24h": 100.0,
+      "clean_rate_24h": 91.7,
       "injection_tier": "zero",
-      "iq_passed": 5,
-      "iq_total": 5,
+      "iq_passed": 6,
+      "iq_total": 6,
       "peak_ttft_ms": 16313,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 0,
       "tools_status": "ok",
-      "tps": 55.4,
-      "ttft_ms": 18253,
-      "uptime_24h": 100.0,
-      "uptime_6h": 100.0
+      "tps": 31.1,
+      "ttft_ms": 30923,
+      "uptime_24h": 95.8,
+      "uptime_6h": 83.3
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 18.3s · 55 tok/s · 7d 智商 5/5 · 真缓存命中 46%",
-     "verdict": "authentic",
-     "verified_at": "2026-12-06T07:16:25+00:00"
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.8% · 首字 30.9s · 31 tok/s · 7d 智商 6/6 · 真缓存命中 46%",
+     "verdict": "fake",
+     "verified_at": "2026-12-07T08:15:13+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.456,
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.8% · 首字 30.9s · 31 tok/s · 7d 智商 6/6 · 真缓存命中 46%",
+     "tps": 31.1,
+     "ttft_ms": 30923,
+     "uptime_24h": 95.8,
+     "verdict": "fake",
+     "verified_at": "2026-12-07T08:15:13+00:00"
+    },
     {
      "cache_hit_rate": 0.455,
      "model": "gpt-6.1-sol",
@@ -31629,16 +31768,17 @@
    ],
    "source_name": "aiapipk",
    "source_type": "external_attestation",
-   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 18.3s · 55 tok/s · 7d 智商 5/5 · 真缓存命中 46%",
-   "verdict": "authentic",
+   "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 95.8% · 首字 30.9s · 31 tok/s · 7d 智商 6/6 · 真缓存命中 46%",
+   "verdict": "fake",
    "verdict_flipped": true,
    "verdict_timeline": [
     "fake",
     "authentic",
     "fake",
-    "authentic"
+    "authentic",
+    "fake"
    ],
-   "verified_at": "2026-12-06T07:16:25+00:00"
+   "verified_at": "2026-12-07T08:15:13+00:00"
   },
   "weipangai.com": {
    "domain": "weipangai.com",
@@ -31654,12 +31794,6 @@
       "billing_fraud_24h": 7,
       "cache_hit_rate": 0.766,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:25",
-        5319,
-        112.9
-       ],
        [
         "ok",
         "2026-12-06 21:27",
@@ -31725,6 +31859,12 @@
         "2026-12-07 07:25",
         6742,
         55.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:29",
+        5680,
+        109.4
        ]
       ],
       "clean_rate_24h": 0.0,
@@ -31768,12 +31908,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:25",
-        5319,
-        112.9
-       ],
-       [
-        "ok",
         "2026-12-06 21:27",
         5314,
         111.0
@@ -31837,6 +31971,12 @@
         "2026-12-07 07:25",
         6742,
         55.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:29",
+        5680,
+        109.4
        ]
       ],
       "clean_rate_24h": 0.0,
@@ -31902,12 +32042,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:30",
-        2033,
-        50.0
-       ],
-       [
-        "ok",
         "2026-12-06 21:31",
         1773,
         49.8
@@ -31971,6 +32105,12 @@
         "2026-12-07 07:30",
         1831,
         50.0
+       ],
+       [
+        "ok",
+        "2026-12-07 08:34",
+        9541,
+        52.9
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -32019,12 +32159,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.94,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:27",
-        18464,
-        90.0
-       ],
        [
         "ok",
         "2026-12-06 21:28",
@@ -32090,6 +32224,12 @@
         "2026-12-07 07:26",
         19918,
         78.5
+       ],
+       [
+        "ok",
+        "2026-12-07 08:30",
+        18386,
+        78.8
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -32133,12 +32273,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.44,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:30",
-        2033,
-        50.0
-       ],
        [
         "ok",
         "2026-12-06 21:31",
@@ -32204,6 +32338,12 @@
         "2026-12-07 07:30",
         1831,
         50.0
+       ],
+       [
+        "ok",
+        "2026-12-07 08:34",
+        9541,
+        52.9
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -32240,12 +32380,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.932,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:28",
-        16669,
-        88.7
-       ],
        [
         "ok",
         "2026-12-06 21:29",
@@ -32311,6 +32445,12 @@
         "2026-12-07 07:28",
         41980,
         71.2
+       ],
+       [
+        "ok",
+        "2026-12-07 08:32",
+        10755,
+        73.5
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -33230,12 +33370,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-06 20:28",
-        2313,
-        43.5
-       ],
-       [
-        "ok",
         "2026-12-06 21:29",
         2235,
         46.1
@@ -33299,6 +33433,12 @@
         "2026-12-07 07:26",
         3079,
         42.5
+       ],
+       [
+        "ok",
+        "2026-12-07 08:32",
+        4272,
+        39.6
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -33340,12 +33480,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.935,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:27",
-        12051,
-        53.0
-       ],
        [
         "ok",
         "2026-12-06 21:28",
@@ -33411,6 +33545,12 @@
         "2026-12-07 07:25",
         18216,
         56.7
+       ],
+       [
+        "ok",
+        "2026-12-07 08:30",
+        24627,
+        55.6
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -33447,12 +33587,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.939,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:28",
-        2313,
-        43.5
-       ],
        [
         "ok",
         "2026-12-06 21:29",
@@ -33518,6 +33652,12 @@
         "2026-12-07 07:26",
         3079,
         42.5
+       ],
+       [
+        "ok",
+        "2026-12-07 08:32",
+        4272,
+        39.6
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -33554,12 +33694,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.915,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-06 20:25",
-        2797,
-        50.0
-       ],
        [
         "ok",
         "2026-12-06 21:26",
@@ -33625,6 +33759,12 @@
         "2026-12-07 07:23",
         6766,
         50.9
+       ],
+       [
+        "ok",
+        "2026-12-07 08:28",
+        3473,
+        50.0
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -35758,11 +35898,11 @@
    "verified_at": "2026-12-02T01:10:15+00:00"
   }
  },
- "total_events": 1019,
+ "total_events": 1023,
  "verdict_counts": {
-  "authentic": 65,
+  "authentic": 64,
   "downgraded": 11,
-  "fake": 9,
+  "fake": 10,
   "suspect": 18,
   "verified_live": 103
  },
