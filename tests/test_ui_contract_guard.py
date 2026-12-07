@@ -200,6 +200,16 @@ class ArchitectureContractGuardTests(unittest.TestCase):
         self.assertIs(rec, q_std)
         self.assertIs(cheap, q_std)
 
+    def test_site_and_model_high_density_grid_contracts(self):
+        css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
+        dash = (ROOT / "tools" / "dashboard.py").read_text(encoding="utf-8")
+        # Multi-column dense grids replace 678px/939px stretched vertical progress-bar walls
+        self.assertIn(".pb-grid{display:grid;grid-template-columns:repeat(auto-fill", css)
+        self.assertIn(".score-break .dims{display:grid;grid-template-columns:repeat(2", css)
+        self.assertIn(".sb-grid{display:grid;grid-template-columns:178px", css)
+        self.assertIn('<div class="pb-grid">', dash)
+        self.assertIn('<details class="bdg-fold"', dash)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -657,9 +657,14 @@ def crowd_and_badge_panel(
         f'<div class="hm-list" data-crowd-hm>{hm_rows_html}</div>'
         '</div>'
         f'<div class="cr-grid" data-crowd-list>{cr_cards_html}</div>'
-        f'<div class="bdg-wrap" data-badge-builder="{E(dom)}">'
+        f'<details class="bdg-fold" data-badge-builder="{E(dom)}">'
+        '<summary class="bdg-fold-sum">'
+        '<span class="bdg-fold-t"><strong>站长实时监控徽章（SVG）</strong> <small class="muted">可嵌入站点首页或 GitHub README，实时同步评级与验真状态</small></span>'
+        '<span class="bdg-fold-c">展开获取代码 ▾</span>'
+        '</summary>'
+        '<div class="bdg-wrap">'
         '<div class="bdg-h">'
-        '<div><h4>站长实时监控徽章（SVG）</h4><p class="muted">可嵌入站点首页、文档或 GitHub README，实时同步本站档案评级、官价折扣与真伪验真状态</p></div>'
+        '<div><h4>站长实时监控徽章（SVG）</h4><p class="muted">实时同步本站档案评级、官价折扣与真伪验真状态</p></div>'
         '<a class="btn sm" href="/submit/#probe">站长供 Key 免费接入 →</a>'
         '</div>'
         '<div class="bdg-ctrl">'
@@ -682,6 +687,7 @@ def crowd_and_badge_panel(
         '<button type="button" class="btn sm bdg-copy" data-bdg-copy>复制代码</button>'
         '</div>'
         '</div>'
+        '</details>'
         f'<script type="application/json" class="crowd-seed">{seed_json}</script>'
         '</section>'
     )
@@ -786,11 +792,14 @@ def peer_pk(rows: Sequence[dict[str, Any]], *, cheaper: dict[str, Any] | None = 
             alts.append(f'<a class="pk-alt" href="/site/{E(a["dom"])}/"><span class="pk-alt-k">{E(kind)}</span>'
                         f'<b>{E(a["name"])}</b><small>{E(a["why"])}</small></a>')
     return (
-        '<section class="peer-pk" aria-labelledby="pk-h"><h3 id="pk-h">同级别同行直接对比 <small>帮你看清这家在同行里的位置</small></h3>'
-        '<p class="muted">按“卖的型号重合度、价格水平、靠谱分”自动挑出 4–5 家相近的站，同一品牌的镜像站只保留一家。</p>'
+        '<section class="peer-pk" aria-labelledby="pk-h">'
+        '<div class="pk-hd">'
+        '<h3 id="pk-h">同级别同行直接对比 <small>按型号重合度、价位与评分自动匹配</small></h3>'
+        f'<a class="btn sm" href="{E(compare_href)}">去对比页深度 PK →</a>'
+        '</div>'
         f'<div class="pk-list">{heads}{"".join(out)}</div>'
         + (f'<div class="pk-alts">{"".join(alts)}</div>' if alts else "")
-        + f'<p><a class="btn sm" href="{E(compare_href)}">去对比页深度 PK →</a></p></section>'
+        + '</section>'
     )
 
 
@@ -817,14 +826,15 @@ def price_bars(rows: Sequence[dict[str, Any]]) -> str:
                          f'{_cmp_rows(mine, peer, off, r.get("peer_label") or "同行均价")}'
                          + (f'<small class="muted">{E(r["note"])}</small>' if r.get("note") else "")
                          + '</div>')
-        return ("".join(parts) or '<p class="muted">本站热门模型暂未公开这项价格。</p>')
+        return ('<div class="pb-grid">' + "".join(parts) + '</div>') if parts else '<p class="muted">本站热门模型暂未公开这项价格。</p>'
 
     chat = block("chat")
     cache = block("cache")
     return (
-        '<section class="chart-card price-bars" aria-labelledby="pb-h"><h3 id="pb-h">热门模型一眼比价 <small>本站价 vs 同行均价 vs 官方原价（¥ / 百万 token）</small></h3>'
+        '<section class="chart-card price-bars" aria-labelledby="pb-h">'
+        '<div class="pb-top-h"><h3 id="pb-h">热门模型一眼比价 <small>本站价 vs 同行均价 vs 官方原价（¥ / 百万 token）</small></h3></div>'
         + tabs("pb", [("日常聊天价", chat), ("长对话缓存价", cache)], "价格类型")
-        + '<p class="muted">日常聊天价按“输入 3 : 输出 1”混合计算；长对话缓存价是重复内容命中缓存后的价格，写代码、长对话时最省钱。条形超过官方价 2 倍时截断并标出倍数。</p></section>'
+        + '<p class="muted pb-foot">聊天价按 3:1 混合核算；缓存价为长对话/编程命中价；超过官网 2× 自动截断标注。</p></section>'
     )
 
 

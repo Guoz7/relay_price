@@ -1584,21 +1584,23 @@ def score_panel(st: dict[str, Any], cfg: dict[str, Any], market_dims: dict[str, 
     lis = []
     for key in keys:
         d = sc.dims[key]
-        wl_tag = '<b class="badge warn">短板拖累</b> ' if key in pen else ""
+        wl_tag = '<b class="badge warn">短板</b> ' if key in pen else ""
         li_cls = ' class="wl"' if key in pen else ""
+        ev_full = str(d.evidence) + ("（缺数据，按中性值计）" if (not d.known and "样本不足" not in d.evidence and "未" not in d.evidence and "无" not in d.evidence and "尚" not in d.evidence) else "")
         lis.append(
-            f'<li{li_cls}><span class="dl">{PLAIN_DIM_LONG.get(key, S.DIM_LABELS[key])}<small>{w.get(key, 0)}%</small></span>'
-            f'<span class="bar"><i style="width:{d.score:.0f}%"></i></span><b>{d.score:.0f}</b>'
-            f'<small class="ev">{wl_tag}{E(d.evidence)}{"（缺数据，按中性值计）" if (not d.known and "样本不足" not in d.evidence and "未" not in d.evidence and "无" not in d.evidence and "尚" not in d.evidence) else ""}</small></li>'
+            f'<li{li_cls}><div class="dm-top"><span class="dl">{PLAIN_DIM_LONG.get(key, S.DIM_LABELS[key])}<small>{w.get(key, 0)}%</small></span>'
+            f'<b>{d.score:.0f}</b></div>'
+            f'<span class="bar"><i style="width:{d.score:.0f}%"></i></span>'
+            f'<small class="ev" title="{E(ev_full)}">{wl_tag}{E(ev_full)}</small></li>'
         )
     pd = sc.dims["probe"]
     p_cls = "" if pd.known else "pending"
     p_wt = f"{int(S.PROBE_BLEND_WEIGHT * 100)}%" if sc.stage == 2 else "未计"
     lis.append(
-        f'<li class="{p_cls}"><span class="dl">真实实测<small>{p_wt}</small></span>'
+        f'<li class="{p_cls}"><div class="dm-top"><span class="dl">真实实测<small>{p_wt}</small></span>'
+        f'<b>{f"{pd.score:.0f}" if pd.known else "—"}</b></div>'
         f'<span class="bar"><i style="width:{pd.score if pd.known else 0:.0f}%"></i></span>'
-        f'<b>{f"{pd.score:.0f}" if pd.known else "—"}</b>'
-        f'<small class="ev">{E(pd.evidence)}</small></li>'
+        f'<small class="ev" title="{E(pd.evidence)}">{E(pd.evidence)}</small></li>'
     )
     cap_line = ""
     formula = f"加权均值 {sc.linear_total:.1f}" + (f" − 短板拖累 {sc.penalty:.1f}" if sc.penalty else "")
@@ -2162,8 +2164,11 @@ def build_model_pages(
             bench_updated=bench_upd,
         )
         spec_html = _spec_bar(specs.get(canon), rec or cheap, cfg)
+        dist_fold = (
+            f'<details class="groups"><summary>全网价格分布直方图（常规中位 vs 官网原价 vs 特惠中位）</summary>{dist_html}</details>'
+        ) if dist_html else ""
         body = f"""
-<section class="hero sm">
+<section class="hero sm model-hero-dense">
   <p class="eyebrow">{E(fam_label)} · {mp['n']} 家站点 · 更新于 {E(fmt_cst(mp['lastmod']))}</p>
   <h1>{E(canon)} API 中转推荐与价格对比</h1>
   <p class="lead">常规按量最低价：<strong>{E(cheap_txt)}</strong>。推荐区已自动隔离自称 Kiro/逆向/特惠及低于中位价 0.25× 的未实测极低价分组。</p>
@@ -2171,12 +2176,13 @@ def build_model_pages(
   {spec_html}
   {kpis}
 </section>
-{('<section class="sec-block">' + DB.section_head("01", "常规按量推荐", "未经过真实调用实测的站最高 B 级；已隔离自称逆向、特惠与未核实极低价分组", "sec-rec") + '<div class="recs">' + top_cards + '</div>' + dist_html + '</section>') if top_cards else dist_html}
+{('<section class="sec-block model-rec-sec">' + DB.section_head("01", "常规按量推荐", "未经过真实调用实测的站最高 B 级；已隔离逆向、特惠与极低价分组", "sec-rec") + '<div class="recs">' + top_cards + '</div></section>') if top_cards else ''}
 <section class="sec-block">
 {DB.section_head("02" if top_cards else "01", "全部站点报价", "按接口、计费方式筛选，点表头排序；点分组列可展开同站全部分组与原文说明", "sec-quotes")}
 {filter_bar("m", show_mode=bool(any(q.kind == "token" for q in rows)), show_ep=True)}
 {std_tbl or '<p class="muted">该型号暂无常规按量报价，请展开下方特惠/福利分组查看。</p>'}
 {alt_section}
+{dist_fold}
 </section>
 <section class="note">
   <h2>怎么读这张表</h2>

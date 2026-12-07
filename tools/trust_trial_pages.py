@@ -848,7 +848,7 @@ def build_trust_page(
             )
             flip = ' <span class="badge warn">结论曾翻盘</span>' if r.get("flipped") else ""
             pop_btn = f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" title="快览站点详情">i</button>' if r["priced"] else ""
-            rev_btn = f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button>'
+            rev_btn = f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}" title="查看或发布实测评价">💬</button>'
             out.append(
                 f'<tr><td class="st"><div class="mkt-st-top">{link}{rev_btn}{pop_btn}</div>'
                 f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
@@ -857,9 +857,10 @@ def build_trust_page(
                 f'<td class="n">{E(r["verified_at"])}</td>'
                 f'<td>{E(r["summary"][:130])} {src_lnk}</td>'
                 f'<td class="n"><div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(nm[:24])}" title="站内小窗打开并监控">开窗</button>'
                 f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
                 f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(nm[:24])}" title="存进实战舱">🔑</button>'
-                f'<a class="mkt-abtn" href="/verify/?site={E(dom)}#kv-section">深度验真</a>'
+                f'<a class="mkt-abtn" href="/verify/?site={E(dom)}#kv-section">验真</a>'
                 f'</div></td></tr>'
             )
         return (
@@ -876,13 +877,15 @@ def build_trust_page(
             lnk = f'<a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>' if (r["in_priced"] or r["in_closed"]) else f'<span class="mkt-st-name">{E(nm)}</span>'
             out.append(
                 f'<tr><td class="st"><div class="mkt-st-top">{lnk}'
-                f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button></div>'
+                f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}" title="查看或发布评价">💬</button></div>'
                 f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
                 f'<td class="n"><span class="badge danger">连续 {r["fails"]} 次</span></td>'
                 f'<td class="n">{E(r["last_ok"])}</td>'
                 f'<td><code>{E(r["last_err"][:60])}</code></td>'
-                f'<td><div class="mkt-acts"><button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
-                f'<a class="mkt-abtn" href="/verify/?site={E(dom)}">在线复查</a></div></td></tr>'
+                f'<td><div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(nm[:24])}">开窗</button>'
+                f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
+                f'<a class="mkt-abtn" href="/verify/?site={E(dom)}">复查</a></div></td></tr>'
             )
         return (
             '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
@@ -892,14 +895,16 @@ def build_trust_page(
 
     young_rows = "".join(
         f'<tr><td class="st"><div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(r["domain"])}/">{E(r["name"])}</a>'
-        f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(r["domain"])}" data-rev-dom="{E(r["domain"])}">💬 点评</button>'
+        f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(r["domain"])}" data-rev-dom="{E(r["domain"])}" title="查看或发布评价">💬</button>'
         f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(r["domain"])}">i</button></div>'
         f'<div class="mkt-st-sub"><span class="mono">{E(r["domain"])}</span></div></td>'
         f'<td class="n"><span class="badge warn">{r["days"]} 天</span></td>'
         f'<td class="n">{E(r["reg_at"])}</td>'
         f'<td>{E(r["registrar"])}</td>'
         f'<td class="n"><b class="gr gr-{E(r["grade"])}">{E(r["grade"])}</b> {r["score"]:.1f}</td>'
-        f'<td><div class="mkt-acts"><button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(r["domain"])}">测Key</button>'
+        f'<td><div class="mkt-acts">'
+        f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(r["domain"])}" data-mini-name="{E(r["name"][:24])}">开窗</button>'
+        f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(r["domain"])}">测Key</button>'
         f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(r["domain"])}">+对比</button>'
         f'<button type="button" class="mkt-abtn" data-vault-add="{E(r["domain"])}" data-vault-name="{E(r["name"][:24])}">🔑</button></div></td></tr>'
         for r in young
