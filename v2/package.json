@@ -1,0 +1,23 @@
+{
+  "name": "relay-price-v2",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace=@relay/web run dev",
+    "dev:worker": "npm --workspace=@relay/worker run dev",
+    "build:shared": "npm --workspace=@relay/shared run build",
+    "build:web": "npm --workspace=@relay/web run build",
+    "build": "npm run build:shared && npm run build:web",
+    "typecheck": "npm --workspace=@relay/shared run typecheck && npm --workspace=@relay/worker run typecheck && npm --workspace=@relay/web run typecheck",
+    "db:migrate:local": "npm --workspace=@relay/worker run db:migrate:local",
+    "test:worker": "npm --workspace=@relay/worker run test"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20261203.1": true
+  }
+}

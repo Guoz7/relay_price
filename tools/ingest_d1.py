@@ -1,0 +1,670 @@
+#!/usr/bin/env python3
+"""Enterprise v2 Delta Data Ingestor for Cloudflare D1 (SQLite / Remote Worker API).
+
+Strictly READ-ONLY on `data/`: reuses existing battle-tested pricing, scoring,
+consumer metrics, and timeseries modules to produce normalized relational rows,
+computes per-station SHA-256 `price_hash` for diff-only quote updates, and
+writes either:
+  1. Directly into a local SQLite / Wrangler D1 database (`--sqlite <path>`), or
+  2. In authenticated delta batches to `POST /api/internal/ingest` (`--remote-url <url>`).
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import math
+import sqlite3
+import statistics
+import sys
+import time
+import urllib.request
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
+DATA = ROOT / "data"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import build as B  # noqa: E402
+import consumer as CM  # noqa: E402
+import contacts as CT  # noqa: E402
+import model_benchmarks as MB  # noqa: E402
+import model_specs as MS  # noqa: E402
+import pricing as P  # noqa: E402
+import pricing_math as PM  # noqa: E402
+import probes  # noqa: E402
+import psl  # noqa: E402
+import scoring as S  # noqa: E402
+import station_insights as SI  # noqa: E402
+import timeseries as TS  # noqa: E402
+import verifications as V  # noqa: E402
+
+SCHEMA_SQL_PATH = ROOT / "v2" / "apps" / "worker" / "migrations" / "0001_init.sql"
+FLAGSHIP_ORDER = {m: i for i, m in enumerate(B.FLAGSHIP_MODELS)}
+FREE_TAGS = {"有免费模型", "支持每日签到", "有免费/体验分组", "注册送额度"}
+
+
+def _extract_chg_price(v: Any) -> float | None:
+    if _fin(v):
+        return round(float(v), 6)
+    if isinstance(v, (list, tuple)) and len(v) > 1 and _fin(v[1]):
+        return round(float(v[1]), 6)
+    return None
+
+
+def _fin(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+
+
+def _iso_utc(dt: Any) -> str:
+    if isinstance(dt, datetime):
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return str(dt or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+def _quote_hash(rows: list[tuple[Any, ...]]) -> str:
+    h = hashlib.sha256()
+    for r in sorted(rows, key=lambda x: (x[1], x[2], x[3])):
+        h.update(f"{r[1]}|{r[2]}|{r[3]}|{r[6]}|{r[7]}|{r[8]}|{r[9]}|{r[10]}|{r[13]}\n".encode())
+    return h.hexdigest()[:16]
+
+
+def _load_ledger_readonly() -> dict[str, Any]:
+    p = DATA / "timeseries.json.gz"
+    if not p.exists():
+        return TS.empty_ledger()
+    try:
+        with gzip.open(p, "rt", encoding="utf-8") as f:
+            doc = json.load(f)
+        if isinstance(doc, dict) and isinstance(doc.get("s"), dict):
+            return doc
+    except Exception:
+        pass
+    return TS.empty_ledger()
+
+
+def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    def _log(msg: str) -> None:
+        print(f"[ingest +{time.perf_counter() - t0:.1f}s] {msg}", file=sys.stderr, flush=True)
+
+    now = datetime.now(timezone.utc)
+    now_iso = _iso_utc(now)
+    rate = float(cfg.get("usd_cny_rate", 6.67))
+    plan_cny = float(cfg.get("official_plan_cny", 133.0))
+
+    quotes, stations = B.load_snapshots(cfg, now)
+    _log(f"loaded {len(stations)} stations, {len(quotes)} raw quotes")
+    if not quotes:
+        raise RuntimeError("no snapshots in data/raw")
+
+    intel = psl.sanitize_intel(B.load_json(DATA / "intel.json", {}))
+    contacts_map = CT.load_contacts(DATA)
+    probe_map = probes.load_probe_summary(DATA)
+    verif_map = V.load_latest(DATA)
+    for dom, st in stations.items():
+        vr = verif_map.get(dom)
+        if vr and vr.get("verdict"):
+            st["verdict"] = str(vr["verdict"])
+    specs = MS.load_model_specs(DATA)
+    benchmarks = MB.load_model_benchmarks(DATA)
+    quotes = B.merge_mirrors(quotes, stations, intel)
+    closed_stations = B.load_closed_stations(cfg, stations)
+
+    by_model: dict[str, list[P.Quote]] = defaultdict(list)
+    by_station: dict[str, list[P.Quote]] = defaultdict(list)
+    for q in quotes:
+        by_model[q.canonical].append(q)
+        by_station[q.domain].append(q)
+
+    run_stats = B.load_run_stats(now)
+    B.mark_anomalies(by_model, cfg)
+    changes_raw = B.load_json(DATA / "changes.json", [])
+    changes = changes_raw if isinstance(changes_raw, list) else (changes_raw.get("changes") or [])
+    stability_map = SI.compute_price_stability(changes)
+    monitored = len(list((DATA / "history").glob("*.json.gz"))) >= 2 if (DATA / "history").exists() else False
+
+    B.compute_station_scores(
+        stations, by_station, intel, run_stats, cfg, probe_map,
+        stability_map=stability_map, now=now, monitored=monitored, verif_map=verif_map,
+    )
+    B.compute_quote_scores(by_model, stations, cfg)
+    B.ensure_ctags(stations, by_station, intel)
+    ledger = _load_ledger_readonly()
+    # Direct O(N) consumer price metrics (skip legacy O(N^2) static peer matrix — D1 computes peers on demand in 2ms!)
+    cm_map = CM.compute_metrics(stations, by_station, specs or {}, rate)
+    for dom, st in stations.items():
+        st["cm"] = cm_map[dom]
+    _log(f"scored {len(stations)} stations & {len(by_model)} models")
+
+    # Canonical model slugs + official prices
+    model_slug_by_canon: dict[str, str] = {}
+    slug_used: dict[str, str] = {}
+    models_rows: list[tuple[Any, ...]] = []
+
+    def _dedupe_per_lane(qs: list[P.Quote]) -> list[P.Quote]:
+        best: dict[tuple[str, str, str], P.Quote] = {}
+        for q in qs:
+            k = (q.domain, q.kind, q.lane)
+            if k not in best or B.price_key(q, cfg) < B.price_key(best[k], cfg):
+                best[k] = q
+        return list(best.values())
+
+    for canon, qs in by_model.items():
+        rows = _dedupe_per_lane(qs)
+        n_st = len({q.domain for q in rows})
+        is_known = (canon in specs) or (canon in FLAGSHIP_ORDER) or (MB.lookup_benchmark(canon, benchmarks) is not None)
+        if n_st < 2 and not is_known:
+            continue
+        slug = P.slugify(canon)
+        if slug in slug_used and slug_used[slug] != canon:
+            slug = f"{slug}-{hashlib.sha1(canon.encode()).hexdigest()[:6]}"
+        slug_used[slug] = canon
+        model_slug_by_canon[canon] = slug
+
+        off_t = MS.official_cny(specs.get(canon), rate)
+        off_in = float(off_t[0]) if off_t and _fin(off_t[0]) else None
+        off_out = float(off_t[1]) if off_t and len(off_t) > 1 and _fin(off_t[1]) else None
+        off_cache = float(off_t[2]) if off_t and len(off_t) > 2 and _fin(off_t[2]) else None
+
+        std_mons: list[float] = []
+        for q in rows:
+            if q.kind == "token" and q.lane == "standard" and not q.anomaly and not q.free and _fin(q.input_cny):
+                m_v = PM.monthly_estimate_cny(float(q.input_cny), float(q.output_cny) if _fin(q.output_cny) else float(q.input_cny) * 4.0, float(q.cache_cny) if _fin(q.cache_cny) else None)
+                if m_v is not None and m_v >= 0.5:
+                    std_mons.append(m_v)
+        std_mons.sort()
+        med_mon = round(std_mons[len(std_mons) // 2], 2) if std_mons else None
+        cheap_mon = round(std_mons[0], 2) if std_mons else None
+        rec_q = B.pick(rows, stations, cfg, now, "score")
+        cheap_q = B.pick(rows, stations, cfg, now, "price")
+        models_rows.append((
+            slug,
+            canon,
+            B.BAR_LABELS.get(canon, canon),
+            P.classify_family(canon),
+            1 if canon in FLAGSHIP_ORDER else 0,
+            FLAGSHIP_ORDER.get(canon, 999),
+            round(off_in, 4) if off_in is not None else None,
+            round(off_out, 4) if off_out is not None else None,
+            round(off_cache, 4) if off_cache is not None else None,
+            n_st,
+            med_mon,
+            cheap_mon,
+            cheap_q.domain if cheap_q else None,
+            rec_q.domain if rec_q else None,
+            now_iso,
+        ))
+
+    # Build quotes grouped by station so we can compute deterministic price_hash
+    station_doms = list(stations.keys())
+    if limit_stations > 0:
+        station_doms.sort(key=lambda d: S.station_rank_key(stations[d]["score"], d, flagged=S.is_station_flagged(stations[d]["score"], verif_map.get(d))))
+        station_doms = station_doms[:limit_stations]
+    allowed_doms = set(station_doms)
+
+    quotes_by_dom: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
+    for dom in station_doms:
+        seen_pk: set[tuple[str, str, str, str]] = set()
+        # Keep cheapest representative per (model_slug, lane, group_name)
+        best_q: dict[tuple[str, str, str], P.Quote] = {}
+        for q in by_station.get(dom, []):
+            slug = model_slug_by_canon.get(q.canonical)
+            if not slug:
+                continue
+            lane = q.lane if q.lane in ("standard", "caveat", "welfare") else ("caveat" if q.lane == "promo" else "standard")
+            grp = str(q.group or "default")[:48]
+            k = (slug, lane, grp)
+            if k not in best_q or B.price_key(q, cfg) < B.price_key(best_q[k], cfg):
+                best_q[k] = q
+        for (slug, lane, grp), q in best_q.items():
+            pk = (dom, slug, lane, grp)
+            if pk in seen_pk:
+                continue
+            seen_pk.add(pk)
+            pi = round(float(q.input_cny), 6) if _fin(q.input_cny) else None
+            po = round(float(q.output_cny), 6) if _fin(q.output_cny) else (round(pi * 4.0, 6) if pi is not None else None)
+            pc = round(float(q.cache_cny), 6) if _fin(q.cache_cny) else None
+            call_cny = round(float(q.call_cny), 6) if _fin(q.call_cny) else None
+            est_mon = None
+            sav = None
+            if q.kind == "token" and pi is not None:
+                m_v = PM.monthly_estimate_cny(pi, po, pc)
+                if m_v is not None:
+                    est_mon = round(m_v, 2)
+                    sav = PM.savings_pct(m_v, plan_cny)
+            quotes_by_dom[dom].append((
+                dom, slug, lane, grp,
+                round(float(q.group_ratio or 1.0), 4),
+                q.kind,
+                pi, po, pc, call_cny, est_mon, sav,
+                1 if (q.free or q.welfare) else 0,
+                1 if q.anomaly else 0,
+            ))
+
+    stations_rows: list[tuple[Any, ...]] = []
+    station_details_rows: list[tuple[Any, ...]] = []
+    health_rows: list[tuple[Any, ...]] = []
+    price_hist_rows: list[tuple[Any, ...]] = []
+    verif_rows: list[tuple[Any, ...]] = []
+
+    for dom in station_doms:
+        st = stations[dom]
+        sc: S.StationScore = st["score"]
+        it = intel.get(dom) or {}
+        vr = verif_map.get(dom)
+        vt = B._extract_verif_telemetry(vr)
+        l0_ticks, l0_ms = B._extract_l0_ticks(st, dom, ledger)
+        up = B._uptime_pct(st, dom, run_stats)
+        hb = B._compact_hb(vt["l2_ticks"], l0_ticks, up)
+        flagged = 1 if S.is_station_flagged(sc, vr) else 0
+        flag_reason = None
+        if flagged:
+            flag_reason = str((vr or {}).get("verdict") or sc.cap_reason or "预警隔离")
+        cm = st.get("cm") or {}
+        stab = stability_map.get(dom) or SI.default_stability()
+        tgs = [t["label"] for t in (st.get("ctags") or []) if t.get("label")]
+        tgs_set = set(tgs)
+        groups = [
+            {
+                "name": str(g.get("name") or "")[:48],
+                "ratio": round(float(g.get("ratio") or 1.0), 4),
+                "selectable": bool(g.get("selectable", True)),
+                "caveats": list(g.get("caveats") or []),
+                "desc": str(g.get("desc") or "")[:160],
+            }
+            for g in (st.get("groups") or [])[:40]
+        ]
+        dims = [
+            {
+                "key": k,
+                "label": B.PLAIN_DIM_LONG.get(k, S.DIM_LABELS.get(k, k)),
+                "score": round(float(sc.dims[k].score), 1) if k in sc.dims else 50.0,
+                "known": bool(sc.dims[k].known) if k in sc.dims else False,
+                "note": str(getattr(sc.dims[k], "evidence", "") or "")[:160] if k in sc.dims else "",
+            }
+            for k in S.DIM_ORDER
+        ]
+        series = B.ledger_series(ledger, dom, list(st.get("aliases") or []))
+        checks = [(pt[0], pt[1], pt[2]) for pt in series if len(pt) > 2 and pt[1] in (0, 1)]
+        ok_ms = [float(c[2]) for c in checks if c[1] == 1 and _fin(c[2])]
+        med_ms = int(round(statistics.median(ok_ms))) if ok_ms else (int(l0_ms) if _fin(l0_ms) else None)
+        p90_ms = int(round(sorted(ok_ms)[int(0.9 * (len(ok_ms) - 1))])) if ok_ms else None
+        if up is None and checks:
+            up = round(100.0 * sum(1 for c in checks if c[1] == 1) / len(checks), 1)
+
+        # Group checks by UTC day
+        by_day: dict[str, list[tuple[str, int, int | None]]] = defaultdict(list)
+        for ts_s, ok_v, m_v in checks:
+            day = str(ts_s)[:10]
+            if len(day) == 10:
+                by_day[day].append((str(ts_s), int(ok_v), int(round(float(m_v))) if _fin(m_v) else None))
+        for day, day_ticks in sorted(by_day.items())[-30:]:
+            d_ok = sum(1 for x in day_ticks if x[1] == 1)
+            d_ms = sorted(x[2] for x in day_ticks if x[1] == 1 and x[2] is not None)
+            health_rows.append((
+                dom, day, d_ok, len(day_ticks),
+                d_ms[len(d_ms) // 2] if d_ms else None,
+                d_ms[int(0.9 * (len(d_ms) - 1))] if d_ms else None,
+                json.dumps(day_ticks[-8:], separators=(",", ":")),
+            ))
+
+        # 30-day flagship price history
+        for idx_m, canon in enumerate(TS.TRACKED):
+            m_slug = model_slug_by_canon.get(canon)
+            if not m_slug:
+                continue
+            by_pday: dict[str, float] = {}
+            for pt in series:
+                if len(pt) > 4 and pt[4] and idx_m < len(pt[4]) and _fin(pt[4][idx_m]):
+                    day = str(pt[0])[:10]
+                    if len(day) == 10:
+                        by_pday[day] = round(float(pt[4][idx_m]), 4)
+            for day, px in sorted(by_pday.items())[-30:]:
+                price_hist_rows.append((dom, m_slug, day, px, None))
+
+        # Verifications
+        if isinstance(vr, dict):
+            for ev in (vr.get("latest_external") or [])[:5]:
+                if not isinstance(ev, dict):
+                    continue
+                met = ev.get("metrics") or {}
+                verif_rows.append((
+                    dom,
+                    P.slugify(str(ev.get("model") or "unknown")),
+                    str(ev.get("tier") or "L2"),
+                    str(ev.get("verdict") or vr.get("verdict") or "authentic"),
+                    float(met["uptime_24h"]) if _fin(met.get("uptime_24h")) else None,
+                    int(round(float(met["ttft_ms"]))) if _fin(met.get("ttft_ms")) else None,
+                    round(float(met["tps"]), 1) if _fin(met.get("tps")) else None,
+                    round(float(met["cache_hit_rate"]), 3) if _fin(met.get("cache_hit_rate")) else None,
+                    round(float(met["tool_call_pass_rate"]), 3) if _fin(met.get("tool_call_pass_rate")) else None,
+                    int(met["iq_passed"]) if isinstance(met.get("iq_passed"), int) else None,
+                    int(met["iq_total"]) if isinstance(met.get("iq_total"), int) else None,
+                    str(ev.get("source_name") or "external"),
+                    str(ev.get("summary") or "")[:240] or None,
+                    str(ev.get("proof_url") or "")[:240] or None,
+                    str(ev.get("verified_at") or now_iso),
+                ))
+
+        q_rows = quotes_by_dom.get(dom, [])
+        p_hash = _quote_hash(q_rows)
+        st_contact = contacts_map.get(dom) or {}
+        docs_url = st.get("docs_link") or ((st_contact.get("docs_urls") or [None])[0] if isinstance(st_contact, dict) else None)
+
+        dims_compact = ",".join(str(int(round(d["score"]))) for d in dims)
+
+        stations_rows.append((
+            dom,
+            str(st.get("display_name") or dom)[:64],
+            round(float(sc.total), 1),
+            str(sc.grade),
+            int(sc.stage),
+            "active",
+            flagged,
+            flag_reason,
+            round(float(up), 1) if _fin(up) else None,
+            med_ms,
+            p90_ms,
+            hb,
+            S.best_traffic_rank(it),
+            int(round(float(it["domain_age_days"]))) if _fin(it.get("domain_age_days")) else None,
+            int(stab.get("stability_score", 100)),
+            round(float(cm["off_pct"]), 1) if _fin(cm.get("off_pct")) else None,
+            round(float(cm["cheaper_pct"]), 1) if _fin(cm.get("cheaper_pct")) else None,
+            round(float(st["topup_price"]), 3) if _fin(st.get("topup_price")) else None,
+            str(vt["vl"]),
+            round(float(vt["tps"]), 1) if _fin(vt.get("tps")) else None,
+            int(round(float(vt["ms"]))) if _fin(vt.get("ms")) else None,
+            round(float(vt["chr"]) / 100.0, 3) if _fin(vt.get("chr")) else None,
+            int(st.get("parsed") or len(q_rows)),
+            len(groups) or 1,
+            1 if (tgs_set & FREE_TAGS) else 0,
+            1 if "支持网页试测" in tgs_set else 0,
+            1 if any(g["caveats"] for g in groups) else 0,
+            dims_compact,
+            p_hash,
+            _iso_utc(st.get("fetched_at")),
+            now_iso,
+        ))
+        station_details_rows.append((
+            dom,
+            str(st.get("topup_note") or "")[:120] or None,
+            json.dumps(list(st.get("endpoints") or []), ensure_ascii=False, separators=(",", ":")),
+            json.dumps(tgs[:12], ensure_ascii=False, separators=(",", ":")),
+            json.dumps(groups, ensure_ascii=False, separators=(",", ":")),
+            json.dumps(dims, ensure_ascii=False, separators=(",", ":")),
+            json.dumps({}, separators=(",", ":")),
+            str(st.get("server_address") or "")[:120] or None,
+            str(docs_url or "")[:200] or None,
+        ))
+
+    # Closed / unreachable stations (for /trust/ radar)
+    for dom, cst in list(closed_stations.items())[:500]:
+        if dom in allowed_doms:
+            continue
+        stations_rows.append((
+            dom,
+            str(cst.get("display_name") or dom)[:64],
+            0.0, "D", 0, "closed", 1,
+            str(cst.get("reason") or "连续失联/已关闭")[:120],
+            0.0, None, None, "xxxxxxxxxxxx",
+            None, None, 0, None, None, None,
+            "L0", None, None, None, 0, 0, 0, 0, 0,
+            "0,0,0,0,0,0,0", "",
+            _iso_utc(cst.get("last_ok_at") or now_iso), now_iso,
+        ))
+        station_details_rows.append((dom, None, "[]", "[]", "[]", "[]", "{}", None, None))
+
+    # Price changes (latest 2000)
+    changes_rows: list[tuple[Any, ...]] = []
+    for c in sorted(changes, key=lambda x: str(x.get("run_at") or ""), reverse=True)[:2000]:
+        dom = str(c.get("domain") or "")
+        if not dom or (limit_stations > 0 and dom not in allowed_doms):
+            continue
+        ctype = str(c.get("type") or "")
+        if ctype not in ("up", "down", "new"):
+            continue
+        mdl = str(c.get("model") or "")
+        canon = P.canonical_model(mdl)
+        slug = model_slug_by_canon.get(canon) or P.slugify(canon)
+        old_v = _extract_chg_price(c.get("old"))
+        new_v = _extract_chg_price(c.get("new"))
+        pct = round(((new_v - old_v) / old_v) * 100.0, 1) if (old_v and new_v and old_v > 0) else None
+        st_name = str((stations.get(dom) or {}).get("display_name") or dom)[:64]
+        changes_rows.append((dom, st_name, slug, mdl[:80], ctype, old_v, new_v, pct, str(c.get("run_at") or now_iso)))
+
+    all_quotes = [row for rows in quotes_by_dom.values() for row in rows]
+    elapsed = time.perf_counter() - t0
+    return {
+        "generated_at": now_iso,
+        "elapsed_sec": round(elapsed, 2),
+        "stations": stations_rows,
+        "station_details": station_details_rows,
+        "models": models_rows,
+        "quotes_by_dom": quotes_by_dom,
+        "quotes_count": len(all_quotes),
+        "health": health_rows,
+        "price_history": price_hist_rows,
+        "changes": changes_rows,
+        "verifications": verif_rows,
+    }
+
+
+def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(db_path))
+    con.execute("PRAGMA journal_mode = WAL;")
+    con.execute("PRAGMA synchronous = NORMAL;")
+    con.execute("PRAGMA temp_store = MEMORY;")
+    con.executescript(SCHEMA_SQL_PATH.read_text(encoding="utf-8"))
+
+    # Read existing price_hash map for true delta diffing!
+    existing_hashes = dict(con.execute("SELECT domain, price_hash FROM stations").fetchall())
+    changed_doms = 0
+    unchanged_doms = 0
+    quotes_written = 0
+
+    with con:
+        con.executemany(
+            """INSERT OR REPLACE INTO stations (
+                domain, name, score, grade, stage, status, is_flagged, flag_reason,
+                uptime_30d, median_ms, p90_ms, hb_strip, traffic_rank, domain_age_days,
+                stability_score, off_pct, cheaper_pct, topup_price,
+                verif_level, verif_tps, verif_ttft_ms, verif_cache_rate,
+                model_count, group_count, has_free, has_web_chat, has_caveat_groups,
+                dims_compact, price_hash, fetched_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            dataset["stations"],
+        )
+        con.executemany(
+            """INSERT OR REPLACE INTO station_details (
+                domain, topup_note, endpoints_json, tags_json, groups_json, dims_json,
+                contacts_json, server_address, docs_url
+            ) VALUES (?,?,?,?,?,?,?,?,?)""",
+            dataset["station_details"],
+        )
+        con.executemany(
+            """INSERT OR REPLACE INTO models (
+                slug, canonical, display_name, family, is_flagship, flagship_order,
+                official_in_cny, official_out_cny, official_cache_cny,
+                station_count, median_monthly_cny, cheapest_monthly_cny,
+                cheapest_domain, recommended_domain, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            dataset["models"],
+        )
+
+        # Delta-only quote replacement per station based on price_hash
+        for st_row in dataset["stations"]:
+            dom = st_row[0]
+            new_hash = st_row[28]
+            if not new_hash:
+                continue
+            if existing_hashes.get(dom) == new_hash:
+                unchanged_doms += 1
+                continue
+            changed_doms += 1
+            con.execute("DELETE FROM quotes WHERE station_domain = ?", (dom,))
+            q_rows = dataset["quotes_by_dom"].get(dom) or []
+            if q_rows:
+                con.executemany(
+                    """INSERT OR REPLACE INTO quotes (
+                        station_domain, model_slug, lane, group_name, group_ratio, kind,
+                        input_cny, output_cny, cache_cny, call_cny, monthly_cny, savings_pct,
+                        is_free, is_anomaly
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    q_rows,
+                )
+                quotes_written += len(q_rows)
+
+        con.executemany(
+            """INSERT OR REPLACE INTO station_daily_health (
+                station_domain, day_utc, checks_ok, checks_total, p50_ms, p90_ms, ticks_json
+            ) VALUES (?,?,?,?,?,?,?)""",
+            dataset["health"],
+        )
+        con.executemany(
+            """INSERT OR REPLACE INTO station_price_history (
+                station_domain, model_slug, day_utc, input_cny, peer_avg_cny
+            ) VALUES (?,?,?,?,?)""",
+            dataset["price_history"],
+        )
+        # Replace rolling price_changes & verifications atomically
+        con.execute("DELETE FROM price_changes")
+        con.executemany(
+            """INSERT INTO price_changes (
+                station_domain, station_name, model_slug, model_name, change_type,
+                old_in_cny, new_in_cny, pct_delta, occurred_at
+            ) VALUES (?,?,?,?,?,?,?,?,?)""",
+            dataset["changes"],
+        )
+        con.execute("DELETE FROM verifications")
+        con.executemany(
+            """INSERT INTO verifications (
+                station_domain, model_slug, tier, verdict, uptime_24h, ttft_ms, tps,
+                cache_hit_rate, tool_pass_rate, iq_passed, iq_total,
+                source_name, summary, proof_url, verified_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            dataset["verifications"],
+        )
+        ver = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        con.executemany(
+            "INSERT OR REPLACE INTO meta(key, value, updated_at) VALUES (?,?,?)",
+            [
+                ("data_version", ver, dataset["generated_at"]),
+                ("last_ingest_at", dataset["generated_at"], dataset["generated_at"]),
+                ("stations_active", str(sum(1 for r in dataset["stations"] if r[5] == "active")), dataset["generated_at"]),
+                ("models_total", str(len(dataset["models"])), dataset["generated_at"]),
+            ],
+        )
+
+    con.execute("ANALYZE;")
+    # Verify covering index usage on hot market query
+    plan = [r[3] for r in con.execute(
+        "EXPLAIN QUERY PLAN SELECT q.station_domain, MIN(q.monthly_cny) FROM quotes q "
+        "JOIN stations s ON s.domain = q.station_domain "
+        "WHERE q.model_slug = 'claude-sonnet-5-5' AND q.lane = 'standard' AND q.is_anomaly = 0 AND q.kind = 'token' "
+        "AND s.status = 'active' AND s.is_flagged = 0 GROUP BY q.station_domain ORDER BY s.score DESC LIMIT 20"
+    ).fetchall()]
+    size_mb = round(db_path.stat().st_size / (1024 * 1024), 2)
+    con.close()
+    return {
+        "db_path": str(db_path),
+        "db_size_mb": size_mb,
+        "write_sec": round(time.perf_counter() - t0, 2),
+        "stations": len(dataset["stations"]),
+        "models": len(dataset["models"]),
+        "changed_stations": changed_doms,
+        "unchanged_stations": unchanged_doms,
+        "quotes_written": quotes_written,
+        "health_rows": len(dataset["health"]),
+        "price_history_rows": len(dataset["price_history"]),
+        "changes_rows": len(dataset["changes"]),
+        "verifications_rows": len(dataset["verifications"]),
+        "hot_query_plan": plan,
+    }
+
+
+def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: int = 80) -> dict[str, Any]:
+    """Send delta batches over HTTPS to POST /api/internal/ingest."""
+    endpoint = url.rstrip("/") + "/api/internal/ingest"
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {secret}"}
+
+    def _post(payload: dict[str, Any]) -> dict[str, Any]:
+        req = urllib.request.Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    # 1. Fetch existing hashes from remote so we only push changed quotes!
+    hash_req = urllib.request.Request(url.rstrip("/") + "/api/internal/hashes", headers=headers)
+    existing_hashes: dict[str, str] = {}
+    try:
+        with urllib.request.urlopen(hash_req, timeout=30) as resp:
+            existing_hashes = (json.loads(resp.read().decode("utf-8")) or {}).get("hashes") or {}
+    except Exception:
+        pass
+
+    sent_batches = 0
+    for i in range(0, len(dataset["models"]), 250):
+        _post({"kind": "models", "rows": dataset["models"][i : i + 250]})
+        sent_batches += 1
+    det_by_dom = {r[0]: r for r in dataset.get("station_details", [])}
+    for i in range(0, len(dataset["stations"]), batch_size):
+        chunk = dataset["stations"][i : i + batch_size]
+        det_chunk = [det_by_dom[r[0]] for r in chunk if r[0] in det_by_dom]
+        quotes_chunk = []
+        changed_doms = []
+        for st_row in chunk:
+            dom, p_hash = st_row[0], st_row[28]
+            if p_hash and existing_hashes.get(dom) != p_hash:
+                changed_doms.append(dom)
+                quotes_chunk.extend(dataset["quotes_by_dom"].get(dom) or [])
+        _post({"kind": "stations_delta", "stations": chunk, "stationDetails": det_chunk, "changedDomains": changed_doms, "quotes": quotes_chunk})
+        sent_batches += 1
+    for i in range(0, len(dataset["health"]), 500):
+        _post({"kind": "health", "rows": dataset["health"][i : i + 500]})
+        sent_batches += 1
+    _post({"kind": "signals", "changes": dataset["changes"][:500], "verifications": dataset["verifications"], "generatedAt": dataset["generated_at"]})
+    sent_batches += 1
+    return {"endpoint": endpoint, "batches_sent": sent_batches}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="RelayPrice v2 Delta Ingestor (read-only on data/)")
+    ap.add_argument("--sqlite", type=Path, help="Target local SQLite / Wrangler D1 file path")
+    ap.add_argument("--remote-url", type=str, help="Remote Worker origin (e.g. https://v2.agentied.work)")
+    ap.add_argument("--secret", type=str, default="", help="Bearer secret for /api/internal/ingest")
+    ap.add_argument("--limit-stations", type=int, default=0, help="Optional cap for fast dev seeding (0 = all)")
+    ap.add_argument("--verify-delta", action="store_true", help="Run a second sync immediately to verify 0-quote delta diff")
+    args = ap.parse_args()
+
+    cfg = B.load_json(ROOT / "config.json", None)
+    if not cfg:
+        sys.exit("config.json missing")
+    dataset = build_relational_dataset(cfg, limit_stations=args.limit_stations)
+    summary: dict[str, Any] = {
+        "extract_sec": dataset["elapsed_sec"],
+        "extracted_stations": len(dataset["stations"]),
+        "extracted_models": len(dataset["models"]),
+        "extracted_quotes": dataset["quotes_count"],
+    }
+    if args.sqlite:
+        summary["sqlite"] = sync_to_sqlite(args.sqlite, dataset)
+        if args.verify_delta:
+            summary["sqlite_delta_check"] = sync_to_sqlite(args.sqlite, dataset)
+    if args.remote_url:
+        if not args.secret:
+            sys.exit("--secret is required with --remote-url")
+        summary["remote"] = push_to_remote(args.remote_url, args.secret, dataset)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

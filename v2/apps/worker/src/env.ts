@@ -1,0 +1,59 @@
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  SITE_NAME: string;
+  SITE_ORIGIN: string;
+  USD_CNY_RATE: string;
+  OFFICIAL_PLAN_CNY: string;
+  INGEST_SECRET?: string;
+  REVIEW_SALT?: string;
+}
+
+export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.byteLength !== bb.byteLength) return false;
+  const key = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sigA = new Uint8Array(await crypto.subtle.sign("HMAC", key, ab));
+  const sigB = new Uint8Array(await crypto.subtle.sign("HMAC", key, bb));
+  let diff = 0;
+  for (let i = 0; i < sigA.length; i++) {
+    diff |= (sigA[i] ?? 0) ^ (sigB[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal") ||
+    h === "0.0.0.0" ||
+    h === "::1"
+  ) {
+    return true;
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}

@@ -1,0 +1,194 @@
+import { z } from "zod";
+
+export const StationGroupSchema = z.object({
+  name: z.string(),
+  ratio: z.number(),
+  selectable: z.boolean().default(true),
+  caveats: z.array(z.string()).default([]),
+  desc: z.string().default(""),
+});
+
+export const StationDimSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  score: z.number(),
+  known: z.boolean().default(true),
+  note: z.string().default(""),
+});
+
+export const MarketRowSchema = z.object({
+  domain: z.string(),
+  name: z.string(),
+  grade: z.string(),
+  score: z.number(),
+  verifLevel: z.string(),
+  isFlagged: z.boolean(),
+  uptime30d: z.number().nullable(),
+  medianMs: z.number().nullable(),
+  hbStrip: z.string(),
+  trafficRank: z.number().nullable(),
+  domainAgeDays: z.number().nullable(),
+  modelCount: z.number(),
+  groupCount: z.number(),
+  hasFree: z.boolean(),
+  hasWebChat: z.boolean(),
+  hasCaveatGroups: z.boolean(),
+  verifTps: z.number().nullable(),
+  verifTtftMs: z.number().nullable(),
+  verifCacheRate: z.number().nullable(),
+  dims: z.array(z.number()),
+  reviewCount: z.number(),
+  reviewAvg: z.number().nullable(),
+  quote: z.object({
+    modelSlug: z.string(),
+    groupName: z.string(),
+    lane: z.string(),
+    inputCny: z.number().nullable(),
+    outputCny: z.number().nullable(),
+    cacheCny: z.number().nullable(),
+    monthlyCny: z.number().nullable(),
+    savingsPct: z.number().nullable(),
+  }),
+});
+
+export type MarketRow = z.infer<typeof MarketRowSchema>;
+
+export const MarketModelTabSchema = z.object({
+  slug: z.string(),
+  canonical: z.string(),
+  displayName: z.string(),
+  family: z.string(),
+  stationCount: z.number(),
+  officialInCny: z.number().nullable(),
+  officialOutCny: z.number().nullable(),
+  officialCacheCny: z.number().nullable(),
+  medianMonthlyCny: z.number().nullable(),
+});
+
+export type MarketModelTab = z.infer<typeof MarketModelTabSchema>;
+
+export const MarketResponseSchema = z.object({
+  ok: z.literal(true),
+  model: MarketModelTabSchema,
+  flagships: z.array(MarketModelTabSchema),
+  families: z.array(z.object({ id: z.string(), label: z.string(), count: z.number() })),
+  kpis: z.object({
+    totalMatched: z.number(),
+    medianMonthlyCny: z.number().nullable(),
+    medianSavingsPct: z.number().nullable(),
+    topTrafficName: z.string().nullable(),
+    topTrafficRank: z.number().nullable(),
+    verifiedCount: z.number(),
+    freeCount: z.number(),
+    flaggedCount: z.number(),
+  }),
+  pagination: z.object({
+    page: z.number(),
+    pageSize: z.number(),
+    total: z.number(),
+    totalPages: z.number(),
+  }),
+  rows: z.array(MarketRowSchema),
+  updatedAt: z.string().nullable(),
+});
+
+export type MarketResponse = z.infer<typeof MarketResponseSchema>;
+
+export const SiteDetailResponseSchema = z.object({
+  ok: z.literal(true),
+  station: z.object({
+    domain: z.string(),
+    name: z.string(),
+    score: z.number(),
+    grade: z.string(),
+    stage: z.number(),
+    status: z.string(),
+    isFlagged: z.boolean(),
+    flagReason: z.string().nullable(),
+    uptime30d: z.number().nullable(),
+    medianMs: z.number().nullable(),
+    p90Ms: z.number().nullable(),
+    hbStrip: z.string(),
+    trafficRank: z.number().nullable(),
+    domainAgeDays: z.number().nullable(),
+    stabilityScore: z.number(),
+    offPct: z.number().nullable(),
+    cheaperPct: z.number().nullable(),
+    topupPrice: z.number().nullable(),
+    topupNote: z.string().nullable(),
+    verifLevel: z.string(),
+    verifTps: z.number().nullable(),
+    verifTtftMs: z.number().nullable(),
+    verifCacheRate: z.number().nullable(),
+    modelCount: z.number(),
+    groupCount: z.number(),
+    hasFree: z.boolean(),
+    hasWebChat: z.boolean(),
+    hasCaveatGroups: z.boolean(),
+    endpoints: z.array(z.string()),
+    tags: z.array(z.string()),
+    groups: z.array(StationGroupSchema),
+    dims: z.array(StationDimSchema),
+    serverAddress: z.string().nullable(),
+    docsUrl: z.string().nullable(),
+    fetchedAt: z.string(),
+  }),
+  flagshipQuotes: z.array(
+    z.object({
+      modelSlug: z.string(),
+      canonical: z.string(),
+      displayName: z.string(),
+      groupName: z.string(),
+      inputCny: z.number().nullable(),
+      outputCny: z.number().nullable(),
+      cacheCny: z.number().nullable(),
+      monthlyCny: z.number().nullable(),
+      savingsPct: z.number().nullable(),
+    }),
+  ),
+  latestVerification: z
+    .object({
+      tier: z.string(),
+      verdict: z.string(),
+      modelSlug: z.string(),
+      uptime24h: z.number().nullable(),
+      ttftMs: z.number().nullable(),
+      tps: z.number().nullable(),
+      cacheHitRate: z.number().nullable(),
+      iqPassed: z.number().nullable(),
+      iqTotal: z.number().nullable(),
+      sourceName: z.string(),
+      summary: z.string().nullable(),
+      verifiedAt: z.string(),
+    })
+    .nullable(),
+  recentHealthDays: z.array(
+    z.object({
+      dayUtc: z.string(),
+      checksOk: z.number(),
+      checksTotal: z.number(),
+      p50Ms: z.number().nullable(),
+      p90Ms: z.number().nullable(),
+    }),
+  ),
+  reviewSummary: z.object({
+    count: z.number(),
+    avg: z.number().nullable(),
+  }),
+});
+
+export type SiteDetailResponse = z.infer<typeof SiteDetailResponseSchema>;
+
+export const ReviewCreateSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  authorLabel: z.string().trim().min(1).max(24).default("匿名用户"),
+  tags: z.array(z.string().max(20)).max(5).default([]),
+  comment: z.string().trim().min(4).max(400),
+});
+
+export const KeyVerifyRequestSchema = z.object({
+  baseUrl: z.string().url(),
+  apiKey: z.string().min(6).max(256),
+  model: z.string().min(1).max(120).default("gpt-4o-mini"),
+  protocol: z.enum(["openai", "anthropic"]).default("openai"),
+});

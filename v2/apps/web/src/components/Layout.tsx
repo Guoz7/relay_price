@@ -1,0 +1,172 @@
+import { useState, type ReactNode } from "react";
+import { Link, useLocation } from "wouter";
+import { ArrowRight, Moon, Scale, Search, ShieldCheck, Sun, TrendingDown, X } from "lucide-react";
+import { appStore, useAppStore } from "../lib/store";
+import { isDarkTheme, toggleTheme } from "../lib/theme";
+import { CommandSearch } from "./CommandSearch";
+import { KeyTesterDrawer } from "./KeyTesterDrawer";
+import { MiniBrowserModal } from "./MiniBrowserModal";
+
+const NAV_ITEMS = [
+  { href: "/", label: "比价大厅" },
+  { href: "/verify", label: "测 Key · 实战舱" },
+  { href: "/changes", label: "调价与避坑" },
+  { href: "/compare", label: "并排对比" },
+];
+
+export function Layout({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  const { compare, vault } = useAppStore();
+  const [dark, setDark] = useState(isDarkTheme);
+
+  const onToggleTheme = () => setDark(toggleTheme() === "dark");
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90">
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-3 px-4">
+          <div className="flex items-center gap-6 min-w-0">
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-black text-white shadow-xs">
+                RP
+              </span>
+              <span className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                RelayPrice
+              </span>
+              <span className="hidden md:inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                实时库
+              </span>
+            </Link>
+
+            <nav className="hidden md:flex items-center gap-1">
+              {NAV_ITEMS.map((item) => {
+                const active = item.href === "/" ? location === "/" : location.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`rounded-lg px-3 py-1.5 text-[13.5px] font-semibold transition-colors ${
+                      active
+                        ? "bg-slate-100 text-blue-600 dark:bg-slate-800 dark:text-blue-400"
+                        : "text-slate-600 hover:bg-slate-100/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70"
+                    }`}
+                  >
+                    {item.label}
+                    {item.href === "/verify" && vault.length > 0 && (
+                      <span className="ml-1.5 rounded-full bg-blue-100 px-1.5 py-0.2 text-[10.5px] text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                        {vault.length}
+                      </span>
+                    )}
+                    {item.href === "/compare" && compare.length > 0 && (
+                      <span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.2 text-[10.5px] text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                        {compare.length}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => appStore.setCmdOpen(true)}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">搜模型或站点...</span>
+              <kbd className="hidden sm:inline rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-400 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+                ⌘K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
+              aria-label="切换明暗主题"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile compact nav */}
+        <div className="flex md:hidden items-center gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 dark:border-slate-900">
+          {NAV_ITEMS.map((item) => {
+            const active = item.href === "/" ? location === "/" : location.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                  active ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300" : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-5">{children}</main>
+
+      <footer className="border-t border-slate-200/80 bg-white py-5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4">
+          <div className="flex items-center gap-4">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">RelayPrice v2</span>
+            <span>数据与界面彻底分离 · 价格按公开接口定时自动更新 · 充值前建议先小额实测</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <Link href="/trust" className="inline-flex items-center gap-1 hover:text-blue-600">
+              <ShieldCheck className="h-3.5 w-3.5" /> 避坑红黑榜
+            </Link>
+            <Link href="/changes" className="inline-flex items-center gap-1 hover:text-blue-600">
+              <TrendingDown className="h-3.5 w-3.5" /> 调价监控
+            </Link>
+          </div>
+        </div>
+      </footer>
+
+      {/* Floating Compare Basket */}
+      {compare.length > 0 && !location.startsWith("/compare") && (
+        <div className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-slate-200 bg-white/95 px-4 py-2.5 shadow-xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95">
+          <Scale className="h-4 w-4 text-blue-600 shrink-0" />
+          <span className="text-xs font-semibold">已选 {compare.length}/4 站</span>
+          <div className="hidden sm:flex items-center gap-1">
+            {compare.map((d) => (
+              <span
+                key={d}
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] dark:bg-slate-800"
+              >
+                {d}
+                <button type="button" onClick={() => appStore.toggleCompare(d)} className="text-slate-400 hover:text-rose-500">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <Link
+            href={`/compare?s=${encodeURIComponent(compare.join(","))}`}
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-700"
+          >
+            立即 PK <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => appStore.clearCompare()}
+            className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            清空
+          </button>
+        </div>
+      )}
+
+      <CommandSearch />
+      <MiniBrowserModal />
+      <KeyTesterDrawer />
+    </div>
+  );
+}
