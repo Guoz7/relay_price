@@ -2942,12 +2942,13 @@
             '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:5px"><strong>真实内部自分组（共 ' + grps.length + ' 组）</strong></div>' +
             '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px">' + grpHtml + '</div>' +
             '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:10px">协议支持：' + escH(epHtml) + '</div>' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--line)">' +
-            '<div style="display:flex;gap:6px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--line);flex-wrap:wrap">' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap">' +
+            '<button type="button" class="mkt-abtn" data-vault-add="' + escH(dom) + '" data-vault-name="' + escH(row.n || dom) + '">🔑 进实战舱</button>' +
             '<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="' + escH(dom) + '">完整计价</button>' +
-            '<button type="button" class="mkt-abtn" data-mkt-open="health" data-dom="' + escH(dom) + '">7维与心跳</button>' +
+            '<button type="button" class="mkt-abtn" data-mkt-open="health" data-dom="' + escH(dom) + '">7维</button>' +
             '</div>' +
-            '<a class="mkt-abtn go" href="/site/' + escH(dom) + '/" style="display:inline-flex;align-items:center">完整档案页 →</a></div>';
+            '<a class="mkt-abtn go" href="/site/' + escH(dom) + '/" style="display:inline-flex;align-items:center">档案页 →</a></div>';
           pop.querySelector("[data-pop-close]").addEventListener("click", closePop);
           var cp = pop.querySelector("[data-pop-cp]");
           if (cp) cp.addEventListener("click", function () { copyText(cp.getAttribute("data-pop-cp")); showToast("已复制接口地址"); });
@@ -3096,32 +3097,723 @@
       });
     }
 
+    // ---------- Local Encrypted Relay Launchpad & Vault (Pure Web, Zero Server Storage)
+    var VL_STORE = "relay_vault_v1";
+    var VL_STATUS = {
+      todo: "待注册",
+      reg: "已注册",
+      keyed: "已存Key",
+      verified: "实测通过",
+      primary: "★ 主用",
+      backup: "备用"
+    };
+    var vlMem = { v: 1, profile: { baseEmail: "", plusAlias: true, username: "" }, items: {} };
+    var vlPass = "";
+    var vlLocked = false;
+    var vlDrawerEl = null;
+    var vlTab = "list";
+    var vlFocusDom = "";
+    var vlStDoc = null;
+    var vlPkState = { model: "claude-sonnet-5-5", running: false, rows: [] };
+
+    function vlB64Enc(bytes) {
+      var bin = "";
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+    function vlB64Dec(str) {
+      var bin = atob(str);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function vlHasCrypto() {
+      return Boolean(window.crypto && window.crypto.subtle && window.TextEncoder && window.TextDecoder);
+    }
+    function vlDeriveKey(pass, salt) {
+      var enc = new TextEncoder();
+      return window.crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]).then(function (k) {
+        return window.crypto.subtle.deriveKey(
+          { name: "PBKDF2", salt: salt, iterations: 120000, hash: "SHA-256" },
+          k,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["encrypt", "decrypt"]
+        );
+      });
+    }
+    function vlEncryptObj(obj, pass) {
+      var salt = new Uint8Array(16);
+      var iv = new Uint8Array(12);
+      window.crypto.getRandomValues(salt);
+      window.crypto.getRandomValues(iv);
+      var data = new TextEncoder().encode(JSON.stringify(obj));
+      return vlDeriveKey(pass, salt).then(function (key) {
+        return window.crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, data);
+      }).then(function (buf) {
+        return { v: 1, enc: true, salt: vlB64Enc(salt), iv: vlB64Enc(iv), ct: vlB64Enc(new Uint8Array(buf)) };
+      });
+    }
+    function vlDecryptObj(env, pass) {
+      var salt = vlB64Dec(env.salt);
+      var iv = vlB64Dec(env.iv);
+      var ct = vlB64Dec(env.ct);
+      return vlDeriveKey(pass, salt).then(function (key) {
+        return window.crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, ct);
+      }).then(function (buf) {
+        return JSON.parse(new TextDecoder().decode(buf));
+      });
+    }
+    function vlLoadRaw() {
+      try {
+        var raw = localStorage.getItem(VL_STORE);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.enc && parsed.ct) {
+          vlLocked = true;
+          return;
+        }
+        if (parsed && typeof parsed === "object" && parsed.items) {
+          vlMem = {
+            v: 1,
+            profile: Object.assign({ baseEmail: "", plusAlias: true, username: "" }, parsed.profile || {}),
+            items: parsed.items || {}
+          };
+        }
+      } catch (e) {}
+    }
+    function vlSave() {
+      if (vlLocked) return Promise.resolve();
+      syncVaultUI();
+      if (vlPass && vlHasCrypto()) {
+        return vlEncryptObj(vlMem, vlPass).then(function (env) {
+          try { localStorage.setItem(VL_STORE, JSON.stringify(env)); } catch (e) {}
+        }).catch(function () {});
+      }
+      try { localStorage.setItem(VL_STORE, JSON.stringify(vlMem)); } catch (e) {}
+      return Promise.resolve();
+    }
+    function genStrongPass(len) {
+      var n = len || 16;
+      var pools = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!@#$%*-_"];
+      var all = pools.join("");
+      var buf = new Uint32Array(n + 4);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+      else for (var k = 0; k < buf.length; k++) buf[k] = Math.floor(Math.random() * 1e9);
+      var chars = [];
+      for (var p = 0; p < pools.length; p++) chars.push(pools[p][buf[p] % pools[p].length]);
+      for (var i = pools.length; i < n; i++) chars.push(all[buf[i] % all.length]);
+      for (var j = chars.length - 1; j > 0; j--) {
+        var sw = buf[(j + 3) % buf.length] % (j + 1);
+        var tmp = chars[j]; chars[j] = chars[sw]; chars[sw] = tmp;
+      }
+      return chars.join("");
+    }
+    function deriveEmail(baseEmail, dom, plusAlias) {
+      var e = String(baseEmail || "").trim();
+      if (!e || !plusAlias) return e;
+      var at = e.indexOf("@");
+      if (at < 1) return e;
+      var tag = String(dom || "").toLowerCase().replace(/^(?:api|www|ai|chat|relay)\./, "").split(".")[0].replace(/[^a-z0-9]/g, "").slice(0, 14);
+      if (!tag) return e;
+      var local = e.slice(0, at).split("+")[0];
+      return local + "+" + tag + e.slice(at);
+    }
+    function maskKey(k) {
+      var s = String(k || "").trim();
+      if (!s) return "";
+      if (s.length <= 10) return s.slice(0, 3) + "••••";
+      return s.slice(0, 6) + "••••" + s.slice(-4);
+    }
+    function getVaultItem(dom) {
+      if (vlLocked || !dom) return null;
+      return vlMem.items[dom] || null;
+    }
+    function ensureVaultItem(dom, name) {
+      if (vlLocked || !dom) return null;
+      var cur = vlMem.items[dom];
+      if (!cur) {
+        var slug = String(dom).toLowerCase().replace(/^(?:api|www)\./, "").split(".")[0].replace(/[^a-z0-9]/g, "").slice(0, 12);
+        var baseU = String((vlMem.profile && vlMem.profile.username) || "").trim();
+        cur = {
+          dom: dom,
+          name: name || dom,
+          status: "todo",
+          email: deriveEmail(vlMem.profile.baseEmail, dom, vlMem.profile.plusAlias),
+          user: baseU ? (baseU + "_" + slug) : "",
+          pass: genStrongPass(16),
+          apiKey: "",
+          baseUrl: "https://" + dom,
+          note: "",
+          models: [],
+          lastTest: null,
+          updatedAt: Date.now()
+        };
+        vlMem.items[dom] = cur;
+        vlSave();
+      } else if (name && (!cur.name || cur.name === dom)) {
+        cur.name = name;
+      }
+      return cur;
+    }
+    function openCompanion(url) {
+      try {
+        var aw = window.screen.availWidth || 1280;
+        var ah = window.screen.availHeight || 800;
+        var al = window.screen.availLeft || 0;
+        var at = window.screen.availTop || 0;
+        var w = Math.max(480, Math.round(aw * 0.52));
+        var h = Math.max(620, ah - 40);
+        var l = al + Math.max(0, aw - w);
+        var t = at + 16;
+        var win = window.open(url, "relay_companion_win", "width=" + w + ",height=" + h + ",left=" + l + ",top=" + t + ",resizable=yes,scrollbars=yes");
+        if (win && win.focus) win.focus();
+        else window.open(url, "_blank", "noopener,noreferrer");
+      } catch (e) {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    }
+    function syncVaultUI() {
+      var keys = vlLocked ? [] : Object.keys(vlMem.items);
+      var total = keys.length;
+      var keyed = 0;
+      for (var i = 0; i < keys.length; i++) if (vlMem.items[keys[i]] && vlMem.items[keys[i]].apiKey) keyed++;
+      var badge = document.getElementById("vault-cnt");
+      if (badge) {
+        if (vlLocked) { badge.textContent = "🔒"; badge.hidden = false; }
+        else if (total > 0) { badge.textContent = String(total); badge.hidden = false; }
+        else { badge.hidden = true; }
+      }
+      document.querySelectorAll(".vault-inline-n").forEach(function (el) {
+        el.textContent = vlLocked ? " 🔒" : (total ? (" (" + (keyed ? (keyed + " Key / ") : "") + total + ")") : "");
+      });
+      document.querySelectorAll("[data-vault-add]").forEach(function (btn) {
+        var d = btn.getAttribute("data-vault-add");
+        var it = getVaultItem(d);
+        if (it && it.apiKey) {
+          btn.textContent = "🔑 已存Key";
+          btn.classList.add("vl-saved");
+        } else if (it) {
+          btn.textContent = "🔑 已进舱";
+          btn.classList.add("vl-saved");
+        } else {
+          btn.textContent = "🔑 进实战舱";
+          btn.classList.remove("vl-saved");
+        }
+      });
+      document.querySelectorAll("[data-mkt-row], #st-rank-tbl tbody tr").forEach(function (tr) {
+        var d = tr.getAttribute("data-mkt-row");
+        if (!d) {
+          var td = tr.querySelector("td.st[data-dom]");
+          d = td && td.getAttribute("data-dom");
+        }
+        if (!d) return;
+        var top = tr.querySelector(".mkt-st-top");
+        if (!top) return;
+        var pill = top.querySelector(".mkt-keyed-pill");
+        var it = getVaultItem(d);
+        if (it && it.apiKey) {
+          if (!pill) {
+            pill = document.createElement("span");
+            pill.className = "mkt-keyed-pill";
+            pill.textContent = "🔑Key";
+            top.appendChild(pill);
+          }
+        } else if (pill) {
+          pill.remove();
+        }
+      });
+    }
+    vlLoadRaw();
+
+    function ensureVaultDrawer() {
+      if (vlDrawerEl) return vlDrawerEl;
+      var bg = document.createElement("div");
+      bg.className = "vl-bg";
+      bg.id = "vl-drawer";
+      bg.hidden = true;
+      bg.innerHTML =
+        '<aside class="vl-panel" role="dialog" aria-modal="true" aria-label="中转站实战工作台与本地密码本">' +
+        '<div class="vl-hd"><div><h3>🔑 中转站实战工作台</h3><div class="vl-hd-sub">纯本机存储 · 一键分屏注册 · 存 Key 测模型 · 带真 Key 导出</div></div>' +
+        '<button type="button" class="mkt-abtn" id="vl-close">✕</button></div>' +
+        '<div class="vl-tabs" id="vl-tabs">' +
+        '<button type="button" class="on" data-vt="list">我的中转舱</button>' +
+        '<button type="button" data-vt="pk">多站同题 PK</button>' +
+        '<button type="button" data-vt="sec">加密与备份</button>' +
+        '</div>' +
+        '<div class="vl-body" id="vl-body"></div>' +
+        '<div class="vl-ft"><span id="vl-ft-st">仅存本机浏览器，服务器永不收集账密与 Key</span>' +
+        '<a href="/verify/" style="color:var(--accent);font-weight:700">完整验真台 →</a></div>' +
+        '</aside>';
+      document.body.appendChild(bg);
+      bg.addEventListener("click", function (e) { if (e.target === bg) closeVault(); });
+      bg.querySelector("#vl-close").addEventListener("click", closeVault);
+      bg.querySelector("#vl-tabs").addEventListener("click", function (e) {
+        var b = e.target.closest("[data-vt]");
+        if (!b) return;
+        vlTab = b.getAttribute("data-vt");
+        renderVaultDrawer();
+      });
+      var vBody = bg.querySelector("#vl-body");
+      vBody.addEventListener("click", function (e) {
+        var pickB = e.target.closest("[data-vl-pick]");
+        if (pickB) {
+          var pd = pickB.getAttribute("data-vl-pick");
+          var pn = pickB.getAttribute("data-vl-pn");
+          ensureVaultItem(pd, pn);
+          vlFocusDom = pd;
+          renderVaultDrawer();
+          showToast("已为 " + pn + " 生成独立强密码并加入实战舱");
+          return;
+        }
+        var popB = e.target.closest("[data-vl-pop]");
+        if (popB) { openCompanion(popB.getAttribute("data-vl-pop")); return; }
+        var delB = e.target.closest("[data-vl-del]");
+        if (delB) {
+          var dd = delB.getAttribute("data-vl-del");
+          delete vlMem.items[dd];
+          vlSave(); renderVaultDrawer(); showToast("已移出实战舱");
+          return;
+        }
+        var genB = e.target.closest("[data-vl-gen]");
+        if (genB) {
+          var gd = genB.getAttribute("data-vl-gen");
+          if (vlMem.items[gd]) {
+            vlMem.items[gd].pass = genStrongPass(16);
+            vlMem.items[gd].updatedAt = Date.now();
+            vlSave(); renderVaultDrawer(); showToast("已重新生成 16 位随机强密码");
+          }
+          return;
+        }
+        var eyeB = e.target.closest("[data-vl-eye]");
+        if (eyeB) {
+          var field = eyeB.getAttribute("data-vl-eye");
+          var ed = eyeB.getAttribute("data-dom");
+          var inp = vBody.querySelector('input[data-vl-f="' + field + '"][data-dom="' + ed + '"]');
+          if (inp) inp.type = inp.type === "password" ? "text" : "password";
+          return;
+        }
+        var cpB = e.target.closest("[data-vl-cp]");
+        if (cpB) {
+          var cf = cpB.getAttribute("data-vl-cp");
+          var cd = cpB.getAttribute("data-dom");
+          var val = vlMem.items[cd] && vlMem.items[cd][cf];
+          if (!val) { showToast("该字段为空"); return; }
+          copyText(val);
+          showToast(cf === "pass" ? "已复制独立强密码" : (cf === "apiKey" ? "已复制 API Key" : "已复制邮箱"));
+          return;
+        }
+      });
+      vBody.addEventListener("change", function (e) {
+        var sel = e.target.closest("[data-vl-st]");
+        if (sel) {
+          var sd = sel.getAttribute("data-vl-st");
+          if (vlMem.items[sd]) {
+            vlMem.items[sd].status = sel.value;
+            vlMem.items[sd].updatedAt = Date.now();
+            vlSave(); renderVaultDrawer();
+          }
+          return;
+        }
+        var inp = e.target.closest("input[data-vl-f]");
+        if (inp) {
+          var f = inp.getAttribute("data-vl-f");
+          var idom = inp.getAttribute("data-dom");
+          var it = vlMem.items[idom];
+          if (it) {
+            it[f] = inp.value.trim();
+            it.updatedAt = Date.now();
+            if (f === "apiKey" && it.apiKey && (it.status === "todo" || it.status === "reg")) it.status = "keyed";
+            vlSave();
+            if (f === "apiKey") { renderVaultDrawer(); showToast(it.apiKey ? "Key 已存本机，全站测模型与接线已解锁" : "已清除 Key"); }
+          }
+        }
+      });
+      vlDrawerEl = bg;
+      return bg;
+    }
+    function closeVault() { if (vlDrawerEl) vlDrawerEl.hidden = true; }
+    function openVault(focusDom) {
+      var bg = ensureVaultDrawer();
+      bg.hidden = false;
+      if (focusDom) { vlTab = "list"; vlFocusDom = focusDom; }
+      renderVaultDrawer();
+    }
+
+    function callVerifyApi(payload) {
+      return fetch("/api/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, st: r.status, j: j }; });
+      });
+    }
+
+    function renderVaultDrawer() {
+      var bg = ensureVaultDrawer();
+      bg.querySelectorAll("#vl-tabs button").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-vt") === vlTab);
+      });
+      var body = document.getElementById("vl-body");
+      var ft = document.getElementById("vl-ft-st");
+      if (!body) return;
+
+      if (vlLocked) {
+        body.innerHTML =
+          '<div class="vl-lock-box">' +
+          '<div style="font-size:32px">🔒</div>' +
+          '<strong>本机密码本已用 AES-256 口令加密</strong>' +
+          '<div class="muted" style="font-size:12px">输入主口令在本地解密；忘记口令无法找回，只能清空重置。</div>' +
+          '<input type="password" class="vl-in" id="vl-unlk-p" placeholder="输入主口令…" style="max-width:260px">' +
+          '<div style="display:flex;gap:8px"><button type="button" class="mkt-abtn go" id="vl-unlk-go">解锁</button>' +
+          '<button type="button" class="mkt-abtn" id="vl-unlk-rst">清空重置</button></div>' +
+          '<div id="vl-unlk-err" style="font-size:12px;color:var(--danger)"></div></div>';
+        var doUnlk = function () {
+          var p = (document.getElementById("vl-unlk-p").value || "");
+          var raw = localStorage.getItem(VL_STORE);
+          if (!raw) { vlLocked = false; renderVaultDrawer(); return; }
+          vlDecryptObj(JSON.parse(raw), p).then(function (obj) {
+            vlMem = { v: 1, profile: Object.assign({ baseEmail: "", plusAlias: true, username: "" }, obj.profile || {}), items: obj.items || {} };
+            vlPass = p;
+            vlLocked = false;
+            syncVaultUI();
+            renderVaultDrawer();
+            showToast("密码本已解锁");
+          }).catch(function () {
+            var er = document.getElementById("vl-unlk-err");
+            if (er) er.textContent = "主口令不正确，无法解密。";
+          });
+        };
+        body.querySelector("#vl-unlk-go").addEventListener("click", doUnlk);
+        body.querySelector("#vl-unlk-p").addEventListener("keydown", function (e) { if (e.key === "Enter") doUnlk(); });
+        body.querySelector("#vl-unlk-rst").addEventListener("click", function () {
+          if (!confirm("确认清空本机加密密码本？此操作不可撤销。")) return;
+          localStorage.removeItem(VL_STORE);
+          vlLocked = false; vlPass = ""; vlMem = { v: 1, profile: { baseEmail: "", plusAlias: true, username: "" }, items: {} };
+          syncVaultUI(); renderVaultDrawer();
+        });
+        return;
+      }
+
+      var items = Object.keys(vlMem.items).map(function (k) { return vlMem.items[k]; });
+      items.sort(function (a, b) {
+        if (vlFocusDom && a.dom === vlFocusDom) return -1;
+        if (vlFocusDom && b.dom === vlFocusDom) return 1;
+        var ord = { primary: 0, backup: 1, verified: 2, keyed: 3, reg: 4, todo: 5 };
+        var oa = ord[a.status] != null ? ord[a.status] : 9;
+        var ob = ord[b.status] != null ? ord[b.status] : 9;
+        if (oa !== ob) return oa - ob;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+      if (ft) ft.textContent = (vlPass ? "🔒 AES-256 已加密 · " : "🔓 未设口令 · ") + items.length + " 站已建档";
+
+      if (vlTab === "pk") {
+        var keyed = items.filter(function (x) { return Boolean(x.apiKey); });
+        var presets = ["claude-sonnet-5-5", "claude-opus-5-5", "deepseek-v4.1-flash", "gpt-6-astra", "gemini-4-carbon"];
+        body.innerHTML =
+          '<div class="vl-notice"><span>用你密码本里已存的真实 Key，同时向多家站发同一轮极速测通（首字延迟 + tok/s + 防掉包检查），不落盘不存日志。</span></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          '<input type="text" class="vl-in" id="vl-pk-mdl" value="' + escH(vlPkState.model) + '" placeholder="输入测试模型名…" style="flex:1">' +
+          '<button type="button" class="mkt-abtn go" id="vl-pk-run"' + (!keyed.length || vlPkState.running ? " disabled" : "") + '>' + (vlPkState.running ? "实测中…" : ("▶ 同时实测 " + keyed.length + " 家")) + '</button>' +
+          '</div>' +
+          '<div style="display:flex;gap:5px;flex-wrap:wrap">' +
+          presets.map(function (m) {
+            return '<button type="button" class="mkt-abtn' + (vlPkState.model === m ? " on" : "") + '" data-pk-m="' + m + '" style="font-family:var(--mono);font-size:11px">' + m + '</button>';
+          }).join("") + '</div>' +
+          (!keyed.length
+            ? '<div class="muted" style="text-align:center;padding:24px 8px;font-size:12.5px">还没有存入 API Key 的站点。先切回「我的中转舱」，分屏注册并粘回至少 1–2 个站的 Key 即可一键横向 PK。</div>'
+            : '<table class="vl-pk-tbl"><thead><tr><th>站点</th><th>状态</th><th>首字</th><th>速度</th><th>操作</th></tr></thead><tbody>' +
+              keyed.map(function (it) {
+                var r = null;
+                for (var j = 0; j < vlPkState.rows.length; j++) if (vlPkState.rows[j].dom === it.dom) { r = vlPkState.rows[j]; break; }
+                var stH = !r ? '<span class="muted">待测</span>' : (r.pending ? '<span style="color:var(--accent)">测速中…</span>' : (r.ok ? '<span style="color:var(--ok);font-weight:700">✓ 真通</span>' : '<span style="color:var(--danger);font-weight:700">✗ ' + escH(r.err || "失败") + '</span>'));
+                var ttfbH = r && r.ttfb_ms != null ? ((r.ttfb_ms / 1000).toFixed(2) + "s") : "—";
+                var tpsH = r && r.tps != null ? (Number(r.tps).toFixed(1) + " t/s") : "—";
+                return '<tr><td><strong>' + escH(it.name || it.dom) + '</strong><div class="mono muted" style="font-size:10.5px">' + escH((r && r.ret) || it.dom) + '</div></td>' +
+                  '<td>' + stH + '</td><td class="mono">' + ttfbH + '</td><td class="mono">' + tpsH + '</td>' +
+                  '<td><button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(it.dom) + '">带Key接线</button></td></tr>';
+              }).join("") + '</tbody></table>');
+        body.querySelectorAll("[data-pk-m]").forEach(function (b) {
+          b.addEventListener("click", function () { vlPkState.model = b.getAttribute("data-pk-m"); renderVaultDrawer(); });
+        });
+        var pkIn = body.querySelector("#vl-pk-mdl");
+        if (pkIn) pkIn.addEventListener("input", function () { vlPkState.model = pkIn.value.trim(); });
+        var pkRun = body.querySelector("#vl-pk-run");
+        if (pkRun) pkRun.addEventListener("click", function () {
+          var mdl = (vlPkState.model || "").trim() || "claude-sonnet-5-5";
+          vlPkState.running = true;
+          vlPkState.rows = keyed.map(function (it) { return { dom: it.dom, pending: true }; });
+          renderVaultDrawer();
+          Promise.all(keyed.map(function (it, idx) {
+            return callVerifyApi({ action: "quick_probe", base_url: it.baseUrl || ("https://" + it.dom), api_key: it.apiKey, model: mdl })
+              .then(function (res) {
+                var j = res.j || {};
+                var ok = Boolean(res.ok && j.ok);
+                vlPkState.rows[idx] = {
+                  dom: it.dom,
+                  pending: false,
+                  ok: ok,
+                  ttfb_ms: j.ttfb_ms != null ? j.ttfb_ms : j.total_ms,
+                  tps: j.tok_per_sec,
+                  ret: j.returned_model || "",
+                  err: ok ? "" : (j.error || j.diagnosis || ("HTTP " + (j.http_status || res.st)))
+                };
+                if (ok) {
+                  it.lastTest = { at: Date.now(), model: mdl, ok: true, ttfb_ms: vlPkState.rows[idx].ttfb_ms, tps: j.tok_per_sec, ret: j.returned_model || "" };
+                  if (it.status === "todo" || it.status === "reg" || it.status === "keyed") it.status = "verified";
+                  vlSave();
+                }
+                renderVaultDrawer();
+              }).catch(function () {
+                vlPkState.rows[idx] = { dom: it.dom, pending: false, ok: false, err: "本地预览无边缘API" };
+                renderVaultDrawer();
+              });
+          })).then(function () {
+            vlPkState.running = false;
+            vlPkState.rows.sort(function (a, b) {
+              if (a.ok !== b.ok) return a.ok ? -1 : 1;
+              return (a.ttfb_ms || 9e9) - (b.ttfb_ms || 9e9);
+            });
+            renderVaultDrawer();
+          });
+        });
+        return;
+      }
+
+      if (vlTab === "sec") {
+        body.innerHTML =
+          '<div class="vl-notice"><span>🛡️ <strong>隐私与安全边界</strong>：所有邮箱、随机密码与 API Key <strong>只保存在你当前浏览器的 localStorage</strong>，本站后端不存储任何账号或密钥。在线测 Key 时仅通过开源无状态边缘函数内存转发，不落盘、不打日志。</span></div>' +
+          '<div class="vl-card"><strong>AES-GCM-256 本机主口令加密</strong>' +
+          '<div class="muted" style="font-size:12px">' + (vlHasCrypto() ? (vlPass ? "当前状态：已启用口令加密，可随时一键锁定或更换口令。" : "当前状态：明文存于本机浏览器（零门槛即开即用）；若在共用电脑使用，建议设置主口令加密。") : "当前为非 HTTPS 本地预览，AES-GCM 加密将在生产 HTTPS（agentied.work）下自动启用。") + '</div>' +
+          '<div style="display:flex;gap:6px"><input type="password" class="vl-in" id="vl-set-p" placeholder="' + (vlPass ? "输入新口令（留空则取消加密）" : "设置主口令（至少 4 位）") + '">' +
+          '<button type="button" class="mkt-abtn go" id="vl-set-p-btn">' + (vlPass ? "更新/取消" : "启用加密") + '</button>' +
+          (vlPass ? '<button type="button" class="mkt-abtn" id="vl-lock-now">立即锁定</button>' : '') + '</div></div>' +
+          '<div class="vl-card"><strong>换设备迁移：导出 / 导入备份文件</strong>' +
+          '<div class="muted" style="font-size:12px">导出的 JSON 直接沿用当前加密态（已设口令则导出密文，未设口令则导出可读 JSON）。</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button type="button" class="mkt-abtn go" id="vl-exp">⬇ 导出备份 JSON</button>' +
+          '<label class="mkt-abtn" style="cursor:pointer;display:inline-flex;align-items:center">⬆ 导入恢复<input type="file" id="vl-imp" accept=".json,application/json" hidden></label>' +
+          '<button type="button" class="mkt-abtn" id="vl-clear" style="color:var(--danger);margin-left:auto">清空全部</button>' +
+          '</div></div>';
+        var spb = body.querySelector("#vl-set-p-btn");
+        if (spb) spb.addEventListener("click", function () {
+          var np = (document.getElementById("vl-set-p").value || "").trim();
+          if (np && !vlHasCrypto()) { showToast("需在 HTTPS 环境启用 AES-256 加密"); return; }
+          if (np && np.length < 4) { showToast("主口令请至少设置 4 位"); return; }
+          vlPass = np;
+          vlSave().then(function () {
+            showToast(np ? "已启用本机 AES-256 加密" : "已关闭口令加密");
+            renderVaultDrawer();
+          });
+        });
+        var ln = body.querySelector("#vl-lock-now");
+        if (ln) ln.addEventListener("click", function () {
+          vlSave().then(function () { vlPass = ""; vlLocked = true; syncVaultUI(); renderVaultDrawer(); });
+        });
+        var ex = body.querySelector("#vl-exp");
+        if (ex) ex.addEventListener("click", function () {
+          var raw = localStorage.getItem(VL_STORE) || JSON.stringify(vlMem, null, 2);
+          var blob = new Blob([raw], { type: "application/json" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "agentied-vault-" + new Date().toISOString().slice(0, 10) + ".json";
+          a.click();
+          showToast("已导出本地密码本备份");
+        });
+        var imp = body.querySelector("#vl-imp");
+        if (imp) imp.addEventListener("change", function () {
+          var f = imp.files && imp.files[0];
+          if (!f) return;
+          var rd = new FileReader();
+          rd.onload = function () {
+            try {
+              var obj = JSON.parse(String(rd.result || ""));
+              if (obj && obj.enc && obj.ct) {
+                localStorage.setItem(VL_STORE, JSON.stringify(obj));
+                vlPass = ""; vlLocked = true; syncVaultUI(); renderVaultDrawer();
+                showToast("已导入加密备份，请输入原主口令解锁");
+              } else if (obj && obj.items) {
+                vlMem.items = Object.assign({}, vlMem.items, obj.items);
+                if (obj.profile) vlMem.profile = Object.assign(vlMem.profile, obj.profile);
+                vlSave(); renderVaultDrawer();
+                showToast("已合并导入 " + Object.keys(obj.items).length + " 家站档案");
+              } else showToast("备份文件格式无效");
+            } catch (e) { showToast("解析备份 JSON 失败"); }
+          };
+          rd.readAsText(f);
+        });
+        var clr = body.querySelector("#vl-clear");
+        if (clr) clr.addEventListener("click", function () {
+          if (!confirm("确认清空本机密码本中的全部站点与 Key？")) return;
+          localStorage.removeItem(VL_STORE);
+          vlPass = ""; vlMem = { v: 1, profile: { baseEmail: "", plusAlias: true, username: "" }, items: {} };
+          syncVaultUI(); renderVaultDrawer(); showToast("已清空本地密码本");
+        });
+        return;
+      }
+
+      // Default Tab: list
+      var prof = vlMem.profile;
+      var html =
+        '<div class="vl-notice"><span><strong>闭环流程</strong>：添站生成独立账密 → 右侧分屏注册进后台 → 粘回 Key → 一键测模型 & 带真 Key 复制接线。</span></div>' +
+        '<details class="vl-prof"' + (!prof.baseEmail && !items.length ? " open" : "") + '>' +
+        '<summary><span>⚙️ 防撞库注册资料模板（填一次，每站自动生成独立账密）</span><span style="color:var(--accent);font-size:11px">' + (prof.baseEmail ? escH(prof.baseEmail) : "未设置 ▾") + '</span></summary>' +
+        '<div class="vl-prof-g">' +
+        '<div><div class="muted" style="font-size:11px;margin-bottom:3px">常用邮箱（支持 +站名 防撞库）</div><input type="email" class="vl-in" id="vl-prof-em" value="' + escH(prof.baseEmail || "") + '" placeholder="如 me@gmail.com"></div>' +
+        '<div><div class="muted" style="font-size:11px;margin-bottom:3px">常用用户名（可选）</div><input type="text" class="vl-in" id="vl-prof-un" value="' + escH(prof.username || "") + '" placeholder="如 alice"></div>' +
+        '</div>' +
+        '<label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;cursor:pointer"><input type="checkbox" id="vl-prof-plus"' + (prof.plusAlias ? " checked" : "") + '>自动按站生成 +别名（如 me+aiberm@gmail.com）</label>' +
+        '</details>' +
+        '<div class="vl-addbar">' +
+        '<input type="text" class="vl-in" id="vl-add-q" placeholder="搜索全网 5,000+ 中转站并加入实战舱（如 aiberm / apiyi / packy）…">' +
+        '<div class="vl-sugs" id="vl-sugs" hidden></div></div>';
+
+      if (!items.length) {
+        html += '<div class="muted" style="text-align:center;padding:26px 12px;font-size:12.5px;line-height:1.7">实战舱还是空的。<br>在上方搜索任意站名，或在表格/店铺页点 <strong>「🔑 进实战舱」</strong>，即刻生成独立账密并分屏打开注册页。</div>';
+      } else {
+        html += items.map(function (it) {
+          var row = vlStDoc && vlStDoc.byDom && vlStDoc.byDom[it.dom];
+          var tgs = (row && row.tg) || [];
+          var hints = [];
+          if (tgs.indexOf("免邮箱秒注册") !== -1) hints.push('<span class="mkt-tag ok">免邮箱秒注册</span>');
+          if (tgs.indexOf("GitHub 登录") !== -1) hints.push('<span class="mkt-tag blue">GitHub一键登</span>');
+          if (tgs.indexOf("Linux.do 登录") !== -1) hints.push('<span class="mkt-tag blue">Linux.do登</span>');
+          if (tgs.indexOf("支持网页试测") !== -1) hints.push('<span class="mkt-tag ok">网页直聊</span>');
+          var cardCls = "vl-card" + (it.status === "primary" ? " is-primary" : (it.apiKey ? " is-keyed" : ""));
+          var base = (it.baseUrl || ("https://" + it.dom)).replace(/\/+$/, "");
+          var lt = it.lastTest;
+          var ltH = lt ? ('<span style="color:' + (lt.ok ? "var(--ok)" : "var(--danger)") + ';font-weight:700">' + (lt.ok ? "✓ " : "✗ ") + escH(lt.model) + '</span>' + (lt.ttfb_ms ? (" · 首字 " + (lt.ttfb_ms / 1000).toFixed(2) + "s") : "") + (lt.tps ? (" · " + Number(lt.tps).toFixed(1) + " t/s") : "")) : (it.models && it.models.length ? ("已扫出 " + it.models.length + " 款可用模型") : "存好 Key 后点右侧直接实测");
+          return '<div class="' + cardCls + '" data-vl-card="' + escH(it.dom) + '">' +
+            '<div class="vl-card-hd"><div class="vl-card-t"><a href="/site/' + escH(it.dom) + '/">' + escH(it.name || it.dom) + '</a>' +
+            '<span class="mono muted" style="font-size:11px">' + escH(it.dom) + '</span>' +
+            '<select class="vl-st-sel" data-vl-st="' + escH(it.dom) + '">' +
+            Object.keys(VL_STATUS).map(function (sk) { return '<option value="' + sk + '"' + (it.status === sk ? " selected" : "") + '>' + VL_STATUS[sk] + '</option>'; }).join("") +
+            '</select></div>' +
+            '<button type="button" class="mkt-abtn" data-vl-del="' + escH(it.dom) + '" title="移出实战舱">删除</button></div>' +
+            (hints.length ? '<div class="vl-hints">' + hints.join("") + '</div>' : '') +
+            '<div class="vl-links">' +
+            '<button type="button" class="go" data-vl-pop="' + escH(base + "/register") + '" title="在屏幕右半边分屏打开注册页">↗ 分屏注册</button>' +
+            '<button type="button" data-vl-pop="' + escH(base + "/token") + '" title="直达令牌管理页创建 API Key">↗ 建 Key 页</button>' +
+            '<button type="button" data-vl-pop="' + escH(base + "/topup") + '" title="查看充值与余额">↗ 充值/后台</button>' +
+            '<button type="button" data-vl-pop="' + escH(base + "/") + '" title="打开站点首页或网页直聊">↗ 逛站点</button>' +
+            '</div>' +
+            '<div class="vl-cred"><label>邮箱</label><input type="text" class="vl-in" data-vl-f="email" data-dom="' + escH(it.dom) + '" value="' + escH(it.email || "") + '" placeholder="填或自动生成邮箱"><div class="vl-cred-acts"><button type="button" class="mkt-abtn" data-vl-cp="email" data-dom="' + escH(it.dom) + '">复制</button></div></div>' +
+            '<div class="vl-cred"><label>强密码</label><input type="password" class="vl-in" data-vl-f="pass" data-dom="' + escH(it.dom) + '" value="' + escH(it.pass || "") + '"><div class="vl-cred-acts"><button type="button" class="mkt-abtn" data-vl-eye="pass" data-dom="' + escH(it.dom) + '" title="显示/隐藏">👁</button><button type="button" class="mkt-abtn" data-vl-gen="' + escH(it.dom) + '" title="重新生成强密码">↻</button><button type="button" class="mkt-abtn" data-vl-cp="pass" data-dom="' + escH(it.dom) + '">复制</button></div></div>' +
+            '<div class="vl-cred"><label>Key</label><input type="password" class="vl-in" data-vl-f="apiKey" data-dom="' + escH(it.dom) + '" value="' + escH(it.apiKey || "") + '" placeholder="建好后粘贴 sk-... 立即解锁一键实测"><div class="vl-cred-acts"><button type="button" class="mkt-abtn" data-vl-eye="apiKey" data-dom="' + escH(it.dom) + '" title="显示/隐藏">👁</button><button type="button" class="mkt-abtn" data-vl-cp="apiKey" data-dom="' + escH(it.dom) + '">复制</button></div></div>' +
+            '<div class="vl-test-strip"><div class="vl-res">' + ltH + '</div><div style="display:flex;gap:5px;flex:none">' +
+            '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(it.dom) + '">测模型</button>' +
+            '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(it.dom) + '">' + (it.apiKey ? "带真Key接线" : "接线配置") + '</button>' +
+            '</div></div></div>';
+        }).join("");
+      }
+      body.innerHTML = html;
+
+      // Wire profile inputs
+      var pEm = body.querySelector("#vl-prof-em");
+      var pUn = body.querySelector("#vl-prof-un");
+      var pPl = body.querySelector("#vl-prof-plus");
+      function saveProf() {
+        vlMem.profile.baseEmail = pEm ? pEm.value.trim() : "";
+        vlMem.profile.username = pUn ? pUn.value.trim() : "";
+        vlMem.profile.plusAlias = pPl ? pPl.checked : true;
+        // Fill empty emails for existing items automatically
+        Object.keys(vlMem.items).forEach(function (d) {
+          if (!vlMem.items[d].email && vlMem.profile.baseEmail) {
+            vlMem.items[d].email = deriveEmail(vlMem.profile.baseEmail, d, vlMem.profile.plusAlias);
+          }
+        });
+        vlSave();
+      }
+      if (pEm) pEm.addEventListener("change", function () { saveProf(); renderVaultDrawer(); });
+      if (pUn) pUn.addEventListener("change", saveProf);
+      if (pPl) pPl.addEventListener("change", function () { saveProf(); renderVaultDrawer(); });
+
+      // Wire live add-station search (exact/prefix matches prioritized first)
+      var addQ = body.querySelector("#vl-add-q");
+      var sugs = body.querySelector("#vl-sugs");
+      if (addQ && sugs) {
+        addQ.addEventListener("input", function () {
+          var kw = addQ.value.trim().toLowerCase();
+          if (!kw) { sugs.hidden = true; return; }
+          loadStIdx().then(function (doc) {
+            var exact = [], rest = [];
+            for (var i = 0; i < doc.rows.length; i++) {
+              var r = doc.rows[i];
+              if (r.ver && FLAGGED_VER[r.ver]) continue;
+              var dl = r.d.toLowerCase(), nl = (r.n || "").toLowerCase();
+              if (dl === kw || dl.indexOf(kw) === 0 || nl === kw || nl.indexOf(kw) === 0) exact.push(r);
+              else if (dl.indexOf(kw) !== -1 || nl.indexOf(kw) !== -1) rest.push(r);
+              if (exact.length >= 8) break;
+            }
+            var hits = exact.concat(rest).slice(0, 8);
+            if (!hits.length) {
+              var cleanD = kw.replace(/^https?:\/\//, "").split("/")[0];
+              if (cleanD.indexOf(".") !== -1) {
+                sugs.innerHTML = '<button type="button" class="vl-sug" data-vl-pick="' + escH(cleanD) + '" data-vl-pn="' + escH(cleanD) + '"><span>+ 手动添加自定义域名 <strong class="mono">' + escH(cleanD) + '</strong></span><span class="mkt-tag blue">新建</span></button>';
+                sugs.hidden = false;
+              } else sugs.hidden = true;
+              return;
+            }
+            sugs.innerHTML = hits.map(function (r) {
+              var exists = Boolean(vlMem.items[r.d]);
+              return '<button type="button" class="vl-sug" data-vl-pick="' + escH(r.d) + '" data-vl-pn="' + escH(r.n || r.d) + '">' +
+                '<span><strong>' + escH(r.n || r.d) + '</strong> <span class="mono muted">' + escH(r.d) + '</span></span>' +
+                '<span class="mkt-tag ' + (exists ? "ok" : "blue") + '">' + (exists ? "已在舱" : "+ 加入") + '</span></button>';
+            }).join("");
+            sugs.hidden = false;
+          });
+        });
+      }
+      // Ensure station index is loaded so registration hints show up
+      if (!vlStDoc) loadStIdx().then(function (doc) { vlStDoc = doc; if (vlDrawerEl && !vlDrawerEl.hidden && vlTab === "list") renderVaultDrawer(); }).catch(function () {});
+    }
+
     function openSetupModal(dom) {
       loadStIdx().then(function (doc) {
         var row = doc.byDom[dom] || { d: dom, n: dom };
         var canon = activeCanon(doc);
         var cli = "Cherry Studio";
+        var vItem = getVaultItem(dom);
+        var savedKey = (vItem && vItem.apiKey) ? vItem.apiKey : "";
+        var useReal = Boolean(savedKey);
         function snippet(c) {
-          if (c === "Claude Code") return 'export ANTHROPIC_BASE_URL="https://' + dom + '"\nexport ANTHROPIC_AUTH_TOKEN="sk-换成你的令牌"\nclaude --model ' + canon;
-          if (c === "Cursor") return "OpenAI Base URL：https://" + dom + "/v1\nAPI Key：sk-换成你的令牌\n自定义模型名：" + canon;
-          if (c === "cURL 测速") return 'curl -sS https://' + dom + '/v1/chat/completions \\\n  -H "Authorization: Bearer $API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model":"' + canon + '","messages":[{"role":"user","content":"ping"}]}\'';
-          return "提供商类型：OpenAI 兼容\nAPI 地址：https://" + dom + "\nAPI 密钥：sk-换成你的令牌\n模型名称：" + canon;
+          var tok = (useReal && savedKey) ? savedKey : "sk-换成你的令牌";
+          if (c === "Claude Code") return 'export ANTHROPIC_BASE_URL="https://' + dom + '"\nexport ANTHROPIC_AUTH_TOKEN="' + tok + '"\nclaude --model ' + canon;
+          if (c === "Cursor") return "OpenAI Base URL：https://" + dom + "/v1\nAPI Key：" + tok + "\n自定义模型名：" + canon;
+          if (c === "ChatBox") return "提供商类型：OpenAI 兼容\nAPI 域名：https://" + dom + "\nAPI 密钥：" + tok + "\n模型：" + canon;
+          if (c === "cURL 测速") return 'curl -sS https://' + dom + '/v1/chat/completions \\\n  -H "Authorization: Bearer ' + (useReal && savedKey ? tok : "$API_KEY") + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model":"' + canon + '","messages":[{"role":"user","content":"ping"}]}\'';
+          return "提供商类型：OpenAI 兼容\nAPI 地址：https://" + dom + "\nAPI 密钥：" + tok + "\n模型名称：" + canon;
         }
         function render() {
           var mb = document.getElementById("mkt-modal-b");
           if (!mb) return;
+          var keyBar = savedKey
+            ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:var(--ok-bg);border:1px solid color-mix(in srgb,var(--ok) 35%,var(--line));font-size:12px">' +
+              '<span style="color:var(--ok);font-weight:700">🔑 ' + (useReal ? ("已自动填入本机实存 Key（" + escH(maskKey(savedKey)) + "）") : "当前为占位符模式") + '</span>' +
+              '<button type="button" class="mkt-abtn" id="mkt-sc-real">' + (useReal ? "切回脱敏占位" : "填入本机真实 Key") + '</button></div>'
+            : '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);font-size:12px">' +
+              '<span class="muted">本机密码本尚未保存该站 Key，当前为占位符模板</span>' +
+              '<button type="button" class="mkt-abtn" id="mkt-sc-go-vl">🔑 去实战舱分屏建 Key →</button></div>';
           mb.innerHTML =
+            keyBar +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
-            '<div class="mkt-seg">' + ["Cherry Studio", "Claude Code", "Cursor", "cURL 测速"].map(function (c) {
+            '<div class="mkt-seg">' + ["Cherry Studio", "ChatBox", "Claude Code", "Cursor", "cURL 测速"].map(function (c) {
               return '<button type="button" class="' + (cli === c ? "on" : "") + '" data-sc="' + c + '">' + c + '</button>';
             }).join("") + '</div>' +
-            '<button type="button" class="mkt-abtn go" id="mkt-sc-cp">一键复制配置</button></div>' +
+            '<button type="button" class="mkt-abtn go" id="mkt-sc-cp">' + (useReal && savedKey ? "一键复制（含真 Key）" : "一键复制配置") + '</button></div>' +
             '<pre class="mkt-term" id="mkt-sc-pre">' + escH(snippet(cli)) + '</pre>' +
             '<div class="muted" style="font-size:12px">安全提示：首次使用任何中转站建议首充不超过 ¥10，并优先小额实测核对真实账单。</div>';
           mb.querySelectorAll("[data-sc]").forEach(function (b) { b.addEventListener("click", function () { cli = b.getAttribute("data-sc"); render(); }); });
-          mb.querySelector("#mkt-sc-cp").addEventListener("click", function () { copyText(snippet(cli)); showToast("配置已复制"); });
+          mb.querySelector("#mkt-sc-cp").addEventListener("click", function () { copyText(snippet(cli)); showToast(useReal && savedKey ? "完整配置（含真实 Key）已复制" : "配置模板已复制"); });
+          var rb = mb.querySelector("#mkt-sc-real");
+          if (rb) rb.addEventListener("click", function () { useReal = !useReal; render(); });
+          var gv = mb.querySelector("#mkt-sc-go-vl");
+          if (gv) gv.addEventListener("click", function () { closeModal(); ensureVaultItem(dom, row.n || dom); openVault(dom); });
         }
-        openModal((row.n || dom) + " · 30 秒接入配置", "目标模型：" + canon, "", '<a href="https://' + escH(dom) + '/" target="_blank" rel="nofollow noopener">打开中转站官网 ↗</a><a href="/site/' + escH(dom) + '/">查看完整档案 →</a>');
+        openModal((row.n || dom) + " · 30 秒接入配置", "目标模型：" + canon, "", '<button type="button" class="mkt-abtn" id="mkt-sc-pop">↗ 分屏打开官网</button><a href="/site/' + escH(dom) + '/">查看完整档案 →</a>');
+        var pb = document.getElementById("mkt-sc-pop");
+        if (pb) pb.addEventListener("click", function () { openCompanion("https://" + dom + "/"); });
         render();
       });
     }
@@ -3130,42 +3822,137 @@
       loadStIdx().then(function (doc) {
         var row = doc.byDom[dom] || { d: dom, n: dom };
         var canon = activeCanon(doc);
+        var vItem = getVaultItem(dom);
+        var savedKey = (vItem && vItem.apiKey) ? vItem.apiKey : "";
+        var savedModels = (vItem && Array.isArray(vItem.models) && vItem.models.length) ? vItem.models.slice(0, 8) : [];
         var body =
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px">' +
+          '<span style="color:' + (savedKey ? "var(--ok)" : "var(--ink3)") + ';font-weight:600">' + (savedKey ? ("🔑 已自动填入本机密码本 Key（" + escH(maskKey(savedKey)) + "）") : "还没有 Key？点右侧直接分屏去注册/建 Key") + '</span>' +
+          '<div style="display:flex;gap:5px"><button type="button" class="mkt-abtn" id="mkt-tk-pop">↗ 分屏去建 Key</button>' +
+          '<button type="button" class="mkt-abtn" id="mkt-tk-save">💾 存进密码本</button></div></div>' +
           '<div class="mkt-term">' +
           '<div class="mkt-term-in">' +
-          '<input type="password" id="mkt-tk-key" placeholder="粘贴小额临时 API Key（sk-...），仅内存转发不落盘">' +
-          '<input type="text" id="mkt-tk-mdl" value="' + escH(canon) + '" style="flex:0 0 185px">' +
-          '<button type="button" class="mkt-abtn go" id="mkt-tk-run">发起实测</button>' +
+          '<input type="password" id="mkt-tk-key" value="' + escH(savedKey) + '" placeholder="粘贴小额临时 API Key（sk-...），仅内存转发不落盘">' +
+          '<input type="text" id="mkt-tk-mdl" value="' + escH(canon) + '" style="flex:0 0 180px">' +
           '</div>' +
-          '<div class="mkt-term-log" id="mkt-tk-log">$ ready — 目标站 https://' + escH(dom) + '\n提示：在线检测经开源 Cloudflare Pages Function 无状态转发，不存 Key、不落盘；也可直接前往完整验真台做批量模型与智商盲测。</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
+          '<button type="button" class="mkt-abtn" id="mkt-tk-disc">① 扫可用模型</button>' +
+          '<button type="button" class="mkt-abtn go" id="mkt-tk-run">② 极速测通 / 测速</button>' +
+          '<button type="button" class="mkt-abtn" id="mkt-tk-l2">③ L2 真伪+智商</button>' +
+          '</div>' +
+          '<div class="mkt-mdl-chips" id="mkt-tk-chips"' + (savedModels.length ? "" : " hidden") + '>' +
+          savedModels.map(function (m) { return '<button type="button" data-tk-m="' + escH(m) + '">' + escH(m) + '</button>'; }).join("") +
+          '</div>' +
+          '<div class="mkt-term-log" id="mkt-tk-log">$ ready — 目标站 https://' + escH(dom) + '\n步骤：点「① 扫可用模型」自动发现该 Key 下真实模型，或直接点「② 极速测通 / 测速」测量首字延迟、tok/s 与防掉包回显。\n隐私：无状态边缘函数仅内存转发，永不记录或保存你的 Key。</div>' +
           '</div>';
-        openModal((row.n || dom) + " · 现场测 Key 终端", "实时测试连通性、首字延迟与真实返回模型", body,
-          '<a href="/verify/?site=' + encodeURIComponent(dom) + '">前往完整验真台（支持上传 .env/.json 批量测）→</a>');
-        var runBtn = document.getElementById("mkt-tk-run");
-        if (runBtn) runBtn.addEventListener("click", function () {
+        openModal((row.n || dom) + " · 现场测 Key 终端", "直连无状态 /api/verify：扫模型 · 极速测速 · L2 真伪智商", body,
+          '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(dom) + '">带真 Key 复制接线</button><a href="/verify/?site=' + encodeURIComponent(dom) + '">前往完整验真台 →</a>');
+
+        var popBtn = document.getElementById("mkt-tk-pop");
+        if (popBtn) popBtn.addEventListener("click", function () { openCompanion("https://" + dom + "/token"); });
+        var saveBtn = document.getElementById("mkt-tk-save");
+        if (saveBtn) saveBtn.addEventListener("click", function () {
+          var k = (document.getElementById("mkt-tk-key").value || "").trim();
+          if (vlLocked) { openVault(dom); return; }
+          var it = ensureVaultItem(dom, row.n || dom);
+          if (it) {
+            if (k) {
+              it.apiKey = k;
+              if (it.status === "todo" || it.status === "reg") it.status = "keyed";
+            }
+            it.updatedAt = Date.now();
+            vlSave();
+            showToast(k ? "Key 已存进本机密码本，全站一键实测与接线已解锁" : "已加入本机实战舱，可随时补填 Key");
+          }
+        });
+        var chipsEl = document.getElementById("mkt-tk-chips");
+        if (chipsEl) chipsEl.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-tk-m]");
+          if (!b) return;
+          var mIn = document.getElementById("mkt-tk-mdl");
+          if (mIn) mIn.value = b.getAttribute("data-tk-m");
+          chipsEl.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
+        });
+        function runAction(act) {
           var key = (document.getElementById("mkt-tk-key").value || "").trim();
           var mdl = (document.getElementById("mkt-tk-mdl").value || canon).trim();
           var log = document.getElementById("mkt-tk-log");
-          if (!key) { log.textContent = "! 请先粘贴一把小额临时 API Key（或点下方前往完整验真台）"; return; }
-          log.textContent = "$ POST /api/verify -> https://" + dom + " (" + mdl + ") ...";
+          if (!key) { log.textContent = "! 请先粘贴 API Key，或点上方「↗ 分屏去建 Key」快速创建。"; return; }
+          var payload = act === "discover"
+            ? { action: "discover", base_url: "https://" + dom, api_key: key }
+            : (act === "verify"
+              ? { action: "verify", base_url: "https://" + dom, api_key: key, model: mdl, tier: "l2_iq" }
+              : { action: "quick_probe", base_url: "https://" + dom, api_key: key, model: mdl });
+          log.textContent = "$ POST /api/verify (" + act + ") -> https://" + dom + (mdl && act !== "discover" ? (" [" + mdl + "]") : "") + " ...";
           var t0 = Date.now();
-          fetch("/api/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ base_url: "https://" + dom, api_key: key, model: mdl, action: "ping" })
-          }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, st: r.status, j: j }; }); })
-            .then(function (res) {
-              var ms = Date.now() - t0;
-              log.textContent = "$ HTTP " + res.st + " (" + ms + "ms)\n" + JSON.stringify(res.j, null, 2);
-            }).catch(function () {
-              log.textContent = "! 当前为静态本地预览，无边缘 /api/verify 运行时。\n可点击下方链接前往生产环境 /verify/ 完整验真台或复制 cURL 在本机运行。";
-            });
-        });
+          callVerifyApi(payload).then(function (res) {
+            var ms = Date.now() - t0;
+            var j = res.j || {};
+            if (act === "discover" && j.ok) {
+              var recs = (j.recommended || []).map(function (x) { return typeof x === "string" ? x : x.id; }).filter(Boolean);
+              var allIds = (j.models || []).slice(0, 12).map(function (x) { return typeof x === "string" ? x : x.id; }).filter(Boolean);
+              var showList = recs.length ? recs : allIds;
+              if (chipsEl && showList.length) {
+                chipsEl.innerHTML = showList.map(function (m) { return '<button type="button" data-tk-m="' + escH(m) + '">' + escH(m) + '</button>'; }).join("");
+                chipsEl.hidden = false;
+              }
+              if (!vlLocked && vlMem.items[dom]) {
+                vlMem.items[dom].models = showList;
+                if (!vlMem.items[dom].apiKey) vlMem.items[dom].apiKey = key;
+                vlSave();
+              }
+              log.textContent = "$ ✓ 发现 " + (j.total || showList.length) + " 款可用模型（" + ms + "ms，端点 " + (j.endpoint_used || "/v1/models") + "）\n点击上方任意蓝色模型芯片，再点「② 极速测通 / 测速」即可立即实测！";
+            } else if (act === "quick_probe") {
+              var okLine = j.ok ? "✓ 真通" : ("✗ 异常 (" + (j.error || j.diagnosis || ("HTTP " + (j.http_status || res.st))) + ")");
+              log.textContent = "$ " + okLine + " | 总耗时 " + ms + "ms" +
+                (j.ttfb_ms != null ? (" | 首字 TTFB " + (j.ttfb_ms / 1000).toFixed(2) + "s") : "") +
+                (j.tok_per_sec != null ? (" | 速度 " + Number(j.tok_per_sec).toFixed(1) + " tok/s") : "") +
+                "\n返回模型：" + (j.returned_model || "—") + " | 协议：" + (j.protocol || "auto") +
+                "\n诊断：" + (j.diagnosis || j.summary || "—");
+              if (!vlLocked && vlMem.items[dom]) {
+                vlMem.items[dom].lastTest = { at: Date.now(), model: mdl, ok: Boolean(j.ok), ttfb_ms: j.ttfb_ms != null ? j.ttfb_ms : j.total_ms, tps: j.tok_per_sec, ret: j.returned_model || "" };
+                if (j.ok && (vlMem.items[dom].status === "todo" || vlMem.items[dom].status === "reg" || vlMem.items[dom].status === "keyed")) vlMem.items[dom].status = "verified";
+                vlSave();
+              }
+            } else {
+              log.textContent = "$ HTTP " + res.st + " (" + ms + "ms)\n" + JSON.stringify(j, null, 2);
+            }
+          }).catch(function () {
+            log.textContent = "! 当前为静态本地预览，无边缘 /api/verify 运行时。\n在生产站点 https://agentied.work/ 上可直接在线实测，或点「带真 Key 复制接线」拿 cURL 在本机运行。";
+          });
+        }
+        var dBtn = document.getElementById("mkt-tk-disc");
+        var rBtn = document.getElementById("mkt-tk-run");
+        var l2Btn = document.getElementById("mkt-tk-l2");
+        if (dBtn) dBtn.addEventListener("click", function () { runAction("discover"); });
+        if (rBtn) rBtn.addEventListener("click", function () { runAction("quick_probe"); });
+        if (l2Btn) l2Btn.addEventListener("click", function () { runAction("verify"); });
       });
     }
 
-    // Global delegated triggers for [data-mkt-open] (works across /, /stations/, /site/*/)
+    // Global delegated triggers for [data-mkt-open], [data-vault-open], [data-vault-add]
     document.addEventListener("click", function (e) {
+      var vOpen = e.target.closest("[data-vault-open]");
+      if (vOpen) {
+        e.preventDefault();
+        closePop();
+        openVault("");
+        return;
+      }
+      var vAdd = e.target.closest("[data-vault-add]");
+      if (vAdd) {
+        e.preventDefault();
+        closePop();
+        var vd = vAdd.getAttribute("data-vault-add");
+        var vn = vAdd.getAttribute("data-vault-name") || vd;
+        if (!vlLocked && vd) {
+          var existed = Boolean(vlMem.items[vd]);
+          ensureVaultItem(vd, vn);
+          if (!existed) showToast("已为 " + vn + " 生成独立强密码并加入实战舱");
+        }
+        openVault(vd);
+        return;
+      }
       var trg = e.target.closest("[data-mkt-open]");
       if (trg) {
         e.preventDefault();
@@ -3182,8 +3969,9 @@
       if (popEl && !popEl.hidden && !e.target.closest(".mkt-pop")) closePop();
     });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { closePop(); closeModal(); }
+      if (e.key === "Escape") { closePop(); closeModal(); closeVault(); }
     });
+    syncVaultUI();
 
     // ---------- Homepage Full-Width Interactive Market Workbench (#mkt-app)
     var mktApp = document.getElementById("mkt-app");
@@ -3383,6 +4171,7 @@
             '<button type="button" class="mkt-abtn" data-mkt-pg="' + Math.min(pages, mState.page + 1) + '"' + (mState.page >= pages ? " disabled" : "") + '>下一页</button>';
         }
         updateCtxBar();
+        syncVaultUI();
       }
 
       // Wire Market Workbench controls
@@ -3656,6 +4445,7 @@
           var frag = [];
           for (var i = loaded; i < end; i++) frag.push(rowHtmlFromIdx(rows[i], i + 1));
           stBody.insertAdjacentHTML("beforeend", frag.join(""));
+          syncVaultUI();
           loaded = end;
           var rem = rows.length - loaded;
           if (rem <= 0) stMore.hidden = true;

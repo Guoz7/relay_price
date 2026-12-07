@@ -1891,7 +1891,7 @@ html[data-theme=dark] .wiz-intent-row .chip.on{background:var(--accent);color:#f
 .mkt-pop{position:fixed;z-index:85;width:min(410px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line2);border-radius:14px;box-shadow:0 18px 48px rgba(2,8,23,.18);padding:14px 16px;font-size:13px}
 .mkt-pop[hidden]{display:none}
 .mkt-pop-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:10px}
-.mkt-modal-bg{position:fixed;inset:0;z-index:90;background:rgba(2,8,23,.48);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:18px}
+.mkt-modal-bg{position:fixed;inset:0;z-index:92;background:rgba(2,8,23,.48);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:18px}
 .mkt-modal-bg[hidden]{display:none}
 .mkt-modal{width:min(760px,100%);max-height:88vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line2);border-radius:16px;box-shadow:0 24px 64px rgba(2,8,23,.28);overflow:hidden}
 .mkt-modal-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--surface2)}
@@ -1921,6 +1921,63 @@ html[data-theme=dark] .wiz-intent-row .chip.on{background:var(--accent);color:#f
 .mkt-col-opt{display:flex;align-items:center;justify-content:space-between;padding:8px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface2);font-size:12.5px;cursor:pointer}
 .mkt-toast{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:100;background:#1f7a4d;color:#fff;padding:7px 14px;border-radius:999px;font-size:12.5px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .mkt-toast[hidden]{display:none}
+/* ---- Local Encrypted Relay Launchpad & Vault Drawer (Pure Web, Zero Server Key Storage) ---- */
+.vault-top-btn{position:relative;font-size:14px}
+.vault-badge{position:absolute;top:-3px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--accent);color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
+.vault-badge[hidden]{display:none}
+.vault-entry-btn{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent);background:var(--accent-bg);font-weight:700}
+.vault-entry-btn:hover{background:var(--accent);color:#fff}
+.vault-inline-n:not(:empty){margin-left:3px;font-family:var(--mono);font-size:11px}
+.mkt-abtn.vl-saved{border-color:color-mix(in srgb,var(--ok) 45%,var(--line));background:var(--ok-bg);color:var(--ok);font-weight:700}
+.mkt-keyed-pill{display:inline-flex;align-items:center;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;background:var(--ok-bg);color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 35%,var(--line))}
+.vl-bg{position:fixed;inset:0;z-index:88;background:rgba(15,23,42,.42);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);display:flex;justify-content:flex-end}
+.vl-bg[hidden]{display:none}
+.vl-panel{width:min(540px,100vw);height:100%;background:var(--surface);border-left:1px solid var(--line);box-shadow:-16px 0 44px rgba(15,23,42,.22);display:flex;flex-direction:column;overflow:hidden}
+.vl-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface2)}
+.vl-hd h3{margin:0;font-size:15px;font-weight:800;display:flex;align-items:center;gap:6px}
+.vl-hd-sub{font-size:11.5px;color:var(--ink3);margin-top:2px}
+.vl-tabs{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.vl-tabs button{padding:5px 11px;border-radius:8px;border:1px solid var(--line);background:var(--surface2);color:var(--ink2);font-size:12px;font-weight:600;cursor:pointer}
+.vl-tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.vl-body{flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.vl-notice{padding:8px 10px;border-radius:9px;background:var(--accent-bg);border:1px solid color-mix(in srgb,var(--accent) 25%,var(--line));font-size:11.5px;color:var(--ink2);line-height:1.5;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vl-prof{border:1px solid var(--line);border-radius:10px;background:var(--surface2);padding:8px 10px;font-size:12px}
+.vl-prof summary{cursor:pointer;font-weight:700;color:var(--ink);display:flex;align-items:center;justify-content:space-between;list-style:none}
+.vl-prof summary::-webkit-details-marker{display:none}
+.vl-prof-g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.vl-in{width:100%;box-sizing:border-box;padding:6px 9px;border-radius:7px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);font-size:12px;font-family:var(--mono);outline:none}
+.vl-in:focus{border-color:var(--accent)}
+.vl-addbar{position:relative;display:flex;gap:6px}
+.vl-sugs{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:20;background:var(--surface);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 30px rgba(15,23,42,.18);max-height:220px;overflow-y:auto}
+.vl-sugs[hidden]{display:none}
+.vl-sug{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-size:12px;text-align:left;cursor:pointer}
+.vl-sug:last-child{border-bottom:0}
+.vl-sug:hover{background:var(--accent-bg)}
+.vl-card{border:1px solid var(--line);border-radius:11px;background:var(--surface);padding:10px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
+.vl-card.is-keyed{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.vl-card.is-primary{border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent)}
+.vl-card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vl-card-t{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.vl-card-t a{font-weight:800;font-size:13.5px;color:var(--ink)}
+.vl-st-sel{padding:2px 6px;border-radius:6px;border:1px solid var(--line2);background:var(--surface2);color:var(--ink);font-size:11px;font-weight:600}
+.vl-hints{display:flex;gap:4px;flex-wrap:wrap}
+.vl-links{display:flex;gap:5px;flex-wrap:wrap}
+.vl-links button{padding:4px 8px;border-radius:7px;border:1px solid var(--line2);background:var(--surface2);color:var(--ink);font-size:11.5px;font-weight:600;cursor:pointer}
+.vl-links button:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-bg)}
+.vl-links button.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.vl-cred{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:5px;font-size:11.5px}
+.vl-cred label{color:var(--ink3);font-weight:600}
+.vl-cred-acts{display:inline-flex;gap:4px}
+.vl-test-strip{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 8px;border-radius:8px;background:var(--surface2);font-size:11.5px}
+.vl-res{font-family:var(--mono);font-size:11px;color:var(--ink2);line-height:1.45}
+.vl-pk-tbl{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.vl-pk-tbl th,.vl-pk-tbl td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left}
+.vl-pk-tbl th{background:var(--surface2);color:var(--ink3);font-size:11px}
+.vl-ft{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-top:1px solid var(--line);background:var(--surface2);font-size:11.5px;color:var(--ink3)}
+.vl-lock-box{padding:24px 16px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+.mkt-mdl-chips{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.mkt-mdl-chips button{padding:2px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-family:var(--mono);font-size:11px;cursor:pointer}
+.mkt-mdl-chips button:hover,.mkt-mdl-chips button.on{border-color:#38bdf8;background:#0f172a;color:#38bdf8}
 /* ---- Unified High-Density /stations/ Rank Table & /site/<domain>/ Store Command Center ---- */
 .st-hero-stat{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .st-hero-stat b{color:var(--ink)}

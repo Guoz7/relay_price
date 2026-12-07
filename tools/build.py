@@ -1140,6 +1140,7 @@ class Site:
     <div class="top-acts">
       {q_toggle}
       {deals_btn}
+      <button id="vault-btn" class="ghost vault-top-btn" type="button" data-vault-open="1" title="实战工作台：本地加密密码本 · 分屏注册 · 存 Key 一键测模型" aria-label="打开实战工作台与本地密码本">🔑<span class="vault-badge" id="vault-cnt" hidden>0</span></button>
       <button id="theme" class="ghost" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
     </div>
   </div>
@@ -3004,6 +3005,7 @@ def build_station_pages(
         sec_html = "".join(f'<section class="sec-block">{DB.section_head(num, title, sub, sid)}{inner}</section>'
                            for sid, num, _short, title, sub, inner in sections)
         st_meta_tools = (
+            f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(name)}">🔑 进实战舱</button>'
             f'<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="{E(dom)}">分组计价模拟</button>'
             f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">现场测 Key</button>'
         )
@@ -3533,7 +3535,7 @@ def build_indexes(
         '<div class="mkt-hero-bar"><div class="mkt-hero-l">'
         '<h1 class="mkt-h1">AI API 中转站实时排行</h1>'
         f'<span class="st-hero-stat">共收录 {total_live} 家活跃中转站 · 常规 <b>{len(clean_stations)}</b> · 实测 <b>{n_stage2}</b> · 隔离 <b>{len(risk_rows_data)}</b> · 闭源 <b>{len(closed_stations)}</b></span>'
-        '</div><div class="mkt-hero-r"><a class="mkt-abtn" href="/about/">评分规则</a><a class="mkt-abtn go" href="/verify/">测 Key 真伪</a></div></div>'
+        '</div><div class="mkt-hero-r"><button type="button" class="mkt-abtn vault-entry-btn" data-vault-open="1">🔑 实战舱<span class="vault-inline-n"></span></button><a class="mkt-abtn" href="/about/">评分规则</a><a class="mkt-abtn go" href="/verify/">测 Key 真伪</a></div></div>'
         '</section>'
         + '<section class="st-board" id="sec-rank">'
         + '<div class="tabs" data-tabs>'
@@ -4302,6 +4304,7 @@ def build_home(
         '<div class="mkt-hero-bar">'
         f'<div class="mkt-hero-l"><h1 class="mkt-h1">{E(hero_title)}</h1></div>'
         '<div class="mkt-hero-r">'
+        '<button type="button" class="mkt-abtn vault-entry-btn" data-vault-open="1">🔑 实战舱<span class="vault-inline-n"></span></button>'
         + (f'<button type="button" class="mkt-abtn" data-open-deals="all">公益/免费 ({n_deals})</button>' if n_deals else "")
         + '<a class="mkt-abtn" href="/start/">3 分钟上手</a>'
         '<a class="mkt-abtn go" href="/verify/">测 Key 真伪</a>'
