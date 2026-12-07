@@ -16,6 +16,7 @@ from typing import Any
 
 import pricing as P
 import scoring as S
+import ui_cells as UC
 
 SCHEMA_VERSION = 2
 MAX_GZ_BYTES = 40 * 1024
@@ -243,9 +244,9 @@ COMPARE_JS = r"""
         var d = get(r, "d"), nm = get(r, "n");
         return cell(
           '<div class="mkt-acts" style="justify-content:flex-start">' +
+          '<button type="button" class="mkt-abtn brw" data-mini-browse="' + esc(d) + '" data-mini-name="' + esc(nm) + '">开窗</button>' +
           '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + esc(d) + '">测Key</button>' +
           '<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="' + esc(d) + '">模拟分组</button>' +
-          '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + esc(d) + '">接入</button>' +
           '<button type="button" class="mkt-abtn" data-vault-add="' + esc(d) + '" data-vault-name="' + esc(nm) + '" title="存进实战舱">🔑</button>' +
           '</div>', d
         );
@@ -275,9 +276,12 @@ COMPARE_JS = r"""
   function render() {
     var n = sel.length, rs = sel.map(function (d) { return byDom[d]; });
     head.innerHTML = '<tr class="hd"><th scope="col" class="lbl">对比项</th>' + rs.map(function (r, i) {
-      return '<th scope="col"><a href="/site/' + esc(get(r, "d")) + '/">' + esc(get(r, "n")) + "</a><small>" + esc(get(r, "d")) + "</small>" +
-        '<span class="cmp-ops"><button type="button" class="ic" data-mv="' + i + '" aria-label="左移 ' + esc(get(r, "n")) + '"' + (i === 0 ? " disabled" : "") + ">←</button>" +
-        '<button type="button" class="ic" data-rm="' + esc(get(r, "d")) + '" aria-label="移除 ' + esc(get(r, "n")) + '">×</button></span></th>';
+      var d = get(r, "d"), nm = get(r, "n"), gr = String(get(r, "g") || "b").toLowerCase(), ch = String(nm || d).trim().charAt(0).toUpperCase();
+      return '<th scope="col"><div class="cmp-th-top"><span class="mkt-av sm av-' + esc(gr) + '" aria-hidden="true">' + esc(ch) + '</span>' +
+        '<div><a class="cmp-th-n" href="/site/' + esc(d) + '/">' + esc(nm) + '</a><small>' + esc(d) + '</small></div></div>' +
+        '<span class="cmp-ops"><button type="button" class="mkt-abtn brw xs" data-mini-browse="' + esc(d) + '" data-mini-name="' + esc(nm) + '">开窗</button>' +
+        '<button type="button" class="ic" data-mv="' + i + '" aria-label="左移 ' + esc(nm) + '"' + (i === 0 ? " disabled" : "") + ">←</button>" +
+        '<button type="button" class="ic" data-rm="' + esc(d) + '" aria-label="移除 ' + esc(nm) + '">×</button></span></th>';
     }).join("") + "</tr>";
     if (!n) {
       body.innerHTML = '<tr class="empty"><td colspan="2">还没有选择站点，在上方搜索框输入站点名或域名添加 2–4 家。</td></tr>';
@@ -424,10 +428,14 @@ def build_compare(site: Any, payload: dict[str, Any] | None = None) -> None:
     n = len(payload.get("rows") or [])
     flags = "、".join(payload.get("flagships") or [])
     n_txt = f"{n} 家在榜站点" if n else "全部在榜站点"
+    cmp_head = UC.page_header(
+        "中转站并排对比",
+        '挑 2–4 家对齐靠谱分、折扣、门槛与主力模型实付价 · <a href="/submit/">数据纠错 →</a>',
+        kpis=[(str(n) if n else "全站", "可对比站点", "blue")],
+        tip="价格为常规按量分组最低价（¥ / 百万 token），异常低价、免费与福利分组不参与；缓存价「未公开」不等于免费。",
+    )
     body = (
-        '<section class="hero sm"><p class="eyebrow">并排对比 · 帮你在几家之间做决定</p><h1>中转站并排对比</h1>'
-        f'<p class="lead">从 {n_txt}中挑 2–4 家，逐行对齐靠谱分、相对官网的价格、注册门槛、能用的软件、长对话缓存，以及热门模型的日常价'
-        f'{("（" + E(flags) + "）") if flags else ""}。未指定站点时自动预载靠谱度排名前 3。</p></section>'
+        cmp_head +
         '<div id="compare-app" class="cmp-app">'
         '<div class="cmp-pick"><div class="search cmp-search" role="search">'
         '<input id="cmp-q" type="search" placeholder="搜索站点名或域名，回车加入对比" autocomplete="off" aria-label="搜索并添加站点" aria-controls="cmp-sug">'
@@ -440,8 +448,6 @@ def build_compare(site: Any, payload: dict[str, Any] | None = None) -> None:
         '<tbody id="cmp-body"><tr class="empty"><td>正在整理对比数据…</td></tr></tbody></table></div>'
         '<noscript><p class="muted">对比表需要启用 JavaScript；也可以逐家打开 <a href="/stations/">站点排行</a> 里的站点档案查看。</p></noscript>'
         '</div>'
-        '<p class="muted">口径：价格为常规按量分组的最低价（¥ / 百万 token），异常低价、免费与福利分组不参与；缓存价「未公开」不等于免费，「不适用」表示该项不涉及。'
-        '评分方法见 <a href="/about/">关于本站</a>；数据有误请 <a href="/submit/">提交纠错</a>。</p>'
         f'<script type="application/json" id="cmp-data">{dumps(payload)}</script>'
         f"<script>{compare_js()}</script>"
     )

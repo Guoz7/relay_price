@@ -203,12 +203,17 @@ class ArchitectureContractGuardTests(unittest.TestCase):
     def test_site_and_model_high_density_grid_contracts(self):
         css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
         dash = (ROOT / "tools" / "dashboard.py").read_text(encoding="utf-8")
-        # Multi-column dense grids replace 678px/939px stretched vertical progress-bar walls
+        # Multi-column dense grids + progressive-disclosure hover popovers replace bloated progress-bar walls
         self.assertIn(".pb-grid{display:grid;grid-template-columns:repeat(auto-fill", css)
         self.assertIn(".score-break .dims{display:grid;grid-template-columns:repeat(2", css)
-        self.assertIn(".sb-grid{display:grid;grid-template-columns:178px", css)
+        self.assertIn(".dm-pop{position:absolute", css)
+        self.assertIn(".pg-head{", css)
+        self.assertIn(".ui-fold{", css)
+        self.assertIn(".lb-px{font-family:var(--mono);font-weight:800;color:var(--rose-dark)", css)
         self.assertIn('<div class="pb-grid">', dash)
         self.assertIn('<details class="bdg-fold"', dash)
+        # Internal ingestion seed IDs like dir-align-20261129 must never leak to public UI
+        self.assertEqual(UC.sanitize_public_sources(["dir-align-20261129", "wave2-cn", "AIAPIPK", "GitHub"]), ["AIAPIPK", "GitHub"])
 
 
 if __name__ == "__main__":

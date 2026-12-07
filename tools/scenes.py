@@ -209,27 +209,32 @@ def build_scenes(site: Any, model_pages: dict[str, dict[str, Any]], stations: di
                 },
             },
         ]
+        s_head = UC.page_header(
+            sc["name"],
+            E(sc["tagline"]),
+            eyebrow=f"场景选站 · {sc['short']}",
+            kpis=[
+                (str(len(ms)), "主力型号", "blue"),
+                (str(len(matched_stations)), "候选站点", "ok"),
+                ("B 级封顶", "未实测上限", ""),
+            ],
+            tip="已剥离自称 Kiro / 逆向 / 特惠与极端异常低价分组；价格按站内公开汇率换算。",
+        )
+        drawers = (
+            '<div class="ui-fold-row">'
+            + UC.fold_drawer("本场景避坑要点", f'<ul class="ui-tips">{tips_html}</ul>', sub=f"{len(sc['tips'])} 条实操建议")
+            + UC.fold_drawer(
+                sc["snippet_title"],
+                f'<div class="codebox"><button class="btn sm copy" type="button" data-copy="{snip_id}">复制</button><pre id="{snip_id}"><code>{E(sc["snippet"])}</code></pre></div>',
+                sub="展开一键复制配置",
+            )
+            + '</div>'
+        )
         body = f"""
-<section class="hero sm">
-  <p class="eyebrow">场景选站 · {E(sc['short'])}</p>
-  <h1>{E(sc['name'])}</h1>
-  <p class="lead">{E(sc['tagline'])}</p>
-  <div class="kpis">
-    <div><b>{len(ms)}</b><span>覆盖主力型号</span></div>
-    <div><b>{len(matched_stations)}</b><span>精选候选站点</span></div>
-    <div><b>Stage 1 / 2</b><span>未实测最高封顶 B 级</span></div>
-  </div>
-</section>
-<section class="note">
-  <h2>本场景避坑要点</h2>
-  <ul>{tips_html}</ul>
-  <h3>{E(sc['snippet_title'])}</h3>
-  <div class="codebox"><button class="btn sm copy" type="button" data-copy="{snip_id}">复制</button><pre id="{snip_id}"><code>{E(sc['snippet'])}</code></pre></div>
-</section>
+{s_head}
+{drawers}
 {''.join(sections)}
-<section class="note">
-  <p class="muted">所有价格来自站点公开只读接口并按公开充值比例换算，点击具体型号可展开每个站点的全部分组与特惠/逆向对照区。发现错误请到 <a href="/submit/">提交纠错</a>。</p>
-</section>"""
+<p class="muted" style="font-size:12px;margin-top:14px">发现报价异常或分组误差？<a href="/submit/">提交纠错 →</a></p>"""
         site.page(
             f"/scenes/{sc['slug']}/",
             sc["name"],
@@ -239,20 +244,31 @@ def build_scenes(site: Any, model_pages: dict[str, dict[str, Any]], stations: di
             ld=[{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq}],
             priority=0.9,
         )
-        m_tags = " ".join(f'<code>{E(c)}</code>' for c, _ in ms[:3])
+        lead_mp = ms[0][1] if ms else None
+        lead_c = (lead_mp.get("cheap") or lead_mp.get("rec")) if lead_mp else None
+        if lead_c and lead_c.kind == "token" and lead_c.input_cny is not None:
+            em = PM.monthly_estimate_cny(lead_c.input_cny, lead_c.output_cny, lead_c.cache_cny)
+            px_chip = f'<span class="ui-px">≈{money(em)}<small>/月起</small></span>' if em else f'<span class="ui-px">{money(lead_c.input_cny)}/M起</span>'
+        elif lead_c and lead_c.call_cny is not None:
+            px_chip = f'<span class="ui-px">{money(lead_c.call_cny)}<small>/次起</small></span>'
+        else:
+            px_chip = '<span class="muted">查看报价</span>'
+        m_tags = "".join(f'<span class="ep-chip">{E(c)}</span>' for c, _ in ms[:3])
         scene_cards.append(
             f'<a class="card scene-card" href="/scenes/{sc["slug"]}/">'
-            f'<b>{E(sc["name"])}</b><p class="muted">{E(sc["tagline"])}</p>'
-            f'<div class="meta">{m_tags}</div></a>'
+            f'<div class="sc-card-top"><b>{E(sc["name"])}</b><span class="mkt-tag blue">{len(matched_stations)} 站</span></div>'
+            f'<p class="muted">{E(sc["tagline"])}</p>'
+            f'<div class="sc-card-px">{px_chip}<span class="sc-go">进入选站 →</span></div>'
+            f'<div class="meta"><div class="ep-chips">{m_tags}</div></div></a>'
         )
 
-    idx_body = f"""
-<section class="hero sm">
-  <p class="eyebrow">按使用场景选站</p>
-  <h1>AI API 中转站场景导购</h1>
-  <p class="lead">不同客户端对协议（Anthropic / OpenAI Responses / Gemini）与 Prompt Cache 的要求截然不同。按你的工具直接看对应场景的常规推荐与真实缓存成本。</p>
-</section>
-<div class="cards scene-cards">{''.join(scene_cards)}</div>"""
+    idx_head = UC.page_header(
+        "按使用场景选站",
+        "按你的主力客户端直接筛选原生协议支持与真实缓存成本",
+        kpis=[(str(len(SCENES)), "热门场景", "blue")],
+        tip="不同工具对 Anthropic 原生协议、OpenAI Responses 接口与 Prompt Cache 要求不同，点对应场景直接看合规候选站。",
+    )
+    idx_body = f'{idx_head}<div class="cards scene-cards">{"".join(scene_cards)}</div>'
     site.page(
         "/scenes/",
         "AI API 中转站场景选站：Claude Code / DeepSeek / Codex / Gemini",

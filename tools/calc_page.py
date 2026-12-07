@@ -17,6 +17,7 @@ from typing import Any
 import model_specs as MS
 import pricing as P
 import scoring as S
+import ui_cells as UC
 
 CALC_MODELS = [
     ("deepseek-v4.1-flash", "高性价比主力 · 轻量/批量/常规对话"),
@@ -109,13 +110,24 @@ def build_calc(
     calc_data = (json.dumps({"usd_cny_rate": usd_rate, "models": payload_models}, ensure_ascii=False, separators=(",", ":"))
                  .replace("<", "\\u003c"))
 
+    calc_head = UC.page_header(
+        "月度成本算账与主备选站",
+        "按真实调用量与缓存命中率对比官方直连、常规中转与 80/20 混合路由，自动给出「1 主 + 1 备」组合",
+        tip=f"官网参考价按 1 USD ≈ ¥{usd_rate:g} 换算（数据同步自 models.dev / LiteLLM）；中转价取常规按量推荐区，已隔离逆向/特惠与极端异常低价。",
+        tip_label="? 核算口径",
+    )
+    guide_fold = UC.fold_drawer(
+        "选站前必看的 4 条成本与安全边界",
+        '<ul>'
+        '<li><b>警惕便宜 Token 陷阱</b>：若低价渠道导致工具调用失败或返工，隐性人力成本远高于省下的 API 费。建议 80% 简单任务走轻量模型 + 20% 复杂编码走主力模型。</li>'
+        '<li><b>敏感数据分级</b>：金融、医疗与机密业务优先官方直连或零留存云厂商；个人开发走中转建议按需小额充值。</li>'
+        '<li><b>永远配置「1 主 + 1 备」</b>：用客户端多配置或网关自动故障转移，降低单站限流/波动影响。</li>'
+        '<li><b>小额实测三件事</b>：① 两轮同前缀查缓存命中；② 对照后台扣费与标价；③ 真实 Prompt 测工具调用。</li>'
+        '</ul>',
+        sub="混合路由 · 隐私分级 · 容灾 · 小额验真",
+    )
     body = f"""
-<section class="hero sm">
-  <p class="eyebrow">场景算账 · 跨模型对比 · 主备容灾</p>
-  <h1>AI API 月度成本算账与主备选站助手</h1>
-  <p class="lead">选 API 不该只看“输入每百万 token 最低价”。按你的真实调用量、上下文长度与缓存命中率，一次算清<b>官方直连 vs 常规中转 vs 大小模型混合路由</b>的月度总账，并自动给出「1 主 + 1 备」站点搭配。</p>
-</section>
-
+{calc_head}
 <section class="calc-box" id="calc-app">
   <div class="calc-presets" role="group" aria-label="常见业务场景预设">
     <button type="button" class="btn sm primary" data-preset="code">Claude Code / Agent 编程</button>
@@ -131,36 +143,27 @@ def build_calc(
     <label>主模型（用于混合路由对比）<select id="c-heavy"></select></label>
     <label>低成本分流模型（80% 简单任务）<select id="c-light"></select></label>
   </div>
-  <div class="kpis" id="c-kpis">
-    <div><b id="k-tok">—</b><span>月均总 Token（输入 + 输出）</span></div>
-    <div><b id="k-heavy-off">—</b><span>主模型官方直连估算 / 月</span></div>
-    <div><b id="k-heavy-rel">—</b><span>主模型常规中转最优 / 月</span></div>
-    <div><b id="k-hybrid">—</b><span>80% 轻量 + 20% 主模型混合路由 / 月</span></div>
+  <div class="calc-kpis" id="c-kpis">
+    <div><span>月均总 Token</span><b id="k-tok">—</b></div>
+    <div><span>官方直连估算 / 月</span><b id="k-heavy-off">—</b></div>
+    <div><span>常规中转最优 / 月</span><b id="k-heavy-rel" class="rose">—</b></div>
+    <div><span>80/20 混合路由 / 月</span><b id="k-hybrid" class="ok">—</b></div>
   </div>
-  <p class="muted" id="c-note">正在加载实时模型报价数据…</p>
+  <p class="muted" id="c-note" hidden></p>
 </section>
 
-<section>
-  <h2>一、跨模型月度总账横向对比 <small>按上方自定义每日请求量核算（与首页默认「每天 50 轮·50% 缓存」轻量估算不同）· 官网按 1 USD ≈ ¥{usd_rate:g} 换算</small></h2>
+<section class="calc-tbl-sec">
+  <div class="calc-sec-h"><h2>跨模型月度总账对比</h2>{UC.info_tip("? 估算说明", f"按上方自定义每日调用量核算（与首页默认「每天 50 轮·50% 缓存」不同）；官网按 1 USD ≈ ¥{usd_rate:g} 换算。")}</div>
   <div class="tbl-wrap mkt-tbl-wrap">
-    <table class="qt" id="c-table">
+    <table class="qt calc-tbl" id="c-table">
       <thead><tr>
-        <th scope="col">模型 / 定位</th><th scope="col">上下文</th><th class="n" scope="col">官网直连估算 / 月</th><th class="n" scope="col">常规中转最优 / 月</th><th class="n" scope="col">约官网折数</th><th scope="col">首选主站</th><th scope="col">推荐备用站</th>
+        <th scope="col">模型 / 定位</th><th scope="col">上下文</th><th class="n" scope="col">官网估算/月</th><th class="n" scope="col">中转最优/月</th><th class="n" scope="col">折数</th><th scope="col">首选主站</th><th scope="col">推荐备用站</th>
       </tr></thead>
       <tbody></tbody>
     </table>
   </div>
 </section>
-
-<section class="prose">
-  <h2>二、选站之前别漏掉这 4 条隐性边界</h2>
-  <ul>
-    <li><b>不要为了省 20% 牺牲准确率（便宜 Token 陷阱）</b>：如果低价模型导致返工、工具调用失败或人工兜底，隐性人力成本远高于省下的 API 费。建议按 <b>80% 简单任务走 DeepSeek V4.1 / GPT-6.1 Sol + 20% 复杂推理走 Claude Sonnet/Opus 5.5</b> 混合路由。</li>
-    <li><b>业务数据敏感度分级</b>：涉及金融、医疗、客户隐私或严密商业机密的调用，<b>优先官方直连或签有明确零留存（ZDR）协议的云厂商</b>；个人开发、学习与非敏业务走中转时，务必控制单次充值金额。</li>
-    <li><b>永远准备「1 主 + 1 备」两家独立站点</b>：中转站偶发上游限流或 429 很常见，用 LiteLLM / New API / 客户端多配置做主备切换，把单点故障影响降到最低。</li>
-    <li><b>先小额实测三件事再续费</b>：① 连续发两轮同前缀请求看缓存是否真命中；② 核对后台单次扣费与公开标价是否一致；③ 用你的真实代码/业务 Prompt 测工具调用与响应速度。</li>
-  </ul>
-</section>
+{guide_fold}
 <script type="application/json" id="calc-data">{calc_data}</script>
 <script>
 (function(){{
@@ -202,11 +205,17 @@ def build_calc(
       function stCell(p){{
         if(!p) return '<span class="muted">—</span>';
         var mc = monthCost(p.in, p.out, p.cache, req, inp, out, cr);
-        return '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/'+esc(p.dom)+'/" title="'+esc(p.name)+' · '+esc(p.dom)+'">'+esc(p.name)+'</a> <b class="gr gr-'+esc(p.grade)+'">'+esc(p.grade)+'</b>'
-          +'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="'+esc(p.dom)+'" title="快览站点详情">i</button>'
-          +'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="'+esc(p.dom)+'" style="padding:1px 6px;font-size:11px">测Key</button>'
-          +'<button type="button" class="mkt-abtn" data-vault-add="'+esc(p.dom)+'" data-vault-name="'+esc(p.name)+'" style="padding:1px 5px;font-size:11px" title="存进实战舱">🔑</button></div>'
-          +'<div class="mkt-st-sub">'+esc(p.group.slice(0,18))+' · <strong style="color:var(--rose-dark)">'+fmtY(mc)+'/月</strong></div>';
+        var ch = (p.name || p.dom || 'R').trim().charAt(0).toUpperCase();
+        var gCls = 'av-' + String(p.grade || 'b').toLowerCase();
+        return '<div class="calc-st">'
+          +'<div class="calc-st-top"><span class="mkt-av sm '+gCls+'" aria-hidden="true">'+esc(ch)+'</span>'
+          +'<a class="calc-st-n" href="/site/'+esc(p.dom)+'/" title="'+esc(p.name)+' · '+esc(p.dom)+'">'+esc(p.name)+'</a>'
+          +'<b class="gr gr-'+esc(p.grade)+'">'+esc(p.grade)+'</b>'
+          +'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="'+esc(p.dom)+'" title="站点详情">i</button></div>'
+          +'<div class="calc-st-bot"><span class="calc-grp">'+esc(p.group.slice(0,14))+' · <strong class="ui-px">'+fmtY(mc)+'/月</strong></span>'
+          +'<span class="mkt-acts"><button type="button" class="mkt-abtn brw xs" data-mini-browse="'+esc(p.dom)+'" data-mini-name="'+esc(p.name)+'">开窗</button>'
+          +'<button type="button" class="mkt-abtn go xs" data-mkt-open="term" data-dom="'+esc(p.dom)+'">测Key</button>'
+          +'<button type="button" class="mkt-abtn xs" data-vault-add="'+esc(p.dom)+'" data-vault-name="'+esc(p.name)+'" title="存进实战舱">🔑</button></span></div></div>';
       }}
       var lt = m.long_tier ? ' <span class="badge warn" title="超过 200K/272K 长上下文官方按高档计费">长文加价</span>' : '';
       return '<tr><td class="mn"><a href="/model/'+esc(m.slug)+'/"><code>'+esc(m.id)+'</code></a><small>'+esc(m.role)+'</small></td>'

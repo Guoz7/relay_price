@@ -1584,23 +1584,28 @@ def score_panel(st: dict[str, Any], cfg: dict[str, Any], market_dims: dict[str, 
     lis = []
     for key in keys:
         d = sc.dims[key]
-        wl_tag = '<b class="badge warn">短板</b> ' if key in pen else ""
+        wl_tag = '<b class="badge warn">短板拖累</b> ' if key in pen else ""
         li_cls = ' class="wl"' if key in pen else ""
         ev_full = str(d.evidence) + ("（缺数据，按中性值计）" if (not d.known and "样本不足" not in d.evidence and "未" not in d.evidence and "无" not in d.evidence and "尚" not in d.evidence) else "")
+        wt_n = w.get(key, 0)
         lis.append(
-            f'<li{li_cls}><div class="dm-top"><span class="dl">{PLAIN_DIM_LONG.get(key, S.DIM_LABELS[key])}<small>{w.get(key, 0)}%</small></span>'
-            f'<b>{d.score:.0f}</b></div>'
+            f'<li{li_cls}><div class="dm-pill" tabindex="0">'
+            f'<div class="dm-top"><span class="dl">{PLAIN_DIM_LONG.get(key, S.DIM_LABELS[key])}</span><b>{d.score:.0f}</b></div>'
             f'<span class="bar"><i style="width:{d.score:.0f}%"></i></span>'
-            f'<small class="ev" title="{E(ev_full)}">{wl_tag}{E(ev_full)}</small></li>'
+            f'<div class="dm-pop" role="tooltip"><strong>{PLAIN_DIM_LONG.get(key, S.DIM_LABELS[key])} · 权重 {wt_n}% · {d.score:.0f} 分</strong>'
+            f'<p class="ev">{wl_tag}{E(ev_full)}</p></div>'
+            f'</div></li>'
         )
     pd = sc.dims["probe"]
     p_cls = "" if pd.known else "pending"
     p_wt = f"{int(S.PROBE_BLEND_WEIGHT * 100)}%" if sc.stage == 2 else "未计"
     lis.append(
-        f'<li class="{p_cls}"><div class="dm-top"><span class="dl">真实实测<small>{p_wt}</small></span>'
-        f'<b>{f"{pd.score:.0f}" if pd.known else "—"}</b></div>'
+        f'<li class="{p_cls}"><div class="dm-pill" tabindex="0">'
+        f'<div class="dm-top"><span class="dl">真实实测</span><b>{f"{pd.score:.0f}" if pd.known else "—"}</b></div>'
         f'<span class="bar"><i style="width:{pd.score if pd.known else 0:.0f}%"></i></span>'
-        f'<small class="ev" title="{E(pd.evidence)}">{E(pd.evidence)}</small></li>'
+        f'<div class="dm-pop" role="tooltip"><strong>真实实测 · 权重 {p_wt}</strong>'
+        f'<p class="ev">{E(pd.evidence)}</p></div>'
+        f'</div></li>'
     )
     cap_line = ""
     formula = f"加权均值 {sc.linear_total:.1f}" + (f" − 短板拖累 {sc.penalty:.1f}" if sc.penalty else "")
@@ -1613,16 +1618,21 @@ def score_panel(st: dict[str, Any], cfg: dict[str, Any], market_dims: dict[str, 
     pct_line = ""
     if sc.percentile is not None:
         pcls = "ok" if sc.percentile >= 75 else ("info" if sc.percentile >= 40 else "warn")
-        pct_line = (f'<span class="pct-line"><span class="badge {pcls}">超过全网 {sc.percentile:.0f}% 站点</span>'
-                    f'<small class="muted" title="按缺失维度与证据样本估算的分数不确定度">±{sc.uncertainty:.1f} · 证据完整度 {sc.completeness:.0%}</small></span>')
+        pct_line = f'<span class="badge {pcls}">超过全网 {sc.percentile:.0f}% 站点</span>'
+    rule_detail = (
+        '<details class="sb-rule"><summary>? 计分依据</summary>'
+        f'<p class="sb-note">综合 {sc.total:.1f} 分 · 证据可信度{E(sc.confidence)}'
+        + (f' · ±{sc.uncertainty:.1f} · 证据完整度 {sc.completeness:.0%}' if sc.percentile is not None else '')
+        + (f' · {cap_line}' if cap_line else '')
+        + '</p></details>'
+    )
     radar = CH.station_radar_svg(
         {k: sc.dims[k].score for k in keys}, market_dims, labels=PLAIN_DIM_SHORT, order=S.DIM_ORDER, penalized=pen,
         name=str(st.get("display_name") or "本站")[:16],
     )
     return (
         '<section class="deep-card score-break" aria-labelledby="sb-h">'
-        f'<div class="deep-h"><h3 id="sb-h">七维评分拆解</h3>{pct_line}</div>'
-        f'<p class="sb-note">综合 {sc.total:.1f} 分 · 证据可信度{E(sc.confidence)}{(" · " + cap_line) if cap_line else ""}</p>'
+        f'<div class="deep-h"><h3 id="sb-h">七维评分拆解</h3><div class="sb-h-r">{pct_line}{rule_detail}</div></div>'
         f'<div class="sb-grid"><div class="sb-radar">{radar}</div><ul class="dims">{"".join(lis)}</ul></div>'
         '</section>'
     )
@@ -2127,19 +2137,18 @@ def build_model_pages(
         )
         normal_tok = [q for q in std_rows if q.kind == "token" and not q.anomaly and q.input_cny is not None]
         dist_html = model_dist_chart(canon, std_rows, alt_rows, rec, specs.get(canon), cfg)
-        kpis = ""
+        kpis_list: list[tuple[str, str, str]] = []
         if normal_tok:
             ins = sorted(q.input_cny for q in normal_tok)
             caches = [q.cache_cny for q in normal_tok if q.cache_cny is not None]
             st2 = len({q.domain for q in std_rows if stations[q.domain]["score"].stage == 2 and not stations[q.domain]["score"].cap_reason})
-            kpis = (
-                '<div class="kpis">'
-                f'<div><b>{money(ins[0])}</b><span>常规最低输入 / 百万</span></div>'
-                f'<div><b>{money(ins[len(ins) // 2])}</b><span>常规输入中位数</span></div>'
-                f'<div><b>{money(sorted(caches)[len(caches) // 2]) if caches else "—"}</b><span>缓存读中位数（{len(caches)} 站）</span></div>'
-                f'<div><b>{mp["n"]}</b><span>收录站点（实测认证 {st2}）</span></div>'
-                "</div>"
-            )
+            kpis_list = [
+                (money(ins[0]), "常规最低/M", "rose"),
+                (money(ins[len(ins) // 2]), "全网中位/M", ""),
+                (money(sorted(caches)[len(caches) // 2]) if caches else "—", f"缓存中位({len(caches)}站)", "ok" if caches else ""),
+                (f"{mp['n']}站", f"实测 {st2}", "blue"),
+            ]
+        kpis = ""
         faq = [
             {"@type": "Question", "name": f"{canon} API 哪家中转站比较靠谱？",
              "acceptedAnswer": {"@type": "Answer", "text": f"截至 {date}（北京时间），在剔除自称 Kiro/Cursor/逆向/特惠及未核实极端低价分组后，常规按量综合评分最高的是 {rec_txt}。未实测站点评级封顶 B 级（74 分），大额充值前请先小额测试。"}},
@@ -2165,20 +2174,23 @@ def build_model_pages(
         )
         spec_html = _spec_bar(specs.get(canon), rec or cheap, cfg)
         dist_fold = (
-            f'<details class="groups"><summary>全网价格分布直方图（常规中位 vs 官网原价 vs 特惠中位）</summary>{dist_html}</details>'
+            UC.fold_drawer("全网价格分布直方图", dist_html, sub="常规中位 vs 官网原价 vs 特惠中位")
         ) if dist_html else ""
+        head_html = UC.page_header(
+            f"{canon} API 中转比价",
+            f'常规最低 <strong>{E(cheap_txt)}</strong>',
+            eyebrow=f"{fam_label} · 更新于 {ago_short(mp['lastmod'], now)}",
+            kpis=kpis_list,
+            tip="推荐区已自动隔离自称 Kiro / 逆向 / 特惠及低于中位价 0.25× 的未实测极低价分组，未人工实测站最高 B 级（74 分）。",
+            tip_label="? 推荐口径",
+            extra_html=board_html + spec_html,
+            cls="model-hero-dense",
+        )
         body = f"""
-<section class="hero sm model-hero-dense">
-  <p class="eyebrow">{E(fam_label)} · {mp['n']} 家站点 · 更新于 {E(fmt_cst(mp['lastmod']))}</p>
-  <h1>{E(canon)} API 中转推荐与价格对比</h1>
-  <p class="lead">常规按量最低价：<strong>{E(cheap_txt)}</strong>。推荐区已自动隔离自称 Kiro/逆向/特惠及低于中位价 0.25× 的未实测极低价分组。</p>
-  {board_html}
-  {spec_html}
-  {kpis}
-</section>
-{('<section class="sec-block model-rec-sec">' + DB.section_head("01", "常规按量推荐", "未经过真实调用实测的站最高 B 级；已隔离逆向、特惠与极低价分组", "sec-rec") + '<div class="recs">' + top_cards + '</div></section>') if top_cards else ''}
+{head_html}
+{('<section class="sec-block model-rec-sec">' + DB.section_head("01", "常规按量推荐", "未实测最高 B 级 · 已隔离逆向/特惠组", "sec-rec") + '<div class="recs">' + top_cards + '</div></section>') if top_cards else ''}
 <section class="sec-block">
-{DB.section_head("02" if top_cards else "01", "全部站点报价", "按接口、计费方式筛选，点表头排序；点分组列可展开同站全部分组与原文说明", "sec-quotes")}
+{DB.section_head("02" if top_cards else "01", "全部站点报价", "按接口与计费视角筛选，点表头排序；点分组列展开同站全部分组", "sec-quotes")}
 {filter_bar("m", show_mode=bool(any(q.kind == "token" for q in rows)), show_ep=True)}
 {std_tbl or '<p class="muted">该型号暂无常规按量报价，请展开下方特惠/福利分组查看。</p>'}
 {alt_section}
@@ -2400,7 +2412,8 @@ def station_deep_dive(
     if shared:
         dom_cls, dom_line = "warn", f"托管二级域名（*.{shared}），无法通过域名核实建站年限"
     elif days is not None:
-        dom_cls, dom_line = ("ok" if lpct and lpct >= 50 else ""), f"主域名注册于 {reg_at}（{age_long}）"
+        age_clean = UC.fmt_age_short(days)
+        dom_cls, dom_line = ("ok" if lpct and lpct >= 50 else ""), f"主域名注册于 {reg_at}（{age_clean}）"
         if risk and risk["level"] == "expired":
             dom_cls, dom_line = "danger", dom_line + " · 域名已过期"
         elif risk and risk["level"] == "soon":
@@ -2412,6 +2425,7 @@ def station_deep_dive(
 
     # 4. Community Reviews & Reputation card
     srcs = it.get("sources") or []
+    pub_srcs = UC.sanitize_public_sources(srcs)
     rev_issue_url = (
         "https://github.com/Guoz7/relay_price/issues/new?template=station-review.yml&title="
         + quote(f"[实测评价] {dom}", safe="")
@@ -2447,7 +2461,7 @@ def station_deep_dive(
         rev_body = stars + (f'<div class="bd">{sig_html}</div>' if sig_html else "") + '<div class="rev-list">' + "".join(items) + "</div>"
     else:
         rev_badge = f'<span class="badge">外部收录 {len(srcs)} 处 · 暂无站内实评</span>'
-        src_preview = "、".join(srcs[:4]) + ("…" if len(srcs) > 4 else "") if srcs else "自主发现"
+        src_preview = ("、".join(pub_srcs[:4]) + ("…" if len(pub_srcs) > 4 else "")) if pub_srcs else (f"已收录于 {len(srcs)} 处公开导航" if srcs else "自主发现")
         rev_body = (
             '<dl class="bkv">'
             f'<dt>外部社区收录</dt><dd>{E(src_preview)}</dd>'
@@ -3406,17 +3420,27 @@ def model_list(items: list[tuple[str, dict[str, Any]]], stations, benchmarks: di
     rows = []
     for canon, mp in items:
         r, c = mp["rec"], mp["cheap"]
-        rec = (f'{grade_badge(r.score)} {E(stations[r.domain]["display_name"][:22])}' if r else '<span class="muted">—</span>')
+        if r and r.domain in stations:
+            st = stations[r.domain]
+            nm = str(st.get("display_name") or r.domain)
+            rec = (
+                f'<div class="ml-rec">{UC._monogram_html(r.domain, nm, st["score"].grade)}'
+                f'<a class="ml-rec-n" href="/site/{E(r.domain)}/">{E(nm[:20])}</a>'
+                f'{grade_badge(r.score)}'
+                f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(r.domain)}" title="站点详情">i</button></div>'
+            )
+        else:
+            rec = '<span class="muted">—</span>'
         if c is None:
             cp = '<span class="muted">—</span>'
         elif c.kind == "token":
-            cp = f"{money(c.input_cny)} / {money(c.output_cny)}"
+            cp = f'<span class="ui-px">{money(c.input_cny)} / {money(c.output_cny)}</span>'
         else:
-            cp = f"{money(c.call_cny)}/次"
+            cp = f'<span class="ui-px">{money(c.call_cny)}/次</span>'
         b_sort, b_html = MSH.bench_summary_badge(MB.lookup_benchmark(canon, benchmarks))
         rows.append(
-            f'<tr><td class="mn" data-v="{E(canon)}"><a href="/model/{mp["slug"]}/"><code>{E(canon)}</code></a></td>'
-            f'<td class="n" data-v="{mp["n"]}">{mp["n"]}</td>'
+            f'<tr><td class="mn" data-v="{E(canon)}"><a class="ml-mn" href="/model/{mp["slug"]}/"><code>{E(canon)}</code></a></td>'
+            f'<td class="n" data-v="{mp["n"]}"><span class="mkt-ul">{mp["n"]}</span></td>'
             f'<td class="st" data-v="{b_sort:.2f}">{b_html}</td>'
             f'<td class="st" data-v="{r.score if r else -1}">{rec}</td>'
             f'<td class="n" data-v="{(main_cny(c, {}) if c else None) or 9e9}">{cp}</td></tr>'
@@ -3428,11 +3452,11 @@ def model_list(items: list[tuple[str, dict[str, Any]]], stations, benchmarks: di
     ) if len(rows) > 150 else ""
     tbl_head = (
         search_bar
-        + '<div class="tbl-wrap"><table class="qt sortable" id="ml-tbl"><thead><tr>'
+        + '<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable" id="ml-tbl"><thead><tr>'
         '<th data-type="s"><button type="button">型号</button></th><th data-type="n"><button type="button">站点数</button></th>'
         '<th data-type="n" data-first="desc"><button type="button">权威榜单 / 市占</button></th>'
-        '<th data-type="n"><button type="button">常规推荐</button></th>'
-        '<th data-type="n"><button type="button">常规最低 输入/输出（每百万）</button></th>'
+        '<th data-type="n"><button type="button">常规推荐站</button></th>'
+        '<th data-type="n"><button type="button">常规最低 输入/输出（¥/1M）</button></th>'
         "</tr></thead><tbody>"
     )
     return _progressive_table(tbl_head, rows, "</tbody></table></div>", table_id="ml-tbl", initial=150, unit="个模型")
@@ -3455,10 +3479,16 @@ def build_indexes(
     for fam in fam_order:
         label = P.FAMILY_LABELS.get(fam, fam)
         items = fam_models[fam]
+        f_head = UC.page_header(
+            f"{label} 系列 API 比价",
+            f"点型号查看全站分组与多视角成本",
+            kpis=[(f"{len(items)}", "收录型号", "blue")],
+            tip="「常规推荐」已自动隔离自称 Kiro / 逆向 / 特惠分组，未实测站点封顶 B 级。",
+        )
         site.page(
             f"/family/{fam}/", f"{label} 系列 API 中转推荐与价格排行",
             f"{label} 系列 {len(items)} 个型号的中转站常规推荐与最低价，按分层信誉与相对价格评分，每日更新。",
-            f'<section class="hero sm"><h1>{E(label)} 系列 API 中转推荐与价格排行</h1><p class="lead">{len(items)} 个型号；「常规推荐」已隔离自称 Kiro/逆向/特惠分组，点型号查看全部分组。</p></section>{model_list(items, stations, benchmarks=benchmarks)}',
+            f"{f_head}{model_list(items, stations, benchmarks=benchmarks)}",
             crumbs=[("模型", "/models/"), (label, f"/family/{fam}/")], priority=0.7,
         )
     fam_nav = " ".join(f'<a class="chip" href="/family/{f}/">{E(P.FAMILY_LABELS.get(f, f))} <small>{len(fam_models[f])}</small></a>' for f in fam_order)
@@ -3466,10 +3496,17 @@ def build_indexes(
     lb_block = (
         f'<section class="sec-block">{DB.section_head("01", "权威榜单与市场占有率", "Artificial Analysis 实力榜与 OpenRouter 真实调用统计（点击直达中转报价）", "sec-leaderboard", "<a class=\"more\" href=\"/leaderboard/\">完整 6 榜汇总 →</a>")}{lb_models_html}</section>'
     ) if lb_models_html else ""
+    m_head = UC.page_header(
+        "全部模型",
+        "按系列筛选或直搜任意型号比价",
+        kpis=[(f"{len(model_pages)}", "已收录型号", "blue"), (f"{len(stations)}", "覆盖站点", "")],
+        tip=f"默认收录 ≥ {min_st} 家站点型号及公开权威榜单关联型号。",
+        extra_html=f'<div class="chips pg-chips">{fam_nav}</div>',
+    )
     site.page(
         "/models/", "全部模型 API 中转推荐与价格索引",
         f"收录 {len(model_pages)} 个模型在 {len(stations)} 家 API 中转站的分层评分与报价，按系列浏览，查看权威排行榜与多分组价格。",
-        f'<section class="hero sm"><h1>全部模型</h1><p class="lead">{len(model_pages)} 个型号（默认收录 ≥ {min_st} 家站点型号及公开权威榜单关联型号）。</p><div class="chips">{fam_nav}</div></section>{lb_block}{model_list(list(model_pages.items()), stations, benchmarks=benchmarks)}',
+        f"{m_head}{lb_block}{model_list(list(model_pages.items()), stations, benchmarks=benchmarks)}",
         crumbs=[("模型", "/models/")], priority=0.7,
     )
     w = cfg.get("station_weights") or S.DEFAULT_STATION_WEIGHTS
@@ -3747,23 +3784,75 @@ CHG_LABEL = {"down": ("降价", "ok"), "up": ("涨价", "warn"), "out": ("输出
 
 def build_changes(site: Site, changes, stations, model_pages) -> None:
     canon_slug = {c: mp["slug"] for c, mp in model_pages.items()}
-    recent = sorted(changes, key=lambda x: x.get("run_at") or "", reverse=True)[:600]
+    recent = sorted(changes, key=lambda x: x.get("run_at") or "", reverse=True)[:400]
+    counts = defaultdict(int)
     rows = []
     for c in recent:
-        t, cls = CHG_LABEL.get(c["type"], (c["type"], ""))
+        ct = str(c.get("type") or "")
+        counts[ct] += 1
+        t, cls = CHG_LABEL.get(ct, (ct, ""))
         slug = canon_slug.get(P.canonical_model(c["model"]))
-        mlink = f'<a href="/model/{slug}/"><code>{E(c["model"])}</code></a>' if slug else f'<code>{E(c["model"])}</code>'
-        st = stations.get(c["domain"])
-        slink = f'<a href="/site/{E(c["domain"])}/">{E(st["display_name"])}</a> {grade_badge(st["score"].total)}' if st else E(c["domain"])
+        mlink = f'<a class="ml-mn" href="/model/{slug}/"><code>{E(c["model"])}</code></a>' if slug else f'<code>{E(c["model"])}</code>'
+        dom = str(c.get("domain") or "")
+        st = stations.get(dom)
+        if st:
+            nm = str(st.get("display_name") or dom)
+            slink = (
+                f'<div class="ml-rec">{UC._monogram_html(dom, nm, st["score"].grade)}'
+                f'<a class="ml-rec-n" href="/site/{E(dom)}/">{E(nm[:20])}</a>{grade_badge(st["score"].total)}'
+                f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}">i</button></div>'
+            )
+            act_h = (
+                f'<div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(nm[:24])}">开窗</button>'
+                f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button></div>'
+            )
+        else:
+            slink = f'<span class="mono">{E(dom)}</span>'
+            act_h = ""
+        new_px = _chg_price(c.get("new"))
+        new_h = f'<span class="ui-px">{new_px}</span>' if new_px != "—" else '<span class="muted">—</span>'
         rows.append(
-            f'<tr><td class="t">{E(fmt_cst(parse_dt(c.get("run_at"))))}</td><td><span class="badge {cls}">{t}</span></td>'
-            f'<td>{slink}</td><td>{mlink}</td><td class="n">{_chg_price(c.get("old"))}</td><td class="n">{_chg_price(c.get("new"))}</td></tr>'
+            f'<tr data-ct="{E(ct)}"><td class="t">{E(fmt_cst(parse_dt(c.get("run_at"))))}</td>'
+            f'<td><span class="badge {cls}">{t}</span></td>'
+            f'<td class="st">{slink}</td><td>{mlink}</td>'
+            f'<td class="n muted">{_chg_price(c.get("old"))}</td>'
+            f'<td class="n">{new_h}</td>'
+            f'<td class="n">{act_h}</td></tr>'
         )
-    body = (
-        '<section class="hero sm"><h1>调价动态</h1><p class="lead">每次自动刷新后与上一次快照对比，记录降价、涨价、上新与下架（价格为 输入/输出 每百万 token）。也可通过 <a href="/changes.xml">RSS</a> 订阅。</p></section>'
-        + ('<div class="tbl-wrap"><table class="plain"><thead><tr><th>时间</th><th>类型</th><th>站点</th><th>型号</th><th class="n">原价</th><th class="n">新价</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>"
-           if rows else '<p class="muted">已建立当前算法版本的新快照，下一次刷新后这里会出现调价记录。</p>')
+    c_head = UC.page_header(
+        "调价动态",
+        '每次快照自动比对降价、涨价与上新 · <a href="/changes.xml">RSS 订阅</a>',
+        kpis=[
+            (str(counts["down"]), "降价", "ok"),
+            (str(counts["up"]), "涨价", "warn"),
+            (str(counts["new"]), "上新", "blue"),
+        ],
+        tip="价格单位为人民币 / 百万 Token（输入 / 输出）；按次计费标 /次。",
     )
+    if rows:
+        f_chips = (
+            '<div class="chg-bar" id="chg-bar">'
+            '<div class="chips" role="group" aria-label="按异动类型筛选">'
+            f'<button type="button" class="chip on" data-cf="all">全部 ({len(rows)})</button>'
+            f'<button type="button" class="chip" data-cf="down">降价 ({counts["down"]})</button>'
+            f'<button type="button" class="chip" data-cf="up">涨价 ({counts["up"]})</button>'
+            f'<button type="button" class="chip" data-cf="new">上新 ({counts["new"]})</button>'
+            f'<button type="button" class="chip" data-cf="removed">下架 ({counts["removed"]})</button>'
+            '</div>'
+            '<input type="search" class="mkt-q" id="chg-q" placeholder="搜站点或型号…" aria-label="搜调价记录">'
+            '</div>'
+        )
+        tbl_head = (
+            '<div class="tbl-wrap mkt-tbl-wrap"><table class="qt" id="chg-tbl"><thead><tr>'
+            '<th>时间</th><th>类型</th><th>站点</th><th>型号</th><th class="n">原价</th><th class="n">新价</th><th style="text-align:right">操作</th>'
+            '</tr></thead><tbody>'
+        )
+        chg_tbl = _progressive_table(tbl_head, rows, "</tbody></table></div>", table_id="chg-tbl", initial=60, unit="条记录")
+        chg_js = """<script>(function(){var bar=document.getElementById('chg-bar'),tbl=document.getElementById('chg-tbl'),q=document.getElementById('chg-q');if(!bar||!tbl)return;var cf='all';function apply(){var kw=(q&&q.value||'').trim().toLowerCase(),tb=tbl.tBodies[0];if(!tb)return;if(cf!=='all'||kw){var mb=document.querySelector('[data-more-all="chg-tbl"]');if(mb)mb.click();}Array.prototype.forEach.call(tb.rows,function(tr){var ok=(cf==='all'||tr.getAttribute('data-ct')===cf)&&(!kw||tr.textContent.toLowerCase().indexOf(kw)!==-1);tr.hidden=!ok;});}bar.addEventListener('click',function(e){var b=e.target.closest('[data-cf]');if(!b)return;cf=b.getAttribute('data-cf');bar.querySelectorAll('[data-cf]').forEach(function(x){x.classList.toggle('on',x===b);});apply();});if(q)q.addEventListener('input',apply);})();</script>"""
+        body = c_head + f_chips + chg_tbl + chg_js
+    else:
+        body = c_head + '<p class="muted">已建立当前算法版本的新快照，下一次刷新后这里会出现调价记录。</p>'
     site.page("/changes/", "AI API 中转站调价动态", "实时追踪各家 AI API 中转站的降价、涨价、上新与下架记录。", body, crumbs=[("调价", "/changes/")], priority=0.7)
     items = []
     for c in recent[:100]:

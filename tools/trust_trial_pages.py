@@ -849,13 +849,16 @@ def build_trust_page(
             flip = ' <span class="badge warn">结论曾翻盘</span>' if r.get("flipped") else ""
             pop_btn = f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" title="快览站点详情">i</button>' if r["priced"] else ""
             rev_btn = f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}" title="查看或发布实测评价">💬</button>'
+            gr_letter = stations[dom]["score"].grade if dom in stations else ("A" if r["verdict_cls"] == "ok" else "D")
+            av_h = UC._monogram_html(dom, nm, gr_letter)
+            sum_h = UC.parse_verif_summary_chips(r["summary"], src_lnk)
             out.append(
-                f'<tr><td class="st"><div class="mkt-st-top">{link}{rev_btn}{pop_btn}</div>'
-                f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
+                f'<tr><td class="st"><div class="mkt-st-cell">{av_h}<div class="mkt-st-meta">'
+                f'<div class="mkt-st-top">{link}{rev_btn}{pop_btn}</div>'
+                f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></div></div></td>'
                 f'<td><span class="badge {E(r["verdict_cls"])}">{E(r["verdict_lbl"])}</span>{flip}</td>'
-                f'<td>{E(r["source_name"])}</td>'
-                f'<td class="n">{E(r["verified_at"])}</td>'
-                f'<td>{E(r["summary"][:130])} {src_lnk}</td>'
+                f'<td><span class="mkt-ksub" style="margin:0">{E(r["source_name"])}</span><span class="mono" style="font-size:11px;color:var(--ink3)">{E(r["verified_at"])}</span></td>'
+                f'<td>{sum_h}</td>'
                 f'<td class="n"><div class="mkt-acts">'
                 f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(nm[:24])}" title="站内小窗打开并监控">开窗</button>'
                 f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
@@ -865,8 +868,8 @@ def build_trust_page(
             )
         return (
             '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
-            '<th>站点 / 口碑</th><th>最新结论</th><th>证明来源</th><th>核验日期</th><th>实测摘要与原链接</th><th style="text-align:right">快捷复核</th>'
-            f'</tr></thead><tbody>{"".join(out) or "<tr><td colspan=6 class=muted>暂无记录</td></tr>"}</tbody></table></div>'
+            '<th>站点 / 口碑</th><th>最新结论</th><th>来源 / 日期</th><th>实测指标（悬停看原文）</th><th style="text-align:right">快捷复核</th>'
+            f'</tr></thead><tbody>{"".join(out) or "<tr><td colspan=5 class=muted>暂无记录</td></tr>"}</tbody></table></div>'
         )
 
     def _outage_rows(items: list[dict[str, Any]]) -> str:
@@ -876,9 +879,10 @@ def build_trust_page(
             nm = r["name"]
             lnk = f'<a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>' if (r["in_priced"] or r["in_closed"]) else f'<span class="mkt-st-name">{E(nm)}</span>'
             out.append(
-                f'<tr><td class="st"><div class="mkt-st-top">{lnk}'
+                f'<tr><td class="st"><div class="mkt-st-cell">{UC._monogram_html(dom, nm, "D")}<div class="mkt-st-meta">'
+                f'<div class="mkt-st-top">{lnk}'
                 f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}" title="查看或发布评价">💬</button></div>'
-                f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
+                f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></div></div></td>'
                 f'<td class="n"><span class="badge danger">连续 {r["fails"]} 次</span></td>'
                 f'<td class="n">{E(r["last_ok"])}</td>'
                 f'<td><code>{E(r["last_err"][:60])}</code></td>'
@@ -894,10 +898,11 @@ def build_trust_page(
         )
 
     young_rows = "".join(
-        f'<tr><td class="st"><div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(r["domain"])}/">{E(r["name"])}</a>'
+        f'<tr><td class="st"><div class="mkt-st-cell">{UC._monogram_html(r["domain"], r["name"], r["grade"])}<div class="mkt-st-meta">'
+        f'<div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(r["domain"])}/">{E(r["name"])}</a>'
         f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(r["domain"])}" data-rev-dom="{E(r["domain"])}" title="查看或发布评价">💬</button>'
         f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(r["domain"])}">i</button></div>'
-        f'<div class="mkt-st-sub"><span class="mono">{E(r["domain"])}</span></div></td>'
+        f'<div class="mkt-st-sub"><span class="mono">{E(r["domain"])}</span></div></div></div></td>'
         f'<td class="n"><span class="badge warn">{r["days"]} 天</span></td>'
         f'<td class="n">{E(r["reg_at"])}</td>'
         f'<td>{E(r["registrar"])}</td>'
@@ -937,18 +942,19 @@ def build_trust_page(
         f'<div role="tabpanel" id="tr-p-{pid}" aria-labelledby="tr-t-{pid}" class="tab-panel"{"" if i == 0 else " hidden"}>{html}</div>'
         for i, (pid, _, html) in enumerate(panels)
     )
+    trust_head = UC.page_header(
+        "验真红黑榜与风险雷达",
+        '按最新实测时间戳保留证据 · <a href="/verify/">自带 Key 测真伪 →</a> · <a href="/submit/">纠错/复核 →</a>',
+        kpis=[
+            (str(len(ok_list)), "实测通过", "ok"),
+            (str(len(warn_list)), "预警", "bad"),
+            (str(len(unreach)), "失联", "warn"),
+            (str(len(young)), "新站<90天", ""),
+        ],
+        tip="外部评测与自测按最新时间戳覆盖旧结论；连续失联指 ≥3 次 5xx/超时，与仅关闭匿名价格表严格区分。",
+    )
     body = f"""
-<section class="hero sm">
-  <p class="eyebrow">防坑指南 · 真假验真与风险雷达</p>
-  <h1>中转站验真红黑榜与跑路/新站预警</h1>
-  <p class="lead">汇总多方公开实测证据（按最新时间戳覆盖旧结论）、连续巡检失联站点与未满 90 天新注册域名。已有自测 Key 可前往 <a href="/verify/">验真台</a> 亲自测真假，站长误判纠错或恢复证明可 <a href="/submit/">点此提交复核</a>。</p>
-  <div class="kpis">
-    <div><b>{len(ok_list)}</b><span>实测通过（最新保留）</span></div>
-    <div><b>{len(warn_list)}</b><span>异常/降智/虚报预警</span></div>
-    <div><b>{len(unreach)}</b><span>连续失败疑似失联</span></div>
-    <div><b>{len(young)}</b><span>建站 &lt;90 天新站提醒</span></div>
-  </div>
-</section>
+{trust_head}
 <div id="trust-app" class="tabs" data-trust-tabs>
   <div class="tab-list" role="tablist" aria-label="验真与风险分类">{t_btns}</div>
   {t_divs}
@@ -1003,29 +1009,36 @@ def build_trial_page(
 
         tp = st.get("topup_price")
         tp_lbl, tp_cls, tp_tip = P.topup_provenance(st, sc.stage)
-        tp_txt = (f"¥{tp:g}/$1 " if tp is not None else "") + f'<span class="badge {tp_cls}" title="{E(tp_tip)}">{E(tp_lbl)}</span>'
-        eps = "、".join(P.ENDPOINT_LABELS.get(e, e) for e in (st.get("endpoints") or [])[:4]) or "常规 OpenAI 接口"
-        eps = eps.replace("OpenAI Responses", "Codex 新版接口")
-        age_txt = _fmt_age_plain(days, shared)
-        sig_pills = "".join(f'<span class="ptag ok">{E(lbl)}</span>' for _, lbl in sigs[:4])
-        ver_html = f' <span class="badge ok">已验真</span>' if ver_ok else ""
-        pure_html = f' <span class="ptag info">纯常规</span>' if pure else ""
+        tp_txt = (f'<span class="ui-px">¥{tp:g}/$1</span> ' if tp is not None else "") + f'<span class="badge {tp_cls}" title="{E(tp_tip)}">{E(tp_lbl)}</span>'
+        ep_html = UC.compact_ep_chips(st.get("endpoints") or (), P.ENDPOINT_LABELS, limit=2)
+        age_full = _fmt_age_plain(days, shared)
+        age_short = UC.fmt_age_short(days) if (not shared and isinstance(days, (int, float)) and days >= 0) else ("托管域" if shared else "未知")
+        age_cell_h = (
+            f'<span class="mkt-sub-warn" tabindex="0" data-tip="{E(age_full)}">{E(age_short)}</span>'
+            if (shared or (isinstance(days, (int, float)) and days < 90))
+            else f'<span title="{E(age_full)}">{E(age_short)}</span>'
+        )
+        sig_pills = "".join(f'<span class="ptag ok">{E(lbl)}</span>' for _, lbl in sigs[:2])
+        if len(sigs) > 2:
+            sig_pills += f'<span class="ep-chip more" tabindex="0" data-tip="另含：{E("、".join(lbl for _, lbl in sigs[2:]))}">+{len(sigs) - 2}</span>'
+        ver_html = f' <span class="mkt-sub-tag ok">已验真</span>' if ver_ok else ""
+        pure_html = f' <span class="mkt-sub-tag">纯常规</span>' if pure else ""
         st_td = UC.station_cell(
-            dom, st["display_name"], vl=("L2+" if ver_ok else "L0"),
+            dom, st["display_name"], grade=sc.grade, score=sc.total, vl=("L2+" if ver_ok else "L0"),
             n_groups=len(st.get("groups") or []), has_cav=not pure,
             sub_extra=f'{ver_html}{pure_html}',
             include_score=False, include_rev=True, include_pop=True,
         )
-        act_td = UC.action_cell(dom, st["display_name"], show_term=True, show_cmp=True, show_setup=True, show_vault=True)
+        act_td = UC.action_cell(dom, st["display_name"], show_term=True, show_cmp=True, show_setup=False, show_vault=True)
 
         row_html = (
             f'<tr data-tf=" {" ".join(sorted(set(tokens)))} ">'
             f'{st_td}'
             f'<td class="sc" data-v="{sc.total:.1f}"><b class="gr gr-{E(sc.grade)}">{E(sc.grade)}</b> <b>{sc.total:.1f}</b></td>'
-            f'<td class="n" data-v="{int(days) if isinstance(days, (int, float)) else -1}">{E(age_txt)}</td>'
+            f'<td class="n" data-v="{int(days) if isinstance(days, (int, float)) else -1}">{age_cell_h}</td>'
             f'<td><div class="trial-sigs">{sig_pills}</div></td>'
             f'<td class="n" data-v="{tp if tp is not None else 9e9}">{tp_txt}</td>'
-            f'<td><small>{E(eps)}</small></td>'
+            f'<td>{ep_html}</td>'
             f'{act_td}</tr>'
         )
         prio = (
@@ -1067,21 +1080,21 @@ def build_trial_page(
         '</tr></thead><tbody>'
     )
     tbl_html = progressive_table_fn(tbl_head, rows, "</tbody></table></div>", table_id="trial-tbl", initial=100, unit="家试水站")
+    trial_head = UC.page_header(
+        "0 元 / 低门槛试水专区",
+        "点「开窗」站内注册拿免费 Key，再点「测Key」立刻验真测速",
+        kpis=[
+            (str(counts["free_model"]), "免费模型", "ok"),
+            (str(counts["no_email"]), "免邮箱", "blue"),
+            (str(counts["checkin"]), "每日签到", ""),
+            (str(counts["playground"]), "网页直测", ""),
+        ],
+        tip="自动筛选提供免费模型、体验分组、免邮箱注册、每日签到或网页试测的公开站（已排除疑似造假及连续失联站）。",
+    )
     body = f"""
-<section class="hero sm">
-  <p class="eyebrow">零踩坑试水 · 拒绝一上来大额充值</p>
-  <h1>0 元 / 免邮箱低门槛试水中转站专区</h1>
-  <p class="lead">从全网实时档案中自动筛选提供<b>免费模型、体验分组、免邮箱注册、每日签到或网页试测</b>的公开站（已排除疑似造假及连续失联站）。拿到免费 Key 后点右侧「拿 Key 测速」，可立即免费检验真伪与响应速度。</p>
-  <div class="kpis">
-    <div><b>{counts['free_model']}</b><span>含免费模型</span></div>
-    <div><b>{counts['no_email']}</b><span>免邮箱秒注册</span></div>
-    <div><b>{counts['checkin']}</b><span>支持每日签到</span></div>
-    <div><b>{counts['playground']}</b><span>支持网页直测</span></div>
-  </div>
-</section>
+{trial_head}
 <div id="trial-app">
-  <div class="chips" role="group" aria-label="试水条件筛选">{chips_html}</div>
-  <p class="muted"><output id="trial-count" aria-live="polite">共 {len(rows)} 家低门槛可试水站点（点按钮秒级筛选）</output></p>
+  <div class="chips trial-chips" role="group" aria-label="试水条件筛选">{chips_html}<output id="trial-count" class="trial-cnt" aria-live="polite">共 {len(rows)} 家</output></div>
   {tbl_html}
 </div>"""
     site.page(

@@ -8,11 +8,148 @@ are 100% uniform site-wide.
 from __future__ import annotations
 
 import html
-from typing import Any, Callable
+import re
+from typing import Any, Callable, Iterable
 
 
 def E(s: Any) -> str:
     return html.escape("" if s is None else str(s), quote=True)
+
+
+_INTERNAL_SRC_RE = re.compile(r"^(?:dir-align|wave\d*|seed|batch|crawl|import|manual-sync|auto-)[-_0-9a-z]*$", re.I)
+
+
+def sanitize_public_sources(sources: Iterable[str]) -> list[str]:
+    """Strip internal ingestion batch IDs (e.g. `dir-align-20261129`) from human-facing UI."""
+    out: list[str] = []
+    for raw in sources or ():
+        s = str(raw or "").strip()
+        if not s or _INTERNAL_SRC_RE.match(s):
+            continue
+        out.append(s)
+    return out
+
+
+def info_tip(label: str, tip: str) -> str:
+    """Progressive-disclosure hover/focus tooltip pill replacing verbose inline developer annotations."""
+    if not tip:
+        return ""
+    return f'<span class="ui-tip" tabindex="0" data-tip="{E(tip)}">{E(label)}</span>'
+
+
+def page_header(
+    title: str,
+    subtitle: str = "",
+    *,
+    kpis: Iterable[tuple[str, str, str]] | Iterable[tuple[str, str]] = (),
+    tip: str = "",
+    tip_label: str = "? 口径",
+    actions: str = "",
+    eyebrow: str = "",
+    extra_html: str = "",
+    cls: str = "",
+) -> str:
+    """Unified high-density page header (~68-92px) used site-wide in place of bloated 300px blog heroes & giant empty KPI boxes."""
+    kpi_parts: list[str] = []
+    for item in kpis or ():
+        if len(item) >= 3:
+            val, lbl, tone = item[0], item[1], item[2]
+        else:
+            val, lbl, tone = item[0], item[1], ""
+        t_cls = f" {E(tone)}" if tone else ""
+        kpi_parts.append(f'<span class="pg-kpi{t_cls}"><b>{E(val)}</b><small>{E(lbl)}</small></span>')
+    tip_html = f" {info_tip(tip_label, tip)}" if tip else ""
+    eb_html = f'<span class="pg-eb">{E(eyebrow)}</span>' if eyebrow else ""
+    sub_html = f'<p class="pg-sub">{subtitle}{tip_html}</p>' if (subtitle or tip_html) else ""
+    kpi_html = f'<div class="pg-kpis">{"".join(kpi_parts)}</div>' if kpi_parts else ""
+    act_html = f'<div class="pg-acts">{actions}</div>' if actions else ""
+    right = f'<div class="pg-head-r">{kpi_html}{act_html}</div>' if (kpi_html or act_html) else ""
+    extra_cls = f" {E(cls)}" if cls else ""
+    return (
+        f'<section class="pg-head{extra_cls}">'
+        '<div class="pg-head-row">'
+        f'<div class="pg-head-l"><div class="pg-title-row"><h1>{E(title)}</h1>{eb_html}</div>{sub_html}</div>'
+        f'{right}'
+        '</div>'
+        f'{extra_html}'
+        '</section>'
+    )
+
+
+def fold_drawer(title: str, body: str, *, sub: str = "", open_default: bool = False, cls: str = "") -> str:
+    """Unified collapsible progressive-disclosure bar for setup snippets, caveats, methodology, and raw reference charts."""
+    op = " open" if open_default else ""
+    sub_h = f' <small class="muted">{E(sub)}</small>' if sub else ""
+    c_attr = f"ui-fold {E(cls)}" if cls else "ui-fold"
+    return (
+        f'<details class="{c_attr}"{op}>'
+        f'<summary class="ui-fold-sum"><span class="ui-fold-t"><strong>{E(title)}</strong>{sub_h}</span>'
+        '<span class="ui-fold-c">展开 ▾</span></summary>'
+        f'<div class="ui-fold-body">{body}</div>'
+        '</details>'
+    )
+
+
+def compact_ep_chips(endpoints: Iterable[str], label_map: dict[str, str], *, limit: int = 3) -> str:
+    """Single-line sleek protocol chips (`Anthropic`, `OpenAI`, `Gemini`, `+N`) replacing 5-line wrapped text columns."""
+    raw = [str(e) for e in (endpoints or ()) if e]
+    if not raw:
+        return '<span class="ep-chip mute">OpenAI</span>'
+    short_map = {
+        "anthropic": "Anthropic",
+        "openai": "OpenAI",
+        "openai-response": "Codex",
+        "gemini": "Gemini",
+        "image-generation": "生图",
+        "audio": "语音",
+        "video": "视频",
+        "jina-rerank": "Rerank",
+    }
+    labels = [short_map.get(e, label_map.get(e, e)) for e in raw]
+    seen: list[str] = []
+    for lbl in labels:
+        if lbl not in seen:
+            seen.append(lbl)
+    shown, rest = seen[:limit], seen[limit:]
+    chips = "".join(f'<span class="ep-chip">{E(x)}</span>' for x in shown)
+    if rest:
+        chips += f'<span class="ep-chip more" tabindex="0" data-tip="另支持：{E("、".join(rest))}">+{len(rest)}</span>'
+    return f'<div class="ep-chips">{chips}</div>'
+
+
+def parse_verif_summary_chips(summary: str, link_html: str = "") -> str:
+    """Convert dense raw telemetry strings into structured metric pills with full original text on hover."""
+    s = str(summary or "").strip()
+    if not s:
+        return link_html or '<span class="muted">—</span>'
+    chips: list[str] = []
+    m_mod = re.search(r"[（(]([a-zA-Z0-9._:/-]{3,42})[）)]", s)
+    if m_mod:
+        chips.append(f'<span class="vm-chip mdl">{E(m_mod.group(1))}</span>')
+    m_up = re.search(r"(?:24h\s*)?可用率\s*([\d.]+%)", s)
+    if m_up:
+        v = float(m_up.group(1).rstrip("%"))
+        cls = "ok" if v >= 95 else ("warn" if v >= 85 else "bad")
+        chips.append(f'<span class="vm-chip {cls}">可用 {E(m_up.group(1))}</span>')
+    m_ttft = re.search(r"首字\s*([\d.]+(?:ms|s))", s)
+    if m_ttft:
+        chips.append(f'<span class="vm-chip">首字 {E(m_ttft.group(1))}</span>')
+    m_tps = re.search(r"([\d.]+\s*tok/s)", s, re.I)
+    if m_tps:
+        chips.append(f'<span class="vm-chip">{E(m_tps.group(1))}</span>')
+    m_iq = re.search(r"(?:7d\s*)?智商\s*(\d+/\d+)", s)
+    if m_iq:
+        chips.append(f'<span class="vm-chip blue">智商 {E(m_iq.group(1))}</span>')
+    m_ch = re.search(r"(?:真)?缓存命中\s*([\d.]+%)", s)
+    if m_ch:
+        chips.append(f'<span class="vm-chip ok">缓存 {E(m_ch.group(1))}</span>')
+    if len(chips) >= 2:
+        return (
+            f'<div class="vm-chips" tabindex="0" data-tip="{E(s)}">'
+            f'{"".join(chips)}{link_html}</div>'
+        )
+    short = s if len(s) <= 72 else s[:70] + "…"
+    return f'<span class="vm-txt" data-tip="{E(s)}">{E(short)}</span> {link_html}'
 
 
 def render_hb_strip(hb: str) -> str:

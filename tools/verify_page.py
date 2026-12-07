@@ -276,7 +276,12 @@ BODY_TAIL = r"""</ol>
   </div>
 </section>
 
-<section class="prose">
+<details class="ui-fold verify-doc-fold">
+  <summary class="ui-fold-sum">
+    <span class="ui-fold-t"><strong>查看检测原理、双线判分规则与开放 API 文档</strong> <small class="muted">真伪特征 (auth_score) · 智商保真 (iq_score) · POST /api/analyze &amp; /api/verify</small></span>
+    <span class="ui-fold-c">展开 ▾</span>
+  </summary>
+  <div class="ui-fold-body prose">
   <h2>为什么要把“真伪”和“智商”分开打分？</h2>
   <p>真伪特征分看<b>链路是不是原生的</b>，智商保真分看<b>回答你的是不是声明的那一档模型</b>。两者互不补偿：签名篡改被接受，或任一分数低于 55，结论直接判为异常。所有挑战都由随机种子（Mulberry32 伪随机数）现场生成，判分全部是精确比对，<b>不用大模型当裁判</b>。仓库开源也无妨：中转站无法用正则识别固定题目、只把探测请求转给官方上游。</p>
   <h2>真伪特征（auth_score）</h2>
@@ -295,7 +300,8 @@ BODY_TAIL = r"""</ol>
   </ul>
   <h2>开放分析与验真 API</h2>
   <p><code>POST /api/analyze</code> 支持对任意公网 HTTPS 中转域名做只读体检（<code>GET /api/analyze</code> 查看 Schema）；<code>POST /api/verify</code> 支持 <code>action: "discover"</code>（拉取 Key 可用模型）、<code>action: "quick_probe"</code>（单模型极速连通与防掉包探测）及 <code>verify</code>（L1/L2/L3 全套抽检，<code>GET https://agentied.work/api/verify</code> 查看 Schema）。所有接口均禁止裸 IP、内网域名与 30x 跳转，零留存、无状态。</p>
-</section>
+  </div>
+</details>
 <script>
 (function(){
   "use strict";

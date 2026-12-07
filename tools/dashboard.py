@@ -435,9 +435,10 @@ def heartbeat_card(
         '<div class="dash-h">'
         '<div class="hb-head-row">'
         '<h3>站点在线心跳与接口响应</h3>'
+        '<div class="hb-head-r">'
         f'<span class="tel-tier {tel["tier_cls"]}" data-tel-tier>{E(tel["tier_label"])}</span>'
-        '</div>'
-        '<p class="muted">站内每 6 小时自动巡检公开接口（反映站点是否常打不开，不等同于模型回复速度）；分层区分 L4 实扣 / L3 众测 / L2 外部拨测 / L0 接口探活</p>'
+        '<span class="ui-tip" tabindex="0" data-tip="站内每 6 小时自动巡检公开接口（仅测站点连通性，不等同于模型回复速度）；分层区分 L4 实扣 / L3 众测 / L2 外部拨测 / L0 接口探活。">? 口径</span>'
+        '</div></div>'
         '</div>'
     )
     caps_html = _capsule_strip(tel["canvas"], checks, tel["canvas_title"])
@@ -717,8 +718,11 @@ def _cmp_rows(mine: float | None, peer: float | None, off: float | None, peer_la
 
 def price_trend_card(models: Sequence[dict[str, Any]], tracked_labels: Iterable[str] = ()) -> str:
     """models = [{model, label, points: [(ts, price)], ref: [(ts, price)], ref_label, mine, peer, official, events: [(cls, text)]}]."""
-    head = ('<div class="dash-h"><h3>热门模型历史价格走势</h3>'
-            '<p class="muted">阶梯线表示价格一直保持到下一次调整；虚线是同行价格参考</p></div>')
+    head = (
+        '<div class="dash-h"><div class="hb-head-row"><h3>热门模型历史价格走势</h3>'
+        '<span class="ui-tip" tabindex="0" data-tip="阶梯线表示该站价格一直保持到下次调价；虚线为同行参考均价。">? 读图</span>'
+        '</div></div>'
+    )
     if not models:
         names = "、".join(tracked_labels)
         return (f'<div class="dash-card pt-card">{head}<p class="dash-note">本站暂未上架热门追踪模型'
@@ -832,9 +836,10 @@ def price_bars(rows: Sequence[dict[str, Any]]) -> str:
     cache = block("cache")
     return (
         '<section class="chart-card price-bars" aria-labelledby="pb-h">'
-        '<div class="pb-top-h"><h3 id="pb-h">热门模型一眼比价 <small>本站价 vs 同行均价 vs 官方原价（¥ / 百万 token）</small></h3></div>'
+        '<div class="pb-top-h"><h3 id="pb-h">热门模型一眼比价 <small>本站 vs 同行 vs 官网（¥/1M）</small></h3>'
+        '<span class="ui-tip" tabindex="0" data-tip="日常聊天价按输入 3:输出 1 混合核算；缓存价为长对话/编程命中价；条形超过官方 2× 时自动截断标倍数。">? 核算口径</span></div>'
         + tabs("pb", [("日常聊天价", chat), ("长对话缓存价", cache)], "价格类型")
-        + '<p class="muted pb-foot">聊天价按 3:1 混合核算；缓存价为长对话/编程命中价；超过官网 2× 自动截断标注。</p></section>'
+        + '</section>'
     )
 
 
