@@ -53,10 +53,10 @@ ingestRoutes.post("/internal/ingest", async (c) => {
         stability_score, off_pct, cheaper_pct, topup_price,
         verif_level, verif_tps, verif_ttft_ms, verif_cache_rate,
         model_count, group_count, has_free, has_web_chat, has_caveat_groups,
-        has_anthropic, claude_mon, claude_in, claude_out, gpt_mon, gpt_in, gpt_out,
+        has_anthropic, cache_coverage, claude_mon, claude_in, claude_out, gpt_mon, gpt_in, gpt_out,
         ds_mon, ds_in, ds_out,
         dims_compact, price_hash, fetched_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     );
     for (const r of (body.stations as unknown[][]) || []) stmts.push(stQ.bind(...r));
     const detQ = db.prepare(

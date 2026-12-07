@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS stations (
   has_web_chat INTEGER NOT NULL DEFAULT 0,
   has_caveat_groups INTEGER NOT NULL DEFAULT 0,
   has_anthropic INTEGER NOT NULL DEFAULT 0,
+  cache_coverage INTEGER, -- 0-100% of standard token models disclosing cache pricing
   claude_mon REAL,
   claude_in REAL,
   claude_out REAL,

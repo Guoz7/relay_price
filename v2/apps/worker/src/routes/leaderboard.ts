@@ -16,13 +16,16 @@ interface LbRow {
   uptime_30d: number | null;
   median_ms: number | null;
   stability_score: number;
+  traffic_rank: number | null;
   topup_price: number | null;
   off_pct: number | null;
+  model_count: number;
+  group_count: number;
   has_free: number;
   has_web_chat: number;
   has_caveat_groups: number;
   has_anthropic: number;
-  group_count: number;
+  cache_coverage: number | null;
   claude_mon: number | null;
   claude_in: number | null;
   claude_out: number | null;
@@ -32,16 +35,75 @@ interface LbRow {
   ds_mon: number | null;
   ds_in: number | null;
   ds_out: number | null;
+  dims_compact: string;
   review_count: number;
   review_avg: number | null;
 }
 
 /**
- * Buyer-First Multi-Model Comparison Leaderboard (reads strictly from hot ~1.2 MB `stations` table -> <5ms!).
- * Shows ONLY high-signal buyer decision columns:
- *  - Real Claude Sonnet / GPT-6.1 Sol / DeepSeek V4.1 prices
- *  - Real top-up ratio (¥1=$1 vs ¥7.3=$1) & pure-standard vs caveat-group transparency
- *  - Real probe speed (TTFT/TPS/Cache) or genuine outage/slowness alerts (ZERO all-100% spam!)
+ * Beginner-friendly 5-star rating & plain-Chinese consumer verdict derived strictly
+ * from honest signals (real probe > traffic/transparency/stability > caveat warning).
+ */
+function buildEasyRating(r: LbRow): { stars: number; label: string; tone: "ok" | "blue" | "warn" | "bad"; hint: string } {
+  const isProbed = r.verif_level === "L2+" || r.verif_level === "L4+";
+  const isUnstable = (r.uptime_30d != null && r.uptime_30d < 92) || r.stability_score < 75;
+  const isSlow = r.median_ms != null && r.median_ms > 3500;
+  if (isProbed && !isUnstable) {
+    const fastBonus = r.verif_ttft_ms != null && r.verif_ttft_ms <= 1500 ? 0.2 : 0;
+    const scaleBonus = r.traffic_rank != null && r.traffic_rank <= 500_000 ? 0.1 : 0;
+    const stars = Math.min(
+      4.9,
+      Math.max(4.4, Math.round((4.3 + Math.max(0, r.score - 70) * 0.025 + fastBonus + scaleBonus) * 10) / 10),
+    );
+    return {
+      stars,
+      label: "实测靠谱",
+      tone: "ok",
+      hint: "已通过真实对话实测，速度和真伪均有实测记录",
+    };
+  }
+  if (isUnstable) {
+    return {
+      stars: 2.9,
+      label: "近期波动",
+      tone: "bad",
+      hint: "近期出现掉线或大幅涨价记录，建议先小额试用",
+    };
+  }
+  if (r.has_caveat_groups === 1) {
+    const base = r.traffic_rank && r.traffic_rank <= 500_000 ? 3.9 : 3.6;
+    return {
+      stars: isSlow ? Math.max(3.1, base - 0.3) : base,
+      label: "留意分组",
+      tone: "warn",
+      hint: "含低价特惠或逆向分组，下单前务必核对所选分组",
+    };
+  }
+  if (r.traffic_rank && r.traffic_rank <= 500_000) {
+    return {
+      stars: 4.3,
+      label: "热门大站",
+      tone: "blue",
+      hint: "全球访问量靠前且纯常规分组（未人工发对话实测）",
+    };
+  }
+  return {
+    stars: isSlow ? 3.5 : 3.9,
+    label: isSlow ? "接口偏慢" : "公开参考",
+    tone: isSlow ? "warn" : "blue",
+    hint: "基于公开报价与接口巡检评估，建议带 Key 实测后再大额充值",
+  };
+}
+
+/**
+ * Complete 7-Signal Buyer-First Leaderboard (reads hot ~1.3 MB `stations` table -> <15ms):
+ * 1. Flagship prices (Claude Sonnet / GPT-6.1 Sol / DeepSeek V4.1) + Top-up ratio
+ * 2. Model count (`model_count`)
+ * 3. Stability (real TTFT/TPS when probed, uptime % + human seconds, outage alerts)
+ * 4. Prompt Cache rate (real hit rate when probed vs public cache pricing coverage %)
+ * 5. Scale / Traffic Rank (honest external Tranco/Umbrella global traffic rank — never fabricated token totals!)
+ * 6. Beginner-friendly 5-star rating & 4-char verdict
+ * 7. Real user reviews count/avg + inline review drawer
  */
 leaderboardRoutes.get("/leaderboard", async (c) => {
   return cachedJson(c, 300, 3600, async () => {
@@ -51,6 +113,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     const onlyClean = c.req.query("onlyClean") === "1";
     const onlyFree = c.req.query("onlyFree") === "1";
     const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
+    const onlyCache = c.req.query("onlyCache") === "1";
     const q = (c.req.query("q") || "").trim().toLowerCase();
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(50, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
@@ -67,6 +130,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     if (onlyClean) where.push("s.has_caveat_groups = 0");
     if (onlyFree) where.push("s.has_free = 1");
     if (onlyClaudeCode) where.push("s.has_anthropic = 1");
+    if (onlyCache) where.push("(s.verif_cache_rate >= 0.5 OR COALESCE(s.cache_coverage, 0) >= 60)");
     if (q) {
       where.push("(LOWER(s.domain) LIKE ? OR LOWER(s.name) LIKE ?)");
       params.push(`%${q}%`, `%${q}%`);
@@ -75,9 +139,12 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     let orderSql =
       "CASE WHEN s.verif_level IN ('L2+','L4+') THEN 0 ELSE 1 END ASC, " +
       "(CASE WHEN s.claude_mon IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN s.gpt_mon IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN s.ds_mon IS NOT NULL THEN 1 ELSE 0 END) DESC, " +
-      "s.score DESC, COALESCE(s.claude_mon, 9999) ASC";
+      "s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC";
 
-    if (sort === "claude") {
+    if (sort === "scale") {
+      where.push("s.traffic_rank IS NOT NULL");
+      orderSql = "s.traffic_rank ASC, s.score DESC";
+    } else if (sort === "claude") {
       where.push("s.claude_mon IS NOT NULL AND s.claude_mon >= 0.5");
       orderSql = "s.claude_mon ASC, s.score DESC";
     } else if (sort === "gpt") {
@@ -86,9 +153,11 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     } else if (sort === "deepseek") {
       where.push("s.ds_mon IS NOT NULL AND s.ds_mon >= 0.1");
       orderSql = "s.ds_mon ASC, s.score DESC";
-    } else if (sort === "topup") {
-      where.push("s.topup_price IS NOT NULL AND s.topup_price > 0");
-      orderSql = "s.topup_price ASC, s.score DESC";
+    } else if (sort === "cache") {
+      orderSql =
+        "COALESCE(s.verif_cache_rate * 100, -1) DESC, COALESCE(s.cache_coverage, -1) DESC, s.score DESC";
+    } else if (sort === "models") {
+      orderSql = "s.model_count DESC, s.score DESC";
     } else if (sort === "verified") {
       orderSql =
         "CASE WHEN s.verif_level IN ('L2+','L4+') THEN 0 ELSE 1 END ASC, COALESCE(s.verif_tps, 0) DESC, s.score DESC";
@@ -101,10 +170,11 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         .prepare(
           `SELECT
              s.domain, s.name, s.grade, s.score, s.verif_level, s.verif_tps, s.verif_ttft_ms,
-             s.verif_cache_rate, s.uptime_30d, s.median_ms, s.stability_score, s.topup_price,
-             s.off_pct, s.has_free, s.has_web_chat, s.has_caveat_groups, s.has_anthropic,
-             s.group_count, s.claude_mon, s.claude_in, s.claude_out, s.gpt_mon, s.gpt_in,
-             s.gpt_out, s.ds_mon, s.ds_in, s.ds_out,
+             s.verif_cache_rate, s.uptime_30d, s.median_ms, s.stability_score, s.traffic_rank,
+             s.topup_price, s.off_pct, s.model_count, s.group_count, s.has_free, s.has_web_chat,
+             s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
+             s.claude_mon, s.claude_in, s.claude_out, s.gpt_mon, s.gpt_in,
+             s.gpt_out, s.ds_mon, s.ds_in, s.ds_out, s.dims_compact,
              COALESCE(rv.cnt, 0) AS review_count,
              rv.avg_rating AS review_avg
            FROM stations s
@@ -123,13 +193,13 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           `SELECT
              COUNT(*) AS total_stations,
              SUM(CASE WHEN verif_level IN ('L2+','L4+') THEN 1 ELSE 0 END) AS verified_cnt,
-             SUM(CASE WHEN has_anthropic = 1 THEN 1 ELSE 0 END) AS claude_code_cnt,
-             SUM(CASE WHEN topup_price IS NOT NULL AND topup_price <= 2.5 THEN 1 ELSE 0 END) AS discount_topup_cnt
+             SUM(CASE WHEN traffic_rank IS NOT NULL THEN 1 ELSE 0 END) AS ranked_scale_cnt,
+             SUM(CASE WHEN COALESCE(cache_coverage, 0) >= 60 OR verif_cache_rate >= 0.5 THEN 1 ELSE 0 END) AS cache_ready_cnt
            FROM stations
            WHERE status = 'active' AND is_flagged = 0
              AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL)`,
         )
-        .first<{ total_stations: number; verified_cnt: number; claude_code_cnt: number; discount_topup_cnt: number }>(),
+        .first<{ total_stations: number; verified_cnt: number; ranked_scale_cnt: number; cache_ready_cnt: number }>(),
     ]);
 
     const total = cntRow?.cnt ?? 0;
@@ -138,8 +208,8 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       summary: {
         totalStations: summaryRow?.total_stations ?? total,
         verifiedCount: summaryRow?.verified_cnt ?? 0,
-        claudeCodeCount: summaryRow?.claude_code_cnt ?? 0,
-        discountTopupCount: summaryRow?.discount_topup_cnt ?? 0,
+        rankedScaleCount: summaryRow?.ranked_scale_cnt ?? 0,
+        cacheReadyCount: summaryRow?.cache_ready_cnt ?? 0,
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: (rowsRes.results ?? []).map((r) => ({
@@ -147,20 +217,25 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         name: r.name,
         grade: r.grade,
         score: r.score,
+        easyRating: buildEasyRating(r),
         verifLevel: r.verif_level,
         verifTps: r.verif_tps,
         verifTtftMs: r.verif_ttft_ms,
         verifCacheRate: r.verif_cache_rate,
+        cacheCoverage: r.cache_coverage,
         uptime30d: r.uptime_30d,
         medianMs: r.median_ms,
         stabilityScore: r.stability_score,
+        trafficRank: r.traffic_rank,
         topupPrice: r.topup_price,
         offPct: r.off_pct,
+        modelCount: r.model_count,
+        groupCount: r.group_count,
         hasFree: r.has_free === 1,
         hasWebChat: r.has_web_chat === 1,
         hasCaveatGroups: r.has_caveat_groups === 1,
         hasAnthropic: r.has_anthropic === 1,
-        groupCount: r.group_count,
+        dims: (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50),
         reviewCount: r.review_count ?? 0,
         reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
         claude: r.claude_mon != null ? { mon: r.claude_mon, inCny: r.claude_in, outCny: r.claude_out } : null,

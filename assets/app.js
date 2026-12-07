@@ -5263,36 +5263,86 @@
         if (Array.isArray(r.fs)) {
           for (var fi = 0; fi < r.fs.length; fi++) fsMap[r.fs[fi][0]] = r.fs[fi];
         }
-        function flagTd(mid) {
-          var c = fsMap[mid];
-          if (!c) return '<td class="pr" data-v="999999"><span class="muted">未上架</span></td>';
-          var pi = Number(c[1]), po = Number(c[2]), pc = typeof c[3] === "number" ? c[3] : null;
-          var mon = window.RCPricing.monthlyEstimate(pi, po, pc) || 0.01;
-          return '<td class="pr" data-v="' + mon.toFixed(2) + '"><div class="mkt-px-cell" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
-            '<div><div class="mkt-px">' + fmtMoney(mon) + '<small>/月</small></div>' +
-            '<div class="mkt-px-sub">' + fmtMoney(pi) + ' / ' + fmtMoney(po) + '</div></div></div></td>';
+        var stabV = r.stab != null ? r.stab : 100;
+        var isProbed = r.vl === "L2+" || r.vl === "L4+";
+        var isUnstable = (r.up != null && r.up < 92) || stabV < 75;
+        var isSlow = r.ms != null && r.ms > 3500;
+        var erStars = 3.9, erLbl = "公开参考", erTone = "blue";
+        if (isProbed && !isUnstable) {
+          var fastB = (r.ms != null && r.ms <= 1500) ? 0.2 : 0;
+          var scaleB = (r.tr && r.tr <= 500000) ? 0.1 : 0;
+          erStars = Math.min(4.9, Math.max(4.4, Math.round((4.3 + Math.max(0, Number(r.sc || 74) - 70) * 0.025 + fastB + scaleB) * 10) / 10));
+          erLbl = "实测靠谱"; erTone = "ok";
+        } else if (isUnstable) {
+          erStars = 2.9; erLbl = "近期波动"; erTone = "bad";
+        } else if (r.cg) {
+          var base = (r.tr && r.tr <= 500000) ? 3.9 : 3.6;
+          erStars = isSlow ? Math.max(3.1, Math.round((base - 0.3) * 10) / 10) : base;
+          erLbl = "留意分组"; erTone = "warn";
+        } else if (r.tr && r.tr <= 500000) {
+          erStars = 4.3; erLbl = "热门大站"; erTone = "blue";
+        } else if (isSlow) {
+          erStars = 3.5; erLbl = "接口偏慢"; erTone = "warn";
+        }
+        var erTd = '<td class="n" data-v="' + erStars.toFixed(1) + '"><button type="button" class="lb-er-btn" data-mkt-open="pop" data-dom="' + escH(r.d) + '"><span class="lb-er-st">★ ' + erStars.toFixed(1) + '</span><span class="lb-er-pill ' + erTone + '">' + erLbl + '</span></button></td>';
+
+        var fpSpec = [[0, "Claude"], [3, "GPT"], [4, "DeepSeek"]];
+        var fpLines = [], fpMons = [];
+        for (var k = 0; k < fpSpec.length; k++) {
+          var c = fsMap[fpSpec[k][0]];
+          if (!c) {
+            fpLines.push('<div class="lb-fp-row"><span class="lb-fp-k">' + fpSpec[k][1] + '</span><span class="lb-fp-na">未上架</span></div>');
+          } else {
+            var pi = Number(c[1]), po = Number(c[2]), pc = typeof c[3] === "number" ? c[3] : null;
+            var mon = window.RCPricing.monthlyEstimate(pi, po, pc) || 0.01;
+            fpMons.push(mon);
+            fpLines.push('<div class="lb-fp-row"><span class="lb-fp-k">' + fpSpec[k][1] + '</span><span class="lb-fp-v">' + fmtMoney(mon) + '<small>/月</small></span></div>');
+          }
         }
         var tp = r.tp;
-        var tpTop = (typeof tp === "number" && tp > 0)
-          ? ('<span class="mkt-ul' + (tp <= 2.5 ? ' ok' : '') + '">¥' + tp + ' = $1</span>' + (tp <= 2.5 ? ' <span class="mkt-sub-tag ok">折价充</span>' : ''))
-          : '<span class="mkt-ul mute">未公开</span>';
-        var grpSub = r.cg ? '<span class="mkt-sub-warn">⚠ 含低价组</span>' : '<span class="mkt-ksub">纯常规分组</span>';
-        var stabV = r.stab != null ? r.stab : 100;
+        var tpMeta = (typeof tp === "number" && tp > 0)
+          ? '<span class="' + (tp <= 2.5 ? 'lb-tp ok' : 'lb-tp') + '">充 ¥' + tp + '=$1' + (tp <= 2.5 ? ' 折价' : '') + '</span>'
+          : '<span class="lb-tp mute">充值未公开</span>';
+        var cavMeta = r.cg ? ' <span class="mkt-sub-warn">⚠特惠组</span>' : '';
+        var minMon = fpMons.length ? Math.min.apply(null, fpMons) : 999999;
+        var flagshipTd = '<td class="pr" data-v="' + minMon.toFixed(2) + '"><div class="lb-fp-stack" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' + fpLines.join("") + '<div class="lb-fp-foot">' + tpMeta + cavMeta + '</div></div></td>';
+
         var secTxt = fmtSecZh(r.ms);
-        var statusTd = "";
-        if (r.vl === "L2+" || r.vl === "L4+") {
-          var spTop = (secTxt ? ("首字 " + secTxt) : "已通过实测") + (r.tps ? (" · " + r.tps + " 字/秒") : "");
-          var spSub = r.chr != null ? ("真缓存 " + r.chr + "%") : "真实对话核验";
-          statusTd = '<td data-v="1"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><span class="mkt-ul ok">' + escH(spTop) + '</span><span class="mkt-ksub">' + escH(spSub) + '</span></div></td>';
-        } else if ((r.up != null && r.up < 95) || stabV < 80 || (r.ms != null && r.ms > 3000)) {
-          var warnTxt = (r.up != null && r.up < 95) ? ("近期掉线 (" + Math.round(r.up) + "%)") : (stabV < 80 ? ("近期涨价 (稳价 " + stabV + ")") : ("接口偏慢 " + secTxt));
-          statusTd = '<td data-v="3"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><span class="mkt-sub-warn">⚠ ' + escH(warnTxt) + '</span><span class="mkt-ksub">建议先小额试测</span></div></td>';
+        var stabTd = "";
+        if (isProbed) {
+          var spTop = secTxt ? ("首字 " + secTxt) : "实测稳定";
+          var spSub = (r.tps ? (r.tps + " 字/秒") : "真实对话核验") + (r.up != null ? (" · " + Math.round(r.up) + "%") : "");
+          stabTd = '<td data-v="1"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><span class="mkt-ul ok">' + escH(spTop) + '</span><span class="mkt-ksub">' + escH(spSub) + '</span></div></td>';
+        } else if ((r.up != null && r.up < 95) || stabV < 75 || isSlow) {
+          var warnTxt = (r.up != null && r.up < 95) ? ("近期掉线 " + Math.round(r.up) + "%") : (stabV < 75 ? ("近期涨价 (稳价 " + stabV + ")") : ("接口偏慢 " + secTxt));
+          stabTd = '<td data-v="3"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><span class="mkt-sub-warn">⚠ ' + escH(warnTxt) + '</span><span class="mkt-ksub">建议先小额试测</span></div></td>';
         } else {
-          statusTd = '<td data-v="2"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><span class="mkt-ksub" style="color:var(--ink2);font-weight:600">未实测' + (secTxt ? (" · 响应 " + secTxt) : "") + '</span><span class="mkt-ksub">点右侧可测 Key</span></div></td>';
+          var upLbl = r.up != null ? (Math.round(r.up) + "% 在线") : "接口正常";
+          stabTd = '<td data-v="2"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><span class="lb-st-ok">● ' + escH(upLbl) + '</span><span class="mkt-ksub">' + (secTxt ? ("响应 " + secTxt + " · ") : "") + '未实测对话</span></div></td>';
         }
+
+        var cacheTd = "";
+        if (r.chr != null) {
+          var cp = Math.max(0, Math.min(100, Math.round(r.chr)));
+          cacheTd = '<td class="n" data-v="' + (1000 + cp) + '"><div class="lb-cache-box"><div class="lb-cache-top ok"><span>真缓存</span><b>' + cp + '%</b></div><div class="lb-cache-bar"><i class="ok" style="width:' + cp + '%"></i></div><span class="mkt-ksub">对话实测</span></div></td>';
+        } else if (typeof r.cc === "number" && r.cc > 0) {
+          var cc = Math.max(0, Math.min(100, Math.round(r.cc)));
+          cacheTd = '<td class="n" data-v="' + cc + '"><div class="lb-cache-box"><div class="lb-cache-top"><span>支持缓存</span><b>' + cc + '%</b></div><div class="lb-cache-bar"><i class="' + (cc >= 80 ? 'blue' : 'mute') + '" style="width:' + cc + '%"></i></div><span class="mkt-ksub">公开缓存价</span></div></td>';
+        } else {
+          cacheTd = '<td class="n" data-v="-1"><span class="mkt-ul mute">未公开</span><div class="mkt-ksub">未标缓存价</div></td>';
+        }
+
+        var scaleTd = "";
+        if (r.tr && r.tr > 0) {
+          var trTxt = r.tr >= 10000 ? (r.tr < 1000000 ? ("Top " + (r.tr / 10000).toFixed(1) + "万") : ("Top " + Math.round(r.tr / 10000) + "万")) : ("Top " + Number(r.tr).toLocaleString());
+          scaleTd = '<td class="n" data-v="' + r.tr + '"><span class="' + (r.tr <= 100000 ? 'mkt-ul blue' : 'mkt-ul') + '">' + escH(trTxt) + '</span><div class="mkt-ksub">全球热度榜</div></td>';
+        } else {
+          scaleTd = '<td class="n" data-v="99999999"><span class="mkt-ul mute">小众站</span><div class="mkt-ksub">未进百万榜</div></td>';
+        }
+
         var isCmp = readGlobalCmp().indexOf(r.d) !== -1;
         var hasAnth = typeof r.ep === "string" && r.ep.indexOf("a") !== -1;
-        var capHtml = (hasAnth ? '<span class="rtag pure">Claude Code</span>' : '') + (r.fc && r.fc.indexOf("free") !== -1 ? '<span class="rtag free">免费试</span>' : '');
+        var capHtml = (hasAnth ? '<span class="rtag pure">CC</span>' : '') + (r.fc && r.fc.indexOf("free") !== -1 ? '<span class="rtag free">免费试</span>' : '');
         return '<tr>' +
           '<td class="n st-rk" data-v="' + rankNum + '" data-f="' + escH(r.fc || "") + '">' + rankNum + '</td>' +
           '<td class="st" data-dom="' + escH(r.d) + '" data-v="' + escH(r.d) + '">' +
@@ -5300,10 +5350,8 @@
           '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
           '<button type="button" class="mkt-rev-btn ' + revBadgeText(r.d).cls + '" data-mkt-open="rev" data-dom="' + escH(r.d) + '" data-rev-dom="' + escH(r.d) + '">' + escH(revBadgeText(r.d).txt) + '</button>' +
           '<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '">i</button></div>' +
-          '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (r.vl === "L2+" ? ' · <span class="mkt-sub-tag ok">已实测</span>' : '') + (r.cg ? ' <span class="mkt-sub-warn" tabindex="0" data-tip="含低价特惠或逆向分组，下单前请核对分组名">含低价组</span>' : '') + (capHtml ? '<span class="rtags">' + capHtml + '</span>' : '') + '</div></div></div></td>' +
-          flagTd(0) + flagTd(3) + flagTd(4) +
-          '<td class="n" data-v="' + (typeof tp === "number" && tp > 0 ? tp : 999999) + '">' + tpTop + '<div style="margin-top:2px">' + grpSub + '</div></td>' +
-          statusTd +
+          '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · <b class="lb-mc">' + (r.mc || 0) + '款模型</b>' + (capHtml ? '<span class="rtags">' + capHtml + '</span>' : '') + '</div></div></div></td>' +
+          erTd + flagshipTd + stabTd + cacheTd + scaleTd +
           '<td class="cmp"><div class="mkt-acts">' +
           '<button type="button" class="mkt-abtn brw" data-mini-browse="' + escH(r.d) + '" data-mini-name="' + escH(nm) + '" title="站内小窗打开登录并监控">开窗</button>' +
           '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(r.d) + '">测Key</button>' +

@@ -27,7 +27,7 @@ class V2IngestContractTests(unittest.TestCase):
                 "alpha.test", "AlphaRelay", 74.0, "B", 1, "active", 0, None,
                 100.0, 520, 890, "llllllllllll", 15000, 420, 100, 35.0, 85.0, 1.0,
                 "L0", None, None, None, 2, 1, 0, 1, 0,
-                1, 13.31, 2.09, 10.4, None, None, None, 2.79, 0.5, 2.0,
+                1, 100, 13.31, 2.09, 10.4, None, None, None, 2.79, 0.5, 2.0,
                 "100,90,95,80,85,100,95", p_hash, now_iso, now_iso,
             )
             det_row = (

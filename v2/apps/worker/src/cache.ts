@@ -14,13 +14,15 @@ export async function getDataVersion(db: D1Database): Promise<string> {
   }
 }
 
+const API_SCHEMA_VERSION = "s2";
+
 export async function cachedJson<T>(
   c: Context<{ Bindings: Env }>,
   ttlSeconds: number,
   swrSeconds: number,
   compute: () => Promise<T>,
 ): Promise<Response> {
-  const ver = await getDataVersion(c.env.DB);
+  const ver = `${API_SCHEMA_VERSION}:${await getDataVersion(c.env.DB)}`;
   const url = new URL(c.req.url);
   url.searchParams.set("__v", ver);
   const cacheKey = new Request(url.toString(), { method: "GET" });

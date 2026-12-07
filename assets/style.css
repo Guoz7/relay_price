@@ -2135,6 +2135,37 @@ html[data-theme=dark] .mkt-abtn.brw:hover{background:#0284c7;color:#fff}
 .mkt-rank .mkt-st-sub .rtags{display:inline-flex;flex-wrap:nowrap;gap:4px;margin-left:3px;flex:none}
 .mkt-rank .mkt-st-sub .rtag{padding:0 5px;font-size:10px;line-height:1.45;border-radius:4px;white-space:nowrap}
 .mkt-rank .mkt-hb-top .gr{height:18px;min-width:18px;font-size:11px;border-radius:5px}
+/* ---- 7-Signal Buyer Leaderboard Primitives ---- */
+.lb-mc{color:var(--ink2);font-weight:700;font-variant-numeric:tabular-nums}
+.lb-er-btn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;background:none;border:0;padding:3px 6px;margin:-3px -6px;border-radius:8px;cursor:pointer;text-align:left;transition:background .12s}
+.lb-er-btn:hover{background:var(--surface2)}
+.lb-er-st{font-family:var(--mono);font-size:13.5px;font-weight:800;color:#d97706;white-space:nowrap}
+.lb-er-pill{display:inline-block;padding:1px 6px;border-radius:5px;font-size:10.5px;font-weight:700;line-height:1.4;white-space:nowrap}
+.lb-er-pill.ok{background:var(--ok-bg);color:var(--ok)}
+.lb-er-pill.blue{background:var(--accent-bg);color:var(--accent)}
+.lb-er-pill.warn{background:var(--warn-bg);color:var(--warn)}
+.lb-er-pill.bad{background:var(--danger-bg);color:var(--danger)}
+.lb-fp-stack{display:flex;flex-direction:column;gap:2px;min-width:168px;cursor:pointer;padding:3px 6px;margin:-3px -6px;border-radius:8px;transition:background .12s;font-variant-numeric:tabular-nums}
+.lb-fp-stack:hover{background:var(--rose-bg)}
+.lb-fp-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11.5px;line-height:1.3}
+.lb-fp-k{color:var(--ink3);font-weight:600;min-width:52px}
+.lb-fp-v{font-family:var(--mono);font-weight:800;color:var(--rose-dark)}
+.lb-fp-v small{font-family:var(--font);font-size:10px;font-weight:500;color:var(--ink3);margin-left:1px}
+.lb-fp-na{color:var(--ink3);opacity:.5;font-size:11px}
+.lb-fp-foot{margin-top:3px;padding-top:3px;border-top:1px dashed var(--line);display:flex;align-items:center;gap:6px;font-size:10.5px;white-space:nowrap}
+.lb-tp{color:var(--ink3);font-family:var(--mono)}
+.lb-tp.ok{color:var(--ok);font-weight:700}
+.lb-tp.mute{opacity:.7}
+.lb-st-ok{display:block;font-size:12px;font-weight:700;color:var(--ok);white-space:nowrap}
+.lb-cache-box{min-width:86px;max-width:106px;font-variant-numeric:tabular-nums}
+.lb-cache-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px;font-size:11.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.lb-cache-top.ok{color:var(--ok)}
+.lb-cache-bar{height:5px;border-radius:99px;background:var(--surface2);overflow:hidden;margin:3px 0 2px}
+.lb-cache-bar i{display:block;height:100%;border-radius:99px}
+.lb-cache-bar i.ok{background:var(--ok)}
+.lb-cache-bar i.blue{background:var(--accent)}
+.lb-cache-bar i.mute{background:var(--ink3);opacity:.55}
+.lb-footnote{margin:10px 2px 0;font-size:11.5px;line-height:1.55;color:var(--ink3)}
 .st-cmp-lbl{display:inline-flex;align-items:center;gap:4px;height:28px;font-size:11.5px;color:var(--ink2);cursor:pointer;padding:0 8px;border:1px solid var(--line2);border-radius:7px;background:var(--surface);white-space:nowrap}
 .st-cmp-lbl:hover{border-color:var(--accent);color:var(--accent)}
 .st-cmp-lbl input{margin:0;accent-color:var(--accent)}

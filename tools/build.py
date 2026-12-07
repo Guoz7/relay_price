@@ -799,6 +799,8 @@ def build_station_index(
             entry["al"] = aliases[:4]
         if tr_rank is not None:
             entry["tr"] = tr_rank
+        if isinstance(st.get("cache_read_coverage"), (int, float)):
+            entry["cc"] = int(round(st["cache_read_coverage"]))
         if it.get("shared_host"):
             entry["sh"] = str(it["shared_host"])
         if stab.get("label") and int(stab.get("stability_score", 100)) < 100:
@@ -3275,6 +3277,45 @@ def _dims_tip(sc: S.StationScore) -> str:
     return "分项：" + " · ".join(parts)
 
 
+def _easy_rating(
+    score_total: float,
+    vl: str,
+    up: float | None,
+    ms_v: float | None,
+    sb_v: int,
+    tr_rank: int | None,
+    has_cav: bool,
+) -> tuple[float, str, str, str]:
+    """Beginner-friendly 5-star rating & 4-char consumer verdict (mirrors v2 buildEasyRating)."""
+    is_probed = vl in ("L2+", "L4+")
+    is_unstable = (up is not None and up < 92) or sb_v < 75
+    is_slow = isinstance(ms_v, (int, float)) and ms_v > 3500
+    if is_probed and not is_unstable:
+        fast_bonus = 0.2 if (isinstance(ms_v, (int, float)) and ms_v <= 1500) else 0.0
+        scale_bonus = 0.1 if (tr_rank and tr_rank <= 500_000) else 0.0
+        stars = min(4.9, max(4.4, round(4.3 + max(0.0, score_total - 70.0) * 0.025 + fast_bonus + scale_bonus, 1)))
+        return stars, "实测靠谱", "ok", "已通过真实对话实测，速度和真伪均有实测记录"
+    if is_unstable:
+        return 2.9, "近期波动", "bad", "近期出现掉线或大幅涨价记录，建议先小额试用"
+    if has_cav:
+        base = 3.9 if (tr_rank and tr_rank <= 500_000) else 3.6
+        stars = max(3.1, round(base - 0.3, 1)) if is_slow else base
+        return stars, "留意分组", "warn", "含低价特惠或逆向分组，下单前务必核对所选分组"
+    if tr_rank and tr_rank <= 500_000:
+        return 4.3, "热门大站", "blue", "全球访问量靠前且纯常规分组（未人工发对话实测）"
+    if is_slow:
+        return 3.5, "接口偏慢", "warn", "公开接口响应偏慢，建议先带 Key 实测"
+    return 3.9, "公开参考", "blue", "基于公开报价与接口巡检评估，建议带 Key 实测后再大额充值"
+
+
+def _fmt_scale_zh(tr_rank: int | None) -> str:
+    if not tr_rank or tr_rank <= 0:
+        return "小众站"
+    if tr_rank >= 10_000:
+        return f"Top {tr_rank / 10_000:.1f}万" if tr_rank < 1_000_000 else f"Top {round(tr_rank / 10_000)}万"
+    return f"Top {int(tr_rank):,}"
+
+
 def station_rank_table(
     stations, by_station, now, limit: int | None = None, compact: bool = False,
     intel: dict[str, Any] | None = None, stability_map: dict[str, Any] | None = None,
@@ -3351,63 +3392,102 @@ def station_rank_table(
         ctags = st.get("ctags") or []
         cap_chips: list[str] = []
         if "anthropic" in eps_set:
-            cap_chips.append('<span class="rtag pure">Claude Code</span>')
+            cap_chips.append('<span class="rtag pure">CC</span>')
         if "free" in CM.tag_facets(ctags):
             cap_chips.append('<span class="rtag free">免费试</span>')
         fav_attrs = (f' data-dom="{E(dom)}" data-name="{E(nm[:24])}" data-g="{E(sc.grade)}"'
                      f' data-disc="{E(CM.fmt_discount_short(off))}" data-up="{"" if up is None else f"{up:.0f}"}"')
+        mc_chip = f' · <b class="lb-mc">{n_models}款模型</b>'
         name_cell = UC.station_cell(
-            dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"], n_groups=n_grps, has_cav=bool(n_cav),
-            sub_extra=(f'<span class="rtags">{"".join(cap_chips)}</span>' if cap_chips else ""),
+            dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"], n_groups=None, has_cav=False,
+            sub_extra=mc_chip + (f'<span class="rtags">{"".join(cap_chips)}</span>' if cap_chips else ""),
             include_score=False, include_rev=True, include_pop=True, td_attrs=fav_attrs,
         )
-        fcells = {c[0]: c for c in CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)}
+        tr_rank = S.best_traffic_rank(it)
+        ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
+        er_stars, er_lbl, er_tone, er_hint = _easy_rating(sc.total, vt["vl"], up, ms_v, sb_v, tr_rank, bool(n_cav))
+        er_td = (
+            f'<td class="n" data-v="{er_stars:.1f}"><button type="button" class="lb-er-btn" '
+            f'data-mkt-open="pop" data-dom="{E(dom)}" title="{E(er_hint)}（点击看 7 项明细）">'
+            f'<span class="lb-er-st">★ {er_stars:.1f}</span>'
+            f'<span class="lb-er-pill {er_tone}">{E(er_lbl)}</span></button></td>'
+        )
 
-        def _flagship_td(mid: int) -> str:
+        fcells = {c[0]: c for c in CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)}
+        fp_lines: list[str] = []
+        fp_mons: list[float] = []
+        for mid, lbl in ((0, "Claude"), (3, "GPT"), (4, "DeepSeek")):
             c = fcells.get(mid)
             if not c:
-                return '<td class="pr" data-v="999999"><span class="muted">未上架</span></td>'
-            pi, po = float(c[1]), float(c[2])
-            pc = float(c[3]) if len(c) > 3 and isinstance(c[3], (int, float)) else None
-            mon = PM.monthly_estimate_cny(pi, po, pc) or 0.01
-            return (
-                f'<td class="pr" data-v="{mon:.2f}"><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0">'
-                f'<div><div class="mkt-px">{money(mon)}<small>/月</small></div>'
-                f'<div class="mkt-px-sub">{money(pi)} / {money(po)}</div></div></div></td>'
-            )
-
-        c_td = _flagship_td(0)  # claude-sonnet-5-5
-        g_td = _flagship_td(3)  # gpt-6.1-sol
-        d_td = _flagship_td(4)  # deepseek-v4.1-flash
-
+                fp_lines.append(f'<div class="lb-fp-row"><span class="lb-fp-k">{lbl}</span><span class="lb-fp-na">未上架</span></div>')
+            else:
+                pi, po = float(c[1]), float(c[2])
+                pc = float(c[3]) if len(c) > 3 and isinstance(c[3], (int, float)) else None
+                mon = PM.monthly_estimate_cny(pi, po, pc) or 0.01
+                fp_mons.append(mon)
+                fp_lines.append(
+                    f'<div class="lb-fp-row"><span class="lb-fp-k">{lbl}</span>'
+                    f'<span class="lb-fp-v">{money(mon)}<small>/月</small></span></div>'
+                )
         if isinstance(tp, (int, float)) and tp > 0:
             is_disc = tp <= 2.5
-            tp_cls = "mkt-ul ok" if is_disc else "mkt-ul"
-            tp_tag = ' <span class="mkt-sub-tag ok">折价充</span>' if is_disc else ""
-            tp_top = f'<span class="{tp_cls}">¥{tp:g} = $1</span>{tp_tag}'
-            tp_sort = f"{tp:.3f}"
+            tp_meta = f'<span class="{"lb-tp ok" if is_disc else "lb-tp"}">充 ¥{tp:g}=$1{" 折价" if is_disc else ""}</span>'
         else:
-            tp_top = '<span class="mkt-ul mute">未公开</span>'
-            tp_sort = "999999"
-        grp_sub = '<span class="mkt-sub-warn">⚠ 含低价组</span>' if n_cav else '<span class="mkt-ksub">纯常规分组</span>'
-        topup_td = f'<td class="n" data-v="{tp_sort}">{tp_top}<div style="margin-top:2px">{grp_sub}</div></td>'
+            tp_meta = '<span class="lb-tp mute">充值未公开</span>'
+        cav_meta = ' <span class="mkt-sub-warn" title="含低价特惠或逆向分组，下单前核对分组名">⚠特惠组</span>' if n_cav else ""
+        min_mon = min(fp_mons) if fp_mons else 999999.0
+        flagship_td = (
+            f'<td class="pr" data-v="{min_mon:.2f}"><div class="lb-fp-stack" data-mkt-open="price" '
+            f'data-dom="{E(dom)}" role="button" tabindex="0">'
+            f'{"".join(fp_lines)}<div class="lb-fp-foot">{tp_meta}{cav_meta}</div></div></td>'
+        )
 
-        ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
         if vt["vl"] in ("L2+", "L4+"):
-            sp_top = (f'首字 {UC.fmt_sec_zh(vt["ms"])}' if vt["ms"] else "已通过实测") + (f' · {vt["tps"]} 字/秒' if vt["tps"] else "")
-            sp_sub = f'真缓存 {vt["chr"]}%' if vt["chr"] is not None else "真实对话核验"
-            status_td = f'<td data-v="1"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-ul ok">{E(sp_top)}</span><span class="mkt-ksub">{E(sp_sub)}</span></div></td>'
-        elif (up is not None and up < 95) or sb_v < 80 or (isinstance(ms_v, (int, float)) and ms_v > 3000):
-            warn_lbl = (f"近期掉线 ({up:.0f}%)" if (up is not None and up < 95) else (f"近期涨价 (稳价 {sb_v})" if sb_v < 80 else f"接口偏慢 {UC.fmt_sec_zh(ms_v)}"))
-            status_td = f'<td data-v="3"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-sub-warn">⚠ {E(warn_lbl)}</span><span class="mkt-ksub">建议先小额试测</span></div></td>'
+            sp_top = (f'首字 {UC.fmt_sec_zh(vt["ms"])}' if vt["ms"] else "实测稳定")
+            sp_sub = (f'{vt["tps"]} 字/秒' if vt["tps"] else "真实对话核验") + (f' · {up:.0f}%' if up is not None else "")
+            stab_td = f'<td data-v="1"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-ul ok">{E(sp_top)}</span><span class="mkt-ksub">{E(sp_sub)}</span></div></td>'
+        elif (up is not None and up < 95) or sb_v < 75 or (isinstance(ms_v, (int, float)) and ms_v > 3500):
+            warn_lbl = (f"近期掉线 {up:.0f}%" if (up is not None and up < 95) else (f"近期涨价 (稳价 {sb_v})" if sb_v < 75 else f"接口偏慢 {UC.fmt_sec_zh(ms_v)}"))
+            stab_td = f'<td data-v="3"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-sub-warn">⚠ {E(warn_lbl)}</span><span class="mkt-ksub">建议先小额试测</span></div></td>'
         else:
+            up_lbl = f"{up:.0f}% 在线" if up is not None else "接口正常"
             sec_s = UC.fmt_sec_zh(ms_v)
-            status_td = f'<td data-v="2"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-ksub" style="color:var(--ink2);font-weight:600">未实测{(" · 响应 " + sec_s) if sec_s else ""}</span><span class="mkt-ksub">点右侧可测 Key</span></div></td>'
+            stab_td = f'<td data-v="2"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="lb-st-ok">● {E(up_lbl)}</span><span class="mkt-ksub">{("响应 " + sec_s + " · ") if sec_s else ""}未实测对话</span></div></td>'
+
+        cc_v = st.get("cache_read_coverage")
+        if vt["chr"] is not None:
+            pct = max(0, min(100, int(round(vt["chr"]))))
+            cache_td = (
+                f'<td class="n" data-v="{1000 + pct}"><div class="lb-cache-box" title="真实发对话实测测得的 Prompt 缓存命中率">'
+                f'<div class="lb-cache-top ok"><span>真缓存</span><b>{pct}%</b></div>'
+                f'<div class="lb-cache-bar"><i class="ok" style="width:{pct}%"></i></div>'
+                f'<span class="mkt-ksub">对话实测</span></div></td>'
+            )
+        elif isinstance(cc_v, (int, float)) and cc_v > 0:
+            pct = max(0, min(100, int(round(cc_v))))
+            bar_cls = "blue" if pct >= 80 else "mute"
+            cache_td = (
+                f'<td class="n" data-v="{pct}"><div class="lb-cache-box" title="公开价目中 {pct}% 的常规模型支持 Prompt 缓存计费（非实测命中率）">'
+                f'<div class="lb-cache-top"><span>支持缓存</span><b>{pct}%</b></div>'
+                f'<div class="lb-cache-bar"><i class="{bar_cls}" style="width:{pct}%"></i></div>'
+                f'<span class="mkt-ksub">公开缓存价</span></div></td>'
+            )
+        else:
+            cache_td = '<td class="n" data-v="-1"><span class="mkt-ul mute">未公开</span><div class="mkt-ksub">未标缓存价</div></td>'
+
+        if tr_rank and tr_rank > 0:
+            sc_cls = "mkt-ul blue" if tr_rank <= 100_000 else "mkt-ul"
+            scale_td = (
+                f'<td class="n" data-v="{tr_rank}" title="全球独立访问热度排名 #{int(tr_rank):,}（Tranco/Umbrella）；中转站不公开真实总 Token 量，以此客观反映规模">'
+                f'<span class="{sc_cls}">{E(_fmt_scale_zh(tr_rank))}</span><div class="mkt-ksub">全球热度榜</div></td>'
+            )
+        else:
+            scale_td = '<td class="n" data-v="99999999"><span class="mkt-ul mute">小众站</span><div class="mkt-ksub">未进百万榜</div></td>'
 
         act_cell = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=False, show_vault=False, cmp_checkbox=True, td_cls="cmp")
         rows.append(
             f'<tr><td class="n st-rk" data-v="{i}" data-f="{station_facets(st, sc, sb, days, it)}">{i}</td>'
-            f'{name_cell}{c_td}{g_td}{d_td}{topup_td}{status_td}{act_cell}</tr>'
+            f'{name_cell}{er_td}{flagship_td}{stab_td}{cache_td}{scale_td}{act_cell}</tr>'
         )
     if compact:
         head = ('<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable rank"><thead><tr>'
@@ -3419,14 +3499,18 @@ def station_rank_table(
     full_head = (
         '<div class="mkt-tbl-wrap mkt-rank"><table class="qt sortable rank" id="st-rank-tbl"><thead><tr>'
         '<th data-type="n"><button type="button">#</button></th>'
-        '<th data-type="s"><button type="button">站点与核心能力</button></th>'
-        '<th data-type="n"><button type="button">Claude Sonnet</button></th>'
-        '<th data-type="n"><button type="button">GPT-6.1 Sol</button></th>'
-        '<th data-type="n"><button type="button">DeepSeek V4.1</button></th>'
-        '<th data-type="n"><button type="button">充值比例 / 分组</button></th>'
-        '<th data-type="n"><button type="button">实测与异常状态</button></th>'
+        '<th data-type="s"><button type="button">站点 · 模型数 · 评论</button></th>'
+        '<th data-type="n" data-first="desc"><button type="button">小白评分</button></th>'
+        '<th data-type="n"><button type="button">旗舰实付价</button></th>'
+        '<th data-type="n"><button type="button">稳定性</button></th>'
+        '<th data-type="n" data-first="desc"><button type="button">缓存率</button></th>'
+        '<th data-type="n" title="基于 Tranco / Umbrella 全球访问排名（中转站不公开总 Token 消耗量，以此客观反映站点规模）"><button type="button">热度规模</button></th>'
         '<th class="cmp" scope="col" style="text-align:right">操作 / 对比</th>'
         '</tr></thead><tbody>'
+    )
+    footnote = (
+        '<p class="lb-footnote">口径说明：① 中转站普遍不公开平台总 Token 消耗量，本站不虚构假 Token 数字，'
+        '「热度规模」以 Tranco / Umbrella 全球访问排名客观反映站点体量；②「缓存率」严格区分实测「真缓存命中率」与公开价目「支持缓存覆盖率」。</p>'
     )
     if use_index_tail and total_items > len(rows):
         rem = total_items - len(rows)
@@ -3436,8 +3520,9 @@ def station_rank_table(
             + f'<button type="button" class="btn sm" data-st-idx-step="100">按需加载更多（剩余 {rem} 家站点）→</button>'
             + f'<button type="button" class="btn sm" data-st-idx-all="1">加载全部 {total_items} 家站点</button>'
             + '</div>'
+            + footnote
         )
-    return _progressive_table(full_head, rows, "</tbody></table></div>", table_id="st-rank-tbl", initial=120, unit="家站点")
+    return _progressive_table(full_head, rows, "</tbody></table></div>" + footnote, table_id="st-rank-tbl", initial=120, unit="家站点")
 
 
 def model_list(items: list[tuple[str, dict[str, Any]]], stations, benchmarks: dict[str, Any] | None = None) -> str:

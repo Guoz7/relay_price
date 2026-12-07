@@ -302,25 +302,37 @@ export interface LeaderboardQuote {
   outCny: number | null;
 }
 
+export interface EasyRating {
+  stars: number;
+  label: string;
+  tone: "ok" | "blue" | "warn" | "bad";
+  hint: string;
+}
+
 export interface LeaderboardRow {
   domain: string;
   name: string;
   grade: string;
   score: number;
+  easyRating: EasyRating;
   verifLevel: string;
   verifTps: number | null;
   verifTtftMs: number | null;
   verifCacheRate: number | null;
+  cacheCoverage: number | null;
   uptime30d: number | null;
   medianMs: number | null;
   stabilityScore: number;
+  trafficRank: number | null;
   topupPrice: number | null;
   offPct: number | null;
+  modelCount: number;
+  groupCount: number;
   hasFree: boolean;
   hasWebChat: boolean;
   hasCaveatGroups: boolean;
   hasAnthropic: boolean;
-  groupCount: number;
+  dims: number[];
   reviewCount: number;
   reviewAvg: number | null;
   claude: LeaderboardQuote | null;
@@ -333,8 +345,8 @@ export interface LeaderboardResponse {
   summary: {
     totalStations: number;
     verifiedCount: number;
-    claudeCodeCount: number;
-    discountTopupCount: number;
+    rankedScaleCount: number;
+    cacheReadyCount: number;
   };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];
@@ -346,6 +358,7 @@ export function fetchLeaderboard(opts: {
   onlyClean?: boolean;
   onlyFree?: boolean;
   onlyClaudeCode?: boolean;
+  onlyCache?: boolean;
   q?: string;
   page?: number;
 }) {
@@ -355,6 +368,7 @@ export function fetchLeaderboard(opts: {
   if (opts.onlyClean) qs.set("onlyClean", "1");
   if (opts.onlyFree) qs.set("onlyFree", "1");
   if (opts.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
+  if (opts.onlyCache) qs.set("onlyCache", "1");
   if (opts.q) qs.set("q", opts.q);
   qs.set("page", String(opts.page || 1));
   return fetchJson<LeaderboardResponse>(`${API_BASE}/leaderboard?${qs.toString()}`);

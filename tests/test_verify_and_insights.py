@@ -304,9 +304,11 @@ class VerifyAndInsightsTests(unittest.TestCase):
         html = B.station_rank_table(stations, {}, datetime(2026, 11, 27, tzinfo=timezone.utc),
                                     intel={"a.test": {"domain_age_days": 800}}, stability_map=stab)
         self.assertIn('table class="qt sortable rank"', html)
-        for head in ("站点与核心能力", "Claude Sonnet", "GPT-6.1 Sol", "DeepSeek V4.1", "充值比例 / 分组", "实测与异常状态"):
+        for head in ("站点 · 模型数 · 评论", "小白评分", "旗舰实付价", "稳定性", "缓存率", "热度规模"):
             self.assertIn(f'<button type="button">{head}</button>', html)
         self.assertIn("近期涨价", html)
+        self.assertIn("★ ", html)
+        self.assertIn("款模型", html)
         self.assertNotIn(">防暗涨<", html)
         self.assertNotIn("30日价格", html)
         self.assertEqual(html.count("<tr>"), html.count("</tr>"))
@@ -418,8 +420,10 @@ class VerifyAndInsightsTests(unittest.TestCase):
         stations = {"a.test": self._seven_station(), "b.test": self._station("b.test")}
         html = B.station_rank_table(stations, {}, datetime(2026, 11, 27, tzinfo=timezone.utc))
         self.assertNotIn('<button type="button">纯净</button>', html)
-        self.assertIn('<button type="button">Claude Sonnet</button>', html)
-        self.assertIn('<button type="button">充值比例 / 分组</button>', html)
+        self.assertIn('<button type="button">小白评分</button>', html)
+        self.assertIn('<button type="button">旗舰实付价</button>', html)
+        self.assertIn('<button type="button">缓存率</button>', html)
+        self.assertIn('<button type="button">热度规模</button>', html)
         self.assertIn('未上架', html)
         self.assertEqual(html.count("<tr>"), html.count("</tr>"))
         # Compact Top-10 table keeps 1-decimal score + dimension tooltip
