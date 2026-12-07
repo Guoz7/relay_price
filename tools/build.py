@@ -302,7 +302,7 @@ def load_closed_stations(cfg: dict[str, Any], priced_stations: dict[str, dict[st
 
 
 def load_run_stats(now: datetime, days: int = 30) -> dict[str, dict[str, Any]]:
-    """Per-domain attempts / successes / latencies from fetch-run logs in the last `days` days."""
+    """Per-domain attempts / successes / latencies from fetch-run logs + timeseries ledger in the last `days` days."""
     out: dict[str, dict[str, Any]] = defaultdict(lambda: {"attempts": 0, "successes": 0, "ms": []})
     cutoff = now - timedelta(days=days)
     for f in sorted(RUNS.glob("*.json")):
@@ -320,6 +320,37 @@ def load_run_stats(now: datetime, days: int = 30) -> dict[str, dict[str, Any]]:
                 r["successes"] += 1
                 if isinstance(e.get("elapsed_ms"), (int, float)):
                     r["ms"].append(float(e["elapsed_ms"]))
+    # Merge compacted 30-day timeseries ledger when running against real DATA/fetch-runs (pruned after compaction)
+    ts_path = DATA / "timeseries.json.gz"
+    if RUNS == DATA / "fetch-runs" and ts_path.exists():
+        try:
+            with gzip.open(ts_path, "rt", encoding="utf-8") as fh:
+                doc = json.load(fh)
+            series_map = doc.get("s") if isinstance(doc, dict) else None
+            if isinstance(series_map, dict):
+                cutoff_iso = cutoff.strftime("%Y-%m-%dT%H:%M")
+                for dom, pts in series_map.items():
+                    if not isinstance(pts, list) or not pts:
+                        continue
+                    att, succ, ms_list = 0, 0, []
+                    for pt in pts:
+                        if not isinstance(pt, list) or len(pt) < 2:
+                            continue
+                        ts_s = str(pt[0] or "")
+                        if ts_s and ts_s < cutoff_iso:
+                            continue
+                        ok_v = pt[1]
+                        if ok_v not in (0, 1):
+                            continue
+                        att += 1
+                        if ok_v == 1:
+                            succ += 1
+                            if len(pt) > 2 and isinstance(pt[2], (int, float)) and pt[2] > 0:
+                                ms_list.append(float(pt[2]))
+                    if att > out[dom]["attempts"]:
+                        out[dom] = {"attempts": att, "successes": succ, "ms": ms_list}
+        except Exception:
+            pass
     return out
 
 
@@ -3289,12 +3320,14 @@ def _easy_rating(
     """Beginner-friendly 5-star rating & 4-char consumer verdict (mirrors v2 buildEasyRating)."""
     is_probed = vl in ("L2+", "L4+")
     is_unstable = (up is not None and up < 92) or sb_v < 75
-    is_slow = isinstance(ms_v, (int, float)) and ms_v > 3500
+    is_slow = isinstance(ms_v, (int, float)) and ms_v > 3000
     if is_probed and not is_unstable:
+        if is_slow:
+            return 3.6, "实测偏慢", "warn", "虽有外部真伪核验，但近期响应偏慢，建议先小额试用"
         fast_bonus = 0.2 if (isinstance(ms_v, (int, float)) and ms_v <= 1500) else 0.0
         scale_bonus = 0.1 if (tr_rank and tr_rank <= 500_000) else 0.0
         stars = min(4.9, max(4.4, round(4.3 + max(0.0, score_total - 70.0) * 0.025 + fast_bonus + scale_bonus, 1)))
-        return stars, "实测靠谱", "ok", "已通过真实对话实测，速度和真伪均有实测记录"
+        return stars, "实测靠谱", "ok", "已通过真实对话实测，速度和稳定性均有记录"
     if is_unstable:
         return 2.9, "近期波动", "bad", "近期出现掉线或大幅涨价记录，建议先小额试用"
     if has_cav:

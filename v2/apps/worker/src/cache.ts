@@ -14,7 +14,7 @@ export async function getDataVersion(db: D1Database): Promise<string> {
   }
 }
 
-const API_SCHEMA_VERSION = "s2";
+const API_SCHEMA_VERSION = "s3";
 
 export async function cachedJson<T>(
   c: Context<{ Bindings: Env }>,

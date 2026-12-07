@@ -360,19 +360,33 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
 
         dims_compact = ",".join(str(int(round(d["score"]))) for d in dims)
 
-        def _best_std(target_slug: str) -> tuple[float | None, float | None, float | None]:
+        def _is_flat_placeholder(pi: float | None, po: float | None, pc: float | None) -> bool:
+            """Detect broken flat completion_ratio=1 upstream configs (e.g. Claude in==out==cache)."""
+            if pi is None or po is None or pi <= 0:
+                return False
+            if abs(po - pi) / pi < 0.05:
+                if pc is not None and pc > 0 and abs(pc - pi) / pi < 0.05:
+                    return True
+                return True
+            return False
+
+        def _best_std(target_slug: str, *, reject_flat: bool = False) -> tuple[float | None, float | None, float | None]:
             cands = [
                 r for r in q_rows
                 if r[1] == target_slug and r[2] == "standard" and r[5] == "token" and r[13] == 0 and r[10] is not None
+                and not (reject_flat and _is_flat_placeholder(r[6], r[7], r[8]))
             ]
             if not cands:
                 return (None, None, None)
             best = min(cands, key=lambda r: float(r[10]))
             return (best[10], best[6], best[7])
 
-        c_mon, c_in, c_out = _best_std(model_slug_by_canon.get("claude-sonnet-5-5", "claude-sonnet-5-5"))
-        g_mon, g_in, g_out = _best_std(model_slug_by_canon.get("gpt-6.1-sol", "gpt-6.1-sol"))
+        c_mon, c_in, c_out = _best_std(model_slug_by_canon.get("claude-sonnet-5-5", "claude-sonnet-5-5"), reject_flat=True)
+        g_mon, g_in, g_out = _best_std(model_slug_by_canon.get("gpt-6.1-sol", "gpt-6.1-sol"), reject_flat=True)
         d_mon, d_in, d_out = _best_std(model_slug_by_canon.get("deepseek-v4.1-flash", "deepseek-v4.1-flash"))
+        # If DeepSeek also equals broken flat placeholder pricing (in==out==cache), quarantine it too
+        if d_in is not None and d_out is not None and d_in > 0 and abs(d_out - d_in) / d_in < 0.05 and c_mon is None and g_mon is None:
+            d_mon, d_in, d_out = (None, None, None)
         has_anthropic = 1 if "anthropic" in list(st.get("endpoints") or []) else 0
         std_tok_mods = {r[1] for r in q_rows if r[2] == "standard" and r[5] == "token" and r[13] == 0}
         cached_tok_mods = {r[1] for r in q_rows if r[2] == "standard" and r[5] == "token" and r[13] == 0 and r[8] is not None and float(r[8]) > 0}
@@ -488,6 +502,7 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     con.execute("PRAGMA journal_mode = WAL;")
     con.execute("PRAGMA synchronous = NORMAL;")
     con.execute("PRAGMA temp_store = MEMORY;")
+    con.execute("PRAGMA cache_size = -64000;")
     con.executescript(SCHEMA_SQL_PATH.read_text(encoding="utf-8"))
 
     # Read existing price_hash map for true delta diffing!
@@ -618,14 +633,14 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: int = 80) -> dict[str, Any]:
-    """Send delta batches over HTTPS to POST /api/internal/ingest."""
+def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: int = 20, max_quotes_per_req: int = 750) -> dict[str, Any]:
+    """Send delta batches over HTTPS to POST /api/internal/ingest (chunked safely for Cloudflare Workers)."""
     endpoint = url.rstrip("/") + "/api/internal/ingest"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {secret}"}
 
     def _post(payload: dict[str, Any]) -> dict[str, Any]:
         req = urllib.request.Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=45) as resp:
+        with urllib.request.urlopen(req, timeout=60) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     # 1. Fetch existing hashes from remote so we only push changed quotes!
@@ -642,20 +657,43 @@ def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: i
         _post({"kind": "models", "rows": dataset["models"][i : i + 250]})
         sent_batches += 1
     det_by_dom = {r[0]: r for r in dataset.get("station_details", [])}
-    for i in range(0, len(dataset["stations"]), batch_size):
-        chunk = dataset["stations"][i : i + batch_size]
-        det_chunk = [det_by_dom[r[0]] for r in chunk if r[0] in det_by_dom]
-        quotes_chunk = []
-        changed_doms = []
-        for st_row in chunk:
-            dom, p_hash = st_row[0], st_row[39]
-            if p_hash and existing_hashes.get(dom) != p_hash:
-                changed_doms.append(dom)
-                quotes_chunk.extend(dataset["quotes_by_dom"].get(dom) or [])
-        _post({"kind": "stations_delta", "stations": chunk, "stationDetails": det_chunk, "changedDomains": changed_doms, "quotes": quotes_chunk})
+    cur_st: list[Any] = []
+    cur_det: list[Any] = []
+    cur_doms: list[str] = []
+    cur_quotes: list[Any] = []
+
+    def _flush_st() -> None:
+        nonlocal sent_batches, cur_st, cur_det, cur_doms, cur_quotes
+        if not cur_st:
+            return
+        _post({
+            "kind": "stations_delta",
+            "stations": cur_st,
+            "stationDetails": cur_det,
+            "changedDomains": cur_doms,
+            "quotes": cur_quotes,
+        })
         sent_batches += 1
+        cur_st, cur_det, cur_doms, cur_quotes = [], [], [], []
+
+    for st_row in dataset["stations"]:
+        dom, p_hash = st_row[0], st_row[39]
+        qs = (dataset["quotes_by_dom"].get(dom) or []) if (p_hash and existing_hashes.get(dom) != p_hash) else []
+        if cur_st and (len(cur_st) >= batch_size or len(cur_quotes) + len(qs) > max_quotes_per_req):
+            _flush_st()
+        cur_st.append(st_row)
+        if dom in det_by_dom:
+            cur_det.append(det_by_dom[dom])
+        if qs:
+            cur_doms.append(dom)
+            cur_quotes.extend(qs)
+    _flush_st()
+
     for i in range(0, len(dataset["health"]), 500):
         _post({"kind": "health", "rows": dataset["health"][i : i + 500]})
+        sent_batches += 1
+    for i in range(0, len(dataset.get("price_history") or []), 500):
+        _post({"kind": "price_history", "rows": dataset["price_history"][i : i + 500]})
         sent_batches += 1
     _post({"kind": "signals", "changes": dataset["changes"][:500], "verifications": dataset["verifications"], "generatedAt": dataset["generated_at"]})
     sent_batches += 1

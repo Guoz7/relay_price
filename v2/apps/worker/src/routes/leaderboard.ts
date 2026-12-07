@@ -47,19 +47,28 @@ interface LbRow {
 function buildEasyRating(r: LbRow): { stars: number; label: string; tone: "ok" | "blue" | "warn" | "bad"; hint: string } {
   const isProbed = r.verif_level === "L2+" || r.verif_level === "L4+";
   const isUnstable = (r.uptime_30d != null && r.uptime_30d < 92) || r.stability_score < 75;
-  const isSlow = r.median_ms != null && r.median_ms > 3500;
+  const isSlow = (r.median_ms != null && r.median_ms > 3000) || (r.verif_ttft_ms != null && r.verif_ttft_ms > 3000);
   if (isProbed && !isUnstable) {
+    if (isSlow) {
+      return {
+        stars: 3.6,
+        label: "实测偏慢",
+        tone: "warn",
+        hint: "虽有外部真伪核验，但近期响应超过 3 秒，建议先小额试用",
+      };
+    }
     const fastBonus = r.verif_ttft_ms != null && r.verif_ttft_ms <= 1500 ? 0.2 : 0;
     const scaleBonus = r.traffic_rank != null && r.traffic_rank <= 500_000 ? 0.1 : 0;
+    const cleanBonus = r.has_caveat_groups === 0 ? 0.1 : 0;
     const stars = Math.min(
       4.9,
-      Math.max(4.4, Math.round((4.3 + Math.max(0, r.score - 70) * 0.025 + fastBonus + scaleBonus) * 10) / 10),
+      Math.max(4.4, Math.round((4.3 + Math.max(0, r.score - 70) * 0.025 + fastBonus + scaleBonus + cleanBonus) * 10) / 10),
     );
     return {
       stars,
       label: "实测靠谱",
       tone: "ok",
-      hint: "已通过真实对话实测，速度和真伪均有实测记录",
+      hint: "已通过真实对话实测，近期在线率与响应速度均达标",
     };
   }
   if (isUnstable) {
@@ -79,19 +88,19 @@ function buildEasyRating(r: LbRow): { stars: number; label: string; tone: "ok" |
       hint: "含低价特惠或逆向分组，下单前务必核对所选分组",
     };
   }
-  if (r.traffic_rank && r.traffic_rank <= 500_000) {
+  if (r.traffic_rank && r.traffic_rank <= 500_000 && !isSlow) {
     return {
       stars: 4.3,
       label: "热门大站",
       tone: "blue",
-      hint: "全球访问量靠前且纯常规分组（未人工发对话实测）",
+      hint: "全球访问量靠前、纯常规分组且 30 天巡检稳定（尚未人工发对话实测）",
     };
   }
   return {
     stars: isSlow ? 3.5 : 3.9,
     label: isSlow ? "接口偏慢" : "公开参考",
     tone: isSlow ? "warn" : "blue",
-    hint: "基于公开报价与接口巡检评估，建议带 Key 实测后再大额充值",
+    hint: "基于 30 天公开巡检与价目透明度评估，建议带 Key 实测后再大额充值",
   };
 }
 
@@ -136,22 +145,37 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       params.push(`%${q}%`, `%${q}%`);
     }
 
+    // Professional stability-first default ranking:
+    // Tier 0: Healthy verified stations (fast, clean, >=30 models, sane pricing)
+    // Tier 1: Proven high-stability mainstream stations (score>=70, uptime>=97, <=2.5s, clean, >=30 models, sane pricing)
+    // Tier 2: Verified or popular stations with caveat/promo groups (healthy, >=20 models)
+    // Tier 3: Slow (>3s), tiny (<20 models), unstable (<95%), or extreme-discount stations
     let orderSql =
-      "CASE WHEN s.verif_level IN ('L2+','L4+') THEN 0 ELSE 1 END ASC, " +
-      "(CASE WHEN s.claude_mon IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN s.gpt_mon IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN s.ds_mon IS NOT NULL THEN 1 ELSE 0 END) DESC, " +
+      "CASE " +
+      "  WHEN s.verif_level IN ('L2+','L4+') AND s.score >= 70 AND COALESCE(s.uptime_30d, 100) >= 95 " +
+      "       AND COALESCE(s.median_ms, 1500) <= 2500 AND COALESCE(s.verif_ttft_ms, 1500) <= 2500 " +
+      "       AND s.model_count >= 30 AND s.has_caveat_groups = 0 " +
+      "       AND COALESCE(s.claude_mon, 99) >= 8 AND COALESCE(s.gpt_mon, 99) >= 5 THEN 0 " +
+      "  WHEN s.score >= 70 AND COALESCE(s.uptime_30d, 0) >= 97 AND COALESCE(s.median_ms, 2000) <= 2500 " +
+      "       AND s.model_count >= 30 AND s.has_caveat_groups = 0 " +
+      "       AND COALESCE(s.claude_mon, 99) >= 8 AND COALESCE(s.gpt_mon, 99) >= 5 THEN 1 " +
+      "  WHEN s.score >= 66 AND COALESCE(s.uptime_30d, 0) >= 95 AND COALESCE(s.median_ms, 2500) <= 3000 " +
+      "       AND s.model_count >= 25 THEN 2 " +
+      "  ELSE 3 END ASC, " +
+      "CASE WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 500000 THEN 0 ELSE 1 END ASC, " +
       "s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC";
 
     if (sort === "scale") {
       where.push("s.traffic_rank IS NOT NULL");
       orderSql = "s.traffic_rank ASC, s.score DESC";
     } else if (sort === "claude") {
-      where.push("s.claude_mon IS NOT NULL AND s.claude_mon >= 0.5");
+      where.push("s.claude_mon IS NOT NULL AND s.claude_mon >= 2.0");
       orderSql = "s.claude_mon ASC, s.score DESC";
     } else if (sort === "gpt") {
-      where.push("s.gpt_mon IS NOT NULL AND s.gpt_mon >= 0.5");
+      where.push("s.gpt_mon IS NOT NULL AND s.gpt_mon >= 1.0");
       orderSql = "s.gpt_mon ASC, s.score DESC";
     } else if (sort === "deepseek") {
-      where.push("s.ds_mon IS NOT NULL AND s.ds_mon >= 0.1");
+      where.push("s.ds_mon IS NOT NULL AND s.ds_mon >= 0.2");
       orderSql = "s.ds_mon ASC, s.score DESC";
     } else if (sort === "cache") {
       orderSql =
@@ -160,11 +184,12 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       orderSql = "s.model_count DESC, s.score DESC";
     } else if (sort === "verified") {
       orderSql =
-        "CASE WHEN s.verif_level IN ('L2+','L4+') THEN 0 ELSE 1 END ASC, COALESCE(s.verif_tps, 0) DESC, s.score DESC";
+        "CASE WHEN s.verif_level IN ('L2+','L4+') AND COALESCE(s.median_ms, 1500) <= 3000 THEN 0 WHEN s.verif_level IN ('L2+','L4+') THEN 1 ELSE 2 END ASC, " +
+        "COALESCE(s.verif_tps, 0) DESC, s.score DESC";
     }
 
     const wSql = where.join(" AND ");
-    const [cntRow, rowsRes, summaryRow] = await Promise.all([
+    const [cntRow, rowsRes, summaryRow, metaRow] = await Promise.all([
       db.prepare(`SELECT COUNT(*) AS cnt FROM stations s WHERE ${wSql}`).bind(...params).first<{ cnt: number }>(),
       db
         .prepare(
@@ -194,22 +219,32 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
              COUNT(*) AS total_stations,
              SUM(CASE WHEN verif_level IN ('L2+','L4+') THEN 1 ELSE 0 END) AS verified_cnt,
              SUM(CASE WHEN traffic_rank IS NOT NULL THEN 1 ELSE 0 END) AS ranked_scale_cnt,
-             SUM(CASE WHEN COALESCE(cache_coverage, 0) >= 60 OR verif_cache_rate >= 0.5 THEN 1 ELSE 0 END) AS cache_ready_cnt
+             SUM(CASE WHEN COALESCE(cache_coverage, 0) >= 60 OR verif_cache_rate >= 0.5 THEN 1 ELSE 0 END) AS cache_ready_cnt,
+             SUM(CASE WHEN COALESCE(uptime_30d, 0) >= 98 AND COALESCE(median_ms, 9999) <= 2500 THEN 1 ELSE 0 END) AS stable_cnt
            FROM stations
            WHERE status = 'active' AND is_flagged = 0
              AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL)`,
         )
-        .first<{ total_stations: number; verified_cnt: number; ranked_scale_cnt: number; cache_ready_cnt: number }>(),
+        .first<{
+          total_stations: number;
+          verified_cnt: number;
+          ranked_scale_cnt: number;
+          cache_ready_cnt: number;
+          stable_cnt: number;
+        }>(),
+      db.prepare("SELECT value FROM meta WHERE key = 'last_ingest_at'").first<{ value: string }>(),
     ]);
 
     const total = cntRow?.cnt ?? 0;
     return {
       ok: true as const,
+      updatedAt: metaRow?.value ?? null,
       summary: {
         totalStations: summaryRow?.total_stations ?? total,
         verifiedCount: summaryRow?.verified_cnt ?? 0,
         rankedScaleCount: summaryRow?.ranked_scale_cnt ?? 0,
         cacheReadyCount: summaryRow?.cache_ready_cnt ?? 0,
+        stableCount: summaryRow?.stable_cnt ?? 0,
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: (rowsRes.results ?? []).map((r) => ({

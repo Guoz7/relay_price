@@ -82,6 +82,13 @@ ingestRoutes.post("/internal/ingest", async (c) => {
       ) VALUES (?,?,?,?,?,?,?)`,
     );
     for (const r of body.rows as unknown[][]) stmts.push(q.bind(...r));
+  } else if (body.kind === "price_history" && Array.isArray(body.rows)) {
+    const q = db.prepare(
+      `INSERT OR REPLACE INTO station_price_history (
+        station_domain, model_slug, day_utc, input_cny, peer_avg_cny
+      ) VALUES (?,?,?,?,?)`,
+    );
+    for (const r of body.rows as unknown[][]) stmts.push(q.bind(...r));
   } else if (body.kind === "signals") {
     const nowIso = String(body.generatedAt || new Date().toISOString());
     const ver = nowIso.replace(/[-:]/g, "").slice(0, 15) + "Z";

@@ -342,11 +342,13 @@ export interface LeaderboardRow {
 
 export interface LeaderboardResponse {
   ok: true;
+  updatedAt?: string | null;
   summary: {
     totalStations: number;
     verifiedCount: number;
     rankedScaleCount: number;
     cacheReadyCount: number;
+    stableCount?: number;
   };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];

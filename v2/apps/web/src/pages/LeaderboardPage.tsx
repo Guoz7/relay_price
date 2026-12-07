@@ -15,7 +15,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { fmtMoney, fmtRank, fmtSecZh, stationMonogram } from "@relay/shared";
+import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, stationMonogram } from "@relay/shared";
 import { fetchLeaderboard, type LeaderboardQuote, type LeaderboardRow } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { ReviewDrawer } from "../components/ReviewDrawer";
@@ -30,6 +30,7 @@ function FlagshipPriceStack({ row, mode }: { row: LeaderboardRow; mode: "month" 
   ];
   const tp = row.topupPrice;
   const isDiscount = tp != null && tp <= 2.5;
+  const isUltraLow = (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
   return (
     <div className="space-y-0.5 tnum">
       {items.map(({ tag, q }) => (
@@ -66,14 +67,21 @@ function FlagshipPriceStack({ row, mode }: { row: LeaderboardRow; mode: "month" 
         ) : (
           <span className="text-slate-400">充值未公开</span>
         )}
-        {row.hasCaveatGroups && (
+        {isUltraLow ? (
+          <span
+            className="rounded bg-amber-50 px-1 py-0 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+            title="显著低于官网常规价，可能为逆向/池化或特惠分组，建议先小额或带 Key 核对"
+          >
+            ⚠超低价·核对分组
+          </span>
+        ) : row.hasCaveatGroups ? (
           <span
             className="rounded bg-amber-50 px-1 py-0 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
             title="含低价特惠或逆向分组，下单前请核对分组名称"
           >
-            ⚠特惠组
+            ⚠含特惠组
           </span>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -110,30 +118,34 @@ function EasyRatingCell({ row, onInspect }: { row: LeaderboardRow; onInspect: (r
 
 function StabilityCell({ row }: { row: LeaderboardRow }) {
   const isProbed = row.verifLevel === "L2+" || row.verifLevel === "L4+";
+  const hasOutage = row.uptime30d != null && row.uptime30d < 95;
+  const isSlow = (row.medianMs != null && row.medianMs > 3000) || (row.verifTtftMs != null && row.verifTtftMs > 3000);
+
+  if (hasOutage || isSlow) {
+    const slowMs = row.verifTtftMs && row.verifTtftMs > 3000 ? row.verifTtftMs : row.medianMs;
+    return (
+      <div className="tnum">
+        <div className="inline-flex items-center gap-1 text-[12px] font-bold text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>{hasOutage ? `近期掉线 ${Math.round(row.uptime30d!)}%` : `响应偏慢 ${fmtSecZh(slowMs)}`}</span>
+        </div>
+        <div className="mt-0.5 text-[11px] text-slate-400">
+          {isProbed ? "已核验真伪 · 但偏慢" : "建议先小额或带 Key 试测"}
+        </div>
+      </div>
+    );
+  }
   if (isProbed) {
     return (
       <div className="tnum">
         <div className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-700 dark:text-emerald-400">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-          <span>{row.verifTtftMs ? `首字 ${fmtSecZh(row.verifTtftMs)}` : "实测稳定"}</span>
+          <span>{row.verifTtftMs ? `首字 ${fmtSecZh(row.verifTtftMs)}` : "已核验真伪"}</span>
         </div>
         <div className="mt-0.5 text-[11px] text-slate-500">
-          {row.verifTps ? `${row.verifTps} 字/秒` : "真实对话核验"}
-          {row.uptime30d != null ? ` · ${Math.round(row.uptime30d)}%` : ""}
+          {row.verifTps ? `${row.verifTps} 字/秒` : row.medianMs ? `响应 ${fmtSecZh(row.medianMs)}` : "真实对话核验"}
+          {row.uptime30d != null ? ` · 30天 ${Math.round(row.uptime30d)}%` : ""}
         </div>
-      </div>
-    );
-  }
-  const hasOutage = row.uptime30d != null && row.uptime30d < 95;
-  const isSlow = row.medianMs != null && row.medianMs > 3500;
-  if (hasOutage || isSlow) {
-    return (
-      <div className="tnum">
-        <div className="inline-flex items-center gap-1 text-[12px] font-bold text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span>{hasOutage ? `近期掉线 ${Math.round(row.uptime30d!)}%` : `接口偏慢 ${fmtSecZh(row.medianMs)}`}</span>
-        </div>
-        <div className="mt-0.5 text-[11px] text-slate-400">建议先小额或带 Key 试测</div>
       </div>
     );
   }
@@ -141,10 +153,10 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
     <div className="tnum">
       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
         <span className="h-2 w-2 rounded-full bg-emerald-500" />
-        <span>{row.uptime30d != null ? `${Math.round(row.uptime30d)}% 在线` : "接口正常"}</span>
+        <span>{row.uptime30d != null ? `30天 ${Math.round(row.uptime30d)}%` : "巡检正常"}</span>
       </div>
       <div className="mt-0.5 text-[11px] text-slate-400">
-        {row.medianMs ? `响应 ${fmtSecZh(row.medianMs)}` : "巡检正常"} · 未实测对话
+        {row.medianMs ? `中位 ${fmtSecZh(row.medianMs)}` : "接口正常"} · 未实测对话
       </div>
     </div>
   );
@@ -262,11 +274,15 @@ export function LeaderboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">AI 中转站综合比价榜</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            同屏看清{" "}
-            <strong className="text-slate-700 dark:text-slate-200">
-              旗舰模型实付价、模型数目、稳定性、缓存支持率、全网热度规模、小白评分与真实评论
-            </strong>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              {data?.updatedAt ? `最近巡检 ${formatRelativeTime(data.updatedAt)}` : "30 天连续心跳监测"}
+            </span>
+            <span>·</span>
+            <span>占位/异常价已自动隔离</span>
+            <span>·</span>
+            <span>默认优先展示 30 天稳态与高信誉站点</span>
           </p>
         </div>
         {data && (
@@ -274,14 +290,14 @@ export function LeaderboardPage() {
             <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold dark:border-slate-800 dark:bg-slate-900">
               在榜 <b>{(data.summary?.totalStations ?? 0).toLocaleString()}</b> 站
             </span>
+            <span className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+              30天稳定达标 <b>{(data.summary?.stableCount ?? 0).toLocaleString()}</b> 站
+            </span>
             <span className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 font-semibold text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">
               全球热度上榜 <b>{(data.summary?.rankedScaleCount ?? 0).toLocaleString()}</b> 站
             </span>
             <span className="rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 font-semibold text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
               支持缓存 <b>{(data.summary?.cacheReadyCount ?? 0).toLocaleString()}</b> 站
-            </span>
-            <span className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-              实测 <b>{data.summary?.verifiedCount ?? 0}</b> 站
             </span>
           </div>
         )}

@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-03-27",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -32,7 +33,7 @@
     {
       "binding": "DB",
       "database_name": "relay_price_db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "8b36c195-1a3d-456a-b801-4b6101c3825a",
       "migrations_dir": "migrations"
     }
   ],

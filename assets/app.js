@@ -5266,13 +5266,17 @@
         var stabV = r.stab != null ? r.stab : 100;
         var isProbed = r.vl === "L2+" || r.vl === "L4+";
         var isUnstable = (r.up != null && r.up < 92) || stabV < 75;
-        var isSlow = r.ms != null && r.ms > 3500;
+        var isSlow = r.ms != null && r.ms > 3000;
         var erStars = 3.9, erLbl = "公开参考", erTone = "blue";
         if (isProbed && !isUnstable) {
-          var fastB = (r.ms != null && r.ms <= 1500) ? 0.2 : 0;
-          var scaleB = (r.tr && r.tr <= 500000) ? 0.1 : 0;
-          erStars = Math.min(4.9, Math.max(4.4, Math.round((4.3 + Math.max(0, Number(r.sc || 74) - 70) * 0.025 + fastB + scaleB) * 10) / 10));
-          erLbl = "实测靠谱"; erTone = "ok";
+          if (isSlow) {
+            erStars = 3.6; erLbl = "实测偏慢"; erTone = "warn";
+          } else {
+            var fastB = (r.ms != null && r.ms <= 1500) ? 0.2 : 0;
+            var scaleB = (r.tr && r.tr <= 500000) ? 0.1 : 0;
+            erStars = Math.min(4.9, Math.max(4.4, Math.round((4.3 + Math.max(0, Number(r.sc || 74) - 70) * 0.025 + fastB + scaleB) * 10) / 10));
+            erLbl = "实测靠谱"; erTone = "ok";
+          }
         } else if (isUnstable) {
           erStars = 2.9; erLbl = "近期波动"; erTone = "bad";
         } else if (r.cg) {
