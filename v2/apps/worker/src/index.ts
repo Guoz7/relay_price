@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env.js";
 import { ingestRoutes } from "./routes/ingest.js";
+import { intelRoutes } from "./routes/intel.js";
 import { leaderboardRoutes } from "./routes/leaderboard.js";
 import { marketRoutes } from "./routes/market.js";
 import { modelRoutes } from "./routes/models.js";
@@ -52,6 +53,7 @@ app.get("/api/health", async (c) => {
 app.route("/api/v1", marketRoutes);
 app.route("/api/v1", leaderboardRoutes);
 app.route("/api/v1", siteRoutes);
+app.route("/api/v1", intelRoutes);
 app.route("/api/v1", modelRoutes);
 app.route("/api/v1", signalRoutes);
 app.route("/api/v1", verifyRoutes);

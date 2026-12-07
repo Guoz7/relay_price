@@ -375,3 +375,60 @@ export function fetchLeaderboard(opts: {
   qs.set("page", String(opts.page || 1));
   return fetchJson<LeaderboardResponse>(`${API_BASE}/leaderboard?${qs.toString()}`);
 }
+
+export interface EmbedProbeResponse {
+  ok: true;
+  domain: string;
+  embeddable: boolean;
+  reason: string;
+  status: number;
+  probeMs: number;
+  finalUrl: string;
+}
+
+export function probeSiteEmbed(domain: string) {
+  return fetchJson<EmbedProbeResponse>(`${API_BASE}/probe-embed?domain=${encodeURIComponent(domain)}`);
+}
+
+export interface SiteIntelItem {
+  id: number;
+  category: string;
+  topupActual: string;
+  minTopup: string;
+  payments: string[];
+  registerGate: string;
+  trialBonus: string;
+  lineTags: string[];
+  notes: string;
+  screenshotWebp: string | null;
+  walletRedacted: boolean;
+  createdAt: string;
+}
+
+export function fetchSiteIntel(domain: string) {
+  return fetchJson<{ ok: true; domain: string; items: SiteIntelItem[] }>(
+    `${API_BASE}/sites/${encodeURIComponent(domain)}/intel`,
+  );
+}
+
+export function postSiteIntel(
+  domain: string,
+  body: {
+    category: "pricing" | "console" | "speed" | "issue" | "other";
+    topupActual: string;
+    minTopup: string;
+    payments: string[];
+    registerGate: string;
+    trialBonus: string;
+    lineTags: string[];
+    notes: string;
+    screenshotWebp?: string | null;
+    walletRedacted: boolean;
+  },
+) {
+  return fetchJson<{ ok: true; createdAt: string }>(`${API_BASE}/sites/${encodeURIComponent(domain)}/intel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

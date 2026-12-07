@@ -235,7 +235,7 @@ function ScaleRankCell({ row }: { row: LeaderboardRow }) {
 }
 
 export function LeaderboardPage() {
-  const { compare } = useAppStore();
+  const { compare, workspaceTabs } = useAppStore();
   const [sort, setSort] = useState("recommend");
   const [pmode, setPmode] = useState<"month" | "token">("month");
   const [onlyVerified, setOnlyVerified] = useState(false);
@@ -587,9 +587,14 @@ export function LeaderboardPage() {
                         <button
                           type="button"
                           onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold ${
+                            workspaceTabs.some((t) => t.domain === row.domain)
+                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                          }`}
                         >
-                          <ExternalLink className="h-3 w-3" /> 开窗
+                          <ExternalLink className="h-3 w-3" />{" "}
+                          {workspaceTabs.some((t) => t.domain === row.domain) ? "观察中" : "开窗"}
                         </button>
                         <button
                           type="button"

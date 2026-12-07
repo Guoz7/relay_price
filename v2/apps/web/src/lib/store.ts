@@ -13,18 +13,41 @@ export interface MonitorEvent {
   id: string;
   domain: string;
   name: string;
-  kind: "browse" | "ping" | "key_test";
+  kind: "browse" | "ping" | "key_test" | "intel";
   ok: boolean;
   ms: number;
   detail: string;
   ts: string;
 }
 
+export interface OpenSiteTab {
+  domain: string;
+  name: string;
+  paused?: boolean;
+  addedAt: number;
+}
+
+export type WorkspaceLayout = "single" | "split2" | "grid4";
+
+export interface LocalCapture {
+  id: string;
+  domain: string;
+  name: string;
+  category: string;
+  dataUrl: string;
+  walletRedacted: boolean;
+  createdAt: string;
+}
+
 interface AppLocalState {
   compare: string[];
   vault: VaultEntry[];
   monitorLog: MonitorEvent[];
-  miniBrowser: { domain: string; name: string } | null;
+  workspaceTabs: OpenSiteTab[];
+  workspaceActive: string | null;
+  workspaceOpen: boolean;
+  workspaceLayout: WorkspaceLayout;
+  localCaptures: LocalCapture[];
   keyTester: { domain: string; name: string; baseUrl?: string } | null;
   cmdOpen: boolean;
 }
@@ -32,6 +55,7 @@ interface AppLocalState {
 const LS_CMP = "rc_v2_cmp";
 const LS_VAULT = "rc_v2_vault";
 const LS_MON = "rc_v2_monitor";
+const LS_CAPS = "rc_v2_captures";
 
 function readLs<T>(key: string, fallback: T): T {
   try {
@@ -46,7 +70,11 @@ let state: AppLocalState = {
   compare: readLs<string[]>(LS_CMP, []),
   vault: readLs<VaultEntry[]>(LS_VAULT, []),
   monitorLog: readLs<MonitorEvent[]>(LS_MON, []),
-  miniBrowser: null,
+  workspaceTabs: [],
+  workspaceActive: null,
+  workspaceOpen: false,
+  workspaceLayout: "single",
+  localCaptures: readLs<LocalCapture[]>(LS_CAPS, []),
   keyTester: null,
   cmdOpen: false,
 };
@@ -61,8 +89,9 @@ function persist() {
     localStorage.setItem(LS_CMP, JSON.stringify(state.compare.slice(0, 4)));
     localStorage.setItem(LS_VAULT, JSON.stringify(state.vault.slice(0, 50)));
     localStorage.setItem(LS_MON, JSON.stringify(state.monitorLog.slice(0, 80)));
+    localStorage.setItem(LS_CAPS, JSON.stringify(state.localCaptures.slice(0, 12)));
   } catch {
-    // ignore private mode quota errors
+    // ignore private mode / storage quota errors
   }
 }
 
@@ -87,11 +116,97 @@ export const appStore = {
     emit();
   },
   openMiniBrowser(domain: string, name: string) {
-    state = { ...state, miniBrowser: { domain, name } };
+    const exists = state.workspaceTabs.some((t) => t.domain === domain);
+    const nextTabs = exists
+      ? state.workspaceTabs.map((t) => (t.domain === domain ? { ...t, paused: false } : t))
+      : [...state.workspaceTabs, { domain, name, paused: false, addedAt: Date.now() }].slice(-6);
+    const nextLayout: WorkspaceLayout =
+      !exists && state.workspaceOpen && nextTabs.length === 2 && state.workspaceLayout === "single"
+        ? "split2"
+        : state.workspaceLayout;
+    state = {
+      ...state,
+      workspaceTabs: nextTabs,
+      workspaceActive: domain,
+      workspaceOpen: true,
+      workspaceLayout: nextLayout,
+    };
+    emit();
+  },
+  addWorkspaceTab(domain: string, name: string, focusAndOpen = false) {
+    const exists = state.workspaceTabs.some((t) => t.domain === domain);
+    const nextTabs = exists
+      ? state.workspaceTabs
+      : [...state.workspaceTabs, { domain, name, paused: false, addedAt: Date.now() }].slice(-6);
+    const nextLayout: WorkspaceLayout =
+      nextTabs.length >= 2 && state.workspaceLayout === "single" && focusAndOpen ? "split2" : state.workspaceLayout;
+    state = {
+      ...state,
+      workspaceTabs: nextTabs,
+      workspaceActive: focusAndOpen || !state.workspaceActive ? domain : state.workspaceActive,
+      workspaceOpen: focusAndOpen ? true : state.workspaceOpen,
+      workspaceLayout: nextLayout,
+    };
+    emit();
+  },
+  focusWorkspaceTab(domain: string) {
+    state = { ...state, workspaceActive: domain, workspaceOpen: true };
+    emit();
+  },
+  removeWorkspaceTab(domain: string) {
+    const nextTabs = state.workspaceTabs.filter((t) => t.domain !== domain);
+    const nextActive =
+      state.workspaceActive === domain ? (nextTabs[nextTabs.length - 1]?.domain ?? null) : state.workspaceActive;
+    state = {
+      ...state,
+      workspaceTabs: nextTabs,
+      workspaceActive: nextActive,
+      workspaceOpen: nextTabs.length > 0 ? state.workspaceOpen : false,
+      workspaceLayout: nextTabs.length <= 1 ? "single" : state.workspaceLayout,
+    };
+    emit();
+  },
+  togglePauseTab(domain: string) {
+    state = {
+      ...state,
+      workspaceTabs: state.workspaceTabs.map((t) => (t.domain === domain ? { ...t, paused: !t.paused } : t)),
+    };
+    emit();
+  },
+  setWorkspaceLayout(layout: WorkspaceLayout) {
+    state = { ...state, workspaceLayout: layout };
+    emit();
+  },
+  minimizeWorkspace() {
+    state = { ...state, workspaceOpen: false };
+    emit();
+  },
+  restoreWorkspace() {
+    if (state.workspaceTabs.length === 0) return;
+    state = { ...state, workspaceOpen: true };
     emit();
   },
   closeMiniBrowser() {
-    state = { ...state, miniBrowser: null };
+    state = { ...state, workspaceOpen: false };
+    emit();
+  },
+  closeAllWorkspace() {
+    state = { ...state, workspaceTabs: [], workspaceActive: null, workspaceOpen: false, workspaceLayout: "single" };
+    emit();
+  },
+  saveLocalCapture(cap: Omit<LocalCapture, "id" | "createdAt">) {
+    const entry: LocalCapture = {
+      ...cap,
+      id: `cap-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: new Date().toISOString(),
+    };
+    state = { ...state, localCaptures: [entry, ...state.localCaptures].slice(0, 12) };
+    persist();
+    emit();
+  },
+  removeLocalCapture(id: string) {
+    state = { ...state, localCaptures: state.localCaptures.filter((c) => c.id !== id) };
+    persist();
     emit();
   },
   openKeyTester(domain: string, name: string, baseUrl?: string) {

@@ -1,0 +1,270 @@
+import { Hono } from "hono";
+import { IntelSubmissionCreateSchema } from "@relay/shared";
+import { cachedJson } from "../cache.js";
+import type { Env } from "../env.js";
+
+export const intelRoutes = new Hono<{ Bindings: Env }>();
+
+function safeJsonArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fast, SSRF-safe preflight checking whether an allowlisted station domain supports iframe embedding
+ * (prevents hanging/blank/laggy iframes on sites with X-Frame-Options or Cloudflare challenges).
+ */
+intelRoutes.get("/probe-embed", async (c) => {
+  const dom = (c.req.query("domain") || "").trim().toLowerCase();
+  if (!dom || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dom)) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const exists = await c.env.DB.prepare("SELECT domain FROM stations WHERE domain = ?")
+    .bind(dom)
+    .first<{ domain: string }>();
+  if (!exists) {
+    return c.json({ ok: false, error: "station_not_found" }, 404);
+  }
+
+  return cachedJson(c, 1800, 7200, async () => {
+    const target = `https://${dom}/`;
+    const started = Date.now();
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 2400);
+    try {
+      let resp = await fetch(target, {
+        method: "HEAD",
+        redirect: "follow",
+        signal: ac.signal,
+        headers: { "User-Agent": "RelayPrice-EmbedCheck/2.0" },
+      });
+      if (resp.status === 405 || resp.status === 501) {
+        resp = await fetch(target, {
+          method: "GET",
+          redirect: "follow",
+          signal: ac.signal,
+          headers: { "User-Agent": "RelayPrice-EmbedCheck/2.0" },
+        });
+      }
+      const probeMs = Math.max(10, Date.now() - started);
+      const xfo = (resp.headers.get("x-frame-options") || "").toLowerCase();
+      const csp = (resp.headers.get("content-security-policy") || "").toLowerCase();
+      const cfMit = (resp.headers.get("cf-mitigated") || "").toLowerCase();
+
+      let embeddable = true;
+      let reason = "ok";
+      if (cfMit.includes("challenge") || resp.status === 403 || resp.status === 503) {
+        embeddable = false;
+        reason = "cf_challenge";
+      } else if (xfo.includes("deny") || xfo.includes("sameorigin")) {
+        embeddable = false;
+        reason = "x_frame_options";
+      } else if (/frame-ancestors\s+[^;]*('none'|'self')/i.test(csp)) {
+        embeddable = false;
+        reason = "csp_frame_ancestors";
+      }
+      return {
+        ok: true as const,
+        domain: dom,
+        embeddable,
+        reason,
+        status: resp.status,
+        probeMs,
+        finalUrl: resp.url || target,
+      };
+    } catch {
+      return {
+        ok: true as const,
+        domain: dom,
+        embeddable: true,
+        reason: "timeout_fallback",
+        status: 0,
+        probeMs: Date.now() - started,
+        finalUrl: target,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+});
+
+const ENSURE_INTEL_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS station_intel_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  station_domain TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'pricing',
+  topup_actual TEXT,
+  min_topup TEXT,
+  payments_json TEXT NOT NULL DEFAULT '[]',
+  register_gate TEXT,
+  trial_bonus TEXT,
+  line_tags_json TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  screenshot_webp TEXT,
+  wallet_redacted INTEGER NOT NULL DEFAULT 1,
+  author_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+)`;
+
+intelRoutes.get("/sites/:domain/intel", async (c) => {
+  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  try {
+    const rows = await c.env.DB.prepare(
+      `SELECT id, category, topup_actual, min_topup, payments_json, register_gate,
+              trial_bonus, line_tags_json, notes, screenshot_webp, wallet_redacted, created_at
+       FROM station_intel_submissions
+       WHERE station_domain = ?
+       ORDER BY created_at DESC
+       LIMIT 12`,
+    )
+      .bind(dom)
+      .all<{
+        id: number;
+        category: string;
+        topup_actual: string | null;
+        min_topup: string | null;
+        payments_json: string;
+        register_gate: string | null;
+        trial_bonus: string | null;
+        line_tags_json: string;
+        notes: string;
+        screenshot_webp: string | null;
+        wallet_redacted: number;
+        created_at: string;
+      }>();
+
+    return c.json({
+      ok: true,
+      domain: dom,
+      items: (rows.results ?? []).map((r) => ({
+        id: r.id,
+        category: r.category,
+        topupActual: r.topup_actual || "",
+        minTopup: r.min_topup || "",
+        payments: safeJsonArray(r.payments_json),
+        registerGate: r.register_gate || "",
+        trialBonus: r.trial_bonus || "",
+        lineTags: safeJsonArray(r.line_tags_json),
+        notes: r.notes || "",
+        screenshotWebp: r.screenshot_webp || null,
+        walletRedacted: r.wallet_redacted === 1,
+        createdAt: r.created_at,
+      })),
+    });
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg.includes("no such table")) {
+      return c.json({ ok: true, domain: dom, items: [], tablePending: true });
+    }
+    throw e;
+  }
+});
+
+intelRoutes.post("/sites/:domain/intel", async (c) => {
+  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
+  if (!exists) return c.json({ ok: false, error: "station_not_found" }, 404);
+
+  const raw = await c.req.json().catch(() => null);
+  const parsed = IntelSubmissionCreateSchema.safeParse(raw);
+  if (!parsed.success) {
+    return c.json({ ok: false, error: "invalid_payload", issues: parsed.error.issues }, 400);
+  }
+  const d = parsed.data;
+  const shot = d.screenshotWebp ? d.screenshotWebp.trim() : null;
+  if (shot) {
+    if (!d.walletRedacted) {
+      return c.json({ ok: false, error: "wallet_redaction_required" }, 400);
+    }
+    if (!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(shot)) {
+      return c.json({ ok: false, error: "invalid_screenshot_format" }, 400);
+    }
+  }
+  const hasAnySignal =
+    Boolean(shot) ||
+    Boolean(d.topupActual) ||
+    Boolean(d.minTopup) ||
+    d.payments.length > 0 ||
+    Boolean(d.registerGate) ||
+    Boolean(d.trialBonus) ||
+    d.lineTags.length > 0 ||
+    d.notes.length >= 2;
+  if (!hasAnySignal) {
+    return c.json({ ok: false, error: "empty_intel_submission" }, 400);
+  }
+
+  const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "local";
+  const salt = c.env.REVIEW_SALT || "relay-v2-intel-salt";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${ip}:${salt}:${dom}`));
+  const authorHash = Array.from(new Uint8Array(digest))
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const nowIso = new Date().toISOString();
+  const doInsert = () =>
+    c.env.DB.prepare(
+      `INSERT INTO station_intel_submissions (
+        station_domain, category, topup_actual, min_topup, payments_json,
+        register_gate, trial_bonus, line_tags_json, notes, screenshot_webp,
+        wallet_redacted, author_hash, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        dom,
+        d.category,
+        d.topupActual || null,
+        d.minTopup || null,
+        JSON.stringify(d.payments),
+        d.registerGate || null,
+        d.trialBonus || null,
+        JSON.stringify(d.lineTags),
+        d.notes || "",
+        shot,
+        d.walletRedacted ? 1 : 0,
+        authorHash,
+        nowIso,
+      )
+      .run();
+
+  try {
+    await doInsert();
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes("no such table")) {
+      try {
+        await c.env.DB.prepare(ENSURE_INTEL_TABLE_SQL).run();
+        await doInsert();
+      } catch (e2: unknown) {
+        const msg2 = e2 instanceof Error ? e2.message : String(e2);
+        if (msg2.includes("7500") || msg2.toLowerCase().includes("write limit")) {
+          return c.json(
+            {
+              ok: false,
+              error: "免费版云端 D1 今日写入额度已达上限（明日 UTC 00:00 自动恢复），资料已自动保存在本机浏览器中。",
+            },
+            503,
+          );
+        }
+        throw e2;
+      }
+    } else if (msg.includes("7500") || msg.toLowerCase().includes("write limit")) {
+      return c.json(
+        {
+          ok: false,
+          error: "免费版云端 D1 今日写入额度已达上限（明日 UTC 00:00 自动恢复），资料已自动保存在本机浏览器中。",
+        },
+        503,
+      );
+    } else {
+      throw e;
+    }
+  }
+
+  return c.json({ ok: true, createdAt: nowIso }, 201);
+});

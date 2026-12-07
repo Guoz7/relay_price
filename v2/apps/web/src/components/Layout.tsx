@@ -149,6 +149,17 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              compare.forEach((d) => appStore.addWorkspaceTab(d, d, false));
+              appStore.setWorkspaceLayout(compare.length >= 3 ? "grid4" : compare.length === 2 ? "split2" : "single");
+              if (compare[0]) appStore.focusWorkspaceTab(compare[0]);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+          >
+            同屏观察
+          </button>
           <Link
             href={`/compare?s=${encodeURIComponent(compare.join(","))}`}
             className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-700"

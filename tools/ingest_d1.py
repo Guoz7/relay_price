@@ -503,7 +503,8 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     con.execute("PRAGMA synchronous = NORMAL;")
     con.execute("PRAGMA temp_store = MEMORY;")
     con.execute("PRAGMA cache_size = -64000;")
-    con.executescript(SCHEMA_SQL_PATH.read_text(encoding="utf-8"))
+    for mig in sorted(SCHEMA_SQL_PATH.parent.glob("*.sql")):
+        con.executescript(mig.read_text(encoding="utf-8"))
 
     # Read existing price_hash map for true delta diffing!
     existing_hashes = dict(con.execute("SELECT domain, price_hash FROM stations").fetchall())

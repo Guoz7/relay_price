@@ -192,3 +192,16 @@ export const KeyVerifyRequestSchema = z.object({
   model: z.string().min(1).max(120).default("gpt-4o-mini"),
   protocol: z.enum(["openai", "anthropic"]).default("openai"),
 });
+
+export const IntelSubmissionCreateSchema = z.object({
+  category: z.enum(["pricing", "console", "speed", "issue", "other"]).default("pricing"),
+  topupActual: z.string().trim().max(40).optional().default(""),
+  minTopup: z.string().trim().max(40).optional().default(""),
+  payments: z.array(z.string().max(16)).max(6).default([]),
+  registerGate: z.string().trim().max(40).optional().default(""),
+  trialBonus: z.string().trim().max(40).optional().default(""),
+  lineTags: z.array(z.string().max(20)).max(6).default([]),
+  notes: z.string().trim().max(400).optional().default(""),
+  screenshotWebp: z.string().max(260_000).optional().nullable(),
+  walletRedacted: z.boolean().default(true),
+});
