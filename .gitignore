@@ -28,7 +28,7 @@ EN_LAUNCH_KIT.md
 .wrangler/
 __pycache__/
 *.pyc
-v2/node_modules/
+node_modules/
 v2/apps/*/dist/
 v2/apps/*/.wrangler/
 v2/apps/*/.dev.vars
