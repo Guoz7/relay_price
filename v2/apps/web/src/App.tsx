@@ -1,6 +1,7 @@
 import { Route, Switch } from "wouter";
 import { Layout } from "./components/Layout";
 import { ComparePage } from "./pages/ComparePage";
+import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MarketPage } from "./pages/MarketPage";
 import { ModelDetailPage } from "./pages/ModelDetailPage";
 import { SignalsPage } from "./pages/SignalsPage";
@@ -12,7 +13,7 @@ export function App() {
     <Layout>
       <Switch>
         <Route path="/" component={MarketPage} />
-        <Route path="/stations" component={MarketPage} />
+        <Route path="/stations" component={LeaderboardPage} />
         <Route path="/site/:domain" component={SiteDetailPage} />
         <Route path="/model/:slug" component={ModelDetailPage} />
         <Route path="/verify" component={VerifyVaultPage} />

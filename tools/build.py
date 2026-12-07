@@ -781,6 +781,8 @@ def build_station_index(
             "vl": vt["vl"],
             "hb": _compact_hb(vt["l2_ticks"], l0_ticks, up),
         }
+        if isinstance(st.get("topup_price"), (int, float)):
+            entry["tp"] = round(float(st["topup_price"]), 2)
         ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
         if ms_v is not None:
             entry["ms"] = ms_v
@@ -3335,52 +3337,77 @@ def station_rank_table(
         days = (intel.get(dom) or {}).get("domain_age_days")
         sb = stability_map.get(dom) or SI.default_stability()
         sb_v = int(sb.get("stability_score", 100))
-        sb_band = sb.get("cls") or SI.stability_band(sb_v)
-        sb_tip = E(f'{sb.get("label", "")}：{sb.get("volatility_summary", "")}')
         cm = st.get("cm") or {}
-        off, chp = cm.get("off_pct"), cm.get("cheaper_pct")
+        off = cm.get("off_pct")
         up = _uptime_pct(st, dom, run_stats)
         it = intel.get(dom) or {}
-        tr_rank = S.best_traffic_rank(it)
         vr = verif_map.get(dom)
         vt = _extract_verif_telemetry(vr)
-        l0_ticks, l0_ms = _extract_l0_ticks(st, dom, led)
-        hb = _compact_hb(vt["l2_ticks"], l0_ticks, up)
-        d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
+        _l0_ticks, l0_ms = _extract_l0_ticks(st, dom, led)
         nm = str(st.get("display_name") or dom)
         n_grps = len(st.get("groups") or [])
         n_cav = sum(1 for g in (st.get("groups") or []) if g.get("caveats"))
+        eps_set = set(st.get("endpoints") or [])
         ctags = st.get("ctags") or []
-        rtags = "".join(
-            f'<span class="rtag {t}" data-tip="{E(chr(65307).join(x["tip"] for x in ctags if x["key"] in CM.TAG_FACETS[t]))}" tabindex="0">'
-            f'{E(RANK_TAG_SHORT[t])}</span>'
-            for t in CM.tag_facets(ctags)[:1]
-        )
+        cap_chips: list[str] = []
+        if "anthropic" in eps_set:
+            cap_chips.append('<span class="rtag pure">Claude Code</span>')
+        if "free" in CM.tag_facets(ctags):
+            cap_chips.append('<span class="rtag free">免费试</span>')
         fav_attrs = (f' data-dom="{E(dom)}" data-name="{E(nm[:24])}" data-g="{E(sc.grade)}"'
                      f' data-disc="{E(CM.fmt_discount_short(off))}" data-up="{"" if up is None else f"{up:.0f}"}"')
         name_cell = UC.station_cell(
             dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"], n_groups=n_grps, has_cav=bool(n_cav),
-            sub_extra=(f'<span class="rtags">{rtags}</span>' if rtags else ""),
+            sub_extra=(f'<span class="rtags">{"".join(cap_chips)}</span>' if cap_chips else ""),
             include_score=False, include_rev=True, include_pop=True, td_attrs=fav_attrs,
         )
-        score_cell = UC.score_cell(dom, sc.total, d7, grade_badge_html=grade_badge(sc.total), title=_dims_tip(sc))
-        if isinstance(off, (int, float)):
-            px_cls = "mkt-save" if off < 95 else ("mkt-over" if off > 105 else "mkt-ksub")
-            sub_txt = CM.fmt_cheaper(chp) if chp is not None else "点击模拟分组"
-            price_cell = (
-                f'<td class="pr" data-v="{off:.2f}"><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0">'
-                f'<div><div class="mkt-px">{E(CM.fmt_discount_short(off))}</div><div class="mkt-px-sub"><span class="{px_cls}">{E(sub_txt)}</span></div></div></div></td>'
+        fcells = {c[0]: c for c in CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)}
+
+        def _flagship_td(mid: int) -> str:
+            c = fcells.get(mid)
+            if not c:
+                return '<td class="pr" data-v="999999"><span class="muted">未上架</span></td>'
+            pi, po = float(c[1]), float(c[2])
+            pc = float(c[3]) if len(c) > 3 and isinstance(c[3], (int, float)) else None
+            mon = PM.monthly_estimate_cny(pi, po, pc) or 0.01
+            return (
+                f'<td class="pr" data-v="{mon:.2f}"><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0">'
+                f'<div><div class="mkt-px">{money(mon)}<small>/月</small></div>'
+                f'<div class="mkt-px-sub">{money(pi)} / {money(po)}</div></div></div></td>'
             )
+
+        c_td = _flagship_td(0)  # claude-sonnet-5-5
+        g_td = _flagship_td(3)  # gpt-6.1-sol
+        d_td = _flagship_td(4)  # deepseek-v4.1-flash
+
+        if isinstance(tp, (int, float)) and tp > 0:
+            is_disc = tp <= 2.5
+            tp_cls = "mkt-ul ok" if is_disc else "mkt-ul"
+            tp_tag = ' <span class="mkt-sub-tag ok">折价充</span>' if is_disc else ""
+            tp_top = f'<span class="{tp_cls}">¥{tp:g} = $1</span>{tp_tag}'
+            tp_sort = f"{tp:.3f}"
         else:
-            price_cell = '<td class="pr" data-v="na"><span class="muted">暂无比价基线</span></td>'
-        stab_cell = f'<td class="n" data-v="{sb_v}" title="{sb_tip}"><span class="sbar {sb_band}" style="--v:{sb_v}%">{sb_v}</span></td>'
-        age_cell = UC.scale_age_cell(days, tr_rank, S.format_traffic_short)
-        up_cell = UC.health_cell(dom, hb, up_pct=up, up7=vt["up7"], ms=(vt["ms"] if vt["ms"] is not None else l0_ms), is_l2=bool(vt["l2_ticks"]))
-        mdl_cell = f'<td class="n" data-v="{n_models}"><span class="mkt-ul">{n_models}</span><span class="mkt-ksub">{n_grps}组</span></td>'
-        act_cell = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=True, show_vault=True, cmp_checkbox=True, td_cls="cmp")
+            tp_top = '<span class="mkt-ul mute">未公开</span>'
+            tp_sort = "999999"
+        grp_sub = '<span class="mkt-sub-warn">⚠ 含低价组</span>' if n_cav else '<span class="mkt-ksub">纯常规分组</span>'
+        topup_td = f'<td class="n" data-v="{tp_sort}">{tp_top}<div style="margin-top:2px">{grp_sub}</div></td>'
+
+        ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
+        if vt["vl"] in ("L2+", "L4+"):
+            sp_top = (f'首字 {UC.fmt_sec_zh(vt["ms"])}' if vt["ms"] else "已通过实测") + (f' · {vt["tps"]} 字/秒' if vt["tps"] else "")
+            sp_sub = f'真缓存 {vt["chr"]}%' if vt["chr"] is not None else "真实对话核验"
+            status_td = f'<td data-v="1"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-ul ok">{E(sp_top)}</span><span class="mkt-ksub">{E(sp_sub)}</span></div></td>'
+        elif (up is not None and up < 95) or sb_v < 80 or (isinstance(ms_v, (int, float)) and ms_v > 3000):
+            warn_lbl = (f"近期掉线 ({up:.0f}%)" if (up is not None and up < 95) else (f"近期涨价 (稳价 {sb_v})" if sb_v < 80 else f"接口偏慢 {UC.fmt_sec_zh(ms_v)}"))
+            status_td = f'<td data-v="3"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-sub-warn">⚠ {E(warn_lbl)}</span><span class="mkt-ksub">建议先小额试测</span></div></td>'
+        else:
+            sec_s = UC.fmt_sec_zh(ms_v)
+            status_td = f'<td data-v="2"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0"><span class="mkt-ksub" style="color:var(--ink2);font-weight:600">未实测{(" · 响应 " + sec_s) if sec_s else ""}</span><span class="mkt-ksub">点右侧可测 Key</span></div></td>'
+
+        act_cell = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=False, show_vault=False, cmp_checkbox=True, td_cls="cmp")
         rows.append(
             f'<tr><td class="n st-rk" data-v="{i}" data-f="{station_facets(st, sc, sb, days, it)}">{i}</td>'
-            f'{name_cell}{score_cell}{price_cell}{stab_cell}{age_cell}{up_cell}{mdl_cell}{act_cell}</tr>'
+            f'{name_cell}{c_td}{g_td}{d_td}{topup_td}{status_td}{act_cell}</tr>'
         )
     if compact:
         head = ('<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable rank"><thead><tr>'
@@ -3392,13 +3419,12 @@ def station_rank_table(
     full_head = (
         '<div class="mkt-tbl-wrap mkt-rank"><table class="qt sortable rank" id="st-rank-tbl"><thead><tr>'
         '<th data-type="n"><button type="button">#</button></th>'
-        '<th data-type="s"><button type="button">站点 / 口碑</button></th>'
-        '<th data-type="n" aria-sort="descending" title="0–100 综合靠谱分与 7 维微柱"><button type="button">靠谱度</button></th>'
-        '<th data-type="n"><button type="button">相对价格</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">防暗涨</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">开站时长 / 流量</button></th>'
-        '<th data-type="n" data-first="desc" title="站内定时巡检公开接口的成功比例"><button type="button">近 30 天在线</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">型号数</button></th>'
+        '<th data-type="s"><button type="button">站点与核心能力</button></th>'
+        '<th data-type="n"><button type="button">Claude Sonnet</button></th>'
+        '<th data-type="n"><button type="button">GPT-6.1 Sol</button></th>'
+        '<th data-type="n"><button type="button">DeepSeek V4.1</button></th>'
+        '<th data-type="n"><button type="button">充值比例 / 分组</button></th>'
+        '<th data-type="n"><button type="button">实测与异常状态</button></th>'
         '<th class="cmp" scope="col" style="text-align:right">操作 / 对比</th>'
         '</tr></thead><tbody>'
     )

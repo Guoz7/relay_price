@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS stations (
   has_free INTEGER NOT NULL DEFAULT 0,
   has_web_chat INTEGER NOT NULL DEFAULT 0,
   has_caveat_groups INTEGER NOT NULL DEFAULT 0,
+  has_anthropic INTEGER NOT NULL DEFAULT 0,
+  claude_mon REAL,
+  claude_in REAL,
+  claude_out REAL,
+  gpt_mon REAL,
+  gpt_in REAL,
+  gpt_out REAL,
+  ds_mon REAL,
+  ds_in REAL,
+  ds_out REAL,
   dims_compact TEXT NOT NULL DEFAULT '50,50,50,50,50,50,50', -- 7 compact ints
   price_hash TEXT NOT NULL DEFAULT '',
   fetched_at TEXT NOT NULL,
@@ -49,6 +59,14 @@ CREATE INDEX IF NOT EXISTS idx_stations_traffic
   ON stations(status, is_flagged, traffic_rank ASC) WHERE traffic_rank IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_stations_verif
   ON stations(status, is_flagged, verif_level, score DESC);
+CREATE INDEX IF NOT EXISTS idx_stations_claude
+  ON stations(status, is_flagged, claude_mon ASC) WHERE claude_mon IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_stations_gpt
+  ON stations(status, is_flagged, gpt_mon ASC) WHERE gpt_mon IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_stations_ds
+  ON stations(status, is_flagged, ds_mon ASC) WHERE ds_mon IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_stations_topup
+  ON stations(status, is_flagged, topup_price ASC) WHERE topup_price IS NOT NULL;
 
 -- Cold table: heavy JSON metadata fetched strictly by PK on /api/v1/sites/:domain
 CREATE TABLE IF NOT EXISTS station_details (

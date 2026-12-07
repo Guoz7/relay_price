@@ -295,3 +295,67 @@ export function verifyApiKey(body: { baseUrl: string; apiKey: string; model: str
     body: JSON.stringify(body),
   });
 }
+
+export interface LeaderboardQuote {
+  mon: number;
+  inCny: number | null;
+  outCny: number | null;
+}
+
+export interface LeaderboardRow {
+  domain: string;
+  name: string;
+  grade: string;
+  score: number;
+  verifLevel: string;
+  verifTps: number | null;
+  verifTtftMs: number | null;
+  verifCacheRate: number | null;
+  uptime30d: number | null;
+  medianMs: number | null;
+  stabilityScore: number;
+  topupPrice: number | null;
+  offPct: number | null;
+  hasFree: boolean;
+  hasWebChat: boolean;
+  hasCaveatGroups: boolean;
+  hasAnthropic: boolean;
+  groupCount: number;
+  reviewCount: number;
+  reviewAvg: number | null;
+  claude: LeaderboardQuote | null;
+  gpt: LeaderboardQuote | null;
+  deepseek: LeaderboardQuote | null;
+}
+
+export interface LeaderboardResponse {
+  ok: true;
+  summary: {
+    totalStations: number;
+    verifiedCount: number;
+    claudeCodeCount: number;
+    discountTopupCount: number;
+  };
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  rows: LeaderboardRow[];
+}
+
+export function fetchLeaderboard(opts: {
+  sort: string;
+  onlyVerified?: boolean;
+  onlyClean?: boolean;
+  onlyFree?: boolean;
+  onlyClaudeCode?: boolean;
+  q?: string;
+  page?: number;
+}) {
+  const qs = new URLSearchParams();
+  qs.set("sort", opts.sort);
+  if (opts.onlyVerified) qs.set("onlyVerified", "1");
+  if (opts.onlyClean) qs.set("onlyClean", "1");
+  if (opts.onlyFree) qs.set("onlyFree", "1");
+  if (opts.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
+  if (opts.q) qs.set("q", opts.q);
+  qs.set("page", String(opts.page || 1));
+  return fetchJson<LeaderboardResponse>(`${API_BASE}/leaderboard?${qs.toString()}`);
+}

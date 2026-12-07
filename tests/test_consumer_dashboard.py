@@ -367,7 +367,7 @@ class MiniBuildTests(unittest.TestCase):
     def test_stations_page_bubble_and_scenario_filters(self):
         html = self.read("stations/index.html")
         for txt in ('id="bubble-chart"', 'id="bubble-data"', "省钱 vs 靠谱", "写代码 / Claude Code", "当前显示", "并排对比 →",
-                    "相对价格", "开站时长", "近 30 天在线"):
+                    "Claude Sonnet", "GPT-6.1 Sol", "DeepSeek V4.1", "充值比例 / 分组", "实测与异常状态"):
             self.assertIn(txt, html)
         for bad in ("下载 JSON", "导出 CSV", "/data/stations", 'class="ch hist'):
             self.assertNotIn(bad, html)

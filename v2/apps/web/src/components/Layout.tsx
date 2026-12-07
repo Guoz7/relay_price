@@ -9,6 +9,7 @@ import { MiniBrowserModal } from "./MiniBrowserModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "比价大厅" },
+  { href: "/stations", label: "主力横评榜" },
   { href: "/verify", label: "测 Key · 实战舱" },
   { href: "/changes", label: "调价与避坑" },
   { href: "/compare", label: "并排对比" },

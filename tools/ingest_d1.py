@@ -360,6 +360,21 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
 
         dims_compact = ",".join(str(int(round(d["score"]))) for d in dims)
 
+        def _best_std(target_slug: str) -> tuple[float | None, float | None, float | None]:
+            cands = [
+                r for r in q_rows
+                if r[1] == target_slug and r[2] == "standard" and r[5] == "token" and r[13] == 0 and r[10] is not None
+            ]
+            if not cands:
+                return (None, None, None)
+            best = min(cands, key=lambda r: float(r[10]))
+            return (best[10], best[6], best[7])
+
+        c_mon, c_in, c_out = _best_std(model_slug_by_canon.get("claude-sonnet-5-5", "claude-sonnet-5-5"))
+        g_mon, g_in, g_out = _best_std(model_slug_by_canon.get("gpt-6.1-sol", "gpt-6.1-sol"))
+        d_mon, d_in, d_out = _best_std(model_slug_by_canon.get("deepseek-v4.1-flash", "deepseek-v4.1-flash"))
+        has_anthropic = 1 if "anthropic" in list(st.get("endpoints") or []) else 0
+
         stations_rows.append((
             dom,
             str(st.get("display_name") or dom)[:64],
@@ -388,6 +403,10 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             1 if (tgs_set & FREE_TAGS) else 0,
             1 if "支持网页试测" in tgs_set else 0,
             1 if any(g["caveats"] for g in groups) else 0,
+            has_anthropic,
+            c_mon, c_in, c_out,
+            g_mon, g_in, g_out,
+            d_mon, d_in, d_out,
             dims_compact,
             p_hash,
             _iso_utc(st.get("fetched_at")),
@@ -417,6 +436,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             0.0, None, None, "xxxxxxxxxxxx",
             None, None, 0, None, None, None,
             "L0", None, None, None, 0, 0, 0, 0, 0,
+            0, None, None, None, None, None, None, None, None, None,
             "0,0,0,0,0,0,0", "",
             _iso_utc(cst.get("last_ok_at") or now_iso), now_iso,
         ))
@@ -480,8 +500,10 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
                 stability_score, off_pct, cheaper_pct, topup_price,
                 verif_level, verif_tps, verif_ttft_ms, verif_cache_rate,
                 model_count, group_count, has_free, has_web_chat, has_caveat_groups,
+                has_anthropic, claude_mon, claude_in, claude_out, gpt_mon, gpt_in, gpt_out,
+                ds_mon, ds_in, ds_out,
                 dims_compact, price_hash, fetched_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             dataset["stations"],
         )
         con.executemany(
@@ -504,7 +526,7 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
         # Delta-only quote replacement per station based on price_hash
         for st_row in dataset["stations"]:
             dom = st_row[0]
-            new_hash = st_row[28]
+            new_hash = st_row[38]
             if not new_hash:
                 continue
             if existing_hashes.get(dom) == new_hash:
@@ -622,7 +644,7 @@ def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: i
         quotes_chunk = []
         changed_doms = []
         for st_row in chunk:
-            dom, p_hash = st_row[0], st_row[28]
+            dom, p_hash = st_row[0], st_row[38]
             if p_hash and existing_hashes.get(dom) != p_hash:
                 changed_doms.append(dom)
                 quotes_chunk.extend(dataset["quotes_by_dom"].get(dom) or [])

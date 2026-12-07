@@ -304,14 +304,10 @@ class VerifyAndInsightsTests(unittest.TestCase):
         html = B.station_rank_table(stations, {}, datetime(2026, 11, 27, tzinfo=timezone.utc),
                                     intel={"a.test": {"domain_age_days": 800}}, stability_map=stab)
         self.assertIn('table class="qt sortable rank"', html)
-        self.assertIn('data-first="desc"><button type="button">开站时长', html)
-        self.assertIn('data-first="desc" title="站内定时巡检公开接口的成功比例"><button type="button">近 30 天在线', html)
-        for head in ("靠谱度", "相对价格", "防暗涨", "型号数"):
+        for head in ("站点与核心能力", "Claude Sonnet", "GPT-6.1 Sol", "DeepSeek V4.1", "充值比例 / 分组", "实测与异常状态"):
             self.assertIn(f'<button type="button">{head}</button>', html)
-        self.assertIn('data-v="na"', html)
-        self.assertIn('data-v="800"', html)
-        self.assertIn(f'class="sbar danger" style="--v:{stab["a.test"]["stability_score"]}%"', html)
-        self.assertIn('class="sbar ok" style="--v:100%">100<', html)
+        self.assertIn("近期涨价", html)
+        self.assertNotIn(">防暗涨<", html)
         self.assertNotIn("30日价格", html)
         self.assertEqual(html.count("<tr>"), html.count("</tr>"))
 
@@ -422,11 +418,14 @@ class VerifyAndInsightsTests(unittest.TestCase):
         stations = {"a.test": self._seven_station(), "b.test": self._station("b.test")}
         html = B.station_rank_table(stations, {}, datetime(2026, 11, 27, tzinfo=timezone.utc))
         self.assertNotIn('<button type="button">纯净</button>', html)
-        self.assertIn('<button type="button">相对价格</button>', html)
-        self.assertIn('data-v="na"><span class="muted">暂无比价基线</span>', html)
-        self.assertIn("分项：", html)
-        self.assertIn(f'<b>{stations["a.test"]["score"].total:.1f}</b>', html)
+        self.assertIn('<button type="button">Claude Sonnet</button>', html)
+        self.assertIn('<button type="button">充值比例 / 分组</button>', html)
+        self.assertIn('未上架', html)
         self.assertEqual(html.count("<tr>"), html.count("</tr>"))
+        # Compact Top-10 table keeps 1-decimal score + dimension tooltip
+        compact = B.station_rank_table(stations, {}, datetime(2026, 11, 27, tzinfo=timezone.utc), compact=True)
+        self.assertIn("分项：", compact)
+        self.assertIn(f'<b>{stations["a.test"]["score"].total:.1f}</b>', compact)
 
     def test_about_documents_seven_dims_weak_link_and_soft_cap(self):
         site = DummySite()
