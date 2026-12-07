@@ -1348,6 +1348,8 @@ def quote_table(
                 UC.station_cell(
                     q.domain,
                     st["display_name"],
+                    grade=sc.grade,
+                    score=sc.total,
                     vl=vl,
                     n_groups=n_grps,
                     has_cav=has_cav,
@@ -1626,7 +1628,11 @@ def score_panel(st: dict[str, Any], cfg: dict[str, Any], market_dims: dict[str, 
 
 # ---------------------------------------------------------------- build helpers
 def pick(qs: list[P.Quote], stations, cfg, now, by: str) -> P.Quote | None:
-    """by='score' -> reliable Standard-lane recommended; by='price' -> cheapest Standard-lane."""
+    """by='score' -> reliable Standard-lane recommended; by='price' -> cheapest Standard-lane.
+
+    Prefers fresh (<stale window) reliable quotes; gracefully falls back to latest known
+    non-anomaly Standard-lane quotes so homepage showcase/matrix/hot cards never collapse to blanks.
+    """
     n_tok = sum(1 for q in qs if q.kind == "token" and q.lane == "standard")
     primary = "token" if n_tok * 2 >= max(1, sum(1 for q in qs if q.lane == "standard")) else "call"
     strict = [q for q in qs if q.kind == primary and is_reliable_rec(q, stations[q.domain], cfg, now)]
@@ -1635,7 +1641,13 @@ def pick(qs: list[P.Quote], stations, cfg, now, by: str) -> P.Quote | None:
         if q.kind == primary and q.lane == "standard" and not (q.free or q.welfare or q.anomaly)
         and main_cny(q, cfg) is not None and not is_stale(stations[q.domain], cfg, now)
     ]
-    cands = strict or fallback
+    latest_known = [
+        q for q in qs
+        if q.kind == primary and q.lane == "standard" and not (q.free or q.welfare or q.anomaly)
+        and main_cny(q, cfg) is not None
+        and stations[q.domain].get("verdict") not in ("fake", "downgraded", "suspect")
+    ] if not (strict or fallback) else []
+    cands = strict or fallback or latest_known
     if not cands:
         return None
     if by == "score":
@@ -3065,6 +3077,7 @@ def build_station_pages(
         sec_html = "".join(f'<section class="sec-block">{DB.section_head(num, title, sub, sid)}{inner}</section>'
                            for sid, num, _short, title, sub, inner in sections)
         st_meta_tools = (
+            f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(name)}">🌐 站内开窗登录</button>'
             f'<button type="button" class="mkt-abtn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button>'
             f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(dom)}">+对比</button>'
             f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(name)}">🔑 进实战舱</button>'
@@ -3074,7 +3087,7 @@ def build_station_pages(
         body = f"""
 <section class="hero sm st-hero st-hero-dense">
   <div class="st-head-row">
-    <h1>{E(name)}<span class="dom-tag">{E(dom)}</span><span class="st-arch-k">站点体检档案 · {E(stage_short)}</span></h1>
+    <div class="st-title-grp">{UC._monogram_html(dom, name, sc.grade)}<h1>{E(name)}<span class="dom-tag">{E(dom)}</span><span class="st-arch-k">站点体检档案 · {E(stage_short)}</span></h1></div>
     <div class="st-meta">{live}{site.ext_link(dom, "访问官网 →")}{DB.fav_button(dom, name)}{peek_btn}{st_meta_tools}</div>
     <p class="st-sum">{summary_html}</p>
   </div>
@@ -3288,7 +3301,7 @@ def station_rank_table(
             n_grps = len(st.get("groups") or [])
             has_cav = any(g.get("caveats") for g in (st.get("groups") or []))
             name_cell = UC.station_cell(
-                dom, nm, vl=vt["vl"], n_groups=n_grps, has_cav=has_cav,
+                dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"], n_groups=n_grps, has_cav=has_cav,
                 include_score=False, include_rev=True, include_pop=True,
             )
             score_cell = UC.score_cell(dom, sc.total, d7, grade_badge_html=grade_badge(sc.total), title=_dims_tip(sc))
@@ -3322,12 +3335,12 @@ def station_rank_table(
         rtags = "".join(
             f'<span class="rtag {t}" data-tip="{E(chr(65307).join(x["tip"] for x in ctags if x["key"] in CM.TAG_FACETS[t]))}" tabindex="0">'
             f'{E(RANK_TAG_SHORT[t])}</span>'
-            for t in CM.tag_facets(ctags)[:2]
+            for t in CM.tag_facets(ctags)[:1]
         )
         fav_attrs = (f' data-dom="{E(dom)}" data-name="{E(nm[:24])}" data-g="{E(sc.grade)}"'
                      f' data-disc="{E(CM.fmt_discount_short(off))}" data-up="{"" if up is None else f"{up:.0f}"}"')
         name_cell = UC.station_cell(
-            dom, nm, vl=vt["vl"], n_groups=n_grps, has_cav=bool(n_cav),
+            dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"], n_groups=n_grps, has_cav=bool(n_cav),
             sub_extra=(f'<span class="rtags">{rtags}</span>' if rtags else ""),
             include_score=False, include_rev=True, include_pop=True, td_attrs=fav_attrs,
         )
@@ -3926,6 +3939,7 @@ def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], spec
             )
             chk_btn = (
                 f'<div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(r.domain)}" data-mini-name="{E(st["display_name"][:24])}" title="站内小窗打开登录并监控">开窗</button>'
                 f'<button type="button" class="mkt-abtn live-chk" data-live-check="{E(r.domain)}" '
                 f'data-live-idx="{idx_i}" data-live-in="{rec_in if rec_in is not None else ""}">实时核价</button>'
                 f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(r.domain)}">测Key</button>'
@@ -4076,7 +4090,7 @@ def render_market_workbench(
         mon_save = int(round((1.0 - est_mon / plan_cny) * 100)) if plan_cny > 0 else 0
         ten_m = min(99.0, 10.0 / est_mon) if est_mon > 0 else 0.0
         ten_s = f"{round(ten_m)}" if ten_m >= 10 else f"{ten_m:.1f}"
-        mon_diff = f'<span class="mkt-save">比会员省{mon_save}%</span>' if mon_save >= 0 else f'<span class="mkt-over">高{-mon_save}%</span>'
+        save_pill = f'<span class="mkt-save-pill">省{mon_save}%</span>' if mon_save >= 0 else f'<span class="mkt-over-pill">高{-mon_save}%</span>'
         l0_ticks, l0_ms = _extract_l0_ticks(st, dom, led)
         up = _uptime_pct(st, dom, run_stats)
         hb = _compact_hb(vt["l2_ticks"], l0_ticks, up)
@@ -4084,21 +4098,11 @@ def render_market_workbench(
         age_d = it.get("domain_age_days")
         age_s = UC.fmt_age_short(age_d)
         ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
-        if vt["ms"] is not None:
-            lat_cls = "ok" if vt["ms"] < 5000 else ("warn" if vt["ms"] < 15000 else "bad")
-            lat_html = f'<span class="mkt-ul {lat_cls}">{vt["ms"] / 1000:.1f}s</span><span class="mkt-ksub">L2 首字</span>'
-        elif ms_v is not None:
-            lat_html = f'<span class="mkt-ul mute">{ms_v}ms</span><span class="mkt-ksub">L0 控制面</span>'
-        else:
-            lat_html = '<span class="mkt-ul mute">—</span><span class="mkt-ksub">待采集</span>'
         spd_html = (
-            f'<span class="mkt-ul ok">{vt["tps"]} t/s</span><span class="mkt-ksub">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}</span>'
+            f'<span class="mkt-ul ok">{vt["tps"]} t/s</span><span class="mkt-ksub">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}'
+            + (f' · 缓{vt["chr"]}%' if vt["chr"] is not None else '') + '</span>'
             if vt["tps"] is not None else
-            f'<span class="mkt-ul {"blue" if tr_rank else "mute"}">{E(S.format_traffic_short(tr_rank)) if tr_rank else "未上榜"}</span><span class="mkt-ksub">{age_s} · {st.get("parsed", 0)}模</span>'
-        )
-        chr_html = (
-            f'<span class="mkt-ul blue">{vt["chr"]}%</span><span class="mkt-ksub">真实命中</span>'
-            if vt["chr"] is not None else '<span class="mkt-ul mute">待实测</span><span class="mkt-ksub">未盲测</span>'
+            f'<span class="mkt-ul {"blue" if tr_rank else "mute"}">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}</span><span class="mkt-ksub">{age_s if tr_rank else "未上榜"} · {st.get("parsed", 0)}模</span>'
         )
         st_td = UC.station_cell(
             dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"],
@@ -4107,18 +4111,15 @@ def render_market_workbench(
             include_score=True, include_rev=True, include_pop=True,
         )
         hb_td = UC.health_cell(dom, hb, up_pct=up, up7=vt["up7"], ms=ms_v, is_l2=bool(vt["l2_ticks"]))
-        act_td = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=True, show_vault=True, show_pin=True)
+        act_td = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=True, show_vault=True, show_pin=True, show_browse=True)
         ssr_rows.append(
             f'<tr data-mkt-row="{E(dom)}">'
             f'{st_td}'
             f'<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看完整 5 项计价与内部分组模拟">'
-            f'<div><div class="mkt-px">≈{money(est_mon)}<small style="font-size:10px;font-weight:600">/月</small></div>'
-            f'<div class="mkt-px-sub">{mon_diff} · ¥10用{ten_s}月</div></div>'
-            f'<div class="mkt-mul"><small>单价</small>{money(pi)}</div></div></td>'
+            f'<div><div class="mkt-px-row"><span class="mkt-px">{money(est_mon)}<small>/月</small></span>{save_pill}</div>'
+            f'<div class="mkt-px-sub">输入 {money(pi)}/M · ¥10用{ten_s}月</div></div></div></td>'
             f'{hb_td}'
-            f'<td class="col-lat">{lat_html}</td>'
             f'<td class="col-spd">{spd_html}</td>'
-            f'<td class="col-chr">{chr_html}</td>'
             f'<td class="col-fp" data-mkt-open="health" data-dom="{E(dom)}" title="7维指纹：在线/资历/透明/口碑/速度/防暗涨/干净">{_render_mkt_fp(d7)}</td>'
             f'{act_td}</tr>'
         )
@@ -4195,14 +4196,12 @@ def render_market_workbench(
         '<button type="button" class="mkt-abtn" id="mkt-legend-btn">?</button>'
         '</div></div>'
         '<div class="mkt-tbl-wrap"><table class="mkt-tbl" id="mkt-tbl"><thead><tr>'
-        '<th class="th-s th-on" data-th-sort="score">站点 / 口碑<span class="th-arr">▼</span></th>'
-        '<th class="th-s" id="mkt-th-px" data-th-sort="price">月费 / 省幅<span class="th-arr"></span></th>'
-        '<th class="th-s" data-th-sort="hb">心跳<span class="th-arr"></span></th>'
-        '<th class="col-lat th-s" data-th-sort="lat">延迟<span class="th-arr"></span></th>'
-        '<th class="col-spd th-s" data-th-sort="traffic">流量 / 速度<span class="th-arr"></span></th>'
-        '<th class="col-chr th-s" data-th-sort="cache">缓存<span class="th-arr"></span></th>'
+        '<th class="th-s th-on" data-th-sort="score">站点 / 靠谱分<span class="th-arr">▼</span></th>'
+        '<th class="th-s" id="mkt-th-px" data-th-sort="price">估算月费 / 省幅<span class="th-arr"></span></th>'
+        '<th class="th-s" data-th-sort="hb">心跳 / 延迟<span class="th-arr"></span></th>'
+        '<th class="col-spd th-s" data-th-sort="traffic">流量 / 站龄<span class="th-arr"></span></th>'
         '<th class="col-fp th-s" data-th-sort="score">7维<span class="th-arr"></span></th>'
-        '<th style="text-align:right">操作</th>'
+        '<th style="text-align:right">站内开窗 · 测Key · 对比</th>'
         f'</tr></thead><tbody id="mkt-body">{"".join(ssr_rows)}</tbody></table>'
         f'<div class="mkt-foot"><span id="mkt-page-info">加载全量 {len(stations):,} 站索引中…</span>'
         '<div class="mkt-pager" id="mkt-pager"></div></div>'
@@ -4224,7 +4223,7 @@ def build_home(
 ) -> None:
     specs = specs or {}
     rate = float(cfg.get("usd_cny_rate", 6.67))
-    hot = sorted(model_pages.items(), key=lambda kv: -kv[1]["n"])[: int(cfg.get("hot_models_count", 24))]
+    hot = sorted(model_pages.items(), key=lambda kv: -kv[1]["n"])[: min(12, int(cfg.get("hot_models_count", 24)))]
     cards = []
     for canon, mp in hot:
         r, c = mp["rec"], mp["cheap"]
@@ -4390,7 +4389,7 @@ def build_home(
 <div class="hz-banner" id="sec-advanced"><span class="hz-k">ZONE 02 · 开发者进阶比价与全网榜单</span><p class="hz-desc">6 大旗舰 token 单价矩阵 · 热门模型低价 · 调价监控 · 权威评测榜</p></div>
 {sec_matrix}
 <section class="sec-block">
-  {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 已剔除超 48h 未同步及逆向/特惠分组", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}
+  {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 优先近 48h 标准直连报价，已剔除逆向/特惠与异常低价", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}
   <div class="chips" style="margin:0 0 12px">{fam_nav}</div>
   <div class="cards">{''.join(cards)}</div>
   <div class="chips" style="margin-top:14px"><span class="muted" style="align-self:center;font-size:13px">按软件选站：</span>{scene_links}</div>

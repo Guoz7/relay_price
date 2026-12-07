@@ -141,6 +141,65 @@ class ArchitectureContractGuardTests(unittest.TestCase):
             txt = (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8")
             self.assertIn("git pull --rebase --autostash", txt, f"{wf} missing rebase guard before git push")
 
+    def test_row_typography_hierarchy_and_scoped_min_height(self):
+        css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
+        # Tier-1 station name & price must clearly stand above body metadata
+        m_name = re.search(r"\.mkt-st-name\{[^}]*font-size:\s*([\d.]+)px", css)
+        m_px = re.search(r"\.mkt-px\{[^}]*font-size:\s*([\d.]+)px", css)
+        self.assertIsNotNone(m_name)
+        self.assertIsNotNone(m_px)
+        self.assertGreaterEqual(float(m_name.group(1)), 15.0, "station name must be >= 15px")
+        self.assertGreaterEqual(float(m_px.group(1)), 17.0, "headline price must be >= 17px")
+        self.assertIn(".mkt-av{", css)
+        self.assertIn("#mkt-app .mkt-tbl-wrap{min-height:540px}", css)
+        self.assertNotIn("){.mkt-tbl-wrap{min-height:540px}}", css, "unscoped min-height inflates short tables")
+        cell = UC.station_cell("demo.ai", "DemoRelay", grade="A", score=84.0)
+        self.assertIn('class="mkt-av av-a"', cell)
+        self.assertIn('class="mkt-st-name"', cell)
+        act = UC.action_cell("demo.ai", "DemoRelay")
+        self.assertIn('data-mini-browse="demo.ai"', act)
+
+    def test_inpage_mini_browser_and_monitor_contracts(self):
+        js = (ROOT / "assets" / "app.js").read_text(encoding="utf-8")
+        css = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
+        slug_js = (ROOT / "functions" / "site" / "[[slug]].js").read_text(encoding="utf-8")
+        for tok in ("function openMiniBrowser", "rc-mb-frame", "monitorLog", "X-Frame-Options", "data-mini-browse"):
+            self.assertIn(tok, js, f"app.js missing mini-browser token: {tok}")
+        self.assertIn(".mb-win{", css)
+        self.assertIn("#rc-mb-frame{", css)
+        self.assertIn("data-mini-browse=", slug_js)
+
+    def test_pick_stale_standard_fallback_prevents_empty_homepage_cards(self):
+        import build as B
+        import pricing as P
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+        old_ts = now - timedelta(hours=120)
+        st = {
+            "demo.ai": {"fetched_at": old_ts, "score": type("S", (), {"stage": 1, "total": 72.0, "cap_reason": None})()},
+            "fake.ai": {"fetched_at": old_ts, "verdict": "fake", "score": type("S", (), {"stage": 2, "total": 35.0, "cap_reason": "verdict"})()},
+        }
+        q_std = P.Quote(
+            domain="demo.ai", model="claude-sonnet-5-5", canonical="claude-sonnet-5-5", family="claude",
+            group="default", group_ratio=1.0, group_desc="", lane="standard", kind="token",
+            input_cny=10.0, output_cny=40.0, score=72.0,
+        )
+        q_anom = P.Quote(
+            domain="demo.ai", model="claude-sonnet-5-5", canonical="claude-sonnet-5-5", family="claude",
+            group="default", group_ratio=1.0, group_desc="", lane="standard", kind="token",
+            input_cny=0.1, output_cny=0.4, anomaly="too_low", score=72.0,
+        )
+        q_fake = P.Quote(
+            domain="fake.ai", model="claude-sonnet-5-5", canonical="claude-sonnet-5-5", family="claude",
+            group="default", group_ratio=1.0, group_desc="", lane="standard", kind="token",
+            input_cny=5.0, output_cny=20.0, score=35.0,
+        )
+        rec = B.pick([q_anom, q_fake, q_std], st, {"stale_hours": 48}, now, "score")
+        cheap = B.pick([q_anom, q_fake, q_std], st, {"stale_hours": 48}, now, "price")
+        self.assertIs(rec, q_std)
+        self.assertIs(cheap, q_std)
+
 
 if __name__ == "__main__":
     unittest.main()

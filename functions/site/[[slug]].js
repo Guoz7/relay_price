@@ -249,6 +249,7 @@ function renderStage0Html(dom, rec, meta) {
     <div class="st-meta">
       <span class="stage s0">Stage 0 · 仅建档</span>${sysBadge} <span class="badge warn">${esc(reason)}</span>
       <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问官网 →</a>${peekBtn}
+      <button type="button" class="mkt-abtn brw" data-mini-browse="${esc(dom)}" data-mini-name="${esc(name)}">🌐 站内开窗登录</button>
       <button type="button" class="mkt-abtn" data-mkt-open="rev" data-dom="${esc(dom)}" data-rev-dom="${esc(dom)}">💬 点评</button>
       <button type="button" class="mkt-abtn" data-vault-add="${esc(dom)}" data-vault-name="${esc(name)}">🔑 进实战舱</button>
       <button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="${esc(dom)}">现场测 Key</button>

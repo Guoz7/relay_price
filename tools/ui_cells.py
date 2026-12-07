@@ -44,6 +44,26 @@ def fmt_age_short(age_days: float | int | None) -> str:
     return f"{max(1, round(age_days / 30))}个月"
 
 
+def _monogram_html(dom: str, name: str, grade: str | None = None) -> str:
+    """Clean 2-char tinted monogram avatar giving every station row a crisp focal anchor."""
+    raw = str(name or dom).strip()
+    ch = ""
+    for c in raw:
+        if c.isalnum() or "\u4e00" <= c <= "\u9fff":
+            ch = c.upper()
+            break
+    if not ch:
+        ch = (str(dom or "R")[0]).upper()
+    hue_cls = {
+        "S": "av-s",
+        "A": "av-a",
+        "B": "av-b",
+        "C": "av-c",
+        "D": "av-d",
+    }.get(str(grade or "").upper(), "av-b")
+    return f'<span class="mkt-av {hue_cls}" aria-hidden="true">{E(ch)}</span>'
+
+
 def station_cell(
     dom: str,
     name: str,
@@ -59,34 +79,36 @@ def station_cell(
     include_pop: bool = True,
     td_attrs: str = "",
 ) -> str:
-    """Canonical StationCell: name link + optional score pill + L0/L2 + live review + info popover + domain/group subtitle."""
+    """Canonical 4-Tier StationCell: monogram avatar + prominent 15.5px station name + quiet subtitle metadata."""
     nm = str(name or dom)
+    av_html = _monogram_html(dom, nm, grade)
     sc_pill = ""
     if include_score and grade is not None and score is not None:
         sc_cls = "ok" if score >= 70 else ("warn" if score >= 55 else "bad")
-        sc_pill = f'<span class="mkt-tag {sc_cls}">{E(grade)}·{score:.1f}</span>'
+        sc_pill = f'<span class="mkt-tag mkt-sc-pill {sc_cls}">{E(grade)} {score:.1f}</span>'
     if vl == "L2+":
-        v_tag = '<span class="mkt-tag ok">L2 实测</span>'
+        v_tag = '<span class="mkt-sub-tag ok">L2实测</span>'
     elif vl == "L2!":
-        v_tag = '<span class="mkt-tag bad">L2 预警</span>'
+        v_tag = '<span class="mkt-sub-tag bad">L2预警</span>'
     else:
-        v_tag = '<span class="mkt-tag mute">L0 报价</span>'
+        v_tag = '<span class="mkt-sub-tag">L0</span>'
     rev_btn = (
         f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" '
-        f'data-rev-dom="{E(dom)}" title="查看或发布用户实测评价">💬 点评</button>'
+        f'data-rev-dom="{E(dom)}" title="查看或发布用户实测评价">💬</button>'
     ) if include_rev else ""
     pop_btn = (
         f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" '
         f'title="快览站点详情与分组" aria-label="快览 {E(nm)}">i</button>'
     ) if include_pop else ""
     grp_part = f" · {int(n_groups)}组" if n_groups is not None else ""
-    cav_part = " ⚠含特惠" if has_cav else ""
+    cav_part = ' <span class="mkt-sub-warn">⚠特惠</span>' if has_cav else ""
     return (
         f'<td class="st"{td_attrs} data-v="{E(dom)}">'
+        f'<div class="mkt-st-cell">{av_html}<div class="mkt-st-meta">'
         f'<div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>'
-        f'{sc_pill}{v_tag}{rev_btn}{pop_btn}</div>'
-        f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span>{grp_part}{cav_part}{sub_extra}</div>'
-        f'</td>'
+        f'{sc_pill}{rev_btn}{pop_btn}</div>'
+        f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span>{grp_part} · {v_tag}{cav_part}{sub_extra}</div>'
+        f'</div></div></td>'
     )
 
 
@@ -132,7 +154,7 @@ def health_cell(
     return (
         f'<td data-v="{sort_v}"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" '
         f'role="button" tabindex="0" title="点击查看心跳柱图与 7 维拆解">'
-        f'<div class="mkt-hb-top"><span>{E(pct_txt)}</span><span style="color:var(--ink3);font-weight:500">{E(lbl)}</span></div>'
+        f'<div class="mkt-hb-top"><span class="hb-num">{E(pct_txt)}</span><span class="hb-lbl">{E(lbl)}</span></div>'
         f'{render_hb_strip(hb)}</div></td>'
     )
 
@@ -165,12 +187,18 @@ def action_cell(
     show_setup: bool = True,
     show_vault: bool = True,
     show_pin: bool = False,
+    show_browse: bool = True,
     cmp_checkbox: bool = False,
     td_cls: str = "",
 ) -> str:
-    """Canonical ActionCell: Key test terminal, unified Compare basket, setup config, Vault Launchpad."""
+    """Canonical ActionCell: In-page Mini-Browser, Key test terminal, unified Compare basket, setup config, Vault."""
     nm = str(name or dom)[:24]
     parts: list[str] = []
+    if show_browse:
+        parts.append(
+            f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(nm)}" '
+            f'title="站内小窗打开此站登录并记录监控数据">开窗</button>'
+        )
     if show_term:
         parts.append(f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>')
     if show_cmp:
@@ -188,7 +216,7 @@ def action_cell(
     if show_vault:
         parts.append(
             f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(nm)}" '
-            f'title="存进本地加密实战舱（分屏注册 + 存Key）">🔑</button>'
+            f'title="存进本地加密实战舱（密码本 + 监控记录）">🔑</button>'
         )
     cls_attr = f' class="{E(td_cls)}"' if td_cls else ""
     return f'<td{cls_attr}><div class="mkt-acts">{"".join(parts)}</div></td>'
