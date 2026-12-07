@@ -53416,9 +53416,13 @@
   "umbrella_rank": null
  },
  "max.openai365.top": {
+  "domain_age_days": 769,
+  "domain_expires_at": "2027-10-29",
+  "domain_registered_at": "2024-10-29",
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T09:52:01+00:00",
-  "rdap_checked_at": "2026-11-30T09:52:01+00:00",
+  "rdap_checked_at": "2026-12-07T10:56:21+00:00",
+  "registrar": "烟台帝思普网络科技有限公司",
   "root": "openai365.top",
   "sources": [
    "veridrop:p101-200"
@@ -65346,12 +65350,16 @@
   "umbrella_rank": null
  },
  "q1.rainside.top": {
+  "domain_age_days": 207,
+  "domain_expires_at": "2027-05-14",
+  "domain_registered_at": "2026-05-14",
   "linked_from": [
    "kzt.suiclou.top"
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T10:39:36+00:00",
-  "rdap_checked_at": "2026-11-30T10:39:36+00:00",
+  "rdap_checked_at": "2026-12-07T10:56:21+00:00",
+  "registrar": "Global Domain Group LLC",
   "root": "rainside.top",
   "sources": [],
   "tranco_rank": null,
@@ -65505,12 +65513,16 @@
   "umbrella_rank": null
  },
  "qieli.top": {
+  "domain_age_days": 67,
+  "domain_expires_at": "2027-09-30",
+  "domain_registered_at": "2026-09-30",
   "linked_from": [
    "ai.boardol.com"
   ],
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T10:39:36+00:00",
-  "rdap_checked_at": "2026-11-30T10:39:36+00:00",
+  "rdap_checked_at": "2026-12-07T10:56:21+00:00",
+  "registrar": "烟台帝思普网络科技有限公司",
   "root": "qieli.top",
   "sources": [],
   "tranco_rank": null,
@@ -65577,9 +65589,13 @@
   "umbrella_rank": null
  },
  "qimoguagua.top": {
+  "domain_age_days": 483,
+  "domain_expires_at": "2027-08-11",
+  "domain_registered_at": "2025-08-11",
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T10:39:36+00:00",
-  "rdap_checked_at": "2026-11-30T10:39:36+00:00",
+  "rdap_checked_at": "2026-12-07T10:56:21+00:00",
+  "registrar": "阿里云计算有限公司",
   "root": "qimoguagua.top",
   "sources": [
    "subagent:subagent-leads-wave4-cn"
@@ -84418,6 +84434,21 @@
   "tranco_rank": null,
   "umbrella_rank": null
  },
+ "xflink.xyz": {
+  "domain_age_days": 152,
+  "domain_expires_at": "2027-07-08",
+  "domain_registered_at": "2026-07-08",
+  "majestic_rank": null,
+  "net_checked_at": "2026-12-07T10:56:21+00:00",
+  "rdap_checked_at": "2026-12-07T10:56:21+00:00",
+  "registrar": "Dynadot Inc",
+  "root": "xflink.xyz",
+  "sources": [
+   "dir-align-20261129"
+  ],
+  "tranco_rank": null,
+  "umbrella_rank": null
+ },
  "xgapi.top": {
   "domain_age_days": 325,
   "domain_expires_at": "2027-01-09",
@@ -91243,9 +91274,13 @@
   "umbrella_rank": null
  },
  "zyz.qingyanzhiying.top": {
+  "domain_age_days": 234,
+  "domain_expires_at": "2027-04-17",
+  "domain_registered_at": "2026-04-17",
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T10:39:36+00:00",
-  "rdap_checked_at": "2026-11-30T10:39:36+00:00",
+  "rdap_checked_at": "2026-12-07T10:56:21+00:00",
+  "registrar": "阿里云计算有限公司",
   "root": "qingyanzhiying.top",
   "sources": [
    "dir-align-20261129",

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T09:51:11+00:00",
+  "generated_at": "2026-12-07T11:08:54+00:00",
   "passed": true,
   "resnap_domains": [
     "aicod.uk",
@@ -25,24 +25,24 @@
     "weipangai.com",
     "wowaiai.com",
     "ai.comfly.org",
-    "api.bltcy.ai",
+    "maidiantoken.com",
     "api.cocoapi.top",
-    "api.laozhang.ai",
-    "jiapi.top",
+    "api.bltcy.ai",
+    "newtonrouter.com",
+    "yujianwudi.top",
+    "neartoken.cc",
     "mnapi.com",
     "ycapi.xyz",
-    "astra.astrgate.net",
-    "api-models.com",
-    "zlkpro.tech",
-    "hoxkai.top",
-    "ai.beehears.com",
-    "aicentos.com",
-    "api.futureppo.top",
-    "vbcode.io",
+    "hk-api.jianbao.online",
+    "susu.wiki",
+    "unorouter.ai",
+    "ai.gpt666claude.top",
+    "superapi.buzz",
+    "fzu220.ccwu.cc",
+    "ai.easy2ai.click",
     "newapi.xingqiaoapi.cn",
-    "llmgw.xyz",
-    "gotok.ai",
-    "llmgw.site"
+    "hoxkai.top",
+    "aixinghuo.net"
   ],
   "verdict_alerts": [
     {
@@ -151,7 +151,7 @@
       "domain": "tokendos.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 66.7% · 0 tok/s · 7d 智商 1/1 · 真缓存命中 81%"
+      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 5 次） · 24h 可用率 62.5% · 首字 7.6s · 132 tok/s · 7d 智商 1/1 · 真缓存命中 81%"
     },
     {
       "domain": "weifengyun.xyz",
