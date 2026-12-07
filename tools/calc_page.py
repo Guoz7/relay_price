@@ -59,6 +59,11 @@ def build_calc(
                 [q for q in std_rows if not q.anomaly and not helpers["is_stale"](stations[q.domain], cfg, now)],
                 key=lambda q: rank_key(q, stations, cfg, now),
             )
+        if len(rec_rows) < 2:
+            rec_rows = sorted(
+                [q for q in std_rows if not q.anomaly and not (q.free or q.welfare)],
+                key=lambda q: rank_key(q, stations, cfg, now),
+            )
         picks = []
         seen_dom: set[str] = set()
         for q in rec_rows:
@@ -136,8 +141,8 @@ def build_calc(
 </section>
 
 <section>
-  <h2>一、跨模型月度总账横向对比 <small>官网直连（按 1 USD ≈ ¥{usd_rate:g} 换算）vs 常规按量中转最优站 · 自动配对 2 家独立域名主备站</small></h2>
-  <div class="tbl-wrap">
+  <h2>一、跨模型月度总账横向对比 <small>按上方自定义每日请求量核算（与首页默认「每天 50 轮·50% 缓存」轻量估算不同）· 官网按 1 USD ≈ ¥{usd_rate:g} 换算</small></h2>
+  <div class="tbl-wrap mkt-tbl-wrap">
     <table class="qt" id="c-table">
       <thead><tr>
         <th scope="col">模型 / 定位</th><th scope="col">上下文</th><th class="n" scope="col">官网直连估算 / 月</th><th class="n" scope="col">常规中转最优 / 月</th><th class="n" scope="col">约官网折数</th><th scope="col">首选主站</th><th scope="col">推荐备用站</th>
@@ -197,7 +202,11 @@ def build_calc(
       function stCell(p){{
         if(!p) return '<span class="muted">—</span>';
         var mc = monthCost(p.in, p.out, p.cache, req, inp, out, cr);
-        return '<span class="st-head"><a href="/site/'+esc(p.dom)+'/" title="'+esc(p.name)+' · '+esc(p.dom)+'">'+esc(p.name)+'</a> <b class="gr gr-'+esc(p.grade)+'">'+esc(p.grade)+'</b></span><small>'+esc(p.group.slice(0,18))+' · '+fmtY(mc)+'/月</small>';
+        return '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/'+esc(p.dom)+'/" title="'+esc(p.name)+' · '+esc(p.dom)+'">'+esc(p.name)+'</a> <b class="gr gr-'+esc(p.grade)+'">'+esc(p.grade)+'</b>'
+          +'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="'+esc(p.dom)+'" title="快览站点详情">i</button>'
+          +'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="'+esc(p.dom)+'" style="padding:1px 6px;font-size:11px">测Key</button>'
+          +'<button type="button" class="mkt-abtn" data-vault-add="'+esc(p.dom)+'" data-vault-name="'+esc(p.name)+'" style="padding:1px 5px;font-size:11px" title="存进实战舱">🔑</button></div>'
+          +'<div class="mkt-st-sub">'+esc(p.group.slice(0,18))+' · <strong style="color:var(--rose-dark)">'+fmtY(mc)+'/月</strong></div>';
       }}
       var lt = m.long_tier ? ' <span class="badge warn" title="超过 200K/272K 长上下文官方按高档计费">长文加价</span>' : '';
       return '<tr><td class="mn"><a href="/model/'+esc(m.slug)+'/"><code>'+esc(m.id)+'</code></a><small>'+esc(m.role)+'</small></td>'
@@ -226,6 +235,11 @@ def build_calc(
   }}
   (function(d){{
     DATA = d;
+    if(!d || !Array.isArray(d.models) || !d.models.length){{
+      var n = document.getElementById('c-note');
+      if(n) n.textContent = '当前暂无可用模型报价快照，请稍后刷新。';
+      return;
+    }}
     var hs = document.getElementById('c-heavy'), ls = document.getElementById('c-light');
     d.models.forEach(function(m){{
       hs.add(new Option(m.id, m.id));

@@ -13,7 +13,9 @@ from html import escape as E
 from typing import Any
 
 import pricing as P
+import pricing_math as PM
 import scoring as S
+import ui_cells as UC
 
 SCENES: list[dict[str, Any]] = [
     {
@@ -154,21 +156,27 @@ def build_scenes(site: Any, model_pages: dict[str, dict[str, Any]], stations: di
                 if q.kind == "token":
                     p_html = f"{money(q.input_cny)} / {money(q.output_cny)}"
                     c_html = money(q.cache_cny) if q.cache_cny is not None else '<span class="muted">—</span>'
-                    mix_html = money(cmix) if cmix is not None else '<span class="muted">—</span>'
+                    em = PM.monthly_estimate_cny(q.input_cny, q.output_cny, q.cache_cny)
+                    mix_html = (money(cmix) if cmix is not None else '<span class="muted">—</span>') + (f'<small class="qt-mon">≈{money(em)}/月</small>' if em is not None else "")
                 else:
                     p_html = f"{money(q.call_cny)}/次"
                     c_html = '<span class="muted">—</span>'
                     mix_html = p_html
-                st_tag = '<span class="badge ok">Stage 2 实测</span>' if sc_obj.stage == 2 else '<span class="badge">Stage 1</span>'
+                st_td = UC.station_cell(
+                    q.domain, st["display_name"], vl=("L2+" if sc_obj.stage == 2 else "L0"),
+                    n_groups=len(st.get("groups") or []),
+                    include_score=False, include_rev=True, include_pop=True,
+                )
+                act_td = UC.action_cell(q.domain, st["display_name"], show_term=True, show_cmp=True, show_setup=True, show_vault=True)
                 trs.append(
-                    f'<tr><td class="st"><a href="/site/{E(q.domain)}/">{E(st["display_name"])}</a>'
-                    f'<small>{E(q.domain)} · {st_tag}</small></td>'
+                    f'<tr>{st_td}'
                     f'<td class="sc">{grade_badge(q.score)} <b>{q.score:.0f}</b><small>站 {sc_obj.total:.0f}</small></td>'
                     f'<td class="n hl">{p_html}</td>'
                     f'<td class="n">{c_html}</td>'
                     f'<td class="n">{mix_html}</td>'
                     f'<td class="g"><span>{E((q.group or "default")[:24])}</span> <small>{"" if q.group_ratio is None else f"×{q.group_ratio:g}"}</small>'
-                    f'{"<div class=bd>" + ep_html + "</div>" if ep_html else ""}</td></tr>'
+                    f'{"<div class=bd>" + ep_html + "</div>" if ep_html else ""}</td>'
+                    f'{act_td}</tr>'
                 )
             if not trs:
                 continue
@@ -176,8 +184,8 @@ def build_scenes(site: Any, model_pages: dict[str, dict[str, Any]], stations: di
             sections.append(
                 f'<section class="scene-block">'
                 f'<h2><code>{E(canon)}</code> <small>{ep_note} · <a href="/model/{mp["slug"]}/">查看全部 {mp["n"]} 家站与全部分组 →</a></small></h2>'
-                f'<div class="tbl-wrap"><table class="qt"><thead><tr>'
-                f'<th>站点</th><th>综合评分</th><th class="n">输入 / 输出（¥/1M）</th><th class="n">缓存读</th><th class="n">7:2:1 缓存混合</th><th>推荐分组 / 协议</th>'
+                f'<div class="tbl-wrap mkt-tbl-wrap"><table class="qt"><thead><tr>'
+                f'<th>站点 / 口碑</th><th>综合评分</th><th class="n">输入 / 输出（¥/1M）</th><th class="n">缓存读</th><th class="n">7:2:1 缓存混合</th><th>推荐分组 / 协议</th><th style="text-align:right">快捷操作</th>'
                 f'</tr></thead><tbody>{"".join(trs)}</tbody></table></div></section>'
             )
 

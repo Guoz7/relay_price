@@ -179,8 +179,8 @@ function renderStage0Html(dom, rec, meta) {
   const dealsVer = String(meta.deals_ver || "");
   const builtAt = meta.built_at || lastAt;
   const canonical = `${baseUrl}/site/${encodeURIComponent(dom)}/`;
-  const title = `${name} 靠谱吗？站点档案（未公开报价 · Stage 0） | ${siteName}`;
-  const desc = `${name}（${dom}）AI API 中转站基础档案：${reason}${catCnt ? `，已实探发现 ${catCnt} 个可用模型` : ""}，当前为 Stage 0 仅建档状态，支持上传 Key 实测可用模型与防掉包。`;
+  const title = `${name}（${dom}）站点档案与实测入口 · 未公开匿名报价 | ${siteName}`;
+  const desc = `${name}（${dom}）AI API 中转站基础档案：${reason}${catCnt ? `，已实探发现 ${catCnt} 个可用模型` : ""}，暂未公开匿名报价，支持在实战舱或验真台用自有 Key 实测可用模型与防掉包。`;
 
   const badgeUrl = `https://agentied.work/api/badge/${encodeURIComponent(dom)}.svg?mode=status`;
   const siteUrl = `https://agentied.work/site/${encodeURIComponent(dom)}/`;
@@ -221,7 +221,7 @@ function renderStage0Html(dom, rec, meta) {
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="preload" href="/assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css${ver}">
-<script>try{var t=localStorage.getItem("rc_theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<script>try{var t=localStorage.getItem("theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
 </head>
 <body>
 <header class="top">
@@ -236,17 +236,25 @@ function renderStage0Html(dom, rec, meta) {
     </nav>
     <div class="top-acts">
       <button id="deals-btn" class="ghost msg-btn" type="button" data-ver="${esc(dealsVer)}" title="站内活动与免费白嫖情报" aria-label="打开活动与免费消息窗口" aria-haspopup="dialog" aria-expanded="false"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="msg-dot" hidden aria-hidden="true"></span></button>
+      <button id="vault-btn" class="ghost vault-top-btn" type="button" data-vault-open="1" title="实战工作台：本地加密密码本 · 分屏注册 · 存 Key 一键测模型" aria-label="打开实战工作台与本地密码本">🔑<span class="vault-badge" id="vault-cnt" hidden>0</span></button>
       <button id="theme" class="ghost" type="button" title="切换深浅色" aria-label="切换深浅色">◐</button>
     </div>
   </div>
 </header>
 <main class="wrap">
 <nav class="crumbs" aria-label="面包屑"><a href="/">首页</a> / <a href="/stations/">站点排行</a> / <span>${esc(dom)}</span></nav>
-<section class="hero sm">
-  <p class="eyebrow">站点档案 · Stage 0 · 仅建档</p>
-  <h1>${esc(name)} 靠谱吗？ <small>仅建档 · 未公开报价</small></h1>
-  <p class="lead"><span class="stage s0">Stage 0 · 仅建档</span>${sysBadge} <span class="badge warn">${esc(reason)}</span></p>
-  <p class="st-meta"><a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">上传我的 Key 测这家站 →</a> <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问原站 →</a>${peekBtn}</p>
+<section class="hero sm st-hero st-hero-dense">
+  <div class="st-head-row">
+    <h1>${esc(name)}<span class="dom-tag">${esc(dom)}</span><span class="st-arch-k">基础建档 · 未公开报价</span></h1>
+    <div class="st-meta">
+      <span class="stage s0">Stage 0 · 仅建档</span>${sysBadge} <span class="badge warn">${esc(reason)}</span>
+      <a class="ext" href="https://${esc(dom)}" target="_blank" rel="noopener noreferrer nofollow">访问官网 →</a>${peekBtn}
+      <button type="button" class="mkt-abtn" data-mkt-open="rev" data-dom="${esc(dom)}" data-rev-dom="${esc(dom)}">💬 点评</button>
+      <button type="button" class="mkt-abtn" data-vault-add="${esc(dom)}" data-vault-name="${esc(name)}">🔑 进实战舱</button>
+      <button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="${esc(dom)}">现场测 Key</button>
+      <a class="btn sm primary" href="/verify/?station=${encodeURIComponent(dom)}#kv-section">深度验真 →</a>
+    </div>
+  </div>
 </section>
 ${verifHtml}
 <div class="callout">
@@ -256,6 +264,11 @@ ${verifHtml}
 ${catalogHtml}
 ${shotsDrawer}
 ${crowdPanelHtml}
+<section class="deep-card live-rev-sec" data-live-rev-mount="${esc(dom)}" data-live-rev-name="${esc(name)}">
+  <div class="cr-head"><div class="cr-head-l"><h3>社区实时口碑与实测点评</h3><span class="cr-stat muted">真实用户提交后即时同步全站</span></div>
+  <button type="button" class="mkt-abtn go" data-mkt-open="rev" data-dom="${esc(dom)}">✍️ 写一条点评</button></div>
+  <div class="live-rev-list" data-live-rev-list><p class="muted">加载最新口碑中…</p></div>
+</section>
 </main>
 <footer class="foot">
   <div class="wrap">

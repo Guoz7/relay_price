@@ -473,7 +473,10 @@ BODY_TAIL = r"""</ol>
   function loadStations(){
     if(stData) return Promise.resolve(stData);
     if(!stLoading){
-      stLoading = fetch('/station-index.json').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      var p = (window.RCData && typeof window.RCData.getStations === 'function')
+        ? window.RCData.getStations()
+        : fetch('/station-index.json').then(function(r){ return r.ok ? r.json() : null; });
+      stLoading = p.then(function(d){
         stData = d && Array.isArray(d.rows) ? d : {flagships: FLAGSHIPS, rows: [], closed: []};
         return stData;
       }, function(){

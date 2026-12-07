@@ -248,7 +248,50 @@
     var qObj = typeof pq === "string" ? prepareModelQuery(pq) : pq;
     return scoreModelTarget(prepIdxItem(item), qObj, item.n);
   }
-  var idx = null, loading = null, stIdx = null, stLoading = null;
+  // ---------- Canonical PricingMath & Single-Source DataBus (mirrored with tools/pricing_math.py)
+  var RCPricing = {
+    CHAT_W_IN: 3.0,
+    CHAT_W_OUT: 1.0,
+    CACHE_W_READ: 0.7,
+    CACHE_W_IN: 0.2,
+    CACHE_W_OUT: 0.1,
+    DEFAULT_ROUNDS: 50,
+    DEFAULT_IN_TOK: 2400,
+    DEFAULT_OUT_TOK: 600,
+    DEFAULT_CACHE_PCT: 50,
+    FALLBACK_CACHE_RATIO: 0.1,
+    blendChat: function (pi, po) {
+      if (pi == null || pi < 0) return null;
+      var o = (po != null && po >= 0) ? Number(po) : Number(pi);
+      return (3.0 * Number(pi) + o) / 4.0;
+    },
+    blendCache: function (pi, po, pc) {
+      if (pi == null || pi < 0) return null;
+      var i = Number(pi);
+      var o = (po != null && po >= 0) ? Number(po) : i;
+      var c = (typeof pc === "number" && pc >= 0) ? pc : (i * 0.1);
+      return 0.7 * c + 0.2 * i + 0.1 * o;
+    },
+    monthlyEstimate: function (pi, po, pc, rounds, cachePct) {
+      if (pi == null || pi < 0) return 0.01;
+      var i = Number(pi);
+      var o = (po != null && po >= 0) ? Number(po) : i;
+      var c = (typeof pc === "number" && pc >= 0) ? pc : (i * 0.1);
+      var rds = Math.max(1, Number(rounds || 50));
+      var cp = (cachePct == null) ? 50 : Number(cachePct);
+      var hit = Math.max(0, Math.min(0.95, cp / 100));
+      var mIn = (rds * 30 * 2400) / 1e6;
+      var mOut = (rds * 30 * 600) / 1e6;
+      return Math.max(0.01, mIn * ((1 - hit) * i + hit * c) + mOut * o);
+    },
+    savingsPct: function (stVal, offVal) {
+      if (stVal == null || offVal == null || offVal <= 0) return null;
+      return Math.round((1 - Number(stVal) / Number(offVal)) * 100);
+    }
+  };
+  window.RCPricing = RCPricing;
+
+  var idx = null, loading = null, stIdx = null, stLoading = null, shardBus = {};
   function load() {
     if (idx) return Promise.resolve(idx);
     if (!loading) loading = fetch("/search-index.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (d) {
@@ -261,11 +304,23 @@
   function loadStations() {
     if (stIdx) return Promise.resolve(stIdx);
     if (!stLoading) stLoading = fetch("/station-index.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      stIdx = d && Array.isArray(d.rows) ? d : { flagships: [], rows: [], closed: [] };
+      var doc = d && Array.isArray(d.rows) ? d : { flagships: [], rows: [], closed: [] };
+      var byDom = {};
+      for (var i = 0; i < doc.rows.length; i++) byDom[doc.rows[i].d] = doc.rows[i];
+      doc.byDom = byDom;
+      stIdx = doc;
       return stIdx;
-    }, function () { stIdx = { flagships: [], rows: [], closed: [] }; return stIdx; });
+    }, function () { stIdx = { flagships: [], rows: [], closed: [], byDom: {} }; return stIdx; });
     return stLoading;
   }
+  function loadShard(shd) {
+    if (!shd) return Promise.resolve({});
+    if (!shardBus[shd]) {
+      shardBus[shd] = fetch("/shards/" + shd + ".json").then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
+    }
+    return shardBus[shd];
+  }
+  window.RCData = { getSearch: load, getStations: loadStations, getShard: loadShard };
   function money(v) {
     if (v == null) return "";
     if (v >= 1) return "¥" + (+v.toFixed(2));
@@ -1138,25 +1193,34 @@
     var applyFacets = function () {
       var want = [];
       Array.prototype.forEach.call(fchips, function (c) { if (c.getAttribute("aria-pressed") === "true") want.push(c.dataset.f); });
-      if (want.length && rankT) hydrateTable(rankT, Infinity);
-      var shown = 0, total = 0;
-      if (rankT) Array.prototype.forEach.call(rankT.tBodies[0].rows, function (tr) {
-        var td = tr.querySelector("td[data-f]");
-        if (!td) return;
-        total++;
-        var toks = " " + td.dataset.f + " ";
-        var ok = want.every(function (t) { return toks.indexOf(" " + t + " ") >= 0; });
-        tr.classList.toggle("hidden-row", !ok);
-        if (ok) shown++;
-      });
-      var fullTotal = Number(facets.dataset.total) || total;
-      if (fcount) {
-        fcount.textContent = want.length
-          ? ("当前显示 " + shown + " / " + total + " 家站点" + (!shown ? "，没有同时满足的站点，试试减少条件" : ""))
-          : ("当前显示 " + fullTotal + " / " + fullTotal + " 家站点");
+      var runFilter = function () {
+        var shown = 0, total = 0;
+        if (rankT) Array.prototype.forEach.call(rankT.tBodies[0].rows, function (tr) {
+          var td = tr.querySelector("td[data-f]");
+          if (!td) return;
+          total++;
+          var toks = " " + td.dataset.f + " ";
+          var ok = want.every(function (t) { return toks.indexOf(" " + t + " ") >= 0; });
+          tr.classList.toggle("hidden-row", !ok);
+          if (ok) shown++;
+        });
+        var fullTotal = Number(facets.dataset.total) || total;
+        if (fcount) {
+          fcount.textContent = want.length
+            ? ("当前显示 " + shown + " / " + total + " 家站点" + (!shown ? "，没有同时满足的站点，试试减少条件" : ""))
+            : ("当前显示 " + fullTotal + " / " + fullTotal + " 家站点");
+        }
+        facets.classList.toggle("active", want.length > 0);
+        if (bubbleApi) bubbleApi.filter(want);
+      };
+      if (want.length && rankT) {
+        hydrateTable(rankT, Infinity);
+        if (typeof window.RCStationsHydrateAll === "function") {
+          window.RCStationsHydrateAll().then(runFilter);
+          return;
+        }
       }
-      facets.classList.toggle("active", want.length > 0);
-      if (bubbleApi) bubbleApi.filter(want);
+      runFilter();
     };
     Array.prototype.forEach.call(fchips, function (c) {
       c.addEventListener("click", function () {
@@ -1171,16 +1235,23 @@
     });
   }
 
-  // ---------- /stations/ compare checkboxes -> sticky bar -> /compare/?s=dom1,dom2
+  // ---------- /stations/ compare checkboxes -> unified CompareStore (mkt_cmp) + cmp-bar compat -> /compare/?s=dom1,dom2
   var cmpBar = document.getElementById("cmp-bar");
   if (cmpBar) {
     var CMP_MAX = 4, picked = [], pickedNames = {};
+    try {
+      var savedCmp = JSON.parse(localStorage.getItem("mkt_cmp") || "[]");
+      if (Array.isArray(savedCmp)) picked = savedCmp.slice(0, CMP_MAX);
+    } catch (e) {}
     var cmpGo = document.getElementById("cmp-go"), cmpN = document.getElementById("cmp-n");
     var cmpNames = document.getElementById("cmp-names"), cmpMsg = document.getElementById("cmp-msg");
-    var updCmp = function () {
+    var updCmp = function (skipStore) {
+      if (!skipStore) {
+        try { localStorage.setItem("mkt_cmp", JSON.stringify(picked.slice(0, CMP_MAX))); } catch (e) {}
+      }
       cmpN.textContent = String(picked.length);
       cmpNames.textContent = picked.map(function (d) { return pickedNames[d] || d; }).join("、");
-      cmpBar.hidden = picked.length === 0;
+      cmpBar.hidden = true; // Unified global cmp-dock takes over visual bar so there are never 2 stacked bars
       if (picked.length >= 2) {
         cmpGo.href = "/compare/?s=" + picked.map(encodeURIComponent).join(",");
         cmpGo.removeAttribute("aria-disabled");
@@ -1190,9 +1261,19 @@
         cmpGo.setAttribute("aria-disabled", "true");
         cmpMsg.textContent = picked.length ? "再选 1 家即可对比" : "";
       }
+      if (!skipStore && typeof window.RCSyncGlobalCmp === "function") window.RCSyncGlobalCmp();
+    };
+    window._syncStationsCmpChecks = function (list) {
+      picked = Array.isArray(list) ? list.slice(0, CMP_MAX) : [];
+      Array.prototype.forEach.call(document.querySelectorAll("input[data-cmp]"), function (cb) {
+        cb.checked = picked.indexOf(cb.dataset.cmp) >= 0;
+        if (cb.checked && cb.dataset.name) pickedNames[cb.dataset.cmp] = cb.dataset.name;
+      });
+      updCmp(true);
     };
     Array.prototype.forEach.call(document.querySelectorAll("input[data-cmp]"), function (cb) {
-      if (cb.checked && picked.length < CMP_MAX) { picked.push(cb.dataset.cmp); pickedNames[cb.dataset.cmp] = cb.dataset.name; }
+      if (picked.indexOf(cb.dataset.cmp) >= 0) { cb.checked = true; pickedNames[cb.dataset.cmp] = cb.dataset.name; }
+      else if (cb.checked && picked.length < CMP_MAX) { picked.push(cb.dataset.cmp); pickedNames[cb.dataset.cmp] = cb.dataset.name; }
       else cb.checked = false;
     });
     document.addEventListener("change", function (e) {
@@ -1203,7 +1284,6 @@
         if (picked.length >= CMP_MAX) {
           cb.checked = false;
           cmpMsg.textContent = "最多并排对比 4 家，请先取消一家";
-          cmpBar.classList.remove("shake"); void cmpBar.offsetWidth; cmpBar.classList.add("shake");
           return;
         }
         if (picked.indexOf(d) < 0) picked.push(d);
@@ -1569,11 +1649,26 @@
           td4.className = "t";
           td4.textContent = it.at || "—";
           var td5 = document.createElement("td");
+          var actWrap = document.createElement("div");
+          actWrap.className = "mkt-acts";
+          var bTerm = document.createElement("button");
+          bTerm.type = "button"; bTerm.className = "mkt-abtn go";
+          bTerm.setAttribute("data-mkt-open", "term"); bTerm.setAttribute("data-dom", it.dom);
+          bTerm.textContent = "测Key";
+          var bRev = document.createElement("button");
+          bRev.type = "button"; bRev.className = "mkt-rev-btn";
+          bRev.setAttribute("data-mkt-open", "rev"); bRev.setAttribute("data-dom", it.dom); bRev.setAttribute("data-rev-dom", it.dom);
+          bRev.textContent = "💬 点评";
+          var bVl = document.createElement("button");
+          bVl.type = "button"; bVl.className = "mkt-abtn";
+          bVl.setAttribute("data-vault-add", it.dom); bVl.setAttribute("data-vault-name", it.name);
+          bVl.title = "存进实战舱"; bVl.textContent = "🔑";
           var va = document.createElement("a");
-          va.className = "btn sm";
+          va.className = "mkt-abtn";
           va.href = "/verify/?station=" + encodeURIComponent(it.dom) + "#kv-section";
-          va.textContent = "测 Key →";
-          td5.appendChild(va);
+          va.textContent = "验真";
+          actWrap.appendChild(bTerm); actWrap.appendChild(bRev); actWrap.appendChild(bVl); actWrap.appendChild(va);
+          td5.appendChild(actWrap);
           tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
           frag.appendChild(tr);
         });
@@ -2814,29 +2909,14 @@
       toastTimer = setTimeout(function () { toastEl.hidden = true; }, 1600);
     }
     function loadStIdx() {
-      if (!stIdxPromise) {
-        stIdxPromise = fetch("/station-index.json").then(function (r) { return r.json(); }).then(function (doc) {
-          var byDom = {};
-          var rows = Array.isArray(doc.rows) ? doc.rows : [];
-          for (var i = 0; i < rows.length; i++) byDom[rows[i].d] = rows[i];
-          doc.byDom = byDom;
-          return doc;
-        });
-      }
-      return stIdxPromise;
+      return window.RCData.getStations();
     }
     function loadSearchIdx() {
-      if (!searchIdxPromise) {
-        searchIdxPromise = fetch("/search-index.json").then(function (r) { return r.json(); });
-      }
-      return searchIdxPromise;
+      return window.RCData.getSearch();
     }
     function loadEntity(row) {
       if (!row || !row.shd) return Promise.resolve(null);
-      if (!shardCache[row.shd]) {
-        shardCache[row.shd] = fetch("/shards/" + row.shd + ".json").then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
-      }
-      return shardCache[row.shd].then(function (bucket) { return (bucket && bucket[row.d]) || null; });
+      return window.RCData.getShard(row.shd).then(function (bucket) { return (bucket && bucket[row.d]) || null; });
     }
     function ensurePop() {
       if (!popEl) {
@@ -2964,7 +3044,9 @@
         return loadEntity(row).then(function (ent) {
           var canon = activeCanon(doc);
           var off = getOfficial(doc, canon);
-          var offIn = off[0], offOut = off[1], offBlend = offIn * 0.7 + offOut * 0.3;
+          var offIn = off[0], offOut = off[1];
+          var offChat = window.RCPricing.blendChat(offIn, offOut);
+          var offCache = window.RCPricing.blendCache(offIn, offOut, offIn * 0.1);
           var fsHit = null;
           if (Array.isArray(row.fs)) {
             for (var i = 0; i < row.fs.length; i++) if (row.fs[i][0] === activeModelIdx) { fsHit = row.fs[i]; break; }
@@ -2976,22 +3058,25 @@
           }
           var baseIn = fsHit ? fsHit[1] : (pxHit ? pxHit[1] : offIn * (row.off ? row.off / 100 : 0.35));
           var baseOut = fsHit ? fsHit[2] : (pxHit ? pxHit[2] : offOut * (row.off ? row.off / 100 : 0.35));
-          var baseCache = (pxHit && pxHit[3]) ? pxHit[3] : +(baseIn * 0.1).toFixed(4);
+          var baseCache = (fsHit && typeof fsHit[3] === "number")
+            ? fsHit[3]
+            : ((pxHit && typeof pxHit[3] === "number") ? pxHit[3] : +(baseIn * 0.1).toFixed(4));
           var grps = (ent && ent.grps && ent.grps.length) ? ent.grps : [{ n: "default", r: 1, s: 1, k: 0, b: "常规", t: "" }];
-          var selIdx = 0, rounds = 50, cachePct = 70;
+          var selIdx = 0, rounds = 50, cachePct = 50;
           var baseRatio = grps[0].r > 0 ? grps[0].r : 1;
 
           function renderInner() {
             var g = grps[selIdx] || grps[0];
             var scale = baseRatio > 0 ? (g.r / baseRatio) : 1;
             var sIn = baseIn * scale, sOut = baseOut * scale, sCache = baseCache * scale;
-            var sBlend = sIn * 0.7 + sOut * 0.3;
-            var mul = offBlend > 0 ? sBlend / offBlend : 1;
-            var savePct = Math.round((1 - mul) * 100);
-            var mIn = (rounds * 30 * 2400) / 1e6;
-            var mOut = (rounds * 30 * 600) / 1e6;
-            var offMon = mIn * offIn + mOut * offOut;
-            var stMon = mIn * sIn * (1 - (cachePct / 100) * 0.78) + mOut * sOut;
+            var sChat = window.RCPricing.blendChat(sIn, sOut);
+            var sCacheMix = window.RCPricing.blendCache(sIn, sOut, sCache);
+            var mulChat = offChat > 0 ? sChat / offChat : 1;
+            var saveChat = Math.round((1 - mulChat) * 100);
+            var mulCache = offCache > 0 ? sCacheMix / offCache : 1;
+            var saveCache = Math.round((1 - mulCache) * 100);
+            var offMon = window.RCPricing.monthlyEstimate(offIn, offOut, offIn * 0.1, rounds, cachePct);
+            var stMon = window.RCPricing.monthlyEstimate(sIn, sOut, sCache, rounds, cachePct);
             var monSave = offMon > 0 ? Math.round((1 - stMon / offMon) * 100) : 0;
 
             var grpBtns = grps.slice(0, 12).map(function (it, idx) {
@@ -3008,18 +3093,19 @@
               '<table class="mkt-ptbl"><thead><tr><th>计价项目（' + escH(canon) + ' · ' + escH(g.n) + '）</th><th>本站实付</th><th>官方参考</th><th>相对折算</th></tr></thead><tbody>' +
               '<tr><td>输入价格（每百万 token）</td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sIn) + '</td><td class="mono">' + fmtMoney(offIn) + '</td><td class="mono">×' + (offIn > 0 ? (sIn / offIn).toFixed(2) : "—") + '</td></tr>' +
               '<tr><td>输出价格（每百万 token）</td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sOut) + '</td><td class="mono">' + fmtMoney(offOut) + '</td><td class="mono">×' + (offOut > 0 ? (sOut / offOut).toFixed(2) : "—") + '</td></tr>' +
-              '<tr><td>缓存读取（长对话命中）</td><td class="mono" style="color:var(--accent);font-weight:700">' + fmtMoney(sCache) + '</td><td class="mono">' + fmtMoney(offIn * 0.1) + '</td><td class="mono">约 1 折读取</td></tr>' +
-              '<tr><td><strong>7:2:1 综合折合</strong></td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sBlend) + '</td><td class="mono">' + fmtMoney(offBlend) + '</td><td><span class="mkt-tag ' + (savePct >= 0 ? "ok" : "bad") + '">' + (savePct >= 0 ? ("省 " + savePct + "% · ×" + mul.toFixed(2)) : ("高 " + (-savePct) + "%")) + '</span></td></tr>' +
+              '<tr><td>缓存读取（长对话命中）</td><td class="mono" style="color:var(--accent);font-weight:700">' + fmtMoney(sCache) + '</td><td class="mono">' + fmtMoney(offIn * 0.1) + '</td><td class="mono">×' + (offIn > 0 ? (sCache / (offIn * 0.1)).toFixed(2) : "—") + '</td></tr>' +
+              '<tr><td><strong>对话 3:1 综合折合</strong></td><td class="mono" style="color:var(--rose-dark);font-weight:800">' + fmtMoney(sChat) + '</td><td class="mono">' + fmtMoney(offChat) + '</td><td><span class="mkt-tag ' + (saveChat >= 0 ? "ok" : "bad") + '">' + (saveChat >= 0 ? ("省 " + saveChat + "% · ×" + mulChat.toFixed(2)) : ("高 " + (-saveChat) + "%")) + '</span></td></tr>' +
+              '<tr><td><strong>编程缓存 7:2:1 折合</strong></td><td class="mono" style="color:var(--accent);font-weight:800">' + fmtMoney(sCacheMix) + '</td><td class="mono">' + fmtMoney(offCache) + '</td><td><span class="mkt-tag ' + (saveCache >= 0 ? "ok" : "bad") + '">' + (saveCache >= 0 ? ("省 " + saveCache + "% · ×" + mulCache.toFixed(2)) : ("高 " + (-saveCache) + "%")) + '</span></td></tr>' +
               '</tbody></table>' +
               '<div class="mkt-sim-box">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
-              '<strong>② 单站实时月费模拟（每天 ' + rounds + ' 轮）</strong>' +
+              '<strong>② 单站实时月费模拟（每天 ' + rounds + ' 轮 · 默认 50 轮/50%缓存与表格一致）</strong>' +
               '<div class="mkt-seg">' +
               [0, 50, 70].map(function (c) { return '<button type="button" class="' + (cachePct === c ? "on" : "") + '" data-pc="' + c + '">缓存 ' + c + '%</button>'; }).join("") +
               '</div></div>' +
               '<input type="range" min="10" max="200" step="10" value="' + rounds + '" id="mkt-sim-rng" style="width:100%;accent-color:var(--accent)">' +
               '<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-top:8px"><span class="muted">官方 API 月账单</span><strong class="mono">' + fmtMoney(offMon) + ' / 月</strong></div>' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px"><span><strong>' + escH(row.n || dom) + '（' + escH(g.n) + '）</strong>预估实付</span><span><span class="mkt-tag ok">省 ' + monSave + '%</span> <strong class="mono" style="font-size:16px;color:var(--ok);margin-left:6px">' + fmtMoney(stMon) + ' / 月</strong></span></div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px"><span><strong>' + escH(row.n || dom) + '（' + escH(g.n) + '）</strong>预估实付</span><span><span class="mkt-tag ' + (monSave >= 0 ? "ok" : "bad") + '">' + (monSave >= 0 ? ("省 " + monSave + "%") : ("高 " + (-monSave) + "%")) + '</span> <strong class="mono" style="font-size:16px;color:var(--ok);margin-left:6px">' + fmtMoney(stMon) + ' / 月</strong></span></div>' +
               '</div>';
             var mb = document.getElementById("mkt-modal-b");
             if (!mb) return;
@@ -3290,14 +3376,15 @@
       document.querySelectorAll("[data-vault-add]").forEach(function (btn) {
         var d = btn.getAttribute("data-vault-add");
         var it = getVaultItem(d);
+        var compact = Boolean(btn.closest(".mkt-acts"));
         if (it && it.apiKey) {
-          btn.textContent = "🔑 已存Key";
+          btn.textContent = compact ? "🔑Key" : "🔑 已存Key";
           btn.classList.add("vl-saved");
         } else if (it) {
-          btn.textContent = "🔑 已进舱";
+          btn.textContent = compact ? "🔑✓" : "🔑 已进舱";
           btn.classList.add("vl-saved");
         } else {
-          btn.textContent = "🔑 进实战舱";
+          btn.textContent = compact ? "🔑" : "🔑 进实战舱";
           btn.classList.remove("vl-saved");
         }
       });
@@ -3914,6 +4001,21 @@
                 if (j.ok && (vlMem.items[dom].status === "todo" || vlMem.items[dom].status === "reg" || vlMem.items[dom].status === "keyed")) vlMem.items[dom].status = "verified";
                 vlSave();
               }
+              // Bridge quick_probe telemetry into local L3 crowd store so /site/<dom>/ lights up immediately
+              try {
+                var cl = JSON.parse(localStorage.getItem("rc_crowd_v1") || "[]");
+                if (!Array.isArray(cl)) cl = [];
+                cl.unshift({
+                  host: dom,
+                  model: mdl,
+                  verdict: j.ok ? "authentic" : "failed",
+                  ttft_ms: j.ttfb_ms != null ? j.ttfb_ms : (j.total_ms || ms),
+                  tps: j.tok_per_sec || null,
+                  ts: new Date().toISOString(),
+                  source: "vault_terminal"
+                });
+                localStorage.setItem("rc_crowd_v1", JSON.stringify(cl.slice(0, 60)));
+              } catch (e) {}
             } else {
               log.textContent = "$ HTTP " + res.st + " (" + ms + "ms)\n" + JSON.stringify(j, null, 2);
             }
@@ -4124,6 +4226,43 @@
         if (sIn) renderReviewPanel(sIn, sDom, sNm);
       }
     }
+    document.querySelectorAll("[data-live-rev-mount]").forEach(function (el) {
+      var ld = el.getAttribute("data-live-rev-mount");
+      var ln = el.getAttribute("data-live-rev-name") || ld;
+      var box = el.querySelector("[data-live-rev-list]") || el;
+      if (ld && box) renderReviewPanel(box, ld, ln);
+    });
+    window.RCRefreshReviews = syncRevBadges;
+
+    // ---------- Unified Global CompareStore (localStorage["mkt_cmp"]) across ALL routes
+    function readGlobalCmp() {
+      try {
+        var arr = JSON.parse(localStorage.getItem("mkt_cmp") || "[]");
+        return Array.isArray(arr) ? arr.slice(0, 4) : [];
+      } catch (e) { return []; }
+    }
+    function writeGlobalCmp(arr) {
+      var next = (arr || []).filter(Boolean).slice(0, 4);
+      try { localStorage.setItem("mkt_cmp", JSON.stringify(next)); } catch (e) {}
+      syncGlobalCompareUI(next);
+      return next;
+    }
+    function syncGlobalCompareUI(list) {
+      var cur = list || readGlobalCmp();
+      document.querySelectorAll("[data-mkt-cmp]").forEach(function (b) {
+        var on = cur.indexOf(b.getAttribute("data-mkt-cmp")) !== -1;
+        b.classList.toggle("on", on);
+        b.textContent = on ? "✓已加" : "+对比";
+      });
+      if (typeof window._syncStationsCmpChecks === "function") window._syncStationsCmpChecks(cur);
+      if (typeof window._syncHomeCmpState === "function") window._syncHomeCmpState(cur);
+      syncCompareDock(cur, function (rd) {
+        writeGlobalCmp(readGlobalCmp().filter(function (x) { return x !== rd; }));
+      }, function () {
+        writeGlobalCmp([]);
+      });
+    }
+    window.RCSyncGlobalCmp = function () { syncGlobalCompareUI(); };
 
     // ---------- In-Page Side-by-Side Comparison PK Matrix Modal + Sticky Bottom Compare Dock
     function openComparePkModal(doms) {
@@ -4152,7 +4291,7 @@
             var c = null;
             if (Array.isArray(r.fs)) for (var k = 0; k < r.fs.length; k++) if (r.fs[k][0] === mid) { c = r.fs[k]; break; }
             if (!c) return null;
-            var est = Math.max(0.01, 3.6 * c[1] * 0.45 + 0.9 * c[2]);
+            var est = window.RCPricing.monthlyEstimate(c[1], c[2], typeof c[3] === "number" ? c[3] : null);
             return { pi: c[1], po: c[2], est: est };
           });
           var validEsts = vals.filter(Boolean).map(function (v) { return v.est; });
@@ -4178,7 +4317,7 @@
 
     var cmpDockEl = null;
     function syncCompareDock(list, onRemove, onClear) {
-      if (!list || !list.length) {
+      if (!list || !list.length || (location.pathname && location.pathname.indexOf("/compare") === 0)) {
         if (cmpDockEl) cmpDockEl.hidden = true;
         return;
       }
@@ -4230,6 +4369,18 @@
         openVault(vd);
         return;
       }
+      var cmpG = e.target.closest("[data-mkt-cmp]");
+      if (cmpG) {
+        e.preventDefault();
+        var cd = cmpG.getAttribute("data-mkt-cmp");
+        var clist = readGlobalCmp();
+        var cix = clist.indexOf(cd);
+        if (cix !== -1) clist.splice(cix, 1);
+        else if (clist.length < 4) clist.push(cd);
+        else showToast("同屏对比最多选 4 家");
+        writeGlobalCmp(clist);
+        return;
+      }
       var trg = e.target.closest("[data-mkt-open]");
       if (trg) {
         e.preventDefault();
@@ -4251,6 +4402,7 @@
     });
     syncVaultUI();
     loadRevSummary();
+    syncGlobalCompareUI();
 
     // ---------- Homepage Full-Width Interactive Market Workbench (#mkt-app)
     var mktApp = document.getElementById("mkt-app");
@@ -4301,13 +4453,12 @@
           pkBtn.hidden = mState.cmp.length < 2;
           pkBtn.textContent = "⚡ 同屏PK(" + mState.cmp.length + ")";
         }
-        syncCompareDock(mState.cmp, function (rd) {
-          mState.cmp = mState.cmp.filter(function (x) { return x !== rd; });
-          savePrefs(); renderMarketRows();
-        }, function () {
-          mState.cmp = []; savePrefs(); renderMarketRows();
-        });
       }
+      window._syncHomeCmpState = function (list) {
+        mState.cmp = Array.isArray(list) ? list.slice(0, 4) : [];
+        updateCtxBar();
+        if (stDoc) renderMarketRows();
+      };
       function syncSortIndicators() {
         mktApp.querySelectorAll("#mkt-sort button").forEach(function (x) {
           x.classList.toggle("on", x.getAttribute("data-sort") === mState.sort);
@@ -4329,13 +4480,13 @@
         var bScale = Number(mState.bundleScale || 1);
         var canon = activeCanon(stDoc);
         var off = getOfficial(stDoc, canon);
-        var offBlend = off[0] * 0.7 + off[1] * 0.3;
+        var offBlend = window.RCPricing.blendChat(off[0], off[1]) || 26.68;
         var bundleOffMon = 0;
         if (isBundle) {
           var fNames = stDoc.flagships || [];
           for (var bm = 0; bm < mState.bundleMids.length; bm++) {
             var bo = getOfficial(stDoc, fNames[mState.bundleMids[bm]] || canon);
-            bundleOffMon += (3.6 * bo[0] * 0.45 + 0.9 * bo[1]) * bScale / mState.bundleMids.length;
+            bundleOffMon += window.RCPricing.monthlyEstimate(bo[0], bo[1], bo[0] * 0.1) * bScale / mState.bundleMids.length;
           }
         }
         var q = mState.q.trim().toLowerCase();
@@ -4345,7 +4496,7 @@
         for (var i = 0; i < stDoc.rows.length; i++) {
           var r = stDoc.rows[i];
           if (r.ver && FLAGGED_VER[r.ver]) { kRisk++; continue; }
-          var pi = 0, po = 0, blend = 0, estMon = 0, mul = 1;
+          var pi = 0, po = 0, pc = null, blend = 0, estMon = 0, mul = 1;
           if (isBundle) {
             if (!Array.isArray(r.fs)) continue;
             var hitAll = true, sumMon = 0, sumIn = 0, sumOut = 0;
@@ -4354,7 +4505,7 @@
               for (var k2 = 0; k2 < r.fs.length; k2++) if (r.fs[k2][0] === needId) { fc = r.fs[k2]; break; }
               if (!fc) { hitAll = false; break; }
               sumIn += fc[1]; sumOut += fc[2];
-              sumMon += Math.max(0.01, (3.6 * fc[1] * 0.45 + 0.9 * fc[2])) * bScale / mState.bundleMids.length;
+              sumMon += window.RCPricing.monthlyEstimate(fc[1], fc[2], typeof fc[3] === "number" ? fc[3] : null) * bScale / mState.bundleMids.length;
             }
             if (!hitAll) continue;
             pi = sumIn / mState.bundleMids.length;
@@ -4369,8 +4520,9 @@
             }
             if (!cell) continue;
             pi = cell[1]; po = cell[2];
-            blend = pi * 0.7 + po * 0.3;
-            estMon = Math.max(0.01, (3.6 * pi * 0.45 + 0.9 * po));
+            pc = typeof cell[3] === "number" ? cell[3] : null;
+            blend = window.RCPricing.blendChat(pi, po) || pi;
+            estMon = window.RCPricing.monthlyEstimate(pi, po, pc);
             mul = offBlend > 0 ? (blend / offBlend) : 1;
           }
           var tgs = r.tg || [];
@@ -4394,7 +4546,7 @@
             var hay = (r.d + " " + (r.n || "") + " " + tgs.join(" ")).toLowerCase();
             if (hay.indexOf(q) === -1) continue;
           }
-          var hbPct = r.up7 != null ? r.up7 : (r.up != null ? Math.round(r.up) : 100);
+          var hbPct = r.up7 != null ? r.up7 : (r.up != null ? Math.round(r.up) : null);
           var rm = revSumMap[r.d];
           var revScore = (rm && rm[2]) ? ((rm[0] / rm[2]) * 100 + Math.min(20, rm[2] * 2)) : -1;
           // Value score balances reliability (score) with realistic affordability (penalizing near-zero broken anomalies < ¥0.5/mo)
@@ -4462,11 +4614,16 @@
         matched.sort(function (a, b) {
           if (a.pin !== b.pin) return a.pin ? -1 : 1;
           var diff = 0;
-          if (mState.sort === "price") diff = a.estMon - b.estMon;
-          else if (mState.sort === "value") diff = a.valScore - b.valScore;
+          if (mState.sort === "price") {
+            if (dirMul > 0) {
+              var oa = a.estMon < 0.5 ? 1 : 0, ob = b.estMon < 0.5 ? 1 : 0;
+              if (oa !== ob) return oa - ob;
+            }
+            diff = a.estMon - b.estMon;
+          } else if (mState.sort === "value") diff = a.valScore - b.valScore;
           else if (mState.sort === "traffic") diff = (a.r.tr || 9e9) - (b.r.tr || 9e9);
           else if (mState.sort === "cache") diff = (a.r.chr != null ? a.r.chr : -1) - (b.r.chr != null ? b.r.chr : -1);
-          else if (mState.sort === "hb") diff = a.hbPct - b.hbPct;
+          else if (mState.sort === "hb") diff = (a.hbPct != null ? a.hbPct : -1) - (b.hbPct != null ? b.hbPct : -1);
           else if (mState.sort === "lat") diff = (a.r.ms || 9e9) - (b.r.ms || 9e9);
           else if (mState.sort === "rev") diff = a.revScore - b.revScore;
           else diff = (a.r.sc || 0) - (b.r.sc || 0);
@@ -4483,7 +4640,7 @@
 
         var body = document.getElementById("mkt-body");
         if (!slice.length) {
-          body.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">当前预算/筛选条件下暂无匹配站点，可放宽预算或取消勾选筛选条件。</td></tr>';
+          body.innerHTML = '<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">当前预算/筛选条件下暂无匹配站点，可放宽预算或取消勾选筛选条件。</td></tr>';
         } else {
           body.innerHTML = slice.map(function (item) {
             var r = item.r;
@@ -4498,7 +4655,8 @@
             var revBtn = '<button type="button" class="mkt-rev-btn ' + rb.cls + '" data-mkt-open="rev" data-dom="' + escH(r.d) + '" data-rev-dom="' + escH(r.d) + '" title="查看或发布用户实测评价">' + escH(rb.txt) + '</button>';
             var diffH = save >= 0 ? '<span class="mkt-save">↓省' + save + '%</span>' : '<span class="mkt-over">↑高' + (-save) + '%</span>';
             var hbPct = item.hbPct;
-            var hbLbl = r.vl !== "L0" ? "L2 盲测" : "L0 巡检";
+            var hbPctTxt = hbPct != null ? (hbPct + "%") : "—";
+            var hbLbl = r.vl !== "L0" ? "L2 盲测" : (r.ms ? (r.ms + "ms") : (hbPct != null ? "L0 巡检" : "累积中"));
             var latH = (r.vl !== "L0" && r.ms)
               ? '<span class="mkt-ul ' + (r.ms < 5000 ? "ok" : (r.ms < 15000 ? "warn" : "bad")) + '">' + (r.ms / 1000).toFixed(1) + 's</span><span class="mkt-ksub">L2 首字</span>'
               : (r.ms ? '<span class="mkt-ul mute">' + r.ms + 'ms</span><span class="mkt-ksub">L0 控制面</span>' : '<span class="mkt-ul mute">—</span><span class="mkt-ksub">待采集</span>');
@@ -4508,9 +4666,6 @@
             var chrH = r.chr != null
               ? '<span class="mkt-ul blue">' + r.chr + '%</span><span class="mkt-ksub">真实命中</span>'
               : '<span class="mkt-ul mute">待实测</span><span class="mkt-ksub">未盲测</span>';
-            var evH = '<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="' + escH(r.d) + '">在线</button>' +
-              '<button type="button" class="mkt-ev ' + (r.stab >= 95 ? "ok" : "") + '" data-mkt-open="health" data-dom="' + escH(r.d) + '">' + (r.stab >= 95 ? "稳价" : "调价") + '</button>' +
-              (r.iq ? '<button type="button" class="mkt-ev ' + (r.vl === "L2!" ? "bad" : "ok") + '" data-mkt-open="health" data-dom="' + escH(r.d) + '">智' + escH(r.iq) + '</button>' : '');
             var estMon = item.estMon;
             var refCap = isBundle ? Math.max(planCny, bundleOffMon) : planCny;
             var monSave = Math.round((1 - estMon / refCap) * 100);
@@ -4523,7 +4678,7 @@
                  '<div class="mkt-px-sub">' + (monSave >= 0 ? ('<span class="mkt-save">' + (isBundle ? ('省¥' + saveYuan + '/月') : ('比会员省' + monSave + '%')) + '</span>') : ('<span class="mkt-over">高' + (-monSave) + '%</span>')) + ' · ¥10用' + (tenMonths >= 10 ? Math.round(tenMonths) : tenMonths.toFixed(1)) + '月</div></div>' +
                  '<div class="mkt-mul"><small>' + (isBundle ? (mState.bundleMids.length + "模均") : "单价") + '</small>' + fmtMoney(item.pi) + '</div>')
               : ('<div><div class="mkt-px">' + fmtMoney(item.pi) + ' / ' + fmtMoney(item.po) + rkBadge + '</div><div class="mkt-px-sub"><s>官' + fmtMoney(offBlend) + '</s>' + diffH + '</div></div>' +
-                 '<div class="mkt-mul"><small>折合</small>×' + item.mul.toFixed(2) + '</div>');
+                 '<div class="mkt-mul"><small>3:1折</small>×' + item.mul.toFixed(2) + '</div>');
             return '<tr class="' + rowCls + '" data-mkt-row="' + escH(r.d) + '">' +
               '<td><div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
               '<span class="mkt-tag ' + scCls + '">' + escH(r.g) + '·' + r.sc + '</span>' + vTag + revBtn +
@@ -4531,18 +4686,18 @@
               '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (r.cg ? ' ⚠含特惠' : '') + '</div></td>' +
               '<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' + pxBlock + '</div></td>' +
               '<td><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
-              '<div class="mkt-hb-top"><span>' + hbPct + '%</span><span style="color:var(--ink3);font-weight:500">' + hbLbl + '</span></div>' +
+              '<div class="mkt-hb-top"><span>' + hbPctTxt + '</span><span style="color:var(--ink3);font-weight:500">' + escH(hbLbl) + '</span></div>' +
               renderHbStrip(r.hb) + '</div></td>' +
               '<td class="col-lat">' + latH + '</td>' +
               '<td class="col-spd">' + spdH + '</td>' +
               '<td class="col-chr">' + chrH + '</td>' +
               '<td class="col-fp" data-mkt-open="health" data-dom="' + escH(r.d) + '">' + renderFpSvg(r.d7) + '</td>' +
-              '<td class="col-ev"><div class="mkt-ev-chips">' + evH + '</div></td>' +
               '<td><div class="mkt-acts">' +
               '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(r.d) + '">测Key</button>' +
               '<button type="button" class="mkt-abtn ' + (isCmp ? "on" : "") + '" data-mkt-cmp="' + escH(r.d) + '">' + (isCmp ? "✓已加" : "+对比") + '</button>' +
               '<button type="button" class="mkt-abtn ' + (isPin ? "pin-on" : "") + '" data-mkt-pin="' + escH(r.d) + '" title="固定置顶">' + (isPin ? "★" : "☆") + '</button>' +
               '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(r.d) + '">接入</button>' +
+              '<button type="button" class="mkt-abtn" data-vault-add="' + escH(r.d) + '" data-vault-name="' + escH(nm) + '" title="存进本地加密实战舱">🔑</button>' +
               '</div></td></tr>';
           }).join("");
         }
@@ -4746,23 +4901,10 @@
           renderMarketRows();
           return;
         }
-        var cmpB = e.target.closest("[data-mkt-cmp]");
-        if (cmpB) {
-          var d = cmpB.getAttribute("data-mkt-cmp");
-          var ix = mState.cmp.indexOf(d);
-          if (ix !== -1) mState.cmp.splice(ix, 1);
-          else if (mState.cmp.length < 4) mState.cmp.push(d);
-          else showToast("同屏对比最多选 4 家");
-          savePrefs();
-          renderMarketRows();
-          return;
-        }
         var rmB = e.target.closest("[data-mkt-rmcmp]");
         if (rmB) {
           var rd = rmB.getAttribute("data-mkt-rmcmp");
-          mState.cmp = mState.cmp.filter(function (x) { return x !== rd; });
-          savePrefs();
-          renderMarketRows();
+          writeGlobalCmp(readGlobalCmp().filter(function (x) { return x !== rd; }));
           return;
         }
         var pinB = e.target.closest("[data-mkt-pin]");
@@ -4836,7 +4978,6 @@
       function rowHtmlFromIdx(r, rankNum) {
         var nm = r.n || r.d;
         var scNum = Number(r.sc || 0);
-        var scCls = scNum >= 70 ? "ok" : (scNum >= 55 ? "warn" : "bad");
         var vTag = r.vl === "L2+" ? '<span class="mkt-tag ok">L2 实测</span>' : '<span class="mkt-tag mute">L0 报价</span>';
         var offTxt = r.off != null ? (r.off >= 100 ? ("官网 " + (r.off / 100).toFixed(1) + " 倍") : ("约 " + (r.off / 10).toFixed(1) + " 折")) : "";
         var pxCls = r.off != null ? (r.off < 95 ? "mkt-save" : (r.off > 105 ? "mkt-over" : "mkt-ksub")) : "mkt-ksub";
@@ -4848,11 +4989,14 @@
         var hbLbl = r.vl !== "L0" ? "L2 盲测" : (r.ms ? (r.ms + "ms") : (hbPct != null ? "L0 巡检" : "累积中"));
         var stabV = r.stab != null ? r.stab : 100;
         var stabBand = stabV >= 90 ? "ok" : (stabV < 70 ? "danger" : "warn");
+        var isCmp = readGlobalCmp().indexOf(r.d) !== -1;
+        var ageTxt = fmtAge(r.age);
+        var ageSub = r.tr ? ('<span class="mkt-ksub" style="color:var(--accent);font-weight:600">' + escH(fmtRank(r.tr)) + '</span>') : '<span class="mkt-ksub">未上榜</span>';
         return '<tr>' +
-          '<td class="n st-rk" data-v="' + rankNum + '">' + rankNum + '</td>' +
+          '<td class="n st-rk" data-v="' + rankNum + '" data-f="' + escH(r.fc || "") + '">' + rankNum + '</td>' +
           '<td class="st" data-dom="' + escH(r.d) + '" data-v="' + escH(r.d) + '">' +
           '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
-          '<span class="mkt-tag ' + scCls + '">' + escH(r.g || "—") + '·' + scNum.toFixed(1) + '</span>' + vTag +
+          vTag +
           '<button type="button" class="mkt-rev-btn ' + revBadgeText(r.d).cls + '" data-mkt-open="rev" data-dom="' + escH(r.d) + '" data-rev-dom="' + escH(r.d) + '">' + escH(revBadgeText(r.d).txt) + '</button>' +
           '<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '">i</button></div>' +
           '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (r.cg ? ' ⚠含特惠' : '') + '</div></td>' +
@@ -4861,7 +5005,7 @@
           renderFpSvg(r.d7) + '</div></td>' +
           pxCell +
           '<td class="n" data-v="' + stabV + '"><span class="sbar ' + stabBand + '" style="--v:' + stabV + '%">' + stabV + '</span></td>' +
-          '<td class="n col-spd" data-v="' + (r.age != null ? r.age : "na") + '"><span class="mkt-ul ' + (r.tr ? "blue" : "mute") + '">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + '</span><span class="mkt-ksub">' + escH(r.tr ? fmtAge(r.age) : "未上榜") + '</span></td>' +
+          '<td class="n col-spd" data-v="' + (r.age != null ? r.age : "na") + '"><span class="mkt-ul' + (r.age == null ? " mute" : "") + '">' + escH(ageTxt) + '</span>' + ageSub + '</td>' +
           '<td data-v="' + (r.up != null ? r.up : "na") + '"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
           '<div class="mkt-hb-top"><span>' + (hbPct != null ? (hbPct + '%') : '—') + '</span><span style="color:var(--ink3);font-weight:500">' + escH(hbLbl) + '</span></div>' +
           renderHbStrip(r.hb) + '</div></td>' +
@@ -4869,7 +5013,8 @@
           '<td class="cmp"><div class="mkt-acts">' +
           '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(r.d) + '">测Key</button>' +
           '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(r.d) + '">接入</button>' +
-          '<label class="st-cmp-lbl" title="加入对比"><input type="checkbox" data-cmp="' + escH(r.d) + '" data-name="' + escH(nm) + '" aria-label="加入对比：' + escH(nm) + '">对比</label>' +
+          '<button type="button" class="mkt-abtn" data-vault-add="' + escH(r.d) + '" data-vault-name="' + escH(nm) + '" title="存进本地加密实战舱">🔑</button>' +
+          '<label class="st-cmp-lbl" title="加入全站对比篮"><input type="checkbox" data-cmp="' + escH(r.d) + '" data-name="' + escH(nm) + '"' + (isCmp ? " checked" : "") + ' aria-label="加入对比：' + escH(nm) + '">对比</label>' +
           '</div></td></tr>';
       }
       function getCleanRows() {
@@ -4879,8 +5024,8 @@
         });
       }
       function appendFromIdx(count) {
-        if (!stBody || !stMore) return;
-        getCleanRows().then(function (rows) {
+        if (!stBody || !stMore) return Promise.resolve();
+        return getCleanRows().then(function (rows) {
           var end = count === -1 ? rows.length : Math.min(rows.length, loaded + count);
           if (end <= loaded) { stMore.hidden = true; return; }
           var frag = [];
@@ -4896,6 +5041,7 @@
           }
         });
       }
+      window.RCStationsHydrateAll = function () { return appendFromIdx(-1); };
       if (stMore) {
         stMore.addEventListener("click", function (e) {
           var bStep = e.target.closest("[data-st-idx-step]");

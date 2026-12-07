@@ -369,7 +369,7 @@ def build_leaderboard(
       <span id="lb-cnt" class="lb-cnt muted">显示 {len(records)} 款</span>
     </div>
   </div>
-  <div class="tbl-wrap lb-tbl-wrap">
+  <div class="tbl-wrap mkt-tbl-wrap lb-tbl-wrap">
     <table class="qt sortable lb-master">
       <thead>
         <tr>

@@ -1,7 +1,7 @@
 /**
  * Live Community Reviews, Ratings & Helpful Upvotes API (Cloudflare Pages Function: /api/reviews).
  *
- * Uses the existing bound `TELEMETRY_KV` namespace with `rev:` key prefix (zero collision with `tel:` telemetry).
+ * Uses the existing bound `TELEMETRY_KV` namespace with `rev:` key prefix (zero collision with `st:` telemetry).
  * Security & privacy:
  * - Zero login required; anonymous daily voter hash (`SHA-256(ip|ua|day|salt)`) limits 1 review per domain/24h
  *   and 1 helpful upvote per review/24h.
@@ -150,28 +150,29 @@ export async function onRequestGet(context) {
 
   if (url.searchParams.get("summary") === "1") {
     if (!kv) {
-      return jsonRes({ ok: true, kv_enabled: false, map: {} }, 200, "public, max-age=15");
+      return jsonRes({ ok: true, enabled: false, kv_enabled: false, map: {} }, 200, "public, max-age=15");
     }
     try {
       const idx = await kv.get("rev:idx", "json");
       const map = idx && idx.map && typeof idx.map === "object" ? idx.map : {};
       return jsonRes(
-        { ok: true, kv_enabled: true, updated_at: (idx && idx.updated_at) || null, map },
+        { ok: true, enabled: true, kv_enabled: true, updated_at: (idx && idx.updated_at) || null, map },
         200,
         "public, max-age=20, stale-while-revalidate=60"
       );
     } catch {
-      return jsonRes({ ok: true, kv_enabled: true, map: {} }, 200, "no-store");
+      return jsonRes({ ok: true, enabled: true, kv_enabled: true, map: {} }, 200, "no-store");
     }
   }
 
-  const dom = normalizeDomain(url.searchParams.get("domain"));
+  const dom = normalizeDomain(url.searchParams.get("domain") || url.searchParams.get("host"));
   if (!dom) {
     return jsonRes({ ok: false, error: "缺少合法的 domain 参数（或传 summary=1 获取全站摘要）" }, 400);
   }
   if (!kv) {
     return jsonRes({
       ok: true,
+      enabled: false,
       kv_enabled: false,
       ...summarizeDomainDoc(dom, null),
       allowed_tags: ALLOWED_TAGS,
@@ -180,7 +181,7 @@ export async function onRequestGet(context) {
   try {
     const doc = await kv.get(`rev:st:${dom}`, "json");
     return jsonRes(
-      { ok: true, kv_enabled: true, ...summarizeDomainDoc(dom, doc), allowed_tags: ALLOWED_TAGS },
+      { ok: true, enabled: true, kv_enabled: true, ...summarizeDomainDoc(dom, doc), allowed_tags: ALLOWED_TAGS },
       200,
       "public, max-age=10, stale-while-revalidate=30"
     );

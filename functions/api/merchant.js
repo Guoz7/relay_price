@@ -304,7 +304,7 @@ export async function onRequestOptions() {
 
 export async function onRequestGet(context) {
   const url = new URL(context.request.url);
-  const rawDom = url.searchParams.get("domain");
+  const rawDom = url.searchParams.get("domain") || url.searchParams.get("host");
   const idx = await loadStaticIndex(context);
   const merchants = (idx && idx.merchants) || {};
   const notices = (idx && idx.notices) || [];
@@ -329,11 +329,14 @@ export async function onRequestGet(context) {
       suspend_reason: m.suspend_reason || "",
     } : null;
     const domNotices = notices.filter((n) => n && n.domain === dom);
-    return jsonRes({ ok: true, kv_enabled: Boolean(context.env && context.env.MERCHANT_KV), domain: dom, merchant: safeMerchant, notices: domNotices });
+    const kvOn = Boolean(context.env && context.env.MERCHANT_KV);
+    return jsonRes({ ok: true, enabled: kvOn, kv_enabled: kvOn, domain: dom, merchant: safeMerchant, notices: domNotices });
   }
+  const kvOn = Boolean(context.env && context.env.MERCHANT_KV);
   return jsonRes({
     ok: true,
-    kv_enabled: Boolean(context.env && context.env.MERCHANT_KV),
+    enabled: kvOn,
+    kv_enabled: kvOn,
     verified_count: Object.values(merchants).filter((x) => x && x.status === "verified").length,
     notice_count: notices.length,
   });

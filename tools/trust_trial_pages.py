@@ -11,6 +11,7 @@ import model_showcase as MSH
 import psl
 import pricing as P
 import scoring as S
+import ui_cells as UC
 import verifications as V
 
 
@@ -838,55 +839,74 @@ def build_trust_page(
     def _verif_rows(items: list[dict[str, Any]]) -> str:
         out = []
         for r in items:
-            link = f'<a href="/site/{E(r["domain"])}/">{E(r["name"])}</a>' if (r["priced"] or r.get("in_closed")) else E(r["name"])
+            dom = r["domain"]
+            nm = r["name"]
+            link = f'<a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>' if (r["priced"] or r.get("in_closed")) else f'<span class="mkt-st-name">{E(nm)}</span>'
             src_lnk = (
                 f'<a class="ext" href="{E(r["proof_url"])}" rel="nofollow noopener" target="_blank">原证明 →</a>'
                 if r.get("proof_url", "").startswith(("https://", "http://")) else ""
             )
             flip = ' <span class="badge warn">结论曾翻盘</span>' if r.get("flipped") else ""
+            pop_btn = f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" title="快览站点详情">i</button>' if r["priced"] else ""
+            rev_btn = f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button>'
             out.append(
-                f'<tr><td class="st">{link}<small>{E(r["domain"])}</small></td>'
+                f'<tr><td class="st"><div class="mkt-st-top">{link}{rev_btn}{pop_btn}</div>'
+                f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
                 f'<td><span class="badge {E(r["verdict_cls"])}">{E(r["verdict_lbl"])}</span>{flip}</td>'
                 f'<td>{E(r["source_name"])}</td>'
                 f'<td class="n">{E(r["verified_at"])}</td>'
                 f'<td>{E(r["summary"][:130])} {src_lnk}</td>'
-                f'<td class="n"><a class="btn sm" href="/verify/?site={E(r["domain"])}#kv-section">自测 Key</a></td></tr>'
+                f'<td class="n"><div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
+                f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(nm[:24])}" title="存进实战舱">🔑</button>'
+                f'<a class="mkt-abtn" href="/verify/?site={E(dom)}#kv-section">深度验真</a>'
+                f'</div></td></tr>'
             )
         return (
-            '<div class="tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
-            '<th>站点</th><th>最新结论</th><th>证明来源</th><th>核验日期</th><th>实测摘要与原链接</th><th>自测复核</th>'
+            '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
+            '<th>站点 / 口碑</th><th>最新结论</th><th>证明来源</th><th>核验日期</th><th>实测摘要与原链接</th><th style="text-align:right">快捷复核</th>'
             f'</tr></thead><tbody>{"".join(out) or "<tr><td colspan=6 class=muted>暂无记录</td></tr>"}</tbody></table></div>'
         )
 
     def _outage_rows(items: list[dict[str, Any]]) -> str:
         out = []
         for r in items:
-            lnk = f'<a href="/site/{E(r["domain"])}/">{E(r["name"])}</a>' if (r["in_priced"] or r["in_closed"]) else E(r["name"])
+            dom = r["domain"]
+            nm = r["name"]
+            lnk = f'<a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>' if (r["in_priced"] or r["in_closed"]) else f'<span class="mkt-st-name">{E(nm)}</span>'
             out.append(
-                f'<tr><td class="st">{lnk}<small>{E(r["domain"])}</small></td>'
+                f'<tr><td class="st"><div class="mkt-st-top">{lnk}'
+                f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button></div>'
+                f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
                 f'<td class="n"><span class="badge danger">连续 {r["fails"]} 次</span></td>'
                 f'<td class="n">{E(r["last_ok"])}</td>'
                 f'<td><code>{E(r["last_err"][:60])}</code></td>'
-                f'<td><a class="btn sm" href="/verify/?site={E(r["domain"])}">在线复查</a></td></tr>'
+                f'<td><div class="mkt-acts"><button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
+                f'<a class="mkt-abtn" href="/verify/?site={E(dom)}">在线复查</a></div></td></tr>'
             )
         return (
-            '<div class="tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
-            '<th>站点</th><th>连续失败</th><th>最后成功日</th><th>失败原因</th><th>现抓复查</th>'
+            '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
+            '<th>站点 / 口碑</th><th>连续失败</th><th>最后成功日</th><th>失败原因</th><th style="text-align:right">复查</th>'
             f'</tr></thead><tbody>{"".join(out) or "<tr><td colspan=5 class=muted>暂无记录</td></tr>"}</tbody></table></div>'
         )
 
     young_rows = "".join(
-        f'<tr><td class="st"><a href="/site/{E(r["domain"])}/">{E(r["name"])}</a><small>{E(r["domain"])}</small></td>'
+        f'<tr><td class="st"><div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(r["domain"])}/">{E(r["name"])}</a>'
+        f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(r["domain"])}" data-rev-dom="{E(r["domain"])}">💬 点评</button>'
+        f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(r["domain"])}">i</button></div>'
+        f'<div class="mkt-st-sub"><span class="mono">{E(r["domain"])}</span></div></td>'
         f'<td class="n"><span class="badge warn">{r["days"]} 天</span></td>'
         f'<td class="n">{E(r["reg_at"])}</td>'
         f'<td>{E(r["registrar"])}</td>'
         f'<td class="n"><b class="gr gr-{E(r["grade"])}">{E(r["grade"])}</b> {r["score"]:.1f}</td>'
-        f'<td><a class="btn sm" href="/site/{E(r["domain"])}/">看档案</a></td></tr>'
+        f'<td><div class="mkt-acts"><button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(r["domain"])}">测Key</button>'
+        f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(r["domain"])}">+对比</button>'
+        f'<button type="button" class="mkt-abtn" data-vault-add="{E(r["domain"])}" data-vault-name="{E(r["name"][:24])}">🔑</button></div></td></tr>'
         for r in young
     )
     young_tbl = (
-        '<div class="tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
-        '<th>站点</th><th>当前站龄</th><th>域名注册日</th><th>注册商</th><th>当前评级</th><th>档案</th>'
+        '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain trust-tbl"><thead><tr>'
+        '<th>站点 / 口碑</th><th>当前站龄</th><th>域名注册日</th><th>注册商</th><th>当前评级</th><th style="text-align:right">操作</th>'
         f'</tr></thead><tbody>{young_rows or "<tr><td colspan=6 class=muted>当前暂无未满 90 天公开站</td></tr>"}</tbody></table></div>'
     )
 
@@ -983,20 +1003,25 @@ def build_trial_page(
         eps = eps.replace("OpenAI Responses", "Codex 新版接口")
         age_txt = _fmt_age_plain(days, shared)
         sig_pills = "".join(f'<span class="ptag ok">{E(lbl)}</span>' for _, lbl in sigs[:4])
-        ver_html = f'<span class="badge ok">已验真</span> ' if ver_ok else ""
-        pure_html = f'<span class="ptag info">纯常规</span> ' if pure else ""
+        ver_html = f' <span class="badge ok">已验真</span>' if ver_ok else ""
+        pure_html = f' <span class="ptag info">纯常规</span>' if pure else ""
+        st_td = UC.station_cell(
+            dom, st["display_name"], vl=("L2+" if ver_ok else "L0"),
+            n_groups=len(st.get("groups") or []), has_cav=not pure,
+            sub_extra=f'{ver_html}{pure_html}',
+            include_score=False, include_rev=True, include_pop=True,
+        )
+        act_td = UC.action_cell(dom, st["display_name"], show_term=True, show_cmp=True, show_setup=True, show_vault=True)
 
         row_html = (
             f'<tr data-tf=" {" ".join(sorted(set(tokens)))} ">'
-            f'<td class="st"><a href="/site/{E(dom)}/">{E(st["display_name"])}</a><small>{E(dom)}</small>'
-            f'<div class="trial-t">{ver_html}{pure_html}</div></td>'
+            f'{st_td}'
             f'<td class="sc" data-v="{sc.total:.1f}"><b class="gr gr-{E(sc.grade)}">{E(sc.grade)}</b> <b>{sc.total:.1f}</b></td>'
             f'<td class="n" data-v="{int(days) if isinstance(days, (int, float)) else -1}">{E(age_txt)}</td>'
             f'<td><div class="trial-sigs">{sig_pills}</div></td>'
             f'<td class="n" data-v="{tp if tp is not None else 9e9}">{tp_txt}</td>'
             f'<td><small>{E(eps)}</small></td>'
-            f'<td class="n"><a class="btn sm primary" href="/verify/?site={E(dom)}#kv-section">拿 Key 测速</a> '
-            f'<a class="btn sm" href="/site/{E(dom)}/">看档案</a></td></tr>'
+            f'{act_td}</tr>'
         )
         prio = (
             1 if ver_ok else 0,
@@ -1026,14 +1051,14 @@ def build_trial_page(
         for i, (k, lbl) in enumerate(chip_defs)
     )
     tbl_head = (
-        '<div class="tbl-wrap"><table class="qt sortable" id="trial-tbl"><thead><tr>'
-        '<th data-type="s"><button type="button">站点</button></th>'
+        '<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable" id="trial-tbl"><thead><tr>'
+        '<th data-type="s"><button type="button">站点 / 口碑</button></th>'
         '<th data-type="n" aria-sort="descending"><button type="button">靠谱度</button></th>'
         '<th data-type="n"><button type="button">开站时长</button></th>'
         '<th>可免费 / 低门槛试水方式</th>'
         '<th data-type="n"><button type="button">充值比例与核实状态</button></th>'
         '<th>支持接口</th>'
-        '<th>先领 Key 验证</th>'
+        '<th style="text-align:right">快速试水 / 实战</th>'
         '</tr></thead><tbody>'
     )
     tbl_html = progressive_table_fn(tbl_head, rows, "</tbody></table></div>", table_id="trial-tbl", initial=100, unit="家试水站")

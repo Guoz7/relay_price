@@ -237,10 +237,36 @@ COMPARE_JS = r"""
       { l: "在售型号数", best: "max", f: function (r) { var v = get(r, "models"); return cell(String(v), String(v), v); } },
       { l: "全球流量排位（用量代理）", best: "min", f: function (r) { var v = get(r, "tr"); return v == null ? cell(muted("暂未入榜"), "") : cell("#" + Number(v).toLocaleString(), String(v), v); } }
     ]]);
+    S.push(["社区口碑与快捷实战", [
+      { l: "实时用户口碑", f: function (r) { var d = get(r, "d"); return cell('<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="' + esc(d) + '" data-rev-dom="' + esc(d) + '">💬 查看 / 点评</button>', d); } },
+      { l: "一键核验与实战", f: function (r) {
+        var d = get(r, "d"), nm = get(r, "n");
+        return cell(
+          '<div class="mkt-acts" style="justify-content:flex-start">' +
+          '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + esc(d) + '">测Key</button>' +
+          '<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="' + esc(d) + '">模拟分组</button>' +
+          '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + esc(d) + '">接入</button>' +
+          '<button type="button" class="mkt-abtn" data-vault-add="' + esc(d) + '" data-vault-name="' + esc(nm) + '" title="存进实战舱">🔑</button>' +
+          '</div>', d
+        );
+      } }
+    ]]);
     (data.flagships || []).forEach(function (m, i) {
       var cols = [["日常输入价", 1, false], ["输出价", 2, false], ["长对话缓存读取价", 3, true]];
       var rows = cols.map(function (c) {
         return { l: c[0], best: "min", f: function (r) { var x = flag(r, i); return x ? price(x[c[1]], c[2]) : cell(muted("未上架"), "-"); } };
+      });
+      rows.push({
+        l: "中度估算月费（每天50轮·50%缓存）",
+        best: "min",
+        f: function (r) {
+          var x = flag(r, i);
+          if (!x || x[1] == null) return cell(muted("未上架"), "-");
+          var pi = Number(x[1]), po = x[2] != null ? Number(x[2]) : pi, pc = (typeof x[3] === "number" && x[3] >= 0) ? x[3] : (pi * 0.1);
+          var est = Math.max(0.01, 3.6 * (0.5 * pi + 0.5 * pc) + 0.9 * po);
+          var s = "≈¥" + (est >= 100 ? Math.round(est) : est.toFixed(est >= 10 ? 1 : 2)) + "/月";
+          return cell('<span class="mkt-px" style="font-size:13px">' + s + "</span>", est.toFixed(2), est);
+        }
       });
       S.push(["热门模型 · " + m + "（¥ / 百万 token）", rows]);
     });
@@ -279,6 +305,7 @@ COMPARE_JS = r"""
     });
     if (!shown) html.push('<tr class="empty"><td colspan="' + (n + 1) + '">所选站点在全部固定项上取值相同。</td></tr>');
     body.innerHTML = html.join("");
+    if (window.RCRefreshReviews) window.RCRefreshReviews();
     say((note ? note + "；" : "") + (onlyDiff ? "只看差异项：显示 " + shown + " / " + total + " 行" : "共 " + total + " 行，标 ✓ 的格子为该行最优值"));
   }
 
@@ -292,6 +319,7 @@ COMPARE_JS = r"""
     var url = location.pathname + (sel.length ? "?s=" + sel.map(encodeURIComponent).join(",") : "");
     note = "";
     try { history.replaceState(null, "", url); } catch (e) {}
+    try { localStorage.setItem("mkt_cmp", JSON.stringify(sel.slice(0, MAX))); } catch (e) {}
     renderChips();
     render();
   }
@@ -366,6 +394,15 @@ COMPARE_JS = r"""
     var want = (new URLSearchParams(location.search).get("s") || "").split(",").map(function (s) { return s.trim().toLowerCase(); }).filter(function (s) { return byDom[s]; });
     sel = want.filter(function (s, i) { return want.indexOf(s) === i; }).slice(0, MAX);
     if (!sel.length) {
+      try {
+        var saved = JSON.parse(localStorage.getItem("mkt_cmp") || "[]");
+        if (Array.isArray(saved)) {
+          sel = saved.map(function (s) { return String(s || "").toLowerCase(); }).filter(function (s) { return byDom[s]; }).slice(0, MAX);
+          if (sel.length) note = "已自动载入你在全站对比篮中勾选的 " + sel.length + " 家站点";
+        }
+      } catch (e) {}
+    }
+    if (!sel.length) {
       sel = data.rows.slice(0, 3).map(function (r) { return get(r, "d"); });
       note = "未指定站点，已预载靠谱度排名前 3 的站点";
     }
@@ -399,7 +436,7 @@ def build_compare(site: Any, payload: dict[str, Any] | None = None) -> None:
         '<div class="cmp-tools"><label class="sw"><input type="checkbox" id="cmp-diff"> 只看差异项</label>'
         '<button type="button" class="btn sm" id="cmp-copy">复制对比链接</button>'
         '<span id="cmp-status" class="muted" role="status"></span></div>'
-        '<div class="tbl-wrap"><table class="cmp-mx" id="cmp-mx"><thead id="cmp-head"></thead>'
+        '<div class="tbl-wrap mkt-tbl-wrap"><table class="cmp-mx" id="cmp-mx"><thead id="cmp-head"></thead>'
         '<tbody id="cmp-body"><tr class="empty"><td>正在整理对比数据…</td></tr></tbody></table></div>'
         '<noscript><p class="muted">对比表需要启用 JavaScript；也可以逐家打开 <a href="/stations/">站点排行</a> 里的站点档案查看。</p></noscript>'
         '</div>'

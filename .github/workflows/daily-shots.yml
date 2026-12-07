@@ -69,7 +69,11 @@ jobs:
           fi
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily redacted station shots refresh [skip ci]"
-            git push
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              git push origin HEAD:main && break
+              sleep 5
+            done
           else
             echo "No shot manifest changes to commit."
           fi

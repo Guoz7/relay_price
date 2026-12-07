@@ -52,12 +52,14 @@ import model_benchmarks as MB  # noqa: E402
 import model_showcase as MSH  # noqa: E402
 import model_specs as MS  # noqa: E402
 import pricing as P  # noqa: E402
+import pricing_math as PM  # noqa: E402
 import probes  # noqa: E402
 import psl  # noqa: E402
 import scenes  # noqa: E402
 import scoring as S  # noqa: E402
 import shots_panel as SHP  # noqa: E402
 import start_page  # noqa: E402
+import ui_cells as UC  # noqa: E402
 import station_insights as SI  # noqa: E402
 import submit_page  # noqa: E402
 import timeseries as TS  # noqa: E402
@@ -769,7 +771,11 @@ def build_station_index(
             "ok": greens[:4],
             "wn": [[t, c] for t, c in warns[:4]],
             "tg": [t["label"] for t in (st.get("ctags") or [])[:5] if t.get("label")],
-            "fs": [[c[0], c[1], c[2]] for c in CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)],
+            "fc": station_facets(st, sc, stab, it.get("domain_age_days"), it),
+            "fs": [
+                ([c[0], c[1], c[2], c[3]] if len(c) > 3 and isinstance(c[3], (int, float)) else [c[0], c[1], c[2]])
+                for c in CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)
+            ],
             "d7": d7,
             "shd": _shard_id(dom),
             "vl": vt["vl"],
@@ -1319,12 +1325,12 @@ def quote_table(
     def head(extra: list[tuple[str, str, str]]) -> str:
         cells: list[tuple[str, str, str]] = []
         if show_station:
-            cells.append(("站点", "s", ""))
+            cells.append(("站点 / 口碑", "s", ""))
         if show_model:
             cells.append(("型号", "s", ""))
         cells.append(("综合评分", "n", ""))
         cells += extra
-        cells += [("分组 / 协议", "s", ""), ("充值比例", "n", ""), ("更新", "n", "")]
+        cells += [("分组 / 协议", "s", ""), ("充值比例", "n", ""), ("更新", "n", ""), ("操作", "s", "qt-act-th")]
         return "".join(
             f'<th data-type="{t}" class="{cls.strip()}" scope="col"{" aria-sort=descending" if h == "综合评分" else ""}><button type="button">{E(h)}</button></th>'
             for h, t, cls in cells
@@ -1334,10 +1340,22 @@ def quote_table(
         c = []
         if show_station:
             sc: S.StationScore = st["score"]
+            vl = "L2+" if (sc.stage == 2 and not sc.cap_reason) else "L0"
+            n_grps = len(st.get("groups") or [])
+            has_cav = any(g.get("caveats") for g in (st.get("groups") or []))
             s_tag = ' <span class="badge ok">实测</span>' if (sc.stage == 2 and not sc.cap_reason) else ""
             c.append(
-                f'<td class="st" data-v="{E(q.domain)}"><a href="/site/{E(q.domain)}/">{E(st["display_name"])}</a>{s_tag}'
-                f'<small>{E(q.domain)}</small></td>'
+                UC.station_cell(
+                    q.domain,
+                    st["display_name"],
+                    vl=vl,
+                    n_groups=n_grps,
+                    has_cav=has_cav,
+                    sub_extra=s_tag,
+                    include_score=False,
+                    include_rev=True,
+                    include_pop=True,
+                )
             )
         if show_model:
             c.append(f'<td class="mn" data-v="{E(q.canonical)}"><code>{E(q.model)}</code></td>')
@@ -1356,6 +1374,23 @@ def quote_table(
         tp = st.get("topup_price")
         f = st.get("fetched_at")
         stale = is_stale(st, cfg, now)
+        if show_station:
+            act_td = UC.action_cell(
+                q.domain,
+                st.get("display_name") or q.domain,
+                show_term=True,
+                show_cmp=True,
+                show_setup=True,
+                show_vault=True,
+                td_cls="qt-act",
+            )
+        else:
+            act_td = (
+                f'<td class="qt-act"><div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(q.domain)}">测Key</button>'
+                f'<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="{E(q.domain)}">模拟分组</button>'
+                f'</div></td>'
+            )
         return (
             f'<td class="g" data-v="{E(g)}"{desc}><span>{E(g[:28])}</span> <small>{E(ratio)}</small>{more}{pills}</td>'
             f'<td class="n" data-v="{tp if tp is not None else 9e9}">'
@@ -1363,6 +1398,7 @@ def quote_table(
             + "</td>"
             f'<td class="t {"stale" if stale else "fresh"}" data-v="{int(f.timestamp()) if f else 0}" title="{E(fmt_cst(f))}">'
             f'{E(ago(f, now))}</td>'
+            f'{act_td}'
         )
 
     def badges(q: P.Quote) -> str:
@@ -1408,9 +1444,14 @@ def quote_table(
         mv = mix(q, cfg, "cny")
         cv = cache_mix_cny(q, cfg)
         l_mix = money(mv) if mv is not None else '<span class="muted">—</span>'
+        mon_sub = ""
+        if q.kind == "token" and q.input_cny is not None:
+            em = PM.monthly_estimate_cny(q.input_cny, q.output_cny, q.cache_cny)
+            if em is not None:
+                mon_sub = f'<small class="qt-mon" title="按默认中度用量（每天50轮·50%缓存）估算月费">≈{money(em)}/月</small>'
         vm = f"{mv:.6g}" if mv is not None else "9e9"
         vc = f"{cv:.6g}" if cv is not None else ""
-        return f'<td class="n mix-col{cx}" data-v="{vm}" data-m="{vm}" data-c="{vc}">{l_mix}</td>'
+        return f'<td class="n mix-col{cx}" data-v="{vm}" data-m="{vm}" data-c="{vc}">{l_mix}{mon_sub}</td>'
 
     def row_cls(q: P.Quote, st: dict[str, Any], unknown: bool) -> str:
         return " ".join(x for x in (
@@ -1441,8 +1482,8 @@ def quote_table(
                 f'{tail(q, st)}</tr>{sub_row(q, cls, eps_csv)}'
             )
         tok_head = (
-            f'<h3 class="qt-h" id="{table_id}-token">{E(title_prefix)}按 Token 计费 <small>每百万 token 人民币（小字为站内美元额度）· 可切 7:2:1 缓存视角</small></h3>'
-            f'<div class="tbl-wrap"><table class="qt sortable" id="{table_id}-t"><thead><tr>'
+            f'<h3 class="qt-h" id="{table_id}-token">{E(title_prefix)}按 Token 计费 <small>每百万 token 人民币（小字为估算月费或站内美元额度）· 可切 7:2:1 缓存视角</small></h3>'
+            f'<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable" id="{table_id}-t"><thead><tr>'
             + head([("输入", "n", ""), ("输出", "n", cx), ("缓存读", "n", cx)]
                    + ([] if show_station else [("缓存写", "n", cx)])
                    + [("3:1 综合价", "n", "mix-th" + cx)]
@@ -1466,7 +1507,7 @@ def quote_table(
             )
         call_head = (
             f'<h3 class="qt-h" id="{table_id}-call">{E(title_prefix)}按次计费 <small>每次调用人民币</small></h3>'
-            f'<div class="tbl-wrap"><table class="qt sortable" id="{table_id}-c"><thead><tr>'
+            f'<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable" id="{table_id}-c"><thead><tr>'
             + head([("每次", "n", "")] + ([] if show_station else [(h, t, "ratio-col") for h, t in TOKEN_RATIO_HEADS[4:]]))
             + "</tr></thead><tbody>"
         )
@@ -1821,15 +1862,29 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
     idx = []
     for canon, mp in model_pages.items():
         r, c = mp["rec"], mp["cheap"]
-        idx.append({
-            "m": canon, "s": mp["slug"], "f": mp["family"], "n": mp["n"],
-            "p": (round(c.input_cny, 4) if c and c.kind == "token" and c.input_cny is not None else None),
-            "o": (round(c.output_cny, 4) if c and c.kind == "token" and c.output_cny is not None else None),
-            "c": (round(c.call_cny, 4) if c and c.kind == "call" and c.call_cny is not None else None),
-            "r": (stations[r.domain]["display_name"] if r else None),
-            "g": (S.grade(r.score) if r else None),
-            "v": sorted({q.model for q in mp["rows"]} - {canon})[:8],
-        })
+        if c is None:
+            fb_c = [q for q in mp["rows"] if q.lane == "standard" and not (q.free or q.welfare or q.anomaly) and main_cny(q, cfg) is not None]
+            if fb_c:
+                c = min(fb_c, key=lambda q: price_key(q, cfg))
+        if r is None:
+            fb_r = [q for q in mp["rows"] if q.lane == "standard" and not (q.free or q.welfare or q.anomaly) and q.score is not None]
+            if fb_r:
+                r = min(fb_r, key=lambda q: rank_key(q, stations, cfg, now))
+        item: dict[str, Any] = {"m": canon, "s": mp["slug"], "f": mp["family"], "n": mp["n"]}
+        if c and c.kind == "token" and c.input_cny is not None:
+            item["p"] = round(c.input_cny, 4)
+            if c.output_cny is not None:
+                item["o"] = round(c.output_cny, 4)
+        elif c and c.kind == "call" and c.call_cny is not None:
+            item["c"] = round(c.call_cny, 4)
+        if r and r.domain in stations:
+            item["r"] = stations[r.domain]["display_name"]
+            if r.score is not None:
+                item["g"] = S.grade(r.score)
+        variants = sorted({q.model for q in mp["rows"]} - {canon})[:8]
+        if variants:
+            item["v"] = variants
+        idx.append(item)
     idx.sort(key=lambda x: -x["n"])
     write(DIST / SEARCH_INDEX, json.dumps(idx, ensure_ascii=False, separators=(",", ":")))
     st_idx = build_station_index(
@@ -2753,12 +2808,12 @@ def _station_goods_shelf(
     for q in picked[:6]:
         pi = float(q.input_cny or 0.0)
         po = float(q.output_cny if q.output_cny is not None else pi * 4.0)
-        est_mon = max(0.01, 3.6 * pi * 0.45 + 0.9 * po)
+        est_mon = PM.monthly_estimate_cny(pi, po, q.cache_cny) or 0.01
         off_rec = off_map.get(q.canonical)
         off_b = off_rec.get("chat") if isinstance(off_rec, dict) else off_rec
-        blend = (pi * 3.0 + po) / 4.0
-        if isinstance(off_b, (int, float)) and off_b > 0:
-            sav = int(round((1.0 - blend / float(off_b)) * 100))
+        blend = PM.blend_chat(pi, po)
+        sav = PM.savings_pct(blend, float(off_b)) if isinstance(off_b, (int, float)) and off_b > 0 else None
+        if sav is not None:
             sav_h = f'<span class="vd-msav ok">↓省{sav}%</span>' if sav >= 0 else f'<span class="vd-msav bad">↑高{-sav}%</span>'
         else:
             sav_h = f'<span class="vd-msav mute">{E(str(q.group or "default")[:10])}</span>'
@@ -2820,12 +2875,16 @@ def consumer_layer1(
     l0_ticks, l0_ms = _extract_l0_ticks(st, dom, cx.get("ledger"))
     up = _uptime_pct(st, dom, cx.get("run_stats") or {})
     hb = _compact_hb(vt["l2_ticks"], l0_ticks, up)
-    hb_pct = vt["up7"] if vt["up7"] is not None else (round(up, 0) if up is not None else 100)
-    hb_lbl = f"L2 盲测 {vt['ms'] / 1000:.1f}s" if vt["ms"] is not None else (f"L0 巡检 {l0_ms}ms" if l0_ms is not None else "L0 巡检")
+    hb_pct = vt["up7"] if vt["up7"] is not None else (round(up, 0) if up is not None else None)
+    hb_pct_s = f"{hb_pct:g}%" if hb_pct is not None else "—"
+    hb_lbl = (
+        f"L2 盲测 {vt['ms'] / 1000:.1f}s" if vt["ms"] is not None
+        else (f"L0 巡检 {l0_ms}ms" if l0_ms is not None else ("L0 巡检" if hb_pct is not None else "累积中"))
+    )
     d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
     telemetry_html = (
         f'<div class="vd-tele" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0" title="点击展开 30 天心跳柱图与 7 维拆解">'
-        f'<div class="vd-tele-hb"><span class="vd-tele-pct">{hb_pct:g}%</span><span class="vd-tele-lbl">{E(hb_lbl)}</span>{_render_mkt_hb(hb)}</div>'
+        f'<div class="vd-tele-hb"><span class="vd-tele-pct">{E(hb_pct_s)}</span><span class="vd-tele-lbl">{E(hb_lbl)}</span>{_render_mkt_hb(hb)}</div>'
         f'<div class="vd-tele-fp" title="7维评分指纹"><span>7维</span>{_render_mkt_fp(d7)}</div>'
         '</div>'
     )
@@ -3007,6 +3066,7 @@ def build_station_pages(
                            for sid, num, _short, title, sub, inner in sections)
         st_meta_tools = (
             f'<button type="button" class="mkt-abtn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button>'
+            f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(dom)}">+对比</button>'
             f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(name)}">🔑 进实战舱</button>'
             f'<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="{E(dom)}">分组计价模拟</button>'
             f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">现场测 Key</button>'
@@ -3221,19 +3281,26 @@ def station_rank_table(
         tp = st.get("topup_price")
         n_models = st.get("parsed", len(by_station.get(dom, [])))
         if compact:
-            score_cell = (f'<td class="sc" data-v="{sc.total}" title="{E(_dims_tip(sc))}">{grade_badge(sc.total)} <b>{sc.total:.1f}</b>'
-                          f'<small>{E(plain_stage(sc))}</small></td>')
-            name_cell = f'<td class="st" data-v="{E(dom)}"><a href="/site/{E(dom)}/">{E(st["display_name"])}</a><small>{E(dom)}</small></td>'
+            d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
+            vr = verif_map.get(dom)
+            vt = _extract_verif_telemetry(vr)
+            nm = str(st.get("display_name") or dom)
+            n_grps = len(st.get("groups") or [])
+            has_cav = any(g.get("caveats") for g in (st.get("groups") or []))
+            name_cell = UC.station_cell(
+                dom, nm, vl=vt["vl"], n_groups=n_grps, has_cav=has_cav,
+                include_score=False, include_rev=True, include_pop=True,
+            )
+            score_cell = UC.score_cell(dom, sc.total, d7, grade_badge_html=grade_badge(sc.total), title=_dims_tip(sc))
             tp_lbl, tp_cls, tp_tip = P.topup_provenance(st, sc.stage)
             tp_cell = f'¥{tp:g}/$1 <span class="badge {tp_cls}" title="{E(tp_tip)}">{E(tp_lbl)}</span>' if tp is not None else '<span class="muted">未知</span>'
+            act_cell = UC.action_cell(dom, nm, show_term=True, show_cmp=False, show_setup=True, show_vault=True)
             rows.append(
-                f'<tr><td class="n" data-v="{i}">{i}</td>{name_cell}{score_cell}'
-                f'<td class="n" data-v="{tp if tp is not None else 9e9}">{tp_cell}</td></tr>'
+                f'<tr><td class="n st-rk" data-v="{i}">{i}</td>{name_cell}{score_cell}'
+                f'<td class="n" data-v="{tp if tp is not None else 9e9}">{tp_cell}</td>{act_cell}</tr>'
             )
             continue
         days = (intel.get(dom) or {}).get("domain_age_days")
-        age_s, _, age_cls = age_label(intel.get(dom) or {})
-        age_v = days if isinstance(days, (int, float)) and days >= 0 else "na"
         sb = stability_map.get(dom) or SI.default_stability()
         sb_v = int(sb.get("stability_score", 100))
         sb_band = sb.get("cls") or SI.stability_band(sb_v)
@@ -3247,11 +3314,7 @@ def station_rank_table(
         vt = _extract_verif_telemetry(vr)
         l0_ticks, l0_ms = _extract_l0_ticks(st, dom, led)
         hb = _compact_hb(vt["l2_ticks"], l0_ticks, up)
-        hb_pct = vt["up7"] if vt["up7"] is not None else (round(up, 0) if up is not None else 100)
-        hb_lbl = "L2 盲测" if vt["l2_ticks"] else (f"{l0_ms}ms" if l0_ms is not None else ("L0 巡检" if up is not None else "累积中"))
         d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
-        sc_cls = "ok" if sc.total >= 70 else ("warn" if sc.total >= 55 else "bad")
-        v_tag = '<span class="mkt-tag ok">L2 实测</span>' if vt["vl"] == "L2+" else '<span class="mkt-tag mute">L0 报价</span>'
         nm = str(st.get("display_name") or dom)
         n_grps = len(st.get("groups") or [])
         n_cav = sum(1 for g in (st.get("groups") or []) if g.get("caveats"))
@@ -3263,22 +3326,12 @@ def station_rank_table(
         )
         fav_attrs = (f' data-dom="{E(dom)}" data-name="{E(nm[:24])}" data-g="{E(sc.grade)}"'
                      f' data-disc="{E(CM.fmt_discount_short(off))}" data-up="{"" if up is None else f"{up:.0f}"}"')
-        name_cell = (
-            f'<td class="st"{fav_attrs} data-v="{E(dom)}">'
-            f'<div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>'
-            f'<span class="mkt-tag {sc_cls}">{E(sc.grade)}·{sc.total:.1f}</span>{v_tag}'
-            f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}" title="查看或发布用户实测评价">💬 点评</button>'
-            f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" title="快览站点详情与分组" aria-label="快览 {E(nm)}">i</button></div>'
-            f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span> · {n_grps}组{" ⚠含特惠" if n_cav else ""}'
-            + (f'<span class="rtags">{rtags}</span>' if rtags else '')
-            + '</div></td>'
+        name_cell = UC.station_cell(
+            dom, nm, vl=vt["vl"], n_groups=n_grps, has_cav=bool(n_cav),
+            sub_extra=(f'<span class="rtags">{rtags}</span>' if rtags else ""),
+            include_score=False, include_rev=True, include_pop=True, td_attrs=fav_attrs,
         )
-        score_cell = (
-            f'<td class="sc" data-v="{sc.total}" title="{E(_dims_tip(sc))}">'
-            f'<div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0">'
-            f'<div class="mkt-hb-top">{grade_badge(sc.total)} <b>{sc.total:.1f}</b></div>'
-            f'{_render_mkt_fp(d7)}</div></td>'
-        )
+        score_cell = UC.score_cell(dom, sc.total, d7, grade_badge_html=grade_badge(sc.total), title=_dims_tip(sc))
         if isinstance(off, (int, float)):
             px_cls = "mkt-save" if off < 95 else ("mkt-over" if off > 105 else "mkt-ksub")
             sub_txt = CM.fmt_cheaper(chp) if chp is not None else "点击模拟分组"
@@ -3289,46 +3342,32 @@ def station_rank_table(
         else:
             price_cell = '<td class="pr" data-v="na"><span class="muted">暂无比价基线</span></td>'
         stab_cell = f'<td class="n" data-v="{sb_v}" title="{sb_tip}"><span class="sbar {sb_band}" style="--v:{sb_v}%">{sb_v}</span></td>'
-        age_cell = (
-            f'<td class="n col-spd" data-v="{age_v}">'
-            f'<span class="mkt-ul {"blue" if tr_rank else "mute"}">{E(S.format_traffic_short(tr_rank)) if tr_rank else E(age_s)}</span>'
-            f'<span class="mkt-ksub">{E(age_s) if tr_rank else "未上榜"}</span></td>'
-        )
-        up_sort = f"{up:.1f}" if up is not None else "na"
-        up_cell = (
-            f'<td data-v="{up_sort}"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0">'
-            f'<div class="mkt-hb-top"><span>{f"{hb_pct:g}%" if up is not None or vt["up7"] is not None else "—"}</span><span style="color:var(--ink3);font-weight:500">{E(hb_lbl)}</span></div>'
-            f'{_render_mkt_hb(hb)}</div></td>'
-        )
+        age_cell = UC.scale_age_cell(days, tr_rank, S.format_traffic_short)
+        up_cell = UC.health_cell(dom, hb, up_pct=up, up7=vt["up7"], ms=(vt["ms"] if vt["ms"] is not None else l0_ms), is_l2=bool(vt["l2_ticks"]))
         mdl_cell = f'<td class="n" data-v="{n_models}"><span class="mkt-ul">{n_models}</span><span class="mkt-ksub">{n_grps}组</span></td>'
-        act_cell = (
-            f'<td class="cmp"><div class="mkt-acts">'
-            f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="{E(dom)}">接入</button>'
-            f'<label class="st-cmp-lbl" title="加入对比"><input type="checkbox" data-cmp="{E(dom)}" data-name="{E(nm[:24])}" aria-label="加入对比：{E(nm)}">对比</label>'
-            f'</div></td>'
-        )
+        act_cell = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=True, show_vault=True, cmp_checkbox=True, td_cls="cmp")
         rows.append(
             f'<tr><td class="n st-rk" data-v="{i}" data-f="{station_facets(st, sc, sb, days, it)}">{i}</td>'
             f'{name_cell}{score_cell}{price_cell}{stab_cell}{age_cell}{up_cell}{mdl_cell}{act_cell}</tr>'
         )
     if compact:
-        head = ('<div class="tbl-wrap"><table class="qt sortable rank"><thead><tr>'
-                '<th data-type="n"><button type="button">#</button></th><th data-type="s"><button type="button">站点</button></th>'
-                '<th data-type="n" aria-sort="descending" title="0–100 综合靠谱分，悬停分数可看分项"><button type="button">靠谱度</button></th>'
-                '<th data-type="n"><button type="button">充值比例</button></th></tr></thead><tbody>')
+        head = ('<div class="tbl-wrap mkt-tbl-wrap"><table class="qt sortable rank"><thead><tr>'
+                '<th data-type="n"><button type="button">#</button></th><th data-type="s"><button type="button">站点 / 口碑</button></th>'
+                '<th data-type="n" aria-sort="descending" title="0–100 综合靠谱分与 7 维微柱"><button type="button">靠谱度</button></th>'
+                '<th data-type="n"><button type="button">充值比例</button></th>'
+                '<th style="text-align:right">操作</th></tr></thead><tbody>')
         return head + "".join(rows) + "</tbody></table></div>"
     full_head = (
         '<div class="mkt-tbl-wrap mkt-rank"><table class="qt sortable rank" id="st-rank-tbl"><thead><tr>'
         '<th data-type="n"><button type="button">#</button></th>'
-        '<th data-type="s"><button type="button">站点</button></th>'
+        '<th data-type="s"><button type="button">站点 / 口碑</button></th>'
         '<th data-type="n" aria-sort="descending" title="0–100 综合靠谱分与 7 维微柱"><button type="button">靠谱度</button></th>'
         '<th data-type="n"><button type="button">相对价格</button></th>'
         '<th data-type="n" data-first="desc"><button type="button">防暗涨</button></th>'
-        '<th data-type="n" data-first="desc"><button type="button">开站时长</button></th>'
+        '<th data-type="n" data-first="desc"><button type="button">开站时长 / 流量</button></th>'
         '<th data-type="n" data-first="desc" title="站内定时巡检公开接口的成功比例"><button type="button">近 30 天在线</button></th>'
         '<th data-type="n" data-first="desc"><button type="button">型号数</button></th>'
-        '<th class="cmp" scope="col" style="text-align:right">对比</th>'
+        '<th class="cmp" scope="col" style="text-align:right">操作 / 对比</th>'
         '</tr></thead><tbody>'
     )
     if use_index_tail and total_items > len(rows):
@@ -3478,11 +3517,14 @@ def build_indexes(
     risk_rows_data.sort(key=lambda x: (x[0], x[1]))
     if risk_rows_data:
         risk_trs = "".join(
-            f'<tr><td class="st"><a href="/site/{E(dom)}/"><b>{E(nm)}</b></a><small>{E(dom)}</small></td>'
+            f'<tr><td class="st"><div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>'
+            f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button></div>'
+            f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span></div></td>'
             f'<td><span class="badge {E(cls)}">{E(lbl)}</span></td>'
             f'<td class="n"><code>{E(st_s)}</code></td>'
             f'<td class="desc">{E(note)}</td>'
-            f'<td><a class="btn sm" href="/site/{E(dom)}/">查看证据 →</a></td></tr>'
+            f'<td><div class="mkt-acts"><a class="mkt-abtn" href="/site/{E(dom)}/">看证据</a>'
+            f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">复测Key</button></div></td></tr>'
             for _sev, dom, nm, lbl, cls, st_s, note in risk_rows_data
         )
     else:
@@ -3492,7 +3534,7 @@ def build_indexes(
         + DB.section_head("02", f"避坑 / 红黑榜（{len(risk_rows_data)} 家已隔离）",
                           "以下站点因实测核实造假、疑似降智或存在疑点，已从默认综合排行中强制隔离，防止误选；点击可核查原始证据。",
                           "sec-risk", '<a class="more" href="/trust/">完整红黑雷达 →</a>')
-        + '<div class="tbl-wrap"><table class="plain"><thead><tr><th>站点 / 域名</th><th>预警结论</th><th>状态 / 评分</th><th>风险证据摘要</th><th>档案</th></tr></thead>'
+        + '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain"><thead><tr><th>站点 / 口碑</th><th>预警结论</th><th>状态 / 评分</th><th>风险证据摘要</th><th style="text-align:right">操作</th></tr></thead>'
         f'<tbody>{risk_trs}</tbody></table></div></div>'
     )
     map_panel = (
@@ -3517,7 +3559,7 @@ def build_indexes(
         '</div>'
         f'<output id="s0-count" aria-live="polite">共 {len(closed_stations)} 家建档站</output>'
         '</div>'
-        '<div class="tbl-wrap"><table class="plain s0-tbl"><thead><tr><th>站点 / 域名</th><th>网关系统</th><th>只读探测状态</th><th>最近核验</th><th>操作</th></tr></thead>'
+        '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain s0-tbl"><thead><tr><th>站点 / 口碑</th><th>网关系统</th><th>只读探测状态</th><th>最近核验</th><th style="text-align:right">操作</th></tr></thead>'
         f'<tbody id="s0-body"><tr><td colspan="5" class="muted">切换到此标签后自动加载全部 {len(closed_stations)} 家建档站点…</td></tr></tbody></table></div>'
         '<div class="s0-foot"><button type="button" class="btn sm" id="s0-more" hidden>加载更多 →</button></div>'
         '</div>'
@@ -3878,12 +3920,17 @@ def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], spec
             fresh = ago_short(st.get("fetched_at"), now)
             rec_in = r.input_cny if r.kind == "token" else r.call_cny
             rec_cell = (
-                f'{grade_badge(sc.total)} <a href="/site/{E(r.domain)}/">{E(st["display_name"][:14])}</a> '
+                f'{grade_badge(sc.total)} <a class="mkt-st-name" href="/site/{E(r.domain)}/">{E(st["display_name"][:14])}</a> '
+                f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(r.domain)}" title="站点详情">i</button> '
                 f'<small>{money(rec_in)} · {E(fresh)}</small> {conf}'
             )
             chk_btn = (
-                f'<button type="button" class="btn sm live-chk" data-live-check="{E(r.domain)}" '
+                f'<div class="mkt-acts">'
+                f'<button type="button" class="mkt-abtn live-chk" data-live-check="{E(r.domain)}" '
                 f'data-live-idx="{idx_i}" data-live-in="{rec_in if rec_in is not None else ""}">实时核价</button>'
+                f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(r.domain)}">测Key</button>'
+                f'<button type="button" class="mkt-abtn" data-vault-add="{E(r.domain)}" data-vault-name="{E(st["display_name"][:24])}" title="存进实战舱">🔑</button>'
+                f'</div>'
             )
         else:
             rec_cell = '<span class="muted">—</span>'
@@ -3903,9 +3950,9 @@ def _flagship_matrix(model_pages: dict[str, Any], stations: dict[str, Any], spec
     if not rows:
         return ""
     return (
-        '<div class="tbl-wrap"><table class="plain fx-tbl">'
+        '<div class="tbl-wrap mkt-tbl-wrap"><table class="plain fx-tbl">'
         '<thead><tr><th>旗舰模型</th><th class="n">官网原价 (入/出)</th><th class="n">全网中位</th>'
-        '<th class="n">常规最低 (相对官网)</th><th class="n">缓存读最低</th><th>常规推荐站 · 鲜活度</th><th>实时核价</th></tr></thead>'
+        '<th class="n">常规最低 (相对官网)</th><th class="n">缓存读最低</th><th>常规推荐站 · 鲜活度</th><th style="text-align:right">核价 / 实战</th></tr></thead>'
         f'<tbody>{"".join(rows)}</tbody></table></div>'
     )
 
@@ -3989,9 +4036,9 @@ def render_market_workbench(
     off_t = MS.official_cny(specs.get(init_canon), rate)
     off_in = off_t[0] if off_t else None
     off_out = off_t[1] if off_t and len(off_t) > 1 else None
-    off_blend = (off_in * 0.7 + (off_out or off_in * 4) * 0.3) if isinstance(off_in, (int, float)) and off_in > 0 else 26.7
+    off_blend = PM.blend_chat(off_in, off_out or (off_in * 4 if isinstance(off_in, (int, float)) else None)) or 26.68
     free_tags = {"有免费模型", "支持每日签到", "有免费/体验分组", "注册送额度"}
-    k_blends: list[tuple[float, float, float]] = []
+    k_blends: list[tuple[float, float, float, float | None]] = []
     k_top_tr: tuple[int, str] | None = None
     k_l2 = 0
     k_free = 0
@@ -4008,8 +4055,9 @@ def render_market_workbench(
         if not c0:
             continue
         pi, po = float(c0[1]), float(c0[2])
-        blend = pi * 0.7 + po * 0.3
-        k_blends.append((blend, pi, po))
+        pc = float(c0[3]) if len(c0) > 3 and isinstance(c0[3], (int, float)) else None
+        blend = PM.blend_chat(pi, po) or pi
+        k_blends.append((blend, pi, po, pc))
         vr = verif_map.get(dom)
         vt = _extract_verif_telemetry(vr)
         if vt["vl"] == "L2+":
@@ -4024,7 +4072,7 @@ def render_market_workbench(
             k_top_tr = (tr_rank, nm)
         if len(ssr_rows) >= 12:
             continue
-        est_mon = max(0.01, 3.6 * pi * 0.45 + 0.9 * po)
+        est_mon = PM.monthly_estimate_cny(pi, po, pc) or 0.01
         mon_save = int(round((1.0 - est_mon / plan_cny) * 100)) if plan_cny > 0 else 0
         ten_m = min(99.0, 10.0 / est_mon) if est_mon > 0 else 0.0
         ten_s = f"{round(ten_m)}" if ten_m >= 10 else f"{ten_m:.1f}"
@@ -4034,9 +4082,7 @@ def render_market_workbench(
         hb = _compact_hb(vt["l2_ticks"], l0_ticks, up)
         d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
         age_d = it.get("domain_age_days")
-        age_s = f"{age_d / 365:.1f}年" if isinstance(age_d, (int, float)) and age_d >= 365 else (f"{max(1, round(age_d / 30))}个月" if isinstance(age_d, (int, float)) else "—")
-        v_tag = '<span class="mkt-tag ok">L2 实测</span>' if vt["vl"] == "L2+" else '<span class="mkt-tag mute">L0 报价</span>'
-        sc_cls = "ok" if sc.total >= 70 else ("warn" if sc.total >= 55 else "bad")
+        age_s = UC.fmt_age_short(age_d)
         ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
         if vt["ms"] is not None:
             lat_cls = "ok" if vt["ms"] < 5000 else ("warn" if vt["ms"] < 15000 else "bad")
@@ -4054,44 +4100,32 @@ def render_market_workbench(
             f'<span class="mkt-ul blue">{vt["chr"]}%</span><span class="mkt-ksub">真实命中</span>'
             if vt["chr"] is not None else '<span class="mkt-ul mute">待实测</span><span class="mkt-ksub">未盲测</span>'
         )
-        hb_pct = vt["up7"] if vt["up7"] is not None else (round(up, 0) if up is not None else 100)
-        hb_lbl = "L2 盲测" if vt["l2_ticks"] else "L0 巡检"
-        stab_v = int((stab_map.get(dom) or {}).get("stability_score", 100))
-        ev_html = (
-            f'<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="{E(dom)}">在线</button>'
-            + (f'<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="{E(dom)}">稳价</button>' if stab_v >= 95 else f'<button type="button" class="mkt-ev" data-mkt-open="health" data-dom="{E(dom)}">调价</button>')
-            + (f'<button type="button" class="mkt-ev ok" data-mkt-open="health" data-dom="{E(dom)}">智{E(vt["iq"])}</button>' if vt["iq"] else "")
+        st_td = UC.station_cell(
+            dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"],
+            n_groups=len(st.get("groups") or []),
+            has_cav=any(g.get("caveats") for g in (st.get("groups") or [])),
+            include_score=True, include_rev=True, include_pop=True,
         )
+        hb_td = UC.health_cell(dom, hb, up_pct=up, up7=vt["up7"], ms=ms_v, is_l2=bool(vt["l2_ticks"]))
+        act_td = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=True, show_vault=True, show_pin=True)
         ssr_rows.append(
             f'<tr data-mkt-row="{E(dom)}">'
-            f'<td><div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>'
-            f'<span class="mkt-tag {sc_cls}">{E(sc.grade)}·{sc.total:.1f}</span>{v_tag}'
-            f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}" title="查看或发布用户实测评价">💬 点评</button>'
-            f'<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="{E(dom)}" title="站点详情与内部分组" aria-label="站点详情">i</button></div>'
-            f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span> · {len(st.get("groups") or [])}分组</div></td>'
+            f'{st_td}'
             f'<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看完整 5 项计价与内部分组模拟">'
             f'<div><div class="mkt-px">≈{money(est_mon)}<small style="font-size:10px;font-weight:600">/月</small></div>'
             f'<div class="mkt-px-sub">{mon_diff} · ¥10用{ten_s}月</div></div>'
             f'<div class="mkt-mul"><small>单价</small>{money(pi)}</div></div></td>'
-            f'<td><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看逐点心跳柱图与 7 维拆解">'
-            f'<div class="mkt-hb-top"><span>{hb_pct:g}%</span><span style="color:var(--ink3);font-weight:500">{hb_lbl}</span></div>'
-            f'{_render_mkt_hb(hb)}</div></td>'
+            f'{hb_td}'
             f'<td class="col-lat">{lat_html}</td>'
             f'<td class="col-spd">{spd_html}</td>'
             f'<td class="col-chr">{chr_html}</td>'
             f'<td class="col-fp" data-mkt-open="health" data-dom="{E(dom)}" title="7维指纹：在线/资历/透明/口碑/速度/防暗涨/干净">{_render_mkt_fp(d7)}</td>'
-            f'<td class="col-ev"><div class="mkt-ev-chips">{ev_html}</div></td>'
-            f'<td><div class="mkt-acts">'
-            f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">测Key</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(dom)}">+对比</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-pin="{E(dom)}" title="固定置顶">☆</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="{E(dom)}">接入</button>'
-            f'</div></td></tr>'
+            f'{act_td}</tr>'
         )
     if k_blends:
         k_blends.sort(key=lambda x: x[0])
-        _, med_pi, med_po = k_blends[len(k_blends) // 2]
-        med_mon = max(0.01, 3.6 * med_pi * 0.45 + 0.9 * med_po)
+        _, med_pi, med_po, med_pc = k_blends[len(k_blends) // 2]
+        med_mon = PM.monthly_estimate_cny(med_pi, med_po, med_pc) or 0.01
         med_save = int(round((1.0 - med_mon / plan_cny) * 100)) if plan_cny > 0 else 0
         ssr_kv_cheap = f"≈{money(med_mon)}/月"
         ssr_ks_cheap = f"比会员省{med_save}% · 点按低价 ↓" if med_save >= 0 else "全网中位 · 点按低价 ↓"
@@ -4168,7 +4202,6 @@ def render_market_workbench(
         '<th class="col-spd th-s" data-th-sort="traffic">流量 / 速度<span class="th-arr"></span></th>'
         '<th class="col-chr th-s" data-th-sort="cache">缓存<span class="th-arr"></span></th>'
         '<th class="col-fp th-s" data-th-sort="score">7维<span class="th-arr"></span></th>'
-        '<th class="col-ev">核验</th>'
         '<th style="text-align:right">操作</th>'
         f'</tr></thead><tbody id="mkt-body">{"".join(ssr_rows)}</tbody></table>'
         f'<div class="mkt-foot"><span id="mkt-page-info">加载全量 {len(stations):,} 站索引中…</span>'
