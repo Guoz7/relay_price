@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T06:21:26+00:00",
+  "generated_at": "2026-12-07T07:51:37+00:00",
   "passed": true,
   "resnap_domains": [
     "aicod.uk",
@@ -22,27 +22,27 @@
     "sourcesdata.com",
     "tokendos.com",
     "weipangai.com",
-    "changhuai.vip",
-    "keyclaw.xyz",
-    "xtclaude.cn",
-    "artivis.cc",
-    "aizzzz.xyz",
-    "api.ihy.ai",
-    "api.huiyan.chat",
-    "xinyuntoken.com",
-    "vibeapi.cn",
-    "wdwds.cn",
-    "token.nfeyre.top",
-    "top.qingyuntop.com",
-    "harin.tokenha.cn",
-    "e6t.cn",
+    "wowaiai.com",
+    "ai.comfly.org",
+    "api.bltcy.ai",
+    "api.cocoapi.top",
+    "ycapi.xyz",
+    "relaybases.com",
+    "deepkey.top",
+    "catrouter.net",
+    "tiantoken.com",
+    "api.chatshare.one",
+    "ai.youshandeboo.com",
+    "ai.yuliapi.com",
+    "xuai.chat",
     "vectorengine.online",
     "aikeliya.fun",
-    "deepseek-api2.pages.dev",
-    "relaycat.best",
-    "yuanyuaicloud.cn",
-    "ai.krapi.cn",
-    "popgo.site"
+    "ai.wcapis.com",
+    "kuaipao.ai",
+    "ai2.qiqiai.top",
+    "op.aizzz.vip",
+    "eapi.site",
+    "pmsupers.com"
   ],
   "verdict_alerts": [
     {
@@ -115,7 +115,7 @@
       "domain": "lingqu.io",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 34.1s · 86 tok/s · 7d 智商 4/6 · 真缓存命中 96%"
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.4s · 117 tok/s · 7d 智商 4/6 · 真缓存命中 94%"
     },
     {
       "domain": "nekocode.io",
@@ -133,7 +133,7 @@
       "domain": "openqiao.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 5 次） · 24h 可用率 87.5% · 首字 7.4s · 224 tok/s · 7d 智商 3/3 · 真缓存命中 89%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 95.8% · 首字 5.8s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 92%"
     },
     {
       "domain": "qfgapi.com",
@@ -158,6 +158,12 @@
       "verdict": "fake",
       "source": "aiapipk",
       "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 17 次） · 24h 可用率 100.0% · 首字 6.7s · 111 tok/s · 7d 智商 0/1 · 真缓存命中 77%"
+    },
+    {
+      "domain": "wowaiai.com",
+      "verdict": "downgraded",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.8s · 50 tok/s · 7d 智商 0/2 · 真缓存命中 44%"
     }
   ],
   "low_balance_alerts": []
