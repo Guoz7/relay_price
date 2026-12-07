@@ -253,6 +253,15 @@ def _fmt_sec(ms: Any) -> str:
     return f"{int(round(v))}ms" if v < 1000 else f"{v / 1000:.1f}s"
 
 
+def _fmt_sec_zh(ms: Any) -> str:
+    if not _fin(ms):
+        return ""
+    sec = float(ms) / 1000.0
+    if sec < 0.05:
+        return "<0.1秒"
+    return f"{sec:.1f}秒"
+
+
 def _extract_layered_telemetry(
     checks: Sequence[tuple[Any, Any, Any]],
     probe: dict[str, Any] | None,
@@ -369,16 +378,16 @@ def _extract_layered_telemetry(
         "tier": "L0",
         "tier_cls": "t-l0",
         "tier_label": "L0 仅控制面探活",
-        "tier_sub": "仅每 6 小时检查价格页接口",
+        "tier_sub": "每 6 小时自动检查接口能否打开",
         "uptime_val": f"{up_pct:.0f}%" if up_pct is not None else "累积中",
-        "uptime_sub": f"接口在线（{n_ok}/{n} 次，非对话率）" if n else "等待首次巡检",
+        "uptime_sub": f"近30天在线（{n_ok}/{n}次）" if n else "等待首次巡检",
         "uptime_tone": "ok" if (up_pct is not None and up_pct >= 95) else ("warn" if (up_pct is not None and up_pct >= 80) else ""),
         "speed_val": "待众测点亮",
-        "speed_sub": f"价格页中位 {int(round(med_ms))}ms · 未测对话" if med_ms else "尚无模型对话测速样本",
+        "speed_sub": f"接口响应 {_fmt_sec_zh(med_ms)} · 未测对话" if med_ms else "尚无对话测速样本",
         "feat_val": "未实测",
-        "feat_sub": "支持带 Key 现场验真",
+        "feat_sub": "可带 Key 现场验真",
         "canvas": [],
-        "canvas_title": "近 12 次公开接口巡检",
+        "canvas_title": "近 12 次自动巡检",
     }
 
 
@@ -400,10 +409,10 @@ def _capsule_strip(canvas: Sequence[Sequence[Any]], checks: Sequence[tuple[Any, 
             tip = " · ".join(x for x in (ts_s, lbl, f"首字 {_fmt_sec(tt)}" if _fin(tt) else "", f"{float(tp):.0f} tok/s" if _fin(tp) else "") if x)
             items.append((st, tip))
     if not items and checks:
-        cap_title = "近 12 次公开接口巡检"
+        cap_title = "近 12 次自动巡检"
         for ts, ok, m in checks[-12:]:
             st = "ok" if ok == 1 else "fail"
-            tip = CH.ts_label(ts) + (" · 公开接口在线" if ok == 1 else " · 公开接口打不开") + (f" · {int(m)}ms" if (ok == 1 and _fin(m)) else "")
+            tip = CH.ts_label(ts) + (" · 接口正常" if ok == 1 else " · 打不开") + (f" · 响应 {_fmt_sec_zh(m)}" if (ok == 1 and _fin(m)) else "")
             items.append((st, tip))
     if not items:
         return ""
@@ -431,24 +440,25 @@ def heartbeat_card(
     checks = [(p[0], p[1], p[2]) for p in series if len(p) > 2 and p[1] in (0, 1)]
     n = len(checks)
     tel = _extract_layered_telemetry(checks, probe, verif)
+    plain_tier = {"L0": "自动巡检", "L2": "外部实测", "L4": "本站实测"}.get(tel["tier"], tel["tier_label"])
+    tier_tip = f'{tel["tier_label"]}：{tel["tier_sub"]}'
     head = (
         '<div class="dash-h">'
         '<div class="hb-head-row">'
         '<h3>站点在线心跳与接口响应</h3>'
         '<div class="hb-head-r">'
-        f'<span class="tel-tier {tel["tier_cls"]}" data-tel-tier>{E(tel["tier_label"])}</span>'
-        '<span class="ui-tip" tabindex="0" data-tip="站内每 6 小时自动巡检公开接口（仅测站点连通性，不等同于模型回复速度）；分层区分 L4 实扣 / L3 众测 / L2 外部拨测 / L0 接口探活。">? 口径</span>'
+        f'<span class="tel-tier {tel["tier_cls"]}" data-tel-tier tabindex="0" data-tip="{E(tier_tip)}">{E(plain_tier)}</span>'
+        '<span class="ui-tip" tabindex="0" data-tip="站内每 6 小时自动巡检公开接口（反映站点能否打开，不等同于模型回复速度）；已实测站点会展示真实对话首字与吞吐。">? 说明</span>'
         '</div></div>'
         '</div>'
     )
     caps_html = _capsule_strip(tel["canvas"], checks, tel["canvas_title"])
     host_attr = f' data-tel-host="{E(dom)}" data-tel-level="{E(tel["tier"])}"' if dom else ""
     tiles = (
-        f'<div class="tel-grid"{host_attr}>'
-        f'<div class="tel-tile"><span class="tel-k">可用率</span><b class="tel-v {tel["uptime_tone"]}" data-tel-up>{E(tel["uptime_val"])}</b><small data-tel-up-sub>{E(tel["uptime_sub"])}</small></div>'
-        f'<div class="tel-tile"><span class="tel-k">首字 / 吐字速度</span><b class="tel-v" data-tel-spd>{E(tel["speed_val"])}</b><small data-tel-spd-sub>{E(tel["speed_sub"])}</small></div>'
-        f'<div class="tel-tile"><span class="tel-k">真缓存 / 工具</span><b class="tel-v" data-tel-feat>{E(tel["feat_val"])}</b><small data-tel-feat-sub>{E(tel["feat_sub"])}</small></div>'
-        f'<div class="tel-tile"><span class="tel-k">数据来源层级</span><b class="tel-v" data-tel-src>{E(tel["tier"])}</b><small data-tel-src-sub>{E(tel["tier_sub"])}</small></div>'
+        f'<div class="tel-grid tel-grid-3"{host_attr}>'
+        f'<div class="tel-tile"><span class="tel-k">近 30 天在线</span><b class="tel-v {tel["uptime_tone"]}" data-tel-up>{E(tel["uptime_val"])}</b><small data-tel-up-sub>{E(tel["uptime_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">对话实测速度</span><b class="tel-v" data-tel-spd>{E(tel["speed_val"])}</b><small data-tel-spd-sub>{E(tel["speed_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">真伪 / 缓存</span><b class="tel-v" data-tel-feat>{E(tel["feat_val"])}</b><small data-tel-feat-sub>{E(tel["feat_sub"])}</small></div>'
         '</div>'
     )
     cta = ""
@@ -456,10 +466,10 @@ def heartbeat_card(
         from urllib.parse import quote as _q
         cta = (
             '<div class="tel-cta" data-tel-cta>'
-            '<span>该站尚无对话速度实测：</span>'
+            '<span>尚无对话测速：</span>'
             f'<a href="/verify/?station={_q(dom, safe="")}&amp;contribute=1#kv-section">带我的 Key 测 1 次点亮 →</a>'
             '<span class="tel-sep" aria-hidden="true">·</span>'
-            '<a href="/submit/#probe">站长免费供 Key 接入定时实测 →</a>'
+            '<a href="/submit/#probe">站长免费供 Key 接入 →</a>'
             '</div>'
         )
     if not n:
@@ -469,11 +479,11 @@ def heartbeat_card(
     speed = ""
     if ms:
         p90 = CH.quantile(ms, .9) or max(ms)
-        speed = f" · 平时中位 {statistics.median(ms):.0f}ms · 偏慢时 {p90:.0f}ms"
+        speed = f" · 平时中位 {_fmt_sec_zh(statistics.median(ms))} · 偏慢 {_fmt_sec_zh(p90)}"
     summary = f'<p class="dash-kpi"><b>{n_ok / n:.0%}</b> 公开接口在线（{n_ok}/{n} 次巡检）{E(speed)}</p>'
     if n < MIN_CURVE_POINTS:
         pills = "".join(
-            f'<span class="pulse {"ok" if ok == 1 else "bad"}" tabindex="0" data-tip="{E(CH.ts_label(ts) + (" · 在线" if ok == 1 else " · 打不开") + (f" · 响应 {int(m)}ms" if (ok == 1 and _fin(m)) else ""))}">'
+            f'<span class="pulse {"ok" if ok == 1 else "bad"}" tabindex="0" data-tip="{E(CH.ts_label(ts) + (" · 在线" if ok == 1 else " · 打不开") + (f" · 响应 {_fmt_sec_zh(m)}" if (ok == 1 and _fin(m)) else ""))}">'
             f'{E(CH.ts_label(ts))} {"在线" if ok == 1 else "打不开"}</span>'
             for ts, ok, m in checks[-8:]
         )
@@ -481,12 +491,20 @@ def heartbeat_card(
             f'<div class="dash-card hb-card">{head}{caps_html}{tiles}{cta}{summary}<div class="pulse-strip">{pills}</div>'
             f'<p class="dash-note">已连续记录 {n} 次巡检，正随每 6 小时定时巡检自动累积 30 天曲线。</p></div>'
         )
-    return (
-        f'<div class="dash-card hb-card">{head}{caps_html}{tiles}{cta}{summary}'
+    more_sub = f"{n_ok}/{n} 次在线{speed}"
+    more_body = (
+        f'{summary}'
         f'<div class="chart-box" data-tipbox>{CH.heartbeat_svg(checks)}</div>'
         f'<div class="chart-box" data-tipbox>{CH.latency_sparkline_svg(checks)}</div>'
-        '<p class="dash-note">绿色 = 公开接口在线，红色 = 打不开；把鼠标放在上方 12 条胶囊或下方色条上可看具体时间与耗时。</p></div>'
+        '<p class="dash-note">绿色 = 接口正常，红色 = 打不开；鼠标悬停色条看具体时间与耗时。</p>'
     )
+    more_fold = (
+        '<details class="ui-fold hb-more">'
+        f'<summary class="ui-fold-sum"><span class="ui-fold-t"><strong>查看近 30 天逐次巡检曲线</strong>'
+        f' <small class="muted">{E(more_sub)}</small></span><span class="ui-fold-c">展开 ▾</span></summary>'
+        f'<div class="ui-fold-body">{more_body}</div></details>'
+    )
+    return f'<div class="dash-card hb-card">{head}{caps_html}{tiles}{cta}{more_fold}</div>'
 
 
 def _verdict_tone(v: str) -> str:

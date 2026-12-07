@@ -2639,7 +2639,8 @@
           var tierEl = hbCard && hbCard.querySelector("[data-tel-tier]");
           if (tierEl) {
             tierEl.className = "tel-tier t-l3";
-            tierEl.textContent = "L3 社区众测点亮";
+            tierEl.textContent = "用户实测点亮";
+            tierEl.setAttribute("data-tip", "L3 社区众测点亮：由真实用户带 Key 匿名测速聚合");
           }
           var upEl = telGrid.querySelector("[data-tel-up]");
           var upSub = telGrid.querySelector("[data-tel-up-sub]");
@@ -2895,6 +2896,19 @@
     function fmtAge(days) {
       if (days == null) return "—";
       return days >= 365 ? (days / 365).toFixed(1) + "年" : Math.max(1, Math.round(days / 30)) + "个月";
+    }
+    function fmtSecZh(ms) {
+      if (ms == null || !isFinite(ms) || ms <= 0) return "";
+      var sec = Number(ms) / 1000;
+      if (sec < 0.05) return "<0.1秒";
+      return sec.toFixed(1) + "秒";
+    }
+    function fmtTenBudget(estMon) {
+      if (estMon == null || !isFinite(estMon) || estMon <= 0) return "";
+      var months = Math.min(99, 10 / Number(estMon));
+      if (months < 1) return "¥10约用" + Math.max(1, Math.round(months * 30)) + "天";
+      if (months >= 10) return "¥10约用" + Math.round(months) + "个月";
+      return "¥10约用" + months.toFixed(1) + "个月";
     }
     function showToast(msg) {
       if (!toastEl) {
@@ -3183,14 +3197,14 @@
 
           var body =
             '<div><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
-            '<strong>' + (useL2 ? "L2 盲测逐点延迟柱图（真模型实测）" : "L0 控制面近 12 次接口巡检（非对话实测）") + '</strong>' +
-            '<span class="mkt-tag ' + (useL2 ? (row.vl === "L2!" ? "bad" : "ok") : "blue") + '">' + (useL2 ? "L2 盲测" : "L0 公开巡检") + '</span></div>' +
+            '<strong>' + (useL2 ? "外部实测近 12 次响应延迟（真实对话）" : "近 12 次接口自动巡检（测能否打开，非对话速度）") + '</strong>' +
+            '<span class="mkt-tag ' + (useL2 ? (row.vl === "L2!" ? "bad" : "ok") : "blue") + '">' + (useL2 ? "已实测" : "自动巡检") + '</span></div>' +
             svgBlock + '</div>' +
-            '<div><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>七维公开信号拆解（竖线 = 全网中位）</strong><span class="mkt-tag ok">' + escH(row.g) + ' 级 · ' + row.sc + ' 分</span></div>' +
+            '<div><div style="display:flex;justify-content:space-between;margin-bottom:8px"><strong>七项稳健度评分拆解（竖线 = 全网中位）</strong><span class="mkt-tag ok">' + escH(row.g) + ' 级 · ' + row.sc + ' 分</span></div>' +
             dimRows +
             '<div class="muted" style="font-size:11.5px;margin-top:6px">' + escH((ent && ent.cap) || "仅抓取公开报价，未人工实测（最高 B 级 74 分）") + '</div></div>' +
             proofHtml;
-          openModal((row.n || dom) + " · 可用性与 7 维评分诊断", "https://" + dom + " · 严格区分 L2 真对话盲测与 L0 公开接口巡检", body,
+          openModal((row.n || dom) + " · 稳定性与评分拆解", "https://" + dom + " · 严格区分真实对话实测与自动巡检", body,
             '<a href="/site/' + escH(dom) + '/">进入完整站点档案 →</a><button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(dom) + '">带我的 Key 现场实测</button>');
         });
       });
@@ -4294,11 +4308,11 @@
           return '<tr><td><strong>' + lbl + '</strong></td>' + rows.map(fn).join("") + '</tr>';
         }
         var metaRows = [
-          metaRow("综合靠谱分", function (r) { return '<td><span class="mkt-tag ' + (r.sc >= 70 ? "ok" : "warn") + '">' + escH(r.g) + '·' + r.sc + '</span> ' + (r.vl === "L2+" ? '<span class="mkt-tag ok">L2实测</span>' : '<span class="mkt-tag mute">L0</span>') + '</td>'; }),
+          metaRow("综合评分", function (r) { return '<td><span class="mkt-tag ' + (r.sc >= 70 ? "ok" : "warn") + '">' + escH(r.g) + '·' + r.sc + '</span> ' + (r.vl === "L2+" ? '<span class="mkt-tag ok">已实测</span>' : '') + '</td>'; }),
           metaRow("折合官网 / 稳价", function (r) { return '<td class="mono">' + (r.off != null ? ('约 ' + (r.off / 10).toFixed(1) + ' 折') : '—') + ' · 稳价 ' + (r.stab || 100) + '</td>'; }),
-          metaRow("30天在线 / 流量", function (r) { return '<td class="mono">' + (r.up != null ? (Math.round(r.up) + '%') : '—') + ' · ' + escH(fmtRank(r.tr)) + '</td>'; }),
+          metaRow("30天在线 / 热度", function (r) { return '<td class="mono">' + (r.up != null ? (Math.round(r.up) + '%') : '—') + ' · ' + escH(fmtRank(r.tr)) + '</td>'; }),
           metaRow("用户实时口碑", function (r) { var b = revBadgeText(r.d); return '<td><button type="button" class="mkt-rev-btn ' + b.cls + '" data-mkt-open="rev" data-dom="' + escH(r.d) + '">' + escH(b.txt) + '</button></td>'; }),
-          metaRow("分组与特惠风险", function (r) { return '<td>' + (r.gc || 1) + ' 组' + (r.cg ? (' <span class="mkt-tag warn">⚠含' + r.cg + '特惠</span>') : ' <span class="mkt-tag ok">纯常规</span>') + '</td>'; })
+          metaRow("分组情况", function (r) { return '<td>' + (r.gc || 1) + ' 组' + (r.cg ? (' <span class="mkt-tag warn">含' + r.cg + '个低价组</span>') : ' <span class="mkt-tag ok">常规分组</span>') + '</td>'; })
         ].join("");
         var modelRows = fNames.map(function (canon, mid) {
           var vals = rows.map(function (r) {
@@ -4864,7 +4878,7 @@
         if (elRk && kRisk) elRk.textContent = kRisk + " 家已隔离";
         var thPx = document.getElementById("mkt-th-px");
         if (thPx) {
-          var pxLbl = isBundle ? "组合总月费 / 省幅" : (mState.pmode === "month" ? "月费 / 省幅" : "单价 / 倍率");
+          var pxLbl = isBundle ? "组合总月费 / 省幅" : (mState.pmode === "month" ? "估算月费 / 比官网省" : "百万字单价 / 省幅");
           thPx.innerHTML = pxLbl + '<span class="th-arr"></span>';
         }
         var bBar = document.getElementById("mkt-bundle-bar");
@@ -4928,35 +4942,36 @@
             var isPin = item.pin;
             var rowCls = r.vl === "L2!" ? "is-warn" : (isPin ? "is-pin" : (isCmp ? "is-cmp" : ""));
             var scCls = r.sc >= 70 ? "ok" : (r.sc >= 55 ? "warn" : "bad");
-            var vTag = r.vl === "L2+" ? '<span class="mkt-sub-tag ok">L2实测</span>' : (r.vl === "L2!" ? '<span class="mkt-sub-tag bad">L2预警</span>' : '<span class="mkt-sub-tag">L0</span>');
+            var vTag = r.vl === "L2+" ? '<span class="mkt-sub-tag ok" data-tip="已通过真实对话测试">已实测</span>' : (r.vl === "L2!" ? '<span class="mkt-sub-tag bad" data-tip="实测异常，请先查红黑榜">预警</span>' : '');
             var rb = revBadgeText(r.d);
             var revBtn = '<button type="button" class="mkt-rev-btn ' + rb.cls + '" data-mkt-open="rev" data-dom="' + escH(r.d) + '" data-rev-dom="' + escH(r.d) + '" title="查看或发布用户实测评价">' + escH(rb.txt) + '</button>';
             var diffPill = save >= 0 ? '<span class="mkt-save-pill">省' + save + '%</span>' : '<span class="mkt-over-pill">高' + (-save) + '%</span>';
             var hbPct = item.hbPct;
             var hbPctTxt = hbPct != null ? (hbPct + "%") : "—";
-            var hbLbl = r.vl !== "L0" ? (r.ms ? ("L2 " + (r.ms / 1000).toFixed(1) + "s") : "L2 盲测") : (r.ms ? (r.ms + "ms") : (hbPct != null ? "L0 巡检" : "累积中"));
+            var secTxt = fmtSecZh(r.ms);
+            var hbLbl = r.vl !== "L0" ? (secTxt ? ("实测 " + secTxt) : "已实测") : (secTxt ? ("响应 " + secTxt) : (hbPct != null ? "自动巡检" : "累积中"));
             var spdH = r.tps != null
-              ? '<span class="mkt-ul ok">' + r.tps + ' t/s</span><span class="mkt-ksub">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + (r.chr != null ? (' · 缓' + r.chr + '%') : '') + '</span>'
-              : '<span class="mkt-ul ' + (r.tr ? "blue" : "mute") + '">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + '</span><span class="mkt-ksub">' + escH(r.tr ? fmtAge(r.age) : "未上榜") + ' · ' + r.mc + '模</span>';
+              ? '<span class="mkt-ul ok">' + r.tps + ' 字/秒</span><span class="mkt-ksub">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + (r.chr != null ? (' · 缓' + r.chr + '%') : '') + '</span>'
+              : '<span class="mkt-ul ' + (r.tr ? "blue" : "mute") + '">' + escH(r.tr ? fmtRank(r.tr) : fmtAge(r.age)) + '</span><span class="mkt-ksub">' + escH(r.tr ? fmtAge(r.age) : "小众新站") + ' · ' + r.mc + '款模型</span>';
             var estMon = item.estMon;
             var refCap = isBundle ? Math.max(planCny, bundleOffMon) : planCny;
             var monSave = Math.round((1 - estMon / refCap) * 100);
             var saveYuan = Math.max(0, Math.round(refCap - estMon));
-            var tenMonths = estMon > 0 ? Math.min(99, (10 / estMon)) : 0;
+            var tenLbl = fmtTenBudget(estMon);
             var pRk = pRankMap[r.d];
             var rkBadge = (pRk && pRk <= 3) ? ('<span class="mkt-px-rk">#' + pRk + '低价</span>') : (medEst > 0 && estMon < medEst * 0.72 && estMon >= 0.5 ? ('<span class="mkt-px-rk">低于中位' + Math.round((1 - estMon / medEst) * 100) + '%</span>') : '');
             var monPill = monSave >= 0 ? ('<span class="mkt-save-pill">' + (isBundle ? ('省¥' + saveYuan) : ('省' + monSave + '%')) + '</span>') : ('<span class="mkt-over-pill">高' + (-monSave) + '%</span>');
             var pxBlock = (isBundle || mState.pmode === "month")
               ? ('<div><div class="mkt-px-row"><span class="mkt-px">' + (isBundle ? "合" : "") + fmtMoney(estMon) + '<small>/月</small></span>' + monPill + rkBadge + '</div>' +
-                 '<div class="mkt-px-sub">' + (isBundle ? (mState.bundleMids.length + "模打包") : ("输入 " + fmtMoney(item.pi) + "/M")) + ' · ¥10用' + (tenMonths >= 10 ? Math.round(tenMonths) : tenMonths.toFixed(1)) + '月</div></div>')
+                 '<div class="mkt-px-sub">' + (isBundle ? (mState.bundleMids.length + "款打包") : ("输入 " + fmtMoney(item.pi) + "/百万")) + (tenLbl ? (' · ' + tenLbl) : '') + '</div></div>')
               : ('<div><div class="mkt-px-row"><span class="mkt-px">' + fmtMoney(item.pi) + '<small> / ' + fmtMoney(item.po) + '</small></span>' + diffPill + rkBadge + '</div>' +
-                 '<div class="mkt-px-sub"><s>官' + fmtMoney(offBlend) + '</s> · 3:1 折合 ×' + item.mul.toFixed(2) + '</div></div>');
+                 '<div class="mkt-px-sub"><s>官网 ' + fmtMoney(offBlend) + '</s> · 折合官网 ' + (item.mul * 10).toFixed(1) + ' 折</div></div>');
             return '<tr class="' + rowCls + '" data-mkt-row="' + escH(r.d) + '">' +
               '<td class="st"><div class="mkt-st-cell">' + renderMonogram(r.d, nm, r.g) + '<div class="mkt-st-meta">' +
               '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
               '<span class="mkt-tag mkt-sc-pill ' + scCls + '">' + escH(r.g) + ' ' + r.sc + '</span>' + revBtn +
               '<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '" title="站点详情与内部分组">i</button></div>' +
-              '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组 · ' + vTag + (r.cg ? ' <span class="mkt-sub-warn">⚠特惠</span>' : '') + '</div></div></div></td>' +
+              '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (vTag ? (' · ' + vTag) : '') + (r.cg ? ' <span class="mkt-sub-warn" tabindex="0" data-tip="含低价特惠或逆向分组，下单前请核对分组名">含低价组</span>' : '') + '</div></div></div></td>' +
               '<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' + pxBlock + '</div></td>' +
               '<td><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
               '<div class="mkt-hb-top"><span class="hb-num">' + hbPctTxt + '</span><span class="hb-lbl">' + escH(hbLbl) + '</span></div>' +
@@ -4967,8 +4982,6 @@
               '<button type="button" class="mkt-abtn brw" data-mini-browse="' + escH(r.d) + '" data-mini-name="' + escH(nm) + '" title="站内小窗打开登录并监控">开窗</button>' +
               '<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="' + escH(r.d) + '">测Key</button>' +
               '<button type="button" class="mkt-abtn ' + (isCmp ? "on" : "") + '" data-mkt-cmp="' + escH(r.d) + '">' + (isCmp ? "✓已加" : "+对比") + '</button>' +
-              '<button type="button" class="mkt-abtn ' + (isPin ? "pin-on" : "") + '" data-mkt-pin="' + escH(r.d) + '" title="固定置顶">' + (isPin ? "★" : "☆") + '</button>' +
-              '<button type="button" class="mkt-abtn" data-mkt-open="setup" data-dom="' + escH(r.d) + '">接入</button>' +
               '<button type="button" class="mkt-abtn" data-vault-add="' + escH(r.d) + '" data-vault-name="' + escH(nm) + '" title="存进本地加密实战舱">🔑</button>' +
               '</div></td></tr>';
           }).join("");
@@ -5046,13 +5059,13 @@
       });
       var legBtn = document.getElementById("mkt-legend-btn");
       if (legBtn) legBtn.addEventListener("click", function () {
-        openModal("心跳块、证据等级与色彩图例", "所有公开数据严格分层，绝不拿控制面巡检冒充真对话实测",
+        openModal("稳定性色条与价格说明", "严格区分真实对话测试和自动巡检，绝不混淆",
           '<div style="display:flex;flex-direction:column;gap:10px;font-size:13px">' +
-          '<div><i class="mkt-hb-b o" style="vertical-align:-2px;margin-right:6px"></i><strong>实心绿块（L2 实测正常）</strong>：真实模型盲测成功且首字 &lt; 15s</div>' +
-          '<div><i class="mkt-hb-b s" style="vertical-align:-2px;margin-right:6px"></i><strong>实心橙块（L2 偏慢）</strong>：实测成功但首字延迟 &gt; 15s</div>' +
-          '<div><i class="mkt-hb-b x" style="vertical-align:-2px;margin-right:6px"></i><strong>实心红块（L2 失败）</strong>：当次盲测报错或超时</div>' +
-          '<div><i class="mkt-hb-b l" style="vertical-align:-2px;margin-right:6px"></i><strong>蓝斜纹块（L0 控制面巡检）</strong>：仅定时拉取公开接口存活状态，不代表模型真伪或吐字速度</div>' +
-          '<div style="padding-top:8px;border-top:1px solid var(--line)"><strong>4 色语义规则</strong>：洋红锁价格与折合倍率；蓝锁操作与真缓存；绿锁省钱幅度与健康；琥珀/橙红锁固定置顶与降智预警。</div>' +
+          '<div><i class="mkt-hb-b o" style="vertical-align:-2px;margin-right:6px"></i><strong>实心绿块（已实测正常）</strong>：真实发消息测试通过且首字 &lt; 15秒</div>' +
+          '<div><i class="mkt-hb-b s" style="vertical-align:-2px;margin-right:6px"></i><strong>实心橙块（实测偏慢）</strong>：真实发消息成功但等待 &gt; 15秒</div>' +
+          '<div><i class="mkt-hb-b x" style="vertical-align:-2px;margin-right:6px"></i><strong>实心红块（实测失败）</strong>：当次对话测试报错或超时</div>' +
+          '<div><i class="mkt-hb-b l" style="vertical-align:-2px;margin-right:6px"></i><strong>蓝斜纹块（自动巡检）</strong>：定时检查网站接口能否打开，不代表模型真伪或回复速度</div>' +
+          '<div style="padding-top:8px;border-top:1px solid var(--line)"><strong>配色规律</strong>：玫红是价格；绿色是省钱或状态正常；蓝色是操作按钮；橙红是低价分组或风险预警。</div>' +
           '</div>', '<button type="button" class="mkt-abtn go" data-mkt-close="1">我知道了</button>');
       });
 
@@ -5255,7 +5268,8 @@
           ? ('<td class="pr" data-v="' + r.off + '"><div class="mkt-px-cell" data-mkt-open="price" data-dom="' + escH(r.d) + '" role="button" tabindex="0"><div><div class="mkt-px">' + escH(offTxt) + '</div><div class="mkt-px-sub"><span class="' + pxCls + '">' + escH(subTxt) + '</span></div></div></div></td>')
           : '<td class="pr" data-v="na"><span class="muted">暂无比价基线</span></td>';
         var hbPct = r.up7 != null ? r.up7 : (r.up != null ? Math.round(r.up) : null);
-        var hbLbl = r.vl !== "L0" ? "L2 盲测" : (r.ms ? (r.ms + "ms") : (hbPct != null ? "L0 巡检" : "累积中"));
+        var secTxt = fmtSecZh(r.ms);
+        var hbLbl = r.vl !== "L0" ? (secTxt ? ("实测 " + secTxt) : "已实测") : (secTxt ? ("响应 " + secTxt) : (hbPct != null ? "自动巡检" : "累积中"));
         var stabV = r.stab != null ? r.stab : 100;
         var stabBand = stabV >= 90 ? "ok" : (stabV < 70 ? "danger" : "warn");
         var isCmp = readGlobalCmp().indexOf(r.d) !== -1;
@@ -5268,7 +5282,7 @@
           '<div class="mkt-st-top"><a class="mkt-st-name" href="/site/' + escH(r.d) + '/">' + escH(nm) + '</a>' +
           '<button type="button" class="mkt-rev-btn ' + revBadgeText(r.d).cls + '" data-mkt-open="rev" data-dom="' + escH(r.d) + '" data-rev-dom="' + escH(r.d) + '">' + escH(revBadgeText(r.d).txt) + '</button>' +
           '<button type="button" class="mkt-ibtn" data-mkt-open="pop" data-dom="' + escH(r.d) + '">i</button></div>' +
-          '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组 · ' + (r.vl === "L2+" ? '<span class="mkt-sub-tag ok">L2实测</span>' : '<span class="mkt-sub-tag">L0</span>') + (r.cg ? ' <span class="mkt-sub-warn">⚠特惠</span>' : '') + '</div></div></div></td>' +
+          '<div class="mkt-st-sub"><span class="mono">' + escH(r.d) + '</span> · ' + (r.gc || 1) + '组' + (r.vl === "L2+" ? ' · <span class="mkt-sub-tag ok">已实测</span>' : '') + (r.cg ? ' <span class="mkt-sub-warn" tabindex="0" data-tip="含低价特惠或逆向分组，下单前请核对分组名">含低价组</span>' : '') + '</div></div></div></td>' +
           '<td class="sc" data-v="' + scNum + '"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="' + escH(r.d) + '" role="button" tabindex="0">' +
           '<div class="mkt-hb-top"><b class="gr gr-' + escH((r.g || "x").toLowerCase()) + '">' + escH(r.g || "—") + '</b> <b>' + scNum.toFixed(1) + '</b></div>' +
           renderFpSvg(r.d7) + '</div></td>' +

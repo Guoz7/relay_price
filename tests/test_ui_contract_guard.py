@@ -215,6 +215,27 @@ class ArchitectureContractGuardTests(unittest.TestCase):
         # Internal ingestion seed IDs like dir-align-20261129 must never leak to public UI
         self.assertEqual(UC.sanitize_public_sources(["dir-align-20261129", "wave2-cn", "AIAPIPK", "GitHub"]), ["AIAPIPK", "GitHub"])
 
+    def test_plain_chinese_stability_price_and_deduped_heartbeat(self):
+        build_src = (ROOT / "tools" / "build.py").read_text(encoding="utf-8")
+        dash_src = (ROOT / "tools" / "dashboard.py").read_text(encoding="utf-8")
+        js_src = (ROOT / "assets" / "app.js").read_text(encoding="utf-8")
+        # Homepage workbench & /site/ heartbeat use plain Chinese instead of raw L0/L2/ms jargon
+        self.assertNotIn("L2 真伪实测", build_src)
+        self.assertNotIn("数据来源层级", dash_src)
+        self.assertIn("tel-grid-3", dash_src)
+        self.assertIn("hb-more", dash_src)
+        self.assertIn("function fmtTenBudget", js_src)
+        self.assertIn("function fmtSecZh", js_src)
+        # Unprobed L0 rows should not stamp noisy L0 badges on every row
+        c_l0 = UC.station_cell("plain.ai", "PlainRelay", grade="B", score=72.0, vl="L0")
+        self.assertNotIn(">L0<", c_l0)
+        c_l2 = UC.station_cell("probed.ai", "ProbedRelay", grade="A", score=86.0, vl="L2+")
+        self.assertIn("已实测", c_l2)
+        # Sub-1-month budget converts cleanly to days (never '0.1月')
+        self.assertEqual(UC.fmt_ten_budget(100.0), "¥10约用3天")
+        self.assertEqual(UC.fmt_ten_budget(5.0), "¥10约用2.0个月")
+        self.assertEqual(UC.fmt_sec_zh(1588), "1.6秒")
+
 
 if __name__ == "__main__":
     unittest.main()

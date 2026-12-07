@@ -181,6 +181,28 @@ def fmt_age_short(age_days: float | int | None) -> str:
     return f"{max(1, round(age_days / 30))}个月"
 
 
+def fmt_sec_zh(ms: float | int | None) -> str:
+    if not isinstance(ms, (int, float)) or ms <= 0:
+        return ""
+    sec = float(ms) / 1000.0
+    if sec < 0.05:
+        return "<0.1秒"
+    return f"{sec:.1f}秒"
+
+
+def fmt_ten_budget(est_mon: float | int | None) -> str:
+    """Plain-Chinese estimate of how long ¥10 lasts (days when <1 month, never '0.1月')."""
+    if not isinstance(est_mon, (int, float)) or est_mon <= 0:
+        return ""
+    months = min(99.0, 10.0 / float(est_mon))
+    if months < 1.0:
+        days = max(1, int(round(months * 30.0)))
+        return f"¥10约用{days}天"
+    if months >= 10.0:
+        return f"¥10约用{int(round(months))}个月"
+    return f"¥10约用{months:.1f}个月"
+
+
 def _monogram_html(dom: str, name: str, grade: str | None = None) -> str:
     """Clean 2-char tinted monogram avatar giving every station row a crisp focal anchor."""
     raw = str(name or dom).strip()
@@ -224,11 +246,11 @@ def station_cell(
         sc_cls = "ok" if score >= 70 else ("warn" if score >= 55 else "bad")
         sc_pill = f'<span class="mkt-tag mkt-sc-pill {sc_cls}">{E(grade)} {score:.1f}</span>'
     if vl == "L2+":
-        v_tag = '<span class="mkt-sub-tag ok">L2实测</span>'
+        v_tag = '<span class="mkt-sub-tag ok" data-tip="已通过外部或本站真实对话测试">已实测</span>'
     elif vl == "L2!":
-        v_tag = '<span class="mkt-sub-tag bad">L2预警</span>'
+        v_tag = '<span class="mkt-sub-tag bad" data-tip="实测发现异常或疑似降智，请先查红黑榜">预警</span>'
     else:
-        v_tag = '<span class="mkt-sub-tag">L0</span>'
+        v_tag = ""
     rev_btn = (
         f'<button type="button" class="mkt-rev-btn" data-mkt-open="rev" data-dom="{E(dom)}" '
         f'data-rev-dom="{E(dom)}" title="查看或发布用户实测评价">💬</button>'
@@ -238,13 +260,14 @@ def station_cell(
         f'title="快览站点详情与分组" aria-label="快览 {E(nm)}">i</button>'
     ) if include_pop else ""
     grp_part = f" · {int(n_groups)}组" if n_groups is not None else ""
-    cav_part = ' <span class="mkt-sub-warn">⚠特惠</span>' if has_cav else ""
+    v_part = f" · {v_tag}" if v_tag else ""
+    cav_part = ' <span class="mkt-sub-warn" tabindex="0" data-tip="含低价特惠或逆向分组，下单前请核对分组名">含低价组</span>' if has_cav else ""
     return (
         f'<td class="st"{td_attrs} data-v="{E(dom)}">'
         f'<div class="mkt-st-cell">{av_html}<div class="mkt-st-meta">'
         f'<div class="mkt-st-top"><a class="mkt-st-name" href="/site/{E(dom)}/">{E(nm)}</a>'
         f'{sc_pill}{rev_btn}{pop_btn}</div>'
-        f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span>{grp_part} · {v_tag}{cav_part}{sub_extra}</div>'
+        f'<div class="mkt-st-sub"><span class="mono">{E(dom)}</span>{grp_part}{v_part}{cav_part}{sub_extra}</div>'
         f'</div></div></td>'
     )
 
@@ -279,18 +302,19 @@ def health_cell(
     """Canonical HealthCell: honest uptime % (NEVER fabricates 100% when data is missing) + 12-seg heartbeat."""
     pct = up7 if up7 is not None else (round(up_pct, 0) if up_pct is not None else None)
     pct_txt = f"{pct:g}%" if pct is not None else "—"
+    sec_s = fmt_sec_zh(ms)
     if is_l2:
-        lbl = f"L2 {ms / 1000:.1f}s" if isinstance(ms, (int, float)) and ms > 0 else "L2 盲测"
-    elif isinstance(ms, (int, float)) and ms > 0:
-        lbl = f"{int(round(ms))}ms"
+        lbl = f"实测 {sec_s}" if sec_s else "已实测"
+    elif sec_s:
+        lbl = f"响应 {sec_s}"
     elif pct is not None:
-        lbl = "L0 巡检"
+        lbl = "自动巡检"
     else:
         lbl = "累积中"
     sort_v = f"{pct:.1f}" if pct is not None else "na"
     return (
         f'<td data-v="{sort_v}"><div class="mkt-hb-cell" data-mkt-open="health" data-dom="{E(dom)}" '
-        f'role="button" tabindex="0" title="点击查看心跳柱图与 7 维拆解">'
+        f'role="button" tabindex="0" title="点击查看近 30 天稳定性与评分拆解">'
         f'<div class="mkt-hb-top"><span class="hb-num">{E(pct_txt)}</span><span class="hb-lbl">{E(lbl)}</span></div>'
         f'{render_hb_strip(hb)}</div></td>'
     )

@@ -2866,11 +2866,11 @@ def _station_goods_shelf(
         warn_cls = " warn" if g.get("caveats") else ""
         prefix = "⚠ " if g.get("caveats") else ""
         grp_chips.append(f'<button type="button" class="vd-gchip{warn_cls}" data-mkt-open="price" data-dom="{E(dom)}">{prefix}{E(gn)} <b>{rs}</b></button>')
-    more_g = f'<button type="button" class="vd-gmore" data-mkt-open="price" data-dom="{E(dom)}">模拟全部 {len(groups)} 组 →</button>' if groups else ""
+    more_g = f'<button type="button" class="vd-gmore" data-mkt-open="price" data-dom="{E(dom)}">算全部 {len(groups)} 组 →</button>' if groups else ""
     return (
         '<div class="vd-goods-hd">'
-        '<strong>主力模型实付价</strong>'
-        '<span>按月约花 · 百万Token</span>'
+        '<strong>主力模型参考价</strong>'
+        '<span>按月估算 · 百万字单价</span>'
         f'<a href="#sec-pricing">全部 {st.get("parsed", len(qs))} 型号 ↓</a>'
         '</div>'
         f'<table class="vd-ptbl"><tbody>{"".join(rows_html)}</tbody></table>'
@@ -2910,14 +2910,14 @@ def consumer_layer1(
     hb_pct = vt["up7"] if vt["up7"] is not None else (round(up, 0) if up is not None else None)
     hb_pct_s = f"{hb_pct:g}%" if hb_pct is not None else "—"
     hb_lbl = (
-        f"L2 盲测 {vt['ms'] / 1000:.1f}s" if vt["ms"] is not None
-        else (f"L0 巡检 {l0_ms}ms" if l0_ms is not None else ("L0 巡检" if hb_pct is not None else "累积中"))
+        f"实测首字 {UC.fmt_sec_zh(vt['ms'])}" if vt["ms"] is not None
+        else (f"响应 {UC.fmt_sec_zh(l0_ms)}" if l0_ms is not None else ("自动巡检" if hb_pct is not None else "观察中"))
     )
     d7 = [int(round(sc.dims[k].score)) if k in sc.dims else 50 for k in DIM_ORDER]
     telemetry_html = (
-        f'<div class="vd-tele" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0" title="点击展开 30 天心跳柱图与 7 维拆解">'
+        f'<div class="vd-tele" data-mkt-open="health" data-dom="{E(dom)}" role="button" tabindex="0" title="点击查看近 30 天稳定性与评分拆解">'
         f'<div class="vd-tele-hb"><span class="vd-tele-pct">{E(hb_pct_s)}</span><span class="vd-tele-lbl">{E(hb_lbl)}</span>{_render_mkt_hb(hb)}</div>'
-        f'<div class="vd-tele-fp" title="7维评分指纹"><span>7维</span>{_render_mkt_fp(d7)}</div>'
+        f'<div class="vd-tele-fp" title="7 项稳健度分项"><span>稳健分</span>{_render_mkt_fp(d7)}</div>'
         '</div>'
     )
     goods_html = _station_goods_shelf(dom, st, qs or [], cx)
@@ -3004,7 +3004,7 @@ def build_station_pages(
         fails = st.get("consecutive_failures") or 0
         live = (
             f'<span class="live warn" role="status"><i class="dot" aria-hidden="true"></i>最近 {fails} 次刷新失败（{E(str(st.get("last_error") or ""))}），展示 {E(ago(st["fetched_at"], now))} 的数据</span>'
-            if fails else '<span class="live ok"><i class="dot" aria-hidden="true"></i>最近一次公开接口刷新成功</span>'
+            if fails else '<span class="live ok" tabindex="0" data-tip="最近一次公开接口刷新成功"><i class="dot" aria-hidden="true"></i>接口正常</span>'
         )
         it = intel.get(dom) or {}
         srcs = it.get("sources") or []
@@ -3069,7 +3069,7 @@ def build_station_pages(
         raw_sections: list[tuple[str, str, str, str, str]] = []
         if trend_html:
             raw_sections.append(("sec-trend", "动态与同行", "动态走势与同行对比",
-                                 "近 30 天站内定时巡检在线率、热门模型调价阶梯，以及同级别同行横向位置", trend_html))
+                                 "近 30 天是否稳定、热门模型有没有涨价，以及和同级别同行对比", trend_html))
         raw_sections.append(("sec-pricing", "比价与价目表", "模型比价与完整价目表",
                              f"先看热门模型相对同行与官网的价格（{tp_lbl}），再在完整价目表里按分组、接口和计费方式筛选",
                              bars_html + DB.group_legend(groups) + filter_bar("s", show_mode=True, show_ep=True, show_view=True) + tbl))
@@ -3098,11 +3098,10 @@ def build_station_pages(
                            for sid, num, _short, title, sub, inner in sections)
         st_meta_tools = (
             f'<button type="button" class="mkt-abtn brw" data-mini-browse="{E(dom)}" data-mini-name="{E(name)}">🌐 站内开窗登录</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(dom)}">+对比</button>'
-            f'<button type="button" class="mkt-abtn" data-vault-add="{E(dom)}" data-vault-name="{E(name)}">🔑 进实战舱</button>'
-            f'<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="{E(dom)}">分组计价模拟</button>'
             f'<button type="button" class="mkt-abtn go" data-mkt-open="term" data-dom="{E(dom)}">现场测 Key</button>'
+            f'<button type="button" class="mkt-abtn" data-mkt-open="price" data-dom="{E(dom)}">算分组价</button>'
+            f'<button type="button" class="mkt-abtn" data-mkt-cmp="{E(dom)}">+对比</button>'
+            f'<button type="button" class="mkt-abtn" data-mkt-open="rev" data-dom="{E(dom)}" data-rev-dom="{E(dom)}">💬 点评</button>'
         )
         body = f"""
 <section class="hero sm st-hero st-hero-dense">
@@ -4183,8 +4182,7 @@ def render_market_workbench(
             continue
         est_mon = PM.monthly_estimate_cny(pi, po, pc) or 0.01
         mon_save = int(round((1.0 - est_mon / plan_cny) * 100)) if plan_cny > 0 else 0
-        ten_m = min(99.0, 10.0 / est_mon) if est_mon > 0 else 0.0
-        ten_s = f"{round(ten_m)}" if ten_m >= 10 else f"{ten_m:.1f}"
+        ten_lbl = UC.fmt_ten_budget(est_mon)
         save_pill = f'<span class="mkt-save-pill">省{mon_save}%</span>' if mon_save >= 0 else f'<span class="mkt-over-pill">高{-mon_save}%</span>'
         l0_ticks, l0_ms = _extract_l0_ticks(st, dom, led)
         up = _uptime_pct(st, dom, run_stats)
@@ -4194,10 +4192,10 @@ def render_market_workbench(
         age_s = UC.fmt_age_short(age_d)
         ms_v = vt["ms"] if vt["ms"] is not None else l0_ms
         spd_html = (
-            f'<span class="mkt-ul ok">{vt["tps"]} t/s</span><span class="mkt-ksub">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}'
+            f'<span class="mkt-ul ok">{vt["tps"]} 字/秒</span><span class="mkt-ksub">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}'
             + (f' · 缓{vt["chr"]}%' if vt["chr"] is not None else '') + '</span>'
             if vt["tps"] is not None else
-            f'<span class="mkt-ul {"blue" if tr_rank else "mute"}">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}</span><span class="mkt-ksub">{age_s if tr_rank else "未上榜"} · {st.get("parsed", 0)}模</span>'
+            f'<span class="mkt-ul {"blue" if tr_rank else "mute"}">{E(S.format_traffic_short(tr_rank)) if tr_rank else age_s}</span><span class="mkt-ksub">{age_s if tr_rank else "小众新站"} · {st.get("parsed", 0)}款模型</span>'
         )
         st_td = UC.station_cell(
             dom, nm, grade=sc.grade, score=sc.total, vl=vt["vl"],
@@ -4206,16 +4204,16 @@ def render_market_workbench(
             include_score=True, include_rev=True, include_pop=True,
         )
         hb_td = UC.health_cell(dom, hb, up_pct=up, up7=vt["up7"], ms=ms_v, is_l2=bool(vt["l2_ticks"]))
-        act_td = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=True, show_vault=True, show_pin=True, show_browse=True)
+        act_td = UC.action_cell(dom, nm, show_term=True, show_cmp=True, show_setup=False, show_vault=True, show_pin=False, show_browse=True)
         ssr_rows.append(
             f'<tr data-mkt-row="{E(dom)}">'
             f'{st_td}'
-            f'<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看完整 5 项计价与内部分组模拟">'
+            f'<td><div class="mkt-px-cell" data-mkt-open="price" data-dom="{E(dom)}" role="button" tabindex="0" title="点击看完整计价与内部分组模拟">'
             f'<div><div class="mkt-px-row"><span class="mkt-px">{money(est_mon)}<small>/月</small></span>{save_pill}</div>'
-            f'<div class="mkt-px-sub">输入 {money(pi)}/M · ¥10用{ten_s}月</div></div></div></td>'
+            f'<div class="mkt-px-sub">输入 {money(pi)}/百万 · {E(ten_lbl)}</div></div></div></td>'
             f'{hb_td}'
             f'<td class="col-spd">{spd_html}</td>'
-            f'<td class="col-fp" data-mkt-open="health" data-dom="{E(dom)}" title="7维指纹：在线/资历/透明/口碑/速度/防暗涨/干净">{_render_mkt_fp(d7)}</td>'
+            f'<td class="col-fp" data-mkt-open="health" data-dom="{E(dom)}" title="7 项稳健度分项：在线/资历/透明/口碑/速度/防暗涨/干净">{_render_mkt_fp(d7)}</td>'
             f'{act_td}</tr>'
         )
     if k_blends:
@@ -4234,8 +4232,8 @@ def render_market_workbench(
         f'<div class="mkt-app" id="mkt-app" data-total-models="{total_models}" data-plan="{plan_cny:.0f}">'
         '<div class="mkt-kstrip" id="mkt-kstrip">'
         f'<button type="button" class="mkt-kcard" data-mkt-kpi="cheap"><span class="mkt-kl" id="mkt-kl-cheap">全网中位月费</span><strong class="mkt-kv rose" id="mkt-kv-cheap">{ssr_kv_cheap}</strong><span class="mkt-ks" id="mkt-ks-cheap">{ssr_ks_cheap}</span></button>'
-        f'<button type="button" class="mkt-kcard" data-mkt-kpi="traffic"><span class="mkt-kl">大流量大站</span><strong class="mkt-kv blue" id="mkt-kv-tr">{E(ssr_kv_tr)}</strong><span class="mkt-ks" id="mkt-ks-tr">{ssr_ks_tr}</span></button>'
-        f'<button type="button" class="mkt-kcard" data-mkt-kpi="l2"><span class="mkt-kl">L2 真伪实测</span><strong class="mkt-kv ok" id="mkt-kv-l2">{k_l2} 家</strong><span class="mkt-ks">只看实测过 ▸</span></button>'
+        f'<button type="button" class="mkt-kcard" data-mkt-kpi="traffic"><span class="mkt-kl">热门大站</span><strong class="mkt-kv blue" id="mkt-kv-tr">{E(ssr_kv_tr)}</strong><span class="mkt-ks" id="mkt-ks-tr">{ssr_ks_tr}</span></button>'
+        f'<button type="button" class="mkt-kcard" data-mkt-kpi="l2"><span class="mkt-kl">人工实测通过</span><strong class="mkt-kv ok" id="mkt-kv-l2">{k_l2} 家</strong><span class="mkt-ks">只看已实测 ▸</span></button>'
         f'<button type="button" class="mkt-kcard" data-mkt-kpi="free"><span class="mkt-kl">0 元免费试</span><strong class="mkt-kv" id="mkt-kv-free">{k_free} 家</strong><span class="mkt-ks">免费/签到先试 ▸</span></button>'
         f'<a class="mkt-kcard warn" href="/trust/"><span class="mkt-kl">避坑预警隔离</span><strong class="mkt-kv bad" id="mkt-kv-risk">{ssr_kv_risk}</strong><span class="mkt-ks">查降智/假站 ↗</span></a>'
         '</div>'
@@ -4259,15 +4257,15 @@ def render_market_workbench(
         '<div class="mkt-bar">'
         '<div class="mkt-bar-l">'
         f'<strong id="mkt-count">{len(k_blends):,} 站</strong>'
-        '<div class="mkt-seg" id="mkt-pmode" title="切换普通人月费视角 / 开发者百万Token原价">'
-        '<button type="button" class="on" data-pm="month">按月约花</button>'
-        '<button type="button" data-pm="token">百万Token</button>'
+        '<div class="mkt-seg" id="mkt-pmode" title="切换普通人月费估算 / 百万字单价">'
+        '<button type="button" class="on" data-pm="month">按月估算</button>'
+        '<button type="button" data-pm="token">百万字单价</button>'
         '</div>'
         '<div class="mkt-seg" id="mkt-sort">'
-        '<button type="button" class="on" data-sort="score">靠谱分</button>'
-        '<button type="button" data-sort="value" title="便宜与靠谱综合性价比">性价比</button>'
-        '<button type="button" data-sort="price">最低价</button>'
-        '<button type="button" data-sort="traffic">大流量</button>'
+        '<button type="button" class="on" data-sort="score">综合推荐</button>'
+        '<button type="button" data-sort="value" title="便宜与稳定综合性价比">性价比</button>'
+        '<button type="button" data-sort="price">最便宜</button>'
+        '<button type="button" data-sort="traffic">热门大站</button>'
         '<button type="button" data-sort="rev">口碑</button>'
         '</div>'
         '<select class="mkt-bsel" id="mkt-budget" aria-label="按月预算或折扣筛选">'
@@ -4285,18 +4283,18 @@ def render_market_workbench(
         '<button type="button" class="mkt-abtn" id="mkt-cmp-pk" hidden>⚡ 同屏PK</button>'
         '<label class="mkt-chk" id="mkt-web-lbl"><input type="checkbox" id="mkt-only-web">网页直聊</label>'
         '<label class="mkt-chk" id="mkt-free-lbl"><input type="checkbox" id="mkt-only-free">免费试</label>'
-        '<label class="mkt-chk" id="mkt-l2-lbl"><input type="checkbox" id="mkt-only-l2">实测过</label>'
-        '<label class="mkt-chk" id="mkt-clean-lbl"><input type="checkbox" id="mkt-only-clean">纯常规</label>'
+        '<label class="mkt-chk" id="mkt-l2-lbl"><input type="checkbox" id="mkt-only-l2">已实测</label>'
+        '<label class="mkt-chk" id="mkt-clean-lbl" title="隐藏含特惠/逆向分组的站点"><input type="checkbox" id="mkt-only-clean">排除特惠组</label>'
         '<button type="button" class="mkt-abtn" id="mkt-cols-btn">列</button>'
-        '<button type="button" class="mkt-abtn" id="mkt-legend-btn">?</button>'
+        '<button type="button" class="mkt-abtn" id="mkt-legend-btn" title="查看图例说明">?</button>'
         '</div></div>'
         '<div class="mkt-tbl-wrap"><table class="mkt-tbl" id="mkt-tbl"><thead><tr>'
-        '<th class="th-s th-on" data-th-sort="score">站点 / 靠谱分<span class="th-arr">▼</span></th>'
-        '<th class="th-s" id="mkt-th-px" data-th-sort="price">估算月费 / 省幅<span class="th-arr"></span></th>'
-        '<th class="th-s" data-th-sort="hb">心跳 / 延迟<span class="th-arr"></span></th>'
-        '<th class="col-spd th-s" data-th-sort="traffic">流量 / 站龄<span class="th-arr"></span></th>'
-        '<th class="col-fp th-s" data-th-sort="score">7维<span class="th-arr"></span></th>'
-        '<th style="text-align:right">站内开窗 · 测Key · 对比</th>'
+        '<th class="th-s th-on" data-th-sort="score">站点 / 综合分<span class="th-arr">▼</span></th>'
+        '<th class="th-s" id="mkt-th-px" data-th-sort="price">估算月费 / 比官网省<span class="th-arr"></span></th>'
+        '<th class="th-s" data-th-sort="hb">稳不稳 / 响应<span class="th-arr"></span></th>'
+        '<th class="col-spd th-s" data-th-sort="traffic">热门度 / 站龄<span class="th-arr"></span></th>'
+        '<th class="col-fp th-s" data-th-sort="score">稳健度<span class="th-arr"></span></th>'
+        '<th style="text-align:right">开窗试用 · 测Key</th>'
         f'</tr></thead><tbody id="mkt-body">{"".join(ssr_rows)}</tbody></table>'
         f'<div class="mkt-foot"><span id="mkt-page-info">加载全量 {len(stations):,} 站索引中…</span>'
         '<div class="mkt-pager" id="mkt-pager"></div></div>'
@@ -4470,7 +4468,7 @@ def build_home(
 </section>
 </div></div>
 <div class="hz-band hz-z1"><div class="wrap">
-<div class="hz-banner"><span class="hz-k">ZONE 01 · 近期活动、模型对比与避坑榜单</span><p class="hz-desc">公益与免费活动 → 模型看图对比 → 红黑雷达排雷 → 综合靠谱 Top 10</p></div>
+<div class="hz-banner"><span class="hz-k">精选专区 · 近期活动、看图选模型与避坑红黑榜</span><p class="hz-desc">免费与公益福利 → 看图选合适模型 → 红黑榜排雷 → 综合推荐 Top 10</p></div>
 {act_strip_html}
 {sec_showcase}
 {sec_trust}
@@ -4481,7 +4479,7 @@ def build_home(
 {CMTY.card(cfg, "配不好、不确定哪家稳？", "加入交流群，" + CMTY.tagline(cfg) + "；群内讨论仅供参考，充值前仍请小额实测。")}
 </div></div>
 <div class="hz-band hz-z2"><div class="wrap">
-<div class="hz-banner" id="sec-advanced"><span class="hz-k">ZONE 02 · 开发者进阶比价与全网榜单</span><p class="hz-desc">6 大旗舰 token 单价矩阵 · 热门模型低价 · 调价监控 · 权威评测榜</p></div>
+<div class="hz-banner" id="sec-advanced"><span class="hz-k">进阶数据 · 旗舰比价矩阵与调价监控</span><p class="hz-desc">6 大旗舰单价表 · 热门模型低价 · 近期调价动态 · 第三方评测榜</p></div>
 {sec_matrix}
 <section class="sec-block">
   {DB.section_head(s_hot, "热门模型实时低价", "¥ / 百万 token · 优先近 48h 标准直连报价，已剔除逆向/特惠与异常低价", "sec-hot", '<a class="more" href="/models/">全部模型 →</a><a class="more" href="/scenes/">按场景选站 →</a>')}
