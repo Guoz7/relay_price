@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T09:02:05+00:00",
+  "generated_at": "2026-12-07T09:51:11+00:00",
   "passed": true,
   "resnap_domains": [
     "aicod.uk",
@@ -24,25 +24,25 @@
     "weifengyun.xyz",
     "weipangai.com",
     "wowaiai.com",
-    "xinggangai.com",
+    "ai.comfly.org",
     "api.bltcy.ai",
     "api.cocoapi.top",
-    "ai.comfly.org",
-    "yaochenai.xyz",
-    "app.cgapi.top",
-    "zzolk.com",
+    "api.laozhang.ai",
+    "jiapi.top",
+    "mnapi.com",
     "ycapi.xyz",
-    "dwchainless.com",
-    "token.ogai.win",
-    "vsoui.com",
-    "faroapi.com",
-    "monotoo.shop",
+    "astra.astrgate.net",
+    "api-models.com",
+    "zlkpro.tech",
     "hoxkai.top",
-    "rumoapi.com",
-    "monotoo.com",
-    "unorouter.ai",
+    "ai.beehears.com",
+    "aicentos.com",
+    "api.futureppo.top",
+    "vbcode.io",
     "newapi.xingqiaoapi.cn",
-    "ai.beehears.com"
+    "llmgw.xyz",
+    "gotok.ai",
+    "llmgw.site"
   ],
   "verdict_alerts": [
     {
@@ -97,7 +97,7 @@
       "domain": "dunduntoken.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 5.1s · 51 tok/s · 7d 智商 6/8 · 真缓存命中 79%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 9.0s · 52 tok/s · 7d 智商 6/9 · 真缓存命中 45%"
     },
     {
       "domain": "fuelapi.top",
@@ -163,7 +163,7 @@
       "domain": "weipangai.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 17 次） · 24h 可用率 100.0% · 首字 6.7s · 111 tok/s · 7d 智商 0/1 · 真缓存命中 77%"
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 21 次） · 24h 可用率 100.0% · 首字 5.8s · 113 tok/s · 7d 智商 0/2 · 真缓存命中 77%"
     },
     {
       "domain": "wowaiai.com",
