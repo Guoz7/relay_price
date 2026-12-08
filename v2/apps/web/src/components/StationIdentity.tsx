@@ -43,31 +43,31 @@ export function StationIdentity({
   const isWarn = verifLevel === "L2!";
 
   return (
-    <div className="flex items-center gap-3 min-w-0">
+    <div className="flex items-center gap-3.5 min-w-0">
       <div
-        className={`flex shrink-0 items-center justify-center rounded-lg font-bold ring-1 select-none ${
-          compact ? "h-8 w-8 text-xs" : "h-9 w-9 text-sm"
+        className={`flex shrink-0 items-center justify-center rounded-xl font-semibold ring-1 select-none ${
+          compact ? "h-9 w-9 text-[13px]" : "h-10 w-10 text-[14px]"
         } ${AVATAR_STYLE[g] || AVATAR_STYLE.B}`}
       >
         {stationMonogram(name, domain)}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <Link
             href={`/site/${encodeURIComponent(domain)}`}
-            className="truncate text-[15.5px] font-bold tracking-tight text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+            className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
           >
             {name || domain}
           </Link>
           <span
-            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-bold tnum ${GRADE_STYLE[g] || GRADE_STYLE.B}`}
+            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11.5px] font-medium tnum ${GRADE_STYLE[g] || GRADE_STYLE.B}`}
             title="综合稳健评分（未人工实测最高 B 级 74 分）"
           >
             {g} {score.toFixed(1)}
           </span>
           {isVerified && (
             <span
-              className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+              className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
               title="已通过真实对话与真伪实测"
             >
               已实测
@@ -75,19 +75,19 @@ export function StationIdentity({
           )}
           {isWarn && (
             <span
-              className="inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
+              className="inline-flex items-center rounded-md bg-rose-50 px-1.5 py-0.5 text-[11.5px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
               title="实测发现异常或疑似降智，请先核查"
             >
               预警
             </span>
           )}
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500 dark:text-slate-400 truncate">
+        <div className="mt-1 flex items-center gap-2 text-[12.5px] leading-snug text-slate-500 dark:text-slate-400 truncate">
           <span className="font-mono truncate">{domain}</span>
-          {groupCount != null && groupCount > 0 && <span>· {groupCount}组</span>}
+          {groupCount != null && groupCount > 0 && <span className="text-slate-400">· {groupCount}组</span>}
           {hasCaveatGroups && (
             <span
-              className="rounded bg-amber-50 px-1 text-[10.5px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+              className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
               title="该站含低价特惠或逆向分组，下单前请核对分组名"
             >
               含低价组

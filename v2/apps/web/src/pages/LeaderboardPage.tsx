@@ -34,33 +34,33 @@ function FlagshipPriceStack({ row, mode }: { row: LeaderboardRow; mode: "month" 
   const isDiscount = tp != null && tp <= 2.5;
   const isUltraLow = (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
   return (
-    <div className="space-y-0.5 tnum">
+    <div className="space-y-1 tnum">
       {items.map(({ tag, q }) => (
-        <div key={tag} className="flex items-baseline justify-between gap-2 text-[12px] leading-[1.35]">
-          <span className="w-[54px] shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">{tag}</span>
+        <div key={tag} className="flex items-baseline justify-between gap-2.5 text-[13px] leading-[1.45]">
+          <span className="w-[60px] shrink-0 text-[12px] font-medium text-slate-500 dark:text-slate-400">{tag}</span>
           {q ? (
             mode === "month" ? (
-              <span className="font-extrabold text-rose-700 dark:text-rose-400">
+              <span className="font-semibold text-rose-600 dark:text-rose-400">
                 {fmtMoney(q.mon)}
-                <span className="text-[10px] font-medium text-slate-400">/月</span>
+                <span className="ml-0.5 text-[11.5px] font-normal text-slate-400">/月</span>
               </span>
             ) : (
-              <span className="font-extrabold text-rose-700 dark:text-rose-400">
+              <span className="font-semibold text-rose-600 dark:text-rose-400">
                 {fmtMoney(q.inCny)}
-                <span className="text-[10px] font-medium text-slate-400"> / {fmtMoney(q.outCny)}</span>
+                <span className="text-[11.5px] font-normal text-slate-400"> / {fmtMoney(q.outCny)}</span>
               </span>
             )
           ) : (
-            <span className="text-[11px] text-slate-300 dark:text-slate-700">未上架</span>
+            <span className="text-[12px] text-slate-300 dark:text-slate-700">—</span>
           )}
         </div>
       ))}
-      <div className="mt-1 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-1 text-[10.5px] dark:border-slate-800/80">
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-1.5 text-[11.5px] dark:border-slate-800/80">
         {tp != null ? (
           <span
             className={
               isDiscount
-                ? "font-bold text-emerald-700 dark:text-emerald-400"
+                ? "font-medium text-emerald-700 dark:text-emerald-400"
                 : "text-slate-500 dark:text-slate-400"
             }
           >
@@ -71,17 +71,17 @@ function FlagshipPriceStack({ row, mode }: { row: LeaderboardRow; mode: "month" 
         )}
         {isUltraLow ? (
           <span
-            className="rounded bg-amber-50 px-1 py-0 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+            className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
             title="显著低于官网常规价，可能为逆向/池化或特惠分组，建议先小额或带 Key 核对"
           >
-            ⚠超低价·核对分组
+            超低价·核对分组
           </span>
         ) : row.hasCaveatGroups ? (
           <span
-            className="rounded bg-amber-50 px-1 py-0 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+            className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
             title="含低价特惠或逆向分组，下单前请核对分组名称"
           >
-            ⚠含特惠组
+            含特惠组
           </span>
         ) : null}
       </div>
@@ -93,25 +93,25 @@ function EasyRatingCell({ row, onInspect }: { row: LeaderboardRow; onInspect: (r
   const er = row.easyRating;
   const pillCls =
     er.tone === "ok"
-      ? "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
+      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
       : er.tone === "bad"
-        ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
+        ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
         : er.tone === "warn"
-          ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900"
-          : "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900";
+          ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+          : "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300";
   return (
     <button
       type="button"
       onClick={() => onInspect(row)}
       title={`${er.hint}（点击看 7 项打分依据）`}
-      className="group flex flex-col items-start gap-1 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
+      className="group flex flex-col items-start gap-1.5 rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
     >
       <div className="flex items-center gap-1 tnum">
-        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-        <span className="text-[14.5px] font-extrabold text-slate-900 dark:text-white">{er.stars.toFixed(1)}</span>
-        <Info className="h-3 w-3 text-slate-300 transition-colors group-hover:text-blue-500" />
+        <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+        <span className="text-[15px] font-semibold text-slate-900 dark:text-white">{er.stars.toFixed(1)}</span>
+        <Info className="h-3.5 w-3.5 text-slate-300 transition-colors group-hover:text-blue-500" />
       </div>
-      <span className={`inline-block rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ring-1 ${pillCls}`}>
+      <span className={`inline-block rounded-md px-2 py-0.5 text-[11.5px] font-medium ${pillCls}`}>
         {er.label}
       </span>
     </button>
@@ -127,11 +127,11 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
     const slowMs = row.verifTtftMs && row.verifTtftMs > 3000 ? row.verifTtftMs : row.medianMs;
     return (
       <div className="tnum">
-        <div className="inline-flex items-center gap-1 text-[12px] font-bold text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+        <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{hasOutage ? `近期掉线 ${Math.round(row.uptime30d!)}%` : `响应偏慢 ${fmtSecZh(slowMs)}`}</span>
         </div>
-        <div className="mt-0.5 text-[11px] text-slate-400">
+        <div className="mt-1 text-[12px] text-slate-500">
           {isProbed ? "已核验真伪 · 但偏慢" : "建议先小额或带 Key 试测"}
         </div>
       </div>
@@ -140,11 +140,11 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
   if (isProbed) {
     return (
       <div className="tnum">
-        <div className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-700 dark:text-emerald-400">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+        <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
+          <ShieldCheck className="h-4 w-4 shrink-0" />
           <span>{row.verifTtftMs ? `首字 ${fmtSecZh(row.verifTtftMs)}` : "已核验真伪"}</span>
         </div>
-        <div className="mt-0.5 text-[11px] text-slate-500">
+        <div className="mt-1 text-[12px] text-slate-500">
           {row.verifTps ? `${row.verifTps} 字/秒` : row.medianMs ? `响应 ${fmtSecZh(row.medianMs)}` : "真实对话核验"}
           {row.uptime30d != null ? ` · 30天 ${Math.round(row.uptime30d)}%` : ""}
         </div>
@@ -153,11 +153,11 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
   }
   return (
     <div className="tnum">
-      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
         <span className="h-2 w-2 rounded-full bg-emerald-500" />
         <span>{row.uptime30d != null ? `30天 ${Math.round(row.uptime30d)}%` : "巡检正常"}</span>
       </div>
-      <div className="mt-0.5 text-[11px] text-slate-400">
+      <div className="mt-1 text-[12px] text-slate-500">
         {row.medianMs ? `中位 ${fmtSecZh(row.medianMs)}` : "接口正常"} · 未实测对话
       </div>
     </div>
@@ -168,15 +168,15 @@ function CacheRateCell({ row }: { row: LeaderboardRow }) {
   if (row.verifCacheRate != null) {
     const pct = Math.min(100, Math.max(0, Math.round(row.verifCacheRate * 100)));
     return (
-      <div className="w-[100px] tnum" title="真实发对话实测测得的 Prompt 缓存命中率">
-        <div className="flex items-center justify-between text-[12px] font-extrabold text-emerald-700 dark:text-emerald-400">
+      <div className="w-[108px] tnum" title="真实发对话实测测得的 Prompt 缓存命中率">
+        <div className="flex items-center justify-between text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
           <span>真缓存</span>
           <span>{pct}%</span>
         </div>
-        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-950">
+        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-950">
           <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
         </div>
-        <div className="mt-0.5 text-[10px] text-emerald-600/80 dark:text-emerald-400/80">对话实测命中</div>
+        <div className="mt-1 text-[11.5px] text-emerald-600/80 dark:text-emerald-400/80">对话实测命中</div>
       </div>
     );
   }
@@ -184,25 +184,25 @@ function CacheRateCell({ row }: { row: LeaderboardRow }) {
   if (cov != null && cov > 0) {
     const pct = Math.min(100, Math.max(0, Math.round(cov)));
     return (
-      <div className="w-[100px] tnum" title={`该站公开价目中 ${pct}% 的常规模型标明了 Prompt 缓存读取折扣价（非对话实测命中率）`}>
-        <div className="flex items-center justify-between text-[12px] font-bold text-slate-700 dark:text-slate-200">
+      <div className="w-[108px] tnum" title={`该站公开价目中 ${pct}% 的常规模型标明了 Prompt 缓存读取折扣价（非对话实测命中率）`}>
+        <div className="flex items-center justify-between text-[13px] font-medium text-slate-700 dark:text-slate-200">
           <span>支持缓存</span>
           <span>{pct}%</span>
         </div>
-        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
           <div
             className={`h-full rounded-full ${pct >= 80 ? "bg-blue-500" : "bg-slate-400"}`}
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="mt-0.5 text-[10px] text-slate-400">公开缓存计费</div>
+        <div className="mt-1 text-[11.5px] text-slate-400">公开缓存计费</div>
       </div>
     );
   }
   return (
-    <div className="text-[11.5px] text-slate-400" title="该站公开价目未标明缓存读取计费">
+    <div className="text-[12.5px] text-slate-400" title="该站公开价目未标明缓存读取计费">
       <div>未公开</div>
-      <div className="mt-0.5 text-[10px] text-slate-300 dark:text-slate-600">未标缓存价</div>
+      <div className="mt-1 text-[11.5px] text-slate-300 dark:text-slate-600">未标缓存价</div>
     </div>
   );
 }
@@ -217,21 +217,21 @@ function ScaleRankCell({ row }: { row: LeaderboardRow }) {
         title={`全球独立访问热度排名 #${rank.toLocaleString()}（Tranco / Google CrUX Chrome / Cisco Umbrella / Majestic 四源联合）；中转站普遍不公开真实总 Token 量，以此客观反映站点规模`}
       >
         <div
-          className={`inline-flex items-center gap-1 text-[12.5px] font-extrabold ${
-            isHot ? "text-indigo-700 dark:text-indigo-400" : "text-slate-800 dark:text-slate-200"
+          className={`inline-flex items-center gap-1 text-[13.5px] font-semibold ${
+            isHot ? "text-indigo-600 dark:text-indigo-400" : "text-slate-800 dark:text-slate-200"
           }`}
         >
           {isHot && <Flame className="h-3.5 w-3.5 text-orange-500" />}
           <span>{fmtRank(rank)}</span>
         </div>
-        <div className="mt-0.5 text-[10.5px] text-slate-400">全球热度榜</div>
+        <div className="mt-1 text-[11.5px] text-slate-400">全球热度榜</div>
       </div>
     );
   }
   return (
-    <div className="text-[11.5px] text-slate-400" title="未进入全球百万流量榜，多为垂直小众或新站">
+    <div className="text-[12.5px] text-slate-400" title="未进入全球百万流量榜，多为垂直小众或新站">
       <div>小众站</div>
-      <div className="mt-0.5 text-[10px] text-slate-300 dark:text-slate-600">未进百万榜</div>
+      <div className="mt-1 text-[11.5px] text-slate-300 dark:text-slate-600">未进百万榜</div>
     </div>
   );
 }
@@ -282,58 +282,57 @@ export function LeaderboardPage() {
   const quickLabelPrefix = compare.length >= 2 ? `已选 ${quickTargetSites.length} 站` : `当前榜前 ${quickTargetSites.length} 站`;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">AI 中转站综合比价榜</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+          <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
+            AI 中转站综合比价榜
+          </h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13.5px] text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               {data?.updatedAt ? `最近巡检 ${formatRelativeTime(data.updatedAt)}` : "30 天连续心跳监测"}
             </span>
-            <span>·</span>
+            <span className="text-slate-300">·</span>
             <span>占位/异常价已自动隔离</span>
-            <span>·</span>
+            <span className="text-slate-300">·</span>
             <span>默认优先展示 30 天稳态与高信誉站点</span>
           </p>
         </div>
         {data && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs tnum">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] tnum">
             {data.summary?.totalIndexed != null && data.summary.totalIndexed > data.summary.totalStations && (
-              <span className="rounded-lg border border-slate-900 bg-slate-900 px-2.5 py-1 font-bold text-white dark:border-blue-600 dark:bg-blue-600">
-                全网收录 <b>{data.summary.totalIndexed.toLocaleString()}</b> 站
+              <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                全网收录 <b className="font-semibold text-slate-900 dark:text-white">{data.summary.totalIndexed.toLocaleString()}</b> 站
               </span>
             )}
-            <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold dark:border-slate-800 dark:bg-slate-900">
-              公开比价 <b>{(data.summary?.totalStations ?? 0).toLocaleString()}</b> 站
+            <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+              公开比价 <b className="font-semibold text-slate-900 dark:text-white">{(data.summary?.totalStations ?? 0).toLocaleString()}</b>
             </span>
-            <span className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-              30天稳定达标 <b>{(data.summary?.stableCount ?? 0).toLocaleString()}</b> 站
+            <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+              30天稳态 <b className="font-semibold text-emerald-700 dark:text-emerald-400">{(data.summary?.stableCount ?? 0).toLocaleString()}</b>
             </span>
             <span
-              className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 font-semibold text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+              className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
               title="Tranco 7M + Google CrUX Chrome(全球/CN/HK/SG) + Cisco Umbrella + Majestic + BuiltWith + NetAPI 多源联合"
             >
-              全球热度上榜 <b>{(data.summary?.rankedScaleCount ?? 0).toLocaleString()}</b> 站
+              全球热度 <b className="font-semibold text-indigo-600 dark:text-indigo-400">{(data.summary?.rankedScaleCount ?? 0).toLocaleString()}</b>
             </span>
             <span
-              className="rounded-lg border border-violet-200 bg-violet-50/70 px-2.5 py-1 font-semibold text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300"
-              title="本站探针 + RelayPulse 真Token拨测 + TokenAPI Scan + 纯度AI + Ai速测 + 绿光检测 + HvoyAI + AIAPIPK + RouterHubs + 公益站巡检（10大独立源）"
+              className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              title="10 大独立拨测源联合核验"
             >
-              多源实测 <b>{(data.summary?.verifiedCount ?? 0).toLocaleString()}</b> 站
-            </span>
-            <span className="rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 font-semibold text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
-              支持缓存 <b>{(data.summary?.cacheReadyCount ?? 0).toLocaleString()}</b> 站
+              多源实测 <b className="font-semibold text-blue-600 dark:text-blue-400">{(data.summary?.verifiedCount ?? 0).toLocaleString()}</b>
             </span>
           </div>
         )}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         {/* Buyer Sort & Filter Toolbar */}
-        <div className="space-y-2.5 border-b border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+        <div className="space-y-3 border-b border-slate-100 bg-slate-50/40 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950/40">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
               {(
                 [
                   ["recommend", "综合推荐"],
@@ -353,10 +352,10 @@ export function LeaderboardPage() {
                     setSort(k);
                     reset();
                   }}
-                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                  className={`rounded-md px-3 py-1.5 font-medium transition-all ${
                     sort === k
-                      ? "bg-blue-600 text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                   }`}
                 >
                   {lbl}
@@ -364,12 +363,14 @@ export function LeaderboardPage() {
               ))}
             </div>
 
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+            <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
               <button
                 type="button"
                 onClick={() => setPmode("month")}
-                className={`rounded-md px-2.5 py-1 font-semibold ${
-                  pmode === "month" ? "bg-slate-900 text-white dark:bg-blue-600" : "text-slate-500"
+                className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                  pmode === "month"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                 }`}
               >
                 按月估算
@@ -377,8 +378,10 @@ export function LeaderboardPage() {
               <button
                 type="button"
                 onClick={() => setPmode("token")}
-                className={`rounded-md px-2.5 py-1 font-semibold ${
-                  pmode === "token" ? "bg-slate-900 text-white dark:bg-blue-600" : "text-slate-500"
+                className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                  pmode === "token"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                 }`}
               >
                 百万字单价
@@ -386,9 +389,9 @@ export function LeaderboardPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={onlyCache}
@@ -400,7 +403,7 @@ export function LeaderboardPage() {
                 />
                 支持缓存
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium dark:border-slate-700 dark:bg-slate-900">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={onlyClaudeCode}
@@ -412,7 +415,7 @@ export function LeaderboardPage() {
                 />
                 Claude Code
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium dark:border-slate-700 dark:bg-slate-900">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={onlyClean}
@@ -424,7 +427,7 @@ export function LeaderboardPage() {
                 />
                 纯常规
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium dark:border-slate-700 dark:bg-slate-900">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={onlyFree}
@@ -436,7 +439,7 @@ export function LeaderboardPage() {
                 />
                 免费试
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium dark:border-slate-700 dark:bg-slate-900">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={onlyVerified}
@@ -450,9 +453,9 @@ export function LeaderboardPage() {
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={q}
@@ -461,7 +464,7 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="搜站名 / 域名…"
-                  className="w-40 rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  className="w-44 rounded-lg border border-slate-200/90 bg-white py-1.5 pl-9 pr-3 text-[13px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
 
@@ -476,7 +479,7 @@ export function LeaderboardPage() {
                       )
                     }
                     title={`一键 4 窗同屏打开${quickLabelPrefix}注册与测 Key`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 font-bold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-blue-700"
                   >
                     <Grid2x2 className="h-3.5 w-3.5" />
                     {compare.length >= 2 ? `同屏开测 (${quickTargetSites.length})` : "4窗同屏开测"}
@@ -494,9 +497,9 @@ export function LeaderboardPage() {
                       })
                     }
                     title={`一键截取当前真实画面并加 RelayPrice Logo 水印（也支持多窗真图拼图）`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 font-bold text-white hover:from-indigo-700 hover:to-blue-700"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
-                    <Camera className="h-3.5 w-3.5" /> 实机截图
+                    <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图
                   </button>
                 </>
               )}
@@ -504,22 +507,22 @@ export function LeaderboardPage() {
           </div>
         </div>
 
-        {/* Complete 7-Signal Buyer Table (zero horizontal scroll at >=1280px) */}
+        {/* Complete 7-Signal Buyer Table */}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/50 text-[11.5px] font-bold text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
-                <th className="py-2.5 pl-4 pr-2">站点 · 模型数 · 评论</th>
-                <th className="px-2.5 py-2.5 whitespace-nowrap">小白评分</th>
-                <th className="px-2.5 py-2.5 whitespace-nowrap">
+              <tr className="border-b border-slate-200/80 bg-slate-50/40 text-[12.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
+                <th className="py-3.5 pl-5 pr-3">站点 · 模型数 · 评论</th>
+                <th className="px-3 py-3.5 whitespace-nowrap">小白评分</th>
+                <th className="px-3 py-3.5 whitespace-nowrap">
                   旗舰实付价
                   <span className="ml-1 font-normal text-slate-400">
                     ({pmode === "month" ? "月估" : "入/出"})
                   </span>
                 </th>
-                <th className="px-2.5 py-2.5 whitespace-nowrap">稳定性</th>
+                <th className="px-3 py-3.5 whitespace-nowrap">稳定性</th>
                 <th
-                  className="cursor-pointer px-2.5 py-2.5 whitespace-nowrap hover:text-blue-600"
+                  className="cursor-pointer px-3 py-3.5 whitespace-nowrap hover:text-blue-600"
                   onClick={() => {
                     setSort("cache");
                     reset();
@@ -528,7 +531,7 @@ export function LeaderboardPage() {
                   缓存率 {sort === "cache" ? "▼" : ""}
                 </th>
                 <th
-                  className="cursor-pointer px-2.5 py-2.5 whitespace-nowrap hover:text-blue-600"
+                  className="cursor-pointer px-3 py-3.5 whitespace-nowrap hover:text-blue-600"
                   title="基于 Tranco / Umbrella 全球访问热度排名（中转站不公开真实总 Token 量，以此客观衡量站点规模）"
                   onClick={() => {
                     setSort("scale");
@@ -537,10 +540,10 @@ export function LeaderboardPage() {
                 >
                   <span className="inline-flex items-center gap-1">
                     热度规模 {sort === "scale" ? "▲" : ""}
-                    <Info className="h-3 w-3 text-slate-400" />
+                    <Info className="h-3.5 w-3.5 text-slate-400" />
                   </span>
                 </th>
-                <th className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">操作</th>
+                <th className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">操作</th>
               </tr>
             </thead>
             <tbody className={`divide-y divide-slate-100 dark:divide-slate-800/80 ${isFetching ? "opacity-75" : ""}`}>
@@ -569,51 +572,50 @@ export function LeaderboardPage() {
                       ) / 10
                     : null;
                 return (
-                  <tr key={row.domain} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40">
+                  <tr key={row.domain} className="transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35">
                     {/* Col 1: Station + Model Count + Inline Reviews */}
-                    <td className="py-3 pl-4 pr-2 max-w-[260px]">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-extrabold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
+                    <td className="py-4 pl-5 pr-3 max-w-[270px]">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[13px] font-semibold text-blue-700 ring-1 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
                           {stationMonogram(row.name, row.domain)}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <Link
                               href={`/site/${encodeURIComponent(row.domain)}`}
-                              className="truncate text-[14px] font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                              className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
                             >
                               {row.name}
                             </Link>
                             {row.hasAnthropic && (
-                              <span className="rounded bg-indigo-50 px-1 py-0 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                                 CC
                               </span>
                             )}
                             {row.hasFree && (
-                              <span className="rounded bg-emerald-50 px-1 py-0 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                                 免费试
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-slate-500">
                             <span className="font-mono truncate max-w-[125px]">{row.domain}</span>
-                            <span>·</span>
-                            <span className="shrink-0 font-semibold text-slate-700 dark:text-slate-300 tnum">
-                              {row.modelCount} 款模型
+                            <span className="text-slate-300">·</span>
+                            <span className="shrink-0 text-slate-600 dark:text-slate-300 tnum">
+                              {row.modelCount} 款
                             </span>
-                          </div>
-                          <div className="mt-1">
+                            <span className="text-slate-300">·</span>
                             <button
                               type="button"
                               onClick={() => setReviewTarget({ domain: row.domain, name: row.name })}
-                              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                              className={`inline-flex items-center gap-1 transition-colors ${
                                 rvCnt > 0
-                                  ? "bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300"
-                                  : "bg-slate-100 text-slate-500 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-800 dark:text-slate-400"
+                                  ? "font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                                  : "text-slate-400 hover:text-blue-600"
                               }`}
                             >
                               <MessageSquare className="h-3 w-3" />
-                              {rvCnt > 0 && rvAvg != null ? `★${rvAvg.toFixed(1)} (${rvCnt}条评论)` : "写评价"}
+                              {rvCnt > 0 && rvAvg != null ? `★${rvAvg.toFixed(1)} (${rvCnt})` : "评价"}
                             </button>
                           </div>
                         </div>
@@ -621,59 +623,59 @@ export function LeaderboardPage() {
                     </td>
 
                     {/* Col 2: Beginner-Friendly Easy Rating */}
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    <td className="px-3 py-4 whitespace-nowrap">
                       <EasyRatingCell row={row} onInspect={setInspectRow} />
                     </td>
 
-                    {/* Col 3: Flagship CNY Price Stack (Claude / GPT / DeepSeek + Topup) */}
-                    <td className="px-2.5 py-3 min-w-[200px] max-w-[240px]">
+                    {/* Col 3: Flagship CNY Price Stack */}
+                    <td className="px-3 py-4 min-w-[205px] max-w-[245px]">
                       <FlagshipPriceStack row={row} mode={pmode} />
                     </td>
 
                     {/* Col 4: Stability */}
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    <td className="px-3 py-4 whitespace-nowrap">
                       <StabilityCell row={row} />
                     </td>
 
-                    {/* Col 5: Cache Rate (Probed vs Public Coverage) */}
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    {/* Col 5: Cache Rate */}
+                    <td className="px-3 py-4 whitespace-nowrap">
                       <CacheRateCell row={row} />
                     </td>
 
                     {/* Col 6: Scale / Global Traffic Rank */}
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    <td className="px-3 py-4 whitespace-nowrap">
                       <ScaleRankCell row={row} />
                     </td>
 
                     {/* Col 7: Direct Actions */}
-                    <td className="py-3 pl-2 pr-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
+                    <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold ${
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
                             workspaceTabs.some((t) => t.domain === row.domain)
                               ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                               : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
                           }`}
                         >
-                          <ExternalLink className="h-3 w-3" />{" "}
+                          <ExternalLink className="h-3.5 w-3.5" />{" "}
                           {workspaceTabs.some((t) => t.domain === row.domain) ? "观察中" : "开窗"}
                         </button>
                         <button
                           type="button"
                           onClick={() => appStore.openKeyTester(row.domain, row.name)}
-                          className="rounded-lg bg-slate-900 px-2 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                          className="rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
                           测Key
                         </button>
                         <button
                           type="button"
                           onClick={() => appStore.toggleCompare(row.domain)}
-                          className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${
+                          className={`rounded-lg border px-2 py-1.5 text-[12.5px] font-medium transition-colors ${
                             isCmp
                               ? "border-blue-600 bg-blue-600 text-white"
-                              : "border-slate-200 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:text-slate-300"
+                              : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                           }`}
                         >
                           {isCmp ? <Check className="h-3.5 w-3.5" /> : "+对比"}

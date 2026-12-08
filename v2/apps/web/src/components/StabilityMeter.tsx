@@ -48,18 +48,18 @@ export function StabilityMeter({ uptime30d, medianMs, hbStrip, verifLevel = "L0"
   return (
     <div
       onClick={onClick}
-      className={`inline-flex flex-col gap-1 tnum ${onClick ? "cursor-pointer group" : ""}`}
+      className={`inline-flex flex-col gap-1.5 tnum ${onClick ? "cursor-pointer group" : ""}`}
       title={isProbed ? "已实测真实对话稳定性与响应速度" : "近 30 天公开接口自动巡检在线率与响应时间"}
     >
-      <div className="flex items-baseline gap-1.5">
-        <span className={`text-[14px] font-bold ${pctCls}`}>{pctTxt}</span>
-        <span className="text-[11.5px] text-slate-500 dark:text-slate-400 group-hover:text-blue-600">{subTxt}</span>
+      <div className="flex items-baseline gap-2">
+        <span className={`text-[14.5px] font-semibold ${pctCls}`}>{pctTxt}</span>
+        <span className="text-[12.5px] text-slate-500 dark:text-slate-400 group-hover:text-blue-600">{subTxt}</span>
       </div>
-      <div className="flex items-center gap-[3px]" aria-hidden="true">
+      <div className="flex items-center gap-[3.5px]" aria-hidden="true">
         {strip.split("").map((ch, idx) => (
           <span
             key={idx}
-            className={`h-3 w-[5px] rounded-full ${SEG_COLOR[ch] || "bg-slate-200 dark:bg-slate-700"}`}
+            className={`h-3.5 w-[5px] rounded-full ${SEG_COLOR[ch] || "bg-slate-200 dark:bg-slate-700"}`}
           />
         ))}
       </div>

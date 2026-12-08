@@ -4,11 +4,40 @@
 
 @layer base {
   :root {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    /* Inter for razor-sharp Latin/tabular digits + Noto Sans SC / PingFang SC for true 400/500/600 CJK weights */
+    font-family:
+      "Inter", "Noto Sans SC", "PingFang SC", "HarmonyOS Sans SC", "MiSans",
+      "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
+
   body {
-    font-feature-settings: "tnum" 1;
+    font-size: 14px;
+    line-height: 1.6;
+    letter-spacing: 0;
+    font-feature-settings: "tnum" 1, "cv02" 1, "cv03" 1;
     overflow-x: clip;
+  }
+
+  /* Keep Chinese headings crisp without synthetic heavy stroke clogging on Windows */
+  h1, h2, h3, h4 {
+    letter-spacing: 0;
+    line-height: 1.4;
+  }
+
+  /* Prevent overly heavy 800/900 synthetic faux-bolding on Windows YaHei CJK glyphs */
+  .font-extrabold {
+    font-weight: 600;
+  }
+  .font-black {
+    font-weight: 700;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
 }
 
@@ -16,12 +45,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp custom scrollbars for horizontal tables on mobile */
+/* Crisp subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(148, 163, 184, 0.38);
   border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
 }

@@ -55,47 +55,47 @@ export function MarketPage() {
   const resetPage = () => setPage(1);
 
   return (
-    <div className="space-y-4">
-      {/* Compact Consumer-First Title Row */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      {/* Calm Consumer-First Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
+          <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
             不用每月 ¥133 买会员，一眼看清哪家中转站稳又便宜
           </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-2 text-[14px] leading-relaxed text-slate-500 dark:text-slate-400">
             所有数据实时查库 · 价格按每天 50 轮对话估算月费 · 仅展示公开接口在售站点（未人工实测最高 B 级）
             {data?.updatedAt ? ` · ${formatRelativeTime(data.updatedAt)}` : ""}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <Link
             href="/verify"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-[13.5px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700"
           >
-            <ShieldCheck className="h-3.5 w-3.5" /> 免费测 Key 验真
+            <ShieldCheck className="h-4 w-4" /> 免费测 Key 验真
           </Link>
         </div>
       </div>
 
-      {/* 5 Clean Executive KPI Cards (Zero Jargon!) */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      {/* 5 Calm Executive KPI Cards */}
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
         <button
           type="button"
           onClick={() => {
             setSort(sort === "price" ? "score" : "price");
             resetPage();
           }}
-          className={`rounded-xl border p-3 text-left transition-all ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all ${
             sort === "price"
-              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20 dark:bg-blue-950/30"
-              : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
+              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/15 dark:bg-blue-950/30"
+              : "border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
           }`}
         >
-          <div className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">全网中位月费</div>
-          <div className="mt-0.5 text-lg font-extrabold text-rose-700 tnum dark:text-rose-400">
+          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">全网中位月费</div>
+          <div className="mt-2 text-[22px] font-semibold leading-tight text-rose-600 tnum dark:text-rose-400">
             {data?.kpis.medianMonthlyCny != null ? `≈${fmtMoney(data.kpis.medianMonthlyCny)}/月` : "—"}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="mt-1.5 text-[12.5px] text-slate-500">
             {data?.kpis.medianSavingsPct != null && data.kpis.medianSavingsPct > 0
               ? `比会员省 ${data.kpis.medianSavingsPct}% · 按最便宜排`
               : "点击按最便宜排 ↓"}
@@ -108,17 +108,17 @@ export function MarketPage() {
             setSort(sort === "traffic" ? "score" : "traffic");
             resetPage();
           }}
-          className={`rounded-xl border p-3 text-left transition-all ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all ${
             sort === "traffic"
-              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20 dark:bg-blue-950/30"
-              : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
+              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/15 dark:bg-blue-950/30"
+              : "border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
           }`}
         >
-          <div className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">热门大站</div>
-          <div className="mt-0.5 text-lg font-extrabold text-blue-600 tnum dark:text-blue-400">
+          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">热门大站</div>
+          <div className="mt-2 text-[22px] font-semibold leading-tight text-blue-600 tnum dark:text-blue-400">
             {data?.kpis.topTrafficRank ? fmtRank(data.kpis.topTrafficRank) : "—"}
           </div>
-          <div className="truncate text-[11px] text-slate-500">
+          <div className="mt-1.5 truncate text-[12.5px] text-slate-500">
             {data?.kpis.topTrafficName ? `${data.kpis.topTrafficName} · 按热度排` : "按全球访问热度排"}
           </div>
         </button>
@@ -129,17 +129,17 @@ export function MarketPage() {
             setOnlyVerified(!onlyVerified);
             resetPage();
           }}
-          className={`rounded-xl border p-3 text-left transition-all ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all ${
             onlyVerified
-              ? "border-emerald-500 bg-emerald-50/50 ring-2 ring-emerald-500/20 dark:bg-emerald-950/30"
-              : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
+              ? "border-emerald-500 bg-emerald-50/50 ring-2 ring-emerald-500/15 dark:bg-emerald-950/30"
+              : "border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
           }`}
         >
-          <div className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">人工实测通过</div>
-          <div className="mt-0.5 text-lg font-extrabold text-emerald-700 tnum dark:text-emerald-400">
+          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">人工实测通过</div>
+          <div className="mt-2 text-[22px] font-semibold leading-tight text-emerald-600 tnum dark:text-emerald-400">
             {data ? `${data.kpis.verifiedCount} 家` : "—"}
           </div>
-          <div className="text-[11px] text-slate-500">{onlyVerified ? "已筛选只看实测 ✓" : "只看真对话测过 ▸"}</div>
+          <div className="mt-1.5 text-[12.5px] text-slate-500">{onlyVerified ? "已筛选只看实测 ✓" : "只看真对话测过 ▸"}</div>
         </button>
 
         <button
@@ -148,37 +148,37 @@ export function MarketPage() {
             setOnlyFree(!onlyFree);
             resetPage();
           }}
-          className={`rounded-xl border p-3 text-left transition-all ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all ${
             onlyFree
-              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20 dark:bg-blue-950/30"
-              : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
+              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/15 dark:bg-blue-950/30"
+              : "border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
           }`}
         >
-          <div className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">0 元免费试</div>
-          <div className="mt-0.5 text-lg font-extrabold text-slate-900 tnum dark:text-white">
+          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">0 元免费试</div>
+          <div className="mt-2 text-[22px] font-semibold leading-tight text-slate-900 tnum dark:text-white">
             {data ? `${data.kpis.freeCount} 家` : "—"}
           </div>
-          <div className="text-[11px] text-slate-500">{onlyFree ? "已筛选免费试 ✓" : "免费模型 / 签到先试 ▸"}</div>
+          <div className="mt-1.5 text-[12.5px] text-slate-500">{onlyFree ? "已筛选免费试 ✓" : "免费模型 / 签到先试 ▸"}</div>
         </button>
 
         <Link
           href="/trust?tab=flagged"
-          className="col-span-2 sm:col-span-1 rounded-xl border border-rose-200/80 bg-rose-50/40 p-3 text-left hover:border-rose-300 dark:border-rose-900/60 dark:bg-rose-950/20"
+          className="col-span-2 sm:col-span-1 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 text-left transition-all hover:border-rose-300 dark:border-slate-800 dark:bg-slate-900"
         >
-          <div className="flex items-center gap-1 text-[11.5px] font-medium text-rose-700 dark:text-rose-300">
-            <ShieldAlert className="h-3.5 w-3.5" /> 避坑预警隔离
+          <div className="flex items-center gap-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400">
+            <ShieldAlert className="h-4 w-4 text-rose-500" /> 避坑预警隔离
           </div>
-          <div className="mt-0.5 text-lg font-extrabold text-rose-600 tnum dark:text-rose-400">
+          <div className="mt-2 text-[22px] font-semibold leading-tight text-rose-600 tnum dark:text-rose-400">
             {data ? `${data.kpis.flaggedCount} 家已隔离` : "—"}
           </div>
-          <div className="text-[11px] text-rose-600/80 dark:text-rose-300/80">查降智 / 失联黑名单 ↗</div>
+          <div className="mt-1.5 text-[12.5px] text-slate-500 dark:text-slate-400">查降智 / 失联黑名单 ↗</div>
         </Link>
       </div>
 
-      {/* Model Switcher + Clean 1-Row Filter Bar */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
-          <span className="mr-1 text-xs font-bold text-slate-400">选模型</span>
+      {/* Model Switcher + Airy Filter Bar */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 px-5 py-3 dark:border-slate-800">
+          <span className="mr-1 shrink-0 text-[12.5px] font-medium text-slate-400">模型</span>
           {(data?.flagships || []).map((m) => (
             <button
               key={m.slug}
@@ -187,16 +187,16 @@ export function MarketPage() {
                 setModel(m.slug);
                 resetPage();
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                 model === m.slug
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : "bg-slate-100/80 text-slate-700 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                  ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
+                  : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               }`}
             >
               <span>{m.displayName}</span>
               <span
-                className={`rounded px-1 text-[10.5px] tnum ${
-                  model === m.slug ? "bg-blue-500/70 text-white" : "bg-white/80 text-slate-500 dark:bg-slate-900 dark:text-slate-400"
+                className={`text-[11.5px] tnum ${
+                  model === m.slug ? "text-blue-500 dark:text-blue-400" : "text-slate-400"
                 }`}
               >
                 {m.stationCount}
@@ -206,24 +206,26 @@ export function MarketPage() {
           <button
             type="button"
             onClick={() => appStore.setCmdOpen(true)}
-            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
+            className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:bg-white hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
           >
-            <Sparkles className="h-3.5 w-3.5" /> 搜全部 8,800+ 模型
+            <Sparkles className="h-3.5 w-3.5 text-slate-400" /> 全部模型
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-slate-50/60 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-700 tnum dark:text-slate-200">
-              {data ? `${data.pagination.total.toLocaleString()} 家在售` : "加载中…"}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/40 px-5 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-[13px] font-medium text-slate-500 tnum dark:text-slate-400">
+              {data ? `共 ${data.pagination.total.toLocaleString()} 家` : "加载中…"}
             </span>
 
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+            <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
               <button
                 type="button"
                 onClick={() => setPmode("month")}
-                className={`rounded-md px-2.5 py-1 font-semibold ${
-                  pmode === "month" ? "bg-slate-900 text-white dark:bg-blue-600" : "text-slate-600 dark:text-slate-300"
+                className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                  pmode === "month"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                 }`}
               >
                 按月估算
@@ -231,15 +233,17 @@ export function MarketPage() {
               <button
                 type="button"
                 onClick={() => setPmode("token")}
-                className={`rounded-md px-2.5 py-1 font-semibold ${
-                  pmode === "token" ? "bg-slate-900 text-white dark:bg-blue-600" : "text-slate-600 dark:text-slate-300"
+                className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                  pmode === "token"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                 }`}
               >
                 百万字单价
               </button>
             </div>
 
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+            <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
               {([
                 ["score", "综合推荐"],
                 ["value", "性价比"],
@@ -253,8 +257,10 @@ export function MarketPage() {
                     setSort(k);
                     resetPage();
                   }}
-                  className={`rounded-md px-2.5 py-1 font-semibold ${
-                    sort === k ? "bg-blue-600 text-white" : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                  className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                    sort === k
+                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
                   }`}
                 >
                   {lbl}
@@ -269,7 +275,7 @@ export function MarketPage() {
                 resetPage();
               }}
               aria-label="按月预算筛选"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-[13px] font-medium text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="">不限预算</option>
               <option value="m10">≤ ¥10/月</option>
@@ -280,8 +286,8 @@ export function MarketPage() {
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-[13px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
               <input
                 type="checkbox"
                 checked={onlyClean}
@@ -295,7 +301,7 @@ export function MarketPage() {
             </label>
 
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={q}
@@ -304,22 +310,22 @@ export function MarketPage() {
                   resetPage();
                 }}
                 placeholder="筛选站名或域名..."
-                className="w-44 rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                className="w-48 rounded-lg border border-slate-200/90 bg-white py-2 pl-9 pr-3 text-[13px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
               />
             </div>
           </div>
         </div>
 
-        {/* 5-Column High-Density Canonical Table */}
+        {/* 5-Column Airy Canonical Table */}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/50 text-[11.5px] font-bold text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
-                <th className="py-2.5 pl-4 pr-3">站点 / 综合分</th>
-                <th className="px-3 py-2.5">{pmode === "month" ? "估算月费 / 比官网省" : "百万字单价 / 比官网省"}</th>
-                <th className="px-3 py-2.5">稳不稳 / 响应</th>
-                <th className="hidden md:table-cell px-3 py-2.5">热度 / 资历</th>
-                <th className="py-2.5 pl-3 pr-4 text-right">试用与核验</th>
+              <tr className="border-b border-slate-200/80 bg-slate-50/40 text-[12.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
+                <th className="py-3.5 pl-5 pr-4">站点 / 综合分</th>
+                <th className="px-4 py-3.5">{pmode === "month" ? "估算月费 / 比官网省" : "百万字单价 / 比官网省"}</th>
+                <th className="px-4 py-3.5">稳不稳 / 响应</th>
+                <th className="hidden md:table-cell px-4 py-3.5">热度 / 资历</th>
+                <th className="py-3.5 pl-4 pr-5 text-right">试用与核验</th>
               </tr>
             </thead>
             <tbody className={`divide-y divide-slate-100 dark:divide-slate-800/80 ${isFetching ? "opacity-75" : ""}`}>
@@ -349,9 +355,9 @@ export function MarketPage() {
                 return (
                   <tr
                     key={row.domain}
-                    className="transition-colors hover:bg-slate-50/90 dark:hover:bg-slate-800/40"
+                    className="transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35"
                   >
-                    <td className="py-3 pl-4 pr-3 max-w-[300px]">
+                    <td className="py-4 pl-5 pr-4 max-w-[320px]">
                       <StationIdentity
                         domain={row.domain}
                         name={row.name}
@@ -362,7 +368,7 @@ export function MarketPage() {
                         hasCaveatGroups={row.hasCaveatGroups}
                       />
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td className="px-4 py-4 whitespace-nowrap">
                       <PriceDisplay
                         mode={pmode}
                         monthlyCny={row.quote.monthlyCny}
@@ -372,7 +378,7 @@ export function MarketPage() {
                         groupName={row.quote.groupName}
                       />
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td className="px-4 py-4 whitespace-nowrap">
                       <StabilityMeter
                         uptime30d={row.uptime30d}
                         medianMs={row.medianMs}
@@ -383,51 +389,51 @@ export function MarketPage() {
                         onClick={() => setInspectRow(row)}
                       />
                     </td>
-                    <td className="hidden md:table-cell px-3 py-3 whitespace-nowrap tnum">
-                      <div className="text-[13px] font-bold text-slate-800 dark:text-slate-200">
+                    <td className="hidden md:table-cell px-4 py-4 whitespace-nowrap tnum">
+                      <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-200">
                         {row.trafficRank ? (
                           <span className="text-blue-600 dark:text-blue-400">{fmtRank(row.trafficRank)}</span>
                         ) : (
                           <span>{fmtAgeShort(row.domainAgeDays)}</span>
                         )}
                       </div>
-                      <div className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+                      <div className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
                         {row.trafficRank ? fmtAgeShort(row.domainAgeDays) : `${row.modelCount} 款模型`}
                         {row.reviewCount > 0 && row.reviewAvg != null ? ` · ★${row.reviewAvg}` : ""}
                       </div>
                     </td>
-                    <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-1.5">
+                    <td className="py-4 pl-4 pr-5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-900/60"
+                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-[13px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-900/60"
                           title="站内小窗打开登录并自动记录监控速度"
                         >
-                          <ExternalLink className="h-3 w-3" /> 开窗
+                          <ExternalLink className="h-3.5 w-3.5" /> 开窗
                         </button>
                         <button
                           type="button"
                           onClick={() => appStore.openKeyTester(row.domain, row.name)}
-                          className="rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                          className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                         >
-                          测Key
+                          测 Key
                         </button>
                         <button
                           type="button"
                           onClick={() => appStore.toggleCompare(row.domain)}
-                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          className={`rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                             isCmp
                               ? "border-blue-600 bg-blue-600 text-white"
-                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                           }`}
                         >
                           {isCmp ? (
                             <span className="inline-flex items-center gap-0.5">
-                              <Check className="h-3 w-3" /> 已加
+                              <Check className="h-3.5 w-3.5" /> 已加
                             </span>
                           ) : (
-                            "+对比"
+                            "+ 对比"
                           )}
                         </button>
                       </div>

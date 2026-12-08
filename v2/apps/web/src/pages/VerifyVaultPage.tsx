@@ -660,17 +660,19 @@ export function VerifyVaultPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Page Header + Cloud Login Sync Banner */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">多窗实战舱 · 我的中转站点、账号与 Key</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
+            多窗实战舱 · 我的中转站点、账号与 Key
+          </h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-slate-500 dark:text-slate-400">
             一键 4 窗并排注册测速；登录后可跨设备端到端加密管理自己用过的所有中转站点、登录账号与多把 API Key，并支持一键实机截图加 Logo 分享。
           </p>
         </div>
         {toast && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 shadow-xs dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
+          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-[13px] font-medium text-blue-800 shadow-xs dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
             {toast}
           </div>
         )}
@@ -678,7 +680,7 @@ export function VerifyVaultPage() {
 
       {/* Cloud Sync Account Status Strip */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-[13px] ${
           authUser && authUnlocked
             ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/30"
             : authUser && !authUnlocked
@@ -739,16 +741,16 @@ export function VerifyVaultPage() {
       </div>
 
       {/* SECTION 0: Unified Registration Identity + Visual Console Speed & Health Overview */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900 space-y-5">
         {/* Unified Registration Identity Bar (1 Email + 1 Password for all sites) */}
-        <div className="rounded-xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/70 via-blue-50/50 to-white p-3.5 dark:border-indigo-900/70 dark:from-indigo-950/35 dark:via-blue-950/25 dark:to-slate-950">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-white">
-                <ShieldCheck className="h-4 w-4 text-indigo-600" />
+              <div className="flex items-center gap-2 text-[15px] font-semibold text-slate-900 dark:text-white">
+                <ShieldCheck className="h-4 w-4 text-blue-600" />
                 统一开号身份 · 一套邮箱和密码同时注册托管多家站点
               </div>
-              <p className="mt-0.5 text-[11.5px] text-slate-600 dark:text-slate-300">
+              <p className="mt-1 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
                 填一次常用邮箱与密码，点下方任意推荐组合或选中站点即可自动建档、替你记住每站密码，并一键助填注册表单（支持随云端 AES-256 加密同步）。
               </p>
             </div>
@@ -817,45 +819,45 @@ export function VerifyVaultPage() {
 
         {/* Visual KPI & Live Speed Comparison Console (shown whenever user has >= 1 managed site) */}
         {vault.length > 0 && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[11px] font-semibold text-slate-500">已托管站点</div>
-                <div className="mt-1 flex items-baseline gap-2 tnum">
-                  <span className="text-xl font-black text-slate-900 dark:text-white">{vault.length}</span>
-                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[12.5px] font-medium text-slate-500">已托管站点</div>
+                <div className="mt-1.5 flex items-baseline gap-2 tnum">
+                  <span className="text-[22px] font-semibold text-slate-900 dark:text-white">{vault.length}</span>
+                  <span className="text-[12.5px] font-medium text-emerald-600 dark:text-emerald-400">
                     {consoleMetrics.usingCnt} 家主力在用
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[11px] font-semibold text-slate-500">托管账号 / Key</div>
-                <div className="mt-1 flex items-baseline gap-2 tnum">
-                  <span className="text-xl font-black text-blue-600">{consoleMetrics.managedAcctCnt}</span>
-                  <span className="text-[11px] font-semibold text-slate-500">组账号 · {totalKeyCount} 把 Key</span>
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[12.5px] font-medium text-slate-500">托管账号 / Key</div>
+                <div className="mt-1.5 flex items-baseline gap-2 tnum">
+                  <span className="text-[22px] font-semibold text-blue-600">{consoleMetrics.managedAcctCnt}</span>
+                  <span className="text-[12.5px] text-slate-500">组账号 · {totalKeyCount} 把 Key</span>
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[11px] font-semibold text-slate-500">Key 实测健康度</div>
-                <div className="mt-1 flex items-baseline gap-2 tnum">
-                  <span className="text-xl font-black text-emerald-600">
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[12.5px] font-medium text-slate-500">Key 实测健康度</div>
+                <div className="mt-1.5 flex items-baseline gap-2 tnum">
+                  <span className="text-[22px] font-semibold text-emerald-600">
                     {consoleMetrics.testedKeys > 0
                       ? `${consoleMetrics.passedKeys}/${consoleMetrics.testedKeys}`
                       : `${totalKeyCount} 待测`}
                   </span>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[12.5px] text-slate-500">
                     {consoleMetrics.testedKeys > 0 ? "实测连通正常" : "点下方并发全测"}
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[11px] font-semibold text-slate-500">平均响应速度</div>
-                <div className="mt-1 flex items-baseline gap-2 tnum">
-                  <span className="text-xl font-black text-indigo-600">
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[12.5px] font-medium text-slate-500">平均响应速度</div>
+                <div className="mt-1.5 flex items-baseline gap-2 tnum">
+                  <span className="text-[22px] font-semibold text-indigo-600">
                     {consoleMetrics.avgMs != null ? fmtSecZh(consoleMetrics.avgMs) : "—"}
                   </span>
                   {consoleMetrics.fastest && (
-                    <span className="truncate text-[11px] text-slate-500">最快 {consoleMetrics.fastest.name}</span>
+                    <span className="truncate text-[12.5px] text-slate-500">最快 {consoleMetrics.fastest.name}</span>
                   )}
                 </div>
               </div>
@@ -925,27 +927,27 @@ export function VerifyVaultPage() {
       </section>
 
       {/* SECTION 1: Recommended Top-4 Multi-Window Launchpad */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-[10px] font-black text-white">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-[11px] font-bold text-white">
                 RP
               </span>
-              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+              <h2 className="text-[16px] font-semibold text-slate-900 dark:text-white">
                 官方推荐组合 · 一键并行 4 窗注册与实测
               </h2>
             </div>
-            <p className="mt-1 text-xs text-slate-500">{preset.desc}</p>
+            <p className="mt-1.5 text-[13px] text-slate-500">{preset.desc}</p>
           </div>
 
-          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs dark:border-slate-700 dark:bg-slate-950">
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-200/90 bg-slate-50 p-1 text-[13px] dark:border-slate-700 dark:bg-slate-950">
             {PRESETS.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => setPresetId(p.id)}
-                className={`rounded-lg px-2.5 py-1.5 font-bold transition-colors ${
+                className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
                   presetId === p.id
                     ? "bg-blue-600 text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
@@ -1031,18 +1033,18 @@ export function VerifyVaultPage() {
                       </div>
                     </div>
 
-                    <div className="mt-3 flex items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                    <div className="mt-3.5 flex items-center gap-1.5 border-t border-slate-200/60 pt-3 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => window.open(`https://${row.domain}/register`, `rc_reg_${row.domain}`, "width=1080,height=760,noopener")}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-blue-50 py-1.5 text-[12.5px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
                       >
-                        <UserPlus className="h-3 w-3" /> 注册↗
+                        <UserPlus className="h-3.5 w-3.5" /> 注册↗
                       </button>
                       <button
                         type="button"
                         onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
                         开窗
                       </button>
@@ -1063,7 +1065,7 @@ export function VerifyVaultPage() {
                             appStore.openKeyTester(row.domain, row.name, `https://${row.domain}`);
                           }
                         }}
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
                         {saved ? (saved.lastTest?.ok ? "✓ 已测" : "测Key") : "+ 登记"}
                       </button>
@@ -1073,11 +1075,11 @@ export function VerifyVaultPage() {
               })}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50/90 via-indigo-50/70 to-slate-50 p-3 dark:border-blue-900/60 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-slate-950">
-          <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300">
             <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
             <span>
-              选中 <strong>{preset.label}</strong>：4 窗同屏开号注册、并排弹窗，或直接截取实机运行画面加 RelayPrice Logo 分享。
+              当前组合：<strong className="font-semibold text-slate-900 dark:text-white">{preset.label}</strong>
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1090,9 +1092,9 @@ export function VerifyVaultPage() {
                   true,
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
             >
-              <UserPlus className="h-3.5 w-3.5" /> 用统一邮箱密码批量开 4 站并托管
+              <UserPlus className="h-3.5 w-3.5" /> 统一邮箱密码批量开 4 站并托管
             </button>
             <button
               type="button"
@@ -1106,36 +1108,36 @@ export function VerifyVaultPage() {
                   "grid4",
                 );
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              <Grid2x2 className="h-3.5 w-3.5" /> 4 窗同屏打开
+              <Grid2x2 className="h-3.5 w-3.5 text-slate-500" /> 4 窗同屏打开
             </button>
             <button
               type="button"
               disabled={top4.length === 0}
               onClick={() =>
-                void openRealShowcaseWithCapture(
+                openRealShowcaseWithCapture(
                   top4.map((r) => ({ domain: r.domain, name: r.name })),
                   `RelayPrice 实机展示 · ${preset.label}`,
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              <Camera className="h-3.5 w-3.5" /> 一键实机截图（带 Logo）
+              <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图（带 Logo）
             </button>
           </div>
         </div>
       </section>
 
       {/* SECTION 2: Unified Used Relays + Accounts + Multi-Key & Stability Control Center */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
+            <h2 className="flex items-center gap-2 text-[16px] font-semibold text-slate-900 dark:text-white">
               <KeyRound className="h-5 w-5 text-blue-600" />
               我使用过的站点、账号与 Key 总控台（{vault.length} 家 · {totalKeyCount} 把 Key）
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-1 text-[13px] text-slate-500">
               集中记录每个中转站的登录账号、登录方式、余额备注、多把 API Key 与 30 天稳定性；支持一键并发测速与实机截图分享。
             </p>
           </div>
