@@ -3,13 +3,13 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   AlertTriangle,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   Flame,
   Grid2x2,
-  Image as ImageIcon,
   Info,
   MessageSquare,
   Search,
@@ -484,17 +484,19 @@ export function LeaderboardPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      appStore.openPromoPoster(
-                        quickTargetSites,
-                        compare.length >= 2
-                          ? `精选 ${quickTargetSites.length} 家 AI 中转站实测对比推荐`
-                          : "RelayPrice 实时榜单 · 4 家精选 AI 中转站横评推荐",
-                      )
+                      appStore.openRealShowcase({
+                        sites: quickTargetSites,
+                        style: "frame",
+                        caption:
+                          compare.length >= 2
+                            ? `实机对比 ${quickTargetSites.length} 家 AI 中转站`
+                            : "RelayPrice 实时榜单 · 实机比价展示",
+                      })
                     }
-                    title={`一键生成${quickLabelPrefix}带 RelayPrice Logo 的高清宣传对比海报`}
+                    title={`一键截取当前真实画面并加 RelayPrice Logo 水印（也支持多窗真图拼图）`}
                     className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 font-bold text-white hover:from-indigo-700 hover:to-blue-700"
                   >
-                    <ImageIcon className="h-3.5 w-3.5" /> 宣传海报
+                    <Camera className="h-3.5 w-3.5" /> 实机截图
                   </button>
                 </>
               )}

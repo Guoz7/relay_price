@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env.js";
+import { authRoutes } from "./routes/auth.js";
 import { ingestRoutes } from "./routes/ingest.js";
 import { intelRoutes } from "./routes/intel.js";
 import { leaderboardRoutes } from "./routes/leaderboard.js";
@@ -36,7 +37,7 @@ app.use(
   "/api/*",
   cors({
     origin: "*",
-    allowMethods: ["GET", "POST", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
   }),
 );
@@ -50,6 +51,7 @@ app.get("/api/health", async (c) => {
 });
 
 // Mount v1 REST APIs
+app.route("/api/v1", authRoutes);
 app.route("/api/v1", marketRoutes);
 app.route("/api/v1", leaderboardRoutes);
 app.route("/api/v1", siteRoutes);

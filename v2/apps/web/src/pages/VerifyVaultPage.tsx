@@ -3,29 +3,47 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   Activity,
+  BarChart3,
+  Bookmark,
+  Camera,
   Check,
   CheckCircle2,
+  Cloud,
   Copy,
   Download,
+  Edit3,
   ExternalLink,
   Eye,
   EyeOff,
   Grid2x2,
-  Image as ImageIcon,
   KeyRound,
   Loader2,
+  Lock,
   Plus,
+  RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  User,
   UserPlus,
+  X,
   XCircle,
   Zap,
 } from "lucide-react";
 import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, type SiteDetailResponse } from "@relay/shared";
 import { fetchLeaderboard, fetchSiteDetail, type KeyVerifyResult, verifyApiKey } from "../lib/api";
-import { appStore, useAppStore, type VaultEntry } from "../lib/store";
+import { buildAutofillBookmarklet } from "../lib/autofillBookmarklet";
+import {
+  appStore,
+  resolveManagedSitePassword,
+  type SiteLoginMethod,
+  type SiteUsageStatus,
+  useAppStore,
+  type VaultEntry,
+  type VaultKeyItem,
+} from "../lib/store";
 
 type PresetId = "recommend" | "free" | "claude" | "scale";
 
@@ -33,50 +51,68 @@ const PRESETS: Array<{
   id: PresetId;
   label: string;
   desc: string;
-  posterTitle: string;
-  posterSub: string;
   query: { sort: string; onlyFree?: boolean; onlyClaudeCode?: boolean };
 }> = [
   {
     id: "recommend",
     label: "稳妥推荐 Top 4",
     desc: "30天在线率高 + 综合口碑稳，适合作为主力与备用组合",
-    posterTitle: "RelayPrice 精选 · 4 家稳妥高分 AI 中转站实测推荐",
-    posterSub: "30天连续心跳稳态 · 旗舰价格透明可核验 · 点击官网即刻体验",
     query: { sort: "recommend" },
   },
   {
     id: "free",
     label: "免费试水 4 站",
     desc: "带免费额度或白嫖模型，先 4 窗开号测速再决定充值",
-    posterTitle: "零门槛试水 · 4 家可免费体验 AI 中转站横向对比",
-    posterSub: "支持白嫖/体验金实测 · 接口协议与稳定性实时监测",
     query: { sort: "recommend", onlyFree: true },
   },
   {
     id: "claude",
     label: "Claude Code 专享",
     desc: "支持 Anthropic 原生协议，适配 Claude Code / Cursor",
-    posterTitle: "Claude Code 专享 · 4 家原生 Anthropic 协议中转站推荐",
-    posterSub: "支持原生 Messages 端点与 Prompt 缓存 · 编码低延迟首选",
     query: { sort: "recommend", onlyClaudeCode: true },
   },
   {
     id: "scale",
     label: "全球热度大站",
     desc: "按 Tranco / CrUX 流量规模排序，高并发老牌站点",
-    posterTitle: "全球热度大站 · 4 家高并发老牌 AI 中转站实测榜单",
-    posterSub: "多源全球流量上榜 · 高可用线路与多节点备份",
     query: { sort: "scale" },
   },
 ];
 
+const STATUS_META: Record<SiteUsageStatus, { label: string; cls: string }> = {
+  using: {
+    label: "主力在用",
+    cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+  },
+  registered: {
+    label: "已注册",
+    cls: "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+  },
+  testing: {
+    label: "试水中",
+    cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+  },
+  paused: {
+    label: "已停用",
+    cls: "bg-slate-100 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700",
+  },
+};
+
+const LOGIN_METHODS: Array<{ id: SiteLoginMethod; label: string }> = [
+  { id: "email", label: "邮箱密码" },
+  { id: "github", label: "GitHub" },
+  { id: "linuxdo", label: "Linux.do" },
+  { id: "google", label: "Google" },
+  { id: "wechat", label: "微信/QQ" },
+  { id: "other", label: "其他方式" },
+];
+
 const VAULT_TAGS = ["主力", "备用", "低价", "免费试"];
 
-function maskApiKey(raw: string): string {
+function maskSecret(raw: string): string {
   const s = raw.trim();
-  if (!s) return "未填写 Key";
-  if (s.length <= 12) return `${s.slice(0, 3)}••••${s.slice(-2)}`;
+  if (!s) return "未填写";
+  if (s.length <= 10) return `${s.slice(0, 2)}••••${s.slice(-2)}`;
   return `${s.slice(0, 7)}••••••${s.slice(-4)}`;
 }
 
@@ -106,8 +142,9 @@ function MiniHeartbeat({ strip }: { strip?: string | null }) {
 }
 
 export function VerifyVaultPage() {
-  const { vault, monitorLog } = useAppStore();
+  const { vault, unifiedProfile, monitorLog, authUser, authUnlocked, syncStatus } = useAppStore();
   const [presetId, setPresetId] = useState<PresetId>("recommend");
+  const [showMasterPwd, setShowMasterPwd] = useState(false);
   const preset = PRESETS.find((p) => p.id === presetId) ?? PRESETS[0]!;
 
   // Live recommended top-4 stations for selected preset (real D1 data)
@@ -118,7 +155,7 @@ export function VerifyVaultPage() {
   });
   const top4 = useMemo(() => (presetLb?.rows ?? []).slice(0, 4), [presetLb]);
 
-  // Fetch live stability/pricing telemetry for every station in local Key Vault
+  // Live telemetry for every station in user's vault
   const vaultDetailQueries = useQueries({
     queries: vault.map((v) => ({
       queryKey: ["site-detail", v.domain],
@@ -137,8 +174,52 @@ export function VerifyVaultPage() {
     return map;
   }, [vault, vaultDetailQueries]);
 
-  // Manual tester form state
+  // Vault filters
+  const [statusFilter, setStatusFilter] = useState<"all" | SiteUsageStatus>("all");
+  const [vaultQuery, setVaultQuery] = useState("");
+
+  const filteredVault = useMemo(() => {
+    const q = vaultQuery.trim().toLowerCase();
+    return vault.filter((v) => {
+      const st = v.status ?? (v.apiKey ? "using" : "registered");
+      if (statusFilter !== "all" && st !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        v.domain.toLowerCase().includes(q) ||
+        v.name.toLowerCase().includes(q) ||
+        (v.accountEmail || "").toLowerCase().includes(q) ||
+        (v.note || "").toLowerCase().includes(q) ||
+        (v.balanceNote || "").toLowerCase().includes(q)
+      );
+    });
+  }, [vault, statusFilter, vaultQuery]);
+
+  // Inline editing state per station (account editor & add-key form)
+  const [editingAccountDom, setEditingAccountDom] = useState<string | null>(null);
+  const [acctForm, setAcctForm] = useState<{
+    accountEmail: string;
+    loginMethod: SiteLoginMethod;
+    accountSecret: string;
+    balanceNote: string;
+    note: string;
+  }>({ accountEmail: "", loginMethod: "email", accountSecret: "", balanceNote: "", note: "" });
+
+  const [addingKeyDom, setAddingKeyDom] = useState<string | null>(null);
+  const [newKeyForm, setNewKeyForm] = useState<{
+    label: string;
+    apiKey: string;
+    groupName: string;
+    model: string;
+    protocol: "openai" | "anthropic";
+  }>({ label: "", apiKey: "", groupName: "", model: "claude-sonnet-5-5", protocol: "openai" });
+
+  // Bottom form: Add Used Site + Account + Optional API Key + Live Test
   const [baseUrl, setBaseUrl] = useState("https://");
+  const [siteStatus, setSiteStatus] = useState<SiteUsageStatus>("using");
+  const [loginMethod, setLoginMethod] = useState<SiteLoginMethod>("email");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountSecret, setAccountSecret] = useState("");
+  const [balanceNote, setBalanceNote] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("claude-sonnet-5-5");
   const [protocol, setProtocol] = useState<"openai" | "anthropic">("openai");
@@ -148,7 +229,7 @@ export function VerifyVaultPage() {
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<KeyVerifyResult | null>(null);
 
-  // Vault UI controls
+  // UI toggles
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [testingMap, setTestingMap] = useState<Record<string, boolean>>({});
   const [batchTesting, setBatchTesting] = useState(false);
@@ -172,6 +253,14 @@ export function VerifyVaultPage() {
     }
   };
 
+  const openRealShowcaseWithCapture = (sites: Array<{ domain: string; name: string }>, caption: string) => {
+    appStore.openRealShowcase({
+      sites,
+      style: "frame",
+      caption,
+    });
+  };
+
   const tileRegisterPopups = (sites: Array<{ domain: string; name: string }>) => {
     const targets = sites.slice(0, 4);
     if (targets.length === 0) return;
@@ -193,36 +282,42 @@ export function VerifyVaultPage() {
       if (win) opened += 1;
     });
     if (opened < targets.length) {
-      showToast(`已尝试并排打开 ${targets.length} 个注册页；若浏览器拦截了弹窗，请点地址栏「允许弹窗」或点卡片上的「注册↗」`, 6000);
+      showToast(`已尝试并排打开 ${targets.length} 个注册页；若浏览器拦截弹窗，请点地址栏「允许弹窗」或逐卡点「注册↗」`, 6000);
     } else {
-      showToast(`已并排弹出 ${opened} 个官方注册页！拿回 Key 后贴入下方即可一键并发测速`, 4500);
+      showToast(`已并排弹出 ${opened} 个官方注册页！注册完即可登记账号与 Key 并云端加密同步`, 4500);
     }
   };
 
-  const runVaultTest = async (entry: VaultEntry) => {
-    if (!entry.apiKey.trim()) {
+  const runKeyTest = async (entry: VaultEntry, keyItem?: VaultKeyItem) => {
+    const rawKey = (keyItem?.apiKey ?? entry.apiKey).trim();
+    if (!rawKey) {
       showToast(`${entry.name} 尚未填写 API Key`, 3000);
       return false;
     }
-    const useModel = entry.model?.trim() || "claude-sonnet-5-5";
-    const useProto = entry.protocol || "openai";
-    setTestingMap((p) => ({ ...p, [entry.domain]: true }));
+    const useModel = (keyItem?.model ?? entry.model)?.trim() || "claude-sonnet-5-5";
+    const useProto = keyItem?.protocol ?? entry.protocol ?? "openai";
+    const testKeyId = keyItem?.id ? `${entry.domain}:${keyItem.id}` : entry.domain;
+    setTestingMap((p) => ({ ...p, [testKeyId]: true }));
     try {
       const out = await verifyApiKey({
         baseUrl: entry.baseUrl || `https://${entry.domain}`,
-        apiKey: entry.apiKey.trim(),
+        apiKey: rawKey,
         model: useModel,
         protocol: useProto,
       });
-      appStore.updateVaultTest(entry.domain, {
-        ok: out.ok,
-        elapsedMs: out.elapsedMs,
-        httpStatus: out.httpStatus,
-        model: useModel,
-        returnedModel: out.returnedModel ?? null,
-        error: out.error,
-        testedAt: out.checkedAt || new Date().toISOString(),
-      });
+      appStore.updateVaultTest(
+        entry.domain,
+        {
+          ok: out.ok,
+          elapsedMs: out.elapsedMs,
+          httpStatus: out.httpStatus,
+          model: useModel,
+          returnedModel: out.returnedModel ?? null,
+          error: out.error,
+          testedAt: out.checkedAt || new Date().toISOString(),
+        },
+        keyItem?.id,
+      );
       appStore.logMonitor({
         domain: entry.domain,
         name: entry.name,
@@ -230,36 +325,48 @@ export function VerifyVaultPage() {
         ok: out.ok,
         ms: out.elapsedMs,
         detail: out.ok
-          ? `${useModel} 通畅 (${fmtSecZh(out.elapsedMs)})`
+          ? `${keyItem?.label ? `[${keyItem.label}] ` : ""}${useModel} 通畅 (${fmtSecZh(out.elapsedMs)})`
           : `失败 (HTTP ${out.httpStatus || "超时"}): ${(out.error || out.replyPreview || "").slice(0, 60)}`,
       });
       return out.ok;
     } catch (err) {
-      appStore.updateVaultTest(entry.domain, {
-        ok: false,
-        elapsedMs: 0,
-        httpStatus: 0,
-        model: useModel,
-        error: err instanceof Error ? err.message : "测试失败",
-        testedAt: new Date().toISOString(),
-      });
+      appStore.updateVaultTest(
+        entry.domain,
+        {
+          ok: false,
+          elapsedMs: 0,
+          httpStatus: 0,
+          model: useModel,
+          error: err instanceof Error ? err.message : "测试失败",
+          testedAt: new Date().toISOString(),
+        },
+        keyItem?.id,
+      );
       return false;
     } finally {
-      setTestingMap((p) => ({ ...p, [entry.domain]: false }));
+      setTestingMap((p) => ({ ...p, [testKeyId]: false }));
     }
   };
 
   const handleBatchTestAll = async () => {
-    const runnable = vault.filter((v) => v.apiKey.trim().length > 0);
-    if (runnable.length === 0) {
-      showToast("本机 Key 仓里还没有可测的 API Key，请先添加或从上方 4 窗注册拿 Key");
+    const tasks: Array<{ entry: VaultEntry; keyItem?: VaultKeyItem }> = [];
+    for (const v of filteredVault) {
+      const ks = (v.keys ?? []).filter((k) => k.apiKey.trim().length > 0);
+      if (ks.length > 0) {
+        for (const k of ks) tasks.push({ entry: v, keyItem: k });
+      } else if (v.apiKey.trim()) {
+        tasks.push({ entry: v });
+      }
+    }
+    if (tasks.length === 0) {
+      showToast("当前列表里还没有可测的 API Key，请先添加 Key 或从上方 4 窗开号拿令牌");
       return;
     }
     setBatchTesting(true);
     try {
-      const results = await Promise.all(runnable.map((v) => runVaultTest(v)));
+      const results = await Promise.all(tasks.map((t) => runKeyTest(t.entry, t.keyItem)));
       const pass = results.filter(Boolean).length;
-      showToast(`并发实测完成：${pass}/${runnable.length} 家 Key 连通正常，已更新本机测速成绩（可直接生成宣传海报）`, 5200);
+      showToast(`并发实测完成：${pass}/${tasks.length} 把 Key 连通正常，已更新实测延迟并同步保存`, 5000);
     } finally {
       setBatchTesting(false);
     }
@@ -276,8 +383,8 @@ export function VerifyVaultPage() {
 
   const handleSaveManualOnly = () => {
     const host = parseHost(baseUrl);
-    if (!host || !host.includes(".") || !apiKey.trim()) {
-      showToast("请填写有效的接口地址和 API Key");
+    if (!host || !host.includes(".")) {
+      showToast("请填写有效的中转站域名或接口地址");
       return;
     }
     const cleanUrl = baseUrl.trim().startsWith("http") ? baseUrl.trim() : `https://${host}`;
@@ -286,18 +393,34 @@ export function VerifyVaultPage() {
       name: host,
       baseUrl: cleanUrl,
       apiKey: apiKey.trim(),
+      status: siteStatus,
+      loginMethod,
+      accountEmail: accountEmail.trim(),
+      accountSecret: accountSecret.trim(),
+      balanceNote: balanceNote.trim(),
       note: note.trim(),
       model: model.trim() || "claude-sonnet-5-5",
       protocol,
       tag,
     });
-    showToast(`已存入本机 Key 仓：${host}（仅存当前浏览器 localStorage）`);
+    showToast(
+      authUser && authUnlocked
+        ? `已保存 ${host} 并自动端到端加密同步至云端`
+        : `已存入本机管理舱：${host}（登录右上角账号即可跨设备加密同步）`,
+    );
   };
 
   const handleTest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!baseUrl.trim() || !apiKey.trim()) return;
     const host = parseHost(baseUrl);
+    if (!host || !host.includes(".")) {
+      showToast("请输入有效的站点地址");
+      return;
+    }
+    if (!apiKey.trim()) {
+      handleSaveManualOnly();
+      return;
+    }
     const cleanUrl = baseUrl.trim().startsWith("http") ? baseUrl.trim() : `https://${host}`;
     setLoading(true);
     setRes(null);
@@ -313,12 +436,17 @@ export function VerifyVaultPage() {
         error: out.error,
         testedAt: out.checkedAt || new Date().toISOString(),
       };
-      if (saveOnTest && host.includes(".")) {
+      if (saveOnTest) {
         appStore.upsertVault({
           domain: host,
           name: host,
           baseUrl: cleanUrl,
           apiKey: apiKey.trim(),
+          status: siteStatus,
+          loginMethod,
+          accountEmail: accountEmail.trim(),
+          accountSecret: accountSecret.trim(),
+          balanceNote: balanceNote.trim(),
           note: note.trim(),
           model: snap.model,
           protocol,
@@ -347,25 +475,66 @@ export function VerifyVaultPage() {
     }
   };
 
+  const startEditAccount = (v: VaultEntry) => {
+    setEditingAccountDom(v.domain);
+    setAcctForm({
+      accountEmail: v.accountEmail || "",
+      loginMethod: v.loginMethod || "email",
+      accountSecret: v.accountSecret || "",
+      balanceNote: v.balanceNote || "",
+      note: v.note || "",
+    });
+  };
+
+  const saveEditAccount = (v: VaultEntry) => {
+    appStore.upsertVault({
+      ...v,
+      accountEmail: acctForm.accountEmail.trim(),
+      loginMethod: acctForm.loginMethod,
+      accountSecret: acctForm.accountSecret.trim(),
+      balanceNote: acctForm.balanceNote.trim(),
+      note: acctForm.note.trim(),
+    });
+    setEditingAccountDom(null);
+    showToast(`已更新 ${v.name} 的账号档案`);
+  };
+
+  const handleConfirmAddKey = (v: VaultEntry) => {
+    if (!newKeyForm.apiKey.trim()) {
+      showToast("请输入 API Key");
+      return;
+    }
+    appStore.addKeyToSite(v.domain, v.name, {
+      label: newKeyForm.label.trim() || `Key #${(v.keys?.length || 0) + 1}`,
+      apiKey: newKeyForm.apiKey.trim(),
+      groupName: newKeyForm.groupName.trim(),
+      model: newKeyForm.model.trim() || "claude-sonnet-5-5",
+      protocol: newKeyForm.protocol,
+    });
+    setNewKeyForm({ label: "", apiKey: "", groupName: "", model: "claude-sonnet-5-5", protocol: "openai" });
+    setAddingKeyDom(null);
+    showToast(`已为 ${v.name} 新增一把 API Key`);
+  };
+
   const handleExportJson = () => {
     if (vault.length === 0) {
-      showToast("本机 Key 仓为空，暂无可导出内容");
+      showToast("暂无可导出的站点/账号/Key 记录");
       return;
     }
     const payload = {
       exportedAt: new Date().toISOString(),
-      source: "RelayPrice Local Key Vault",
-      warning: "请妥善保管此本地备份文件，切勿公开上传",
+      source: "RelayPrice Personal Vault (Sites + Accounts + Keys)",
+      warning: "含个人中转账号与 API Key，请妥善保存在私密本地目录",
       entries: vault,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `relayprice-keys-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `relayprice-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`已导出 ${vault.length} 条本地 Key 备份 JSON`);
+    showToast(`已导出 ${vault.length} 家站点（含账号与全部 Key）备份 JSON`);
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -377,27 +546,127 @@ export function VerifyVaultPage() {
         const parsed = JSON.parse(String(reader.result || "{}"));
         const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed.entries) ? parsed.entries : [];
         if (list.length === 0) {
-          showToast("未识别到有效的 Key 列表");
+          showToast("未识别到有效的站点记录");
           return;
         }
         appStore.importVaultEntries(list);
-        showToast(`已从本地备份导入并合并 ${list.length} 条 Key 记录`);
+        showToast(`已导入并合并 ${list.length} 家站点记录`);
       } catch {
-        showToast("JSON 文件格式无效，导入失败");
+        showToast("JSON 文件格式无效");
       }
     };
     reader.readAsText(file);
     e.target.value = "";
   };
 
+  const totalKeyCount = useMemo(
+    () => vault.reduce((sum, v) => sum + ((v.keys?.length || 0) > 0 ? v.keys!.length : v.apiKey ? 1 : 0), 0),
+    [vault],
+  );
+
+  // Visual Console KPI & Latency Chart metrics
+  const consoleMetrics = useMemo(() => {
+    const usingCnt = vault.filter((v) => (v.status ?? (v.apiKey ? "using" : "registered")) === "using").length;
+    const managedAcctCnt = vault.filter((v) => Boolean(v.accountEmail || v.accountSecret)).length;
+    let passedKeys = 0;
+    let testedKeys = 0;
+    const speedRows: Array<{
+      entry: VaultEntry;
+      name: string;
+      ms: number | null;
+      source: "live" | "probe";
+      ok: boolean | null;
+      uptime: number | null;
+    }> = [];
+
+    for (const v of vault) {
+      const det = detailByDomain.get(v.domain);
+      const ks = v.keys && v.keys.length > 0 ? v.keys : [];
+      let bestLiveMs: number | null = null;
+      let anyLiveOk: boolean | null = null;
+      for (const k of ks) {
+        if (k.lastTest) {
+          testedKeys += 1;
+          if (k.lastTest.ok) {
+            passedKeys += 1;
+            anyLiveOk = true;
+            if (bestLiveMs == null || k.lastTest.elapsedMs < bestLiveMs) bestLiveMs = k.lastTest.elapsedMs;
+          } else if (anyLiveOk == null) {
+            anyLiveOk = false;
+          }
+        }
+      }
+      if (ks.length === 0 && v.lastTest) {
+        testedKeys += 1;
+        if (v.lastTest.ok) {
+          passedKeys += 1;
+          anyLiveOk = true;
+          bestLiveMs = v.lastTest.elapsedMs;
+        } else {
+          anyLiveOk = false;
+        }
+      }
+      const probeMs = det?.station?.medianMs ?? null;
+      speedRows.push({
+        entry: v,
+        name: det?.station?.name || v.name,
+        ms: bestLiveMs ?? probeMs,
+        source: bestLiveMs != null ? "live" : "probe",
+        ok: anyLiveOk,
+        uptime: det?.station?.uptime30d ?? null,
+      });
+    }
+
+    speedRows.sort((a, b) => {
+      if (a.ms == null && b.ms == null) return 0;
+      if (a.ms == null) return 1;
+      if (b.ms == null) return -1;
+      return a.ms - b.ms;
+    });
+    const validMs = speedRows.map((r) => r.ms).filter((m): m is number => m != null && m > 0);
+    const avgMs = validMs.length > 0 ? Math.round(validMs.reduce((a, b) => a + b, 0) / validMs.length) : null;
+    const maxMs = Math.max(1500, ...validMs);
+
+    return {
+      usingCnt,
+      managedAcctCnt,
+      passedKeys,
+      testedKeys,
+      avgMs,
+      maxMs,
+      fastest: speedRows.find((r) => r.ms != null) ?? null,
+      speedRows,
+    };
+  }, [vault, detailByDomain]);
+
+  const bookmarkletHref = useMemo(() => buildAutofillBookmarklet(unifiedProfile), [unifiedProfile]);
+
+  const handleUnifiedBatchRegister = (sites: Array<{ domain: string; name: string }>, openPopups: boolean) => {
+    if (sites.length === 0) return;
+    if (!unifiedProfile.email.trim() && !unifiedProfile.masterPassword.trim()) {
+      showToast("先在下方填一次「统一注册邮箱」和「统一密码」，我们自动替你托管所有站的账号密码并批量开号！", 4800);
+      return;
+    }
+    appStore.batchProvisionSites(sites);
+    if (openPopups) {
+      tileRegisterPopups(sites);
+    } else {
+      appStore.openMultiWorkspace(sites, sites.length >= 3 ? "grid4" : sites.length === 2 ? "split2" : "single");
+    }
+    showToast(
+      `已用统一身份为 ${sites.length} 家站点自动建档并托管密码（${unifiedProfile.perSiteDerived ? "每站独立派生强密码" : "统一密码"}）！`,
+      5200,
+    );
+  };
+
   return (
     <div className="space-y-5">
-      {/* Page Title */}
+      {/* Page Header + Cloud Login Sync Banner */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">多窗实战舱 · 推荐开号、测 Key 与宣传海报</h1>
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">多窗实战舱 · 我的中转站点、账号与 Key</h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            一键并行打开推荐 4 站注册与实测，集中管理自己的本机 API Key 与 30 天稳定性，并可一键生成带 RelayPrice Logo 的高清宣传对比海报（绝不泄露 Key 与余额）。
+            一键 4 窗并排注册测速；登录后可跨设备端到端加密管理自己用过的所有中转站点、登录账号与多把 API Key，并支持一键实机截图加 Logo 分享。
           </p>
         </div>
         {toast && (
@@ -406,6 +675,254 @@ export function VerifyVaultPage() {
           </div>
         )}
       </div>
+
+      {/* Cloud Sync Account Status Strip */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
+          authUser && authUnlocked
+            ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/30"
+            : authUser && !authUnlocked
+              ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/30"
+              : "border-blue-200/80 bg-blue-50/60 dark:border-blue-900/70 dark:bg-blue-950/25"
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {authUser ? (
+            authUnlocked ? (
+              <Cloud className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+            )
+          ) : (
+            <User className="h-4 w-4 shrink-0 text-blue-600" />
+          )}
+          <div className="min-w-0">
+            {authUser && authUnlocked ? (
+              <span className="text-slate-800 dark:text-slate-100">
+                已登录 <strong>{authUser.displayName}</strong>（<code className="font-mono">{authUser.username}</code>）·
+                AES-256 端到端加密云端同步
+                <span className="ml-1.5 font-mono text-emerald-700 dark:text-emerald-400">
+                  {syncStatus === "syncing" ? "同步中…" : `v${authUser.vaultVersion} · ${formatRelativeTime(authUser.updatedAt)}`}
+                </span>
+              </span>
+            ) : authUser && !authUnlocked ? (
+              <span className="text-amber-900 dark:text-amber-200">
+                已识别登录账号 <strong>{authUser.username}</strong>，请输入主密码解锁本机解密密钥以拉取云端站点与 Key。
+              </span>
+            ) : (
+              <span className="text-slate-700 dark:text-slate-200">
+                <strong>未登录（仅本地浏览器保存）：</strong>登录账号后，你记录的<strong>使用过站点、登录账号与全部 API Key</strong>会在浏览器本机 AES-256 加密后自动同步云端，换电脑不丢记录。
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {authUser && authUnlocked && (
+            <button
+              type="button"
+              disabled={syncStatus === "syncing"}
+              onClick={() => void appStore.syncCloudVaultNow()}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+            >
+              {syncStatus === "syncing" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              立即同步
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => appStore.setAuthModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white hover:bg-blue-700"
+          >
+            {authUser ? (authUnlocked ? "账号与同步设置" : "输入密码解锁") : "登录 / 注册云端管理"}
+          </button>
+        </div>
+      </div>
+
+      {/* SECTION 0: Unified Registration Identity + Visual Console Speed & Health Overview */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4">
+        {/* Unified Registration Identity Bar (1 Email + 1 Password for all sites) */}
+        <div className="rounded-xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/70 via-blue-50/50 to-white p-3.5 dark:border-indigo-900/70 dark:from-indigo-950/35 dark:via-blue-950/25 dark:to-slate-950">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-white">
+                <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                统一开号身份 · 一套邮箱和密码同时注册托管多家站点
+              </div>
+              <p className="mt-0.5 text-[11.5px] text-slate-600 dark:text-slate-300">
+                填一次常用邮箱与密码，点下方任意推荐组合或选中站点即可自动建档、替你记住每站密码，并一键助填注册表单（支持随云端 AES-256 加密同步）。
+              </p>
+            </div>
+            {(unifiedProfile.email || unifiedProfile.masterPassword) && (
+              <a
+                href={bookmarkletHref}
+                onClick={(e) => {
+                  e.preventDefault();
+                  showToast("请把此蓝色按钮按住「拖到浏览器书签栏」，之后在任意中转站注册/登录页点它即可一键填入邮箱和密码！", 6000);
+                }}
+                draggable
+                title="按住拖到浏览器书签栏，在任意中转站 /register 或 /login 页点击即可一键填入你的邮箱和密码"
+                className="inline-flex cursor-grab items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700"
+              >
+                <Bookmark className="h-3.5 w-3.5" /> ⚡ 拖到书签栏：一键填号
+              </a>
+            )}
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_1.2fr_auto]">
+            <input
+              type="email"
+              value={unifiedProfile.email}
+              onChange={(e) => appStore.updateUnifiedProfile({ email: e.target.value })}
+              placeholder="统一注册邮箱（如 myname@gmail.com）"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            />
+            <input
+              type="text"
+              value={unifiedProfile.username}
+              onChange={(e) => appStore.updateUnifiedProfile({ username: e.target.value })}
+              placeholder="统一用户名（选填）"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            />
+            <div className="relative flex items-center">
+              <input
+                type={showMasterPwd ? "text" : "password"}
+                value={unifiedProfile.masterPassword}
+                onChange={(e) => appStore.updateUnifiedProfile({ masterPassword: e.target.value })}
+                placeholder="统一注册密码（加密托管）"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              />
+              <button
+                type="button"
+                onClick={() => setShowMasterPwd((s) => !s)}
+                title={showMasterPwd ? "隐藏密码" : "查看密码"}
+                className="absolute right-2.5 text-slate-400 hover:text-slate-700"
+              >
+                {showMasterPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+            <label
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              title="开启后按域名自动派生每站独立 14 位强密码，防撞库且永远可复现"
+            >
+              <input
+                type="checkbox"
+                checked={unifiedProfile.perSiteDerived}
+                onChange={(e) => appStore.updateUnifiedProfile({ perSiteDerived: e.target.checked })}
+                className="accent-indigo-600"
+              />
+              按站派生独立强密
+            </label>
+          </div>
+        </div>
+
+        {/* Visual KPI & Live Speed Comparison Console (shown whenever user has >= 1 managed site) */}
+        {vault.length > 0 && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[11px] font-semibold text-slate-500">已托管站点</div>
+                <div className="mt-1 flex items-baseline gap-2 tnum">
+                  <span className="text-xl font-black text-slate-900 dark:text-white">{vault.length}</span>
+                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    {consoleMetrics.usingCnt} 家主力在用
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[11px] font-semibold text-slate-500">托管账号 / Key</div>
+                <div className="mt-1 flex items-baseline gap-2 tnum">
+                  <span className="text-xl font-black text-blue-600">{consoleMetrics.managedAcctCnt}</span>
+                  <span className="text-[11px] font-semibold text-slate-500">组账号 · {totalKeyCount} 把 Key</span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[11px] font-semibold text-slate-500">Key 实测健康度</div>
+                <div className="mt-1 flex items-baseline gap-2 tnum">
+                  <span className="text-xl font-black text-emerald-600">
+                    {consoleMetrics.testedKeys > 0
+                      ? `${consoleMetrics.passedKeys}/${consoleMetrics.testedKeys}`
+                      : `${totalKeyCount} 待测`}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {consoleMetrics.testedKeys > 0 ? "实测连通正常" : "点下方并发全测"}
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="text-[11px] font-semibold text-slate-500">平均响应速度</div>
+                <div className="mt-1 flex items-baseline gap-2 tnum">
+                  <span className="text-xl font-black text-indigo-600">
+                    {consoleMetrics.avgMs != null ? fmtSecZh(consoleMetrics.avgMs) : "—"}
+                  </span>
+                  {consoleMetrics.fastest && (
+                    <span className="truncate text-[11px] text-slate-500">最快 {consoleMetrics.fastest.name}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Visual Horizontal Latency & 30d Uptime Comparison Chart */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                  <BarChart3 className="h-4 w-4 text-blue-600" />
+                  可视化实时测速 & 30 天稳定性横向对比（越短越快）
+                </div>
+                <span className="text-[11px] text-slate-400">绿/蓝条 = 响应快 · 优先显示你本机实测 Key 耗时</span>
+              </div>
+              <div className="space-y-2">
+                {consoleMetrics.speedRows.slice(0, 8).map((row) => {
+                  const pct = row.ms != null ? Math.min(100, Math.max(8, Math.round((row.ms / consoleMetrics.maxMs) * 100))) : 12;
+                  const barCls =
+                    row.ok === false
+                      ? "bg-rose-500"
+                      : row.ms == null
+                        ? "bg-slate-300 dark:bg-slate-700"
+                        : row.ms <= 1000
+                          ? "bg-emerald-500"
+                          : row.ms <= 2200
+                            ? "bg-blue-500"
+                            : "bg-amber-500";
+                  return (
+                    <div key={row.entry.domain} className="grid grid-cols-[120px_1fr_92px_58px] items-center gap-2.5 text-xs sm:grid-cols-[150px_1fr_112px_68px]">
+                      <div className="truncate font-bold text-slate-800 dark:text-slate-100" title={row.entry.domain}>
+                        {row.name}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+                          <div className={`h-full rounded-full transition-all duration-300 ${barCls}`} style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="w-16 shrink-0 text-right font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 tnum">
+                          {row.ok === false ? "失败" : row.ms != null ? fmtSecZh(row.ms) : "待测"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-end gap-1 text-[10.5px] tnum">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-semibold ${
+                            row.source === "live"
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {row.source === "live" ? "本机实测" : "巡检中位"}
+                        </span>
+                        {row.uptime != null && <span className="hidden sm:inline text-slate-400">{Math.round(row.uptime)}%</span>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void runKeyTest(row.entry, row.entry.keys?.[0])}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        测速
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* SECTION 1: Recommended Top-4 Multi-Window Launchpad */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -422,7 +939,6 @@ export function VerifyVaultPage() {
             <p className="mt-1 text-xs text-slate-500">{preset.desc}</p>
           </div>
 
-          {/* Preset Tabs */}
           <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs dark:border-slate-700 dark:bg-slate-950">
             {PRESETS.map((p) => (
               <button
@@ -441,7 +957,6 @@ export function VerifyVaultPage() {
           </div>
         </div>
 
-        {/* Live Top 4 Cards */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {presetLoading && top4.length === 0
             ? Array.from({ length: 4 }).map((_, i) => (
@@ -533,10 +1048,24 @@ export function VerifyVaultPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => appStore.openKeyTester(row.domain, row.name, `https://${row.domain}`)}
+                        onClick={() => {
+                          if (!saved) {
+                            appStore.upsertVault({
+                              domain: row.domain,
+                              name: row.name,
+                              baseUrl: `https://${row.domain}`,
+                              apiKey: "",
+                              note: "",
+                              status: "registered",
+                            });
+                            showToast(`已将 ${row.name} 加入下方「我用过的站点」列表，可补充账号与 Key`);
+                          } else {
+                            appStore.openKeyTester(row.domain, row.name, `https://${row.domain}`);
+                          }
+                        }}
                         className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
-                        {saved?.lastTest?.ok ? "✓ 已测" : "测Key"}
+                        {saved ? (saved.lastTest?.ok ? "✓ 已测" : "测Key") : "+ 登记"}
                       </button>
                     </div>
                   </div>
@@ -544,12 +1073,11 @@ export function VerifyVaultPage() {
               })}
         </div>
 
-        {/* One-Click Launch Bar */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50/90 via-indigo-50/70 to-slate-50 p-3 dark:border-blue-900/60 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-slate-950">
           <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
             <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
             <span>
-              选中 <strong>{preset.label}</strong>（实时 Top {top4.length}）：支持 4 窗同屏观察、原生平铺注册，或一键出带 Logo 宣传对比图。
+              选中 <strong>{preset.label}</strong>：4 窗同屏开号注册、并排弹窗，或直接截取实机运行画面加 RelayPrice Logo 分享。
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -557,51 +1085,58 @@ export function VerifyVaultPage() {
               type="button"
               disabled={top4.length === 0}
               onClick={() =>
-                appStore.openMultiWorkspace(
+                handleUnifiedBatchRegister(
                   top4.map((r) => ({ domain: r.domain, name: r.name })),
-                  "grid4",
+                  true,
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
             >
-              <Grid2x2 className="h-3.5 w-3.5" /> 一键 4 窗同屏打开
+              <UserPlus className="h-3.5 w-3.5" /> 用统一邮箱密码批量开 4 站并托管
             </button>
             <button
               type="button"
               disabled={top4.length === 0}
-              onClick={() => tileRegisterPopups(top4.map((r) => ({ domain: r.domain, name: r.name })))}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              onClick={() => {
+                if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
+                  appStore.batchProvisionSites(top4.map((r) => ({ domain: r.domain, name: r.name })));
+                }
+                appStore.openMultiWorkspace(
+                  top4.map((r) => ({ domain: r.domain, name: r.name })),
+                  "grid4",
+                );
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
             >
-              <UserPlus className="h-3.5 w-3.5" /> 一键并排开 4 个注册页
+              <Grid2x2 className="h-3.5 w-3.5" /> 4 窗同屏打开
             </button>
             <button
               type="button"
               disabled={top4.length === 0}
               onClick={() =>
-                appStore.openPromoPoster(
+                void openRealShowcaseWithCapture(
                   top4.map((r) => ({ domain: r.domain, name: r.name })),
-                  preset.posterTitle,
-                  preset.posterSub,
+                  `RelayPrice 实机展示 · ${preset.label}`,
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50"
             >
-              <ImageIcon className="h-3.5 w-3.5" /> 一键生成带 Logo 宣传海报
+              <Camera className="h-3.5 w-3.5" /> 一键实机截图（带 Logo）
             </button>
           </div>
         </div>
       </section>
 
-      {/* SECTION 2: Unified Stability + Private Key Management Console */}
+      {/* SECTION 2: Unified Used Relays + Accounts + Multi-Key & Stability Control Center */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
               <KeyRound className="h-5 w-5 text-blue-600" />
-              我的本机 Key 稳定性与管理总控台（{vault.length} 家）
+              我使用过的站点、账号与 Key 总控台（{vault.length} 家 · {totalKeyCount} 把 Key）
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              实时叠加 30 天在线率与心跳稳定性；一键并发测速、复制 Claude Code / .env 配置、本地 JSON 备份（所有 Key 严格仅存本机浏览器）。
+              集中记录每个中转站的登录账号、登录方式、余额备注、多把 API Key 与 30 天稳定性；支持一键并发测速与实机截图分享。
             </p>
           </div>
 
@@ -617,30 +1152,29 @@ export function VerifyVaultPage() {
             </button>
             <button
               type="button"
-              disabled={vault.length === 0}
+              disabled={filteredVault.length === 0}
               onClick={() =>
                 appStore.openMultiWorkspace(
-                  vault.slice(0, 4).map((v) => ({ domain: v.domain, name: v.name })),
-                  vault.length >= 3 ? "grid4" : vault.length === 2 ? "split2" : "single",
+                  filteredVault.slice(0, 4).map((v) => ({ domain: v.domain, name: v.name })),
+                  filteredVault.length >= 3 ? "grid4" : filteredVault.length === 2 ? "split2" : "single",
                 )
               }
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              <Grid2x2 className="h-3.5 w-3.5" /> 全部同屏开窗
+              <Grid2x2 className="h-3.5 w-3.5" /> 同屏开窗
             </button>
             <button
               type="button"
               disabled={vault.length === 0}
               onClick={() =>
-                appStore.openPromoPoster(
-                  vault.slice(0, 4).map((v) => ({ domain: v.domain, name: v.name })),
-                  `自用实测 · ${Math.min(4, vault.length)} 家主力 AI 中转站稳定性与速度对比`,
-                  "本机真 Key 实测连通 · 宣传图已自动隐藏全部私钥与钱包隐私",
+                void openRealShowcaseWithCapture(
+                  filteredVault.slice(0, 4).map((v) => ({ domain: v.domain, name: v.name })),
+                  `自用 ${Math.min(4, filteredVault.length)} 家中转站实机稳定性与测速展示`,
                 )
               }
               className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50"
             >
-              <ImageIcon className="h-3.5 w-3.5" /> 生成实测宣传海报
+              <Camera className="h-3.5 w-3.5" /> 实机截图（带 Logo）
             </button>
             <button
               type="button"
@@ -653,7 +1187,7 @@ export function VerifyVaultPage() {
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              title="从本地 JSON 恢复 Key 列表"
+              title="从本地 JSON 恢复站点、账号与 Key"
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               <Upload className="h-3.5 w-3.5" /> 导入
@@ -662,6 +1196,46 @@ export function VerifyVaultPage() {
           </div>
         </div>
 
+        {/* Status Filter Tabs & Search */}
+        {vault.length > 0 && (
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1 text-xs">
+              {(
+                [
+                  ["all", `全部 (${vault.length})`],
+                  ["using", `主力在用 (${vault.filter((x) => (x.status ?? (x.apiKey ? "using" : "registered")) === "using").length})`],
+                  ["registered", `已注册 (${vault.filter((x) => (x.status ?? (x.apiKey ? "using" : "registered")) === "registered").length})`],
+                  ["testing", `试水中 (${vault.filter((x) => x.status === "testing").length})`],
+                  ["paused", `已停用 (${vault.filter((x) => x.status === "paused").length})`],
+                ] as const
+              ).map(([stId, lbl]) => (
+                <button
+                  key={stId}
+                  type="button"
+                  onClick={() => setStatusFilter(stId)}
+                  className={`rounded-lg px-2.5 py-1 font-bold transition-colors ${
+                    statusFilter === stId
+                      ? "bg-slate-900 text-white dark:bg-blue-600"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={vaultQuery}
+                onChange={(e) => setVaultQuery(e.target.value)}
+                placeholder="搜站点 / 账号 / 备注…"
+                className="w-52 rounded-lg border border-slate-200 bg-slate-50 py-1 pl-7 pr-2.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+        )}
+
         {vault.length === 0 ? (
           <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-xs text-slate-500 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/40">
             <div className="flex items-start gap-2.5">
@@ -669,8 +1243,8 @@ export function VerifyVaultPage() {
                 1
               </span>
               <div>
-                <div className="font-bold text-slate-800 dark:text-slate-100">点上方一键 4 窗开号</div>
-                <p className="mt-0.5 text-[11.5px]">同屏并排打开推荐 4 站或直接弹出官方注册页，快速领取体验金与令牌。</p>
+                <div className="font-bold text-slate-800 dark:text-slate-100">点上方一键 4 窗开号或登记</div>
+                <p className="mt-0.5 text-[11.5px]">并排打开推荐 4 站注册，把用过的站点和账号统一登记到这里。</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5">
@@ -678,8 +1252,8 @@ export function VerifyVaultPage() {
                 2
               </span>
               <div>
-                <div className="font-bold text-slate-800 dark:text-slate-100">粘贴 Key 测速并自动入舱</div>
-                <p className="mt-0.5 text-[11.5px]">在下方或观察舱右侧贴入 sk-...，3 秒验证真伪速度并展示 30 天稳定性。</p>
+                <div className="font-bold text-slate-800 dark:text-slate-100">同站多把 Key 一键并发测速</div>
+                <p className="mt-0.5 text-[11.5px]">支持管理同一站点的多把令牌，一键测速并复制 Claude Code / .env 配置。</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5">
@@ -687,29 +1261,47 @@ export function VerifyVaultPage() {
                 3
               </span>
               <div>
-                <div className="font-bold text-slate-800 dark:text-slate-100">一键出宣传图 & 复制配置</div>
-                <p className="mt-0.5 text-[11.5px]">一键复制 Claude Code / .env 环境变量，或生成带 RelayPrice Logo 的高清对比海报。</p>
+                <div className="font-bold text-slate-800 dark:text-slate-100">登录云端加密 & 一键实机截图</div>
+                <p className="mt-0.5 text-[11.5px]">右上角登录后跨设备 AES-256 加密同步，随时截实机运行图加 Logo 分享。</p>
               </div>
             </div>
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {vault.map((v) => {
+          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+            {filteredVault.map((v) => {
               const det = detailByDomain.get(v.domain);
               const st = det?.station;
               const inf = ((st?.deepProfile || {}) as Record<string, any>).infra || {};
-              const isRev = Boolean(revealed[v.domain]);
-              const isTesting = Boolean(testingMap[v.domain]);
-              const ccSnippet = `export ANTHROPIC_BASE_URL="${v.baseUrl || `https://${v.domain}`}"\nexport ANTHROPIC_AUTH_TOKEN="${v.apiKey}"`;
-              const envSnippet = `OPENAI_BASE_URL="${(v.baseUrl || `https://${v.domain}`).replace(/\/$/, "")}/v1"\nOPENAI_API_KEY="${v.apiKey}"`;
+              const curStatus: SiteUsageStatus = v.status ?? (v.apiKey ? "using" : "registered");
+              const statusMeta = STATUS_META[curStatus];
+              const siteKeys: VaultKeyItem[] =
+                v.keys && v.keys.length > 0
+                  ? v.keys
+                  : v.apiKey
+                    ? [
+                        {
+                          id: "k-primary",
+                          label: "默认 Key",
+                          apiKey: v.apiKey,
+                          model: v.model || "claude-sonnet-5-5",
+                          protocol: v.protocol || "openai",
+                          lastTest: v.lastTest ?? null,
+                          createdAt: v.savedAt,
+                        },
+                      ]
+                    : [];
+              const methodLabel = LOGIN_METHODS.find((m) => m.id === (v.loginMethod || "email"))?.label || "邮箱";
+              const isEditingAcct = editingAccountDom === v.domain;
+              const isAddingKey = addingKeyDom === v.domain;
+              const secretRevealed = Boolean(revealed[`sec:${v.domain}`]);
 
               return (
                 <div
                   key={v.domain}
                   className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60"
                 >
-                  <div>
-                    {/* Row 1: Identity + Live Stability */}
+                  <div className="space-y-2.5">
+                    {/* Row 1: Identity + Status Switcher */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -719,11 +1311,9 @@ export function VerifyVaultPage() {
                           >
                             {st?.name || v.name}
                           </Link>
-                          {v.tag && (
-                            <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                              {v.tag}
-                            </span>
-                          )}
+                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}>
+                            {statusMeta.label}
+                          </span>
                           {st && (
                             <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                               {st.grade} · {st.score.toFixed(0)}分
@@ -733,40 +1323,44 @@ export function VerifyVaultPage() {
                         <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">{v.domain}</div>
                       </div>
 
-                      {/* Live Key Test Pill */}
-                      {v.lastTest ? (
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold tnum ${
-                            v.lastTest.ok
-                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
-                              : "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
-                          }`}
+                      <div className="flex items-center gap-1">
+                        <select
+                          aria-label="站点使用状态"
+                          value={curStatus}
+                          onChange={(e) =>
+                            appStore.upsertVault({
+                              ...v,
+                              status: e.target.value as SiteUsageStatus,
+                            })
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
-                          {v.lastTest.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
-                          {v.lastTest.ok
-                            ? `实测 ${fmtSecZh(v.lastTest.elapsedMs)}`
-                            : `HTTP ${v.lastTest.httpStatus || "超时"}`}
-                          <span className="font-normal opacity-75">· {formatRelativeTime(v.lastTest.testedAt)}</span>
-                        </span>
-                      ) : (
-                        <span className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800">
-                          尚未本机测速
-                        </span>
-                      )}
+                          <option value="using">主力在用</option>
+                          <option value="registered">已注册</option>
+                          <option value="testing">试水中</option>
+                          <option value="paused">已停用</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => appStore.removeVault(v.domain)}
+                          title="从列表移除此站点"
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Row 2: 30-day Stability Strip & Infra Telemetry */}
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900">
+                    {/* Row 2: Live 30-day Stability Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                       <div className="flex items-center gap-2 tnum">
                         <MiniHeartbeat strip={st?.hbStrip} />
                         <span className="font-bold text-slate-800 dark:text-slate-100">
-                          30天 {st?.uptime30d != null ? `${Math.round(st.uptime30d)}%` : "实时监控中"}
+                          30天 {st?.uptime30d != null ? `${Math.round(st.uptime30d)}%` : "实时巡检中"}
                         </span>
-                        {st?.medianMs != null && (
-                          <span className="text-slate-500">中位 {fmtSecZh(st.medianMs)}</span>
-                        )}
+                        {st?.medianMs != null && <span className="text-slate-500">中位 {fmtSecZh(st.medianMs)}</span>}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
+                      <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-slate-500">
                         {inf.cdn && <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">{inf.cdn}</span>}
                         {inf.countryLabel && <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">{inf.countryLabel}</span>}
                         {st?.trafficRank != null && (
@@ -777,115 +1371,365 @@ export function VerifyVaultPage() {
                       </div>
                     </div>
 
-                    {/* Row 3: Masked Key + Reveal / Copy Raw Key */}
-                    <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11.5px] dark:border-slate-700 dark:bg-slate-900">
-                      <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">
-                        {isRev ? v.apiKey : maskApiKey(v.apiKey)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRevealed((p) => ({ ...p, [v.domain]: !p[v.domain] }))}
-                        title={isRev ? "隐藏明文 Key" : "查看明文 Key"}
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-                      >
-                        {isRev ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copyText(`raw:${v.domain}`, v.apiKey, `已复制 ${v.name} 的 API Key`)}
-                        title="复制 API Key"
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-800"
-                      >
-                        {copiedId === `raw:${v.domain}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                      </button>
+                    {/* Row 3: Account Info Panel (Email / Login Method / Secret / Balance Note) */}
+                    <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                          <User className="h-3.5 w-3.5 text-blue-600" />
+                          站点账号档案
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {methodLabel}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => (isEditingAcct ? setEditingAccountDom(null) : startEditAccount(v))}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          <Edit3 className="h-3 w-3" /> {isEditingAcct ? "取消" : "编辑账号"}
+                        </button>
+                      </div>
+
+                      {isEditingAcct ? (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="grid grid-cols-[100px_1fr] gap-1.5">
+                            <select
+                              value={acctForm.loginMethod}
+                              onChange={(e) => setAcctForm((f) => ({ ...f, loginMethod: e.target.value as SiteLoginMethod }))}
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                            >
+                              {LOGIN_METHODS.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={acctForm.accountEmail}
+                              onChange={(e) => setAcctForm((f) => ({ ...f, accountEmail: e.target.value }))}
+                              placeholder="注册邮箱 / 用户名"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="password"
+                              value={acctForm.accountSecret}
+                              onChange={(e) => setAcctForm((f) => ({ ...f, accountSecret: e.target.value }))}
+                              placeholder="密码或2FA备忘（加密保存）"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                            />
+                            <input
+                              type="text"
+                              value={acctForm.balanceNote}
+                              onChange={(e) => setAcctForm((f) => ({ ...f, balanceNote: e.target.value }))}
+                              placeholder="余额/充值备注（如 已充¥20）"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={acctForm.note}
+                            onChange={(e) => setAcctForm((f) => ({ ...f, note: e.target.value }))}
+                            placeholder="使用体验备注（如：Claude Code 缓存稳）"
+                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => saveEditAccount(v)}
+                            className="w-full rounded-lg bg-blue-600 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                          >
+                            保存账号信息
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mt-1.5 space-y-1 text-[11.5px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-slate-700 dark:text-slate-200">
+                              {v.accountEmail || unifiedProfile.email || (
+                                <span className="font-sans text-slate-400">未填注册账号/邮箱（点右上角补充）</span>
+                              )}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {(v.accountEmail || unifiedProfile.email) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const em = v.accountEmail || unifiedProfile.email;
+                                    void copyText(`acc:${v.domain}`, em, `已复制账号 ${em}`);
+                                  }}
+                                  className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-slate-500 hover:text-blue-600"
+                                >
+                                  {copiedId === `acc:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                  复制账号
+                                </button>
+                              )}
+                              {(v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain)) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const pwd = v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain);
+                                    void copyText(`pwd:${v.domain}`, pwd, `已复制 ${v.name} 的托管密码`);
+                                  }}
+                                  className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                                >
+                                  {copiedId === `pwd:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <KeyRound className="h-3 w-3" />}
+                                  复制密码
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {(v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain)) && (
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                              <span className="font-mono">
+                                托管密码：
+                                {secretRevealed
+                                  ? v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain)
+                                  : maskSecret(v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain))}
+                                {!v.accountSecret && unifiedProfile.perSiteDerived && (
+                                  <span className="ml-1 font-sans text-[10px] text-indigo-500">(按站派生)</span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setRevealed((p) => ({ ...p, [`sec:${v.domain}`]: !p[`sec:${v.domain}`] }))}
+                                className="text-slate-400 hover:text-slate-700"
+                              >
+                                {secretRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                              </button>
+                            </div>
+                          )}
+                          {(v.balanceNote || v.note) && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              {v.balanceNote && (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                                  {v.balanceNote}
+                                </span>
+                              )}
+                              {v.note && <span className="text-slate-500 dark:text-slate-400">{v.note}</span>}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Row 4: Quick Tag & Note Switcher */}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        {VAULT_TAGS.map((tg) => (
-                          <button
-                            key={tg}
-                            type="button"
-                            onClick={() =>
-                              appStore.upsertVault({
-                                ...v,
-                                tag: v.tag === tg ? "" : tg,
-                              })
-                            }
-                            className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
-                              v.tag === tg
-                                ? "bg-blue-600 text-white"
-                                : "bg-slate-200/70 text-slate-600 hover:bg-slate-300/70 dark:bg-slate-800 dark:text-slate-300"
-                            }`}
-                          >
-                            {tg}
-                          </button>
-                        ))}
+                    {/* Row 4: Multi-Key List for this Station */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          API Keys（{siteKeys.length} 把）
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAddingKeyDom(isAddingKey ? null : v.domain)}
+                          className="inline-flex items-center gap-0.5 rounded-md bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                        >
+                          <Plus className="h-3 w-3" /> 添一把 Key
+                        </button>
                       </div>
-                      <span className="truncate text-[11px] text-slate-400">
-                        {v.note || `${v.model || "claude-sonnet-5-5"} · ${v.protocol === "anthropic" ? "Anthropic" : "OpenAI"}`}
-                      </span>
+
+                      {isAddingKey && (
+                        <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-2 space-y-1.5 dark:border-blue-900 dark:bg-blue-950/30">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="text"
+                              value={newKeyForm.label}
+                              onChange={(e) => setNewKeyForm((f) => ({ ...f, label: e.target.value }))}
+                              placeholder="Key 名称（如 Claude 专用）"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                            />
+                            <input
+                              type="text"
+                              value={newKeyForm.groupName}
+                              onChange={(e) => setNewKeyForm((f) => ({ ...f, groupName: e.target.value }))}
+                              placeholder="分组名（选填如 default）"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                            />
+                          </div>
+                          <input
+                            type="password"
+                            value={newKeyForm.apiKey}
+                            onChange={(e) => setNewKeyForm((f) => ({ ...f, apiKey: e.target.value }))}
+                            placeholder="粘贴 sk-... 新令牌"
+                            className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                          />
+                          <div className="grid grid-cols-[1fr_92px_auto] gap-1.5">
+                            <input
+                              type="text"
+                              value={newKeyForm.model}
+                              onChange={(e) => setNewKeyForm((f) => ({ ...f, model: e.target.value }))}
+                              placeholder="默认测试模型"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                            />
+                            <select
+                              value={newKeyForm.protocol}
+                              onChange={(e) => setNewKeyForm((f) => ({ ...f, protocol: e.target.value as "openai" | "anthropic" }))}
+                              className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                            >
+                              <option value="openai">OpenAI</option>
+                              <option value="anthropic">Anthropic</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmAddKey(v)}
+                              className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+                            >
+                              添加
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {siteKeys.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-slate-200 bg-white/60 px-2.5 py-2 text-[11px] text-slate-400 dark:border-slate-800 dark:bg-slate-900/40">
+                          暂未保存 API Key，点上方「添一把 Key」或点下方「令牌页↗」生成后粘贴。
+                        </div>
+                      ) : (
+                        siteKeys.map((k) => {
+                          const revKey = `key:${v.domain}:${k.id}`;
+                          const isRev = Boolean(revealed[revKey]);
+                          const tId = `${v.domain}:${k.id}`;
+                          const isTesting = Boolean(testingMap[tId]);
+                          const ccSnippet = `export ANTHROPIC_BASE_URL="${v.baseUrl || `https://${v.domain}`}"\nexport ANTHROPIC_AUTH_TOKEN="${k.apiKey}"`;
+                          const envSnippet = `OPENAI_BASE_URL="${(v.baseUrl || `https://${v.domain}`).replace(/\/$/, "")}/v1"\nOPENAI_API_KEY="${k.apiKey}"`;
+
+                          return (
+                            <div
+                              key={k.id}
+                              className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5 dark:border-slate-800 dark:bg-slate-900"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-bold text-slate-800 dark:text-slate-100">{k.label}</span>
+                                  {k.groupName && (
+                                    <span className="rounded bg-slate-100 px-1.5 py-0 text-[10px] text-slate-500 dark:bg-slate-800">
+                                      {k.groupName}
+                                    </span>
+                                  )}
+                                  <span className="font-mono text-[10px] text-slate-400">
+                                    {k.protocol === "anthropic" ? "Anthropic" : "OpenAI"}
+                                  </span>
+                                </div>
+                                {k.lastTest ? (
+                                  <span
+                                    className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold tnum ${
+                                      k.lastTest.ok
+                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                        : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                    }`}
+                                  >
+                                    {k.lastTest.ok ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
+                                    {k.lastTest.ok ? fmtSecZh(k.lastTest.elapsedMs) : `HTTP ${k.lastTest.httpStatus || "超时"}`}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400">未测</span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 rounded-md bg-slate-50 px-2 py-1 font-mono text-[11px] dark:bg-slate-950">
+                                <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">
+                                  {isRev ? k.apiKey : maskSecret(k.apiKey)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setRevealed((p) => ({ ...p, [revKey]: !p[revKey] }))}
+                                  className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                                  title={isRev ? "隐藏明文" : "查看明文"}
+                                >
+                                  {isRev ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(`raw:${tId}`, k.apiKey, `已复制 ${v.name} · ${k.label}`)}
+                                  className="rounded p-0.5 text-slate-400 hover:text-blue-600"
+                                  title="复制 Key"
+                                >
+                                  {copiedId === `raw:${tId}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isTesting}
+                                  onClick={() => runKeyTest(v, k)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1 text-[10.5px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                                >
+                                  {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
+                                  {isTesting ? "测速中…" : "测速"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(`cc:${tId}`, ccSnippet, `已复制 ${v.name} (${k.label}) Claude Code 配置`)}
+                                  className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                >
+                                  {copiedId === `cc:${tId}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                  Claude Code
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(`env:${tId}`, envSnippet, `已复制 ${v.name} (${k.label}) .env 配置`)}
+                                  className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                >
+                                  {copiedId === `env:${tId}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                  .env
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => appStore.removeKeyFromSite(v.domain, k.id)}
+                                  title="删除此把 Key"
+                                  className="ml-auto rounded p-1 text-slate-400 hover:text-rose-600"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                   </div>
 
-                  {/* Row 5: Operations Toolbar */}
+                  {/* Row 5: Site Quick Links Footer */}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
                     <button
                       type="button"
-                      disabled={isTesting}
-                      onClick={() => runVaultTest(v)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                      onClick={() => window.open(`https://${v.domain}/login`, `rc_login_${v.domain}`, "width=1080,height=760,noopener")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
-                      {isTesting ? "测速中…" : "一键测速"}
+                      登录官网↗
                     </button>
                     <button
                       type="button"
-                      onClick={() => copyText(`cc:${v.domain}`, ccSnippet, `已复制 ${v.name} 的 Claude Code 环境变量`)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      onClick={() => window.open(`https://${v.domain}/token`, `rc_tok_${v.domain}`, "width=1080,height=760,noopener")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      {copiedId === `cc:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                      Claude Code
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => copyText(`env:${v.domain}`, envSnippet, `已复制 ${v.name} 的 OpenAI .env 配置`)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      {copiedId === `env:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                      .env
+                      令牌页↗
                     </button>
                     <button
                       type="button"
                       onClick={() => appStore.openMiniBrowser(v.domain, st?.name || v.name)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      <ExternalLink className="h-3 w-3" /> 开窗
+                      <ExternalLink className="h-3 w-3" /> 同屏开窗
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBaseUrl(v.baseUrl || `https://${v.domain}`);
-                        setApiKey(v.apiKey);
-                        setModel(v.model || "claude-sonnet-5-5");
-                        setProtocol(v.protocol || "openai");
-                        setTag(v.tag || "主力");
-                        setNote(v.note || "");
-                        showToast(`已载入 ${v.name} 到下方测速表单，可修改模型或备注`);
-                      }}
-                      className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    >
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => appStore.removeVault(v.domain)}
-                      title="从本机删除此 Key"
-                      className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="ml-auto flex items-center gap-1">
+                      {VAULT_TAGS.map((tg) => (
+                        <button
+                          key={tg}
+                          type="button"
+                          onClick={() => appStore.upsertVault({ ...v, tag: v.tag === tg ? "" : tg })}
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            v.tag === tg
+                              ? "bg-blue-600 text-white"
+                              : "bg-slate-200/70 text-slate-500 hover:bg-slate-300/70 dark:bg-slate-800 dark:text-slate-400"
+                          }`}
+                        >
+                          {tg}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               );
@@ -894,44 +1738,109 @@ export function VerifyVaultPage() {
         )}
       </section>
 
-      {/* SECTION 3: Manual Live Tester + Local Activity Log */}
+      {/* SECTION 3: Add Used Site / Account / Key Form + Monitor Log */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Live Key Tester & Add Custom Station */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <h2 className="flex items-center gap-2 text-base font-bold">
-            <ShieldCheck className="h-5 w-5 text-blue-600" /> 添加自定义 Key · 现场测速与模型验真
+            <ShieldCheck className="h-5 w-5 text-blue-600" /> 录入使用过的站点 · 账号与 Key（支持现场测速）
           </h2>
           <form onSubmit={handleTest} className="mt-4 space-y-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">中转站接口地址</label>
-              <input
-                type="url"
-                required
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="https://api.example.com"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-              />
+            <div className="grid grid-cols-[1fr_116px] gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">中转站域名或接口地址</label>
+                <input
+                  type="text"
+                  required
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://api.example.com"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">使用状态</label>
+                <select
+                  value={siteStatus}
+                  onChange={(e) => setSiteStatus(e.target.value as SiteUsageStatus)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value="using">主力在用</option>
+                  <option value="registered">已注册</option>
+                  <option value="testing">试水中</option>
+                  <option value="paused">已停用</option>
+                </select>
+              </div>
             </div>
+
+            <div className="grid grid-cols-[116px_1fr] gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">登录方式</label>
+                <select
+                  value={loginMethod}
+                  onChange={(e) => setLoginMethod(e.target.value as SiteLoginMethod)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                >
+                  {LOGIN_METHODS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">注册邮箱 / 账号名</label>
+                <input
+                  type="text"
+                  value={accountEmail}
+                  onChange={(e) => setAccountEmail(e.target.value)}
+                  placeholder="例如 me@gmail.com 或 @github_id"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">账号密码/2FA备忘（选填）</label>
+                <input
+                  type="password"
+                  value={accountSecret}
+                  onChange={(e) => setAccountSecret(e.target.value)}
+                  placeholder="仅本机端到端加密"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">充值与余额备注（选填）</label>
+                <input
+                  type="text"
+                  value={balanceNote}
+                  onChange={(e) => setBalanceNote(e.target.value)}
+                  placeholder="如：已充 ¥20 / 免费送 $1"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+            </div>
+
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">API Key</label>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">API Key（选填；填写后可直接测速验真）</label>
               <input
                 type="password"
-                required
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-..."
+                placeholder="sk-...（可先留空只登记站点和账号）"
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">测试模型</label>
                 <input
                   type="text"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
               <div>
@@ -939,20 +1848,18 @@ export function VerifyVaultPage() {
                 <select
                   value={protocol}
                   onChange={(e) => setProtocol(e.target.value as "openai" | "anthropic")}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                 >
                   <option value="openai">OpenAI 兼容</option>
                   <option value="anthropic">Anthropic 原生</option>
                 </select>
               </div>
-            </div>
-            <div className="grid grid-cols-[120px_1fr] gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">分类标签</label>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">标签</label>
                 <select
                   value={tag}
                   onChange={(e) => setTag(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                 >
                   {VAULT_TAGS.map((t) => (
                     <option key={t} value={t}>
@@ -961,17 +1868,15 @@ export function VerifyVaultPage() {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">备注（选填）</label>
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="如：实充 ¥20 / 官转缓存稳"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
             </div>
+
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="使用备注（如：官转缓存稳 / 客服群号等）"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
 
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
               <input
@@ -980,7 +1885,7 @@ export function VerifyVaultPage() {
                 onChange={(e) => setSaveOnTest(e.target.checked)}
                 className="accent-blue-600"
               />
-              测速后自动保存此 Key 到上方本机管理总控台（仅存本地浏览器）
+              测速后自动保存此站点、账号与 Key（已登录时自动 AES-256 加密同步云端）
             </label>
 
             <div className="grid grid-cols-[1fr_auto] gap-2">
@@ -990,14 +1895,14 @@ export function VerifyVaultPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                {loading ? "正在连接实测…" : "开始测速并入舱"}
+                {loading ? "正在连接实测…" : apiKey.trim() ? "测速并入舱管理" : "登记站点与账号"}
               </button>
               <button
                 type="button"
                 onClick={handleSaveManualOnly}
                 className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                <Plus className="h-3.5 w-3.5" /> 仅存本机
+                <Plus className="h-3.5 w-3.5" /> 直接保存
               </button>
             </div>
           </form>
@@ -1042,7 +1947,7 @@ export function VerifyVaultPage() {
               暂无记录，点击上方「一键 4 窗同屏打开」或测一条 Key 后会自动记录在这里。
             </div>
           ) : (
-            <ul className="mt-3 max-h-[360px] space-y-1.5 overflow-y-auto pr-1">
+            <ul className="mt-3 max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
               {monitorLog.slice(0, 25).map((ev) => (
                 <li
                   key={ev.id}

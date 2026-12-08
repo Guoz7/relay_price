@@ -433,3 +433,76 @@ export function postSiteIntel(
     body: JSON.stringify(body),
   });
 }
+
+export interface AuthUserProfile {
+  username: string;
+  displayName: string;
+  vaultSalt: string;
+  vaultVersion: number;
+  siteCount: number;
+  updatedAt: string;
+}
+
+export interface AuthVaultBlob {
+  cipher: string | null;
+  iv: string | null;
+  version: number;
+}
+
+export interface AuthSessionResponse {
+  ok: true;
+  token: string;
+  user: AuthUserProfile;
+  vault: AuthVaultBlob;
+}
+
+export function authRegister(body: {
+  username: string;
+  displayName: string;
+  authProof: string;
+  vaultSalt: string;
+  vaultCipher?: string | null;
+  vaultIv?: string | null;
+  siteCount?: number;
+}) {
+  return fetchJson<AuthSessionResponse>(`${API_BASE}/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function authLogin(body: { username: string; authProof: string }) {
+  return fetchJson<AuthSessionResponse>(`${API_BASE}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function authMe(token: string) {
+  return fetchJson<{ ok: true; user: AuthUserProfile; vault: AuthVaultBlob }>(`${API_BASE}/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function authSyncVault(
+  token: string,
+  body: { vaultCipher: string; vaultIv: string; siteCount: number; displayName?: string },
+) {
+  return fetchJson<{ ok: true; vaultVersion: number; siteCount: number; updatedAt: string }>(`${API_BASE}/auth/vault`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+export function authLogout(token: string) {
+  return fetchJson<{ ok: true }>(`${API_BASE}/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}

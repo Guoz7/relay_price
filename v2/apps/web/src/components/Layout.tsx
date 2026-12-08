@@ -1,12 +1,26 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Image as ImageIcon, Moon, Scale, Search, ShieldCheck, Sun, TrendingDown, X } from "lucide-react";
+import {
+  ArrowRight,
+  Camera,
+  Cloud,
+  Lock,
+  Moon,
+  Scale,
+  Search,
+  ShieldCheck,
+  Sun,
+  TrendingDown,
+  User,
+  X,
+} from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
+import { AuthModal } from "./AuthModal";
 import { CommandSearch } from "./CommandSearch";
 import { KeyTesterDrawer } from "./KeyTesterDrawer";
 import { MiniBrowserModal } from "./MiniBrowserModal";
-import { PromoPosterModal } from "./PromoPosterModal";
+import { RealShowcaseModal } from "./RealShowcaseModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "比价大厅" },
@@ -18,10 +32,22 @@ const NAV_ITEMS = [
 
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { compare, vault } = useAppStore();
+  const { compare, vault, authUser, authUnlocked, syncStatus } = useAppStore();
   const [dark, setDark] = useState(isDarkTheme);
 
+  useEffect(() => {
+    void appStore.restoreAuthSession();
+  }, []);
+
   const onToggleTheme = () => setDark(toggleTheme() === "dark");
+
+  const handleBasketShowcase = () => {
+    appStore.openRealShowcase({
+      sites: compare.map((d) => ({ domain: d, name: d })),
+      style: "frame",
+      caption: `实机对比 ${compare.length} 家 AI 中转站`,
+    });
+  };
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -81,6 +107,44 @@ export function Layout({ children }: { children: ReactNode }) {
               <kbd className="hidden sm:inline rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-400 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
                 ⌘K
               </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => appStore.setAuthModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                authUser && authUnlocked
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : authUser && !authUnlocked
+                    ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              }`}
+              title={
+                authUser
+                  ? authUnlocked
+                    ? `已云端加密同步 (${syncStatus === "syncing" ? "同步中" : `v${authUser.vaultVersion}`})`
+                    : "点击输入密码解锁云端加密档案"
+                  : "登录或注册，云端端到端加密管理自己用过的站点、账号与 Key"
+              }
+            >
+              {authUser ? (
+                authUnlocked ? (
+                  <>
+                    <Cloud className="h-3.5 w-3.5 text-emerald-600" />
+                    <span className="max-w-[92px] truncate">{authUser.displayName}</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5 text-amber-600" />
+                    <span className="hidden sm:inline">解锁同步</span>
+                  </>
+                )
+              ) : (
+                <>
+                  <User className="h-3.5 w-3.5 text-blue-600" />
+                  <span>登录管理</span>
+                </>
+              )}
             </button>
 
             <button
@@ -164,15 +228,10 @@ export function Layout({ children }: { children: ReactNode }) {
           </button>
           <button
             type="button"
-            onClick={() =>
-              appStore.openPromoPoster(
-                compare.map((d) => ({ domain: d, name: d })),
-                `精选 ${compare.length} 家 AI 中转站实测对比推荐`,
-              )
-            }
+            onClick={handleBasketShowcase}
             className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-3 py-1 text-xs font-bold text-white hover:from-indigo-700 hover:to-blue-700"
           >
-            <ImageIcon className="h-3.5 w-3.5" /> 宣传海报
+            <Camera className="h-3.5 w-3.5" /> 实机截图
           </button>
           <Link
             href={`/compare?s=${encodeURIComponent(compare.join(","))}`}
@@ -193,7 +252,8 @@ export function Layout({ children }: { children: ReactNode }) {
       <CommandSearch />
       <MiniBrowserModal />
       <KeyTesterDrawer />
-      <PromoPosterModal />
+      <RealShowcaseModal />
+      <AuthModal />
     </div>
   );
 }

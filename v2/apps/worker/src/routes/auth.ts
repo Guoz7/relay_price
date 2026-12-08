@@ -1,0 +1,338 @@
+import { Hono } from "hono";
+import { timingSafeEqual, type Env } from "../env.js";
+
+export const authRoutes = new Hono<{ Bindings: Env }>();
+
+const USERNAME_RE = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_VAULT_CIPHER_CHARS = 480_000;
+
+function toHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += (bytes[i] ?? 0).toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function randomHex(byteLen: number): string {
+  const buf = new Uint8Array(byteLen);
+  crypto.getRandomValues(buf);
+  return toHex(buf);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return toHex(new Uint8Array(digest));
+}
+
+async function hashAuthProof(proof: string, saltHex: string): Promise<string> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey("raw", enc.encode(proof), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: enc.encode(`rp_srv:${saltHex}`),
+      iterations: 60_000,
+    },
+    baseKey,
+    256,
+  );
+  return toHex(new Uint8Array(bits));
+}
+
+interface UserRow {
+  id: number;
+  username: string;
+  display_name: string;
+  auth_salt: string;
+  auth_hash: string;
+  vault_salt: string;
+  vault_cipher: string | null;
+  vault_iv: string | null;
+  vault_version: number;
+  site_count: number;
+  updated_at: string;
+}
+
+async function createSession(db: D1Database, userId: number): Promise<string> {
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  const now = new Date();
+  const exp = new Date(now.getTime() + SESSION_TTL_MS);
+  await db
+    .prepare("INSERT INTO user_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+    .bind(tokenHash, userId, exp.toISOString(), now.toISOString())
+    .run();
+  return token;
+}
+
+async function authenticateBearer(db: D1Database, authHeader: string | undefined): Promise<{ user: UserRow; tokenHash: string } | null> {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  if (token.length < 32 || token.length > 128) return null;
+  const tokenHash = await sha256Hex(token);
+  const nowIso = new Date().toISOString();
+  const row = await db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.auth_salt, u.auth_hash, u.vault_salt,
+              u.vault_cipher, u.vault_iv, u.vault_version, u.site_count, u.updated_at
+       FROM user_sessions s
+       JOIN user_accounts u ON u.id = s.user_id
+       WHERE s.token_hash = ? AND s.expires_at > ?
+       LIMIT 1`,
+    )
+    .bind(tokenHash, nowIso)
+    .first<UserRow>();
+  if (!row) return null;
+  return { user: row, tokenHash };
+}
+
+function serializeUser(u: UserRow) {
+  return {
+    username: u.username,
+    displayName: u.display_name,
+    vaultSalt: u.vault_salt,
+    vaultVersion: u.vault_version,
+    siteCount: u.site_count,
+    updatedAt: u.updated_at,
+  };
+}
+
+/**
+ * POST /api/v1/auth/register
+ * Registers a zero-knowledge account. Server NEVER receives plaintext password or plaintext API keys.
+ */
+authRoutes.post("/auth/register", async (c) => {
+  let body: {
+    username?: string;
+    displayName?: string;
+    authProof?: string;
+    vaultSalt?: string;
+    vaultCipher?: string | null;
+    vaultIv?: string | null;
+    siteCount?: number;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "请求体格式无效" }, 400);
+  }
+
+  const username = String(body.username || "").trim().toLowerCase();
+  const displayName = String(body.displayName || username).trim().slice(0, 32) || username;
+  const authProof = String(body.authProof || "").trim();
+  const vaultSalt = String(body.vaultSalt || "").trim();
+  const vaultCipher = body.vaultCipher ? String(body.vaultCipher) : null;
+  const vaultIv = body.vaultIv ? String(body.vaultIv).trim() : null;
+  const siteCount = Math.max(0, Math.min(500, Math.floor(Number(body.siteCount || 0) || 0)));
+
+  if (!USERNAME_RE.test(username)) {
+    return c.json({ ok: false, error: "账号需为 3–64 位字母、数字或邮箱地址" }, 400);
+  }
+  if (authProof.length < 32 || authProof.length > 256) {
+    return c.json({ ok: false, error: "认证凭证无效" }, 400);
+  }
+  if (vaultSalt.length < 16 || vaultSalt.length > 128) {
+    return c.json({ ok: false, error: "加密参数无效" }, 400);
+  }
+  if (vaultCipher && vaultCipher.length > MAX_VAULT_CIPHER_CHARS) {
+    return c.json({ ok: false, error: "同步数据超出上限（最大 450KB）" }, 413);
+  }
+
+  const db = c.env.DB;
+  const existing = await db
+    .prepare("SELECT id FROM user_accounts WHERE username = ? LIMIT 1")
+    .bind(username)
+    .first<{ id: number }>();
+  if (existing) {
+    return c.json({ ok: false, error: "该账号已注册，请直接登录" }, 409);
+  }
+
+  const authSalt = randomHex(16);
+  const authHash = await hashAuthProof(authProof, authSalt);
+  const nowIso = new Date().toISOString();
+  const initialVer = vaultCipher ? 1 : 0;
+
+  const ins = await db
+    .prepare(
+      `INSERT INTO user_accounts
+         (username, display_name, auth_salt, auth_hash, vault_salt, vault_cipher, vault_iv, vault_version, site_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      username,
+      displayName,
+      authSalt,
+      authHash,
+      vaultSalt,
+      vaultCipher,
+      vaultIv,
+      initialVer,
+      siteCount,
+      nowIso,
+      nowIso,
+    )
+    .run();
+
+  const userId = Number(ins.meta.last_row_id || 0);
+  if (!userId) {
+    return c.json({ ok: false, error: "注册失败，请重试" }, 500);
+  }
+
+  const token = await createSession(db, userId);
+  return c.json({
+    ok: true,
+    token,
+    user: {
+      username,
+      displayName,
+      vaultSalt,
+      vaultVersion: initialVer,
+      siteCount,
+      updatedAt: nowIso,
+    },
+    vault: {
+      cipher: vaultCipher,
+      iv: vaultIv,
+      version: initialVer,
+    },
+  });
+});
+
+/**
+ * POST /api/v1/auth/login
+ */
+authRoutes.post("/auth/login", async (c) => {
+  let body: { username?: string; authProof?: string };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "请求体格式无效" }, 400);
+  }
+
+  const username = String(body.username || "").trim().toLowerCase();
+  const authProof = String(body.authProof || "").trim();
+  if (!username || authProof.length < 32) {
+    return c.json({ ok: false, error: "请输入账号与密码" }, 400);
+  }
+
+  const db = c.env.DB;
+  const user = await db
+    .prepare(
+      `SELECT id, username, display_name, auth_salt, auth_hash, vault_salt,
+              vault_cipher, vault_iv, vault_version, site_count, updated_at
+       FROM user_accounts WHERE username = ? LIMIT 1`,
+    )
+    .bind(username)
+    .first<UserRow>();
+
+  if (!user) {
+    return c.json({ ok: false, error: "账号或密码不正确" }, 401);
+  }
+
+  const candidate = await hashAuthProof(authProof, user.auth_salt);
+  const ok = await timingSafeEqual(candidate, user.auth_hash);
+  if (!ok) {
+    return c.json({ ok: false, error: "账号或密码不正确" }, 401);
+  }
+
+  // Opportunistic cleanup of expired sessions for this user
+  await db
+    .prepare("DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= ?")
+    .bind(user.id, new Date().toISOString())
+    .run();
+
+  const token = await createSession(db, user.id);
+  return c.json({
+    ok: true,
+    token,
+    user: serializeUser(user),
+    vault: {
+      cipher: user.vault_cipher,
+      iv: user.vault_iv,
+      version: user.vault_version,
+    },
+  });
+});
+
+/**
+ * GET /api/v1/auth/me
+ * Returns current signed-in user metadata and latest encrypted vault blob.
+ */
+authRoutes.get("/auth/me", async (c) => {
+  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  if (!authed) {
+    return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
+  }
+  const { user } = authed;
+  return c.json({
+    ok: true,
+    user: serializeUser(user),
+    vault: {
+      cipher: user.vault_cipher,
+      iv: user.vault_iv,
+      version: user.vault_version,
+    },
+  });
+});
+
+/**
+ * PUT /api/v1/auth/vault
+ * Saves client-side AES-256-GCM encrypted vault blob (sites, accounts, keys) in a single D1 update.
+ */
+authRoutes.put("/auth/vault", async (c) => {
+  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  if (!authed) {
+    return c.json({ ok: false, error: "请先登录后再同步云端档案" }, 401);
+  }
+  let body: { vaultCipher?: string; vaultIv?: string; siteCount?: number; displayName?: string };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "请求体格式无效" }, 400);
+  }
+
+  const cipher = String(body.vaultCipher || "").trim();
+  const iv = String(body.vaultIv || "").trim();
+  const siteCount = Math.max(0, Math.min(500, Math.floor(Number(body.siteCount || 0) || 0)));
+  const displayName = body.displayName ? String(body.displayName).trim().slice(0, 32) : authed.user.display_name;
+
+  if (!cipher || !iv || iv.length < 12 || iv.length > 64) {
+    return c.json({ ok: false, error: "缺少有效加密密文" }, 400);
+  }
+  if (cipher.length > MAX_VAULT_CIPHER_CHARS) {
+    return c.json({ ok: false, error: "同步数据超出上限（最大 450KB）" }, 413);
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextVer = authed.user.vault_version + 1;
+
+  await c.env.DB.prepare(
+    `UPDATE user_accounts
+     SET vault_cipher = ?, vault_iv = ?, vault_version = ?, site_count = ?, display_name = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind(cipher, iv, nextVer, siteCount, displayName, nowIso, authed.user.id)
+    .run();
+
+  return c.json({
+    ok: true,
+    vaultVersion: nextVer,
+    siteCount,
+    updatedAt: nowIso,
+  });
+});
+
+/**
+ * POST /api/v1/auth/logout
+ */
+authRoutes.post("/auth/logout", async (c) => {
+  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  if (authed) {
+    await c.env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?").bind(authed.tokenHash).run();
+  }
+  return c.json({ ok: true });
+});

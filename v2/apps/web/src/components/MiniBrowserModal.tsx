@@ -14,7 +14,6 @@ import {
   Eye,
   EyeOff,
   Grid2x2,
-  Image as ImageIcon,
   KeyRound,
   LayoutPanelLeft,
   Lightbulb,
@@ -43,7 +42,14 @@ import {
   probeSiteEmbed,
   verifyApiKey,
 } from "../lib/api";
-import { appStore, type OpenSiteTab, useAppStore, type VaultEntry, type WorkspaceLayout } from "../lib/store";
+import {
+  appStore,
+  type OpenSiteTab,
+  resolveManagedSitePassword,
+  useAppStore,
+  type VaultEntry,
+  type WorkspaceLayout,
+} from "../lib/store";
 import { type CaptureCategory, CaptureRedactorModal } from "./CaptureRedactorModal";
 
 const TOPUP_PRESETS = ["¥1=$1", "¥2=$1", "¥5=$1", "¥7.3=$1"];
@@ -374,8 +380,16 @@ function SiteViewport({ tab, active, compact, vaultEntry, onFocus, onCapture }: 
  * Multi-Site Lag-Free Observation Workspace + Smart Sidebar Advisor + Wallet-Redacted Capture & Intel Collector
  */
 export function MiniBrowserModal() {
-  const { workspaceTabs, workspaceActive, workspaceOpen, workspaceLayout, monitorLog, vault, localCaptures } =
-    useAppStore();
+  const {
+    workspaceTabs,
+    workspaceActive,
+    workspaceOpen,
+    workspaceLayout,
+    monitorLog,
+    vault,
+    unifiedProfile,
+    localCaptures,
+  } = useAppStore();
   const qc = useQueryClient();
 
   const [sideTab, setSideTab] = useState<"advisor" | "intel" | "vault">("advisor");
@@ -387,7 +401,7 @@ export function MiniBrowserModal() {
 
   // Multi-station Key manager & batch parallel tester state
   const [keyDrafts, setKeyDrafts] = useState<
-    Record<string, { apiKey: string; model: string; protocol: "openai" | "anthropic"; note: string }>
+    Record<string, { accountEmail: string; apiKey: string; model: string; protocol: "openai" | "anthropic"; note: string }>
   >({});
   const [revealedDomains, setRevealedDomains] = useState<Record<string, boolean>>({});
   const [testingDomains, setTestingDomains] = useState<Record<string, boolean>>({});
@@ -429,6 +443,7 @@ export function MiniBrowserModal() {
         if (!next[t.domain]) {
           const saved = vault.find((v) => v.domain === t.domain);
           next[t.domain] = {
+            accountEmail: saved?.accountEmail || "",
             apiKey: saved?.apiKey || "",
             model: saved?.model || "claude-sonnet-5-5",
             protocol: saved?.protocol || "openai",
@@ -589,6 +604,7 @@ export function MiniBrowserModal() {
     const saved = vault.find((v) => v.domain === domain);
     return (
       keyDrafts[domain] ?? {
+        accountEmail: saved?.accountEmail || "",
         apiKey: saved?.apiKey || "",
         model: saved?.model || "claude-sonnet-5-5",
         protocol: saved?.protocol || "openai",
@@ -599,7 +615,7 @@ export function MiniBrowserModal() {
 
   const updateDraft = (
     domain: string,
-    patch: Partial<{ apiKey: string; model: string; protocol: "openai" | "anthropic"; note: string }>,
+    patch: Partial<{ accountEmail: string; apiKey: string; model: string; protocol: "openai" | "anthropic"; note: string }>,
   ) => {
     setKeyDrafts((prev) => ({
       ...prev,
@@ -607,10 +623,32 @@ export function MiniBrowserModal() {
     }));
   };
 
+  const handleRealWorkbenchCapture = () => {
+    appStore.openRealShowcase({
+      sites: workspaceTabs.slice(0, 4).map((t) => ({ domain: t.domain, name: t.name })),
+      style: "frame",
+      caption: `实机同屏实测 ${Math.min(4, workspaceTabs.length)} 家 AI 中转站`,
+    });
+  };
+
   const runSingleKeyTest = async (tab: OpenSiteTab) => {
     const d = getDraft(tab.domain);
     const key = d.apiKey.trim();
     if (!key) {
+      if (d.accountEmail.trim() || d.note.trim()) {
+        appStore.upsertVault({
+          domain: tab.domain,
+          name: tab.name,
+          baseUrl: `https://${tab.domain}`,
+          apiKey: "",
+          accountEmail: d.accountEmail.trim(),
+          note: d.note.trim(),
+          status: "registered",
+        });
+        setWorkspaceNotice(`已保存 ${tab.name} 的账号记录，填入 API Key 后即可一键测速`);
+        setTimeout(() => setWorkspaceNotice(null), 3500);
+        return false;
+      }
       setSideTab("vault");
       setWorkspaceNotice(`请先在右侧「Key 管理」粘贴 ${tab.name} 的 sk-... 令牌再测速`);
       setTimeout(() => setWorkspaceNotice(null), 4000);
@@ -623,9 +661,11 @@ export function MiniBrowserModal() {
       name: tab.name,
       baseUrl,
       apiKey: key,
+      accountEmail: d.accountEmail.trim(),
       note: d.note.trim(),
       model,
       protocol: d.protocol,
+      status: "using",
     });
     setTestingDomains((prev) => ({ ...prev, [tab.domain]: true }));
     try {
@@ -935,16 +975,11 @@ export function MiniBrowserModal() {
 
               <button
                 type="button"
-                onClick={() =>
-                  appStore.openPromoPoster(
-                    workspaceTabs.slice(0, 4).map((t) => ({ domain: t.domain, name: t.name })),
-                    `同屏实测 ${Math.min(4, workspaceTabs.length)} 家 AI 中转站推荐对比`,
-                  )
-                }
-                title="一键生成带 RelayPrice Logo 的高清宣传对比海报（自动隐藏 Key 与钱包隐私）"
+                onClick={handleRealWorkbenchCapture}
+                title="一键截取当前真实实机画面并加 RelayPrice Logo 水印（也支持多窗真图拼图和毛玻璃打码）"
                 className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700"
               >
-                <ImageIcon className="h-3.5 w-3.5" /> 宣传海报
+                <Camera className="h-3.5 w-3.5" /> 实机截图
               </button>
 
               <button
@@ -1465,12 +1500,18 @@ export function MiniBrowserModal() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
                           <KeyRound className="h-3.5 w-3.5 text-blue-600" />
-                          同屏 {workspaceTabs.length} 站 Key 批量管理
+                          同屏 {workspaceTabs.length} 站账号与 Key
                         </div>
-                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">仅存本机</span>
+                        <button
+                          type="button"
+                          onClick={() => appStore.setAuthModalOpen(true)}
+                          className="text-[10px] font-bold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          云端加密同步
+                        </button>
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                        点「注册/令牌」拿到 Key 后直接贴在下方，一键并发测速并复制 Claude Code / .env 配置。
+                        记录注册账号与 API Key，一键并发测速、复制配置，或直接截实机图加 Logo 分享。
                       </p>
                       <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                         <button
@@ -1484,17 +1525,51 @@ export function MiniBrowserModal() {
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            appStore.openPromoPoster(
-                              workspaceTabs.slice(0, 4).map((t) => ({ domain: t.domain, name: t.name })),
-                              `同屏实测 ${Math.min(4, workspaceTabs.length)} 家 AI 中转站推荐对比`,
-                            )
-                          }
+                          onClick={handleRealWorkbenchCapture}
                           className="inline-flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 py-1.5 text-[11.5px] font-bold text-white hover:from-indigo-700 hover:to-blue-700"
                         >
-                          <ImageIcon className="h-3.5 w-3.5" /> 带成绩出海报
+                          <Camera className="h-3.5 w-3.5" /> 实机截图
                         </button>
                       </div>
+
+                      {/* Quick Unified Registration Credential Copy Strip */}
+                      {(unifiedProfile.email || unifiedProfile.masterPassword) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-blue-200/70 pt-2 dark:border-blue-900">
+                          <span className="text-[10px] font-bold text-slate-500">统一开号快填：</span>
+                          {unifiedProfile.username && (
+                            <button
+                              type="button"
+                              onClick={() => copySnippet("uni:u", unifiedProfile.username)}
+                              className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                            >
+                              {copiedKeyId === "uni:u" ? "✓ 已复制" : "复制用户名"}
+                            </button>
+                          )}
+                          {unifiedProfile.email && (
+                            <button
+                              type="button"
+                              onClick={() => copySnippet("uni:e", unifiedProfile.email)}
+                              className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                            >
+                              {copiedKeyId === "uni:e" ? "✓ 已复制" : "复制邮箱"}
+                            </button>
+                          )}
+                          {unifiedProfile.masterPassword && activeTab && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copySnippet(
+                                  `uni:p:${activeTab.domain}`,
+                                  resolveManagedSitePassword(unifiedProfile, activeTab.domain),
+                                )
+                              }
+                              className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-700"
+                            >
+                              {copiedKeyId === `uni:p:${activeTab.domain}` ? "✓ 已复制密码" : "复制本站密码"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-2.5">
@@ -1555,7 +1630,15 @@ export function MiniBrowserModal() {
                               </div>
                             </div>
 
-                            <div className="mt-2 flex items-center gap-1">
+                            <input
+                              type="text"
+                              value={d.accountEmail}
+                              onChange={(e) => updateDraft(t.domain, { accountEmail: e.target.value })}
+                              placeholder="登录账号/邮箱（如 me@qq.com 或 GitHub）"
+                              className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                            />
+
+                            <div className="mt-1.5 flex items-center gap-1">
                               <input
                                 type={isRevealed ? "text" : "password"}
                                 value={d.apiKey}
