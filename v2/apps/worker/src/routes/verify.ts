@@ -1,27 +1,168 @@
-import { Hono } from "hono";
-import { KeyVerifyRequestSchema } from "@relay/shared";
+import { type Context, Hono } from "hono";
+import { KeyVerifyRequestSchema, RADAR_TICKET_RE } from "@relay/shared";
 import { type Env, isPrivateHost } from "../env.js";
 
 export const verifyRoutes = new Hono<{ Bindings: Env }>();
+
+export interface WelfareWebhookStatus {
+  sent: boolean;
+  delivered: boolean;
+  already_unlocked: boolean;
+  http_status: number;
+}
+
+const RADAR_ALLOWED_HOSTS = new Set(["free.agentied.top", "fast.agentied.top"]);
+const DEFAULT_RADAR_WEBHOOK_URL = "https://free.agentied.top/api/welfare/webhooks/radar-verified";
+const MAX_WEBHOOK_RESP_CHARS = 16384;
 
 function escXml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /**
+ * Normalizes both v2 camelCase requests (`baseUrl`, `apiKey`, `radarTicket`)
+ * and v1 snake_case compatibility payloads (`base_url`, `api_key`, `radar_ticket`).
+ */
+export function normalizeVerifyBody(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const model = typeof obj.model === "string" ? obj.model.trim() : obj.model;
+  let protocol = obj.protocol;
+  if (protocol === "auto") {
+    protocol = typeof model === "string" && model.toLowerCase().includes("claude") ? "anthropic" : "openai";
+  }
+  return {
+    baseUrl: obj.baseUrl ?? obj.base_url,
+    apiKey: obj.apiKey ?? obj.api_key,
+    model,
+    protocol,
+    radarTicket: obj.radarTicket ?? obj.radar_ticket,
+  };
+}
+
+/**
+ * Signs and dispatches an async radar-verified webhook to agentied-free
+ * when a live key probe succeeds on an allowlisted welfare origin.
+ */
+export async function dispatchWelfareRadarWebhook(
+  env: Env,
+  radarTicket: string | undefined,
+  baseUrl: string,
+  meta: { model: string; protocol: string; action?: string; passed: boolean },
+): Promise<WelfareWebhookStatus | null> {
+  if (typeof radarTicket !== "string") return null;
+  const ticket = radarTicket.trim();
+  if (!RADAR_TICKET_RE.test(ticket) || meta.passed !== true) return null;
+
+  let host = "";
+  try {
+    const u = new URL(baseUrl);
+    if (u.protocol !== "https:") return null;
+    host = u.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!RADAR_ALLOWED_HOSTS.has(host)) return null;
+
+  const secret = (env.RADAR_WEBHOOK_SECRET || "").trim() || (env.RADAR_RECEIPT_SECRET || "").trim();
+  if (!secret) return null;
+
+  const ts = Math.floor(Date.now() / 1000);
+  const eventId = `radar_${ts}_${crypto.randomUUID().slice(0, 12)}`;
+  const bodyStr = JSON.stringify({
+    event_id: eventId,
+    ticket,
+    host,
+    base_url: baseUrl,
+    model: meta.model || null,
+    protocol: meta.protocol || null,
+    action: meta.action || "verify",
+    passed: true,
+    ts,
+  });
+
+  const enc = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", cryptoKey, enc.encode(bodyStr));
+  const hex = Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const webhookUrl = (env.FREE_RADAR_WEBHOOK_URL || "").trim() || DEFAULT_RADAR_WEBHOOK_URL;
+  try {
+    const r = await fetch(webhookUrl, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Welfare-Signature": `sha256=${hex}`,
+        "X-Welfare-Timestamp": String(ts),
+      },
+      body: bodyStr,
+      signal: AbortSignal.timeout(4500),
+    });
+
+    if (r.status >= 300 && r.status < 400) {
+      try {
+        await r.body?.cancel();
+      } catch {
+        // Ignore stream cancel errors on rejected redirect responses.
+      }
+      return { sent: true, delivered: false, already_unlocked: false, http_status: r.status };
+    }
+
+    let data: Record<string, unknown> | null = null;
+    try {
+      const txt = (await r.text()).slice(0, MAX_WEBHOOK_RESP_CHARS);
+      if (txt) {
+        const parsed: unknown = JSON.parse(txt);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          data = parsed as Record<string, unknown>;
+        }
+      }
+    } catch {
+      data = null;
+    }
+
+    const nested = data?.data && typeof data.data === "object" ? (data.data as Record<string, unknown>) : null;
+    const msg = typeof data?.message === "string" ? data.message : "";
+    const alreadyClaimed = Boolean(
+      nested?.already_claimed || data?.already_claimed || (r.status === 409 && msg.includes("已完成")),
+    );
+    const delivered = Boolean((r.ok && (!data || data.success !== false)) || alreadyClaimed);
+
+    return {
+      sent: true,
+      delivered,
+      already_unlocked: alreadyClaimed,
+      http_status: r.status,
+    };
+  } catch {
+    return { sent: true, delivered: false, already_unlocked: false, http_status: 0 };
+  }
+}
+
+/**
  * Live Edge Key Verifier:
  * - Strictly SSRF-guards private/loopback hosts
  * - Never persists or logs the user's API key
- * - Measures real TTFT + total latency + model catalog availability
+ * - Measures latency, probes model response, and triggers optional radar webhook
  */
-verifyRoutes.post("/verify", async (c) => {
+export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
   const raw = await c.req.json().catch(() => null);
-  const parsed = KeyVerifyRequestSchema.safeParse(raw);
+  const parsed = KeyVerifyRequestSchema.safeParse(normalizeVerifyBody(raw));
   if (!parsed.success) {
     return c.json({ ok: false, error: "参数不合法，请检查接口地址与 API Key 格式", issues: parsed.error.issues }, 400);
   }
 
-  const { baseUrl, apiKey, model, protocol } = parsed.data;
+  const { baseUrl, apiKey, model, protocol, radarTicket } = parsed.data;
+  const cleanTicket = radarTicket && RADAR_TICKET_RE.test(radarTicket) ? radarTicket : undefined;
   let u: URL;
   try {
     u = new URL(baseUrl);
@@ -97,6 +238,16 @@ verifyRoutes.post("/verify", async (c) => {
       replyPreview = text.slice(0, 160);
     }
 
+    const welfareWebhook =
+      res.ok && cleanTicket
+        ? await dispatchWelfareRadarWebhook(c.env, cleanTicket, cleanBase, {
+            model: returnedModel || model,
+            protocol,
+            action: "verify",
+            passed: true,
+          })
+        : null;
+
     return c.json({
       ok: res.ok,
       httpStatus: res.status,
@@ -106,6 +257,7 @@ verifyRoutes.post("/verify", async (c) => {
       replyPreview: replyPreview || (res.ok ? "(空回复)" : text.slice(0, 180)),
       usage: { promptTokens, completionTokens },
       checkedAt: new Date().toISOString(),
+      ...(welfareWebhook ? { welfare_webhook: welfareWebhook } : {}),
     });
   } catch (err) {
     const elapsedMs = Date.now() - started;
@@ -114,7 +266,9 @@ verifyRoutes.post("/verify", async (c) => {
   } finally {
     clearTimeout(timer);
   }
-});
+}
+
+verifyRoutes.post("/verify", handleVerifyPost);
 
 verifyRoutes.get("/badge/:slug", async (c) => {
   const rawSlug = decodeURIComponent(c.req.param("slug")).replace(/\.svg$/i, "").toLowerCase();

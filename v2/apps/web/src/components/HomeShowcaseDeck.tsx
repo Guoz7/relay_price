@@ -90,13 +90,13 @@ const FALLBACK_SPOTLIGHT_ADS: AdSlotItem[] = [
   {
     id: -1,
     placement: "hero_spotlight",
-    badge: "官方工具",
-    title: "4 窗同屏开测 · 零知识账号与 Key 托管",
-    subtitle: "一套邮箱同时试水 4 家中转站，本地 AES-256 加密管理多把 API Key，支持实机截图加 RP 标",
-    targetUrl: "/verify",
-    stationDomain: null,
+    badge: "自营主力",
+    title: "Agentied API · DeepSeek 主营按量中转",
+    subtitle: "主推 DeepSeek 按量计费 · 全站 1:1 人民币透明直算，覆盖 GPT Pro、图片通用与视频多模型矩阵",
+    targetUrl: "https://agentied.work/",
+    stationDomain: "agentied.work",
     promoCode: null,
-    ctaLabel: "进入实战舱",
+    ctaLabel: "访问 Agentied",
     accent: "blue",
     priority: 10,
     isActive: true,
@@ -107,14 +107,14 @@ const FALLBACK_SPOTLIGHT_ADS: AdSlotItem[] = [
   {
     id: -2,
     placement: "hero_spotlight",
-    badge: "广告位招租",
-    title: "首页黄金推荐位 · 面向精准 API 开发者",
-    subtitle: "仅限通过 30 天在线巡检与真实对话验真的靠谱中转站入驻，支持展示专属折扣码与直达链接",
-    targetUrl: "/stations?tier=verified",
-    stationDomain: null,
-    promoCode: "支持置顶/折价码",
-    ctaLabel: "查看入驻标准",
-    accent: "amber",
+    badge: "自营推荐",
+    title: "Odys API · 30天 100% 在线 · 0.6s 极速响应",
+    subtitle: "稳定低延迟 API 聚合通道，覆盖 DeepSeek / GPT 等 43 款主流模型，按量透明直连",
+    targetUrl: "https://api.odys.work/",
+    stationDomain: "api.odys.work",
+    promoCode: null,
+    ctaLabel: "访问 Odys",
+    accent: "emerald",
     priority: 20,
     isActive: true,
     startsAt: null,
@@ -229,16 +229,27 @@ function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
               )}
             </button>
           ) : slot.stationDomain ? (
-            <Link
-              href={
-                slot.stationDomain.startsWith("rp_")
-                  ? `/s/${encodeURIComponent(slot.stationDomain)}`
-                  : `/site/${encodeURIComponent(slot.stationDomain)}`
-              }
-              className="truncate font-mono text-[11px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
-            >
-              {slot.stationDomain}
-            </Link>
+            external ? (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="truncate font-mono text-[11px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+              >
+                {slot.stationDomain}
+              </a>
+            ) : (
+              <Link
+                href={
+                  slot.stationDomain.startsWith("rp_")
+                    ? `/s/${encodeURIComponent(slot.stationDomain)}`
+                    : `/site/${encodeURIComponent(slot.stationDomain)}`
+                }
+                className="truncate font-mono text-[11px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+              >
+                {slot.stationDomain}
+              </Link>
+            )
           ) : (
             <span className="text-[10.5px] text-slate-400 dark:text-slate-500">透明标示 · 人工核验</span>
           )}
@@ -602,6 +613,14 @@ export function HomeShowcaseDeck({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              href="/advertise"
+              className="hidden sm:inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400 dark:hover:text-blue-400"
+            >
+              <span>广告位</span>
+              <ArrowUpRight className="h-2.5 w-2.5" />
+            </Link>
+
             <button
               type="button"
               onClick={() => setPaused((p) => !p)}

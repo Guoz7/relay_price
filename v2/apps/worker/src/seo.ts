@@ -105,12 +105,182 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       canonical: `${origin}${path}`,
     };
   }
+  if (path === "/submit") {
+    return {
+      title: `提交收录 / 纠错 / 广告合作 · ${siteName}`,
+      description:
+        "申请收录 AI API 中转站、提交价格纠错、免费供 Key 接入定时实测、广告位合作或下架请求：收录标准、支持的公开价格接口格式、WAF 放行说明与在线/邮件/GitHub Issue 提交入口。",
+      canonical: `${origin}/submit`,
+    };
+  }
+  if (path === "/merchant") {
+    return {
+      title: `商家入驻认领与活动管理中心 · ${siteName}`,
+      description:
+        "中转站站长通过 .well-known、DNS TXT 或公告栏实时机检域名所有权即可认领站点档案并发布透明优惠/维护公告，严守中立不改分红线。",
+      canonical: `${origin}/merchant`,
+    };
+  }
+  if (path === "/about") {
+    return {
+      title: `评分与计价方法 · 利益披露 · ${siteName}`,
+      description:
+        "公开透明的 AI 中转站七维信誉评分公式、Stage 0/1/2 三档封顶与 L0–L3 真伪智商抽检规则、人民币月费换算口径与零优待中立利益披露。",
+      canonical: `${origin}/about`,
+    };
+  }
+  if (path === "/advertise") {
+    return {
+      title: `商业合作与广告投放说明 · ${siteName}`,
+      description:
+        "查看 RelayPrice 首页黄金推荐位（当前自营展示 Agentied API 与 Odys API）、原生插屏赞助条与顶部滚动高亮位规格、客观中立红线与在线排期预约入口。",
+      canonical: `${origin}/advertise`,
+    };
+  }
+  if (path === "/stations") {
+    return {
+      title: `三旗舰横评与全站排行榜 · ${siteName}`,
+      description: "按稳定靠谱分、Claude / GPT / DeepSeek 旗舰价格与 30 天在线率横评筛选全网 AI 中转站。",
+      canonical: `${origin}/stations`,
+    };
+  }
+  if (path === "/models") {
+    return {
+      title: `全模型库与按量实时比价 · ${siteName}`,
+      description: "浏览全网数百款大模型（Claude、GPT、Gemini、DeepSeek 等）的在售中转站数量、中位月费与实时单价对比。",
+      canonical: `${origin}/models`,
+    };
+  }
+  if (path === "/compare") {
+    return {
+      title: `多站并排对比与月度预算测算 · ${siteName}`,
+      description: "最多选择 4 家 AI 中转站并排对比旗舰月费、缓存单价、30 天稳定度与协议支持。",
+      canonical: `${origin}/compare`,
+    };
+  }
 
   return {
     title: `${siteName} — 一眼看清稳不稳、便不便宜`,
     description: "实时监测 5,000+ 家 AI API 中转站价格与 30 天在线稳定性，按月费用直算对比 Claude / GPT / DeepSeek / Gemini，内置站内开窗试用与测 Key 验真。",
     canonical: `${origin}/`,
   };
+}
+
+export const INDEXNOW_KEY = "e4b7c92a8d1f4063a5c81e90b3f2d746";
+
+export function handleRobotsTxt(req: Request, env: Env): Response {
+  const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const body = [
+    "User-agent: *",
+    "Allow: /",
+    "Disallow: /api/",
+    "Disallow: /go/",
+    "Disallow: /admin",
+    "",
+    `Sitemap: ${origin}/sitemap.xml`,
+    "",
+  ].join("\n");
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=3600, s-maxage=86400",
+    },
+  });
+}
+
+export function handleIndexNowKey(): Response {
+  return new Response(INDEXNOW_KEY, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=86400",
+    },
+  });
+}
+
+export function handleLlmsTxt(req: Request, env: Env): Response {
+  const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const body = [
+    "# RelayPrice (API 比价雷达)",
+    "",
+    "> 独立、中立的 AI 大模型 API 中转站实时比价与 30 天稳定性监测平台（Claude / GPT / Gemini / DeepSeek）。",
+    "",
+    "## 核心入口",
+    `- 首页实时比价: ${origin}/`,
+    `- 三旗舰横评与排行榜: ${origin}/stations`,
+    `- 全模型目录: ${origin}/models`,
+    `- 多站并排对比: ${origin}/compare`,
+    `- 避坑红黑榜与调价监控: ${origin}/trust`,
+    `- 一键测 Key 与实战舱: ${origin}/verify`,
+    `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
+    `- 广告位说明与合作预约: ${origin}/advertise`,
+    `- 商家入驻认领与活动中心: ${origin}/merchant`,
+    `- 评分方法、三档认证与利益披露: ${origin}/about`,
+    "",
+  ].join("\n");
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=3600, s-maxage=86400",
+    },
+  });
+}
+
+export async function handleSitemapXml(req: Request, env: Env): Promise<Response> {
+  const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const today = new Date().toISOString().slice(0, 10);
+  const staticUrls: Array<{ loc: string; changefreq: string; priority: string }> = [
+    { loc: "/", changefreq: "hourly", priority: "1.0" },
+    { loc: "/stations", changefreq: "hourly", priority: "0.9" },
+    { loc: "/models", changefreq: "hourly", priority: "0.9" },
+    { loc: "/trust", changefreq: "hourly", priority: "0.8" },
+    { loc: "/changes", changefreq: "hourly", priority: "0.8" },
+    { loc: "/compare", changefreq: "daily", priority: "0.7" },
+    { loc: "/verify", changefreq: "weekly", priority: "0.7" },
+    { loc: "/submit", changefreq: "weekly", priority: "0.6" },
+    { loc: "/advertise", changefreq: "weekly", priority: "0.7" },
+    { loc: "/merchant", changefreq: "weekly", priority: "0.6" },
+    { loc: "/about", changefreq: "monthly", priority: "0.6" },
+  ];
+
+  let modelSlugs: string[] = [];
+  try {
+    const res = await env.DB.prepare(
+      `SELECT slug FROM models
+       WHERE station_count >= 3
+       ORDER BY is_flagship DESC, flagship_order ASC, station_count DESC
+       LIMIT 600`,
+    ).all<{ slug: string }>();
+    modelSlugs = (res.results ?? []).map((r) => r.slug).filter(Boolean);
+  } catch {
+    // fallback to static core URLs only
+  }
+
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  ];
+  for (const u of staticUrls) {
+    lines.push(
+      `  <url><loc>${escHtml(origin + u.loc)}</loc><lastmod>${today}</lastmod><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`,
+    );
+  }
+  for (const slug of modelSlugs) {
+    lines.push(
+      `  <url><loc>${escHtml(`${origin}/model/${encodeURIComponent(slug)}`)}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>0.7</priority></url>`,
+    );
+  }
+  lines.push("</urlset>");
+
+  return new Response(lines.join("\n"), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=1800, s-maxage=3600",
+    },
+  });
 }
 
 /**

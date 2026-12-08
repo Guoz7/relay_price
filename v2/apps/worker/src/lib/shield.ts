@@ -9,6 +9,7 @@ const GO_TICKET_TTL_SEC = 300; // 5 minutes
 
 const ALLOWED_EXACT_ORIGINS = new Set([
   "https://relay-price-v2.pages.dev",
+  "https://relay-price.pages.dev",
   "https://agentied.work",
   "https://www.agentied.work",
 ]);

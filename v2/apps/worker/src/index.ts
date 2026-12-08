@@ -9,11 +9,19 @@ import { ingestRoutes } from "./routes/ingest.js";
 import { intelRoutes } from "./routes/intel.js";
 import { leaderboardRoutes } from "./routes/leaderboard.js";
 import { marketRoutes } from "./routes/market.js";
+import { merchantRoutes } from "./routes/merchant.js";
 import { modelRoutes } from "./routes/models.js";
 import { signalRoutes } from "./routes/signals.js";
 import { siteRoutes } from "./routes/sites.js";
-import { verifyRoutes } from "./routes/verify.js";
-import { serveSpaWithSeo } from "./seo.js";
+import { handleVerifyPost, verifyRoutes } from "./routes/verify.js";
+import {
+  INDEXNOW_KEY,
+  handleIndexNowKey,
+  handleLlmsTxt,
+  handleRobotsTxt,
+  handleSitemapXml,
+  serveSpaWithSeo,
+} from "./seo.js";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -115,6 +123,7 @@ app.route("/api/v1", publicAdRoutes);
 app.route("/api/v1", adminRoutes);
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", marketRoutes);
+app.route("/api/v1", merchantRoutes);
 app.route("/api/v1", leaderboardRoutes);
 app.route("/api/v1", siteRoutes);
 app.route("/api/v1", intelRoutes);
@@ -122,12 +131,38 @@ app.route("/api/v1", modelRoutes);
 app.route("/api/v1", signalRoutes);
 app.route("/api/v1", verifyRoutes);
 app.route("/api", ingestRoutes);
+app.route("/api", merchantRoutes);
 
 // Signed 5-minute outbound redirect gateway
 app.route("/", goRedirectRoutes);
 
-// Legacy badge & verify path aliases so existing embeds keep working
+// Search engine discovery & verification endpoints
+app.get("/robots.txt", (c) => handleRobotsTxt(c.req.raw, c.env));
+app.get("/sitemap.xml", (c) => handleSitemapXml(c.req.raw, c.env));
+app.get(`/${INDEXNOW_KEY}.txt`, () => handleIndexNowKey());
+app.get("/llms.txt", (c) => handleLlmsTxt(c.req.raw, c.env));
+
+// Legacy V1 path 301 redirects so existing bookmarks & search rankings transfer cleanly
+app.get("/leaderboard", (c) => c.redirect("/stations", 301));
+app.get("/leaderboard/", (c) => c.redirect("/stations", 301));
+app.get("/calc", (c) => c.redirect("/compare", 301));
+app.get("/calc/", (c) => c.redirect("/compare", 301));
+app.get("/trial", (c) => c.redirect("/trust", 301));
+app.get("/trial/", (c) => c.redirect("/trust", 301));
+app.get("/start", (c) => c.redirect("/", 301));
+app.get("/start/", (c) => c.redirect("/", 301));
+app.get("/scenes", (c) => c.redirect("/stations", 301));
+app.get("/scenes/", (c) => c.redirect("/stations", 301));
+app.get("/en", (c) => c.redirect("/", 301));
+app.get("/en/", (c) => c.redirect("/", 301));
+app.get("/family", (c) => c.redirect("/models", 301));
+app.get("/family/", (c) => c.redirect("/models", 301));
+app.get("/family/*", (c) => c.redirect("/models", 301));
+app.get("/changes.xml", (c) => c.redirect("/changes", 301));
+
+// Legacy badge & verify path aliases so existing embeds and integrations keep working
 app.get("/api/badge/:slug", (c) => c.redirect(`/api/v1/badge/${encodeURIComponent(c.req.param("slug"))}`, 301));
+app.post("/api/verify", handleVerifyPost);
 
 // 404 for unknown API paths
 app.all("/api/*", (c) => c.json({ ok: false, error: "not_found", path: c.req.path }, 404));

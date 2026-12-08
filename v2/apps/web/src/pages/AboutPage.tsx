@@ -1,0 +1,218 @@
+import { useState } from "react";
+import { Link } from "wouter";
+import { Check, Copy, Scale, ShieldCheck, Sparkles } from "lucide-react";
+
+const QQ_GROUP = "132871458";
+
+const SCORE_DIMS = [
+  {
+    name: "稳定",
+    weight: "18%",
+    detail: "公开价格接口刷新成功率（贝叶斯平滑：先验 5 次、70% 成功），最近每连续失败一次扣 15 分，最多扣 45 分。",
+  },
+  {
+    name: "价稳",
+    weight: "17%",
+    detail: "近 30 日公开报价稳定分：降价与 <2% 舍入微调不扣分；小幅上调每次 −6、≥20% 急涨每次 −15，叠加大幅涨价与多型号同涨扣分。",
+  },
+  {
+    name: "口碑",
+    weight: "16%",
+    detail: "被多少个独立导航/社区/榜单收录（1 个 30 分、3 个 65 分、6 个以上 90 分），进入 Tranco / Umbrella / Majestic 流量榜加 10–25 分。",
+  },
+  {
+    name: "纯净",
+    weight: "15%",
+    detail: "45% 纯净线路（无 Kiro/Cursor/逆向/特惠自认标签占比）＋ 25% 价差克制 ＋ 30% 旗舰协议（Anthropic / Responses）与缓存公开覆盖率。",
+  },
+  {
+    name: "资历",
+    weight: "14%",
+    detail: "主域名注册时长（ICANN RDAP / CNNIC WHOIS）：1 个月 15 分、半年 55 分、1 年 75 分、2 年 90 分、3 年以上 100 分，结合域名续费跑道修正。",
+  },
+  {
+    name: "透明",
+    weight: "14%",
+    detail: "公开充值比例 35 分；已定价型号占比 25 分；可选分组说明占比 20 分；异常低价占比越少越高（20 分）。",
+  },
+  {
+    name: "响应",
+    weight: "6%",
+    detail: "公开接口中位响应时间：0.6 秒内 100 分、1.5 秒 85 分、3 秒 60 分、6 秒 30 分。",
+  },
+];
+
+export function AboutPage() {
+  const [copied, setCopied] = useState(false);
+
+  const copyQq = async () => {
+    try {
+      await navigator.clipboard.writeText(QQ_GROUP);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 pb-10">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
+          <ShieldCheck className="h-4 w-4" />
+          <span>公开可复核 · 绝不接受付费改分</span>
+        </div>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          评分与计价方法 · 利益披露
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          RelayPrice（<code className="font-mono">agentied.work</code>）的每一项评分都基于可复核的公开只读接口与独立真实调用探针结果。未实测站点永远严格封顶 B 级（&lt; 74 分），绝不卖分、绝不删差评。
+        </p>
+      </section>
+
+      {/* Stage 0 / 1 / 2 */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">一、三档认证与 L0–L3 真伪 / 智商双分否决</h2>
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <tr>
+                <th className="px-3.5 py-2.5 font-semibold">阶段</th>
+                <th className="px-3.5 py-2.5 font-semibold">评级上限</th>
+                <th className="px-3.5 py-2.5 font-semibold">准入与降级条件</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+              <tr>
+                <td className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Stage 0 · 仅建档</td>
+                <td className="px-3.5 py-2.5 whitespace-nowrap">不评分</td>
+                <td className="px-3.5 py-2.5">接口返回 401/403（需登录或 WAF 拦截），仅保留基础档案，不参与比价与打分。</td>
+              </tr>
+              <tr>
+                <td className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Stage 1 · 公开校验</td>
+                <td className="px-3.5 py-2.5 font-semibold text-blue-600 whitespace-nowrap dark:text-blue-400">最高 B 级（&lt; 74 分）</td>
+                <td className="px-3.5 py-2.5">仅凭七维公开信号经单调平滑封顶映射到 [0, 74)，未实测永远拿不到 A / S 级。</td>
+              </tr>
+              <tr>
+                <td className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Stage 2 · 实测认证</td>
+                <td className="px-3.5 py-2.5 font-semibold text-emerald-600 whitespace-nowrap dark:text-emerald-400">解锁 A / S 级</td>
+                <td className="px-3.5 py-2.5">
+                  连续 7 天真金白银探针（≥20 样本，含连通/TTFT/TPOT、Tool-calling、Prompt Cache 与账单实扣对账）。实测分占 35%、公开分占 65%；成功率 &lt; 90% 或实扣偏差超过 ±15% 强制封顶 C 级（64 分）。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+          <div className="mb-1.5 flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+            <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+            L0–L3 动态防作弊抽检（Mulberry32 随机种子）
+          </div>
+          <p>
+            每次抽检现场生成随机题目（无固定正则题库），分别给出<strong>真伪特征分</strong>与<strong>智商保真分</strong>（不互相抵消）：
+            L1 覆盖协议指纹、Thinking 签名回传与篡改负检、动态工具调用与缓存命中；L2 增加 6 步状态机与 4×3 唯一解逻辑推理；L3 增加长上下文 3 跳指针追踪与 token 静默截断比对。
+            7 天内篡改签名被接受 &gt; 0 次、真伪通过率 &lt; 85% 或智商通过率 &lt; 65%，即使延迟极低也强制降级封顶 C 级（64 分）。
+          </p>
+        </div>
+      </section>
+
+      {/* 7 Dimensions */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <Scale className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">二、公开信号七维评分（0–100）</h2>
+        </div>
+        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+          站点信誉分衡量<strong>可信度、可靠性、价格稳定、分组纯净与协议完备</strong>，不包含便宜程度（避免低价被重复计分）。等级划分：
+          <span className="font-mono"> S ≥ 85 · A ≥ 75 · B ≥ 65 · C ≥ 50 · D &lt; 50</span>。
+        </p>
+
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <tr>
+                <th className="px-3.5 py-2.5 font-semibold">维度</th>
+                <th className="px-3.5 py-2.5 font-semibold">权重</th>
+                <th className="px-3.5 py-2.5 font-semibold">计算依据</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+              {SCORE_DIMS.map((d) => (
+                <tr key={d.name}>
+                  <td className="px-3.5 py-2.5 font-semibold whitespace-nowrap">{d.name}</td>
+                  <td className="px-3.5 py-2.5 font-mono font-semibold text-blue-600 whitespace-nowrap dark:text-blue-400">
+                    {d.weight}
+                  </td>
+                  <td className="px-3.5 py-2.5">{d.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <li>
+            <strong>短板拖累（弱链惩罚）</strong>：对价稳（T=85）、纯净（T=60）、透明（T=60）、资历（T=60）设置健康线，低于健康线按凸函数追加扣分（最多 −20 分），避免高口碑掩盖暗涨价或逆向混池。
+          </li>
+          <li>
+            <strong>Stage 1 平滑封顶</strong>：未实测站点经软拐点压缩（K=45, m=0.65）与指数逼近映射至严格 &lt; 74 分，既守住实测红线又拉开头部真实差距。
+          </li>
+        </ul>
+      </section>
+
+      {/* Pricing & Cache Semantics */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">三、人民币月费换算、防踩雷与三值缓存口径</h2>
+        <ul className="mt-2.5 list-disc space-y-2 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+          <li>
+            <strong>双计费视角</strong>：对话 3:1 综合价 = (输入 × 3 + 输出 × 1) ÷ 4；编程缓存 7:2:1 综合价 = 70% 缓存读 + 20% 未缓存输入 + 10% 输出（贴近 Claude Code / Cursor / Agent 场景）。
+          </li>
+          <li>
+            <strong>常规区与特惠 / 逆向区隔离</strong>：绝不根据营销词盖章「满血/官转」，只展示可核验协议与站点自认标签（Kiro / Cursor / 逆向 / 特惠限时），常规 Top 推荐自动隔离异常低价与福利分组。
+          </li>
+          <li>
+            <strong>三值缓存口径</strong>：严格区分「免费（明确 ×0）」「未公开（站点未填写，不等于免费）」「不适用（生图/向量/按次）」，自动过滤 New API 结构体默认零值误报。
+          </li>
+          <li>
+            <strong>最终价口径</strong>：基础价（或分档最低档）× 分组倍率 × 公开充值比例；卡密折扣与临时活动不计入，大额充值前务必先小额试跑并用本站「测 Key」实测。
+          </li>
+        </ul>
+      </section>
+
+      {/* Independence & Disclosure */}
+      <section className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-6 dark:border-amber-900/50 dark:bg-amber-950/25">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">四、利益披露与零优待独立性声明</h2>
+        <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+          本站（<code className="font-mono">agentied.work</code>）由 Agentied 团队维护，团队同时运营自营中转站{" "}
+          <code className="font-mono">agentied.top</code>；站内部分商业推广位与外链会显著标明「赞助 / 广告」或返佣提示。
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+          <strong>零优待原则</strong>：自营站与所有合作或非合作第三方站点执行完全相同的公开抓取、分层封顶、否决与探针实测代码，不存在任何手工加分、白名单豁免或付费买分。
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+          <Link
+            href="/submit"
+            className="rounded-xl bg-blue-600 px-3.5 py-2 font-semibold text-white hover:bg-blue-700"
+          >
+            提交收录 / 纠错 →
+          </Link>
+          <Link
+            href="/merchant"
+            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            商家认领中心
+          </Link>
+          <button
+            type="button"
+            onClick={copyQq}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            QQ 交流群：{QQ_GROUP}（{copied ? "已复制" : "点击复制"}）
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

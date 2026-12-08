@@ -266,11 +266,14 @@ export const ReviewCreateSchema = z.object({
   comment: z.string().trim().min(4).max(400),
 });
 
+export const RADAR_TICKET_RE = /^[A-Za-z0-9._-]{8,256}$/;
+
 export const KeyVerifyRequestSchema = z.object({
   baseUrl: z.string().url(),
   apiKey: z.string().min(6).max(256),
   model: z.string().min(1).max(120).default("gpt-4o-mini"),
   protocol: z.enum(["openai", "anthropic"]).default("openai"),
+  radarTicket: z.string().trim().max(256).optional(),
 });
 
 export const IntelSubmissionCreateSchema = z.object({

@@ -69,6 +69,7 @@ export function Layout({ children }: { children: ReactNode }) {
     compare.length > 0 &&
     !location.startsWith("/compare") &&
     !location.startsWith("/verify") &&
+    !location.startsWith("/advertise") &&
     !location.startsWith("/admin");
 
   return (
@@ -214,7 +215,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </span>
             <span>价格按公开接口定时自动更新 · 充值前建议先 0 元或小额试跑</span>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-wrap items-center gap-4">
             <Link href="/stations" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
               <Scale className="h-4 w-4" /> 三旗舰横评
             </Link>
@@ -223,6 +224,18 @@ export function Layout({ children }: { children: ReactNode }) {
             </Link>
             <Link href="/changes" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
               <TrendingDown className="h-4 w-4" /> 调价监控
+            </Link>
+            <Link href="/submit" className="whitespace-nowrap hover:text-blue-600">
+              提交收录 / 纠错
+            </Link>
+            <Link href="/merchant" className="whitespace-nowrap hover:text-blue-600">
+              商家认领
+            </Link>
+            <Link href="/advertise" className="whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
+              广告合作
+            </Link>
+            <Link href="/about" className="whitespace-nowrap hover:text-blue-600">
+              评分方法
             </Link>
             <Link
               href="/admin"

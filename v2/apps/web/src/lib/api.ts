@@ -479,6 +479,13 @@ export function fetchCompare(domains: string[]) {
   return fetchJson<CompareResponse>(`${API_BASE}/compare?s=${encodeURIComponent(domains.join(","))}`);
 }
 
+export interface WelfareWebhookStatus {
+  sent: boolean;
+  delivered: boolean;
+  already_unlocked: boolean;
+  http_status: number;
+}
+
 export interface KeyVerifyResult {
   ok: boolean;
   httpStatus: number;
@@ -489,9 +496,16 @@ export interface KeyVerifyResult {
   error?: string;
   usage?: { promptTokens: number | null; completionTokens: number | null };
   checkedAt: string;
+  welfare_webhook?: WelfareWebhookStatus;
 }
 
-export function verifyApiKey(body: { baseUrl: string; apiKey: string; model: string; protocol: "openai" | "anthropic" }) {
+export function verifyApiKey(body: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  protocol: "openai" | "anthropic";
+  radarTicket?: string;
+}) {
   return fetchJson<KeyVerifyResult>(`${API_BASE}/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

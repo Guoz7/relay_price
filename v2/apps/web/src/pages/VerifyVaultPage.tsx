@@ -36,7 +36,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, type SiteDetailResponse } from "@relay/shared";
+import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, RADAR_TICKET_RE, type SiteDetailResponse } from "@relay/shared";
 import {
   fetchLeaderboard,
   fetchSiteDetail,
@@ -45,6 +45,7 @@ import {
   type KeyVerifyResult,
   revealSite,
   verifyApiKey,
+  type WelfareWebhookStatus,
 } from "../lib/api";
 import {
   appStore,
@@ -152,7 +153,31 @@ function MiniHeartbeat({ strip }: { strip?: string | null }) {
   );
 }
 
+function parseInitialRadarTicket(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = (new URLSearchParams(window.location.search).get("ticket") || "").trim();
+    return RADAR_TICKET_RE.test(raw) ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+function mergeRadarWebhook(
+  prev: WelfareWebhookStatus | null,
+  next: WelfareWebhookStatus | undefined,
+): WelfareWebhookStatus | null {
+  if (!next || !next.sent) return prev;
+  if (prev?.sent && prev.delivered && !next.delivered) return prev;
+  return next;
+}
+
+const FREE_STATION_L0_PRESETS = ["glm-5.3", "deepseek-v4.1-flash", "kimi-k3", "glm-5.3-flash"] as const;
+
 export function VerifyVaultPage() {
+  const initialRadarTicket = useMemo(() => parseInitialRadarTicket(), []);
+  const [radarTicket] = useState<string>(initialRadarTicket);
+  const [radarWebhook, setRadarWebhook] = useState<WelfareWebhookStatus | null>(null);
   const {
     vault,
     unifiedProfile,
@@ -171,7 +196,7 @@ export function VerifyVaultPage() {
     unifiedProfile.email.trim() || unifiedProfile.username.trim() || unifiedProfile.masterPassword.trim(),
   );
   const [unifiedExpanded, setUnifiedExpanded] = useState<boolean>(() => hasUnifiedConfig);
-  const [manualFormOpen, setManualFormOpen] = useState<boolean>(false);
+  const [manualFormOpen, setManualFormOpen] = useState<boolean>(() => Boolean(initialRadarTicket));
   const [showEditSecret, setShowEditSecret] = useState<boolean>(false);
   const preset = PRESETS.find((p) => p.id === presetId) ?? PRESETS[0]!;
 
@@ -244,14 +269,14 @@ export function VerifyVaultPage() {
   }>({ label: "", apiKey: "", groupName: "", model: "claude-sonnet-5-5", protocol: "openai" });
 
   // Bottom form: Add Used Site + Account + Optional API Key + Live Test
-  const [baseUrl, setBaseUrl] = useState("https://");
+  const [baseUrl, setBaseUrl] = useState(() => (initialRadarTicket ? "https://free.agentied.top" : "https://"));
   const [siteStatus, setSiteStatus] = useState<SiteUsageStatus>("using");
   const [loginMethod, setLoginMethod] = useState<SiteLoginMethod>("email");
   const [accountEmail, setAccountEmail] = useState("");
   const [accountSecret, setAccountSecret] = useState("");
   const [balanceNote, setBalanceNote] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("claude-sonnet-5-5");
+  const [model, setModel] = useState(() => (initialRadarTicket ? "glm-5.3" : "claude-sonnet-5-5"));
   const [protocol, setProtocol] = useState<"openai" | "anthropic">("openai");
   const [tag, setTag] = useState("主力");
   const [note, setNote] = useState("");
@@ -451,7 +476,19 @@ export function VerifyVaultPage() {
         apiKey: rawKey,
         model: useModel,
         protocol: useProto,
+        radarTicket: radarTicket || undefined,
       });
+      if (out.welfare_webhook) {
+        setRadarWebhook((prev) => mergeRadarWebhook(prev, out.welfare_webhook));
+        if (out.welfare_webhook.delivered) {
+          showToast(
+            out.welfare_webhook.already_unlocked
+              ? "✓ 该公益黑卡账号已完成 L2 + 海外体验金解锁"
+              : "✓ 已异步解锁公益黑卡 L2 + 海外体验金！",
+            5200,
+          );
+        }
+      }
       appStore.updateVaultTest(
         entry.domain,
         {
@@ -572,8 +609,25 @@ export function VerifyVaultPage() {
     setLoading(true);
     setRes(null);
     try {
-      const out = await verifyApiKey({ baseUrl: cleanUrl, apiKey: apiKey.trim(), model: model.trim(), protocol });
+      const out = await verifyApiKey({
+        baseUrl: cleanUrl,
+        apiKey: apiKey.trim(),
+        model: model.trim(),
+        protocol,
+        radarTicket: radarTicket || undefined,
+      });
       setRes(out);
+      if (out.welfare_webhook) {
+        setRadarWebhook((prev) => mergeRadarWebhook(prev, out.welfare_webhook));
+        if (out.welfare_webhook.delivered) {
+          showToast(
+            out.welfare_webhook.already_unlocked
+              ? "✓ 该公益黑卡账号已完成 L2 + 海外体验金解锁"
+              : "✓ 已异步解锁公益黑卡 L2 + 海外体验金！",
+            5200,
+          );
+        }
+      }
       const snap = {
         ok: out.ok,
         elapsedMs: out.elapsedMs,
@@ -908,6 +962,48 @@ export function VerifyVaultPage() {
           )}
         </div>
       </div>
+
+      {/* Welfare Radar Ticket Status Banner */}
+      {(radarTicket || radarWebhook) && (
+        <div
+          id="v-receipt-banner"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-[13px] ${
+            radarWebhook?.sent && radarWebhook.delivered
+              ? "border-emerald-300 bg-emerald-50/90 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+              : radarWebhook?.sent && !radarWebhook.delivered
+                ? "border-amber-300 bg-amber-50/90 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                : "border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-200"
+          }`}
+        >
+          <div className="min-w-0 flex-1 font-medium">
+            {radarWebhook?.sent && radarWebhook.delivered ? (
+              radarWebhook.already_unlocked
+                ? "✓ 该公益黑卡账号已完成 L2 + 海外体验金解锁，可直接返回黑卡控制台。"
+                : "✓ 已异步解锁公益黑卡 L2 + 海外体验金！"
+            ) : radarWebhook?.sent ? (
+              `验真通过，自动回传暂超时（HTTP ${radarWebhook.http_status || "网络"}），请稍候 3 秒或刷新公益黑卡控制台确认状态。`
+            ) : (
+              "✓ 已携带公益黑卡验真凭证 · 在下方「手动录入新站」填入 free.agentied.top API Key（任选 L0 模型）测试通过后自动异步解锁（无需复制回执）"
+            )}
+          </div>
+          {radarWebhook?.sent ? (
+            <a
+              href="https://free.agentied.top/"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              返回黑卡控制台 ↗
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setManualFormOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+            >
+              展开测速面板
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Cloud Sync Account Status Strip */}
       <div
@@ -1824,6 +1920,27 @@ export function VerifyVaultPage() {
                     onChange={(e) => setModel(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
+                  {(radarTicket || baseUrl.toLowerCase().includes("free.agentied.top")) && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {FREE_STATION_L0_PRESETS.map((presetModel) => (
+                        <button
+                          key={presetModel}
+                          type="button"
+                          onClick={() => {
+                            setModel(presetModel);
+                            if (protocol === "anthropic") setProtocol("openai");
+                          }}
+                          className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            model.trim() === presetModel
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {presetModel}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">协议格式</label>
@@ -1916,6 +2033,23 @@ export function VerifyVaultPage() {
                 <div className="mt-2 rounded-lg bg-white/80 p-2.5 font-mono text-[11px] break-all dark:bg-slate-950/70">
                   {res.error || res.replyPreview}
                 </div>
+                {res.welfare_webhook?.sent && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-white/90 px-3 py-2 text-[11.5px] dark:border-emerald-900 dark:bg-slate-950/70">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                      {res.welfare_webhook.delivered
+                        ? res.welfare_webhook.already_unlocked
+                          ? "✓ 该公益黑卡账号已完成 L2 + 海外体验金解锁"
+                          : "✓ 已异步解锁公益黑卡 L2 + 海外体验金"
+                        : `验真通过，自动回传暂超时（HTTP ${res.welfare_webhook.http_status || "网络"}），请稍候 3 秒刷新公益站`}
+                    </span>
+                    <a
+                      href="https://free.agentied.top/"
+                      className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
+                    >
+                      返回黑卡控制台 ↗
+                    </a>
+                  </div>
+                )}
               </div>
             )}
           </div>

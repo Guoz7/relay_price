@@ -10,6 +10,9 @@ export interface Env {
   ADMIN_SECRET?: string;
   SHIELD_SECRET?: string;
   REVIEW_SALT?: string;
+  RADAR_WEBHOOK_SECRET?: string;
+  RADAR_RECEIPT_SECRET?: string;
+  FREE_RADAR_WEBHOOK_URL?: string;
 }
 
 export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
