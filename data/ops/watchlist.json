@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T17:04:57+00:00",
+  "generated_at": "2026-12-08T00:47:39+00:00",
   "passed": true,
   "resnap_domains": [
     "555aiapi.com",
@@ -25,24 +25,24 @@
     "weifengyun.xyz",
     "weipangai.com",
     "wowaiai.com",
-    "yuanapi.org",
-    "augmentproxy.com",
-    "api.augmentproxy.top",
-    "newapi.tumbler.cloud",
-    "tina-cooper.top",
-    "tccxy.top",
-    "api09.apiopen.com.cn",
+    "airouter.mxyhi.com",
+    "ai.comfly.org",
+    "api.cocoapi.top",
+    "apihub.hangfeizk.com",
+    "unorouter.ai",
+    "ergouapi.com",
+    "bluebirdapi.com",
+    "changhuai.ai",
+    "susu.kzyun.fun",
     "nexoapi.work",
-    "cf.rule91.wtf",
-    "pingtoken.ai",
-    "r9api.cyou",
-    "lt-api.site",
-    "newapi.deepwisdom.ai",
-    "ai.sggai.site",
-    "aipi.talilosis.site",
-    "top.qingyuntop.ai",
-    "api.gemiaude.com",
-    "code.viwo50when4.xyz"
+    "roxynode.com",
+    "xinyuntoken.com",
+    "ycapi.xyz",
+    "ai.modelyard.cc",
+    "cn.meta-api.vip",
+    "daliniu.vip",
+    "deepkey.top",
+    "openrouter.ai"
   ],
   "verdict_alerts": [
     {
@@ -133,7 +133,7 @@
       "domain": "neonfluxai.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 91.7% · 首字 3.5s · 203 tok/s · 7d 智商 1/7 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 3.4s · 150 tok/s · 7d 智商 1/7 · 真缓存命中 0%"
     },
     {
       "domain": "openqiao.com",
