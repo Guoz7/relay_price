@@ -3,6 +3,12 @@ import { ReviewCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
 import { encodeSiteToken, maskDomain, resolveDomainParam } from "../lib/shield.js";
+import {
+  isD1QuotaError,
+  querySiteDetailFromSnapshot,
+  querySiteHistoryFromSnapshot,
+  querySiteQuotesFromSnapshot,
+} from "../lib/snapshot.js";
 
 function sanitizeDeepProfile(rawJson: string): Record<string, unknown> {
   const dp = safeJsonParse<Record<string, unknown>>(rawJson, {});
@@ -92,19 +98,20 @@ siteRoutes.get("/sites/:domain", async (c) => {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   return cachedJson(c, 300, 3600, async () => {
-    const db = c.env.DB;
-    const st = await db
-      .prepare(
-        `SELECT s.*, d.topup_note, d.endpoints_json, d.tags_json, d.groups_json, d.dims_json, d.contacts_json, d.server_address, d.docs_url
-         FROM stations s
-         LEFT JOIN station_details d ON d.domain = s.domain
-         WHERE s.domain = ? LIMIT 1`,
-      )
-      .bind(dom)
-      .first<StationRow>();
-    if (!st) {
-      return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
-    }
+    try {
+      const db = c.env.DB;
+      const st = await db
+        .prepare(
+          `SELECT s.*, d.topup_note, d.endpoints_json, d.tags_json, d.groups_json, d.dims_json, d.contacts_json, d.server_address, d.docs_url
+           FROM stations s
+           LEFT JOIN station_details d ON d.domain = s.domain
+           WHERE s.domain = ? LIMIT 1`,
+        )
+        .bind(dom)
+        .first<StationRow>();
+      if (!st) {
+        return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
+      }
 
     const [flagshipQuotes, verifsRes, healthDays, reviewAgg] = await Promise.all([
       db
@@ -316,6 +323,13 @@ siteRoutes.get("/sites/:domain", async (c) => {
         avg: reviewAgg?.avg_rating != null ? Math.round(reviewAgg.avg_rating * 10) / 10 : null,
       },
     };
+    } catch (err) {
+      if (isD1QuotaError(err)) {
+        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom);
+        if (snapDetail) return snapDetail;
+      }
+      throw err;
+    }
   });
 });
 
@@ -325,13 +339,14 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   return cachedJson(c, 300, 3600, async () => {
-    const db = c.env.DB;
-    const q = (c.req.query("q") || "").trim().toLowerCase();
-    const lane = c.req.query("lane") || "all";
-    const group = c.req.query("group") || "all";
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(100, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
-    const offset = (page - 1) * pageSize;
+    try {
+      const db = c.env.DB;
+      const q = (c.req.query("q") || "").trim().toLowerCase();
+      const lane = c.req.query("lane") || "all";
+      const group = c.req.query("group") || "all";
+      const offset = (page - 1) * pageSize;
 
     const where: string[] = ["q.station_domain = ?"];
     const params: unknown[] = [dom];
@@ -377,6 +392,13 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: rows.results ?? [],
     };
+    } catch (err) {
+      if (isD1QuotaError(err)) {
+        const snapQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize);
+        if (snapQuotes) return snapQuotes;
+      }
+      throw err;
+    }
   });
 });
 
@@ -386,7 +408,8 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   return cachedJson(c, 300, 3600, async () => {
-    const db = c.env.DB;
+    try {
+      const db = c.env.DB;
     const [phRes, peersRes, changesRes] = await Promise.all([
       db
         .prepare(
@@ -451,6 +474,13 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
       peers: maskedPeers,
       recentChanges: changesRes.results ?? [],
     };
+    } catch (err) {
+      if (isD1QuotaError(err)) {
+        const snapHist = await querySiteHistoryFromSnapshot(c.env, dom);
+        if (snapHist) return snapHist;
+      }
+      throw err;
+    }
   });
 });
 
@@ -459,26 +489,38 @@ siteRoutes.get("/sites/:domain/reviews", async (c) => {
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
-  const rows = await c.env.DB.prepare(
-    `SELECT id, author_label, rating, tags_json, comment, created_at
-     FROM reviews WHERE station_domain = ? ORDER BY created_at DESC LIMIT 30`,
-  )
-    .bind(dom)
-    .all<{ id: number; author_label: string; rating: number; tags_json: string; comment: string; created_at: string }>();
+  try {
+    const rows = await c.env.DB.prepare(
+      `SELECT id, author_label, rating, tags_json, comment, created_at
+       FROM reviews WHERE station_domain = ? ORDER BY created_at DESC LIMIT 30`,
+    )
+      .bind(dom)
+      .all<{ id: number; author_label: string; rating: number; tags_json: string; comment: string; created_at: string }>();
 
-  return c.json({
-    ok: true,
-    domain: maskDomain(dom),
-    siteToken: await encodeSiteToken(dom, c.env),
-    reviews: (rows.results ?? []).map((r) => ({
-      id: r.id,
-      authorLabel: r.author_label,
-      rating: r.rating,
-      tags: safeJsonParse<string[]>(r.tags_json, []),
-      comment: r.comment,
-      createdAt: r.created_at,
-    })),
-  });
+    return c.json({
+      ok: true,
+      domain: maskDomain(dom),
+      siteToken: await encodeSiteToken(dom, c.env),
+      reviews: (rows.results ?? []).map((r) => ({
+        id: r.id,
+        authorLabel: r.author_label,
+        rating: r.rating,
+        tags: safeJsonParse<string[]>(r.tags_json, []),
+        comment: r.comment,
+        createdAt: r.created_at,
+      })),
+    });
+  } catch (err) {
+    if (isD1QuotaError(err)) {
+      return c.json({
+        ok: true,
+        domain: maskDomain(dom),
+        siteToken: await encodeSiteToken(dom, c.env),
+        reviews: [],
+      });
+    }
+    throw err;
+  }
 });
 
 siteRoutes.post("/sites/:domain/reviews", async (c) => {

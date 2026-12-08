@@ -9,6 +9,11 @@ import {
   paginationLimitJson,
   resolveDomainParam,
 } from "../lib/shield.js";
+import {
+  queryChangesFromSnapshot,
+  queryCompareFromSnapshot,
+  queryTrustFromSnapshot,
+} from "../lib/snapshot.js";
 
 export interface PriceChangeRow {
   id: number;
@@ -121,10 +126,13 @@ signalRoutes.get("/changes", async (c) => {
   }
 
   return cachedOrDirectJson(c, !authed && page <= 5, 180, 1800, async () => {
-    const db = c.env.DB;
     const type = (c.req.query("type") || "all").trim();
     const q = (c.req.query("q") || "").trim().toLowerCase();
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 30) || 30));
+    const snapChanges = await queryChangesFromSnapshot(c.env, type, q, page, pageSize);
+    if (snapChanges) return snapChanges;
+
+    const db = c.env.DB;
     const offset = (page - 1) * pageSize;
 
     const rawRes = await db
@@ -187,9 +195,12 @@ signalRoutes.get("/trust", async (c) => {
   }
 
   return cachedOrDirectJson(c, !authed && page <= 5, 300, 3600, async () => {
-    const db = c.env.DB;
     const tab = (c.req.query("tab") || "verified").trim();
     const pageSize = Math.min(60, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
+    const snapTrust = await queryTrustFromSnapshot(c.env, tab, page, pageSize);
+    if (snapTrust) return snapTrust;
+
+    const db = c.env.DB;
     const offset = (page - 1) * pageSize;
 
     const counts = await db
@@ -270,6 +281,9 @@ signalRoutes.get("/compare", async (c) => {
   }
 
   return cachedJson(c, 180, 1800, async () => {
+    const snapCompare = await queryCompareFromSnapshot(c.env, doms);
+    if (snapCompare) return snapCompare;
+
     const db = c.env.DB;
     if (!doms.length) {
       return { ok: true as const, stations: [], models: [], matrix: {} };

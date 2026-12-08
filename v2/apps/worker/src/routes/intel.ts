@@ -3,6 +3,7 @@ import { IntelSubmissionCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 import { maskDomain, resolveDomainParam } from "../lib/shield.js";
+import { getSnapshotStationByDomain, isD1QuotaError } from "../lib/snapshot.js";
 
 export const intelRoutes = new Hono<{ Bindings: Env }>();
 
@@ -27,11 +28,20 @@ intelRoutes.get("/probe-embed", async (c) => {
   if (!dom || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dom)) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
-  const exists = await c.env.DB.prepare("SELECT domain FROM stations WHERE domain = ?")
-    .bind(dom)
-    .first<{ domain: string }>();
-  if (!exists) {
-    return c.json({ ok: false, error: "station_not_found" }, 404);
+  const snapSt = await getSnapshotStationByDomain(c.env, dom);
+  if (!snapSt) {
+    try {
+      const exists = await c.env.DB.prepare("SELECT domain FROM stations WHERE domain = ?")
+        .bind(dom)
+        .first<{ domain: string }>();
+      if (!exists) {
+        return c.json({ ok: false, error: "station_not_found" }, 404);
+      }
+    } catch (err) {
+      if (!(isD1QuotaError(err) && isToken)) {
+        throw err;
+      }
+    }
   }
 
   return cachedJson(c, 1800, 7200, async () => {
@@ -163,8 +173,8 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "";
-    if (msg.includes("no such table")) {
-      return c.json({ ok: true, domain: dom, items: [], tablePending: true });
+    if (msg.includes("no such table") || isD1QuotaError(e)) {
+      return c.json({ ok: true, domain: maskDomain(dom), items: [], tablePending: msg.includes("no such table") });
     }
     throw e;
   }

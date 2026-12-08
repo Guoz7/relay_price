@@ -14,6 +14,7 @@ import {
   mintSessionCookie,
   resolveDomainParam,
 } from "../lib/shield.js";
+import { getSnapshotStationByDomain, isD1QuotaError } from "../lib/snapshot.js";
 
 const VALID_INTENTS = new Set(["visit", "register", "token", "copy_url", "open_window"]);
 
@@ -108,15 +109,30 @@ sessionAndRevealRoutes.post("/reveal", async (c) => {
     return c.json({ ok: false, error: "invalid_site_token", message: "无效的站点标识" }, 400);
   }
 
-  const row = await c.env.DB.prepare(
-    `SELECT s.domain, d.server_address
-     FROM stations s
-     LEFT JOIN station_details d ON d.domain = s.domain
-     WHERE s.domain = ?
-     LIMIT 1`,
-  )
-    .bind(domain)
-    .first<{ domain: string; server_address: string | null }>();
+  let row: { domain: string; server_address: string | null } | null = null;
+  const snapStation = await getSnapshotStationByDomain(c.env, domain);
+  if (snapStation) {
+    row = { domain: snapStation.domain, server_address: snapStation.serverAddress };
+  } else {
+    try {
+      row = await c.env.DB.prepare(
+        `SELECT s.domain, d.server_address
+         FROM stations s
+         LEFT JOIN station_details d ON d.domain = s.domain
+         WHERE s.domain = ?
+         LIMIT 1`,
+      )
+        .bind(domain)
+        .first<{ domain: string; server_address: string | null }>();
+    } catch (err) {
+      if (isD1QuotaError(err) && rawTarget.startsWith("rp_")) {
+        // Signed opaque token already proves this domain was emitted by our own server.
+        row = { domain, server_address: null };
+      } else {
+        throw err;
+      }
+    }
+  }
 
   if (!row) {
     return c.json({ ok: false, error: "station_not_found", message: "未找到对应站点" }, 404);

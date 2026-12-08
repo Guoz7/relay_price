@@ -1,0 +1,2116 @@
+import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
+import type { Env } from "../env.js";
+import { encodeSiteToken, maskDomain } from "./shield.js";
+import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
+import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
+
+const INTERNAL_ORIGIN = "https://internal.local";
+
+const LANE_NAMES = ["standard", "caveat", "welfare"] as const;
+const KIND_NAMES = ["token", "call"] as const;
+
+const FAMILY_LABELS: Record<string, string> = {
+  all: "全部品牌",
+  claude: "Anthropic",
+  deepseek: "DeepSeek",
+  gpt: "OpenAI",
+  gemini: "Google Gemini",
+  qwen: "Alibaba Qwen",
+  grok: "xAI",
+  glm: "Zhipu GLM",
+  minimax: "MiniMax",
+  kimi: "Kimi",
+};
+
+const GENERIC_BRAND_NAMES = new Set([
+  "new api",
+  "one api",
+  "new-api",
+  "one-api",
+  "api",
+  "ai",
+  "sub2api",
+  "none",
+  "null",
+  "unknown",
+  "default",
+]);
+
+export interface SnapAdSlot {
+  id: number;
+  placement: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  targetUrl: string;
+  stationDomain: string | null;
+  promoCode: string | null;
+  ctaLabel: string;
+  accent: string;
+  priority: number;
+  isActive: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  updatedAt: string;
+}
+
+export interface SnapFlagshipModel {
+  slug: string;
+  canonical: string;
+  displayName: string;
+  family: string;
+  stationCount: number;
+  officialInCny: number | null;
+  officialOutCny: number | null;
+  officialCacheCny: number | null;
+  medianMonthlyCny: number | null;
+}
+
+export type SnapChangeTuple = [
+  number,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number | null,
+  number | null,
+  number | null,
+  string,
+];
+
+export type SnapVerifTuple = [
+  string,
+  string,
+  string,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  string,
+  string | null,
+  string | null,
+  string,
+];
+
+export interface CoreSnapshot {
+  schema: number;
+  dataVersion: string;
+  updatedAt: string;
+  corpus: {
+    totalIndexed: number;
+    activeGateways: number;
+    pricedStations: number;
+    totalModels: number;
+    verifiedStations: number;
+    flaggedStations: number;
+    freeStations: number;
+  };
+  flagships: SnapFlagshipModel[];
+  families: Array<{ id: string; count: number }>;
+  adSlots: SnapAdSlot[];
+  changes: SnapChangeTuple[];
+  verifications: Record<string, SnapVerifTuple[]>;
+}
+
+export interface SnapStation {
+  idx: number;
+  domain: string;
+  domainLower: string;
+  name: string;
+  nameLower: string;
+  grade: string;
+  score: number;
+  stage: number;
+  status: string;
+  isFlagged: boolean;
+  hasFree: boolean;
+  hasWebChat: boolean;
+  hasCaveatGroups: boolean;
+  hasAnthropic: boolean;
+  flagReason: string | null;
+  uptime30d: number | null;
+  medianMs: number | null;
+  p90Ms: number | null;
+  hbStrip: string;
+  trafficRank: number | null;
+  domainAgeDays: number | null;
+  stabilityScore: number;
+  offPct: number | null;
+  cheaperPct: number | null;
+  topupPrice: number | null;
+  verifLevel: string;
+  verifTps: number | null;
+  verifTtftMs: number | null;
+  verifCacheRate: number | null;
+  modelCount: number;
+  groupCount: number;
+  cacheCoverage: number | null;
+  claudeMon: number | null;
+  claudeIn: number | null;
+  claudeOut: number | null;
+  gptMon: number | null;
+  gptIn: number | null;
+  gptOut: number | null;
+  dsMon: number | null;
+  dsIn: number | null;
+  dsOut: number | null;
+  dimsCompact: string;
+  fetchedAt: string;
+  updatedAt: string;
+  brandCluster: string | null;
+  brandKey: string;
+  reviewCount: number;
+  reviewAvg: number | null;
+  serverAddress: string | null;
+  topupNote: string | null;
+}
+
+export interface StationsSnapshot {
+  list: SnapStation[];
+  byDomain: Map<string, SnapStation>;
+}
+
+export interface SnapModel {
+  slug: string;
+  canonical: string;
+  canonicalLower: string;
+  displayName: string;
+  displayNameLower: string;
+  family: string;
+  isFlagship: number;
+  officialInCny: number | null;
+  officialOutCny: number | null;
+  officialCacheCny: number | null;
+  stationCount: number;
+  medianMonthlyCny: number | null;
+  cheapestMonthlyCny: number | null;
+  cheapestDomain: string | null;
+  recommendedDomain: string | null;
+}
+
+export interface ModelsSnapshot {
+  list: SnapModel[];
+  bySlug: Map<string, SnapModel>;
+  byCanonical: Map<string, SnapModel>;
+}
+
+export type SnapQuoteTuple = [
+  number,
+  string,
+  number,
+  number,
+  number,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number,
+];
+
+export interface MarketQuotesSnapshot {
+  slug: string;
+  rows: SnapQuoteTuple[];
+}
+
+// Per-isolate singleton cache (only populated when env.ASSETS returns 200 OK).
+let cachedCore: CoreSnapshot | null = null;
+let cachedStations: StationsSnapshot | null = null;
+let cachedModels: ModelsSnapshot | null = null;
+const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
+let cachedAssetsRef: Fetcher | null = null;
+
+function ensureAssetsContext(env: Env): Fetcher | null {
+  if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return null;
+  // In vitest, different test cases can pass different mock ASSETS instances.
+  if (cachedAssetsRef && cachedAssetsRef !== env.ASSETS) {
+    cachedCore = null;
+    cachedStations = null;
+    cachedModels = null;
+    cachedMarkets.clear();
+  }
+  cachedAssetsRef = env.ASSETS;
+  return env.ASSETS;
+}
+
+export function resetSnapshotCacheForTests(): void {
+  cachedCore = null;
+  cachedStations = null;
+  cachedModels = null;
+  cachedMarkets.clear();
+  cachedAssetsRef = null;
+}
+
+export function isD1QuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /D1_ERROR|exceeded.*limit|row read limit|write limit|quota|7500|too many/i.test(msg);
+}
+
+async function fetchInternalJson<T>(env: Env, filename: string): Promise<T | null> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return null;
+  try {
+    const req = new Request(`${INTERNAL_ORIGIN}/_internal_snap/${filename}`, { method: "GET" });
+    const resp = await assets.fetch(req);
+    if (!resp.ok) return null;
+    const ct = (resp.headers.get("content-type") || "").toLowerCase();
+    // Guard against SPA fallback returning index.html for unknown snapshot files
+    if (ct.includes("text/html")) return null;
+    return (await resp.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveBrandKey(domain: string, name: string | null, brandCluster: string | null): string {
+  const bc = (brandCluster || "").trim();
+  if (bc === "__UNBOUND__") return `d:${domain}`;
+  if (bc) return `b:${bc.toLowerCase()}`;
+  const nm = (name || "").trim();
+  const stripped = nm.replace(/^[ .\-_/|]+|[ .\-_/|]+$/g, "");
+  const nmLower = nm.toLowerCase();
+  if (
+    nm === "" ||
+    nmLower === domain.trim().toLowerCase() ||
+    stripped.length < 2 ||
+    GENERIC_BRAND_NAMES.has(nmLower) ||
+    (!nm.includes(" ") && nm.includes(".") && /^[a-z0-9.-]+$/.test(nmLower))
+  ) {
+    return `d:${domain}`;
+  }
+  return `b:${nmLower}`;
+}
+
+export async function loadCoreSnapshot(env: Env): Promise<CoreSnapshot | null> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return null;
+  if (cachedCore) return cachedCore;
+  const parsed = await fetchInternalJson<CoreSnapshot>(env, "core.json");
+  if (!parsed || !Array.isArray(parsed.flagships)) return null;
+  cachedCore = parsed;
+  return cachedCore;
+}
+
+export async function loadStationsSnapshot(env: Env): Promise<StationsSnapshot | null> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return null;
+  if (cachedStations) return cachedStations;
+  const parsed = await fetchInternalJson<{ schema: number; rows: unknown[][] }>(env, "stations.json");
+  if (!parsed || !Array.isArray(parsed.rows)) return null;
+
+  const list: SnapStation[] = new Array(parsed.rows.length);
+  const byDomain = new Map<string, SnapStation>();
+  for (let i = 0; i < parsed.rows.length; i++) {
+    const r = parsed.rows[i]!;
+    const domain = String(r[0] || "");
+    const name = String(r[1] || domain);
+    const flags = Number(r[6] || 0);
+    const brandCluster = r[37] ? String(r[37]) : null;
+    const srv = r[40] ? String(r[40]) : null;
+    const st: SnapStation = {
+      idx: i,
+      domain,
+      domainLower: domain.toLowerCase(),
+      name,
+      nameLower: name.toLowerCase(),
+      grade: String(r[2] || "C"),
+      score: Number(r[3] || 0),
+      stage: Number(r[4] || 1),
+      status: String(r[5] || "active"),
+      isFlagged: (flags & 1) !== 0,
+      hasFree: (flags & 2) !== 0,
+      hasWebChat: (flags & 4) !== 0,
+      hasCaveatGroups: (flags & 8) !== 0,
+      hasAnthropic: (flags & 16) !== 0,
+      flagReason: r[7] ? String(r[7]) : null,
+      uptime30d: r[8] != null ? Number(r[8]) : null,
+      medianMs: r[9] != null ? Number(r[9]) : null,
+      p90Ms: r[10] != null ? Number(r[10]) : null,
+      hbStrip: String(r[11] || "............"),
+      trafficRank: r[12] != null ? Number(r[12]) : null,
+      domainAgeDays: r[13] != null ? Number(r[13]) : null,
+      stabilityScore: Number(r[14] ?? 100),
+      offPct: r[15] != null ? Number(r[15]) : null,
+      cheaperPct: r[16] != null ? Number(r[16]) : null,
+      topupPrice: r[17] != null ? Number(r[17]) : null,
+      verifLevel: String(r[18] || "L0"),
+      verifTps: r[19] != null ? Number(r[19]) : null,
+      verifTtftMs: r[20] != null ? Number(r[20]) : null,
+      verifCacheRate: r[21] != null ? Number(r[21]) : null,
+      modelCount: Number(r[22] || 0),
+      groupCount: Number(r[23] || 1),
+      cacheCoverage: r[24] != null ? Number(r[24]) : null,
+      claudeMon: r[25] != null ? Number(r[25]) : null,
+      claudeIn: r[26] != null ? Number(r[26]) : null,
+      claudeOut: r[27] != null ? Number(r[27]) : null,
+      gptMon: r[28] != null ? Number(r[28]) : null,
+      gptIn: r[29] != null ? Number(r[29]) : null,
+      gptOut: r[30] != null ? Number(r[30]) : null,
+      dsMon: r[31] != null ? Number(r[31]) : null,
+      dsIn: r[32] != null ? Number(r[32]) : null,
+      dsOut: r[33] != null ? Number(r[33]) : null,
+      dimsCompact: String(r[34] || "50,50,50,50,50,50,50"),
+      fetchedAt: String(r[35] || ""),
+      updatedAt: String(r[36] || ""),
+      brandCluster,
+      brandKey: resolveBrandKey(domain, name, brandCluster),
+      reviewCount: Number(r[38] || 0),
+      reviewAvg: r[39] != null ? Number(r[39]) : null,
+      serverAddress: srv,
+      topupNote: r[41] ? String(r[41]) : null,
+    };
+    list[i] = st;
+    byDomain.set(st.domainLower, st);
+  }
+  cachedStations = { list, byDomain };
+  return cachedStations;
+}
+
+export async function loadModelsSnapshot(env: Env): Promise<ModelsSnapshot | null> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return null;
+  if (cachedModels) return cachedModels;
+  const parsed = await fetchInternalJson<{ schema: number; rows: unknown[][] }>(env, "models.json");
+  if (!parsed || !Array.isArray(parsed.rows)) return null;
+
+  const list: SnapModel[] = new Array(parsed.rows.length);
+  const bySlug = new Map<string, SnapModel>();
+  const byCanonical = new Map<string, SnapModel>();
+  for (let i = 0; i < parsed.rows.length; i++) {
+    const r = parsed.rows[i]!;
+    const slug = String(r[0] || "");
+    const canonical = String(r[1] || slug);
+    const displayName = String(r[2] || canonical);
+    const m: SnapModel = {
+      slug,
+      canonical,
+      canonicalLower: canonical.toLowerCase(),
+      displayName,
+      displayNameLower: displayName.toLowerCase(),
+      family: String(r[3] || "other"),
+      isFlagship: Number(r[4] || 0),
+      officialInCny: r[5] != null ? Number(r[5]) : null,
+      officialOutCny: r[6] != null ? Number(r[6]) : null,
+      officialCacheCny: r[7] != null ? Number(r[7]) : null,
+      stationCount: Number(r[8] || 0),
+      medianMonthlyCny: r[9] != null ? Number(r[9]) : null,
+      cheapestMonthlyCny: r[10] != null ? Number(r[10]) : null,
+      cheapestDomain: r[11] ? String(r[11]) : null,
+      recommendedDomain: r[12] ? String(r[12]) : null,
+    };
+    list[i] = m;
+    bySlug.set(slug.toLowerCase(), m);
+    byCanonical.set(m.canonicalLower, m);
+  }
+  cachedModels = { list, bySlug, byCanonical };
+  return cachedModels;
+}
+
+export async function loadMarketQuotesSnapshot(env: Env, slug: string): Promise<MarketQuotesSnapshot | null> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return null;
+  const clean = slug.trim().toLowerCase();
+  if (!/^[a-z0-9._-]+$/.test(clean)) return null;
+  const hit = cachedMarkets.get(clean);
+  if (hit) return hit;
+  const parsed = await fetchInternalJson<MarketQuotesSnapshot>(env, `market-${clean}.json`);
+  if (!parsed || !Array.isArray(parsed.rows)) return null;
+  cachedMarkets.set(clean, parsed);
+  return parsed;
+}
+
+function cmpNumNullsLast(a: number | null, b: number | null, dir: "ASC" | "DESC"): number {
+  const aNull = a == null || !Number.isFinite(a);
+  const bNull = b == null || !Number.isFinite(b);
+  if (aNull && bNull) return 0;
+  if (aNull) return 1;
+  if (bNull) return -1;
+  return dir === "ASC" ? a - b : b - a;
+}
+
+function warnRank(s: SnapStation): number {
+  if (s.verifLevel === "L2!") return 2;
+  if ((s.uptime30d ?? 100) < 85 || s.stabilityScore < 60 || s.grade === "D") return 1;
+  return 0;
+}
+
+function parseOptNum(v: string | undefined): number | null {
+  if (v == null || v.trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup", "speed", "traffic"]);
+
+interface MarketCandidate {
+  s: SnapStation;
+  groupName: string;
+  groupRatio: number;
+  lane: string;
+  kind: string;
+  inputCny: number | null;
+  outputCny: number | null;
+  cacheCny: number | null;
+  callCny: number | null;
+  monthlyCny: number | null;
+  savingsPct: number | null;
+  isFree: boolean;
+  pickKey: number;
+  mirrorCount: number;
+}
+
+function compareMarketCandidates(a: MarketCandidate, b: MarketCandidate, sort: string, dir: "ASC" | "DESC"): number {
+  const wrDiff = warnRank(a.s) - warnRank(b.s);
+  const scoreTie = () => b.s.score - a.s.score || a.s.domain.localeCompare(b.s.domain);
+
+  if (sort === "price") {
+    const aPrice = a.monthlyCny ?? a.callCny;
+    const bPrice = b.monthlyCny ?? b.callCny;
+    if ((aPrice == null) !== (bPrice == null)) return aPrice == null ? 1 : -1;
+    if ((a.monthlyCny != null) !== (b.monthlyCny != null)) return a.monthlyCny != null ? -1 : 1;
+    if (aPrice != null && bPrice != null && aPrice !== bPrice) {
+      return dir === "ASC" ? aPrice - bPrice : bPrice - aPrice;
+    }
+    return wrDiff || scoreTie();
+  }
+  if (sort === "input") return cmpNumNullsLast(a.inputCny, b.inputCny, dir) || wrDiff || scoreTie();
+  if (sort === "output") return cmpNumNullsLast(a.outputCny, b.outputCny, dir) || wrDiff || scoreTie();
+  if (sort === "cache") return cmpNumNullsLast(a.cacheCny, b.cacheCny, dir) || wrDiff || scoreTie();
+  if (sort === "topup") return cmpNumNullsLast(a.s.topupPrice, b.s.topupPrice, dir) || wrDiff || scoreTie();
+  if (sort === "speed") {
+    const aSpd = a.s.verifTtftMs ?? a.s.medianMs;
+    const bSpd = b.s.verifTtftMs ?? b.s.medianMs;
+    return cmpNumNullsLast(aSpd, bSpd, dir) || wrDiff || scoreTie();
+  }
+  if (sort === "uptime" || sort === "hb") {
+    return (
+      cmpNumNullsLast(a.s.uptime30d, b.s.uptime30d, dir) ||
+      cmpNumNullsLast(a.s.medianMs, b.s.medianMs, "ASC") ||
+      wrDiff ||
+      a.s.domain.localeCompare(b.s.domain)
+    );
+  }
+  if (sort === "models") {
+    const d = dir === "ASC" ? a.s.modelCount - b.s.modelCount : b.s.modelCount - a.s.modelCount;
+    return d || wrDiff || scoreTie();
+  }
+  if (sort === "value") {
+    if (wrDiff) return wrDiff;
+    const calcVal = (c: MarketCandidate) =>
+      c.s.score * 0.72 +
+      Math.max(0, (1.2 - Math.min(2.0, Math.max(0.08, (c.monthlyCny ?? 133) / 133))) * 32) -
+      (c.s.hasCaveatGroups ? 4 : 0);
+    const av = calcVal(a);
+    const bv = calcVal(b);
+    if (av !== bv) return dir === "ASC" ? av - bv : bv - av;
+    return scoreTie();
+  }
+  if (sort === "traffic") return cmpNumNullsLast(a.s.trafficRank, b.s.trafficRank, dir) || wrDiff || scoreTie();
+
+  // Default: score / recommend
+  if (wrDiff) return wrDiff;
+  if (a.s.score !== b.s.score) return dir === "ASC" ? a.s.score - b.s.score : b.s.score - a.s.score;
+  return (a.s.trafficRank ?? 99999999) - (b.s.trafficRank ?? 99999999) || a.s.domain.localeCompare(b.s.domain);
+}
+
+/**
+ * Serves `/api/v1/market` completely from in-memory internal snapshots (0 D1 reads)
+ * for all flagship models covered by `market-<slug>.json`. Returns `null` if the requested
+ * model is not in the snapshot bundle so the route can fall back to D1.
+ */
+export async function queryMarketFromSnapshot(
+  env: Env,
+  query: Record<string, string | undefined>,
+  page: number,
+  pageSize: number,
+): Promise<Record<string, unknown> | null> {
+  const core = await loadCoreSnapshot(env);
+  if (!core) return null;
+
+  const requestedModel = (query.model || core.flagships[0]?.slug || "claude-sonnet-5-5").trim().toLowerCase();
+  const activeFlagship =
+    core.flagships.find((f) => f.slug.toLowerCase() === requestedModel || f.canonical.toLowerCase() === requestedModel) ??
+    (!query.model ? core.flagships[0] : undefined);
+
+  if (!activeFlagship) return null;
+
+  const [stations, mSnap] = await Promise.all([
+    loadStationsSnapshot(env),
+    loadMarketQuotesSnapshot(env, activeFlagship.slug),
+  ]);
+  if (!stations || !mSnap) return null;
+
+  const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
+  const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
+
+  const sort = (query.sort || "score").trim().toLowerCase();
+  const rawDir = (query.dir || "").trim().toLowerCase();
+  const dir: "ASC" | "DESC" =
+    rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
+
+  const budget = query.budget || "";
+  const rawLane = (query.lane || "standard").trim().toLowerCase();
+  const lane = rawLane === "all" || rawLane === "caveat" || rawLane === "welfare" ? rawLane : "standard";
+  const rawKind = (query.kind || "token").trim().toLowerCase();
+  const kind = rawKind === "call" || rawKind === "all" ? rawKind : "token";
+
+  const minPrice = parseOptNum(query.minPrice);
+  const maxPrice = parseOptNum(query.maxPrice);
+  const maxInput = parseOptNum(query.maxInput);
+  const maxOutput = parseOptNum(query.maxOutput);
+  const maxCache = parseOptNum(query.maxCache);
+  const maxTopup = parseOptNum(query.maxTopup);
+
+  const onlyVerified = query.onlyVerified === "1";
+  const onlyFree = query.onlyFree === "1";
+  const onlyWeb = query.onlyWeb === "1";
+  const onlyClean = query.onlyClean === "1";
+  const onlyCache = query.onlyCache === "1";
+  const onlyClaudeCode = query.onlyClaudeCode === "1";
+  const dedup = query.dedup !== "0";
+  const q = (query.q || "").trim().toLowerCase();
+
+  // Single pass over compact quote tuples:
+  // 1) Collect KPI distinct station stats (matching lane/kind before user sub-filters)
+  // 2) Collect marquee best-per-station quotes (standard token non-L2!)
+  // 3) Collect filtered best-per-station candidates
+  const kpiSeen = new Set<number>();
+  let kpiVerified = 0;
+  let kpiFree = 0;
+  let topTraffic: { name: string; rank: number } | null = null;
+
+  const marqueeBest = new Map<number, { s: SnapStation; mon: number; sav: number | null; inCny: number | null; outCny: number | null }>();
+  const perStationBest = new Map<number, MarketCandidate>();
+
+  for (let i = 0; i < mSnap.rows.length; i++) {
+    const row = mSnap.rows[i]!;
+    const sIdx = row[0];
+    const s = stations.list[sIdx];
+    if (!s || s.status !== "active" || s.isFlagged) continue;
+
+    const rLane = LANE_NAMES[row[3]] ?? "standard";
+    const rKind = KIND_NAMES[row[4]] ?? "token";
+    const inCny = row[5];
+    const outCny = row[6];
+    const cacheCny = row[7];
+    const callCny = row[8];
+    const monCny = row[9];
+    const savPct = row[10];
+    const isFree = row[11] === 1;
+
+    // Top traffic standard station
+    if (rLane === "standard" && s.trafficRank != null) {
+      if (!topTraffic || s.trafficRank < topTraffic.rank) {
+        topTraffic = { name: s.name, rank: s.trafficRank };
+      }
+    }
+
+    // Marquee candidate (standard token with monthlyCny, non-L2!)
+    if (rLane === "standard" && rKind === "token" && monCny != null && s.verifLevel !== "L2!") {
+      const prevM = marqueeBest.get(sIdx);
+      if (!prevM || monCny < prevM.mon) {
+        marqueeBest.set(sIdx, { s, mon: monCny, sav: savPct, inCny, outCny });
+      }
+    }
+
+    // KPI scope check
+    const matchesKpiLane = lane === "all" || rLane === lane;
+    const matchesKpiKind =
+      kind === "token"
+        ? rKind === "token" && monCny != null
+        : kind === "call"
+          ? rKind === "call" && callCny != null
+          : (rKind === "token" && monCny != null) || (rKind === "call" && callCny != null);
+
+    if (matchesKpiLane && matchesKpiKind && !kpiSeen.has(sIdx)) {
+      kpiSeen.add(sIdx);
+      if (s.verifLevel === "L2+" || s.verifLevel === "L4+") kpiVerified++;
+      if (s.hasFree) kpiFree++;
+    }
+
+    // Full query filters
+    if (onlyClean) {
+      if (rLane !== "standard" || s.hasCaveatGroups) continue;
+    } else if (!matchesKpiLane) {
+      continue;
+    }
+    if (!matchesKpiKind) continue;
+    if (onlyVerified && s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
+    if (onlyFree && !s.hasFree) continue;
+    if (onlyWeb && !s.hasWebChat) continue;
+    if (onlyCache && cacheCny == null) continue;
+    if (onlyClaudeCode && !s.hasAnthropic) continue;
+    if (minPrice !== null && (monCny == null || monCny < minPrice)) continue;
+    if (maxPrice !== null && (monCny == null || monCny > maxPrice)) continue;
+    if (maxInput !== null && (inCny == null || inCny > maxInput)) continue;
+    if (maxOutput !== null && (outCny == null || outCny > maxOutput)) continue;
+    if (maxCache !== null && (cacheCny == null || cacheCny > maxCache)) continue;
+    if (maxTopup !== null && (s.topupPrice == null || s.topupPrice > maxTopup)) continue;
+    if (budget === "m10" && (monCny == null || monCny > 10)) continue;
+    if (budget === "m30" && (monCny == null || monCny > 30)) continue;
+    if (budget === "m60" && (monCny == null || monCny > 60)) continue;
+    if (budget === "d30" && (savPct == null || savPct < 70)) continue;
+    if (budget === "d50" && (savPct == null || savPct < 50)) continue;
+    if (q && !s.domainLower.includes(q) && !s.nameLower.includes(q)) continue;
+
+    const pickKey =
+      sort === "input"
+        ? (inCny ?? 999999999)
+        : sort === "output"
+          ? (outCny ?? 999999999)
+          : sort === "cache"
+            ? (cacheCny ?? 999999999)
+            : (monCny ?? callCny ?? inCny ?? 999999999);
+
+    const prev = perStationBest.get(sIdx);
+    if (!prev || pickKey < prev.pickKey) {
+      perStationBest.set(sIdx, {
+        s,
+        groupName: row[1],
+        groupRatio: row[2] ?? 1,
+        lane: rLane,
+        kind: rKind,
+        inputCny: inCny,
+        outputCny: outCny,
+        cacheCny,
+        callCny,
+        monthlyCny: monCny,
+        savingsPct: savPct,
+        isFree,
+        pickKey,
+        mirrorCount: 1,
+      });
+    }
+  }
+
+  let ranked: MarketCandidate[];
+  if (dedup) {
+    const byBrand = new Map<string, MarketCandidate[]>();
+    for (const c of perStationBest.values()) {
+      const list = byBrand.get(c.s.brandKey);
+      if (list) list.push(c);
+      else byBrand.set(c.s.brandKey, [c]);
+    }
+    ranked = [];
+    for (const grp of byBrand.values()) {
+      if (grp.length > 1) {
+        grp.sort((a, b) => compareMarketCandidates(a, b, sort, dir));
+      }
+      const winner = grp[0]!;
+      winner.mirrorCount = grp.length;
+      ranked.push(winner);
+    }
+  } else {
+    ranked = Array.from(perStationBest.values());
+  }
+
+  ranked.sort((a, b) => compareMarketCandidates(a, b, sort, dir));
+
+  const total = ranked.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const offset = (page - 1) * pageSize;
+  const pageSlice = ranked.slice(offset, offset + pageSize);
+
+  // Build marquee candidates
+  const marqueeScored = Array.from(marqueeBest.values())
+    .map((m) => {
+      const unstable = (m.s.uptime30d ?? 100) < 85 || m.s.stabilityScore < 60 || m.s.grade === "D" ? 1 : 0;
+      const verifBonus = m.s.verifLevel === "L4+" ? 16 : m.s.verifLevel === "L2+" ? 10 : 0;
+      const upBonus =
+        m.s.uptime30d != null
+          ? m.s.uptime30d >= 99
+            ? 5
+            : m.s.uptime30d >= 95
+              ? 2
+              : 0
+          : -3;
+      const trBonus =
+        m.s.trafficRank != null
+          ? m.s.trafficRank <= 50000
+            ? 6
+            : m.s.trafficRank <= 250000
+              ? 3
+              : 0
+          : 0;
+      const priceBonus = Math.max(0, (1.2 - Math.min(2.0, Math.max(0.05, m.mon / safePlan))) * 18);
+      const rankScore = m.s.score * 0.7 + verifBonus + upBonus + trBonus + priceBonus - (m.s.hasCaveatGroups ? 3 : 0);
+      return { m, unstable, rankScore };
+    })
+    .sort(
+      (a, b) =>
+        a.unstable - b.unstable ||
+        b.rankScore - a.rankScore ||
+        b.m.s.score - a.m.s.score ||
+        (a.m.s.trafficRank ?? 99999999) - (b.m.s.trafficRank ?? 99999999) ||
+        a.m.s.domain.localeCompare(b.m.s.domain),
+    )
+    .slice(0, 160)
+    .map(({ m }) => ({
+      domain: m.s.domain,
+      name: m.s.name,
+      score: m.s.score,
+      grade: m.s.grade,
+      verif_level: m.s.verifLevel,
+      uptime_30d: m.s.uptime30d,
+      median_ms: m.s.medianMs,
+      topup_price: m.s.topupPrice,
+      has_free: m.s.hasFree ? 1 : 0,
+      model_count: m.s.modelCount,
+      brand_cluster: m.s.brandCluster,
+      monthly_cny: m.mon,
+      savings_pct: m.sav,
+      input_cny: m.inCny,
+      output_cny: m.outCny,
+    }));
+
+  const rawDeals = core.changes
+    .filter((ch) => ch[5] === "down" && ch[6] != null && ch[7] != null && ch[8] != null && ch[6] > 0 && ch[7] > 0 && ch[7] < ch[6] && ch[8] < -5)
+    .slice(0, 120)
+    .map((ch) => ({
+      station_domain: ch[1],
+      station_name: ch[2],
+      model_slug: ch[3],
+      model_name: ch[4],
+      old_in_cny: ch[6],
+      new_in_cny: ch[7],
+      pct_delta: ch[8],
+      occurred_at: ch[9],
+    }));
+
+  const [rows, marqueeStations, recentDeals] = await Promise.all([
+    Promise.all(
+      pageSlice.map(async (r) => {
+        const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
+        const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
+        const siteToken = await encodeSiteToken(r.s.domain, env);
+        const maskedDomain = maskDomain(r.s.domain);
+        return {
+          domain: maskedDomain,
+          siteToken,
+          domainMasked: maskedDomain,
+          name: r.s.name,
+          grade: r.s.grade,
+          score: r.s.score,
+          verifLevel: r.s.verifLevel,
+          isFlagged: r.s.isFlagged,
+          uptime30d: r.s.uptime30d,
+          medianMs: r.s.medianMs,
+          hbStrip: r.s.hbStrip,
+          trafficRank: r.s.trafficRank,
+          domainAgeDays: r.s.domainAgeDays,
+          modelCount: r.s.modelCount,
+          groupCount: r.s.groupCount,
+          hasFree: r.s.hasFree,
+          hasWebChat: r.s.hasWebChat,
+          hasCaveatGroups: r.s.hasCaveatGroups,
+          hasAnthropic: r.s.hasAnthropic,
+          topupPrice: r.s.topupPrice,
+          cacheCoverage: r.s.cacheCoverage,
+          mirrorCount: dedup ? r.mirrorCount : 1,
+          mirrorDomains: [] as string[],
+          verifTps: r.s.verifTps,
+          verifTtftMs: r.s.verifTtftMs,
+          verifCacheRate: r.s.verifCacheRate,
+          dims,
+          reviewCount: r.s.reviewCount,
+          reviewAvg: r.s.reviewAvg,
+          quote: {
+            modelSlug: activeFlagship.slug,
+            groupName: r.groupName,
+            groupRatio: r.groupRatio,
+            lane: r.lane,
+            kind: r.kind,
+            inputCny: r.inputCny,
+            outputCny: r.outputCny,
+            cacheCny: r.cacheCny,
+            callCny: r.callCny,
+            monthlyCny: r.monthlyCny,
+            savingsPct: safeSav,
+            isFree: r.isFree,
+          },
+        };
+      }),
+    ),
+    Promise.all(
+      dedupeMarqueeStations(marqueeScored, safePlan).map(async (m) => ({
+        ...m,
+        siteToken: await encodeSiteToken(m.domain, env),
+        domain: maskDomain(m.domain),
+      })),
+    ),
+    Promise.all(
+      dedupeRecentDeals(rawDeals).map(async (d) => ({
+        ...d,
+        siteToken: await encodeSiteToken(d.stationDomain, env),
+        stationDomain: maskDomain(d.stationDomain),
+      })),
+    ),
+  ]);
+
+  const famMap = new Map(core.families.map((x) => [x.id, x.count]));
+  const families = ["all", "claude", "deepseek", "gpt", "gemini", "qwen", "grok", "glm", "minimax", "kimi"].map(
+    (id) => ({
+      id,
+      label: FAMILY_LABELS[id] || id,
+      count: id === "all" ? core.corpus.totalModels : (famMap.get(id) ?? 0),
+    }),
+  );
+
+  return {
+    ok: true as const,
+    model: activeFlagship,
+    flagships: core.flagships,
+    families,
+    kpis: {
+      totalMatched: kpiSeen.size || total,
+      medianMonthlyCny: activeFlagship.medianMonthlyCny,
+      medianSavingsPct: savingsPct(activeFlagship.medianMonthlyCny, safePlan),
+      topTrafficName: topTraffic?.name ?? null,
+      topTrafficRank: topTraffic?.rank ?? null,
+      verifiedCount: kpiVerified,
+      freeCount: kpiFree,
+      flaggedCount: core.corpus.flaggedStations,
+    },
+    corpus: {
+      totalIndexed: core.corpus.totalIndexed,
+      activeGateways: core.corpus.activeGateways,
+      pricedStations: core.corpus.pricedStations,
+      totalModels: core.corpus.totalModels,
+      verifiedStations: core.corpus.verifiedStations,
+      flaggedStations: core.corpus.flaggedStations,
+    },
+    pagination: { page, pageSize, total, totalPages },
+    rows,
+    marqueeStations,
+    recentDeals,
+    updatedAt: core.updatedAt || null,
+  };
+}
+
+/**
+ * Serves `/api/v1/market/row-detail` (L2 progressive price disclosure) from snapshots for flagship models.
+ */
+export async function queryMarketRowDetailFromSnapshot(
+  env: Env,
+  domain: string,
+  rawModel: string,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+
+  const st = stations.byDomain.get(domain.toLowerCase());
+  if (!st) return null;
+
+  const targetLower = rawModel.trim().toLowerCase();
+  const flagship = core.flagships.find(
+    (f) => f.slug.toLowerCase() === targetLower || f.canonical.toLowerCase() === targetLower,
+  );
+  if (!flagship) return null;
+
+  const mSnap = await loadMarketQuotesSnapshot(env, flagship.slug);
+  if (!mSnap) return null;
+
+  const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
+  const laneOrder: Record<string, number> = { standard: 0, caveat: 1, welfare: 2 };
+
+  const quotes = mSnap.rows
+    .filter((r) => r[0] === st.idx)
+    .map((r) => {
+      const lane = LANE_NAMES[r[3]] ?? "standard";
+      const kind = KIND_NAMES[r[4]] ?? "token";
+      const mon = r[9];
+      return {
+        groupName: r[1],
+        groupRatio: r[2] ?? 1,
+        lane,
+        kind,
+        inputCny: r[5],
+        outputCny: r[6],
+        cacheCny: r[7],
+        callCny: r[8],
+        monthlyCny: mon,
+        savingsPct: clampPaidSavingsPct(r[10], mon, planCny),
+        isFree: r[11] === 1,
+        isAnomaly: false,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (laneOrder[a.lane] ?? 3) - (laneOrder[b.lane] ?? 3) ||
+        (a.monthlyCny ?? a.callCny ?? a.inputCny ?? 999999) - (b.monthlyCny ?? b.callCny ?? b.inputCny ?? 999999),
+    );
+
+  // Build mirror cluster siblings from stations snapshot
+  const isClustered = st.brandKey.startsWith("b:");
+  const mirrorStations = isClustered
+    ? stations.list
+        .filter((x) => x.status === "active" && !x.isFlagged && x.brandKey === st.brandKey)
+        .sort((a, b) => (a.domain === st.domain ? -1 : b.domain === st.domain ? 1 : b.score - a.score))
+        .slice(0, 20)
+    : [st];
+
+  const minMonByIdx = new Map<number, number>();
+  for (const r of mSnap.rows) {
+    if (r[4] === 0 && r[9] != null) {
+      const cur = minMonByIdx.get(r[0]);
+      if (cur == null || r[9] < cur) minMonByIdx.set(r[0], r[9]);
+    }
+  }
+
+  const [siteToken, mirrors] = await Promise.all([
+    encodeSiteToken(st.domain, env),
+    Promise.all(
+      mirrorStations.map(async (m) => ({
+        domain: maskDomain(m.domain),
+        siteToken: await encodeSiteToken(m.domain, env),
+        name: m.name,
+        score: m.score,
+        uptime30d: m.uptime30d,
+        medianMs: m.medianMs,
+        monthlyCny: minMonByIdx.get(m.idx) ?? null,
+      })),
+    ),
+  ]);
+
+  const maskedDomain = maskDomain(st.domain);
+  return {
+    ok: true as const,
+    domain: maskedDomain,
+    siteToken,
+    modelSlug: flagship.slug,
+    station: {
+      domain: maskedDomain,
+      siteToken,
+      name: st.name,
+      topupPrice: st.topupPrice,
+      topupNote: st.topupNote,
+      offPct: st.offPct,
+      hasAnthropic: st.hasAnthropic,
+      cacheCoverage: st.cacheCoverage,
+      verifCacheRate: st.verifCacheRate,
+    },
+    official: {
+      inCny: flagship.officialInCny,
+      outCny: flagship.officialOutCny,
+      cacheCny: flagship.officialCacheCny,
+    },
+    quotes,
+    groups: quotes.map((q) => ({ name: q.groupName, ratio: q.groupRatio, selectable: true })),
+    mirrors,
+    priceHistory: [] as Array<{ day: string; price: number }>,
+  };
+}
+
+function buildEasyRatingSnap(r: SnapStation): { stars: number; label: string; tone: "ok" | "blue" | "warn" | "bad"; hint: string } {
+  const isProbed = r.verifLevel === "L2+" || r.verifLevel === "L4+";
+  const isUnstable = (r.uptime30d != null && r.uptime30d < 92) || r.stabilityScore < 75;
+  const isSlow = (r.medianMs != null && r.medianMs > 3000) || (r.verifTtftMs != null && r.verifTtftMs > 3000);
+  if (isProbed && !isUnstable) {
+    if (isSlow) {
+      return { stars: 3.6, label: "实测偏慢", tone: "warn", hint: "虽有外部真伪核验，但近期响应超过 3 秒，建议先小额试用" };
+    }
+    const fastBonus = r.verifTtftMs != null && r.verifTtftMs <= 1500 ? 0.2 : 0;
+    const scaleBonus = r.trafficRank != null && r.trafficRank <= 500_000 ? 0.1 : 0;
+    const cleanBonus = !r.hasCaveatGroups ? 0.1 : 0;
+    const stars = Math.min(
+      4.9,
+      Math.max(4.4, Math.round((4.3 + Math.max(0, r.score - 70) * 0.025 + fastBonus + scaleBonus + cleanBonus) * 10) / 10),
+    );
+    return { stars, label: "实测靠谱", tone: "ok", hint: "已通过真实对话实测，近期在线率与响应速度均达标" };
+  }
+  if (isUnstable) {
+    return { stars: 2.9, label: "近期波动", tone: "bad", hint: "近期出现掉线或大幅涨价记录，建议先小额试用" };
+  }
+  if (r.hasCaveatGroups) {
+    const base = r.trafficRank && r.trafficRank <= 500_000 ? 3.9 : 3.6;
+    return {
+      stars: isSlow ? Math.max(3.1, base - 0.3) : base,
+      label: "留意分组",
+      tone: "warn",
+      hint: "含低价特惠或逆向分组，下单前务必核对所选分组",
+    };
+  }
+  if (r.trafficRank && r.trafficRank <= 500_000 && !isSlow) {
+    return { stars: 4.3, label: "热门老牌", tone: "blue", hint: "公网访问规模较大且近期稳定，但尚未完成独立真伪实测" };
+  }
+  if (isSlow) {
+    return { stars: 3.4, label: "响应偏慢", tone: "warn", hint: "巡检延迟偏高，日常重度对话可能卡顿" };
+  }
+  const stars = Math.min(4.2, Math.max(3.4, Math.round((3.2 + r.score * 0.011) * 10) / 10));
+  return { stars, label: "正常可用", tone: "blue", hint: "基于 30 天公开巡检与价目透明度评估，建议带 Key 实测后再大额充值" };
+}
+
+function lbRecommendTier(s: SnapStation): number {
+  const isVer = s.verifLevel === "L2+" || s.verifLevel === "L4+";
+  if (
+    isVer &&
+    s.score >= 70 &&
+    (s.uptime30d ?? 100) >= 95 &&
+    (s.medianMs ?? 1500) <= 2500 &&
+    (s.verifTtftMs ?? 1500) <= 2500 &&
+    s.modelCount >= 30 &&
+    !s.hasCaveatGroups &&
+    (s.claudeMon ?? 99) >= 8 &&
+    (s.gptMon ?? 99) >= 5
+  ) {
+    return 0;
+  }
+  if (
+    s.score >= 70 &&
+    (s.uptime30d ?? 0) >= 97 &&
+    (s.medianMs ?? 2000) <= 2500 &&
+    s.modelCount >= 30 &&
+    !s.hasCaveatGroups &&
+    (s.claudeMon ?? 99) >= 8 &&
+    (s.gptMon ?? 99) >= 5
+  ) {
+    return 1;
+  }
+  if (s.score >= 66 && (s.uptime30d ?? 0) >= 95 && (s.medianMs ?? 2500) <= 3000 && s.modelCount >= 25) {
+    return 2;
+  }
+  return 3;
+}
+
+const LB_LOWER_BETTER = new Set(["scale", "claude", "gpt", "deepseek", "topup", "speed"]);
+
+/**
+ * Serves `/api/v1/leaderboard` completely from in-memory snapshots (0 D1 reads).
+ */
+export async function queryLeaderboardFromSnapshot(
+  env: Env,
+  query: Record<string, string | undefined>,
+  tier: "priced" | "verified" | "gateway" | "flagged",
+  page: number,
+  pageSize: number,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+
+  const sort = (query.sort || "recommend").trim().toLowerCase();
+  const rawDir = (query.dir || "").trim().toLowerCase();
+  const dir: "ASC" | "DESC" =
+    rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : LB_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
+
+  const maxClaude = parseOptNum(query.maxClaude);
+  const maxGpt = parseOptNum(query.maxGpt);
+  const maxDs = parseOptNum(query.maxDs);
+  const maxTopup = parseOptNum(query.maxTopup);
+  const onlyVerified = query.onlyVerified === "1";
+  const onlyClean = query.onlyClean === "1";
+  const onlyFree = query.onlyFree === "1";
+  const onlyClaudeCode = query.onlyClaudeCode === "1";
+  const onlyCache = query.onlyCache === "1";
+  const q = (query.q || "").trim().toLowerCase();
+
+  let pricedTotal = 0;
+  let rankedScaleCnt = 0;
+  let cacheReadyCnt = 0;
+  let stableCnt = 0;
+
+  const filtered: SnapStation[] = [];
+  for (const s of stations.list) {
+    const isPricedActive =
+      s.status === "active" && !s.isFlagged && (s.claudeMon != null || s.gptMon != null || s.dsMon != null);
+    if (isPricedActive) {
+      pricedTotal++;
+      if (s.trafficRank != null) rankedScaleCnt++;
+      if ((s.cacheCoverage ?? 0) >= 60 || (s.verifCacheRate ?? 0) >= 0.5) cacheReadyCnt++;
+      if ((s.uptime30d ?? 0) >= 98 && (s.medianMs ?? 9999) <= 2500) stableCnt++;
+    }
+
+    if (tier === "verified") {
+      if ((s.status !== "active" && s.status !== "gateway") || s.isFlagged) continue;
+      if (s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
+    } else if (tier === "gateway") {
+      if ((s.status !== "active" && s.status !== "gateway") || s.isFlagged) continue;
+      if (s.claudeMon != null || s.gptMon != null || s.dsMon != null) continue;
+    } else if (tier === "flagged") {
+      if (!s.isFlagged) continue;
+    } else {
+      if (!isPricedActive) continue;
+    }
+
+    if (onlyVerified && s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
+    if (onlyClean && s.hasCaveatGroups) continue;
+    if (onlyFree && !s.hasFree) continue;
+    if (onlyClaudeCode && !s.hasAnthropic) continue;
+    if (onlyCache && !((s.verifCacheRate ?? 0) >= 0.5 || (s.cacheCoverage ?? 0) >= 60)) continue;
+    if (maxClaude !== null && (s.claudeMon == null || s.claudeMon > maxClaude)) continue;
+    if (maxGpt !== null && (s.gptMon == null || s.gptMon > maxGpt)) continue;
+    if (maxDs !== null && (s.dsMon == null || s.dsMon > maxDs)) continue;
+    if (maxTopup !== null && (s.topupPrice == null || s.topupPrice > maxTopup)) continue;
+    if (q && !s.domainLower.includes(q) && !s.nameLower.includes(q)) continue;
+
+    if (sort === "scale" && s.trafficRank == null) continue;
+    if (sort === "claude" && (s.claudeMon == null || s.claudeMon < 2.0)) continue;
+    if (sort === "gpt" && (s.gptMon == null || s.gptMon < 1.0)) continue;
+    if (sort === "deepseek" && (s.dsMon == null || s.dsMon < 0.2)) continue;
+    if (sort === "topup" && s.topupPrice == null) continue;
+
+    filtered.push(s);
+  }
+
+  filtered.sort((a, b) => {
+    const tie = () => b.score - a.score || a.domain.localeCompare(b.domain);
+    if (sort === "scale") return cmpNumNullsLast(a.trafficRank, b.trafficRank, dir) || tie();
+    if (sort === "claude") return cmpNumNullsLast(a.claudeMon, b.claudeMon, dir) || tie();
+    if (sort === "gpt") return cmpNumNullsLast(a.gptMon, b.gptMon, dir) || tie();
+    if (sort === "deepseek") return cmpNumNullsLast(a.dsMon, b.dsMon, dir) || tie();
+    if (sort === "topup") return cmpNumNullsLast(a.topupPrice, b.topupPrice, dir) || tie();
+    if (sort === "cache") {
+      const aHas = a.verifCacheRate != null || a.cacheCoverage != null;
+      const bHas = b.verifCacheRate != null || b.cacheCoverage != null;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      return (
+        cmpNumNullsLast(a.verifCacheRate != null ? a.verifCacheRate * 100 : -1, b.verifCacheRate != null ? b.verifCacheRate * 100 : -1, dir) ||
+        cmpNumNullsLast(a.cacheCoverage ?? -1, b.cacheCoverage ?? -1, dir) ||
+        tie()
+      );
+    }
+    if (sort === "models") return (dir === "ASC" ? a.modelCount - b.modelCount : b.modelCount - a.modelCount) || tie();
+    if (sort === "uptime") {
+      return (
+        cmpNumNullsLast(a.uptime30d, b.uptime30d, dir) ||
+        (a.medianMs ?? 999999) - (b.medianMs ?? 999999) ||
+        tie()
+      );
+    }
+    if (sort === "speed") return cmpNumNullsLast(a.verifTtftMs ?? a.medianMs, b.verifTtftMs ?? b.medianMs, dir) || tie();
+    if (sort === "score") {
+      return (
+        (dir === "ASC" ? a.score - b.score : b.score - a.score) ||
+        (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999) ||
+        a.domain.localeCompare(b.domain)
+      );
+    }
+    if (sort === "verified") {
+      const aV = a.verifLevel === "L2+" || a.verifLevel === "L4+";
+      const bV = b.verifLevel === "L2+" || b.verifLevel === "L4+";
+      if (dir === "ASC") {
+        return (aV ? 0 : 1) - (bV ? 0 : 1) || (a.verifTps ?? 0) - (b.verifTps ?? 0) || a.score - b.score || a.domain.localeCompare(b.domain);
+      }
+      const aRank = aV && (a.medianMs ?? 1500) <= 3000 ? 0 : aV ? 1 : 2;
+      const bRank = bV && (b.medianMs ?? 1500) <= 3000 ? 0 : bV ? 1 : 2;
+      return aRank - bRank || (b.verifTps ?? 0) - (a.verifTps ?? 0) || tie();
+    }
+
+    // Default: recommend
+    if (dir === "ASC") {
+      return (
+        a.score - b.score ||
+        a.modelCount - b.modelCount ||
+        (b.trafficRank ?? 99999999) - (a.trafficRank ?? 99999999) ||
+        a.domain.localeCompare(b.domain)
+      );
+    }
+    const ta = lbRecommendTier(a);
+    const tb = lbRecommendTier(b);
+    if (ta !== tb) return ta - tb;
+    const pa = a.trafficRank != null && a.trafficRank <= 500000 ? 0 : 1;
+    const pb = b.trafficRank != null && b.trafficRank <= 500000 ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return (
+      b.score - a.score ||
+      b.modelCount - a.modelCount ||
+      (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999) ||
+      a.domain.localeCompare(b.domain)
+    );
+  });
+
+  const gatewayOnlyCount = Math.max(0, core.corpus.activeGateways - core.corpus.pricedStations);
+  const total =
+    tier === "gateway" && !q && !onlyVerified && !onlyClean && !onlyFree && !onlyClaudeCode && !onlyCache
+      ? Math.max(filtered.length, gatewayOnlyCount)
+      : filtered.length;
+  const offset = (page - 1) * pageSize;
+  const pageSlice = filtered.slice(offset, offset + pageSize);
+
+  const maskedRows = await Promise.all(
+    pageSlice.map(async (r) => {
+      const siteToken = await encodeSiteToken(r.domain, env);
+      const masked = maskDomain(r.domain);
+      return {
+        domain: masked,
+        siteToken,
+        domainMasked: masked,
+        name: r.name,
+        grade: r.grade,
+        score: r.score,
+        easyRating: buildEasyRatingSnap(r),
+        verifLevel: r.verifLevel,
+        verifTps: r.verifTps,
+        verifTtftMs: r.verifTtftMs,
+        verifCacheRate: r.verifCacheRate,
+        cacheCoverage: r.cacheCoverage,
+        uptime30d: r.uptime30d,
+        medianMs: r.medianMs,
+        stabilityScore: r.stabilityScore,
+        trafficRank: r.trafficRank,
+        topupPrice: r.topupPrice,
+        offPct: r.offPct,
+        modelCount: r.modelCount,
+        groupCount: r.groupCount,
+        hasFree: r.hasFree,
+        hasWebChat: r.hasWebChat,
+        hasCaveatGroups: r.hasCaveatGroups,
+        hasAnthropic: r.hasAnthropic,
+        dims: (r.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50),
+        reviewCount: r.reviewCount,
+        reviewAvg: r.reviewAvg,
+        claude: r.claudeMon != null ? { mon: r.claudeMon, inCny: r.claudeIn, outCny: r.claudeOut } : null,
+        gpt: r.gptMon != null ? { mon: r.gptMon, inCny: r.gptIn, outCny: r.gptOut } : null,
+        deepseek: r.dsMon != null ? { mon: r.dsMon, inCny: r.dsIn, outCny: r.dsOut } : null,
+      };
+    }),
+  );
+
+  return {
+    ok: true as const,
+    updatedAt: core.updatedAt || null,
+    tier,
+    summary: {
+      totalIndexed: core.corpus.totalIndexed,
+      gatewayOnlyCount,
+      flaggedCount: core.corpus.flaggedStations,
+      totalStations: pricedTotal || core.corpus.pricedStations,
+      verifiedCount: core.corpus.verifiedStations,
+      rankedScaleCount: rankedScaleCnt,
+      cacheReadyCount: cacheReadyCnt,
+      stableCount: stableCnt,
+    },
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    rows: maskedRows,
+  };
+}
+
+/**
+ * Serves `/api/v1/models` completely from `models.json` (0 D1 reads).
+ */
+export async function queryModelsFromSnapshot(
+  env: Env,
+  query: Record<string, string | undefined>,
+  page: number,
+  pageSize: number,
+): Promise<Record<string, unknown> | null> {
+  const [core, mSnap] = await Promise.all([loadCoreSnapshot(env), loadModelsSnapshot(env)]);
+  if (!core || !mSnap) return null;
+
+  const family = (query.family || "all").trim().toLowerCase();
+  const sort = (query.sort || "popular").trim().toLowerCase();
+  const q = (query.q || "").trim().toLowerCase();
+  const maxMonthly = parseOptNum(query.maxMonthly);
+  const minStations = parseOptNum(query.minStations);
+
+  const filtered = mSnap.list.filter((m) => {
+    if (family !== "all" && m.family !== family) return false;
+    if (q && !m.canonicalLower.includes(q) && !m.displayNameLower.includes(q) && !m.slug.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (maxMonthly !== null) {
+      const ref = m.medianMonthlyCny ?? m.cheapestMonthlyCny;
+      if (ref == null || ref > maxMonthly) return false;
+    }
+    if (minStations !== null && m.stationCount < Math.floor(minStations)) return false;
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    const tie = () => b.stationCount - a.stationCount || a.canonical.localeCompare(b.canonical);
+    if (sort === "cheapest") return cmpNumNullsLast(a.cheapestMonthlyCny, b.cheapestMonthlyCny, "ASC") || tie();
+    if (sort === "median_asc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "ASC") || tie();
+    if (sort === "median_desc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "DESC") || tie();
+    if (sort === "official_asc") return cmpNumNullsLast(a.officialInCny, b.officialInCny, "ASC") || tie();
+    return b.isFlagship - a.isFlagship || tie();
+  });
+
+  const total = filtered.length;
+  const offset = (page - 1) * pageSize;
+  const rows = filtered.slice(offset, offset + pageSize).map((m) => ({
+    slug: m.slug,
+    canonical: m.canonical,
+    display_name: m.displayName,
+    family: m.family,
+    is_flagship: m.isFlagship,
+    official_in_cny: m.officialInCny,
+    official_out_cny: m.officialOutCny,
+    official_cache_cny: m.officialCacheCny,
+    station_count: m.stationCount,
+    median_monthly_cny: m.medianMonthlyCny,
+    cheapest_monthly_cny: m.cheapestMonthlyCny,
+    cheapest_domain: m.cheapestDomain ? maskDomain(m.cheapestDomain) : null,
+    recommended_domain: m.recommendedDomain ? maskDomain(m.recommendedDomain) : null,
+  }));
+
+  const families = [{ id: "all", count: core.corpus.totalModels }, ...core.families];
+  return {
+    ok: true as const,
+    families,
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    rows,
+  };
+}
+
+/**
+ * Serves `/api/v1/models/:slug` from snapshots for flagship models (0 D1 reads), or
+ * returns metadata-only fallback if `allowFallbackOnly` is true (e.g. when D1 is quota-exceeded).
+ */
+export async function queryModelDetailFromSnapshot(
+  env: Env,
+  slug: string,
+  query: Record<string, string | undefined>,
+  page: number,
+  pageSize: number,
+  allowMetadataFallback = false,
+): Promise<Record<string, unknown> | null> {
+  const [mCatalog, stations] = await Promise.all([loadModelsSnapshot(env), loadStationsSnapshot(env)]);
+  if (!mCatalog || !stations) return null;
+
+  const clean = slug.trim().toLowerCase();
+  const model = mCatalog.bySlug.get(clean) ?? mCatalog.byCanonical.get(clean);
+  if (!model) {
+    return allowMetadataFallback ? { ok: false, error: "model_not_found", slug: clean } : null;
+  }
+
+  const mQuotes = await loadMarketQuotesSnapshot(env, model.slug);
+  if (!mQuotes) {
+    if (!allowMetadataFallback) return null;
+    return {
+      ok: true as const,
+      model: {
+        slug: model.slug,
+        canonical: model.canonical,
+        display_name: model.displayName,
+        family: model.family,
+        is_flagship: model.isFlagship,
+        official_in_cny: model.officialInCny,
+        official_out_cny: model.officialOutCny,
+        official_cache_cny: model.officialCacheCny,
+        station_count: model.stationCount,
+        median_monthly_cny: model.medianMonthlyCny,
+        cheapest_monthly_cny: model.cheapestMonthlyCny,
+      },
+      pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
+      rows: [],
+      degradedMode: "snapshot_only",
+    };
+  }
+
+  const sort = (query.sort || "price").trim().toLowerCase();
+  const rawDir = (query.dir || "").trim().toLowerCase();
+  const dir: "ASC" | "DESC" = rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : sort === "score" ? "DESC" : "ASC";
+  const rawLane = (query.lane || "all").trim().toLowerCase();
+  const lane = rawLane === "standard" || rawLane === "caveat" || rawLane === "welfare" ? rawLane : "all";
+  const rawKind = (query.kind || "all").trim().toLowerCase();
+  const kind = rawKind === "token" || rawKind === "call" ? rawKind : "all";
+  const maxInput = parseOptNum(query.maxInput);
+  const maxOutput = parseOptNum(query.maxOutput);
+  const maxMonthly = parseOptNum(query.maxMonthly);
+  const onlyClean = query.onlyClean === "1";
+  const onlyVerified = query.onlyVerified === "1";
+
+  const bestPerStation = new Map<
+    number,
+    {
+      s: SnapStation;
+      group_name: string;
+      lane: string;
+      kind: string;
+      input_cny: number | null;
+      output_cny: number | null;
+      cache_cny: number | null;
+      call_cny: number | null;
+      monthly_cny: number | null;
+      savings_pct: number | null;
+      pick: number;
+    }
+  >();
+
+  for (const r of mQuotes.rows) {
+    const s = stations.list[r[0]];
+    if (!s || s.status !== "active" || s.isFlagged) continue;
+    const rLane = LANE_NAMES[r[3]] ?? "standard";
+    const rKind = KIND_NAMES[r[4]] ?? "token";
+    if (onlyClean && (rLane !== "standard" || s.hasCaveatGroups)) continue;
+    if (!onlyClean && lane !== "all" && rLane !== lane) continue;
+    if (kind === "token" && (rKind !== "token" || r[9] == null)) continue;
+    if (kind === "call" && (rKind !== "call" || r[8] == null)) continue;
+    if (kind === "all" && !((rKind === "token" && r[9] != null) || (rKind === "call" && r[8] != null))) continue;
+    if (maxInput !== null && (r[5] == null || r[5] > maxInput)) continue;
+    if (maxOutput !== null && (r[6] == null || r[6] > maxOutput)) continue;
+    if (maxMonthly !== null && (r[9] == null || r[9] > maxMonthly)) continue;
+    if (onlyVerified && s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
+
+    const pick =
+      sort === "input"
+        ? (r[5] ?? 999999999)
+        : sort === "output"
+          ? (r[6] ?? 999999999)
+          : sort === "cache"
+            ? (r[7] ?? 999999999)
+            : (r[9] ?? r[8] ?? r[5] ?? 999999999);
+    const prev = bestPerStation.get(r[0]);
+    if (!prev || pick < prev.pick) {
+      bestPerStation.set(r[0], {
+        s,
+        group_name: r[1],
+        lane: rLane,
+        kind: rKind,
+        input_cny: r[5],
+        output_cny: r[6],
+        cache_cny: r[7],
+        call_cny: r[8],
+        monthly_cny: r[9],
+        savings_pct: r[10],
+        pick,
+      });
+    }
+  }
+
+  const list = Array.from(bestPerStation.values());
+  list.sort((a, b) => {
+    const tie = () => b.s.score - a.s.score || a.s.domain.localeCompare(b.s.domain);
+    if (sort === "score") return (dir === "ASC" ? a.s.score - b.s.score : b.s.score - a.s.score) || cmpNumNullsLast(a.monthly_cny, b.monthly_cny, "ASC") || a.s.domain.localeCompare(b.s.domain);
+    if (sort === "speed") return cmpNumNullsLast(a.s.verifTtftMs ?? a.s.medianMs, b.s.verifTtftMs ?? b.s.medianMs, dir) || tie();
+    if (sort === "input") return cmpNumNullsLast(a.input_cny, b.input_cny, dir) || tie();
+    if (sort === "output") return cmpNumNullsLast(a.output_cny, b.output_cny, dir) || tie();
+    if (sort === "cache") return cmpNumNullsLast(a.cache_cny, b.cache_cny, dir) || tie();
+    return cmpNumNullsLast(a.monthly_cny ?? a.call_cny, b.monthly_cny ?? b.call_cny, dir) || tie();
+  });
+
+  const total = list.length;
+  const offset = (page - 1) * pageSize;
+  const maskedRows = await Promise.all(
+    list.slice(offset, offset + pageSize).map(async (item) => ({
+      domain: maskDomain(item.s.domain),
+      siteToken: await encodeSiteToken(item.s.domain, env),
+      name: item.s.name,
+      grade: item.s.grade,
+      score: item.s.score,
+      uptime_30d: item.s.uptime30d,
+      median_ms: item.s.medianMs,
+      hb_strip: item.s.hbStrip,
+      verif_level: item.s.verifLevel,
+      traffic_rank: item.s.trafficRank,
+      domain_age_days: item.s.domainAgeDays,
+      has_caveat_groups: item.s.hasCaveatGroups ? 1 : 0,
+      group_name: item.group_name,
+      lane: item.lane,
+      kind: item.kind,
+      input_cny: item.input_cny,
+      output_cny: item.output_cny,
+      cache_cny: item.cache_cny,
+      call_cny: item.call_cny,
+      monthly_cny: item.monthly_cny,
+      savings_pct: item.savings_pct,
+    })),
+  );
+
+  return {
+    ok: true as const,
+    model: {
+      slug: model.slug,
+      canonical: model.canonical,
+      display_name: model.displayName,
+      family: model.family,
+      is_flagship: model.isFlagship,
+      official_in_cny: model.officialInCny,
+      official_out_cny: model.officialOutCny,
+      official_cache_cny: model.officialCacheCny,
+      station_count: model.stationCount,
+      median_monthly_cny: model.medianMonthlyCny,
+      cheapest_monthly_cny: model.cheapestMonthlyCny,
+    },
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    rows: maskedRows,
+  };
+}
+
+/**
+ * Serves `/api/v1/changes` completely from `core.json` (0 D1 reads).
+ */
+export async function queryChangesFromSnapshot(
+  env: Env,
+  type: string,
+  q: string,
+  page: number,
+  pageSize: number,
+): Promise<Record<string, unknown> | null> {
+  const core = await loadCoreSnapshot(env);
+  if (!core) return null;
+
+  const rawRows: PriceChangeRow[] = core.changes.map((c) => ({
+    id: c[0],
+    station_domain: c[1],
+    station_name: c[2],
+    model_slug: c[3],
+    model_name: c[4],
+    change_type: c[5],
+    old_in_cny: c[6],
+    new_in_cny: c[7],
+    pct_delta: c[8],
+    occurred_at: c[9],
+  }));
+
+  const merged = dedupeAndFilterPriceChanges(rawRows);
+  let down = 0;
+  let up = 0;
+  let nw = 0;
+  for (const r of merged) {
+    if (r.change_type === "down") down++;
+    else if (r.change_type === "up") up++;
+    else if (r.change_type === "new") nw++;
+  }
+
+  const filtered = merged.filter((r) => {
+    if ((type === "up" || type === "down" || type === "new") && r.change_type !== type) return false;
+    if (q) {
+      return (
+        r.station_domain.toLowerCase().includes(q) ||
+        r.station_name.toLowerCase().includes(q) ||
+        r.model_name.toLowerCase().includes(q) ||
+        r.model_slug.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const total = filtered.length;
+  const offset = (page - 1) * pageSize;
+  const maskedRows = await Promise.all(
+    filtered.slice(offset, offset + pageSize).map(async (r) => ({
+      ...r,
+      station_domain: maskDomain(r.station_domain),
+      siteToken: await encodeSiteToken(r.station_domain, env),
+    })),
+  );
+
+  return {
+    ok: true as const,
+    counts: { down, up, new: nw },
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    rows: maskedRows,
+  };
+}
+
+/**
+ * Serves `/api/v1/trust` completely from `stations.json` + `core.json` (0 D1 reads).
+ */
+export async function queryTrustFromSnapshot(
+  env: Env,
+  tab: string,
+  page: number,
+  pageSize: number,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+
+  const list = stations.list.filter((s) => {
+    if (tab === "flagged") return s.isFlagged;
+    if (tab === "free") return s.status === "active" && !s.isFlagged && s.hasFree;
+    return s.status === "active" && !s.isFlagged && (s.verifLevel === "L2+" || s.verifLevel === "L4+");
+  });
+
+  if (tab === "flagged") {
+    list.sort(
+      (a, b) =>
+        (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1) ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    );
+  } else {
+    list.sort(
+      (a, b) =>
+        b.score - a.score || (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999) || a.domain.localeCompare(b.domain),
+    );
+  }
+
+  const total = list.length;
+  const offset = (page - 1) * pageSize;
+  const maskedRows = await Promise.all(
+    list.slice(offset, offset + pageSize).map(async (s) => ({
+      domain: maskDomain(s.domain),
+      siteToken: await encodeSiteToken(s.domain, env),
+      name: s.name,
+      grade: s.grade,
+      score: s.score,
+      status: s.status,
+      is_flagged: s.isFlagged ? 1 : 0,
+      flag_reason: s.flagReason,
+      uptime_30d: s.uptime30d,
+      median_ms: s.medianMs,
+      hb_strip: s.hbStrip,
+      traffic_rank: s.trafficRank,
+      domain_age_days: s.domainAgeDays,
+      off_pct: s.offPct,
+      verif_level: s.verifLevel,
+      verif_tps: s.verifTps,
+      verif_ttft_ms: s.verifTtftMs,
+      verif_cache_rate: s.verifCacheRate,
+      has_free: s.hasFree ? 1 : 0,
+      has_web_chat: s.hasWebChat ? 1 : 0,
+      model_count: s.modelCount,
+      group_count: s.groupCount,
+    })),
+  );
+
+  return {
+    ok: true as const,
+    tab,
+    counts: {
+      verified: core.corpus.verifiedStations,
+      flagged: core.corpus.flaggedStations,
+      free: core.corpus.freeStations,
+    },
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    rows: maskedRows,
+  };
+}
+
+/**
+ * Serves `/api/v1/search` completely from `models.json` + `stations.json` (0 D1 reads).
+ */
+export async function querySearchFromSnapshot(
+  env: Env,
+  q: string,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations, models] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadModelsSnapshot(env),
+  ]);
+  if (!core || !stations || !models) return null;
+
+  const clean = q.trim().toLowerCase();
+  const matchedModels = !clean
+    ? core.flagships.slice(0, 8).map((m) => ({
+        slug: m.slug,
+        canonical: m.canonical,
+        display_name: m.displayName,
+        family: m.family,
+        station_count: m.stationCount,
+        median_monthly_cny: m.medianMonthlyCny,
+      }))
+    : models.list
+        .filter((m) => m.canonicalLower.includes(clean) || m.displayNameLower.includes(clean))
+        .slice(0, 10)
+        .map((m) => ({
+          slug: m.slug,
+          canonical: m.canonical,
+          display_name: m.displayName,
+          family: m.family,
+          station_count: m.stationCount,
+          median_monthly_cny: m.medianMonthlyCny,
+        }));
+
+  const matchedStations = !clean
+    ? stations.list
+        .filter((s) => s.status === "active" && !s.isFlagged)
+        .slice(0, 8)
+    : stations.list
+        .filter((s) => s.status === "active" && (s.domainLower.includes(clean) || s.nameLower.includes(clean)))
+        .sort((a, b) => (a.isFlagged ? 1 : 0) - (b.isFlagged ? 1 : 0) || b.score - a.score)
+        .slice(0, 10);
+
+  const maskedStations = await Promise.all(
+    matchedStations.map(async (s) => ({
+      domain: maskDomain(s.domain),
+      siteToken: await encodeSiteToken(s.domain, env),
+      name: s.name,
+      grade: s.grade,
+      score: s.score,
+      uptime_30d: s.uptime30d,
+      traffic_rank: s.trafficRank,
+    })),
+  );
+
+  return {
+    ok: true as const,
+    models: matchedModels,
+    stations: maskedStations,
+  };
+}
+
+/**
+ * Serves `/api/v1/compare` completely from `stations.json` + flagship quotes (0 D1 reads).
+ */
+export async function queryCompareFromSnapshot(
+  env: Env,
+  doms: string[],
+): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+  if (!doms.length) return { ok: true as const, stations: [], models: [], matrix: {} };
+
+  const selected = doms
+    .map((d) => stations.byDomain.get(d.toLowerCase()))
+    .filter((s): s is SnapStation => Boolean(s));
+  if (!selected.length) return null;
+
+  const tokenByDom = new Map<string, string>();
+  await Promise.all(
+    selected.map(async (s) => {
+      tokenByDom.set(s.domain, await encodeSiteToken(s.domain, env));
+    }),
+  );
+
+  const flagships = core.flagships.slice(0, 6);
+  const idxSet = new Set(selected.map((s) => s.idx));
+  const matrix: Record<string, Record<string, unknown>> = {};
+
+  await Promise.all(
+    flagships.map(async (f) => {
+      const mq = await loadMarketQuotesSnapshot(env, f.slug);
+      if (!mq) return;
+      for (const r of mq.rows) {
+        if (!idxSet.has(r[0]) || r[3] !== 0) continue; // standard lane only
+        const st = stations.list[r[0]]!;
+        const key = tokenByDom.get(st.domain)!;
+        if (!matrix[f.slug]) matrix[f.slug] = {};
+        const prev = matrix[f.slug]![key] as { monthlyCny: number | null; inputCny: number | null; outputCny: number | null; savingsPct: number | null } | undefined;
+        if (!prev || (r[9] != null && (prev.monthlyCny == null || r[9] < prev.monthlyCny))) {
+          matrix[f.slug]![key] = {
+            monthlyCny: r[9],
+            inputCny: r[5],
+            outputCny: r[6],
+            savingsPct: r[10],
+          };
+        }
+      }
+    }),
+  );
+
+  return {
+    ok: true as const,
+    stations: selected.map((s) => ({
+      domain: maskDomain(s.domain),
+      siteToken: tokenByDom.get(s.domain)!,
+      name: s.name,
+      grade: s.grade,
+      score: s.score,
+      uptime_30d: s.uptime30d,
+      median_ms: s.medianMs,
+      traffic_rank: s.trafficRank,
+      domain_age_days: s.domainAgeDays,
+      stability_score: s.stabilityScore,
+      off_pct: s.offPct,
+      verif_level: s.verifLevel,
+      has_free: s.hasFree ? 1 : 0,
+      has_web_chat: s.hasWebChat ? 1 : 0,
+      has_caveat_groups: s.hasCaveatGroups ? 1 : 0,
+      model_count: s.modelCount,
+      group_count: s.groupCount,
+    })),
+    models: flagships.map((f) => ({
+      slug: f.slug,
+      canonical: f.canonical,
+      display_name: f.displayName,
+      official_in_cny: f.officialInCny,
+      official_out_cny: f.officialOutCny,
+    })),
+    matrix,
+  };
+}
+
+/**
+ * Fallback for `/api/v1/sites/:domain` when D1 is unavailable (0 D1 reads).
+ */
+export async function querySiteDetailFromSnapshot(env: Env, domain: string): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+  const st = stations.byDomain.get(domain.toLowerCase());
+  if (!st) return { ok: false, error: "station_not_found", domain: maskDomain(domain) };
+
+  const flagshipQuotes: Array<{
+    modelSlug: string;
+    canonical: string;
+    displayName: string;
+    groupName: string;
+    inputCny: number | null;
+    outputCny: number | null;
+    cacheCny: number | null;
+    monthlyCny: number | null;
+    savingsPct: number | null;
+  }> = [];
+
+  for (const f of core.flagships) {
+    const mq = await loadMarketQuotesSnapshot(env, f.slug);
+    if (!mq) continue;
+    let best: SnapQuoteTuple | null = null;
+    for (const r of mq.rows) {
+      if (r[0] !== st.idx || r[3] !== 0 || r[4] !== 0) continue;
+      if (!best || (r[9] ?? 999999) < (best[9] ?? 999999)) best = r;
+    }
+    if (best) {
+      flagshipQuotes.push({
+        modelSlug: f.slug,
+        canonical: f.canonical,
+        displayName: f.displayName,
+        groupName: best[1],
+        inputCny: best[5],
+        outputCny: best[6],
+        cacheCny: best[7],
+        monthlyCny: best[9],
+        savingsPct: best[10],
+      });
+    }
+  }
+
+  if (flagshipQuotes.length === 0) {
+    if (st.claudeMon != null) {
+      flagshipQuotes.push({
+        modelSlug: "claude-sonnet-5-5",
+        canonical: "claude-sonnet-5-5",
+        displayName: "Claude 旗舰",
+        groupName: "default",
+        inputCny: st.claudeIn,
+        outputCny: st.claudeOut,
+        cacheCny: null,
+        monthlyCny: st.claudeMon,
+        savingsPct: null,
+      });
+    }
+    if (st.gptMon != null) {
+      flagshipQuotes.push({
+        modelSlug: "gpt-6-astra",
+        canonical: "gpt-6-astra",
+        displayName: "GPT 旗舰",
+        groupName: "default",
+        inputCny: st.gptIn,
+        outputCny: st.gptOut,
+        cacheCny: null,
+        monthlyCny: st.gptMon,
+        savingsPct: null,
+      });
+    }
+    if (st.dsMon != null) {
+      flagshipQuotes.push({
+        modelSlug: "deepseek-v4.1-flash",
+        canonical: "deepseek-v4.1-flash",
+        displayName: "DeepSeek 旗舰",
+        groupName: "default",
+        inputCny: st.dsIn,
+        outputCny: st.dsOut,
+        cacheCny: null,
+        monthlyCny: st.dsMon,
+        savingsPct: null,
+      });
+    }
+  }
+
+  const verifs = (core.verifications[st.domain] ?? []).map((v) => ({
+    tier: v[0],
+    verdict: v[1],
+    modelSlug: v[2],
+    uptime24h: v[3],
+    ttftMs: v[4],
+    tps: v[5],
+    cacheHitRate: v[6],
+    iqPassed: v[7],
+    iqTotal: v[8],
+    sourceName: v[9],
+    summary: v[10],
+    proofUrl: v[11],
+    verifiedAt: v[12],
+  }));
+
+  const siteToken = await encodeSiteToken(st.domain, env);
+  const maskedDomain = maskDomain(st.domain);
+
+  return {
+    ok: true as const,
+    station: {
+      domain: maskedDomain,
+      siteToken,
+      isDomainMasked: true,
+      name: st.name,
+      score: st.score,
+      grade: st.grade,
+      stage: st.stage,
+      status: st.status,
+      isFlagged: st.isFlagged,
+      flagReason: st.flagReason,
+      uptime30d: st.uptime30d,
+      medianMs: st.medianMs,
+      p90Ms: st.p90Ms,
+      hbStrip: st.hbStrip,
+      trafficRank: st.trafficRank,
+      domainAgeDays: st.domainAgeDays,
+      stabilityScore: st.stabilityScore,
+      offPct: st.offPct,
+      cheaperPct: st.cheaperPct,
+      topupPrice: st.topupPrice,
+      topupNote: st.topupNote,
+      verifLevel: st.verifLevel,
+      verifTps: st.verifTps,
+      verifTtftMs: st.verifTtftMs,
+      verifCacheRate: st.verifCacheRate,
+      modelCount: st.modelCount,
+      groupCount: st.groupCount,
+      hasFree: st.hasFree,
+      hasWebChat: st.hasWebChat,
+      hasCaveatGroups: st.hasCaveatGroups,
+      endpoints: [] as string[],
+      tags: [] as string[],
+      groups: [] as unknown[],
+      dims: [] as unknown[],
+      deepProfile: {},
+      serverAddress: null,
+      docsUrl: null,
+      fetchedAt: st.fetchedAt,
+    },
+    flagshipQuotes,
+    latestVerification: verifs[0] ?? null,
+    verifications: verifs,
+    recentHealthDays: [],
+    reviewSummary: { count: st.reviewCount, avg: st.reviewAvg },
+  };
+}
+
+/**
+ * Fallback for `/api/v1/sites/:domain/quotes` when D1 is unavailable (0 D1 reads).
+ */
+export async function querySiteQuotesFromSnapshot(
+  env: Env,
+  domain: string,
+  page: number,
+  pageSize: number,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+  const st = stations.byDomain.get(domain.toLowerCase());
+  const rows: Array<Record<string, unknown>> = [];
+  if (st) {
+    for (const f of core.flagships) {
+      const mq = await loadMarketQuotesSnapshot(env, f.slug);
+      if (!mq) continue;
+      for (const r of mq.rows) {
+        if (r[0] !== st.idx) continue;
+        rows.push({
+          model_slug: f.slug,
+          canonical: f.canonical,
+          display_name: f.displayName,
+          family: f.family,
+          lane: LANE_NAMES[r[3]] ?? "standard",
+          group_name: r[1],
+          group_ratio: r[2],
+          kind: KIND_NAMES[r[4]] ?? "token",
+          input_cny: r[5],
+          output_cny: r[6],
+          cache_cny: r[7],
+          call_cny: r[8],
+          monthly_cny: r[9],
+          savings_pct: r[10],
+          is_free: r[11],
+          is_anomaly: 0,
+        });
+      }
+    }
+  }
+  const total = rows.length;
+  const offset = (page - 1) * pageSize;
+  return {
+    ok: true as const,
+    domain: maskDomain(domain),
+    siteToken: await encodeSiteToken(domain, env),
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    rows: rows.slice(offset, offset + pageSize),
+  };
+}
+
+/**
+ * Fallback for `/api/v1/sites/:domain/history` when D1 is unavailable (0 D1 reads).
+ */
+export async function querySiteHistoryFromSnapshot(env: Env, domain: string): Promise<Record<string, unknown> | null> {
+  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  if (!core || !stations) return null;
+  const st = stations.byDomain.get(domain.toLowerCase());
+  const peers = st
+    ? await Promise.all(
+        stations.list
+          .filter((s) => s.status === "active" && !s.isFlagged && s.domain !== st.domain && Math.abs(s.score - st.score) <= 10)
+          .sort(
+            (a, b) =>
+              Math.abs(a.score - st.score) - Math.abs(b.score - st.score) ||
+              (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999),
+          )
+          .slice(0, 5)
+          .map(async (p) => ({
+            domain: maskDomain(p.domain),
+            siteToken: await encodeSiteToken(p.domain, env),
+            name: p.name,
+            grade: p.grade,
+            score: p.score,
+            off_pct: p.offPct,
+            uptime_30d: p.uptime30d,
+            median_ms: p.medianMs,
+            domain_age_days: p.domainAgeDays,
+            stability_score: p.stabilityScore,
+            traffic_rank: p.trafficRank,
+          })),
+      )
+    : [];
+
+  const recentChanges = core.changes
+    .filter((c) => c[1].toLowerCase() === domain.toLowerCase())
+    .slice(0, 12)
+    .map((c) => ({
+      model_slug: c[3],
+      model_name: c[4],
+      change_type: c[5],
+      old_in_cny: c[6],
+      new_in_cny: c[7],
+      pct_delta: c[8],
+      occurred_at: c[9],
+    }));
+
+  return {
+    ok: true as const,
+    domain: maskDomain(domain),
+    siteToken: await encodeSiteToken(domain, env),
+    priceSeries: [],
+    peers,
+    recentChanges,
+  };
+}
+
+/**
+ * Returns active ads from `core.json` filtered by schedule & optional placement.
+ */
+export async function getAdsFromSnapshot(env: Env, placement?: string): Promise<SnapAdSlot[] | null> {
+  const core = await loadCoreSnapshot(env);
+  if (!core) return null;
+  const nowMs = Date.now();
+  return core.adSlots.filter((s) => {
+    if (!s.isActive) return false;
+    if (placement && s.placement !== placement) return false;
+    if (s.startsAt && Date.parse(s.startsAt) > nowMs) return false;
+    if (s.endsAt && Date.parse(s.endsAt) < nowMs) return false;
+    return true;
+  });
+}
+
+export async function getSnapshotStationByDomain(env: Env, domain: string): Promise<SnapStation | null> {
+  const stations = await loadStationsSnapshot(env);
+  if (!stations) return null;
+  return stations.byDomain.get(domain.toLowerCase()) ?? null;
+}
+
+export async function getSnapshotModelBySlug(env: Env, slug: string): Promise<SnapModel | null> {
+  const models = await loadModelsSnapshot(env);
+  if (!models) return null;
+  const clean = slug.trim().toLowerCase();
+  return models.bySlug.get(clean) ?? models.byCanonical.get(clean) ?? null;
+}
+
+export async function getSitemapSlugsFromSnapshot(env: Env): Promise<string[] | null> {
+  const models = await loadModelsSnapshot(env);
+  if (!models) return null;
+  return models.list
+    .filter((m) => m.stationCount >= 3)
+    .slice(0, 600)
+    .map((m) => m.slug);
+}

@@ -596,6 +596,33 @@ export async function decodeGoTicket(
   return { domain: cleanDom, path: safePath, exp: parsed.e };
 }
 
+const isolateRevealBuckets = new Map<string, number[]>();
+
+function checkIsolateRevealFallback(
+  ipHash: string,
+  minuteLimit: number,
+  hourLimit: number,
+  nowMs: number,
+): { allowed: boolean; remainingMinute: number } {
+  const hourAgo = nowMs - 3_600_000;
+  const minAgo = nowMs - 60_000;
+  const existing = (isolateRevealBuckets.get(ipHash) ?? []).filter((ts) => ts >= hourAgo);
+  let cntMin = 0;
+  for (const ts of existing) {
+    if (ts >= minAgo) cntMin++;
+  }
+  if (cntMin >= minuteLimit || existing.length >= hourLimit) {
+    isolateRevealBuckets.set(ipHash, existing);
+    return { allowed: false, remainingMinute: 0 };
+  }
+  existing.push(nowMs);
+  if (isolateRevealBuckets.size > 4000) {
+    isolateRevealBuckets.clear();
+  }
+  isolateRevealBuckets.set(ipHash, existing);
+  return { allowed: true, remainingMinute: Math.max(0, minuteLimit - (cntMin + 1)) };
+}
+
 export async function checkAndRecordReveal(
   db: D1Database,
   domain: string,
@@ -628,11 +655,11 @@ export async function checkAndRecordReveal(
     cntMin = Number(row?.cnt_min ?? 0);
     cntHour = Number(row?.cnt_hour ?? 0);
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "";
-    if (!msg.includes("no such table")) {
-      throw err;
+    const msg = err instanceof Error ? err.message : String(err || "");
+    if (msg.includes("no such table") || /D1_ERROR|exceeded.*limit|row read limit|write limit|quota|7500/i.test(msg)) {
+      return checkIsolateRevealFallback(ipHash, minuteLimit, hourLimit, nowMs);
     }
-    return { allowed: true, remainingMinute: minuteLimit };
+    throw err;
   }
 
   if (cntMin >= minuteLimit || cntHour >= hourLimit) {
@@ -649,7 +676,7 @@ export async function checkAndRecordReveal(
       .run();
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err || "");
-    if (!msg.includes("no such table") && !/7500|write limit|quota/i.test(msg)) {
+    if (!msg.includes("no such table") && !/D1_ERROR|7500|write limit|row read limit|quota/i.test(msg)) {
       throw err;
     }
   }

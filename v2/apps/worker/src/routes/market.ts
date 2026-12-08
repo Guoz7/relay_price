@@ -10,6 +10,11 @@ import {
   paginationLimitJson,
   resolveDomainParam,
 } from "../lib/shield.js";
+import {
+  isD1QuotaError,
+  queryMarketFromSnapshot,
+  queryMarketRowDetailFromSnapshot,
+} from "../lib/snapshot.js";
 
 const FAMILY_LABELS: Record<string, string> = {
   all: "全部品牌",
@@ -340,6 +345,11 @@ marketRoutes.get("/market", async (c) => {
   const allowEdgeCache = !authed && page <= 5 && rawPageSize <= 25;
 
   return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
+    const snapResult = await queryMarketFromSnapshot(c.env, c.req.query(), page, pageSize);
+    if (snapResult) {
+      return snapResult;
+    }
+
     const db = c.env.DB;
     const planCny = Number(c.env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
 
@@ -841,19 +851,32 @@ marketRoutes.get("/market/row-detail", async (c) => {
     return c.json({ ok: false, error: "missing_domain_or_model" }, 400);
   }
 
+  const snapDetail = await queryMarketRowDetailFromSnapshot(c.env, domain, rawModel);
+  if (snapDetail) {
+    return cachedJson(c, 300, 3600, async () => snapDetail);
+  }
+
   const db = c.env.DB;
-  const st = await db
-    .prepare(
-      `SELECT s.domain, s.name, s.score, s.uptime_30d, s.median_ms, s.topup_price, s.off_pct,
-              s.has_anthropic, s.cache_coverage, s.verif_cache_rate,
-              d.topup_note, d.groups_json, g.brand_cluster
-       FROM stations s
-       LEFT JOIN station_details d ON d.domain = s.domain
-       LEFT JOIN station_governance g ON g.domain = s.domain
-       WHERE s.domain = ? LIMIT 1`,
-    )
-    .bind(domain)
-    .first<RowDetailStationDb>();
+  let st: RowDetailStationDb | null = null;
+  try {
+    st = await db
+      .prepare(
+        `SELECT s.domain, s.name, s.score, s.uptime_30d, s.median_ms, s.topup_price, s.off_pct,
+                s.has_anthropic, s.cache_coverage, s.verif_cache_rate,
+                d.topup_note, d.groups_json, g.brand_cluster
+         FROM stations s
+         LEFT JOIN station_details d ON d.domain = s.domain
+         LEFT JOIN station_governance g ON g.domain = s.domain
+         WHERE s.domain = ? LIMIT 1`,
+      )
+      .bind(domain)
+      .first<RowDetailStationDb>();
+  } catch (err) {
+    if (isD1QuotaError(err)) {
+      return c.json({ ok: false, error: "d1_quota_degraded", domain: maskDomain(domain) }, 503);
+    }
+    throw err;
+  }
 
   if (!st) {
     return c.json({ ok: false, error: "station_not_found", domain: maskDomain(domain) }, 404);

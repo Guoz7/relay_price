@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env.js";
 import { isAllowedOrigin, isScraperUserAgent, verifySessionCookie } from "./lib/shield.js";
+import { loadCoreSnapshot } from "./lib/snapshot.js";
 import { adminRoutes, publicAdRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
 import { goRedirectRoutes, sessionAndRevealRoutes } from "./routes/go.js";
@@ -24,6 +25,12 @@ import {
 } from "./seo.js";
 
 const app = new Hono<{ Bindings: Env }>();
+
+// Strictly deny external HTTP access to internal read-replica snapshots.
+app.all("/_internal_snap/*", (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ ok: false, error: "forbidden" }, 403);
+});
 
 const SHIELD_PROTECTED_PREFIXES = [
   "/api/v1/market",
@@ -111,10 +118,21 @@ app.use("/api/v1/*", async (c, next) => {
 
 // Health & metadata check
 app.get("/api/health", async (c) => {
-  const meta = await c.env.DB.prepare("SELECT key, value FROM meta").all<{ key: string; value: string }>();
-  const map: Record<string, string> = {};
-  for (const r of meta.results ?? []) map[r.key] = r.value;
-  return c.json({ ok: true, service: "relay-price-v2", meta: map });
+  const core = await loadCoreSnapshot(c.env);
+  try {
+    const meta = await c.env.DB.prepare("SELECT key, value FROM meta").all<{ key: string; value: string }>();
+    const map: Record<string, string> = {};
+    for (const r of meta.results ?? []) map[r.key] = r.value;
+    return c.json({ ok: true, service: "relay-price-v2", snapshotReady: Boolean(core), meta: map });
+  } catch {
+    return c.json({
+      ok: true,
+      service: "relay-price-v2",
+      mode: "snapshot_fallback",
+      snapshotReady: Boolean(core),
+      meta: core ? { data_version: core.dataVersion, last_ingest_at: core.updatedAt } : {},
+    });
+  }
 });
 
 // Mount v1 REST APIs

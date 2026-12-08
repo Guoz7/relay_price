@@ -7,6 +7,7 @@ import {
   maskDomain,
   paginationLimitJson,
 } from "../lib/shield.js";
+import { queryLeaderboardFromSnapshot } from "../lib/snapshot.js";
 
 export interface LeaderboardFallbackQuoteRow {
   station_domain: string;
@@ -262,6 +263,11 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
   const allowEdgeCache = !authed && rawPageSize <= 25 && page <= (tier === "gateway" ? 2 : 5);
 
   return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
+    const snapRes = await queryLeaderboardFromSnapshot(c.env, c.req.query(), tier, page, pageSize);
+    if (snapRes) {
+      return snapRes;
+    }
+
     const db = c.env.DB;
     const sort = (c.req.query("sort") || "recommend").trim().toLowerCase();
     const rawDir = (c.req.query("dir") || "").trim().toLowerCase();

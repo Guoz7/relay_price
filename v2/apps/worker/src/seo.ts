@@ -7,6 +7,11 @@ import {
   maskDomain,
   resolveDomainParam,
 } from "./lib/shield.js";
+import {
+  getSitemapSlugsFromSnapshot,
+  getSnapshotModelBySlug,
+  getSnapshotStationByDomain,
+} from "./lib/snapshot.js";
 
 function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -28,11 +33,28 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     const rawParam = path.slice(3).split("/")[0] || "";
     const realDom = await resolveDomainParam(rawParam, env);
     if (realDom) {
-      const st = await env.DB.prepare(
-        "SELECT name, grade, score, uptime_30d, off_pct, model_count FROM stations WHERE domain = ? LIMIT 1",
-      )
-        .bind(realDom)
-        .first<{ name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number }>();
+      let st: { name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number } | null = null;
+      const snap = await getSnapshotStationByDomain(env, realDom);
+      if (snap) {
+        st = {
+          name: snap.name,
+          grade: snap.grade,
+          score: snap.score,
+          uptime_30d: snap.uptime30d,
+          off_pct: snap.offPct,
+          model_count: snap.modelCount,
+        };
+      } else {
+        try {
+          st = await env.DB.prepare(
+            "SELECT name, grade, score, uptime_30d, off_pct, model_count FROM stations WHERE domain = ? LIMIT 1",
+          )
+            .bind(realDom)
+            .first<{ name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number }>();
+        } catch {
+          st = null;
+        }
+      }
       if (st) {
         const masked = maskDomain(realDom);
         const up = st.uptime_30d != null ? `近30天在线 ${Math.round(st.uptime_30d)}%` : "自动巡检监测中";
@@ -49,11 +71,28 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path.startsWith("/site/")) {
     const dom = decodeURIComponent(path.slice(6).split("/")[0] || "").toLowerCase();
     if (dom) {
-      const st = await env.DB.prepare(
-        "SELECT name, grade, score, uptime_30d, off_pct, model_count FROM stations WHERE domain = ? LIMIT 1",
-      )
-        .bind(dom)
-        .first<{ name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number }>();
+      let st: { name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number } | null = null;
+      const snap = await getSnapshotStationByDomain(env, dom);
+      if (snap) {
+        st = {
+          name: snap.name,
+          grade: snap.grade,
+          score: snap.score,
+          uptime_30d: snap.uptime30d,
+          off_pct: snap.offPct,
+          model_count: snap.modelCount,
+        };
+      } else {
+        try {
+          st = await env.DB.prepare(
+            "SELECT name, grade, score, uptime_30d, off_pct, model_count FROM stations WHERE domain = ? LIMIT 1",
+          )
+            .bind(dom)
+            .first<{ name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number }>();
+        } catch {
+          st = null;
+        }
+      }
       if (st) {
         const up = st.uptime_30d != null ? `近30天在线 ${Math.round(st.uptime_30d)}%` : "自动巡检监测中";
         const disc = fmtDiscountZh(st.off_pct);
@@ -76,11 +115,27 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path.startsWith("/model/")) {
     const slug = decodeURIComponent(path.slice(7).split("/")[0] || "").toLowerCase();
     if (slug) {
-      const m = await env.DB.prepare(
-        "SELECT canonical, display_name, station_count, median_monthly_cny, cheapest_monthly_cny FROM models WHERE slug = ? LIMIT 1",
-      )
-        .bind(slug)
-        .first<{ canonical: string; display_name: string; station_count: number; median_monthly_cny: number | null; cheapest_monthly_cny: number | null }>();
+      let m: { canonical: string; display_name: string; station_count: number; median_monthly_cny: number | null; cheapest_monthly_cny: number | null } | null = null;
+      const snapM = await getSnapshotModelBySlug(env, slug);
+      if (snapM) {
+        m = {
+          canonical: snapM.canonical,
+          display_name: snapM.displayName,
+          station_count: snapM.stationCount,
+          median_monthly_cny: snapM.medianMonthlyCny,
+          cheapest_monthly_cny: snapM.cheapestMonthlyCny,
+        };
+      } else {
+        try {
+          m = await env.DB.prepare(
+            "SELECT canonical, display_name, station_count, median_monthly_cny, cheapest_monthly_cny FROM models WHERE slug = ? LIMIT 1",
+          )
+            .bind(slug)
+            .first<{ canonical: string; display_name: string; station_count: number; median_monthly_cny: number | null; cheapest_monthly_cny: number | null }>();
+        } catch {
+          m = null;
+        }
+      }
       if (m) {
         return {
           title: `${m.display_name} (${m.canonical}) 全网中转站实时比价 · ${siteName}`,
@@ -246,16 +301,21 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
   ];
 
   let modelSlugs: string[] = [];
-  try {
-    const res = await env.DB.prepare(
-      `SELECT slug FROM models
-       WHERE station_count >= 3
-       ORDER BY is_flagship DESC, flagship_order ASC, station_count DESC
-       LIMIT 600`,
-    ).all<{ slug: string }>();
-    modelSlugs = (res.results ?? []).map((r) => r.slug).filter(Boolean);
-  } catch {
-    // fallback to static core URLs only
+  const snapSlugs = await getSitemapSlugsFromSnapshot(env);
+  if (snapSlugs) {
+    modelSlugs = snapSlugs;
+  } else {
+    try {
+      const res = await env.DB.prepare(
+        `SELECT slug FROM models
+         WHERE station_count >= 3
+         ORDER BY is_flagship DESC, flagship_order ASC, station_count DESC
+         LIMIT 600`,
+      ).all<{ slug: string }>();
+      modelSlugs = (res.results ?? []).map((r) => r.slug).filter(Boolean);
+    } catch {
+      // fallback to static core URLs only
+    }
   }
 
   const lines: string[] = [

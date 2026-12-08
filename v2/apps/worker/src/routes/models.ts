@@ -8,6 +8,12 @@ import {
   maskDomain,
   paginationLimitJson,
 } from "../lib/shield.js";
+import {
+  isD1QuotaError,
+  queryModelDetailFromSnapshot,
+  queryModelsFromSnapshot,
+  querySearchFromSnapshot,
+} from "../lib/snapshot.js";
 
 function parseOptNum(v: string | undefined): number | null {
   if (v == null || v.trim() === "") return null;
@@ -26,12 +32,17 @@ modelRoutes.get("/models", async (c) => {
   }
 
   return cachedOrDirectJson(c, !authed && page <= 5, 300, 3600, async () => {
+    const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
+    const snapModels = await queryModelsFromSnapshot(c.env, c.req.query(), page, pageSize);
+    if (snapModels) {
+      return snapModels;
+    }
+
     const db = c.env.DB;
     const family = (c.req.query("family") || "all").trim().toLowerCase();
     const sort = (c.req.query("sort") || "popular").trim().toLowerCase();
     const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const minStations = parseOptNum(c.req.query("minStations"));
-    const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
     const offset = (page - 1) * pageSize;
 
     const where: string[] = ["station_count > 0"];
@@ -118,12 +129,18 @@ modelRoutes.get("/models/:slug", async (c) => {
 
   const slug = decodeURIComponent(c.req.param("slug")).trim().toLowerCase();
   return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
-    const db = c.env.DB;
-    const model = await db
-      .prepare(`SELECT * FROM models WHERE slug = ? OR LOWER(canonical) = ? LIMIT 1`)
-      .bind(slug, slug)
-      .first();
-    if (!model) return { ok: false, error: "model_not_found", slug };
+    const snapFlagship = await queryModelDetailFromSnapshot(c.env, slug, c.req.query(), page, pageSize, false);
+    if (snapFlagship) {
+      return snapFlagship;
+    }
+
+    try {
+      const db = c.env.DB;
+      const model = await db
+        .prepare(`SELECT * FROM models WHERE slug = ? OR LOWER(canonical) = ? LIMIT 1`)
+        .bind(slug, slug)
+        .first();
+      if (!model) return { ok: false, error: "model_not_found", slug };
 
     const sort = (c.req.query("sort") || "price").trim().toLowerCase();
     const rawDir = (c.req.query("dir") || "").trim().toLowerCase();
@@ -237,6 +254,13 @@ modelRoutes.get("/models/:slug", async (c) => {
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
     };
+    } catch (err) {
+      if (isD1QuotaError(err)) {
+        const metaFallback = await queryModelDetailFromSnapshot(c.env, slug, c.req.query(), page, pageSize, true);
+        if (metaFallback) return metaFallback;
+      }
+      throw err;
+    }
   });
 });
 
@@ -256,6 +280,8 @@ modelRoutes.get("/search", async (c) => {
 
   if (!q) {
     return cachedJson(c, 300, 3600, async () => {
+      const snapRes = await querySearchFromSnapshot(c.env, "");
+      if (snapRes) return snapRes;
       const [models, stations] = await Promise.all([
         c.env.DB.prepare(
           `SELECT slug, canonical, display_name, family, station_count, median_monthly_cny
@@ -276,6 +302,8 @@ modelRoutes.get("/search", async (c) => {
   }
 
   return cachedJson(c, 120, 600, async () => {
+    const snapRes = await querySearchFromSnapshot(c.env, q);
+    if (snapRes) return snapRes;
     const like = `%${q}%`;
     const [models, stations] = await Promise.all([
       c.env.DB.prepare(

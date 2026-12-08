@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
+import { getAdsFromSnapshot, isD1QuotaError, type SnapAdSlot } from "../lib/snapshot.js";
 import { buildBrandKeySql } from "./market.js";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
@@ -246,51 +247,88 @@ function parseAdMutationPayload(
   return { ok: true, data };
 }
 
+const ADS_KV_KEY = "ads:public:v1";
+
+function filterAdsBySchedule(slots: SnapAdSlot[], rawPlacement: string): SnapAdSlot[] {
+  const nowMs = Date.now();
+  return slots.filter((s) => {
+    if (!s.isActive) return false;
+    if (rawPlacement && s.placement !== rawPlacement) return false;
+    if (s.startsAt && Date.parse(s.startsAt) > nowMs) return false;
+    if (s.endsAt && Date.parse(s.endsAt) < nowMs) return false;
+    return true;
+  });
+}
+
 publicAdRoutes.get("/ads", async (c) => {
   return cachedJson(c, 60, 300, async () => {
-    const db = c.env.DB;
     const rawPlacement = (c.req.query("placement") || "").trim();
     if (rawPlacement && !VALID_AD_PLACEMENTS.has(rawPlacement)) {
       return { ok: true as const, slots: [] };
     }
 
-    const nowIso = new Date().toISOString();
-    const where = [
-      "is_active = 1",
-      "(starts_at IS NULL OR starts_at = '' OR COALESCE(datetime(starts_at), starts_at) <= datetime(?))",
-      "(ends_at IS NULL OR ends_at = '' OR COALESCE(datetime(ends_at), ends_at) >= datetime(?))",
-    ];
-    const params: unknown[] = [nowIso, nowIso];
-    if (rawPlacement) {
-      where.push("placement = ?");
-      params.push(rawPlacement);
+    // 1. Try KV cache first (0 D1 reads, globally consistent across PoPs, invalidated immediately on admin edits)
+    if (c.env.AUTH_KV) {
+      try {
+        const kvSlots = await c.env.AUTH_KV.get<SnapAdSlot[]>(ADS_KV_KEY, "json");
+        if (Array.isArray(kvSlots) && kvSlots.length > 0) {
+          return { ok: true as const, slots: filterAdsBySchedule(kvSlots, rawPlacement) };
+        }
+      } catch {
+        // ignore KV transient errors
+      }
     }
 
+    // 2. Try D1 and populate KV cache
+    const db = c.env.DB;
     try {
       const res = await db
         .prepare(
           `SELECT id, placement, badge, title, subtitle, target_url, station_domain,
                   promo_code, cta_label, accent, priority, is_active, starts_at, ends_at, updated_at
            FROM ad_slots
-           WHERE ${where.join(" AND ")}
+           WHERE is_active = 1
            ORDER BY priority ASC, id ASC`,
         )
-        .bind(...params)
         .all<AdSlotDbRow>();
 
+      const mapped = (res.results ?? []).map(mapAdSlotRow);
+      if (c.env.AUTH_KV && mapped.length > 0) {
+        const kvPut = c.env.AUTH_KV.put(ADS_KV_KEY, JSON.stringify(mapped), { expirationTtl: 600 }).catch(() => undefined);
+        try {
+          c.executionCtx.waitUntil(kvPut);
+        } catch {
+          void kvPut;
+        }
+      }
       return {
         ok: true as const,
-        slots: (res.results ?? []).map(mapAdSlotRow),
+        slots: filterAdsBySchedule(mapped, rawPlacement),
       };
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "";
       if (msg.includes("no such table")) {
         return { ok: true as const, slots: [] };
       }
+      if (isD1QuotaError(e)) {
+        const snapSlots = await getAdsFromSnapshot(c.env, rawPlacement);
+        if (snapSlots) {
+          return { ok: true as const, slots: snapSlots };
+        }
+      }
       throw e;
     }
   });
 });
+
+async function invalidateAdsKv(env: Env): Promise<void> {
+  if (!env.AUTH_KV) return;
+  try {
+    await env.AUTH_KV.delete(ADS_KV_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 async function bumpDataVersion(db: D1Database): Promise<void> {
   const nowIso = new Date().toISOString();
@@ -926,7 +964,7 @@ adminRoutes.post("/admin/ads", async (c) => {
     .run();
 
   const id = Number(res.meta.last_row_id || 0);
-  await bumpDataVersion(db);
+  await Promise.all([bumpDataVersion(db), invalidateAdsKv(c.env)]);
   return c.json({ ok: true as const, id }, 201);
 });
 
@@ -988,7 +1026,7 @@ adminRoutes.patch("/admin/ads/:id", async (c) => {
     )
     .run();
 
-  await bumpDataVersion(db);
+  await Promise.all([bumpDataVersion(db), invalidateAdsKv(c.env)]);
   return c.json({ ok: true as const, id });
 });
 
@@ -1004,6 +1042,6 @@ adminRoutes.delete("/admin/ads/:id", async (c) => {
     return c.json({ ok: false, error: "ad_not_found", id }, 404);
   }
 
-  await bumpDataVersion(db);
+  await Promise.all([bumpDataVersion(db), invalidateAdsKv(c.env)]);
   return c.json({ ok: true as const, id });
 });
