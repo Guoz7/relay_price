@@ -62,8 +62,8 @@ function createMockSnapshotAssets(): Fetcher {
         badge: "自营主力",
         title: "Agentied API · DeepSeek 主营按量中转",
         subtitle: "主推 DeepSeek 按量计费",
-        targetUrl: "https://agentied.work/",
-        stationDomain: "agentied.work",
+        targetUrl: "https://agentied.top/",
+        stationDomain: "agentied.top",
         promoCode: null,
         ctaLabel: "访问 Agentied",
         accent: "blue",
@@ -195,7 +195,7 @@ describe("internal snapshot engine & D1 quota resilience", () => {
     const adsResp = await app.fetch(new Request("https://relay-price-v2.pages.dev/api/v1/ads", { headers }), env);
     expect(adsResp.status).toBe(200);
     const adsJson = (await adsResp.json()) as { ok: boolean; slots: Array<{ targetUrl: string }> };
-    expect(adsJson.slots[0]?.targetUrl).toBe("https://agentied.work/");
+    expect(adsJson.slots[0]?.targetUrl).toBe("https://agentied.top/");
 
     // 4. /api/v1/market (masked domain + siteToken + corpus)
     const mResp = await app.fetch(
