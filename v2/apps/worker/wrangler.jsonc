@@ -22,11 +22,13 @@
       "/",
       "/site/*",
       "/model/*",
+      "/models",
       "/stations",
       "/changes",
       "/trust",
       "/verify",
-      "/compare"
+      "/compare",
+      "/admin"
     ]
   },
   "d1_databases": [

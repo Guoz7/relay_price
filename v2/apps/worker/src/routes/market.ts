@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
 import { cachedJson } from "../cache.js";
-import type { Env } from "../env.js";
+import { type Env, safeJsonParse } from "../env.js";
 
 const FAMILY_LABELS: Record<string, string> = {
   all: "全部品牌",
@@ -45,18 +45,27 @@ interface MarketJoinRow {
   has_free: number;
   has_web_chat: number;
   has_caveat_groups: number;
+  has_anthropic: number;
+  topup_price: number | null;
+  cache_coverage: number | null;
   verif_tps: number | null;
   verif_ttft_ms: number | null;
   verif_cache_rate: number | null;
   dims_compact: string;
   model_slug: string;
   group_name: string;
+  group_ratio: number;
   lane: string;
+  kind: string;
   input_cny: number | null;
   output_cny: number | null;
   cache_cny: number | null;
+  call_cny: number | null;
   monthly_cny: number | null;
   savings_pct: number | null;
+  is_free: number;
+  mirror_count: number;
+  all_domains: string | null;
   review_count: number;
   review_avg: number | null;
 }
@@ -75,15 +84,21 @@ const GENERIC_BRAND_NAMES = [
   "default",
 ];
 
+function parseOptNum(v: string | undefined): number | null {
+  if (v == null || v.trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /**
  * Normalized brand key for SQLite mirror deduplication.
- * Groups domains sharing a valid non-domain brand name (e.g. `兔子API`, `Kunkunout API`),
- * while leaving blank, punctuation-only, generic, or pure-domain names isolated by domain.
+ * Honors manual governance overrides (`__UNBOUND__` -> isolated by domain; custom -> grouped by brand),
+ * otherwise groups domains sharing a valid non-domain brand name while leaving generic/pure-domain names isolated.
  */
-export function buildBrandKeySql(alias: string): string {
+export function buildBrandKeySql(alias: string, govAlias?: string): string {
   const genericList = GENERIC_BRAND_NAMES.map((n) => `'${n}'`).join(",");
   const nm = `TRIM(COALESCE(${alias}.name, ''))`;
-  return `CASE
+  const autoSql = `CASE
     WHEN ${nm} = ''
       OR LOWER(${nm}) = LOWER(TRIM(${alias}.domain))
       OR LENGTH(TRIM(${nm}, ' .-_/|')) < 2
@@ -92,34 +107,81 @@ export function buildBrandKeySql(alias: string): string {
     THEN 'd:' || ${alias}.domain
     ELSE 'b:' || LOWER(${nm})
   END`;
+  if (!govAlias) return autoSql;
+  return `CASE
+    WHEN ${govAlias}.brand_cluster = '__UNBOUND__' THEN 'd:' || ${alias}.domain
+    WHEN ${govAlias}.brand_cluster IS NOT NULL AND TRIM(${govAlias}.brand_cluster) != '' THEN 'b:' || LOWER(TRIM(${govAlias}.brand_cluster))
+    ELSE (${autoSql})
+  END`;
+}
+
+/**
+ * Computes effective brand key in JS (matching `buildBrandKeySql` rules) for `row-detail` mirror lookup.
+ */
+function resolveBrandKeyJs(domain: string, name: string | null, brandCluster: string | null): string {
+  const bc = (brandCluster || "").trim();
+  if (bc === "__UNBOUND__") return `d:${domain}`;
+  if (bc) return `b:${bc.toLowerCase()}`;
+  const nm = (name || "").trim();
+  const stripped = nm.replace(/^[ .\-_/|]+|[ .\-_/|]+$/g, "");
+  const nmLower = nm.toLowerCase();
+  if (
+    nm === "" ||
+    nmLower === domain.trim().toLowerCase() ||
+    stripped.length < 2 ||
+    GENERIC_BRAND_NAMES.includes(nmLower) ||
+    (!nm.includes(" ") && nm.includes(".") && /^[a-z0-9.-]+$/.test(nmLower))
+  ) {
+    return `d:${domain}`;
+  }
+  return `b:${nmLower}`;
 }
 
 /**
  * Builds ORDER BY clause for `/api/v1/market`.
- * Demotes `L2!` warning stations and unstable/D-grade stations below healthy peers in recommendation sorts.
+ * Demotes `L2!` warning stations and unstable/D-grade stations below healthy peers in recommendation sorts,
+ * and enforces NULLs-last ordering across all price, latency, uptime, topup, traffic, and model-count sorts.
  */
 export function buildMarketOrderSql(sort: string, dir: "ASC" | "DESC", stAlias: string, qAlias: string): string {
   const warnRank = `CASE WHEN ${stAlias}.verif_level = 'L2!' THEN 2 WHEN COALESCE(${stAlias}.uptime_30d, 100) < 85 OR ${stAlias}.stability_score < 60 OR ${stAlias}.grade = 'D' THEN 1 ELSE 0 END`;
 
   if (sort === "price") {
-    return dir === "ASC"
-      ? `CASE WHEN ${qAlias}.monthly_cny < 0.5 THEN 1 ELSE 0 END ASC, ${qAlias}.monthly_cny ASC, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`
-      : `${qAlias}.monthly_cny DESC, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+    const priceExpr = `COALESCE(${qAlias}.monthly_cny, ${qAlias}.call_cny)`;
+    return `CASE WHEN ${priceExpr} IS NULL THEN 1 ELSE 0 END ASC, CASE WHEN ${qAlias}.monthly_cny IS NOT NULL THEN 0 ELSE 1 END ASC, ${priceExpr} ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "input") {
+    return `CASE WHEN ${qAlias}.input_cny IS NULL THEN 1 ELSE 0 END ASC, ${qAlias}.input_cny ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "output") {
+    return `CASE WHEN ${qAlias}.output_cny IS NULL THEN 1 ELSE 0 END ASC, ${qAlias}.output_cny ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "cache") {
+    return `CASE WHEN ${qAlias}.cache_cny IS NULL THEN 1 ELSE 0 END ASC, ${qAlias}.cache_cny ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "topup") {
+    return `CASE WHEN ${stAlias}.topup_price IS NULL THEN 1 ELSE 0 END ASC, ${stAlias}.topup_price ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "speed") {
+    const speedExpr = `COALESCE(${stAlias}.verif_ttft_ms, ${stAlias}.median_ms)`;
+    return `CASE WHEN ${speedExpr} IS NULL THEN 1 ELSE 0 END ASC, ${speedExpr} ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "uptime" || sort === "hb") {
+    return `CASE WHEN ${stAlias}.uptime_30d IS NULL THEN 1 ELSE 0 END ASC, ${stAlias}.uptime_30d ${dir}, CASE WHEN ${stAlias}.median_ms IS NULL THEN 1 ELSE 0 END ASC, ${stAlias}.median_ms ASC, ${warnRank} ASC, ${stAlias}.domain ASC`;
+  }
+  if (sort === "models") {
+    return `${stAlias}.model_count ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
   }
   if (sort === "value") {
-    return `${warnRank} ASC, (${stAlias}.score * 0.72 + MAX(0, (1.2 - MIN(2.0, MAX(0.08, ${qAlias}.monthly_cny / 133.0))) * 32) - ${stAlias}.has_caveat_groups * 4) DESC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
+    return `${warnRank} ASC, (${stAlias}.score * 0.72 + MAX(0, (1.2 - MIN(2.0, MAX(0.08, COALESCE(${qAlias}.monthly_cny, 133.0) / 133.0))) * 32) - ${stAlias}.has_caveat_groups * 4) ${dir}, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
   }
   if (sort === "traffic") {
-    return dir === "ASC"
-      ? `CASE WHEN ${stAlias}.traffic_rank IS NULL THEN 1 ELSE 0 END ASC, ${stAlias}.traffic_rank ASC, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`
-      : `${stAlias}.traffic_rank DESC, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
-  }
-  if (sort === "hb") {
-    return `COALESCE(${stAlias}.uptime_30d, -1) ${dir}, COALESCE(${stAlias}.median_ms, 999999) ASC, ${warnRank} ASC, ${stAlias}.domain ASC`;
+    return `CASE WHEN ${stAlias}.traffic_rank IS NULL THEN 1 ELSE 0 END ASC, ${stAlias}.traffic_rank ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
   }
   // Default / "score" / "recommend"
   return `${warnRank} ASC, ${stAlias}.score ${dir}, COALESCE(${stAlias}.traffic_rank, 99999999) ASC, ${stAlias}.domain ASC`;
 }
+
+const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup", "speed", "traffic"]);
 
 export const marketRoutes = new Hono<{ Bindings: Env }>();
 
@@ -185,37 +247,91 @@ marketRoutes.get("/market", async (c) => {
           medianMonthlyCny: null,
         };
 
-    const sort = c.req.query("sort") || "score";
-    const dir = c.req.query("dir") === "asc" ? "ASC" : c.req.query("dir") === "desc" ? "DESC" : sort === "price" || sort === "traffic" ? "ASC" : "DESC";
+    const sort = (c.req.query("sort") || "score").trim().toLowerCase();
+    const rawDir = (c.req.query("dir") || "").trim().toLowerCase();
+    const dir: "ASC" | "DESC" =
+      rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
+
     const budget = c.req.query("budget") || "";
+    const rawLane = (c.req.query("lane") || "standard").trim().toLowerCase();
+    const lane = rawLane === "all" || rawLane === "caveat" || rawLane === "welfare" ? rawLane : "standard";
+    const rawKind = (c.req.query("kind") || "token").trim().toLowerCase();
+    const kind = rawKind === "call" || rawKind === "all" ? rawKind : "token";
+
+    const minPrice = parseOptNum(c.req.query("minPrice"));
+    const maxPrice = parseOptNum(c.req.query("maxPrice"));
+    const maxInput = parseOptNum(c.req.query("maxInput"));
+    const maxOutput = parseOptNum(c.req.query("maxOutput"));
+    const maxCache = parseOptNum(c.req.query("maxCache"));
+    const maxTopup = parseOptNum(c.req.query("maxTopup"));
+
     const onlyVerified = c.req.query("onlyVerified") === "1";
     const onlyFree = c.req.query("onlyFree") === "1";
     const onlyWeb = c.req.query("onlyWeb") === "1";
     const onlyClean = c.req.query("onlyClean") === "1";
+    const onlyCache = c.req.query("onlyCache") === "1";
+    const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
+    const dedup = c.req.query("dedup") !== "0";
+
     const q = (c.req.query("q") || "").trim().toLowerCase();
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(50, Math.max(10, Number(c.req.query("pageSize") || 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    // Best standard (or fallback) quote per station for the active model
     const where: string[] = [
       "s.status = 'active'",
       "s.is_flagged = 0",
       "q.model_slug = ?",
-      "q.kind = 'token'",
       "q.is_anomaly = 0",
-      "q.monthly_cny IS NOT NULL",
     ];
     const params: unknown[] = [activeModel.slug];
 
     if (onlyClean) {
       where.push("q.lane = 'standard'", "s.has_caveat_groups = 0");
-    } else {
-      where.push("q.lane = 'standard'");
+    } else if (lane !== "all") {
+      where.push("q.lane = ?");
+      params.push(lane);
     }
+
+    if (kind === "token") {
+      where.push("q.kind = 'token'", "q.monthly_cny IS NOT NULL");
+    } else if (kind === "call") {
+      where.push("q.kind = 'call'", "q.call_cny IS NOT NULL");
+    } else {
+      where.push("((q.kind = 'token' AND q.monthly_cny IS NOT NULL) OR (q.kind = 'call' AND q.call_cny IS NOT NULL))");
+    }
+
     if (onlyVerified) where.push("s.verif_level IN ('L2+', 'L4+')");
     if (onlyFree) where.push("s.has_free = 1");
     if (onlyWeb) where.push("s.has_web_chat = 1");
+    if (onlyCache) where.push("q.cache_cny IS NOT NULL");
+    if (onlyClaudeCode) where.push("s.has_anthropic = 1");
+
+    if (minPrice !== null) {
+      where.push("q.monthly_cny IS NOT NULL AND q.monthly_cny >= ?");
+      params.push(minPrice);
+    }
+    if (maxPrice !== null) {
+      where.push("q.monthly_cny IS NOT NULL AND q.monthly_cny <= ?");
+      params.push(maxPrice);
+    }
+    if (maxInput !== null) {
+      where.push("q.input_cny IS NOT NULL AND q.input_cny <= ?");
+      params.push(maxInput);
+    }
+    if (maxOutput !== null) {
+      where.push("q.output_cny IS NOT NULL AND q.output_cny <= ?");
+      params.push(maxOutput);
+    }
+    if (maxCache !== null) {
+      where.push("q.cache_cny IS NOT NULL AND q.cache_cny <= ?");
+      params.push(maxCache);
+    }
+    if (maxTopup !== null) {
+      where.push("s.topup_price IS NOT NULL AND s.topup_price <= ?");
+      params.push(maxTopup);
+    }
+
     if (budget === "m10") where.push("q.monthly_cny <= 10");
     else if (budget === "m30") where.push("q.monthly_cny <= 30");
     else if (budget === "m60") where.push("q.monthly_cny <= 60");
@@ -227,48 +343,95 @@ marketRoutes.get("/market", async (c) => {
     }
 
     const whereSql = where.join(" AND ");
-    const brandKeyS = buildBrandKeySql("s");
+    const brandKeyS = buildBrandKeySql("s", "g");
     const innerOrderSql = buildMarketOrderSql(sort, dir, "b", "b");
     const outerOrderSql = buildMarketOrderSql(sort, dir, "d", "d");
 
+    const pickExpr =
+      sort === "input"
+        ? "COALESCE(q.input_cny, 999999999)"
+        : sort === "output"
+          ? "COALESCE(q.output_cny, 999999999)"
+          : sort === "cache"
+            ? "COALESCE(q.cache_cny, 999999999)"
+            : "COALESCE(q.monthly_cny, q.call_cny, q.input_cny, 999999999)";
+
     // Fast SQLite bare-column MIN() per-station deduplication first, then window-rank
-    // by normalized brand so mirrors (e.g. multiple 兔子API / Kunkunout API domains) collapse cleanly.
+    // by governance-aware normalized brand so mirrors collapse cleanly without hiding counts/domains.
     const dedupSql = `
       SELECT
         s.domain, s.name, s.grade, s.score, s.verif_level, s.is_flagged,
         s.uptime_30d, s.median_ms, s.hb_strip, s.traffic_rank, s.domain_age_days,
         s.model_count, s.group_count, s.has_free, s.has_web_chat, s.has_caveat_groups,
+        s.has_anthropic, s.topup_price, s.cache_coverage,
         s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.dims_compact, s.stability_score,
-        q.model_slug, q.group_name, q.lane,
-        q.input_cny, q.output_cny, q.cache_cny, MIN(q.monthly_cny) AS monthly_cny, q.savings_pct,
+        q.model_slug, q.group_name, q.group_ratio, q.lane, q.kind,
+        q.input_cny, q.output_cny, q.cache_cny, q.call_cny, q.monthly_cny, q.savings_pct, q.is_free,
+        MIN(${pickExpr}) AS _pick_key,
         ${brandKeyS} AS _brand_key
       FROM quotes q
       JOIN stations s ON s.domain = q.station_domain
+      LEFT JOIN station_governance g ON g.domain = s.domain
       WHERE ${whereSql}
       GROUP BY q.station_domain
     `;
 
-    const [countRow, rowsRes, kpiRow, topTrRow, famRes, flaggedRow, metaRow] = await Promise.all([
+    const kpiSubWhere: string[] = ["model_slug = ?", "is_anomaly = 0"];
+    const kpiParams: unknown[] = [activeModel.slug];
+    if (lane !== "all") {
+      kpiSubWhere.push("lane = ?");
+      kpiParams.push(lane);
+    }
+    if (kind === "token") {
+      kpiSubWhere.push("kind = 'token'", "monthly_cny IS NOT NULL");
+    } else if (kind === "call") {
+      kpiSubWhere.push("kind = 'call'", "call_cny IS NOT NULL");
+    } else {
+      kpiSubWhere.push("((kind = 'token' AND monthly_cny IS NOT NULL) OR (kind = 'call' AND call_cny IS NOT NULL))");
+    }
+
+    const countSelect = dedup ? `COUNT(DISTINCT ${brandKeyS})` : "COUNT(DISTINCT q.station_domain)";
+
+    const [countRow, rowsRes, kpiRow, topTrRow, famRes, corpusRow, metaRow] = await Promise.all([
       db
-        .prepare(`SELECT COUNT(DISTINCT ${brandKeyS}) AS cnt FROM quotes q JOIN stations s ON s.domain = q.station_domain WHERE ${whereSql}`)
+        .prepare(
+          `SELECT ${countSelect} AS cnt
+           FROM quotes q
+           JOIN stations s ON s.domain = q.station_domain
+           LEFT JOIN station_governance g ON g.domain = s.domain
+           WHERE ${whereSql}`,
+        )
         .bind(...params)
         .first<{ cnt: number }>(),
       db
         .prepare(
           `WITH base AS (${dedupSql}),
+           cluster_stats AS (
+             SELECT
+               _brand_key,
+               COUNT(*) AS mirror_count,
+               GROUP_CONCAT(domain, ',') AS all_domains
+             FROM base
+             GROUP BY _brand_key
+           ),
            ranked AS (
              SELECT
                b.*,
+               cs.mirror_count,
+               cs.all_domains,
                ROW_NUMBER() OVER (PARTITION BY b._brand_key ORDER BY ${innerOrderSql}) AS _brand_rn
              FROM base b
+             JOIN cluster_stats cs ON cs._brand_key = b._brand_key
            )
            SELECT
              d.domain, d.name, d.grade, d.score, d.verif_level, d.is_flagged,
              d.uptime_30d, d.median_ms, d.hb_strip, d.traffic_rank, d.domain_age_days,
              d.model_count, d.group_count, d.has_free, d.has_web_chat, d.has_caveat_groups,
+             d.has_anthropic, d.topup_price, d.cache_coverage,
              d.verif_tps, d.verif_ttft_ms, d.verif_cache_rate, d.dims_compact,
-             d.model_slug, d.group_name, d.lane, d.input_cny, d.output_cny, d.cache_cny,
-             d.monthly_cny, d.savings_pct,
+             d.model_slug, d.group_name, d.group_ratio, d.lane, d.kind,
+             d.input_cny, d.output_cny, d.cache_cny, d.call_cny, d.monthly_cny, d.savings_pct, d.is_free,
+             d.mirror_count, d.all_domains,
              COALESCE(rv.cnt, 0) AS review_count,
              rv.avg_rating AS review_avg
            FROM ranked d
@@ -276,7 +439,7 @@ marketRoutes.get("/market", async (c) => {
              SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
              FROM reviews GROUP BY station_domain
            ) rv ON rv.station_domain = d.domain
-           WHERE d._brand_rn = 1
+           ${dedup ? "WHERE d._brand_rn = 1" : ""}
            ORDER BY ${outerOrderSql}
            LIMIT ? OFFSET ?`,
         )
@@ -291,12 +454,12 @@ marketRoutes.get("/market", async (c) => {
            FROM (
              SELECT DISTINCT station_domain
              FROM quotes
-             WHERE model_slug = ? AND lane = 'standard' AND kind = 'token' AND is_anomaly = 0 AND monthly_cny IS NOT NULL
+             WHERE ${kpiSubWhere.join(" AND ")}
            ) q
            JOIN stations s ON s.domain = q.station_domain
            WHERE s.status = 'active' AND s.is_flagged = 0`,
         )
-        .bind(activeModel.slug)
+        .bind(...kpiParams)
         .first<{ total_matched: number; verified_cnt: number; free_cnt: number }>(),
       db
         .prepare(
@@ -312,9 +475,25 @@ marketRoutes.get("/market", async (c) => {
         .bind(activeModel.slug)
         .first<{ name: string; traffic_rank: number }>(),
       db
-        .prepare(`SELECT family, COUNT(*) AS cnt FROM models GROUP BY family ORDER BY cnt DESC`)
+        .prepare(`SELECT family, COUNT(*) AS cnt FROM models WHERE station_count > 0 GROUP BY family ORDER BY cnt DESC`)
         .all<{ family: string; cnt: number }>(),
-      db.prepare(`SELECT COUNT(*) AS cnt FROM stations WHERE is_flagged = 1`).first<{ cnt: number }>(),
+      db
+        .prepare(
+          `SELECT
+             COUNT(*) AS total_indexed,
+             SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
+             SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
+             SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
+             SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations
+           FROM stations`,
+        )
+        .first<{
+          total_indexed: number;
+          active_gateways: number;
+          priced_stations: number;
+          verified_stations: number;
+          flagged_stations: number;
+        }>(),
       db.prepare(`SELECT value FROM meta WHERE key = 'last_ingest_at'`).first<{ value: string }>(),
     ]);
 
@@ -335,6 +514,13 @@ marketRoutes.get("/market", async (c) => {
       const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
       const rawSav = r.savings_pct ?? savingsPct(r.monthly_cny, planCny);
       const safeSav = rawSav != null && r.monthly_cny != null && r.monthly_cny > 0 ? Math.min(99, rawSav) : rawSav;
+      const otherMirrors = dedup
+        ? (r.all_domains || "")
+            .split(",")
+            .map((d) => d.trim())
+            .filter((d) => d && d !== r.domain)
+            .slice(0, 8)
+        : [];
       return {
         domain: r.domain,
         name: r.name,
@@ -352,6 +538,11 @@ marketRoutes.get("/market", async (c) => {
         hasFree: r.has_free === 1,
         hasWebChat: r.has_web_chat === 1,
         hasCaveatGroups: r.has_caveat_groups === 1,
+        hasAnthropic: r.has_anthropic === 1,
+        topupPrice: r.topup_price,
+        cacheCoverage: r.cache_coverage,
+        mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
+        mirrorDomains: otherMirrors,
         verifTps: r.verif_tps,
         verifTtftMs: r.verif_ttft_ms,
         verifCacheRate: r.verif_cache_rate,
@@ -361,12 +552,16 @@ marketRoutes.get("/market", async (c) => {
         quote: {
           modelSlug: r.model_slug,
           groupName: r.group_name,
+          groupRatio: r.group_ratio ?? 1,
           lane: r.lane,
+          kind: r.kind || "token",
           inputCny: r.input_cny,
           outputCny: r.output_cny,
           cacheCny: r.cache_cny,
+          callCny: r.call_cny,
           monthlyCny: r.monthly_cny,
           savingsPct: safeSav,
+          isFree: r.is_free === 1,
         },
       };
     });
@@ -384,11 +579,215 @@ marketRoutes.get("/market", async (c) => {
         topTrafficRank: topTrRow?.traffic_rank ?? null,
         verifiedCount: kpiRow?.verified_cnt ?? 0,
         freeCount: kpiRow?.free_cnt ?? 0,
-        flaggedCount: flaggedRow?.cnt ?? 0,
+        flaggedCount: corpusRow?.flagged_stations ?? 0,
+      },
+      corpus: {
+        totalIndexed: corpusRow?.total_indexed ?? 0,
+        activeGateways: corpusRow?.active_gateways ?? 0,
+        pricedStations: corpusRow?.priced_stations ?? 0,
+        totalModels,
+        verifiedStations: corpusRow?.verified_stations ?? 0,
+        flaggedStations: corpusRow?.flagged_stations ?? 0,
       },
       pagination: { page, pageSize, total, totalPages },
       rows,
       updatedAt: metaRow?.value ?? null,
+    };
+  });
+});
+
+interface RowDetailStationDb {
+  domain: string;
+  name: string;
+  score: number;
+  uptime_30d: number | null;
+  median_ms: number | null;
+  topup_price: number | null;
+  off_pct: number | null;
+  has_anthropic: number;
+  cache_coverage: number | null;
+  verif_cache_rate: number | null;
+  topup_note: string | null;
+  groups_json: string | null;
+  brand_cluster: string | null;
+}
+
+marketRoutes.get("/market/row-detail", async (c) => {
+  const domain = (c.req.query("domain") || "").trim().toLowerCase();
+  const rawModel = (c.req.query("model") || "").trim();
+  if (!domain || !rawModel) {
+    return c.json({ ok: false, error: "missing_domain_or_model" }, 400);
+  }
+
+  const db = c.env.DB;
+  const st = await db
+    .prepare(
+      `SELECT s.domain, s.name, s.score, s.uptime_30d, s.median_ms, s.topup_price, s.off_pct,
+              s.has_anthropic, s.cache_coverage, s.verif_cache_rate,
+              d.topup_note, d.groups_json, g.brand_cluster
+       FROM stations s
+       LEFT JOIN station_details d ON d.domain = s.domain
+       LEFT JOIN station_governance g ON g.domain = s.domain
+       WHERE s.domain = ? LIMIT 1`,
+    )
+    .bind(domain)
+    .first<RowDetailStationDb>();
+
+  if (!st) {
+    return c.json({ ok: false, error: "station_not_found", domain }, 404);
+  }
+
+  return cachedJson(c, 300, 3600, async () => {
+    const planCny = Number(c.env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
+    const modelRow = await db
+      .prepare(
+        `SELECT slug, official_in_cny, official_out_cny, official_cache_cny
+         FROM models WHERE slug = ? OR canonical = ? LIMIT 1`,
+      )
+      .bind(rawModel, rawModel)
+      .first<{
+        slug: string;
+        official_in_cny: number | null;
+        official_out_cny: number | null;
+        official_cache_cny: number | null;
+      }>();
+
+    const modelSlug = modelRow?.slug ?? rawModel.toLowerCase();
+    const brandKey = resolveBrandKeyJs(st.domain, st.name, st.brand_cluster);
+    const isClusteredBrand = brandKey.startsWith("b:");
+    const brandKeySql = buildBrandKeySql("s", "g");
+
+    const [quotesRes, historyRes, mirrorsRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT group_name, group_ratio, lane, kind, input_cny, output_cny, cache_cny,
+                  call_cny, monthly_cny, savings_pct, is_free, is_anomaly
+           FROM quotes
+           WHERE station_domain = ? AND model_slug = ?
+           ORDER BY is_anomaly ASC,
+             CASE lane WHEN 'standard' THEN 0 WHEN 'caveat' THEN 1 WHEN 'welfare' THEN 2 ELSE 3 END ASC,
+             COALESCE(monthly_cny, call_cny, input_cny, 999999) ASC`,
+        )
+        .bind(domain, modelSlug)
+        .all<{
+          group_name: string;
+          group_ratio: number;
+          lane: string;
+          kind: string;
+          input_cny: number | null;
+          output_cny: number | null;
+          cache_cny: number | null;
+          call_cny: number | null;
+          monthly_cny: number | null;
+          savings_pct: number | null;
+          is_free: number;
+          is_anomaly: number;
+        }>(),
+      db
+        .prepare(
+          `SELECT day_utc AS day, input_cny AS price
+           FROM station_price_history
+           WHERE station_domain = ? AND model_slug = ?
+           ORDER BY day_utc DESC
+           LIMIT 14`,
+        )
+        .bind(domain, modelSlug)
+        .all<{ day: string; price: number }>(),
+      isClusteredBrand
+        ? db
+            .prepare(
+              `SELECT s.domain, s.name, s.score, s.uptime_30d, s.median_ms,
+                      (SELECT MIN(q.monthly_cny)
+                       FROM quotes q
+                       WHERE q.station_domain = s.domain AND q.model_slug = ? AND q.is_anomaly = 0 AND q.kind = 'token') AS monthly_cny
+               FROM stations s
+               LEFT JOIN station_governance g ON g.domain = s.domain
+               WHERE s.status = 'active' AND s.is_flagged = 0 AND (${brandKeySql}) = ?
+               ORDER BY CASE WHEN s.domain = ? THEN 0 ELSE 1 END ASC, s.score DESC, s.domain ASC
+               LIMIT 20`,
+            )
+            .bind(modelSlug, brandKey, domain)
+            .all<{
+              domain: string;
+              name: string;
+              score: number;
+              uptime_30d: number | null;
+              median_ms: number | null;
+              monthly_cny: number | null;
+            }>()
+        : Promise.resolve({ results: null }),
+    ]);
+
+    const quotes = (quotesRes.results ?? []).map((q) => {
+      const rawSav = q.savings_pct ?? savingsPct(q.monthly_cny, planCny);
+      const safeSav = rawSav != null && q.monthly_cny != null && q.monthly_cny > 0 ? Math.min(99, rawSav) : rawSav;
+      return {
+        groupName: q.group_name,
+        groupRatio: q.group_ratio ?? 1,
+        lane: q.lane,
+        kind: q.kind,
+        inputCny: q.input_cny,
+        outputCny: q.output_cny,
+        cacheCny: q.cache_cny,
+        callCny: q.call_cny,
+        monthlyCny: q.monthly_cny,
+        savingsPct: safeSav,
+        isFree: q.is_free === 1,
+        isAnomaly: q.is_anomaly === 1,
+      };
+    });
+
+    const minMon = quotes
+      .filter((q) => !q.isAnomaly && q.monthlyCny != null)
+      .reduce<number | null>((best, q) => (best == null || q.monthlyCny! < best ? q.monthlyCny! : best), null);
+
+    const mirrors =
+      mirrorsRes.results && mirrorsRes.results.length > 0
+        ? mirrorsRes.results.map((m) => ({
+            domain: m.domain,
+            name: m.name,
+            score: m.score,
+            uptime30d: m.uptime_30d,
+            medianMs: m.median_ms,
+            monthlyCny: m.monthly_cny,
+          }))
+        : [
+            {
+              domain: st.domain,
+              name: st.name,
+              score: st.score,
+              uptime30d: st.uptime_30d,
+              medianMs: st.median_ms,
+              monthlyCny: minMon,
+            },
+          ];
+
+    return {
+      ok: true as const,
+      domain: st.domain,
+      modelSlug,
+      station: {
+        domain: st.domain,
+        name: st.name,
+        topupPrice: st.topup_price,
+        topupNote: st.topup_note,
+        offPct: st.off_pct,
+        hasAnthropic: st.has_anthropic === 1,
+        cacheCoverage: st.cache_coverage,
+        verifCacheRate: st.verif_cache_rate,
+      },
+      official: {
+        inCny: modelRow?.official_in_cny ?? null,
+        outCny: modelRow?.official_out_cny ?? null,
+        cacheCny: modelRow?.official_cache_cny ?? null,
+      },
+      quotes,
+      groups: safeJsonParse<Array<{ name: string; ratio: number; selectable?: boolean; caveats?: string[]; desc?: string }>>(
+        st.groups_json,
+        [],
+      ),
+      mirrors,
+      priceHistory: [...(historyRes.results ?? [])].reverse(),
     };
   });
 });

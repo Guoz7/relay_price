@@ -7,11 +7,34 @@ interface Props {
   outputCny: number | null;
   savingsPct: number | null;
   groupName?: string;
+  topupPrice?: number | null;
+  cacheCny?: number | null;
+  kind?: string;
+  callCny?: number | null;
+  groupCount?: number;
+  expanded?: boolean;
+  onToggleDetail?: () => void;
 }
 
-export function PriceDisplay({ mode, monthlyCny, inputCny, outputCny, savingsPct, groupName }: Props) {
-  const isFree =
-    mode === "month"
+export function PriceDisplay({
+  mode,
+  monthlyCny,
+  inputCny,
+  outputCny,
+  savingsPct,
+  groupName,
+  topupPrice,
+  cacheCny,
+  kind,
+  callCny,
+  groupCount,
+  expanded = false,
+  onToggleDetail,
+}: Props) {
+  const isPerCall = kind === "call" || (callCny != null && monthlyCny == null && inputCny == null);
+  const isFree = isPerCall
+    ? callCny === 0
+    : mode === "month"
       ? monthlyCny === 0
       : inputCny === 0 && (outputCny == null || outputCny === 0);
 
@@ -20,6 +43,12 @@ export function PriceDisplay({ mode, monthlyCny, inputCny, outputCny, savingsPct
     savPill = (
       <span className="inline-flex items-center whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
         免费
+      </span>
+    );
+  } else if (isPerCall) {
+    savPill = (
+      <span className="inline-flex items-center whitespace-nowrap rounded-md bg-indigo-50 px-2 py-0.5 text-[11.5px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+        按次计费
       </span>
     );
   } else if (savingsPct != null) {
@@ -45,11 +74,105 @@ export function PriceDisplay({ mode, monthlyCny, inputCny, outputCny, savingsPct
     }
   }
 
-  const groupSuffix = groupName && groupName !== "default" ? ` · ${groupName}` : "";
-  const unitTip =
-    inputCny != null
-      ? `按量单价：输入 ${fmtMoney(inputCny)} / 输出 ${fmtMoney(outputCny)}（每 100 万 Token ≈ 60 万汉字）`
+  const cleanGroup = groupName?.trim() || "";
+  const showGroupBadge = cleanGroup !== "" && cleanGroup.toLowerCase() !== "default";
+  const hasTopup = topupPrice != null && Number.isFinite(topupPrice) && topupPrice > 0;
+  const hasCache = cacheCny != null && Number.isFinite(cacheCny);
+  const hasMicroBadges = hasTopup || hasCache || showGroupBadge;
+
+  const unitTip = isPerCall
+    ? `按次计费：每次调用 ${fmtMoney(callCny)}`
+    : inputCny != null
+      ? `按量单价：输入 ${fmtMoney(inputCny)} / 输出 ${fmtMoney(outputCny)}（每 100 万 Token ≈ 60 万汉字）${
+          hasCache ? `；缓存读取 ${fmtMoney(cacheCny)}` : ""
+        }`
       : "每 100 万 Token ≈ 60 万汉字";
+
+  const microBadgesRow = hasMicroBadges ? (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] leading-tight">
+      {hasTopup && (
+        <span
+          className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 font-medium ${
+            topupPrice! <= 2.5
+              ? "bg-emerald-50/90 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          }`}
+          title={`充值折算：每充 ¥${Number(topupPrice!.toFixed(2))} 可获 $1 站内额度，已折算进展示价格`}
+        >
+          ¥{Number(topupPrice!.toFixed(2))}=$1
+        </span>
+      )}
+      {hasCache && (
+        <span
+          className="inline-flex items-center whitespace-nowrap rounded bg-blue-50/90 px-1.5 py-0.5 font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+          title={`支持长对话缓存折扣：缓存读取 ${fmtMoney(cacheCny)} / 百万 Token`}
+        >
+          缓存折扣
+        </span>
+      )}
+      {showGroupBadge && (
+        <span
+          className="inline-flex max-w-[120px] items-center truncate rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          title={`当前报价分组：${cleanGroup}${groupCount && groupCount > 1 ? `（该站共 ${groupCount} 个分组）` : ""}`}
+        >
+          {cleanGroup}
+        </span>
+      )}
+    </div>
+  ) : null;
+
+  const detailToggleBtn = onToggleDetail ? (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleDetail();
+        }}
+        aria-expanded={expanded}
+        title={
+          groupCount && groupCount > 1
+            ? `展开单价拆解、全部 ${groupCount} 个分组报价与个人用量计算器`
+            : "展开单价拆解、官网对照与个人用量计算器"
+        }
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+          expanded
+            ? "bg-blue-600 text-white shadow-2xs hover:bg-blue-700"
+            : "bg-slate-100/90 text-slate-600 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
+        }`}
+      >
+        {expanded ? "收起明细 ▴" : "价格明细 ▾"}
+      </button>
+    </div>
+  ) : null;
+
+  if (isPerCall) {
+    const callsForTen = callCny != null && callCny > 0 ? Math.floor(10 / callCny) : null;
+    return (
+      <div className="tnum" title={unitTip}>
+        <div className="flex items-baseline gap-2 flex-wrap">
+          <span
+            className={`text-[16.5px] font-semibold ${
+              isFree ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+            }`}
+          >
+            {fmtMoney(callCny)}
+            <span className="text-[12.5px] font-normal text-slate-500 dark:text-slate-400">/次</span>
+          </span>
+          {savPill}
+        </div>
+        <div className="mt-1 text-[12.5px] text-slate-600 dark:text-slate-300">
+          {isFree
+            ? "0 元按次免费调用"
+            : callsForTen != null && callsForTen > 0
+              ? `¥10 约用 ${callsForTen.toLocaleString()} 次`
+              : "按调用次数扣费"}
+        </div>
+        {microBadgesRow}
+        {detailToggleBtn}
+      </div>
+    );
+  }
 
   if (mode === "token") {
     return (
@@ -62,8 +185,10 @@ export function PriceDisplay({ mode, monthlyCny, inputCny, outputCny, savingsPct
           {savPill}
         </div>
         <div className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
-          按量输入 / 输出{groupSuffix}
+          按量输入 / 输出（每百万 Token）
         </div>
+        {microBadgesRow}
+        {detailToggleBtn}
       </div>
     );
   }
@@ -76,8 +201,10 @@ export function PriceDisplay({ mode, monthlyCny, inputCny, outputCny, savingsPct
           {savPill}
         </div>
         <div className="mt-1 text-[12.5px] font-medium text-emerald-700/90 dark:text-emerald-300/90">
-          0 元免费使用{groupSuffix}
+          0 元免费使用
         </div>
+        {microBadgesRow}
+        {detailToggleBtn}
       </div>
     );
   }
@@ -100,8 +227,9 @@ export function PriceDisplay({ mode, monthlyCny, inputCny, outputCny, savingsPct
         ) : (
           <span className="text-slate-500 dark:text-slate-400">按实际用量扣费</span>
         )}
-        {groupSuffix && <span className="text-slate-400">{groupSuffix}</span>}
       </div>
+      {microBadgesRow}
+      {detailToggleBtn}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import {
+  authClearVault,
+  authDeleteAccount,
   authLogin,
   authLogout,
   authMe,
@@ -60,13 +62,17 @@ export interface VaultEntry {
   tag?: string;
   status?: SiteUsageStatus;
   accountEmail?: string;
+  accountUsername?: string;
   loginMethod?: SiteLoginMethod;
   accountSecret?: string;
   balanceNote?: string;
   keys?: VaultKeyItem[];
   lastTest?: VaultTestSnapshot | null;
+  detachUnified?: boolean;
   savedAt: string;
 }
+
+export type VaultItem = VaultEntry;
 
 export type ShowcaseStyle = "frame" | "raw-badge" | "multi-stitch";
 
@@ -324,15 +330,22 @@ function mergeVaultEntries(localList: VaultEntry[], cloudList: VaultEntry[]): Va
       for (const k of [...(primary.keys || []), ...(secondary.keys || [])]) {
         if (k.apiKey && !keySet.has(k.apiKey)) keySet.set(k.apiKey, k);
       }
+      const primaryCleared =
+        primary.detachUnified === true &&
+        !primary.accountEmail &&
+        !primary.accountUsername &&
+        !primary.accountSecret;
       byDom.set(
         n.domain,
         normalizeVaultEntry({
           ...secondary,
           ...primary,
-          accountEmail: primary.accountEmail || secondary.accountEmail,
-          accountSecret: primary.accountSecret || secondary.accountSecret,
+          accountEmail: primaryCleared ? "" : primary.accountEmail || secondary.accountEmail,
+          accountUsername: primaryCleared ? "" : primary.accountUsername || secondary.accountUsername,
+          accountSecret: primaryCleared ? "" : primary.accountSecret || secondary.accountSecret,
           balanceNote: primary.balanceNote || secondary.balanceNote,
           note: primary.note || secondary.note,
+          detachUnified: primary.detachUnified ?? secondary.detachUnified,
           keys: Array.from(keySet.values()),
         }),
       );
@@ -349,6 +362,44 @@ function scheduleCloudSync() {
   syncTimer = setTimeout(() => {
     void appStore.syncCloudVaultNow();
   }, 750);
+}
+
+function resetAuthSessionState(clearLocal: boolean) {
+  if (syncTimer) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+  }
+  activeVaultCryptoKey = null;
+  pendingCloudCipher = null;
+  clearVaultKeyFromSession();
+  state = {
+    ...state,
+    vault: clearLocal ? [] : state.vault,
+    unifiedProfile: clearLocal ? { ...DEFAULT_UNIFIED } : state.unifiedProfile,
+    monitorLog: clearLocal ? [] : state.monitorLog,
+    localCaptures: clearLocal ? [] : state.localCaptures,
+    compare: clearLocal ? [] : state.compare,
+    authToken: null,
+    authUser: null,
+    authUnlocked: false,
+    syncStatus: "idle",
+    syncError: null,
+    authModalOpen: false,
+  };
+  persist();
+  if (clearLocal) {
+    try {
+      localStorage.removeItem(LS_VAULT);
+      localStorage.removeItem(LS_UNIFIED);
+      localStorage.removeItem(LS_MON);
+      localStorage.removeItem(LS_CAPS);
+      localStorage.removeItem(LS_CMP);
+      localStorage.removeItem("rc_v2_compare");
+    } catch {
+      // ignore storage errors
+    }
+  }
+  emit();
 }
 
 export const appStore = {
@@ -530,9 +581,50 @@ export const appStore = {
   },
 
   updateUnifiedProfile(patch: Partial<UnifiedRegProfile>) {
+    const prevProfile = state.unifiedProfile;
+    const nextProfile = { ...prevProfile, ...patch };
+    const prevUniEmail = prevProfile.email.trim() || prevProfile.username.trim();
+    const nextUniEmail = nextProfile.email.trim() || nextProfile.username.trim();
+    const prevUniUser = prevProfile.username.trim();
+    const nextUniUser = nextProfile.username.trim();
+
+    let vaultChanged = false;
+    const nextVault = state.vault.map((v) => {
+      if (v.detachUnified) return v;
+      let nextEmail = v.accountEmail;
+      let nextUsername = v.accountUsername;
+      let nextSecret = v.accountSecret;
+      let itemChanged = false;
+
+      if (prevUniEmail !== nextUniEmail && v.accountEmail && v.accountEmail.trim() === prevUniEmail) {
+        nextEmail = nextUniEmail;
+        itemChanged = true;
+      }
+      if (prevUniUser !== nextUniUser && v.accountUsername && v.accountUsername.trim() === prevUniUser) {
+        nextUsername = nextUniUser;
+        itemChanged = true;
+      }
+      const prevSitePwd = resolveManagedSitePassword(prevProfile, v.domain);
+      const nextSitePwd = resolveManagedSitePassword(nextProfile, v.domain);
+      if (prevSitePwd !== nextSitePwd && v.accountSecret && v.accountSecret.trim() === prevSitePwd) {
+        nextSecret = nextSitePwd;
+        itemChanged = true;
+      }
+
+      if (!itemChanged) return v;
+      vaultChanged = true;
+      return {
+        ...v,
+        accountEmail: nextEmail,
+        accountUsername: nextUsername,
+        accountSecret: nextSecret,
+      };
+    });
+
     state = {
       ...state,
-      unifiedProfile: { ...state.unifiedProfile, ...patch },
+      unifiedProfile: nextProfile,
+      vault: vaultChanged ? nextVault : state.vault,
     };
     persist();
     emit();
@@ -551,6 +643,7 @@ export const appStore = {
       const dom = s.domain.trim().toLowerCase();
       if (!dom.includes(".")) continue;
       const prev = byDom.get(dom);
+      const isDetached = prev?.detachUnified === true;
       const sitePwd = resolveManagedSitePassword(prof, dom);
       const merged = normalizeVaultEntry({
         ...(prev ?? {
@@ -562,8 +655,9 @@ export const appStore = {
           status: "registered" as SiteUsageStatus,
           loginMethod: "email" as SiteLoginMethod,
         }),
-        accountEmail: prev?.accountEmail || prof.email.trim() || prof.username.trim(),
-        accountSecret: prev?.accountSecret || sitePwd,
+        accountEmail: isDetached ? prev?.accountEmail : prev?.accountEmail || prof.email.trim() || prof.username.trim(),
+        accountUsername: isDetached ? prev?.accountUsername : prev?.accountUsername || prof.username.trim() || undefined,
+        accountSecret: isDetached ? prev?.accountSecret : prev?.accountSecret || sitePwd,
         loginMethod: prev?.loginMethod || "email",
         status: prev?.status || "registered",
         savedAt: now,
@@ -579,6 +673,142 @@ export const appStore = {
     persist();
     emit();
     scheduleCloudSync();
+  },
+
+  /**
+   * Unbinds a site from the unified registration identity:
+   * - "detach_keep": freezes currently resolved email/username/password into independent credentials and sets detachUnified=true.
+   * - "clear_creds": clears accountEmail/accountUsername/accountSecret and sets detachUnified=true while keeping API keys, notes & test logs.
+   */
+  unbindSiteUnified(domain: string, mode: "detach_keep" | "clear_creds") {
+    const dom = domain.trim().toLowerCase();
+    const prev = state.vault.find((x) => x.domain === dom);
+    if (!prev) return;
+    const now = new Date().toISOString();
+    const prof = state.unifiedProfile;
+
+    let nextEntry: VaultEntry;
+    if (mode === "clear_creds") {
+      nextEntry = normalizeVaultEntry({
+        ...prev,
+        accountEmail: "",
+        accountUsername: "",
+        accountSecret: "",
+        detachUnified: true,
+        savedAt: now,
+      });
+    } else {
+      const resolvedEmail =
+        prev.accountEmail?.trim() ||
+        (!prev.detachUnified ? prof.email.trim() || prof.username.trim() : "");
+      const resolvedUsername =
+        prev.accountUsername?.trim() || (!prev.detachUnified ? prof.username.trim() : "");
+      const resolvedSecret =
+        prev.accountSecret?.trim() ||
+        (!prev.detachUnified ? resolveManagedSitePassword(prof, dom) : "");
+      nextEntry = normalizeVaultEntry({
+        ...prev,
+        accountEmail: resolvedEmail,
+        accountUsername: resolvedUsername,
+        accountSecret: resolvedSecret,
+        detachUnified: true,
+        savedAt: now,
+      });
+    }
+
+    state = {
+      ...state,
+      vault: state.vault.map((x) => (x.domain === dom ? nextEntry : x)),
+    };
+    persist();
+    emit();
+    scheduleCloudSync();
+  },
+
+  /**
+   * Re-binds a detached site back to the unified identity and refreshes its email/username/derived password.
+   */
+  rebindSiteUnified(domain: string) {
+    const dom = domain.trim().toLowerCase();
+    const prev = state.vault.find((x) => x.domain === dom);
+    if (!prev) return;
+    const prof = state.unifiedProfile;
+    const now = new Date().toISOString();
+    const hasUniIdentity = Boolean(prof.email.trim() || prof.username.trim());
+    const hasUniPwd = Boolean(prof.masterPassword.trim());
+    const unifiedEmail = prof.email.trim() || prof.username.trim();
+    const unifiedUsername = prof.username.trim();
+    const unifiedSecret = resolveManagedSitePassword(prof, dom);
+
+    const updated = normalizeVaultEntry({
+      ...prev,
+      detachUnified: false,
+      accountEmail: hasUniIdentity ? unifiedEmail : prev.accountEmail || "",
+      accountUsername: hasUniIdentity ? unifiedUsername : prev.accountUsername || "",
+      accountSecret: hasUniPwd ? unifiedSecret : prev.accountSecret || "",
+      savedAt: now,
+    });
+
+    state = {
+      ...state,
+      vault: state.vault.map((x) => (x.domain === dom ? updated : x)),
+    };
+    persist();
+    emit();
+    scheduleCloudSync();
+  },
+
+  /**
+   * Unbinds every managed site from unified password inheritance, freezing current credentials.
+   */
+  unbindAllUnified(): number {
+    const prof = state.unifiedProfile;
+    const now = new Date().toISOString();
+    let detachedCount = 0;
+
+    const nextVault = state.vault.map((v) => {
+      if (v.detachUnified) return v;
+      detachedCount += 1;
+      const resolvedEmail = v.accountEmail?.trim() || prof.email.trim() || prof.username.trim() || "";
+      const resolvedUsername = v.accountUsername?.trim() || prof.username.trim() || "";
+      const resolvedSecret = v.accountSecret?.trim() || resolveManagedSitePassword(prof, v.domain) || "";
+      return normalizeVaultEntry({
+        ...v,
+        accountEmail: resolvedEmail,
+        accountUsername: resolvedUsername,
+        accountSecret: resolvedSecret,
+        detachUnified: true,
+        savedAt: now,
+      });
+    });
+
+    if (detachedCount === 0) return 0;
+    state = { ...state, vault: nextVault };
+    persist();
+    emit();
+    scheduleCloudSync();
+    return detachedCount;
+  },
+
+  /**
+   * Removes empty-shell registered sites that have neither API keys nor account credentials.
+   */
+  pruneEmptySites(): number {
+    const before = state.vault.length;
+    const kept = state.vault.filter((v) => {
+      const hasKey = Boolean(v.apiKey?.trim()) || Boolean(v.keys?.some((k) => k.apiKey?.trim()));
+      const hasAcct = Boolean(
+        v.accountEmail?.trim() || v.accountUsername?.trim() || v.accountSecret?.trim(),
+      );
+      return hasKey || hasAcct;
+    });
+    const removed = before - kept.length;
+    if (removed === 0) return 0;
+    state = { ...state, vault: kept };
+    persist();
+    emit();
+    scheduleCloudSync();
+    return removed;
   },
 
   // --- Used Sites, Accounts & Multi-Key Vault Operations ---
@@ -944,6 +1174,61 @@ export const appStore = {
     }
   },
 
+  /**
+   * Disconnects the cloud session & stops auto-sync while keeping all local sites, accounts and API keys intact.
+   */
+  async unbindCloudKeepLocal() {
+    await appStore.logoutAccount(false);
+  },
+
+  /**
+   * Clears the server-side encrypted D1 vault blob while keeping the cloud account and all local data intact.
+   */
+  async clearCloudVaultBlob() {
+    const token = state.authToken;
+    const user = state.authUser;
+    if (!token || !user) {
+      throw new Error("当前未登录云端账号");
+    }
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    pendingCloudCipher = null;
+    const res = await authClearVault(token);
+    if (!state.authUser) return;
+    state = {
+      ...state,
+      authUser: {
+        ...state.authUser,
+        vaultVersion: res.vaultVersion,
+        siteCount: 0,
+        updatedAt: new Date().toISOString(),
+      },
+      syncStatus: "idle",
+      syncError: null,
+    };
+    persist();
+    emit();
+  },
+
+  /**
+   * Permanently deletes the cloud account, encrypted D1 vault blob, and all sessions after re-verifying the password.
+   */
+  async deleteCloudAccount(password: string, clearLocal: boolean) {
+    const token = state.authToken;
+    const user = state.authUser;
+    if (!token || !user) {
+      throw new Error("当前未登录云端账号");
+    }
+    if (!password) {
+      throw new Error("请输入当前登录密码以确认注销");
+    }
+    const proof = await deriveAuthProof(user.username, password);
+    await authDeleteAccount(token, proof);
+    resetAuthSessionState(clearLocal);
+  },
+
   async logoutAccount(clearLocal = false) {
     const tok = state.authToken;
     if (tok) {
@@ -953,38 +1238,7 @@ export const appStore = {
         // ignore network errors on logout
       }
     }
-    if (syncTimer) clearTimeout(syncTimer);
-    activeVaultCryptoKey = null;
-    pendingCloudCipher = null;
-    clearVaultKeyFromSession();
-    state = {
-      ...state,
-      vault: clearLocal ? [] : state.vault,
-      unifiedProfile: clearLocal ? { ...DEFAULT_UNIFIED } : state.unifiedProfile,
-      monitorLog: clearLocal ? [] : state.monitorLog,
-      localCaptures: clearLocal ? [] : state.localCaptures,
-      compare: clearLocal ? [] : state.compare,
-      authToken: null,
-      authUser: null,
-      authUnlocked: false,
-      syncStatus: "idle",
-      syncError: null,
-      authModalOpen: false,
-    };
-    persist();
-    if (clearLocal) {
-      try {
-        localStorage.removeItem(LS_VAULT);
-        localStorage.removeItem(LS_UNIFIED);
-        localStorage.removeItem(LS_MON);
-        localStorage.removeItem(LS_CAPS);
-        localStorage.removeItem(LS_CMP);
-        localStorage.removeItem("rc_v2_compare");
-      } catch {
-        // ignore storage errors
-      }
-    }
-    emit();
+    resetAuthSessionState(clearLocal);
   },
 };
 

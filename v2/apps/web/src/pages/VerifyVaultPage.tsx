@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -13,11 +13,13 @@ import {
   Copy,
   Download,
   Edit3,
+  Eraser,
   ExternalLink,
   Eye,
   EyeOff,
   Grid2x2,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
   Plus,
@@ -26,6 +28,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Unlink,
   Upload,
   User,
   UserPlus,
@@ -194,6 +197,7 @@ export function VerifyVaultPage() {
         v.domain.toLowerCase().includes(q) ||
         v.name.toLowerCase().includes(q) ||
         (v.accountEmail || "").toLowerCase().includes(q) ||
+        (v.accountUsername || "").toLowerCase().includes(q) ||
         (v.note || "").toLowerCase().includes(q) ||
         (v.balanceNote || "").toLowerCase().includes(q)
       );
@@ -241,7 +245,27 @@ export function VerifyVaultPage() {
   const [batchTesting, setBatchTesting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const manageMenuRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!manageMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (manageMenuRef.current && !manageMenuRef.current.contains(e.target as Node)) {
+        setManageMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setManageMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [manageMenuOpen]);
 
   const showToast = (msg: string, ms = 4200) => {
     setToast(msg);
@@ -482,28 +506,47 @@ export function VerifyVaultPage() {
   };
 
   const startEditAccount = (v: VaultEntry) => {
+    const isDetached = v.detachUnified === true;
     setEditingAccountDom(v.domain);
     setShowEditSecret(false);
     setAcctForm({
-      accountEmail: v.accountEmail || unifiedProfile.email.trim() || unifiedProfile.username.trim() || "",
+      accountEmail: isDetached
+        ? v.accountEmail || v.accountUsername || ""
+        : v.accountEmail || unifiedProfile.email.trim() || unifiedProfile.username.trim() || "",
       loginMethod: v.loginMethod || "email",
-      accountSecret: v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain) || "",
+      accountSecret: isDetached
+        ? v.accountSecret || ""
+        : v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain) || "",
       balanceNote: v.balanceNote || "",
       note: v.note || "",
     });
   };
 
   const saveEditAccount = (v: VaultEntry) => {
+    const nextEmail = acctForm.accountEmail.trim();
+    const nextSecret = acctForm.accountSecret.trim();
+    const uniEmail = unifiedProfile.email.trim() || unifiedProfile.username.trim();
+    const uniSecret = resolveManagedSitePassword(unifiedProfile, v.domain);
+    const divergedFromUnified =
+      hasUnifiedConfig &&
+      ((Boolean(uniEmail) && nextEmail !== uniEmail) || (Boolean(uniSecret) && nextSecret !== uniSecret));
+
     appStore.upsertVault({
       ...v,
-      accountEmail: acctForm.accountEmail.trim(),
+      accountEmail: nextEmail,
+      accountUsername: nextEmail ? v.accountUsername : "",
       loginMethod: acctForm.loginMethod,
-      accountSecret: acctForm.accountSecret.trim(),
+      accountSecret: nextSecret,
       balanceNote: acctForm.balanceNote.trim(),
       note: acctForm.note.trim(),
+      detachUnified: v.detachUnified || divergedFromUnified ? true : v.detachUnified,
     });
     setEditingAccountDom(null);
-    showToast(`已更新 ${v.name} 的账号档案`);
+    showToast(
+      !v.detachUnified && divergedFromUnified
+        ? `已更新 ${v.name} 的独立账号档案（已自动转为独立凭据）`
+        : `已更新 ${v.name} 的账号档案`,
+    );
   };
 
   const handleConfirmAddKey = (v: VaultEntry) => {
@@ -575,7 +618,14 @@ export function VerifyVaultPage() {
   const consoleMetrics = useMemo(() => {
     const usingCnt = vault.filter((v) => (v.status ?? (v.apiKey ? "using" : "registered")) === "using").length;
     const managedAcctCnt = vault.filter((v) => {
-      const email = v.accountEmail?.trim() || unifiedProfile.email.trim() || unifiedProfile.username.trim();
+      if (v.detachUnified) {
+        return Boolean(v.accountEmail?.trim() || v.accountUsername?.trim() || v.accountSecret?.trim());
+      }
+      const email =
+        v.accountEmail?.trim() ||
+        v.accountUsername?.trim() ||
+        unifiedProfile.email.trim() ||
+        unifiedProfile.username.trim();
       const secret = v.accountSecret?.trim() || resolveManagedSitePassword(unifiedProfile, v.domain);
       return Boolean(email || secret);
     }).length;
@@ -929,8 +979,12 @@ export function VerifyVaultPage() {
                 const unifiedQuote = row[rowQuoteModel];
                 const unifiedModelLabel =
                   rowQuoteModel === "claude" ? "Claude" : rowQuoteModel === "gpt" ? "GPT" : "DeepSeek";
-                const cardEmail = (saved?.accountEmail || unifiedProfile.email || unifiedProfile.username || "").trim();
-                const cardPwd = (saved?.accountSecret || resolveManagedSitePassword(unifiedProfile, row.domain) || "").trim();
+                const cardEmail = saved?.detachUnified
+                  ? (saved.accountEmail || saved.accountUsername || "").trim()
+                  : (saved?.accountEmail || saved?.accountUsername || unifiedProfile.email || unifiedProfile.username || "").trim();
+                const cardPwd = saved?.detachUnified
+                  ? (saved.accountSecret || "").trim()
+                  : (saved?.accountSecret || resolveManagedSitePassword(unifiedProfile, row.domain) || "").trim();
 
                 return (
                   <div
@@ -1203,6 +1257,91 @@ export function VerifyVaultPage() {
               <Upload className="h-3.5 w-3.5" /> 导入
             </button>
             <input ref={importInputRef} type="file" accept=".json,application/json" onChange={handleImportJson} className="hidden" />
+
+            {/* Asset Unbinding & Batch Management Dropdown */}
+            <div className="relative" ref={manageMenuRef}>
+              <button
+                type="button"
+                onClick={() => setManageMenuOpen((o) => !o)}
+                aria-expanded={manageMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <Unlink className="h-3.5 w-3.5 text-slate-500" />
+                管理 / 解绑
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${manageMenuOpen ? "rotate-180" : ""}`} />
+              </button>
+
+              {manageMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="资产解绑与批处理"
+                  className="absolute right-0 z-30 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={vault.length === 0}
+                    onClick={() => {
+                      setManageMenuOpen(false);
+                      const cnt = appStore.unbindAllUnified();
+                      showToast(
+                        cnt > 0
+                          ? `已将 ${cnt} 家站点解绑统一密码继承，全部转为独立凭据`
+                          : "当前所有站点均已为独立凭据（无需重复解绑）",
+                      );
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 disabled:opacity-45 dark:hover:bg-slate-800"
+                  >
+                    <Unlink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
+                    <div>
+                      <div className="font-semibold text-slate-800 dark:text-slate-100">全部解绑统一密码继承</div>
+                      <div className="text-[10.5px] text-slate-500">把所有站转为独立凭据，改统一密码不受影响</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={vault.length === 0}
+                    onClick={() => {
+                      setManageMenuOpen(false);
+                      const pruned = appStore.pruneEmptySites();
+                      showToast(
+                        pruned > 0
+                          ? `已清理 ${pruned} 个无账号且无 Key 的空登记站点`
+                          : "没有无账号且无 Key 的空壳登记站点可清理",
+                      );
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 disabled:opacity-45 dark:hover:bg-slate-800"
+                  >
+                    <Trash2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <div>
+                      <div className="font-semibold text-slate-800 dark:text-slate-100">一键清理无账号无 Key 的空登记站</div>
+                      <div className="text-[10.5px] text-slate-500">只移除空壳登记站，含账号或 Key 的站完整保留</div>
+                    </div>
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setManageMenuOpen(false);
+                      appStore.setAuthModalOpen(true);
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <div>
+                      <div className="font-semibold text-slate-800 dark:text-slate-100">云端同步与账号解绑设置</div>
+                      <div className="text-[10.5px] text-slate-500">断开云端同步、清空云端备份或永久注销账号</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1619,6 +1758,23 @@ export function VerifyVaultPage() {
               const isEditingAcct = editingAccountDom === v.domain;
               const isAddingKey = addingKeyDom === v.domain;
               const secretRevealed = Boolean(revealed[`sec:${v.domain}`]);
+              const isDetached = v.detachUnified === true;
+              const isBoundUnified = !isDetached && hasUnifiedConfig;
+              const resolvedEmail = isDetached
+                ? (v.accountEmail || v.accountUsername || "").trim()
+                : (v.accountEmail || v.accountUsername || unifiedProfile.email || unifiedProfile.username || "").trim();
+              const resolvedSecret = isDetached
+                ? (v.accountSecret || "").trim()
+                : (v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain) || "").trim();
+              const hasOwnCreds = Boolean(
+                v.accountEmail?.trim() || v.accountUsername?.trim() || v.accountSecret?.trim(),
+              );
+              const showDerivedTag =
+                !isDetached &&
+                unifiedProfile.perSiteDerived &&
+                Boolean(unifiedProfile.masterPassword.trim()) &&
+                (!v.accountSecret?.trim() ||
+                  v.accountSecret.trim() === resolveManagedSitePassword(unifiedProfile, v.domain));
 
               return (
                 <div
@@ -1667,8 +1823,12 @@ export function VerifyVaultPage() {
                         </select>
                         <button
                           type="button"
-                          onClick={() => appStore.removeVault(v.domain)}
-                          title="从列表移除此站点"
+                          onClick={() => {
+                            appStore.removeVault(v.domain);
+                            showToast(`已解绑并移出 ${st?.name || v.name}`);
+                          }}
+                          title="解绑并移出该站"
+                          aria-label="解绑并移出该站"
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1698,21 +1858,76 @@ export function VerifyVaultPage() {
 
                     {/* Row 3: Account Info Panel (Email / Login Method / Secret / Balance Note) */}
                     <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
                           <User className="h-3.5 w-3.5 text-blue-600" />
                           站点账号档案
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                             {methodLabel}
                           </span>
+                          {isBoundUnified ? (
+                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
+                              绑定统一身份
+                            </span>
+                          ) : isDetached ? (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">
+                              独立凭据（已解绑）
+                            </span>
+                          ) : (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                              独立凭据
+                            </span>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => (isEditingAcct ? setEditingAccountDom(null) : startEditAccount(v))}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                        >
-                          <Edit3 className="h-3 w-3" /> {isEditingAcct ? "取消" : "编辑账号"}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isBoundUnified && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                appStore.unbindSiteUnified(v.domain, "detach_keep");
+                                showToast(`已将 ${st?.name || v.name} 解绑统一密码，当前凭据已固化为独立账号`);
+                              }}
+                              title="解绑统一密码继承，日后修改统一密码不影响该站"
+                              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              <Unlink className="h-3 w-3" /> 解绑统一密码
+                            </button>
+                          )}
+                          {isDetached && hasUnifiedConfig && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                appStore.rebindSiteUnified(v.domain);
+                                showToast(`已将 ${st?.name || v.name} 重新绑定至统一身份并刷新凭据`);
+                              }}
+                              title="重新绑定至统一身份体系并按当前统一配置刷新邮箱与派生密码"
+                              className="inline-flex items-center gap-0.5 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                            >
+                              <Link2 className="h-3 w-3" /> 重新绑定
+                            </button>
+                          )}
+                          {(hasOwnCreds || isBoundUnified) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                appStore.unbindSiteUnified(v.domain, "clear_creds");
+                                if (editingAccountDom === v.domain) setEditingAccountDom(null);
+                                showToast(`已清空 ${st?.name || v.name} 的登录账号与密码（API Key 与测速记录已保留）`);
+                              }}
+                              title="仅清除该站登录邮箱与密码，完整保留 API Key、余额备注和测速记录"
+                              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            >
+                              <Eraser className="h-3 w-3" /> 清空账号
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => (isEditingAcct ? setEditingAccountDom(null) : startEditAccount(v))}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <Edit3 className="h-3 w-3" /> {isEditingAcct ? "取消" : "编辑账号"}
+                          </button>
+                        </div>
                       </div>
 
                       {isEditingAcct ? (
@@ -1782,31 +1997,31 @@ export function VerifyVaultPage() {
                         <div className="mt-1.5 space-y-1 text-[11.5px]">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-mono text-slate-700 dark:text-slate-200">
-                              {v.accountEmail || unifiedProfile.email || (
-                                <span className="font-sans text-slate-400">未填注册账号/邮箱（点右上角补充）</span>
+                              {resolvedEmail || (
+                                <span className="font-sans text-slate-400">
+                                  {isDetached
+                                    ? "未绑账号/已清空（API Key 与测速记录独立保留）"
+                                    : "未填注册账号/邮箱（点右上角补充）"}
+                                </span>
                               )}
                             </span>
                             <div className="flex items-center gap-2">
-                              {(v.accountEmail || unifiedProfile.email || unifiedProfile.username) && (
+                              {resolvedEmail && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const em = (v.accountEmail || unifiedProfile.email || unifiedProfile.username).trim();
-                                    void copyText(`acc:${v.domain}`, em, `已复制邮箱 ${em}`);
-                                  }}
+                                  onClick={() => void copyText(`acc:${v.domain}`, resolvedEmail, `已复制邮箱 ${resolvedEmail}`)}
                                   className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-slate-500 hover:text-blue-600"
                                 >
                                   {copiedId === `acc:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                                   复制邮箱
                                 </button>
                               )}
-                              {(v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain)) && (
+                              {resolvedSecret && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const pwd = v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain);
-                                    void copyText(`pwd:${v.domain}`, pwd, `已复制 ${v.name} 的专属密码`);
-                                  }}
+                                  onClick={() =>
+                                    void copyText(`pwd:${v.domain}`, resolvedSecret, `已复制 ${v.name} 的专属密码`)
+                                  }
                                   className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                                 >
                                   {copiedId === `pwd:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <KeyRound className="h-3 w-3" />}
@@ -1815,14 +2030,12 @@ export function VerifyVaultPage() {
                               )}
                             </div>
                           </div>
-                          {(v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain)) && (
+                          {resolvedSecret && (
                             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                               <span className="font-mono">
-                                托管密码：
-                                {secretRevealed
-                                  ? v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain)
-                                  : maskSecret(v.accountSecret || resolveManagedSitePassword(unifiedProfile, v.domain))}
-                                {!v.accountSecret && unifiedProfile.perSiteDerived && (
+                                {isDetached ? "独立密码：" : "托管密码："}
+                                {secretRevealed ? resolvedSecret : maskSecret(resolvedSecret)}
+                                {showDerivedTag && (
                                   <span className="ml-1 font-sans text-[10px] text-indigo-500">(按站派生)</span>
                                 )}
                               </span>
@@ -2012,8 +2225,12 @@ export function VerifyVaultPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => appStore.removeKeyFromSite(v.domain, k.id)}
-                                  title="删除此把 Key"
+                                  onClick={() => {
+                                    appStore.removeKeyFromSite(v.domain, k.id);
+                                    showToast(`已解绑并删除 ${v.name} 的 ${k.label}`);
+                                  }}
+                                  title="解绑并删除此 Key"
+                                  aria-label="解绑并删除此 Key"
                                   className="ml-auto rounded p-1 text-slate-400 hover:text-rose-600"
                                 >
                                   <X className="h-3 w-3" />

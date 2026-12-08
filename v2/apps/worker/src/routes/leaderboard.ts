@@ -215,10 +215,31 @@ function buildEasyRating(r: LbRow): { stars: number; label: string; tone: "ok" |
  * 6. Beginner-friendly 5-star rating & 4-char verdict
  * 7. Real user reviews count/avg + inline review drawer
  */
+function parseOptNum(v: string | undefined): number | null {
+  if (v == null || v.trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+const LB_LOWER_BETTER = new Set(["scale", "claude", "gpt", "deepseek", "topup", "speed"]);
+
 leaderboardRoutes.get("/leaderboard", async (c) => {
   return cachedJson(c, 300, 3600, async () => {
     const db = c.env.DB;
-    const sort = (c.req.query("sort") || "recommend").trim();
+    const sort = (c.req.query("sort") || "recommend").trim().toLowerCase();
+    const rawDir = (c.req.query("dir") || "").trim().toLowerCase();
+    const dir: "ASC" | "DESC" =
+      rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : LB_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
+
+    const rawTier = (c.req.query("tier") || "priced").trim().toLowerCase();
+    const tier =
+      rawTier === "verified" || rawTier === "gateway" || rawTier === "flagged" ? rawTier : "priced";
+
+    const maxClaude = parseOptNum(c.req.query("maxClaude"));
+    const maxGpt = parseOptNum(c.req.query("maxGpt"));
+    const maxDs = parseOptNum(c.req.query("maxDs"));
+    const maxTopup = parseOptNum(c.req.query("maxTopup"));
+
     const onlyVerified = c.req.query("onlyVerified") === "1";
     const onlyClean = c.req.query("onlyClean") === "1";
     const onlyFree = c.req.query("onlyFree") === "1";
@@ -229,11 +250,27 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     const pageSize = Math.min(50, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
     const offset = (page - 1) * pageSize;
 
-    const where: string[] = [
-      "s.status = 'active'",
-      "s.is_flagged = 0",
-      "(s.claude_mon IS NOT NULL OR s.gpt_mon IS NOT NULL OR s.ds_mon IS NOT NULL)",
-    ];
+    const where: string[] = [];
+    if (tier === "verified") {
+      where.push("s.status IN ('active', 'gateway')", "s.is_flagged = 0", "s.verif_level IN ('L2+', 'L4+')");
+    } else if (tier === "gateway") {
+      where.push(
+        "s.status IN ('active', 'gateway')",
+        "s.is_flagged = 0",
+        "s.claude_mon IS NULL",
+        "s.gpt_mon IS NULL",
+        "s.ds_mon IS NULL",
+      );
+    } else if (tier === "flagged") {
+      where.push("s.is_flagged = 1");
+    } else {
+      where.push(
+        "s.status = 'active'",
+        "s.is_flagged = 0",
+        "(s.claude_mon IS NOT NULL OR s.gpt_mon IS NOT NULL OR s.ds_mon IS NOT NULL)",
+      );
+    }
+
     const params: unknown[] = [];
 
     if (onlyVerified) where.push("s.verif_level IN ('L2+','L4+')");
@@ -241,6 +278,22 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     if (onlyFree) where.push("s.has_free = 1");
     if (onlyClaudeCode) where.push("s.has_anthropic = 1");
     if (onlyCache) where.push("(s.verif_cache_rate >= 0.5 OR COALESCE(s.cache_coverage, 0) >= 60)");
+    if (maxClaude !== null) {
+      where.push("s.claude_mon IS NOT NULL AND s.claude_mon <= ?");
+      params.push(maxClaude);
+    }
+    if (maxGpt !== null) {
+      where.push("s.gpt_mon IS NOT NULL AND s.gpt_mon <= ?");
+      params.push(maxGpt);
+    }
+    if (maxDs !== null) {
+      where.push("s.ds_mon IS NOT NULL AND s.ds_mon <= ?");
+      params.push(maxDs);
+    }
+    if (maxTopup !== null) {
+      where.push("s.topup_price IS NOT NULL AND s.topup_price <= ?");
+      params.push(maxTopup);
+    }
     if (q) {
       where.push("(LOWER(s.domain) LIKE ? OR LOWER(s.name) LIKE ?)");
       params.push(`%${q}%`, `%${q}%`);
@@ -252,41 +305,55 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     // Tier 2: Verified or popular stations with caveat/promo groups (healthy, >=20 models)
     // Tier 3: Slow (>3s), tiny (<20 models), unstable (<95%), or extreme-discount stations
     let orderSql =
-      "CASE " +
-      "  WHEN s.verif_level IN ('L2+','L4+') AND s.score >= 70 AND COALESCE(s.uptime_30d, 100) >= 95 " +
-      "       AND COALESCE(s.median_ms, 1500) <= 2500 AND COALESCE(s.verif_ttft_ms, 1500) <= 2500 " +
-      "       AND s.model_count >= 30 AND s.has_caveat_groups = 0 " +
-      "       AND COALESCE(s.claude_mon, 99) >= 8 AND COALESCE(s.gpt_mon, 99) >= 5 THEN 0 " +
-      "  WHEN s.score >= 70 AND COALESCE(s.uptime_30d, 0) >= 97 AND COALESCE(s.median_ms, 2000) <= 2500 " +
-      "       AND s.model_count >= 30 AND s.has_caveat_groups = 0 " +
-      "       AND COALESCE(s.claude_mon, 99) >= 8 AND COALESCE(s.gpt_mon, 99) >= 5 THEN 1 " +
-      "  WHEN s.score >= 66 AND COALESCE(s.uptime_30d, 0) >= 95 AND COALESCE(s.median_ms, 2500) <= 3000 " +
-      "       AND s.model_count >= 25 THEN 2 " +
-      "  ELSE 3 END ASC, " +
-      "CASE WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 500000 THEN 0 ELSE 1 END ASC, " +
-      "s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC";
+      dir === "ASC"
+        ? "s.score ASC, s.model_count ASC, COALESCE(s.traffic_rank, 99999999) DESC, s.domain ASC"
+        : "CASE " +
+          "  WHEN s.verif_level IN ('L2+','L4+') AND s.score >= 70 AND COALESCE(s.uptime_30d, 100) >= 95 " +
+          "       AND COALESCE(s.median_ms, 1500) <= 2500 AND COALESCE(s.verif_ttft_ms, 1500) <= 2500 " +
+          "       AND s.model_count >= 30 AND s.has_caveat_groups = 0 " +
+          "       AND COALESCE(s.claude_mon, 99) >= 8 AND COALESCE(s.gpt_mon, 99) >= 5 THEN 0 " +
+          "  WHEN s.score >= 70 AND COALESCE(s.uptime_30d, 0) >= 97 AND COALESCE(s.median_ms, 2000) <= 2500 " +
+          "       AND s.model_count >= 30 AND s.has_caveat_groups = 0 " +
+          "       AND COALESCE(s.claude_mon, 99) >= 8 AND COALESCE(s.gpt_mon, 99) >= 5 THEN 1 " +
+          "  WHEN s.score >= 66 AND COALESCE(s.uptime_30d, 0) >= 95 AND COALESCE(s.median_ms, 2500) <= 3000 " +
+          "       AND s.model_count >= 25 THEN 2 " +
+          "  ELSE 3 END ASC, " +
+          "CASE WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 500000 THEN 0 ELSE 1 END ASC, " +
+          "s.score DESC, s.model_count DESC, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC";
 
     if (sort === "scale") {
       where.push("s.traffic_rank IS NOT NULL");
-      orderSql = "s.traffic_rank ASC, s.score DESC";
+      orderSql = `s.traffic_rank ${dir}, s.score DESC, s.domain ASC`;
     } else if (sort === "claude") {
       where.push("s.claude_mon IS NOT NULL AND s.claude_mon >= 2.0");
-      orderSql = "s.claude_mon ASC, s.score DESC";
+      orderSql = `s.claude_mon ${dir}, s.score DESC, s.domain ASC`;
     } else if (sort === "gpt") {
       where.push("s.gpt_mon IS NOT NULL AND s.gpt_mon >= 1.0");
-      orderSql = "s.gpt_mon ASC, s.score DESC";
+      orderSql = `s.gpt_mon ${dir}, s.score DESC, s.domain ASC`;
     } else if (sort === "deepseek") {
       where.push("s.ds_mon IS NOT NULL AND s.ds_mon >= 0.2");
-      orderSql = "s.ds_mon ASC, s.score DESC";
+      orderSql = `s.ds_mon ${dir}, s.score DESC, s.domain ASC`;
+    } else if (sort === "topup") {
+      where.push("s.topup_price IS NOT NULL");
+      orderSql = `s.topup_price ${dir}, s.score DESC, s.domain ASC`;
     } else if (sort === "cache") {
       orderSql =
-        "COALESCE(s.verif_cache_rate * 100, -1) DESC, COALESCE(s.cache_coverage, -1) DESC, s.score DESC";
+        `CASE WHEN s.verif_cache_rate IS NULL AND s.cache_coverage IS NULL THEN 1 ELSE 0 END ASC, ` +
+        `COALESCE(s.verif_cache_rate * 100, -1) ${dir}, COALESCE(s.cache_coverage, -1) ${dir}, s.score DESC, s.domain ASC`;
     } else if (sort === "models") {
-      orderSql = "s.model_count DESC, s.score DESC";
+      orderSql = `s.model_count ${dir}, s.score DESC, s.domain ASC`;
+    } else if (sort === "uptime") {
+      orderSql = `CASE WHEN s.uptime_30d IS NULL THEN 1 ELSE 0 END ASC, s.uptime_30d ${dir}, COALESCE(s.median_ms, 999999) ASC, s.score DESC, s.domain ASC`;
+    } else if (sort === "speed") {
+      orderSql = `CASE WHEN COALESCE(s.verif_ttft_ms, s.median_ms) IS NULL THEN 1 ELSE 0 END ASC, COALESCE(s.verif_ttft_ms, s.median_ms) ${dir}, s.score DESC, s.domain ASC`;
+    } else if (sort === "score") {
+      orderSql = `s.score ${dir}, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC`;
     } else if (sort === "verified") {
       orderSql =
-        "CASE WHEN s.verif_level IN ('L2+','L4+') AND COALESCE(s.median_ms, 1500) <= 3000 THEN 0 WHEN s.verif_level IN ('L2+','L4+') THEN 1 ELSE 2 END ASC, " +
-        "COALESCE(s.verif_tps, 0) DESC, s.score DESC";
+        dir === "ASC"
+          ? "CASE WHEN s.verif_level IN ('L2+','L4+') THEN 0 ELSE 1 END ASC, COALESCE(s.verif_tps, 0) ASC, s.score ASC, s.domain ASC"
+          : "CASE WHEN s.verif_level IN ('L2+','L4+') AND COALESCE(s.median_ms, 1500) <= 3000 THEN 0 WHEN s.verif_level IN ('L2+','L4+') THEN 1 ELSE 2 END ASC, " +
+            "COALESCE(s.verif_tps, 0) DESC, s.score DESC, s.domain ASC";
     }
 
     const wSql = where.join(" AND ");
@@ -334,8 +401,20 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           stable_cnt: number;
         }>(),
       db
-        .prepare("SELECT COUNT(*) AS cnt FROM stations WHERE status IN ('active', 'gateway')")
-        .first<{ cnt: number }>(),
+        .prepare(
+          `SELECT
+             COUNT(*) AS total_indexed,
+             SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND claude_mon IS NULL AND gpt_mon IS NULL AND ds_mon IS NULL THEN 1 ELSE 0 END) AS gateway_only_cnt,
+             SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_cnt,
+             SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_all_cnt
+           FROM stations`,
+        )
+        .first<{
+          total_indexed: number;
+          gateway_only_cnt: number;
+          flagged_cnt: number;
+          verified_all_cnt: number;
+        }>(),
       db.prepare("SELECT value FROM meta WHERE key = 'last_ingest_at'").first<{ value: string }>(),
     ]);
 
@@ -395,10 +474,13 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     return {
       ok: true as const,
       updatedAt: metaRow?.value ?? null,
+      tier,
       summary: {
-        totalIndexed: indexedRow?.cnt ?? summaryRow?.total_stations ?? total,
+        totalIndexed: indexedRow?.total_indexed ?? summaryRow?.total_stations ?? total,
+        gatewayOnlyCount: indexedRow?.gateway_only_cnt ?? 0,
+        flaggedCount: indexedRow?.flagged_cnt ?? 0,
         totalStations: summaryRow?.total_stations ?? total,
-        verifiedCount: summaryRow?.verified_cnt ?? 0,
+        verifiedCount: indexedRow?.verified_all_cnt ?? summaryRow?.verified_cnt ?? 0,
         rankedScaleCount: summaryRow?.ranked_scale_cnt ?? 0,
         cacheReadyCount: summaryRow?.cache_ready_cnt ?? 0,
         stableCount: summaryRow?.stable_cnt ?? 0,

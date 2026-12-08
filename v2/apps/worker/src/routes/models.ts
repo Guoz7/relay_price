@@ -2,6 +2,12 @@ import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 
+function parseOptNum(v: string | undefined): number | null {
+  if (v == null || v.trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 export const modelRoutes = new Hono<{ Bindings: Env }>();
 
 modelRoutes.get("/models", async (c) => {
@@ -9,6 +15,9 @@ modelRoutes.get("/models", async (c) => {
     const db = c.env.DB;
     const family = (c.req.query("family") || "all").trim().toLowerCase();
     const q = (c.req.query("q") || "").trim().toLowerCase();
+    const sort = (c.req.query("sort") || "popular").trim().toLowerCase();
+    const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
+    const minStations = parseOptNum(c.req.query("minStations"));
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
     const offset = (page - 1) * pageSize;
@@ -20,28 +29,58 @@ modelRoutes.get("/models", async (c) => {
       params.push(family);
     }
     if (q) {
-      where.push("(LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`);
+      where.push("(LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ? OR LOWER(slug) LIKE ?)");
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    if (maxMonthly !== null) {
+      where.push("COALESCE(median_monthly_cny, cheapest_monthly_cny) IS NOT NULL AND COALESCE(median_monthly_cny, cheapest_monthly_cny) <= ?");
+      params.push(maxMonthly);
+    }
+    if (minStations !== null) {
+      where.push("station_count >= ?");
+      params.push(Math.floor(minStations));
     }
     const wSql = where.join(" AND ");
 
-    const [cnt, rows] = await Promise.all([
+    let orderSql = "is_flagship DESC, station_count DESC, canonical ASC";
+    if (sort === "cheapest") {
+      orderSql = "CASE WHEN cheapest_monthly_cny IS NULL THEN 1 ELSE 0 END ASC, cheapest_monthly_cny ASC, station_count DESC, canonical ASC";
+    } else if (sort === "median_asc") {
+      orderSql = "CASE WHEN median_monthly_cny IS NULL THEN 1 ELSE 0 END ASC, median_monthly_cny ASC, station_count DESC, canonical ASC";
+    } else if (sort === "median_desc") {
+      orderSql = "CASE WHEN median_monthly_cny IS NULL THEN 1 ELSE 0 END ASC, median_monthly_cny DESC, station_count DESC, canonical ASC";
+    } else if (sort === "official_asc") {
+      orderSql = "CASE WHEN official_in_cny IS NULL THEN 1 ELSE 0 END ASC, official_in_cny ASC, station_count DESC, canonical ASC";
+    }
+
+    const [cnt, rows, famRes] = await Promise.all([
       db.prepare(`SELECT COUNT(*) AS cnt FROM models WHERE ${wSql}`).bind(...params).first<{ cnt: number }>(),
       db
         .prepare(
-          `SELECT slug, canonical, display_name, family, is_flagship, official_in_cny, official_out_cny,
+          `SELECT slug, canonical, display_name, family, is_flagship, official_in_cny, official_out_cny, official_cache_cny,
                   station_count, median_monthly_cny, cheapest_monthly_cny, cheapest_domain, recommended_domain
            FROM models WHERE ${wSql}
-           ORDER BY is_flagship DESC, station_count DESC, canonical ASC
+           ORDER BY ${orderSql}
            LIMIT ? OFFSET ?`,
         )
         .bind(...params, pageSize, offset)
         .all(),
+      db
+        .prepare(`SELECT family, COUNT(*) AS cnt FROM models WHERE station_count > 0 GROUP BY family ORDER BY cnt DESC`)
+        .all<{ family: string; cnt: number }>(),
     ]);
+
+    const famRows = famRes.results ?? [];
+    const totalAllModels = famRows.reduce((acc, r) => acc + r.cnt, 0);
+    const families = [
+      { id: "all", count: totalAllModels },
+      ...famRows.map((r) => ({ id: r.family, count: r.cnt })),
+    ];
 
     const total = cnt?.cnt ?? 0;
     return {
       ok: true as const,
+      families,
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: rows.results ?? [],
     };
@@ -58,7 +97,16 @@ modelRoutes.get("/models/:slug", async (c) => {
       .first();
     if (!model) return { ok: false, error: "model_not_found", slug };
 
-    const sort = c.req.query("sort") || "price";
+    const sort = (c.req.query("sort") || "price").trim().toLowerCase();
+    const rawDir = (c.req.query("dir") || "").trim().toLowerCase();
+    const dir: "ASC" | "DESC" = rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : sort === "score" ? "DESC" : "ASC";
+    const rawLane = (c.req.query("lane") || "all").trim().toLowerCase();
+    const lane = rawLane === "standard" || rawLane === "caveat" || rawLane === "welfare" ? rawLane : "all";
+    const rawKind = (c.req.query("kind") || "all").trim().toLowerCase();
+    const kind = rawKind === "token" || rawKind === "call" ? rawKind : "all";
+    const maxInput = parseOptNum(c.req.query("maxInput"));
+    const maxOutput = parseOptNum(c.req.query("maxOutput"));
+    const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const onlyClean = c.req.query("onlyClean") === "1";
     const onlyVerified = c.req.query("onlyVerified") === "1";
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
@@ -67,13 +115,61 @@ modelRoutes.get("/models/:slug", async (c) => {
 
     const where = ["q.model_slug = ?", "s.status = 'active'", "s.is_flagged = 0", "q.is_anomaly = 0"];
     const params: unknown[] = [(model as { slug: string }).slug];
-    if (onlyClean) where.push("q.lane = 'standard'", "s.has_caveat_groups = 0");
+
+    if (onlyClean) {
+      where.push("q.lane = 'standard'", "s.has_caveat_groups = 0");
+    } else if (lane !== "all") {
+      where.push("q.lane = ?");
+      params.push(lane);
+    }
+
+    if (kind === "token") {
+      where.push("q.kind = 'token'", "q.monthly_cny IS NOT NULL");
+    } else if (kind === "call") {
+      where.push("q.kind = 'call'", "q.call_cny IS NOT NULL");
+    } else {
+      where.push("((q.kind = 'token' AND q.monthly_cny IS NOT NULL) OR (q.kind = 'call' AND q.call_cny IS NOT NULL))");
+    }
+
+    if (maxInput !== null) {
+      where.push("q.input_cny IS NOT NULL AND q.input_cny <= ?");
+      params.push(maxInput);
+    }
+    if (maxOutput !== null) {
+      where.push("q.output_cny IS NOT NULL AND q.output_cny <= ?");
+      params.push(maxOutput);
+    }
+    if (maxMonthly !== null) {
+      where.push("q.monthly_cny IS NOT NULL AND q.monthly_cny <= ?");
+      params.push(maxMonthly);
+    }
     if (onlyVerified) where.push("s.verif_level IN ('L2+', 'L4+')");
 
-    const orderSql =
-      sort === "score"
-        ? "s.score DESC, COALESCE(q.monthly_cny, 999999) ASC"
-        : "CASE WHEN q.monthly_cny < 0.5 THEN 1 ELSE 0 END ASC, COALESCE(q.monthly_cny, 999999) ASC, s.score DESC";
+    const pickExpr =
+      sort === "input"
+        ? "COALESCE(q.input_cny, 999999999)"
+        : sort === "output"
+          ? "COALESCE(q.output_cny, 999999999)"
+          : sort === "cache"
+            ? "COALESCE(q.cache_cny, 999999999)"
+            : "COALESCE(q.monthly_cny, q.call_cny, q.input_cny, 999999999)";
+
+    let orderSql =
+      `CASE WHEN COALESCE(q.monthly_cny, q.call_cny) IS NULL THEN 1 ELSE 0 END ASC, ` +
+      `CASE WHEN q.monthly_cny IS NOT NULL THEN 0 ELSE 1 END ASC, ` +
+      `COALESCE(q.monthly_cny, q.call_cny) ${dir}, s.score DESC, s.domain ASC`;
+
+    if (sort === "score") {
+      orderSql = `s.score ${dir}, CASE WHEN q.monthly_cny IS NULL THEN 1 ELSE 0 END ASC, q.monthly_cny ASC, s.domain ASC`;
+    } else if (sort === "speed") {
+      orderSql = `CASE WHEN COALESCE(s.verif_ttft_ms, s.median_ms) IS NULL THEN 1 ELSE 0 END ASC, COALESCE(s.verif_ttft_ms, s.median_ms) ${dir}, s.score DESC, s.domain ASC`;
+    } else if (sort === "input") {
+      orderSql = `CASE WHEN q.input_cny IS NULL THEN 1 ELSE 0 END ASC, q.input_cny ${dir}, s.score DESC, s.domain ASC`;
+    } else if (sort === "output") {
+      orderSql = `CASE WHEN q.output_cny IS NULL THEN 1 ELSE 0 END ASC, q.output_cny ${dir}, s.score DESC, s.domain ASC`;
+    } else if (sort === "cache") {
+      orderSql = `CASE WHEN q.cache_cny IS NULL THEN 1 ELSE 0 END ASC, q.cache_cny ${dir}, s.score DESC, s.domain ASC`;
+    }
 
     const wSql = where.join(" AND ");
     const [cnt, rows] = await Promise.all([
@@ -86,7 +182,7 @@ modelRoutes.get("/models/:slug", async (c) => {
           `SELECT s.domain, s.name, s.grade, s.score, s.uptime_30d, s.median_ms, s.hb_strip,
                   s.verif_level, s.traffic_rank, s.domain_age_days, s.has_caveat_groups,
                   q.group_name, q.lane, q.kind, q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
-                  MIN(COALESCE(q.monthly_cny, 999999)) AS _min_mon, q.monthly_cny, q.savings_pct
+                  MIN(${pickExpr}) AS _min_mon, q.monthly_cny, q.savings_pct
            FROM quotes q
            JOIN stations s ON s.domain = q.station_domain
            WHERE ${wSql}

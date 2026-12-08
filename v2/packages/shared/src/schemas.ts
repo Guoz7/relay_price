@@ -33,6 +33,11 @@ export const MarketRowSchema = z.object({
   hasFree: z.boolean(),
   hasWebChat: z.boolean(),
   hasCaveatGroups: z.boolean(),
+  hasAnthropic: z.boolean().optional(),
+  topupPrice: z.number().nullable().optional(),
+  cacheCoverage: z.number().nullable().optional(),
+  mirrorCount: z.number().optional(),
+  mirrorDomains: z.array(z.string()).optional(),
   verifTps: z.number().nullable(),
   verifTtftMs: z.number().nullable(),
   verifCacheRate: z.number().nullable(),
@@ -42,12 +47,16 @@ export const MarketRowSchema = z.object({
   quote: z.object({
     modelSlug: z.string(),
     groupName: z.string(),
+    groupRatio: z.number().optional(),
     lane: z.string(),
+    kind: z.string().optional(),
     inputCny: z.number().nullable(),
     outputCny: z.number().nullable(),
     cacheCny: z.number().nullable(),
+    callCny: z.number().nullable().optional(),
     monthlyCny: z.number().nullable(),
     savingsPct: z.number().nullable(),
+    isFree: z.boolean().optional(),
   }),
 });
 
@@ -82,6 +91,16 @@ export const MarketResponseSchema = z.object({
     freeCount: z.number(),
     flaggedCount: z.number(),
   }),
+  corpus: z
+    .object({
+      totalIndexed: z.number(),
+      activeGateways: z.number(),
+      pricedStations: z.number(),
+      totalModels: z.number(),
+      verifiedStations: z.number(),
+      flaggedStations: z.number(),
+    })
+    .optional(),
   pagination: z.object({
     page: z.number(),
     pageSize: z.number(),

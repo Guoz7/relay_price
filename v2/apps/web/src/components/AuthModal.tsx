@@ -2,14 +2,18 @@ import { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudOff,
+  Eraser,
   KeyRound,
   Loader2,
   Lock,
-  LogOut,
   RefreshCw,
   ShieldCheck,
+  Trash2,
+  Unlink,
   User,
   X,
 } from "lucide-react";
@@ -28,7 +32,28 @@ export function AuthModal() {
   const [err, setErr] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
 
+  // Cloud unbinding & lifecycle controls (logged-in state)
+  const [actionBusy, setActionBusy] = useState<"unbind" | "clear_blob" | "logout_clear" | "delete_acct" | null>(null);
+  const [confirmClearBlob, setConfirmClearBlob] = useState(false);
+  const [dangerOpen, setDangerOpen] = useState(false);
+  const [deletePwd, setDeletePwd] = useState("");
+  const [deleteClearLocal, setDeleteClearLocal] = useState(false);
+  const [cloudMsg, setCloudMsg] = useState<string | null>(null);
+  const [cloudErr, setCloudErr] = useState<string | null>(null);
+
   if (!authModalOpen) return null;
+
+  const closeModal = () => {
+    setErr(null);
+    setOkMsg(null);
+    setCloudErr(null);
+    setCloudMsg(null);
+    setConfirmClearBlob(false);
+    setDangerOpen(false);
+    setDeletePwd("");
+    setDeleteClearLocal(false);
+    appStore.setAuthModalOpen(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +101,7 @@ export function AuthModal() {
     try {
       await appStore.unlockVaultSession(unlockPwd);
       setUnlockPwd("");
-      appStore.setAuthModalOpen(false);
+      closeModal();
     } catch {
       setErr("密码不正确，无法解密云端密文（可重新输入或退出重登）");
     } finally {
@@ -84,10 +109,72 @@ export function AuthModal() {
     }
   };
 
+  const handleUnbindCloudKeepLocal = async () => {
+    setCloudErr(null);
+    setCloudMsg(null);
+    setActionBusy("unbind");
+    try {
+      await appStore.unbindCloudKeepLocal();
+      closeModal();
+    } catch (e2: unknown) {
+      setCloudErr(e2 instanceof Error ? e2.message : "断开云端同步失败");
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleClearCloudBlob = async () => {
+    setCloudErr(null);
+    setCloudMsg(null);
+    setActionBusy("clear_blob");
+    try {
+      await appStore.clearCloudVaultBlob();
+      setConfirmClearBlob(false);
+      setCloudMsg("已清空云端 D1 加密备份，登录账号与本机所有站点和 Key 均完整保留。");
+    } catch (e2: unknown) {
+      setCloudErr(e2 instanceof Error ? e2.message : "清空云端备份失败");
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleLogoutClearLocal = async () => {
+    setCloudErr(null);
+    setCloudMsg(null);
+    setActionBusy("logout_clear");
+    try {
+      await appStore.logoutAccount(true);
+      closeModal();
+    } catch (e2: unknown) {
+      setCloudErr(e2 instanceof Error ? e2.message : "退出操作失败");
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCloudErr(null);
+    setCloudMsg(null);
+    if (!deletePwd) {
+      setCloudErr("请重新输入当前登录密码以验证身份");
+      return;
+    }
+    setActionBusy("delete_acct");
+    try {
+      await appStore.deleteCloudAccount(deletePwd, deleteClearLocal);
+      closeModal();
+    } catch (e2: unknown) {
+      setCloudErr(e2 instanceof Error ? e2.message : "注销失败，请检查当前密码是否正确");
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/70 p-4"
-      onClick={() => appStore.setAuthModalOpen(false)}
+      onClick={closeModal}
     >
       <div
         role="dialog"
@@ -111,7 +198,7 @@ export function AuthModal() {
           </div>
           <button
             type="button"
-            onClick={() => appStore.setAuthModalOpen(false)}
+            onClick={closeModal}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
@@ -134,9 +221,15 @@ export function AuthModal() {
                     <div className="truncate font-mono text-[11px] text-slate-500">{authUser.username}</div>
                   </div>
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> 已加密同步
-                </span>
+                {authUser.siteCount === 0 && vault.length > 0 && syncStatus !== "syncing" ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                    <Eraser className="h-3.5 w-3.5" /> 云端备份已清空
+                  </span>
+                ) : (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> 已加密同步
+                  </span>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -149,6 +242,7 @@ export function AuthModal() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-950">
                   <div className="text-[10.5px] text-slate-500">云端版本</div>
                   <div className="mt-0.5 text-base font-extrabold text-blue-600 tnum">v{authUser.vaultVersion}</div>
+                  <div className="text-[10px] text-slate-400 tnum">云端 {authUser.siteCount} 站</div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-950">
                   <div className="text-[10.5px] text-slate-500">最近同步</div>
@@ -159,40 +253,205 @@ export function AuthModal() {
               </div>
 
               {syncError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
                   同步提醒：{syncError}
                 </div>
               )}
 
-              <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={syncStatus === "syncing" || actionBusy !== null}
+                onClick={() => {
+                  setCloudMsg(null);
+                  setCloudErr(null);
+                  void appStore.syncCloudVaultNow();
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                {syncStatus === "syncing" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {syncStatus === "syncing" ? "正在加密上传…" : "立即同步云端加密档案"}
+              </button>
+
+              {cloudMsg && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  {cloudMsg}
+                </div>
+              )}
+              {cloudErr && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                  {cloudErr}
+                </div>
+              )}
+
+              {/* Layered Cloud Sync & Unbinding Management */}
+              <div className="space-y-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/50">
+                <div className="flex items-center justify-between text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
+                  <span>云端同步与解绑管理</span>
+                  <span className="text-[10.5px] font-normal text-slate-400">本地与云端彻底解耦可控</span>
+                </div>
+
+                {/* 1. Disconnect cloud sync, keep local */}
                 <button
                   type="button"
-                  disabled={syncStatus === "syncing"}
-                  onClick={() => appStore.syncCloudVaultNow()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                  disabled={actionBusy !== null}
+                  onClick={() => void handleUnbindCloudKeepLocal()}
+                  className="flex w-full items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
                 >
-                  {syncStatus === "syncing" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  {syncStatus === "syncing" ? "正在加密上传…" : "立即同步云端加密档案"}
+                  <span className="mt-0.5 shrink-0 text-slate-600 dark:text-slate-300">
+                    {actionBusy === "unbind" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Unlink className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      断开云端同步（保留本机数据）
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      解绑后本机记录不受影响，不再自动上传云端
+                    </div>
+                  </div>
                 </button>
-                <div className="grid grid-cols-2 gap-2">
+
+                {/* 2. Clear cloud encrypted blob (amber 2-step confirmation) */}
+                {!confirmClearBlob ? (
                   <button
                     type="button"
-                    onClick={() => appStore.logoutAccount(false)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    disabled={actionBusy !== null}
+                    onClick={() => {
+                      setCloudErr(null);
+                      setCloudMsg(null);
+                      setConfirmClearBlob(true);
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-left transition-colors hover:bg-amber-100/70 disabled:opacity-60 dark:border-amber-900/70 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
                   >
-                    <LogOut className="h-3.5 w-3.5" /> 退出（保留本地）
+                    <Eraser className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-amber-900 dark:text-amber-200">清空云端加密备份</div>
+                      <div className="mt-0.5 text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                        清除云端 D1 加密密文（解绑云端备份），但保留账号和本机数据
+                      </div>
+                    </div>
                   </button>
+                ) : (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/50">
+                    <div className="font-bold text-amber-950 dark:text-amber-200">
+                      确认清空云端 D1 加密备份？
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-amber-900/90 dark:text-amber-200/85">
+                      服务器仅移除你的密文备份并把云端站点数归零；你的云端账号以及本机浏览器中的所有站点、账号与 Key 均不受影响。
+                    </p>
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={actionBusy !== null}
+                        onClick={() => void handleClearCloudBlob()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+                      >
+                        {actionBusy === "clear_blob" && <Loader2 className="h-3 w-3 animate-spin" />}
+                        确认清空云端备份
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionBusy !== null}
+                        onClick={() => setConfirmClearBlob(false)}
+                        className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100/60 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Logout & clear local records (shared PC) */}
+                <button
+                  type="button"
+                  disabled={actionBusy !== null}
+                  onClick={() => void handleLogoutClearLocal()}
+                  className="flex w-full items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50/60 px-3 py-2.5 text-left transition-colors hover:bg-rose-100/70 disabled:opacity-60 dark:border-rose-900/70 dark:bg-rose-950/30 dark:hover:bg-rose-950/50"
+                >
+                  <span className="mt-0.5 shrink-0 text-rose-700 dark:text-rose-300">
+                    {actionBusy === "logout_clear" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CloudOff className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-rose-700 dark:text-rose-300">退出并清空本机记录</div>
+                    <div className="mt-0.5 text-[11px] text-rose-600/80 dark:text-rose-300/80">
+                      公用电脑适用：断开云端登录并清除本机浏览器中的全部记录
+                    </div>
+                  </div>
+                </button>
+
+                {/* 4. Permanent cloud account deletion (expandable red danger box) */}
+                <div className="rounded-xl border border-rose-300 bg-rose-50/50 dark:border-rose-900/80 dark:bg-rose-950/25">
                   <button
                     type="button"
-                    onClick={() => appStore.logoutAccount(true)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    aria-expanded={dangerOpen}
+                    onClick={() => {
+                      setDangerOpen((o) => !o);
+                      setCloudErr(null);
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-bold text-rose-700 hover:bg-rose-100/50 dark:text-rose-300 dark:hover:bg-rose-950/40"
                   >
-                    <CloudOff className="h-3.5 w-3.5" /> 退出并清空本机
+                    <span className="inline-flex items-center gap-2">
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                      永久注销云端账号
+                    </span>
+                    {dangerOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                   </button>
+
+                  {dangerOpen && (
+                    <form
+                      onSubmit={handleDeleteAccount}
+                      className="space-y-2.5 border-t border-rose-200/90 px-3 pb-3 pt-2.5 text-xs dark:border-rose-900/70"
+                    >
+                      <p className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-200">
+                        不可恢复：将永久删除云端 D1 账号、全部加密密文与所有设备会话。请重新输入当前登录密码完成身份核验。
+                      </p>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-rose-900 dark:text-rose-200">
+                          当前登录密码
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={deletePwd}
+                          onChange={(e) => setDeletePwd(e.target.value)}
+                          placeholder="输入当前登录密码以确认注销"
+                          className="mt-1 w-full rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs focus:border-rose-500 focus:outline-none dark:border-rose-800 dark:bg-slate-900"
+                        />
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-rose-900 dark:text-rose-200">
+                        <input
+                          type="checkbox"
+                          checked={deleteClearLocal}
+                          onChange={(e) => setDeleteClearLocal(e.target.checked)}
+                          className="accent-rose-600"
+                        />
+                        同时清空本机记录（不勾选则保留本地站点与 Key）
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={actionBusy !== null || !deletePwd}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                      >
+                        {actionBusy === "delete_acct" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        {actionBusy === "delete_acct" ? "正在验证并注销…" : "确认永久注销云端账号"}
+                      </button>
+                    </form>
+                  )}
                 </div>
               </div>
             </div>
@@ -234,10 +493,11 @@ export function AuthModal() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => appStore.logoutAccount(false)}
+                  onClick={() => void handleUnbindCloudKeepLocal()}
+                  title="断开云端同步（保留本机数据）"
                   className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
                 >
-                  退出
+                  断开同步
                 </button>
               </div>
             </form>

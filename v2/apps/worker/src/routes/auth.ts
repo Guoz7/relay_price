@@ -336,3 +336,62 @@ authRoutes.post("/auth/logout", async (c) => {
   }
   return c.json({ ok: true });
 });
+
+/**
+ * DELETE /api/v1/auth/vault
+ * Clears encrypted cloud vault ciphertext while keeping the user account active.
+ */
+authRoutes.delete("/auth/vault", async (c) => {
+  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  if (!authed) {
+    return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
+  }
+
+  const nextVer = authed.user.vault_version + 1;
+  const nowIso = new Date().toISOString();
+  await c.env.DB.prepare(
+    `UPDATE user_accounts
+     SET vault_cipher = NULL, vault_iv = NULL, site_count = 0, vault_version = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind(nextVer, nowIso, authed.user.id)
+    .run();
+
+  return c.json({ ok: true, vaultVersion: nextVer });
+});
+
+/**
+ * DELETE /api/v1/auth/account
+ * Re-verifies password proof and permanently deletes user sessions + account in a transaction.
+ */
+authRoutes.delete("/auth/account", async (c) => {
+  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  if (!authed) {
+    return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
+  }
+
+  let body: { authProof?: string };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "请求体格式无效" }, 400);
+  }
+
+  const authProof = String(body.authProof || "").trim();
+  if (authProof.length < 32 || authProof.length > 256) {
+    return c.json({ ok: false, error: "请输入当前登录密码以确认注销" }, 400);
+  }
+
+  const candidate = await hashAuthProof(authProof, authed.user.auth_salt);
+  const ok = await timingSafeEqual(candidate, authed.user.auth_hash);
+  if (!ok) {
+    return c.json({ ok: false, error: "密码验证失败，无法注销账号" }, 401);
+  }
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(authed.user.id),
+    c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(authed.user.id),
+  ]);
+
+  return c.json({ ok: true });
+});

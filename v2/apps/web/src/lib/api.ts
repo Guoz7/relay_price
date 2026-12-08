@@ -16,10 +16,21 @@ export interface MarketQueryParams {
   sort: string;
   dir?: string;
   budget?: string;
+  lane?: "standard" | "all" | "caveat" | "welfare";
+  kind?: "token" | "call" | "all";
+  minPrice?: string;
+  maxPrice?: string;
+  maxInput?: string;
+  maxOutput?: string;
+  maxCache?: string;
+  maxTopup?: string;
   onlyVerified?: boolean;
   onlyFree?: boolean;
   onlyWeb?: boolean;
   onlyClean?: boolean;
+  onlyCache?: boolean;
+  onlyClaudeCode?: boolean;
+  dedup?: boolean;
   q?: string;
   page?: number;
   pageSize?: number;
@@ -31,14 +42,81 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
   qs.set("sort", p.sort);
   if (p.dir) qs.set("dir", p.dir);
   if (p.budget) qs.set("budget", p.budget);
+  if (p.lane && p.lane !== "standard") qs.set("lane", p.lane);
+  if (p.kind && p.kind !== "token") qs.set("kind", p.kind);
+  if (p.minPrice) qs.set("minPrice", p.minPrice);
+  if (p.maxPrice) qs.set("maxPrice", p.maxPrice);
+  if (p.maxInput) qs.set("maxInput", p.maxInput);
+  if (p.maxOutput) qs.set("maxOutput", p.maxOutput);
+  if (p.maxCache) qs.set("maxCache", p.maxCache);
+  if (p.maxTopup) qs.set("maxTopup", p.maxTopup);
   if (p.onlyVerified) qs.set("onlyVerified", "1");
   if (p.onlyFree) qs.set("onlyFree", "1");
   if (p.onlyWeb) qs.set("onlyWeb", "1");
   if (p.onlyClean) qs.set("onlyClean", "1");
+  if (p.onlyCache) qs.set("onlyCache", "1");
+  if (p.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
+  if (p.dedup === false) qs.set("dedup", "0");
   if (p.q) qs.set("q", p.q);
   qs.set("page", String(p.page || 1));
   qs.set("pageSize", String(p.pageSize || 20));
   return fetchJson<MarketResponse>(`${API_BASE}/market?${qs.toString()}`);
+}
+
+export interface MarketRowDetailResponse {
+  ok: true;
+  domain: string;
+  modelSlug: string;
+  station: {
+    domain: string;
+    name: string;
+    topupPrice: number | null;
+    topupNote: string | null;
+    offPct: number | null;
+    hasAnthropic: boolean;
+    cacheCoverage: number | null;
+    verifCacheRate: number | null;
+  };
+  official: {
+    inCny: number | null;
+    outCny: number | null;
+    cacheCny: number | null;
+  };
+  quotes: Array<{
+    groupName: string;
+    groupRatio: number;
+    lane: string;
+    kind: string;
+    inputCny: number | null;
+    outputCny: number | null;
+    cacheCny: number | null;
+    callCny: number | null;
+    monthlyCny: number | null;
+    savingsPct: number | null;
+    isFree: boolean;
+    isAnomaly: boolean;
+  }>;
+  groups: Array<{
+    name: string;
+    ratio: number;
+    selectable?: boolean;
+    caveats?: string[];
+    desc?: string;
+  }>;
+  mirrors: Array<{
+    domain: string;
+    name: string;
+    score: number;
+    uptime30d: number | null;
+    medianMs: number | null;
+    monthlyCny: number | null;
+  }>;
+  priceHistory: Array<{ day: string; price: number }>;
+}
+
+export function fetchMarketRowDetail(domain: string, model: string): Promise<MarketRowDetailResponse> {
+  const qs = new URLSearchParams({ domain, model });
+  return fetchJson<MarketRowDetailResponse>(`${API_BASE}/market/row-detail?${qs.toString()}`);
 }
 
 export function fetchSiteDetail(domain: string): Promise<SiteDetailResponse> {
@@ -179,9 +257,72 @@ export interface ModelDetailResponse {
   }>;
 }
 
-export function fetchModelDetail(slug: string, opts: { sort?: string; onlyClean?: boolean; onlyVerified?: boolean; page?: number }) {
+export interface ModelsCatalogRow {
+  slug: string;
+  canonical: string;
+  display_name: string;
+  family: string;
+  is_flagship: number;
+  official_in_cny: number | null;
+  official_out_cny: number | null;
+  official_cache_cny?: number | null;
+  station_count: number;
+  median_monthly_cny: number | null;
+  cheapest_monthly_cny: number | null;
+  cheapest_domain: string | null;
+  recommended_domain: string | null;
+}
+
+export interface ModelsCatalogResponse {
+  ok: true;
+  families?: Array<{ id: string; count: number }>;
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  rows: ModelsCatalogRow[];
+}
+
+export function fetchModelsCatalog(opts: {
+  family?: string;
+  q?: string;
+  sort?: "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
+  maxMonthly?: string;
+  minStations?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (opts.family && opts.family !== "all") qs.set("family", opts.family);
+  if (opts.q) qs.set("q", opts.q);
+  if (opts.sort) qs.set("sort", opts.sort);
+  if (opts.maxMonthly) qs.set("maxMonthly", opts.maxMonthly);
+  if (opts.minStations) qs.set("minStations", opts.minStations);
+  qs.set("page", String(opts.page || 1));
+  qs.set("pageSize", String(opts.pageSize || 40));
+  return fetchJson<ModelsCatalogResponse>(`${API_BASE}/models?${qs.toString()}`);
+}
+
+export function fetchModelDetail(
+  slug: string,
+  opts: {
+    sort?: string;
+    dir?: string;
+    lane?: string;
+    kind?: string;
+    maxInput?: string;
+    maxOutput?: string;
+    maxMonthly?: string;
+    onlyClean?: boolean;
+    onlyVerified?: boolean;
+    page?: number;
+  },
+) {
   const qs = new URLSearchParams();
   if (opts.sort) qs.set("sort", opts.sort);
+  if (opts.dir) qs.set("dir", opts.dir);
+  if (opts.lane && opts.lane !== "all") qs.set("lane", opts.lane);
+  if (opts.kind && opts.kind !== "all") qs.set("kind", opts.kind);
+  if (opts.maxInput) qs.set("maxInput", opts.maxInput);
+  if (opts.maxOutput) qs.set("maxOutput", opts.maxOutput);
+  if (opts.maxMonthly) qs.set("maxMonthly", opts.maxMonthly);
   if (opts.onlyClean) qs.set("onlyClean", "1");
   if (opts.onlyVerified) qs.set("onlyVerified", "1");
   qs.set("page", String(opts.page || 1));
@@ -345,18 +486,27 @@ export interface LeaderboardResponse {
   updatedAt?: string | null;
   summary: {
     totalIndexed?: number;
+    gatewayOnlyCount?: number;
+    flaggedCount?: number;
     totalStations: number;
     verifiedCount: number;
     rankedScaleCount: number;
     cacheReadyCount: number;
     stableCount?: number;
   };
+  tier?: string;
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];
 }
 
 export function fetchLeaderboard(opts: {
   sort: string;
+  dir?: string;
+  tier?: "priced" | "verified" | "gateway" | "flagged";
+  maxClaude?: string;
+  maxGpt?: string;
+  maxDs?: string;
+  maxTopup?: string;
   onlyVerified?: boolean;
   onlyClean?: boolean;
   onlyFree?: boolean;
@@ -367,6 +517,12 @@ export function fetchLeaderboard(opts: {
 }) {
   const qs = new URLSearchParams();
   qs.set("sort", opts.sort);
+  if (opts.dir) qs.set("dir", opts.dir);
+  if (opts.tier && opts.tier !== "priced") qs.set("tier", opts.tier);
+  if (opts.maxClaude) qs.set("maxClaude", opts.maxClaude);
+  if (opts.maxGpt) qs.set("maxGpt", opts.maxGpt);
+  if (opts.maxDs) qs.set("maxDs", opts.maxDs);
+  if (opts.maxTopup) qs.set("maxTopup", opts.maxTopup);
   if (opts.onlyVerified) qs.set("onlyVerified", "1");
   if (opts.onlyClean) qs.set("onlyClean", "1");
   if (opts.onlyFree) qs.set("onlyFree", "1");
@@ -504,5 +660,187 @@ export function authLogout(token: string) {
   return fetchJson<{ ok: true }>(`${API_BASE}/auth/logout`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function authClearVault(token: string) {
+  return fetchJson<{ ok: true; vaultVersion: number }>(`${API_BASE}/auth/vault`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function authDeleteAccount(token: string, authProof: string) {
+  return fetchJson<{ ok: true }>(`${API_BASE}/auth/account`, {
+    method: "DELETE",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ authProof }),
+  });
+}
+
+// ---------- Decoupled Data Governance Admin API (/api/v1/admin/*) ----------
+
+export interface AdminOverviewResponse {
+  ok: true;
+  counts: {
+    totalIndexed: number;
+    pricedActive: number;
+    gatewayOnly: number;
+    closedOrHidden: number;
+    flaggedCount: number;
+    verifiedCount: number;
+    totalModels: number;
+    anomalyQuotes: number;
+    governanceOverrides: number;
+    unboundMirrors: number;
+  };
+  lastIngestAt: string | null;
+  dataVersion: string | null;
+}
+
+export interface AdminStationRow {
+  domain: string;
+  name: string;
+  status: string;
+  grade: string;
+  score: number;
+  is_flagged: number;
+  flag_reason: string | null;
+  verif_level: string;
+  topup_price: number | null;
+  model_count: number;
+  group_count: number;
+  uptime_30d: number | null;
+  median_ms: number | null;
+  claude_mon: number | null;
+  gpt_mon: number | null;
+  ds_mon: number | null;
+  override_status: string | null;
+  override_flagged: number | null;
+  override_flag_reason: string | null;
+  override_topup_price: number | null;
+  override_verif_level: string | null;
+  brand_cluster: string | null;
+  admin_note: string | null;
+  gov_updated_at: string | null;
+}
+
+export interface AdminClusterGroup {
+  clusterKey: string;
+  displayBrand: string;
+  count: number;
+  domains: Array<{
+    domain: string;
+    name: string;
+    score: number;
+    status: string;
+    isFlagged: boolean;
+    modelCount: number;
+    brandCluster: string | null;
+  }>;
+}
+
+export interface AdminAnomalyRow {
+  station_domain: string;
+  station_name: string;
+  model_slug: string;
+  group_name: string;
+  lane: string;
+  kind: string;
+  input_cny: number | null;
+  output_cny: number | null;
+  monthly_cny: number | null;
+  is_anomaly: number;
+}
+
+function adminHeaders(secret: string): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${secret.trim()}`,
+  };
+}
+
+export function fetchAdminOverview(secret: string) {
+  return fetchJson<AdminOverviewResponse>(`${API_BASE}/admin/overview`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function fetchAdminStations(
+  secret: string,
+  opts: { q?: string; tier?: string; page?: number; pageSize?: number },
+) {
+  const qs = new URLSearchParams();
+  if (opts.q) qs.set("q", opts.q);
+  if (opts.tier) qs.set("tier", opts.tier);
+  qs.set("page", String(opts.page || 1));
+  qs.set("pageSize", String(opts.pageSize || 30));
+  return fetchJson<{
+    ok: true;
+    pagination: { page: number; pageSize: number; total: number; totalPages: number };
+    rows: AdminStationRow[];
+  }>(`${API_BASE}/admin/stations?${qs.toString()}`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function patchAdminStation(
+  secret: string,
+  domain: string,
+  body: {
+    status?: string | null;
+    isFlagged?: boolean | null;
+    flagReason?: string | null;
+    topupPrice?: number | null;
+    verifLevel?: string | null;
+    brandCluster?: string | null;
+    adminNote?: string | null;
+  },
+) {
+  return fetchJson<{ ok: true; domain: string }>(`${API_BASE}/admin/stations/${encodeURIComponent(domain)}`, {
+    method: "PATCH",
+    headers: adminHeaders(secret),
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteAdminStationOverride(secret: string, domain: string) {
+  return fetchJson<{ ok: true; domain: string }>(`${API_BASE}/admin/stations/${encodeURIComponent(domain)}/override`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function fetchAdminClusters(secret: string, q = "") {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  return fetchJson<{ ok: true; clusters: AdminClusterGroup[] }>(`${API_BASE}/admin/clusters${qs}`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function fetchAdminAnomalies(secret: string, opts: { q?: string; page?: number }) {
+  const qs = new URLSearchParams();
+  if (opts.q) qs.set("q", opts.q);
+  qs.set("page", String(opts.page || 1));
+  return fetchJson<{
+    ok: true;
+    pagination: { page: number; pageSize: number; total: number; totalPages: number };
+    rows: AdminAnomalyRow[];
+  }>(`${API_BASE}/admin/anomalies?${qs.toString()}`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function patchAdminQuoteAnomaly(
+  secret: string,
+  body: { stationDomain: string; modelSlug: string; groupName: string; lane: string; isAnomaly: boolean },
+) {
+  return fetchJson<{ ok: true }>(`${API_BASE}/admin/quotes/anomaly`, {
+    method: "PATCH",
+    headers: adminHeaders(secret),
+    body: JSON.stringify(body),
   });
 }

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Camera,
   Cloud,
+  Database,
   Lock,
   Moon,
   Scale,
@@ -27,6 +28,11 @@ const NAV_ITEMS = [
     href: "/",
     label: "选好站",
     isActive: (loc: string) => loc === "/" || loc.startsWith("/stations"),
+  },
+  {
+    href: "/models",
+    label: "全模型库",
+    isActive: (loc: string) => loc.startsWith("/models") || loc.startsWith("/model/"),
   },
   {
     href: "/trust",
@@ -60,13 +66,16 @@ export function Layout({ children }: { children: ReactNode }) {
   };
 
   const showCompareBasket =
-    compare.length > 0 && !location.startsWith("/compare") && !location.startsWith("/verify");
+    compare.length > 0 &&
+    !location.startsWith("/compare") &&
+    !location.startsWith("/verify") &&
+    !location.startsWith("/admin");
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-40 border-b border-slate-200/75 bg-white/92 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/92">
-        <div className="mx-auto flex h-16 max-w-[1260px] items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-5 lg:gap-7 min-w-0">
+        <div className="mx-auto flex h-16 max-w-[1260px] flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6">
+          <div className="flex items-center gap-4 lg:gap-5 xl:gap-7 min-w-0 shrink-0">
             <Link href="/" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-[13px] font-bold text-white shadow-xs">
                 RP
@@ -76,14 +85,14 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
             </Link>
 
-            <nav className="hidden lg:flex items-center gap-1.5">
+            <nav className="hidden lg:flex flex-nowrap items-center gap-1 xl:gap-1.5 shrink-0">
               {NAV_ITEMS.map((item) => {
                 const active = item.isActive(location);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-3.5 py-2 text-[14px] font-medium transition-colors ${
+                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-3 xl:px-3.5 py-2 text-[13.5px] xl:text-[14px] font-medium transition-colors ${
                       active
                         ? "bg-slate-100/90 text-blue-600 dark:bg-slate-800/90 dark:text-blue-400"
                         : "text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60"
@@ -214,6 +223,13 @@ export function Layout({ children }: { children: ReactNode }) {
             </Link>
             <Link href="/changes" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
               <TrendingDown className="h-4 w-4" /> 调价监控
+            </Link>
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-400 transition-colors hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+              title="站长与运维数据治理后台"
+            >
+              <Database className="h-3.5 w-3.5" /> 数据治理台
             </Link>
           </div>
         </div>

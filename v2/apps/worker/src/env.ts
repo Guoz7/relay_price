@@ -6,6 +6,7 @@ export interface Env {
   USD_CNY_RATE: string;
   OFFICIAL_PLAN_CNY: string;
   INGEST_SECRET?: string;
+  ADMIN_SECRET?: string;
   REVIEW_SALT?: string;
 }
 

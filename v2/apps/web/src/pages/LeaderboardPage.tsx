@@ -1,19 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   AlertTriangle,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
+  Database,
   ExternalLink,
   Flame,
   Grid2x2,
   Info,
   KeyRound,
   MessageSquare,
+  MessageSquarePlus,
+  Radio,
+  RotateCcw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Star,
   X,
@@ -26,7 +31,94 @@ import { getUnifiedRating } from "../components/StationIdentity";
 
 const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口碑", "响应速度", "防暗涨", "分组干净"];
 
-function FlagshipPriceStack({ row, mode }: { row: LeaderboardRow; mode: "month" | "token" }) {
+type LeaderboardTier = "priced" | "verified" | "gateway" | "flagged";
+type SortDir = "asc" | "desc";
+
+const VALID_TIERS: readonly LeaderboardTier[] = ["priced", "verified", "gateway", "flagged"];
+
+const LB_DEFAULT_DIR: Record<string, SortDir> = {
+  recommend: "desc",
+  scale: "asc",
+  claude: "asc",
+  gpt: "asc",
+  deepseek: "asc",
+  cache: "desc",
+  models: "desc",
+  verified: "desc",
+};
+
+function parseTierFromSearch(searchStr: string): LeaderboardTier {
+  const sp = new URLSearchParams(searchStr);
+  const raw = (sp.get("tier") || "").trim().toLowerCase() as LeaderboardTier;
+  return VALID_TIERS.includes(raw) ? raw : "priced";
+}
+
+function useDebouncedValue<T>(value: T, delayMs = 240): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(id);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+function cleanNumParam(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return "";
+  return trimmed;
+}
+
+function LbSortBtn({
+  field,
+  label,
+  activeSort,
+  activeDir,
+  onSelect,
+  title,
+}: {
+  field: string;
+  label: string;
+  activeSort: string;
+  activeDir: SortDir;
+  onSelect: (field: string) => void;
+  title?: string;
+}) {
+  const isActive = activeSort === field;
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(field)}
+      title={title || `按${label}${isActive ? (activeDir === "asc" ? "（升序，点击切降序）" : "（降序，点击切升序）") : "排序"}`}
+      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] font-medium transition-colors ${
+        isActive
+          ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
+          : "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+      }`}
+    >
+      <span>{label}</span>
+      <span className={`text-[10.5px] leading-none ${isActive ? "text-blue-600 dark:text-blue-300" : "text-slate-300 dark:text-slate-600"}`}>
+        {isActive ? (activeDir === "asc" ? "↑" : "↓") : "↕"}
+      </span>
+    </button>
+  );
+}
+
+function FlagshipPriceStack({ row, mode, tier }: { row: LeaderboardRow; mode: "month" | "token"; tier: LeaderboardTier }) {
+  if (tier === "gateway" && !row.claude && !row.gpt && !row.deepseek) {
+    return (
+      <div className="space-y-1 text-[12px]">
+        <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          未公开标准价目接口
+        </div>
+        <div className="text-[11.5px] text-slate-400">
+          已探测为存活网关，可能需登录后在控制台查看实时价格
+        </div>
+      </div>
+    );
+  }
+
   const items: Array<{ tag: string; q: LeaderboardQuote | null }> = [
     { tag: "Claude", q: row.claude },
     { tag: "GPT", q: row.gpt },
@@ -93,7 +185,49 @@ function FlagshipPriceStack({ row, mode }: { row: LeaderboardRow; mode: "month" 
   );
 }
 
-function UnifiedRatingCell({ row, onInspect }: { row: LeaderboardRow; onInspect: (r: LeaderboardRow) => void }) {
+function UnifiedRatingCell({
+  row,
+  tier,
+  onInspect,
+}: {
+  row: LeaderboardRow;
+  tier: LeaderboardTier;
+  onInspect: (r: LeaderboardRow) => void;
+}) {
+  if (tier === "gateway") {
+    return (
+      <button
+        type="button"
+        onClick={() => onInspect(row)}
+        title="已探测为存活网关但暂未抓取到公开价目（点击查看巡检信号）"
+        className="group flex flex-col items-start gap-1 rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
+      >
+        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          <Radio className="h-3 w-3 text-emerald-500" /> 存活网关
+        </span>
+        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 group-hover:text-blue-500">
+          待验价 <Info className="h-3 w-3" />
+        </span>
+      </button>
+    );
+  }
+
+  if (tier === "flagged") {
+    return (
+      <button
+        type="button"
+        onClick={() => onInspect(row)}
+        title="该站已被风险隔离，点击查看 7 项公开信号"
+        className="group flex flex-col items-start gap-1 rounded-lg px-2 py-1 text-left transition-colors hover:bg-rose-50/70 dark:hover:bg-rose-950/30"
+      >
+        <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-[12px] font-semibold text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900">
+          <ShieldAlert className="h-3.5 w-3.5" /> 风险隔离
+        </span>
+        <span className="text-[11px] text-slate-400">查看依据 ▸</span>
+      </button>
+    );
+  }
+
   const ur = getUnifiedRating(row.score, row.verifLevel, row.grade);
   const pillCls =
     ur.tone === "verified"
@@ -172,16 +306,24 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
     <div className="tnum">
       <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
         <span className="h-2 w-2 rounded-full bg-emerald-500" />
-        <span>{row.uptime30d != null ? `30天 ${Math.round(row.uptime30d)}%` : "巡检正常"}</span>
+        <span>{row.uptime30d != null ? `30天 ${Math.round(row.uptime30d)}%` : "巡检在线"}</span>
       </div>
       <div className="mt-1 text-[12px] text-slate-500">
-        {secTxt ? `${secTxt}出字` : "接口正常"} · 自动巡检
+        {secTxt ? `${secTxt}响应` : "接口可达"} · 自动巡检
       </div>
     </div>
   );
 }
 
-function CacheRateCell({ row }: { row: LeaderboardRow }) {
+function CacheRateCell({ row, tier }: { row: LeaderboardRow; tier: LeaderboardTier }) {
+  if (tier === "gateway" && row.verifCacheRate == null && !row.cacheCoverage) {
+    return (
+      <div className="text-[12px] text-slate-400">
+        <div>待验价</div>
+        <div className="mt-0.5 text-[11px] text-slate-300 dark:text-slate-600">未公开价目</div>
+      </div>
+    );
+  }
   if (row.verifCacheRate != null) {
     const pct = Math.min(100, Math.max(0, Math.round(row.verifCacheRate * 100)));
     return (
@@ -262,8 +404,20 @@ function ScaleRankCell({ row }: { row: LeaderboardRow }) {
 
 export function LeaderboardPage() {
   const { compare, workspaceTabs } = useAppStore();
+  const [, setLocation] = useLocation();
+  const searchStr = useSearch();
+
+  const [tier, setTier] = useState<LeaderboardTier>(() => parseTierFromSearch(searchStr));
   const [sort, setSort] = useState("recommend");
+  const [dir, setDir] = useState<SortDir>("desc");
   const [pmode, setPmode] = useState<"month" | "token">("month");
+
+  // Multi-model price ceiling filters
+  const [maxClaude, setMaxClaude] = useState("");
+  const [maxGpt, setMaxGpt] = useState("");
+  const [maxDs, setMaxDs] = useState("");
+  const [maxTopup, setMaxTopup] = useState("");
+
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [onlyClean, setOnlyClean] = useState(false);
   const [onlyFree, setOnlyFree] = useState(false);
@@ -276,17 +430,62 @@ export function LeaderboardPage() {
   const [inspectRow, setInspectRow] = useState<LeaderboardRow | null>(null);
   const [localReviewDelta, setLocalReviewDelta] = useState<Record<string, { countAdd: number; sumAdd: number }>>({});
 
+  // Sync tier cleanly if URL search changes (e.g., navigating from `/` corpus strip `?tier=gateway`)
+  useEffect(() => {
+    const next = parseTierFromSearch(searchStr);
+    setTier((prev) => {
+      if (prev !== next) {
+        setPage(1);
+        if (next === "gateway" && ["claude", "gpt", "deepseek", "cache"].includes(sort)) {
+          setSort("recommend");
+          setDir("desc");
+        }
+      }
+      return next;
+    });
+  }, [searchStr]);
+
+  const dq = useDebouncedValue(q.trim(), 220);
+  const dMaxClaude = useDebouncedValue(cleanNumParam(maxClaude), 260);
+  const dMaxGpt = useDebouncedValue(cleanNumParam(maxGpt), 260);
+  const dMaxDs = useDebouncedValue(cleanNumParam(maxDs), 260);
+  const dMaxTopup = useDebouncedValue(cleanNumParam(maxTopup), 260);
+
+  const isPriceTier = tier === "priced" || tier === "verified";
+
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["leaderboard", sort, onlyVerified, onlyClean, onlyFree, onlyClaudeCode, onlyCache, q.trim(), page],
+    queryKey: [
+      "leaderboard",
+      tier,
+      sort,
+      dir,
+      isPriceTier ? dMaxClaude : "",
+      isPriceTier ? dMaxGpt : "",
+      isPriceTier ? dMaxDs : "",
+      isPriceTier ? dMaxTopup : "",
+      isPriceTier ? onlyVerified : false,
+      isPriceTier ? onlyClean : false,
+      isPriceTier ? onlyFree : false,
+      isPriceTier ? onlyClaudeCode : false,
+      isPriceTier ? onlyCache : false,
+      dq,
+      page,
+    ],
     queryFn: () =>
       fetchLeaderboard({
+        tier,
         sort,
-        onlyVerified,
-        onlyClean,
-        onlyFree,
-        onlyClaudeCode,
-        onlyCache,
-        q: q.trim(),
+        dir,
+        maxClaude: isPriceTier && dMaxClaude ? dMaxClaude : undefined,
+        maxGpt: isPriceTier && dMaxGpt ? dMaxGpt : undefined,
+        maxDs: isPriceTier && dMaxDs ? dMaxDs : undefined,
+        maxTopup: isPriceTier && dMaxTopup ? dMaxTopup : undefined,
+        onlyVerified: isPriceTier ? onlyVerified : false,
+        onlyClean: isPriceTier ? onlyClean : false,
+        onlyFree: isPriceTier ? onlyFree : false,
+        onlyClaudeCode: isPriceTier ? onlyClaudeCode : false,
+        onlyCache: isPriceTier ? onlyCache : false,
+        q: dq,
         page,
       }),
     placeholderData: keepPreviousData,
@@ -294,6 +493,35 @@ export function LeaderboardPage() {
   });
 
   const reset = () => setPage(1);
+
+  const selectTier = (nextTier: LeaderboardTier) => {
+    setTier(nextTier);
+    setPage(1);
+    if (nextTier === "gateway" && ["claude", "gpt", "deepseek", "cache"].includes(sort)) {
+      setSort("recommend");
+      setDir("desc");
+    }
+    setLocation(nextTier === "priced" ? "/stations" : `/stations?tier=${nextTier}`, { replace: true });
+  };
+
+  const handleSort = (nextSort: string) => {
+    if (sort === nextSort) {
+      setDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSort(nextSort);
+      setDir(LB_DEFAULT_DIR[nextSort] ?? "desc");
+    }
+    reset();
+  };
+
+  const hasCeilingFilters = Boolean(maxClaude.trim() || maxGpt.trim() || maxDs.trim() || maxTopup.trim());
+  const clearCeilingFilters = () => {
+    setMaxClaude("");
+    setMaxGpt("");
+    setMaxDs("");
+    setMaxTopup("");
+    reset();
+  };
 
   const quickTargetSites =
     compare.length >= 2
@@ -309,6 +537,72 @@ export function LeaderboardPage() {
     ? getUnifiedRating(inspectRow.score, inspectRow.verifLevel, inspectRow.grade)
     : null;
 
+  const summary = data?.summary;
+  const tierTabs: Array<{
+    id: LeaderboardTier;
+    label: string;
+    count: string;
+    tone: string;
+    activeCls: string;
+    desc: string;
+  }> = [
+    {
+      id: "priced",
+      label: "公开比价站",
+      count: summary?.totalStations != null ? summary.totalStations.toLocaleString() : "4,351",
+      tone: "text-blue-600 dark:text-blue-400",
+      activeCls: "border-blue-500 bg-blue-50/55 ring-2 ring-blue-500/15 dark:border-blue-500/80 dark:bg-blue-950/40",
+      desc: "公开标准价目，支持三旗舰横评与比价",
+    },
+    {
+      id: "verified",
+      label: "实测认证站",
+      count: summary?.verifiedCount != null ? summary.verifiedCount.toLocaleString() : "134",
+      tone: "text-emerald-600 dark:text-emerald-400",
+      activeCls: "border-emerald-500 bg-emerald-50/55 ring-2 ring-emerald-500/15 dark:border-emerald-500/80 dark:bg-emerald-950/35",
+      desc: "已通过真实对话发包与速度/缓存核验",
+    },
+    {
+      id: "gateway",
+      label: "存活网关 · 待验价",
+      count:
+        summary?.gatewayOnlyCount != null
+          ? summary.gatewayOnlyCount.toLocaleString()
+          : summary?.totalIndexed != null && summary.totalStations != null
+            ? Math.max(0, summary.totalIndexed - summary.totalStations).toLocaleString()
+            : "17,000+",
+      tone: "text-indigo-600 dark:text-indigo-400",
+      activeCls: "border-indigo-500 bg-indigo-50/55 ring-2 ring-indigo-500/15 dark:border-indigo-500/80 dark:bg-indigo-950/35",
+      desc: "巡检在线但未公开价目，可开窗查价/补情报",
+    },
+    {
+      id: "flagged",
+      label: "风险隔离黑名单",
+      count: summary?.flaggedCount != null ? summary.flaggedCount.toLocaleString() : "31",
+      tone: "text-rose-600 dark:text-rose-400",
+      activeCls: "border-rose-500 bg-rose-50/55 ring-2 ring-rose-500/15 dark:border-rose-500/80 dark:bg-rose-950/35",
+      desc: "疑似降智、造假或连续失联，已从主榜隔离",
+    },
+  ];
+
+  const sortOptions: ReadonlyArray<readonly [string, string]> =
+    tier === "gateway"
+      ? [
+          ["recommend", "综合巡检"],
+          ["scale", "人气规模"],
+          ["models", "模型数"],
+        ]
+      : [
+          ["recommend", "综合推荐"],
+          ["scale", "人气规模"],
+          ["claude", "Claude 低价"],
+          ["gpt", "GPT 低价"],
+          ["deepseek", "DeepSeek 低价"],
+          ["cache", "长对话更省"],
+          ["models", "模型最全"],
+          ["verified", "已实测"],
+        ];
+
   return (
     <div className="space-y-5">
       <style>{`@keyframes rp-lb-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}`}</style>
@@ -317,10 +611,16 @@ export function LeaderboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
-            三旗舰横评 · 同屏对比 Claude / GPT / DeepSeek
+            全库站点横评 · 同屏对比 Claude / GPT / DeepSeek
           </h1>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-slate-500 dark:text-slate-400">
-            <span>按实际使用量付费，不用每月 ¥133 买会员，先免费试水再小额充值</span>
+            <span>
+              全库索引{" "}
+              <b className="font-semibold text-slate-800 tnum dark:text-slate-200">
+                {(summary?.totalIndexed ?? 22320).toLocaleString()}
+              </b>{" "}
+              家站点分层可查，公开比价与存活网关一目了然
+            </span>
             {data?.updatedAt && (
               <>
                 <span className="text-slate-300">·</span>
@@ -357,59 +657,74 @@ export function LeaderboardPage() {
         </div>
       </div>
 
+      {/* Full-Corpus 22,320 Lifecycle Tier Tabs */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="tablist" aria-label="全库站点生命周期分层">
+        {tierTabs.map((t) => {
+          const isActive = tier === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => selectTier(t.id)}
+              className={`rounded-2xl border p-3.5 text-left transition-all ${
+                isActive
+                  ? t.activeCls
+                  : "border-slate-200/85 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">{t.label}</span>
+                <span className={`text-[18px] font-semibold tnum ${t.tone}`}>{t.count}</span>
+              </div>
+              <p className="mt-1 line-clamp-1 text-[11.5px] text-slate-500 dark:text-slate-400">{t.desc}</p>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Compact Calm Stat Strip */}
       {data && (
         <div className="flex flex-wrap items-center gap-2 text-[12.5px] tnum">
-          {data.summary?.totalIndexed != null && data.summary.totalIndexed > data.summary.totalStations && (
-            <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-              全网收录 <b className="font-semibold text-slate-900 dark:text-white">{data.summary.totalIndexed.toLocaleString()}</b> 站
-            </span>
-          )}
-          <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            公开比价 <b className="font-semibold text-slate-900 dark:text-white">{(data.summary?.totalStations ?? 0).toLocaleString()}</b>
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <Database className="h-3.5 w-3.5 text-blue-500" />
+            全库索引 <b className="font-semibold text-slate-900 dark:text-white">{(summary?.totalIndexed ?? summary?.totalStations ?? 0).toLocaleString()}</b> 站
           </span>
           <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            近30天稳定 <b className="font-semibold text-emerald-700 dark:text-emerald-400">{(data.summary?.stableCount ?? 0).toLocaleString()}</b>
+            近30天稳定 <b className="font-semibold text-emerald-700 dark:text-emerald-400">{(summary?.stableCount ?? 0).toLocaleString()}</b>
           </span>
           <span
             className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
             title="综合多方全球独立访问流量榜，客观反映站点规模"
           >
-            人气大站 <b className="font-semibold text-indigo-600 dark:text-indigo-400">{(data.summary?.rankedScaleCount ?? 0).toLocaleString()}</b>
+            人气大站 <b className="font-semibold text-indigo-600 dark:text-indigo-400">{(summary?.rankedScaleCount ?? 0).toLocaleString()}</b>
           </span>
           <span
             className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
-            title="已通过多方独立真实对话核验"
+            title="公开价目或实测支持上下文缓存折扣"
           >
-            人工实测 <b className="font-semibold text-blue-600 dark:text-blue-400">{(data.summary?.verifiedCount ?? 0).toLocaleString()}</b>
+            支持缓存省钱 <b className="font-semibold text-blue-600 dark:text-blue-400">{(summary?.cacheReadyCount ?? 0).toLocaleString()}</b>
           </span>
+          <Link
+            href="/models"
+            className="ml-auto rounded-lg border border-blue-200/80 bg-blue-50/70 px-3 py-1.5 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+          >
+            浏览全部模型库 ▸
+          </Link>
         </div>
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Buyer Sort & Filter Toolbar */}
+        {/* Buyer Sort, Multi-Model Price Ceiling & Filter Toolbar */}
         <div className="space-y-3 border-b border-slate-100 bg-slate-50/40 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950/40">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex flex-wrap rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
-              {(
-                [
-                  ["recommend", "综合推荐"],
-                  ["scale", "人气规模"],
-                  ["claude", "Claude 低价"],
-                  ["gpt", "GPT 低价"],
-                  ["deepseek", "DeepSeek 低价"],
-                  ["cache", "长对话更省"],
-                  ["models", "模型最全"],
-                  ["verified", "已实测"],
-                ] as const
-              ).map(([k, lbl]) => (
+              {sortOptions.map(([k, lbl]) => (
                 <button
                   key={k}
                   type="button"
-                  onClick={() => {
-                    setSort(k);
-                    reset();
-                  }}
+                  onClick={() => handleSort(k)}
                   className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
                     sort === k
                       ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
@@ -417,109 +732,203 @@ export function LeaderboardPage() {
                   }`}
                 >
                   {lbl}
+                  {sort === k ? (dir === "asc" ? " ↑" : " ↓") : ""}
                 </button>
               ))}
             </div>
 
-            <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
-              <button
-                type="button"
-                onClick={() => setPmode("month")}
-                className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
-                  pmode === "month"
-                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                }`}
-              >
-                按月估算
-              </button>
-              <button
-                type="button"
-                onClick={() => setPmode("token")}
-                title="按实际 Token 消耗计费（1 百万 Token ≈ 60 万汉字）"
-                className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
-                  pmode === "token"
-                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                }`}
-              >
-                按量单价
-              </button>
-            </div>
+            {isPriceTier && (
+              <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => setPmode("month")}
+                  className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
+                    pmode === "month"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                  }`}
+                >
+                  按月估算
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPmode("token")}
+                  title="按实际 Token 消耗计费（1 百万 Token ≈ 60 万汉字）"
+                  className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
+                    pmode === "token"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                  }`}
+                >
+                  按量单价
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Multi-Model Price Ceiling Strip (Claude / GPT / DeepSeek / Topup) */}
+          {isPriceTier && (
+            <div className="flex flex-wrap items-center gap-2 text-[12.5px] tnum">
+              <span className="text-[12px] font-semibold text-slate-500 dark:text-slate-400">月估/折算上限</span>
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span className="font-medium">Claude ≤¥</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={maxClaude}
+                  onChange={(e) => {
+                    setMaxClaude(e.target.value);
+                    reset();
+                  }}
+                  placeholder="不限"
+                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                />
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span className="font-medium">GPT ≤¥</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={maxGpt}
+                  onChange={(e) => {
+                    setMaxGpt(e.target.value);
+                    reset();
+                  }}
+                  placeholder="不限"
+                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                />
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span className="font-medium">DeepSeek ≤¥</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={maxDs}
+                  onChange={(e) => {
+                    setMaxDs(e.target.value);
+                    reset();
+                  }}
+                  placeholder="不限"
+                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                />
+              </label>
+
               <label
-                title="优先看支持上下文缓存折扣的站点，长对话和写代码时重复读取更省钱"
-                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                title="每充 ¥X 可获 $1 站内额度的上限"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
+                <span className="font-medium">充值折算 ≤¥</span>
                 <input
-                  type="checkbox"
-                  checked={onlyCache}
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  value={maxTopup}
                   onChange={(e) => {
-                    setOnlyCache(e.target.checked);
+                    setMaxTopup(e.target.value);
                     reset();
                   }}
-                  className="accent-blue-600"
+                  placeholder="=$1"
+                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
                 />
-                长对话省钱(缓存)
               </label>
-              <label
-                title="兼容 Anthropic 协议，可直接接入 Claude Code / Cursor 写代码"
-                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <input
-                  type="checkbox"
-                  checked={onlyClaudeCode}
-                  onChange={(e) => {
-                    setOnlyClaudeCode(e.target.checked);
-                    reset();
-                  }}
-                  className="accent-blue-600"
-                />
-                写代码(Claude Code)
-              </label>
-              <label
-                title="隐藏低价噱头与非常规逆向渠道，只保留常规主力价站点"
-                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <input
-                  type="checkbox"
-                  checked={onlyClean}
-                  onChange={(e) => {
-                    setOnlyClean(e.target.checked);
-                    reset();
-                  }}
-                  className="accent-blue-600"
-                />
-                常规主力价
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={onlyFree}
-                  onChange={(e) => {
-                    setOnlyFree(e.target.checked);
-                    reset();
-                  }}
-                  className="accent-blue-600"
-                />
-                可免费试
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={onlyVerified}
-                  onChange={(e) => {
-                    setOnlyVerified(e.target.checked);
-                    reset();
-                  }}
-                  className="accent-blue-600"
-                />
-                已实测
-              </label>
+
+              {hasCeilingFilters && (
+                <button
+                  type="button"
+                  onClick={clearCeilingFilters}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                >
+                  <RotateCcw className="h-3 w-3" /> 清空上限
+                </button>
+              )}
             </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            {isPriceTier ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  title="优先看支持上下文缓存折扣的站点，长对话和写代码时重复读取更省钱"
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <input
+                    type="checkbox"
+                    checked={onlyCache}
+                    onChange={(e) => {
+                      setOnlyCache(e.target.checked);
+                      reset();
+                    }}
+                    className="accent-blue-600"
+                  />
+                  长对话省钱(缓存)
+                </label>
+                <label
+                  title="兼容 Anthropic 协议，可直接接入 Claude Code / Cursor 写代码"
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <input
+                    type="checkbox"
+                    checked={onlyClaudeCode}
+                    onChange={(e) => {
+                      setOnlyClaudeCode(e.target.checked);
+                      reset();
+                    }}
+                    className="accent-blue-600"
+                  />
+                  写代码(Claude Code)
+                </label>
+                <label
+                  title="隐藏低价噱头与非常规逆向渠道，只保留常规主力价站点"
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <input
+                    type="checkbox"
+                    checked={onlyClean}
+                    onChange={(e) => {
+                      setOnlyClean(e.target.checked);
+                      reset();
+                    }}
+                    className="accent-blue-600"
+                  />
+                  常规主力价
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={onlyFree}
+                    onChange={(e) => {
+                      setOnlyFree(e.target.checked);
+                      reset();
+                    }}
+                    className="accent-blue-600"
+                  />
+                  可免费试
+                </label>
+                {tier === "priced" && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={onlyVerified}
+                      onChange={(e) => {
+                        setOnlyVerified(e.target.checked);
+                        reset();
+                      }}
+                      className="accent-blue-600"
+                    />
+                    已实测
+                  </label>
+                )}
+              </div>
+            ) : (
+              <div className="text-[12.5px] font-medium text-slate-500 tnum dark:text-slate-400">
+                当前分层共 {data ? data.pagination.total.toLocaleString() : "…"} 家站点
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
@@ -536,7 +945,7 @@ export function LeaderboardPage() {
                 />
               </div>
 
-              {quickTargetSites.length > 0 && (
+              {quickTargetSites.length > 0 && tier !== "flagged" && (
                 <>
                   <button
                     type="button"
@@ -585,7 +994,28 @@ export function LeaderboardPage() {
           )}
         </div>
 
-        {onlyFree && (
+        {/* Tier Context Banners */}
+        {tier === "gateway" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-5 py-2.5 text-[12.5px] text-indigo-800 dark:border-indigo-900/50 dark:bg-indigo-950/35 dark:text-indigo-200">
+            <div className="flex items-center gap-2">
+              <Radio className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span>
+                以下为自动巡检探测到的存活 API 网关，暂未公开标准价目表（通常需登录后在控制台查价）。点击「开窗查价」直达官网，或在站点档案中「贡献情报」。
+              </span>
+            </div>
+          </div>
+        )}
+
+        {tier === "flagged" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-100 bg-rose-50/75 px-5 py-2.5 text-[12.5px] text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>以下站点因实测降智、模型替换、连续失联或异常扣费已被隔离，默认不出现在主比价榜单中，仅供避坑核查。</span>
+            </div>
+          </div>
+        )}
+
+        {isPriceTier && onlyFree && (
           <div className="border-b border-emerald-100 bg-emerald-50/75 px-5 py-2.5 text-[13px] text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
             以下站点通常注册送体验金或含免费模型，建议先 0 元试跑再决定是否充值
           </div>
@@ -598,55 +1028,95 @@ export function LeaderboardPage() {
             className="flex items-center justify-center gap-2 border-b border-blue-100 bg-blue-50/85 px-4 py-2 text-[13px] font-medium text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
           >
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent dark:border-blue-400 dark:border-t-transparent" />
-            <span>正在加载最新横评报价...</span>
+            <span>正在加载最新横评数据...</span>
           </div>
         )}
 
-        {/* Complete 7-Signal Buyer Table */}
+        {/* Complete 7-Signal Buyer Table with Clickable Asc/Desc Sorting */}
         <div className="relative overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/40 text-[12.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
-                <th className="py-3.5 pl-5 pr-3">站点 · 模型数 · 评价</th>
-                <th className="px-3 py-3.5 whitespace-nowrap">推荐度</th>
+              <tr className="border-b border-slate-200/80 bg-slate-50/50 text-[12px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
+                <th className="py-3 pl-5 pr-3">
+                  <div className="flex items-center gap-1.5">
+                    <span>站点</span>
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <LbSortBtn field="models" label="模型数" activeSort={sort} activeDir={dir} onSelect={handleSort} />
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <span>评价</span>
+                  </div>
+                </th>
+                <th className="px-3 py-3 whitespace-nowrap">
+                  <LbSortBtn
+                    field="recommend"
+                    label={tier === "gateway" ? "状态" : "推荐度"}
+                    activeSort={sort}
+                    activeDir={dir}
+                    onSelect={handleSort}
+                  />
+                </th>
                 <th
-                  className="px-3 py-3.5 whitespace-nowrap"
+                  className="px-3 py-3 whitespace-nowrap"
                   title={
-                    pmode === "month"
-                      ? "三大主力模型按每天 50 轮对话的月估花费与充值折算"
-                      : "三大主力模型每 100 万 Token（约 60 万汉字）的输入 / 输出单价"
+                    tier === "gateway"
+                      ? "存活网关暂未公开标准价目"
+                      : pmode === "month"
+                        ? "三大主力模型按每天 50 轮对话的月估花费与充值折算"
+                        : "三大主力模型每 100 万 Token（约 60 万汉字）的输入 / 输出单价"
                   }
                 >
-                  三旗舰实付价
-                  <span className="ml-1 font-normal text-slate-400">
-                    ({pmode === "month" ? "月估" : "按量入/出"})
-                  </span>
+                  {tier === "gateway" ? (
+                    <span>公开报价状态</span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <LbSortBtn field="claude" label="Claude" activeSort={sort} activeDir={dir} onSelect={handleSort} />
+                      <LbSortBtn field="gpt" label="GPT" activeSort={sort} activeDir={dir} onSelect={handleSort} />
+                      <LbSortBtn field="deepseek" label="DeepSeek" activeSort={sort} activeDir={dir} onSelect={handleSort} />
+                    </div>
+                  )}
                 </th>
-                <th className="px-3 py-3.5 whitespace-nowrap">稳不稳 / 出字</th>
-                <th
-                  className="cursor-pointer px-3 py-3.5 whitespace-nowrap hover:text-blue-600"
-                  title="支持上下文缓存折扣的站点，写代码和长对话时重复读取更省钱"
-                  onClick={() => {
-                    setSort("cache");
-                    reset();
-                  }}
-                >
-                  长对话缓存 {sort === "cache" ? "▼" : ""}
+                <th className="px-3 py-3 whitespace-nowrap">
+                  {tier === "gateway" ? (
+                    <span>30天在线 / 响应</span>
+                  ) : (
+                    <LbSortBtn
+                      field="verified"
+                      label="稳不稳 / 出字"
+                      activeSort={sort}
+                      activeDir={dir}
+                      onSelect={handleSort}
+                      title="按实测可用与响应表现排序"
+                    />
+                  )}
                 </th>
-                <th
-                  className="cursor-pointer px-3 py-3.5 whitespace-nowrap hover:text-blue-600"
-                  title="基于全球独立访问热度排名客观反映站点体量"
-                  onClick={() => {
-                    setSort("scale");
-                    reset();
-                  }}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    人气规模 {sort === "scale" ? "▲" : ""}
+                <th className="px-3 py-3 whitespace-nowrap">
+                  {tier === "gateway" ? (
+                    <span>缓存支持</span>
+                  ) : (
+                    <LbSortBtn
+                      field="cache"
+                      label="长对话缓存"
+                      activeSort={sort}
+                      activeDir={dir}
+                      onSelect={handleSort}
+                      title="支持上下文缓存折扣的站点，写代码和长对话时重复读取更省钱"
+                    />
+                  )}
+                </th>
+                <th className="px-3 py-3 whitespace-nowrap">
+                  <div className="inline-flex items-center gap-1">
+                    <LbSortBtn
+                      field="scale"
+                      label="人气规模"
+                      activeSort={sort}
+                      activeDir={dir}
+                      onSelect={handleSort}
+                      title="基于全球独立访问热度排名客观反映站点体量"
+                    />
                     <Info className="h-3.5 w-3.5 text-slate-400" />
-                  </span>
+                  </div>
                 </th>
-                <th className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">操作</th>
+                <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">操作</th>
               </tr>
             </thead>
             <tbody
@@ -657,14 +1127,23 @@ export function LeaderboardPage() {
               {isLoading && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-blue-600 dark:text-blue-400">
-                    正在加载全网三旗舰横评数据…
+                    正在加载全库分层站点数据…
                   </td>
                 </tr>
               )}
               {!isLoading && data?.rows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-slate-400">
-                    当前筛选条件下暂无匹配站点，试试放宽筛选条件
+                    <div>当前筛选条件下暂无匹配站点，试试放宽价格上限或筛选条件。</div>
+                    {hasCeilingFilters && (
+                      <button
+                        type="button"
+                        onClick={clearCeilingFilters}
+                        className="mt-2.5 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> 清空价格上限
+                      </button>
+                    )}
                   </td>
                 </tr>
               )}
@@ -683,7 +1162,15 @@ export function LeaderboardPage() {
                     {/* Col 1: Station + Model Count + Inline Reviews */}
                     <td className="py-4 pl-5 pr-3 max-w-[270px]">
                       <div className="flex items-start gap-3 min-w-0">
-                        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[13px] font-semibold text-blue-700 ring-1 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
+                        <span
+                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[13px] font-semibold ring-1 ${
+                            tier === "flagged"
+                              ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
+                              : tier === "gateway"
+                                ? "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+                                : "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
+                          }`}
+                        >
                           {stationMonogram(row.name, row.domain)}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -692,9 +1179,19 @@ export function LeaderboardPage() {
                               href={`/site/${encodeURIComponent(row.domain)}`}
                               className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
                             >
-                              {row.name}
+                              {row.name || row.domain}
                             </Link>
-                            {row.hasAnthropic && (
+                            {tier === "gateway" && (
+                              <span className="whitespace-nowrap rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                待验价
+                              </span>
+                            )}
+                            {tier === "flagged" && (
+                              <span className="whitespace-nowrap rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                                已隔离
+                              </span>
+                            )}
+                            {tier !== "gateway" && row.hasAnthropic && (
                               <span
                                 className="whitespace-nowrap rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
                                 title="支持 Claude Code / Cursor 等写代码客户端直连"
@@ -702,22 +1199,26 @@ export function LeaderboardPage() {
                                 写代码可用
                               </span>
                             )}
-                            {row.hasFree && (
+                            {tier !== "gateway" && row.hasFree && (
                               <span className="whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                                 可免费试
                               </span>
                             )}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-slate-500">
-                            <span className="font-mono truncate max-w-[125px]">{row.domain}</span>
-                            <span className="text-slate-300">·</span>
-                            <span className="shrink-0 text-slate-600 dark:text-slate-300 tnum">
-                              {row.modelCount} 款
-                            </span>
+                            <span className="font-mono truncate max-w-[130px]">{row.domain}</span>
+                            {row.modelCount > 0 && (
+                              <>
+                                <span className="text-slate-300">·</span>
+                                <span className="shrink-0 text-slate-600 dark:text-slate-300 tnum">
+                                  {row.modelCount} 款
+                                </span>
+                              </>
+                            )}
                             <span className="text-slate-300">·</span>
                             <button
                               type="button"
-                              onClick={() => setReviewTarget({ domain: row.domain, name: row.name })}
+                              onClick={() => setReviewTarget({ domain: row.domain, name: row.name || row.domain })}
                               className={`inline-flex items-center gap-1 transition-colors ${
                                 rvCnt > 0
                                   ? "font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400"
@@ -732,14 +1233,14 @@ export function LeaderboardPage() {
                       </div>
                     </td>
 
-                    {/* Col 2: Unified 5-Star Recommendation */}
+                    {/* Col 2: Unified 5-Star Recommendation / Tier Status */}
                     <td className="px-3 py-4 whitespace-nowrap">
-                      <UnifiedRatingCell row={row} onInspect={setInspectRow} />
+                      <UnifiedRatingCell row={row} tier={tier} onInspect={setInspectRow} />
                     </td>
 
-                    {/* Col 3: Flagship CNY Price Stack */}
+                    {/* Col 3: Flagship CNY Price Stack / Gateway Status */}
                     <td className="px-3 py-4 min-w-[215px] max-w-[260px]">
-                      <FlagshipPriceStack row={row} mode={pmode} />
+                      <FlagshipPriceStack row={row} mode={pmode} tier={tier} />
                     </td>
 
                     {/* Col 4: Stability */}
@@ -749,7 +1250,7 @@ export function LeaderboardPage() {
 
                     {/* Col 5: Cache Savings */}
                     <td className="px-3 py-4 whitespace-nowrap">
-                      <CacheRateCell row={row} />
+                      <CacheRateCell row={row} tier={tier} />
                     </td>
 
                     {/* Col 6: Scale / Popularity */}
@@ -759,38 +1260,74 @@ export function LeaderboardPage() {
 
                     {/* Col 7: Direct Actions */}
                     <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
-                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
-                            workspaceTabs.some((t) => t.domain === row.domain)
-                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
-                          }`}
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />{" "}
-                          {workspaceTabs.some((t) => t.domain === row.domain) ? "观察中" : "开窗"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => appStore.openKeyTester(row.domain, row.name)}
-                          className="whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                        >
-                          测 Key
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => appStore.toggleCompare(row.domain)}
-                          className={`whitespace-nowrap rounded-lg border px-2 py-1.5 text-[12.5px] font-medium transition-colors ${
-                            isCmp
-                              ? "border-blue-600 bg-blue-600 text-white"
-                              : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                          }`}
-                        >
-                          {isCmp ? <Check className="h-3.5 w-3.5" /> : "+ 对比"}
-                        </button>
-                      </div>
+                      {tier === "gateway" ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => appStore.openMiniBrowser(row.domain, row.name || row.domain)}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1.5 text-[12.5px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                            title="小窗打开官网控制台查看实时价格"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" /> 开窗查价
+                          </button>
+                          <Link
+                            href={`/site/${encodeURIComponent(row.domain)}`}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-indigo-50/50 px-2.5 py-1.5 text-[12.5px] font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300"
+                            title="提交实测充值汇率或控制台价格情报"
+                          >
+                            <MessageSquarePlus className="h-3.5 w-3.5" /> 贡献情报
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => appStore.openKeyTester(row.domain, row.name || row.domain)}
+                            className="whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            测 Key
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => appStore.openMiniBrowser(row.domain, row.name || row.domain)}
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
+                              workspaceTabs.some((t) => t.domain === row.domain)
+                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                            }`}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />{" "}
+                            {workspaceTabs.some((t) => t.domain === row.domain) ? "观察中" : "开窗"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => appStore.openKeyTester(row.domain, row.name || row.domain)}
+                            className="whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            测 Key
+                          </button>
+                          {tier === "flagged" ? (
+                            <Link
+                              href={`/site/${encodeURIComponent(row.domain)}`}
+                              className="whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[12.5px] font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                            >
+                              查档案
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => appStore.toggleCompare(row.domain)}
+                              className={`whitespace-nowrap rounded-lg border px-2 py-1.5 text-[12.5px] font-medium transition-colors ${
+                                isCmp
+                                  ? "border-blue-600 bg-blue-600 text-white"
+                                  : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              }`}
+                            >
+                              {isCmp ? <Check className="h-3.5 w-3.5" /> : "+ 对比"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );
@@ -830,7 +1367,7 @@ export function LeaderboardPage() {
 
       {/* Transparent Plain-Chinese Footnote */}
       <p className="px-1 text-[11.5px] leading-relaxed text-slate-400">
-        数据口径说明：① 中转站普遍不公开平台总消耗量，「人气规模」采用全球独立访问热度榜客观反映站点体量；②「长对话缓存」严格区分真实对话测得的实测命中率与公开价目标明的缓存折扣；③ 推荐星级与首页按模型选站保持完全一致。
+        数据口径说明：① 中转站普遍不公开平台总消耗量，「人气规模」采用全球独立访问热度榜客观反映站点体量；②「长对话缓存」严格区分真实对话测得的实测命中率与公开价目标明的缓存折扣；③「存活网关·待验价」为自动巡检在线但未公开标准价目接口的收录站点，支持直接开窗查价与社区情报补充。
       </p>
 
       {/* Slide-over Real Reviews Drawer */}
@@ -882,7 +1419,7 @@ export function LeaderboardPage() {
                   </span>
                 </div>
                 <h3 className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                  {inspectRow.name}（{inspectRow.domain}）
+                  {inspectRow.name || inspectRow.domain}（{inspectRow.domain}）
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">{inspectRow.easyRating.hint}</p>
               </div>
@@ -924,7 +1461,7 @@ export function LeaderboardPage() {
                 onClick={() => {
                   const t = inspectRow;
                   setInspectRow(null);
-                  appStore.openKeyTester(t.domain, t.name);
+                  appStore.openKeyTester(t.domain, t.name || t.domain);
                 }}
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
               >

@@ -11,7 +11,9 @@ import {
   monthlyEstimateCny,
   savingsPct,
 } from "@relay/shared";
-import { isPrivateHost, timingSafeEqual } from "./env.js";
+import { isPrivateHost, timingSafeEqual, type Env } from "./env.js";
+import { adminRoutes } from "./routes/admin.js";
+import { authRoutes } from "./routes/auth.js";
 import { selectFlagshipFallbacks } from "./routes/leaderboard.js";
 import { buildBrandKeySql, buildMarketOrderSql } from "./routes/market.js";
 import { dedupeAndFilterPriceChanges } from "./routes/signals.js";
@@ -168,9 +170,45 @@ describe("worker route data hygiene & ranking helpers", () => {
     expect(recSql.indexOf("verif_level = 'L2!'")).toBeLessThan(recSql.indexOf("b.score DESC"));
     expect(buildMarketOrderSql("score", "DESC", "d", "d")).toContain("verif_level = 'L2!'");
 
+    const inputAsc = buildMarketOrderSql("input", "ASC", "b", "b");
+    expect(inputAsc).toContain("b.input_cny IS NULL THEN 1 ELSE 0 END ASC");
+    expect(inputAsc).toContain("b.input_cny ASC");
+
+    const outputDesc = buildMarketOrderSql("output", "DESC", "d", "d");
+    expect(outputDesc).toContain("d.output_cny IS NULL THEN 1 ELSE 0 END ASC");
+    expect(outputDesc).toContain("d.output_cny DESC");
+
+    const cacheAsc = buildMarketOrderSql("cache", "ASC", "b", "b");
+    expect(cacheAsc).toContain("b.cache_cny IS NULL THEN 1 ELSE 0 END ASC");
+    expect(cacheAsc).toContain("b.cache_cny ASC");
+
+    const topupAsc = buildMarketOrderSql("topup", "ASC", "b", "b");
+    expect(topupAsc).toContain("b.topup_price IS NULL THEN 1 ELSE 0 END ASC");
+    expect(topupAsc).toContain("b.topup_price ASC");
+
+    const speedAsc = buildMarketOrderSql("speed", "ASC", "b", "b");
+    expect(speedAsc).toContain("COALESCE(b.verif_ttft_ms, b.median_ms)");
+    expect(speedAsc).toContain("ASC");
+
+    const uptimeDesc = buildMarketOrderSql("uptime", "DESC", "b", "b");
+    expect(uptimeDesc).toContain("b.uptime_30d IS NULL THEN 1 ELSE 0 END ASC");
+    expect(uptimeDesc).toContain("b.uptime_30d DESC");
+
+    const modelsDesc = buildMarketOrderSql("models", "DESC", "b", "b");
+    expect(modelsDesc).toContain("b.model_count DESC");
+
+    const priceAsc = buildMarketOrderSql("price", "ASC", "b", "b");
+    expect(priceAsc).toContain("COALESCE(b.monthly_cny, b.call_cny)");
+
     const brandSql = buildBrandKeySql("s");
     expect(brandSql).toContain("LOWER(TRIM(s.domain))");
     expect(brandSql).toContain("'new api'");
+
+    const govBrandSql = buildBrandKeySql("s", "g");
+    expect(govBrandSql).toContain("g.brand_cluster = '__UNBOUND__'");
+    expect(govBrandSql).toContain("THEN 'd:' || s.domain");
+    expect(govBrandSql).toContain("THEN 'b:' || LOWER(TRIM(g.brand_cluster))");
+    expect(govBrandSql).toContain("LOWER(TRIM(s.domain))");
   });
 });
 
@@ -190,5 +228,52 @@ describe("worker security helpers", () => {
     expect(await timingSafeEqual("secret-token-123", "secret-token-123")).toBe(true);
     expect(await timingSafeEqual("secret-token-123", "secret-token-124")).toBe(false);
     expect(await timingSafeEqual("short", "longer-token")).toBe(false);
+  });
+
+  it("enforces fail-closed bearer authentication on /admin/* routes", async () => {
+    const emptyEnv = {
+      DB: {} as D1Database,
+      ASSETS: {} as Fetcher,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+    } satisfies Env;
+
+    const res503 = await adminRoutes.request("/admin/overview", {}, emptyEnv);
+    expect(res503.status).toBe(503);
+    expect(await res503.json()).toEqual({ ok: false, error: "admin_secret_not_configured" });
+
+    const authedEnv: Env = { ...emptyEnv, ADMIN_SECRET: "super-secret-admin" };
+    const res401Missing = await adminRoutes.request("/admin/overview", {}, authedEnv);
+    expect(res401Missing.status).toBe(401);
+
+    const res401Wrong = await adminRoutes.request(
+      "/admin/overview",
+      { headers: { Authorization: "Bearer wrong-token" } },
+      authedEnv,
+    );
+    expect(res401Wrong.status).toBe(401);
+  });
+
+  it("requires valid bearer auth on DELETE /auth/vault and DELETE /auth/account", async () => {
+    const emptyEnv = {
+      DB: {} as D1Database,
+      ASSETS: {} as Fetcher,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+    } satisfies Env;
+
+    const r1 = await authRoutes.request("/auth/vault", { method: "DELETE" }, emptyEnv);
+    expect(r1.status).toBe(401);
+
+    const r2 = await authRoutes.request(
+      "/auth/account",
+      { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ authProof: "x".repeat(64) }) },
+      emptyEnv,
+    );
+    expect(r2.status).toBe(401);
   });
 });
