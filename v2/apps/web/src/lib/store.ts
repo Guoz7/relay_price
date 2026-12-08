@@ -153,6 +153,8 @@ interface AppLocalState {
   authToken: string | null;
   authUnlocked: boolean;
   authModalOpen: boolean;
+  authGateReason: string | null;
+  authModalDefaultTab: "login" | "register";
   syncStatus: SyncStatus;
   syncError: string | null;
 }
@@ -305,6 +307,8 @@ let state: AppLocalState = {
   })(),
   authUnlocked: false,
   authModalOpen: false,
+  authGateReason: null,
+  authModalDefaultTab: "login",
   syncStatus: "idle",
   syncError: null,
 };
@@ -742,6 +746,10 @@ export const appStore = {
     emit();
   },
   toggleCompare(domain: string) {
+    if (!state.authToken) {
+      appStore.openAuthGate("登录后即可加入多站并排对比与预算测算", "register");
+      return;
+    }
     const norm = normalizeSiteId(domain);
     if (!norm) return;
     const resolved = state.siteTokenMap[norm];
@@ -769,9 +777,17 @@ export const appStore = {
     emit();
   },
   openMiniBrowser(domain: string, name: string, siteToken?: string) {
+    if (!state.authToken) {
+      appStore.openAuthGate("登录后即可解锁真实网址并在站内小窗一键试水", "register");
+      return;
+    }
     upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken });
   },
   openMultiWorkspace(sites: Array<{ domain: string; name: string; siteToken?: string }>, layout?: WorkspaceLayout) {
+    if (!state.authToken) {
+      appStore.openAuthGate("登录后即可一键 4 窗同屏试水多家高稳中转站", "register");
+      return;
+    }
     const now = Date.now();
     const seen = new Set<string>();
     const nextTabs: OpenSiteTab[] = [];
@@ -917,6 +933,10 @@ export const appStore = {
     emit();
   },
   openKeyTester(domain: string, name: string, baseUrl?: string) {
+    if (!state.authToken) {
+      appStore.openAuthGate("登录后即可解锁站点地址并一键测 Key 验真", "register");
+      return;
+    }
     const resolved = resolveSiteTargetSync(domain);
     const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
     const nextMap =
@@ -945,11 +965,19 @@ export const appStore = {
     emit();
   },
   setCmdOpen(open: boolean) {
+    if (open && !state.authToken) {
+      appStore.openAuthGate("登录后即可使用 ⌘K 全站模型与站点极速搜索", "register");
+      return;
+    }
     state = { ...state, cmdOpen: open };
     emit();
   },
   setAuthModalOpen(open: boolean) {
-    state = { ...state, authModalOpen: open };
+    state = {
+      ...state,
+      authModalOpen: open,
+      authGateReason: open ? state.authGateReason : null,
+    };
     emit();
   },
 
@@ -1384,7 +1412,17 @@ export const appStore = {
   },
 
   // --- Zero-Knowledge Account Login, Registration & E2EE Cloud Sync ---
-  async registerAccount(username: string, password: string, displayName?: string) {
+  openAuthGate(reason: string, defaultTab: "login" | "register" = "register") {
+    state = {
+      ...state,
+      authModalOpen: true,
+      authGateReason: reason || null,
+      authModalDefaultTab: defaultTab,
+    };
+    emit();
+  },
+
+  async registerAccount(username: string, password: string, displayName?: string, turnstileToken?: string) {
     const cleanUser = username.trim().toLowerCase();
     const vaultSalt = generateSaltHex(16);
     const [authProof, vaultKey] = await Promise.all([
@@ -1404,12 +1442,13 @@ export const appStore = {
     }
     const resp = await authRegister({
       username: cleanUser,
-      displayName: (displayName || cleanUser).trim(),
+      displayName: (displayName || cleanUser.split("@")[0] || cleanUser).trim(),
       authProof,
       vaultSalt,
       vaultCipher: cipher,
       vaultIv: iv,
       siteCount: state.vault.length,
+      turnstileToken,
     });
     activeVaultCryptoKey = vaultKey;
     pendingCloudCipher = null;
@@ -1419,6 +1458,7 @@ export const appStore = {
       authToken: resp.token,
       authUser: resp.user,
       authUnlocked: true,
+      authGateReason: null,
       syncStatus: "synced",
       syncError: null,
     };
@@ -1427,10 +1467,10 @@ export const appStore = {
     return resp.user;
   },
 
-  async loginAccount(username: string, password: string) {
+  async loginAccount(username: string, password: string, turnstileToken?: string) {
     const cleanUser = username.trim().toLowerCase();
     const authProof = await deriveAuthProof(cleanUser, password);
-    const resp = await authLogin({ username: cleanUser, authProof });
+    const resp = await authLogin({ username: cleanUser, authProof, turnstileToken });
     const vaultKey = await deriveVaultKey(password, resp.user.vaultSalt);
 
     let cloudEntries: VaultEntry[] = [];

@@ -78,6 +78,8 @@
     "SITE_NAME": "RelayPrice · AI 中转比价与稳定性监测",
     "SITE_ORIGIN": "https://agentied.work",
     "USD_CNY_RATE": "6.67",
-    "OFFICIAL_PLAN_CNY": "133"
+    "OFFICIAL_PLAN_CNY": "133",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAGmBEai18GqJ6S7N",
+    "TURNSTILE_HOSTNAMES": "agentied.work,www.agentied.work,relay-price.pages.dev,relay-price-v2.pages.dev"
   }
 }

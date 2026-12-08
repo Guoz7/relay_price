@@ -1178,11 +1178,59 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       expect(crossSiteRes.status).toBe(403);
       expect(await crossSiteRes.json()).toEqual({ ok: false, error: "cross_site_blocked" });
 
-      // /market masks domains, attaches siteToken, and strips mirrorDomains
-      const mktOk = await app.request(
+      // Default /market without login returns strict 5-row masked preview with stripped siteToken
+      const mktAnon = await app.request(
         "https://agentied.work/api/v1/market?page=1",
         { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
         appEnv,
+      );
+      expect(mktAnon.status).toBe(200);
+      const mktAnonJson = (await mktAnon.json()) as {
+        ok: boolean;
+        authGate?: { required: boolean; previewLimit: number };
+        rows: Array<{ domain: string; siteToken: string }>;
+      };
+      expect(mktAnonJson.ok).toBe(true);
+      expect(mktAnonJson.authGate?.required).toBe(true);
+      expect(mktAnonJson.rows[0]?.domain).toBe("api.tu-**.com");
+      expect(mktAnonJson.rows[0]?.siteToken).toBe("");
+
+      // Non-default /market, /sites, /compare, /leaderboard, /reveal require login (401 auth_required)
+      const mktPage6Anon = await app.request(
+        "https://agentied.work/api/v1/market?page=6",
+        { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
+        appEnv,
+      );
+      expect(mktPage6Anon.status).toBe(401);
+      expect(await mktPage6Anon.json()).toMatchObject({ ok: false, error: "auth_required" });
+
+      const gwAnon = await app.request(
+        "https://agentied.work/api/v1/leaderboard?tier=gateway&page=3",
+        { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
+        appEnv,
+      );
+      expect(gwAnon.status).toBe(401);
+      expect(await gwAnon.json()).toMatchObject({ ok: false, error: "auth_required" });
+
+      // Authenticated user via AUTH_KV session gets full siteToken, /sites/:token, /compare, and deep pages
+      const authToken = "a".repeat(64);
+      const kvEnv: Env = {
+        ...appEnv,
+        AUTH_KV: {
+          get: async () => ({ username: "alice@gmail.com", expires_at: "2099-01-01T00:00:00Z" }),
+        } as unknown as KVNamespace,
+      };
+      const authedHeaders = {
+        "user-agent": browserUa,
+        "cf-connecting-ip": "203.0.113.5",
+        cookie: cookiePair,
+        "x-rp-auth": authToken,
+      };
+
+      const mktOk = await app.request(
+        "https://agentied.work/api/v1/market?page=1",
+        { headers: authedHeaders },
+        kvEnv,
       );
       expect(mktOk.status).toBe(200);
       const mktJson = (await mktOk.json()) as {
@@ -1199,11 +1247,11 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       expect(mktJson.rows[0]?.siteToken.startsWith("rp_")).toBe(true);
 
       // /sites/:token resolves opaque siteToken, masks domain, and hides endpoints/serverAddress/docsUrl
-      const expectedTok = await encodeSiteToken("api.tu-zi.com", appEnv);
+      const expectedTok = await encodeSiteToken("api.tu-zi.com", kvEnv);
       const siteOk = await app.request(
         `https://agentied.work/api/v1/sites/${expectedTok}`,
-        { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
-        appEnv,
+        { headers: authedHeaders },
+        kvEnv,
       );
       expect(siteOk.status).toBe(200);
       const siteJson = (await siteOk.json()) as {
@@ -1230,8 +1278,8 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       // /compare?s=rp_... aligns matrix keys with siteToken
       const cmpOk = await app.request(
         `https://agentied.work/api/v1/compare?s=${expectedTok}`,
-        { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
-        appEnv,
+        { headers: authedHeaders },
+        kvEnv,
       );
       expect(cmpOk.status).toBe(200);
       const cmpJson = (await cmpOk.json()) as {
@@ -1242,29 +1290,20 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       expect(cmpJson.stations[0]).toMatchObject({ domain: "api.tu-**.com", siteToken: expectedTok });
       expect(cmpJson.matrix["claude-sonnet-5-5"]?.[expectedTok]?.monthlyCny).toBe(22);
 
-      const mktLimit = await app.request(
+      const mktAuthedDeep = await app.request(
         "https://agentied.work/api/v1/market?page=6",
-        { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
-        appEnv,
+        { headers: authedHeaders },
+        kvEnv,
       );
-      expect(mktLimit.status).toBe(403);
-      expect(await mktLimit.json()).toMatchObject({ ok: false, error: "pagination_limit" });
-
-      const gwLimit = await app.request(
-        "https://agentied.work/api/v1/leaderboard?tier=gateway&page=3",
-        { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
-        appEnv,
-      );
-      expect(gwLimit.status).toBe(403);
-      expect(await gwLimit.json()).toMatchObject({ ok: false, error: "pagination_limit" });
+      expect(mktAuthedDeep.status).toBe(200);
     } finally {
       if (prevCaches === undefined) delete (globalThis as { caches?: unknown }).caches;
       else (globalThis as { caches?: unknown }).caches = prevCaches;
     }
 
-    // 6. POST /api/v1/reveal unlocks siteToken + issues /go/:ticket, rate limits on 13th anonymous request
+    // 6. POST /api/v1/reveal blocks anonymous callers with 401 auth_required; unlocks for logged-in users
     const token = await encodeSiteToken("api.tu-zi.com", appEnv);
-    const revealRes = await app.request(
+    const anonRevealRes = await app.request(
       "https://agentied.work/api/v1/reveal",
       {
         method: "POST",
@@ -1278,6 +1317,31 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       },
       appEnv,
     );
+    expect(anonRevealRes.status).toBe(401);
+    expect(await anonRevealRes.json()).toMatchObject({ ok: false, error: "auth_required" });
+
+    const authToken = "a".repeat(64);
+    const kvEnv: Env = {
+      ...appEnv,
+      AUTH_KV: {
+        get: async () => ({ username: "alice@gmail.com", expires_at: "2099-01-01T00:00:00Z" }),
+      } as unknown as KVNamespace,
+    };
+    const revealRes = await app.request(
+      "https://agentied.work/api/v1/reveal",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "user-agent": browserUa,
+          "cf-connecting-ip": "203.0.113.5",
+          cookie: cookiePair,
+          "x-rp-auth": authToken,
+        },
+        body: JSON.stringify({ token, intent: "register" }),
+      },
+      kvEnv,
+    );
     expect(revealRes.status).toBe(200);
     const revealJson = (await revealRes.json()) as {
       ok: boolean;
@@ -1290,13 +1354,13 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
     expect(revealJson.domain).toBe("api.tu-zi.com");
     expect(revealJson.siteToken).toBe(token);
     expect(revealJson.goRegisterUrl.startsWith("/go/")).toBe(true);
-    expect(revealJson.remainingMinute).toBe(11);
+    expect(revealJson.remainingMinute).toBe(29);
 
     // 7. /go/:ticket returns 302 with Referrer-Policy: no-referrer, tampered ticket returns 410
     const goRes = await app.request(
       `https://agentied.work${revealJson.goRegisterUrl}`,
       { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5" } },
-      appEnv,
+      kvEnv,
     );
     expect(goRes.status).toBe(302);
     expect(goRes.headers.get("location")).toBe("https://api.tu-zi.com/register");
@@ -1305,11 +1369,11 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
     const badGoRes = await app.request(
       "https://agentied.work/go/tampered.ticket",
       { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5" } },
-      appEnv,
+      kvEnv,
     );
     expect(badGoRes.status).toBe(410);
 
-    // Exhaust remaining 11 anonymous reveal calls -> 13th hits 429
+    // Sliding window reveal rate limits still enforce anonymous vs logged-in thresholds in checkAndRecordReveal
     for (let i = 0; i < 11; i++) {
       const r = await checkAndRecordReveal(mockDb, "api.tu-zi.com", "visit", "iphash-limit-test", "chrome", false);
       expect(r.allowed).toBe(true);
@@ -1319,89 +1383,8 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
     expect(r12.remainingMinute).toBe(0);
     const r13 = await checkAndRecordReveal(mockDb, "api.tu-zi.com", "visit", "iphash-limit-test", "chrome", false);
     expect(r13.allowed).toBe(false);
-    // Logged-in user still allowed under higher 30/min limit
     const rLoggedIn = await checkAndRecordReveal(mockDb, "api.tu-zi.com", "visit", "iphash-limit-test", "chrome", true);
     expect(rLoggedIn.allowed).toBe(true);
-
-    // Exhaust HTTP /api/v1/reveal anonymous 12/min quota -> 13th call from same IP returns 429
-    for (let i = 0; i < 11; i++) {
-      const rOk = await app.request(
-        "https://agentied.work/api/v1/reveal",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "user-agent": browserUa,
-            "cf-connecting-ip": "203.0.113.5",
-            cookie: cookiePair,
-          },
-          body: JSON.stringify({ token, intent: "copy_url" }),
-        },
-        appEnv,
-      );
-      expect(rOk.status).toBe(200);
-    }
-    const r429 = await app.request(
-      "https://agentied.work/api/v1/reveal",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "user-agent": browserUa,
-          "cf-connecting-ip": "203.0.113.5",
-          cookie: cookiePair,
-        },
-        body: JSON.stringify({ token, intent: "visit" }),
-      },
-      appEnv,
-    );
-    expect(r429.status).toBe(429);
-    expect(await r429.json()).toMatchObject({ ok: false, error: "reveal_rate_limited" });
-
-    // Logged-in user via AUTH_KV session unlocks page > 5 on /market and higher reveal quota
-    const authToken = "a".repeat(64);
-    const kvEnv: Env = {
-      ...appEnv,
-      AUTH_KV: {
-        get: async () => ({ username: "alice", expires_at: "2099-01-01T00:00:00Z" }),
-      } as unknown as KVNamespace,
-    };
-    const prevCachesAuth = (globalThis as { caches?: unknown }).caches;
-    (globalThis as { caches?: unknown }).caches = {};
-    try {
-      const mktAuthed = await app.request(
-        "https://agentied.work/api/v1/market?page=6",
-        {
-          headers: {
-            "user-agent": browserUa,
-            "cf-connecting-ip": "203.0.113.5",
-            cookie: cookiePair,
-            "x-rp-auth": authToken,
-          },
-        },
-        kvEnv,
-      );
-      expect(mktAuthed.status).toBe(200);
-    } finally {
-      if (prevCachesAuth === undefined) delete (globalThis as { caches?: unknown }).caches;
-      else (globalThis as { caches?: unknown }).caches = prevCachesAuth;
-    }
-    const rAuthedReveal = await app.request(
-      "https://agentied.work/api/v1/reveal",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "user-agent": browserUa,
-          "cf-connecting-ip": "203.0.113.5",
-          cookie: cookiePair,
-          "x-rp-auth": authToken,
-        },
-        body: JSON.stringify({ token, intent: "visit" }),
-      },
-      kvEnv,
-    );
-    expect(rAuthedReveal.status).toBe(200);
 
     // 8. Admin overview includes clicks24h metric and remains accessible with Bearer secret
     const ovRes = await app.request(

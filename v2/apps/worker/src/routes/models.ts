@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 import {
+  authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
@@ -25,6 +26,9 @@ export const modelRoutes = new Hono<{ Bindings: Env }>();
 
 modelRoutes.get("/models", async (c) => {
   const authed = await isAuthenticatedUser(c);
+  if (!authed) {
+    return authRequiredJson(c, "浏览全网 17,754 款大模型价格目录需先登录账号");
+  }
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   if (!authed && !q && page > 5) {
@@ -119,6 +123,9 @@ modelRoutes.get("/models", async (c) => {
 
 modelRoutes.get("/models/:slug", async (c) => {
   const authed = await isAuthenticatedUser(c);
+  if (!authed) {
+    return authRequiredJson(c, "查看单模型全网比价明细需先登录账号");
+  }
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   const rawPageSize = Number(c.req.query("pageSize") || 40) || 40;
   if (!authed && page > 5) {
@@ -265,6 +272,9 @@ modelRoutes.get("/models/:slug", async (c) => {
 });
 
 modelRoutes.get("/search", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "使用全站模型与站点快速搜索需先登录账号");
+  }
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const maskStations = async (items: Array<Record<string, unknown>>) =>
     Promise.all(

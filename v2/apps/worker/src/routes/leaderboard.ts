@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../env.js";
 import {
+  authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
@@ -232,6 +233,9 @@ const LB_LOWER_BETTER = new Set(["scale", "claude", "gpt", "deepseek", "topup", 
 
 leaderboardRoutes.get("/leaderboard", async (c) => {
   const authed = await isAuthenticatedUser(c);
+  if (!authed) {
+    return authRequiredJson(c, "查看全库 22,320 家站点三旗舰横评与排行榜需先登录账号");
+  }
   const rawTier = (c.req.query("tier") || "priced").trim().toLowerCase();
   const tier =
     rawTier === "verified" || rawTier === "gateway" || rawTier === "flagged" ? rawTier : "priced";

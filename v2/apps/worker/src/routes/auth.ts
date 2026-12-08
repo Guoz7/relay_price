@@ -1,7 +1,18 @@
 import { Hono } from "hono";
 import { timingSafeEqual, type Env } from "../env.js";
+import {
+  checkIpRegisterQuota,
+  getTurnstileSitekey,
+  recordIpRegistration,
+  validateRegistrationEmail,
+  verifyTurnstileToken,
+} from "../lib/email-guard.js";
+import { hashClientIp } from "../lib/shield.js";
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
+
+const KV_CANONICAL_PREFIX = "ce:";
+const REGISTER_DAILY_IP_LIMIT = 2;
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
 const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
@@ -29,6 +40,53 @@ async function sha256Hex(input: string): Promise<string> {
   const data = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return toHex(new Uint8Array(digest));
+}
+
+async function signHmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return toHex(new Uint8Array(sigBuf));
+}
+
+async function dispatchCompareRegisterWebhook(env: Env, email: string): Promise<void> {
+  const secret = (env.RADAR_WEBHOOK_SECRET || "").trim() || (env.RADAR_RECEIPT_SECRET || "").trim();
+  if (!secret || !email || !email.includes("@")) return;
+  const webhookUrl =
+    (env.FREE_RADAR_WEBHOOK_URL || "").trim() || "https://free.agentied.top/api/welfare/webhooks/radar-verified";
+  const ts = Math.floor(Date.now() / 1000);
+  const emailHash = (await sha256Hex(email)).slice(0, 24);
+  const bodyStr = JSON.stringify({
+    event_id: `cmp_reg:${emailHash}`,
+    email,
+    host: "free.agentied.top",
+    base_url: "https://free.agentied.top",
+    action: "compare_register",
+    passed: true,
+    ts,
+  });
+  try {
+    const hex = await signHmacSha256Hex(secret, bodyStr);
+    await fetch(webhookUrl, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Welfare-Signature": `sha256=${hex}`,
+        "X-Welfare-Timestamp": String(ts),
+      },
+      body: bodyStr,
+      signal: AbortSignal.timeout(4500),
+    });
+  } catch {
+    // Best-effort welfare sync must never block RelayPrice registration
+  }
 }
 
 async function hashAuthProof(proof: string, saltHex: string): Promise<string> {
@@ -203,8 +261,63 @@ async function authenticateBearer(
 }
 
 /**
+ * GET /api/v1/auth/config
+ * Public authentication & Turnstile widget metadata for the web client.
+ */
+authRoutes.get("/auth/config", (c) => {
+  c.header("Cache-Control", "public, max-age=300");
+  return c.json({
+    ok: true as const,
+    turnstileSitekey: getTurnstileSitekey(c.env),
+    strictAuthGate: true,
+    registerDailyIpLimit: REGISTER_DAILY_IP_LIMIT,
+    emailRequired: true,
+  });
+});
+
+/**
+ * GET /api/v1/auth/welfare-check?email=...
+ * HMAC-authenticated endpoint for free.agentied.top to verify whether an email
+ * has registered on RelayPrice (stored in AUTH_KV, with read-only D1 fallback).
+ */
+authRoutes.get("/auth/welfare-check", async (c) => {
+  const secret = (c.env.RADAR_WEBHOOK_SECRET || "").trim() || (c.env.RADAR_RECEIPT_SECRET || "").trim();
+  if (!secret) {
+    return c.json({ ok: false, error: "welfare check secret not configured" }, 503);
+  }
+  const email = String(c.req.query("email") || "").trim().toLowerCase();
+  const tsStr = String(c.req.header("x-welfare-timestamp") || "").trim();
+  const sigHdr = String(c.req.header("x-welfare-signature") || "").trim().toLowerCase();
+  const tsNum = Number.parseInt(tsStr, 10);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!email || !email.includes("@") || !Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 300) {
+    return c.json({ ok: false, error: "invalid email or expired timestamp" }, 400);
+  }
+  const cleanSig = sigHdr.startsWith("sha256=") ? sigHdr.slice(7) : sigHdr;
+  const expectedSig = await signHmacSha256Hex(secret, `${tsStr}:${email}`);
+  if (!cleanSig || !(await timingSafeEqual(cleanSig, expectedSig))) {
+    return c.json({ ok: false, error: "forbidden" }, 403);
+  }
+
+  let registered = false;
+  const direct = await findUser(c.env, email);
+  if (direct) {
+    registered = true;
+  } else if (c.env.AUTH_KV) {
+    const emailCheck = validateRegistrationEmail(email);
+    if (emailCheck.ok) {
+      const aliasOwner = await c.env.AUTH_KV.get(`${KV_CANONICAL_PREFIX}${emailCheck.canonicalEmail}`);
+      if (aliasOwner) registered = true;
+    }
+  }
+  c.header("Cache-Control", "no-store");
+  return c.json({ ok: true, registered, email });
+});
+
+/**
  * POST /api/v1/auth/register
- * Registers a zero-knowledge account. Server NEVER receives plaintext password or plaintext API keys.
+ * Registers a zero-knowledge account gated by Turnstile, real non-disposable email,
+ * canonical email dedup, and per-IP daily quota. Server NEVER receives plaintext password or API keys.
  */
 authRoutes.post("/auth/register", async (c) => {
   let body: {
@@ -215,6 +328,8 @@ authRoutes.post("/auth/register", async (c) => {
     vaultCipher?: string | null;
     vaultIv?: string | null;
     siteCount?: number;
+    turnstileToken?: string;
+    "cf-turnstile-response"?: string;
   };
   try {
     body = await c.req.json();
@@ -222,8 +337,24 @@ authRoutes.post("/auth/register", async (c) => {
     return c.json({ ok: false, error: "请求体格式无效" }, 400);
   }
 
-  const username = String(body.username || "").trim().toLowerCase();
-  const displayName = String(body.displayName || username).trim().slice(0, 32) || username;
+  const clientIp = (c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "local")
+    .split(",")[0]
+    ?.trim() || "local";
+  const tsToken = String(body.turnstileToken || body["cf-turnstile-response"] || "").trim();
+  const tsCheck = await verifyTurnstileToken(c.env, tsToken, "signup", clientIp);
+  if (!tsCheck.ok) {
+    return c.json({ ok: false, code: "turnstile_failed", error: tsCheck.error }, 403);
+  }
+
+  const rawUsername = String(body.username || "").trim().toLowerCase();
+  const emailCheck = validateRegistrationEmail(rawUsername);
+  if (!emailCheck.ok) {
+    return c.json({ ok: false, code: emailCheck.code, error: emailCheck.error }, 400);
+  }
+  const username = emailCheck.email;
+  const canonicalEmail = emailCheck.canonicalEmail;
+
+  const displayName = String(body.displayName || username.split("@")[0] || username).trim().slice(0, 32) || username;
   const authProof = String(body.authProof || "").trim();
   const vaultSalt = String(body.vaultSalt || "").trim();
   const vaultCipher = body.vaultCipher ? String(body.vaultCipher) : null;
@@ -231,7 +362,7 @@ authRoutes.post("/auth/register", async (c) => {
   const siteCount = Math.max(0, Math.min(500, Math.floor(Number(body.siteCount || 0) || 0)));
 
   if (!USERNAME_RE.test(username)) {
-    return c.json({ ok: false, error: "账号需为 3–64 位字母、数字或邮箱地址" }, 400);
+    return c.json({ ok: false, error: "邮箱格式无效（需为 6–64 位合法邮箱）" }, 400);
   }
   if (authProof.length < 32 || authProof.length > 256) {
     return c.json({ ok: false, error: "认证凭证无效" }, 400);
@@ -243,10 +374,30 @@ authRoutes.post("/auth/register", async (c) => {
     return c.json({ ok: false, error: "同步数据超出上限（最大 450KB）" }, 413);
   }
 
+  const ipHash = await hashClientIp(c, c.env);
+  const ipQuota = await checkIpRegisterQuota(c.env, ipHash, REGISTER_DAILY_IP_LIMIT);
+  if (!ipQuota.allowed) {
+    c.header("Retry-After", "86400");
+    return c.json(
+      {
+        ok: false,
+        code: "ip_register_limit",
+        error: `当前网络今日注册已达上限（每个 IP 每日最多注册 ${REGISTER_DAILY_IP_LIMIT} 个账号），请明天再试或直接登录已有账号`,
+      },
+      429,
+    );
+  }
+
   try {
     const existing = await findUser(c.env, username);
     if (existing) {
-      return c.json({ ok: false, error: "该账号已注册，请直接登录" }, 409);
+      return c.json({ ok: false, error: "该邮箱已注册，请直接登录" }, 409);
+    }
+    if (c.env.AUTH_KV) {
+      const aliasOwner = await c.env.AUTH_KV.get(`${KV_CANONICAL_PREFIX}${canonicalEmail}`);
+      if (aliasOwner) {
+        return c.json({ ok: false, error: "该邮箱（或其别名）已注册过账号，请直接登录" }, 409);
+      }
     }
 
     const authSalt = randomHex(16);
@@ -270,6 +421,7 @@ authRoutes.post("/auth/register", async (c) => {
 
     if (c.env.AUTH_KV) {
       await saveUserKv(c.env.AUTH_KV, user);
+      await c.env.AUTH_KV.put(`${KV_CANONICAL_PREFIX}${canonicalEmail}`, username);
     } else {
       const ins = await c.env.DB.prepare(
         `INSERT INTO user_accounts
@@ -297,6 +449,21 @@ authRoutes.post("/auth/register", async (c) => {
       user.id = userId;
     }
 
+    await recordIpRegistration(c.env, ipQuota.key, ipQuota.used);
+    const hookPromise = dispatchCompareRegisterWebhook(c.env, username);
+    let hasWaitUntil = false;
+    try {
+      if (c.executionCtx && typeof c.executionCtx.waitUntil === "function") {
+        c.executionCtx.waitUntil(hookPromise);
+        hasWaitUntil = true;
+      }
+    } catch {
+      hasWaitUntil = false;
+    }
+    if (!hasWaitUntil) {
+      await hookPromise;
+    }
+
     const token = await createSession(c.env, user);
     return c.json({
       ok: true,
@@ -318,11 +485,25 @@ authRoutes.post("/auth/register", async (c) => {
  * POST /api/v1/auth/login
  */
 authRoutes.post("/auth/login", async (c) => {
-  let body: { username?: string; authProof?: string };
+  let body: {
+    username?: string;
+    authProof?: string;
+    turnstileToken?: string;
+    "cf-turnstile-response"?: string;
+  };
   try {
     body = await c.req.json();
   } catch {
     return c.json({ ok: false, error: "请求体格式无效" }, 400);
+  }
+
+  const clientIp = (c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "local")
+    .split(",")[0]
+    ?.trim() || "local";
+  const tsToken = String(body.turnstileToken || body["cf-turnstile-response"] || "").trim();
+  const tsCheck = await verifyTurnstileToken(c.env, tsToken, "login", clientIp);
+  if (!tsCheck.ok) {
+    return c.json({ ok: false, code: "turnstile_failed", error: tsCheck.error }, 403);
   }
 
   const username = String(body.username || "").trim().toLowerCase();

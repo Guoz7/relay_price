@@ -687,6 +687,69 @@ export async function checkAndRecordReveal(
   };
 }
 
+export function authRequiredJson(
+  c: Context<{ Bindings: Env }>,
+  message = "请先登录或注册账号，解锁全部 22,320 家站点比价、筛选搜索、站点详情与直达链接",
+) {
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    {
+      ok: false,
+      error: "auth_required",
+      message,
+    },
+    401,
+  );
+}
+
+/**
+ * Checks whether an unauthenticated `/api/v1/market` call is strictly the initial
+ * default homepage sample preview (default model, page 1, no search/filters).
+ */
+export function isDefaultMarketPreviewQuery(c: Context<{ Bindings: Env }>): boolean {
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  if (page > 1) return false;
+  if ((c.req.query("q") || "").trim()) return false;
+
+  const model = (c.req.query("model") || "").trim().toLowerCase();
+  if (model && model !== "deepseek-v4.1-flash") return false;
+
+  const sort = (c.req.query("sort") || "").trim().toLowerCase();
+  if (sort && sort !== "value" && sort !== "score") return false;
+
+  const dir = (c.req.query("dir") || "").trim().toLowerCase();
+  if (dir && dir !== "desc") return false;
+
+  const lane = (c.req.query("lane") || "").trim().toLowerCase();
+  if (lane && lane !== "standard") return false;
+
+  const kind = (c.req.query("kind") || "").trim().toLowerCase();
+  if (kind && kind !== "token") return false;
+
+  if (c.req.query("dedup") === "0") return false;
+
+  const blockedFilterParams = [
+    "budget",
+    "minPrice",
+    "maxPrice",
+    "maxInput",
+    "maxOutput",
+    "maxCache",
+    "maxTopup",
+    "onlyVerified",
+    "onlyFree",
+    "onlyWeb",
+    "onlyClean",
+    "onlyCache",
+    "onlyClaudeCode",
+  ];
+  for (const key of blockedFilterParams) {
+    const val = (c.req.query(key) || "").trim();
+    if (val && val !== "0" && val !== "false") return false;
+  }
+  return true;
+}
+
 export function paginationLimitJson(
   c: Context<{ Bindings: Env }>,
   message = "匿名浏览最多查看前 5 页，请使用关键词/价格筛选精准定位，或登录账号解锁全库翻页",

@@ -3,9 +3,11 @@ import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
 import {
+  authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
+  isDefaultMarketPreviewQuery,
   maskDomain,
   paginationLimitJson,
   resolveDomainParam,
@@ -330,24 +332,67 @@ const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup
 
 export const marketRoutes = new Hono<{ Bindings: Env }>();
 
+const ANON_MARKET_PREVIEW_LIMIT = 5;
+
+function applyAnonymousMarketPreview(payload: Record<string, unknown>): Record<string, unknown> {
+  const rows = Array.isArray(payload.rows) ? (payload.rows as Array<Record<string, unknown>>) : [];
+  const marquee = Array.isArray(payload.marqueeStations)
+    ? (payload.marqueeStations as Array<Record<string, unknown>>)
+    : [];
+  const deals = Array.isArray(payload.recentDeals)
+    ? (payload.recentDeals as Array<Record<string, unknown>>)
+    : [];
+  const pag = (payload.pagination || {}) as { total?: number };
+  const totalAvailable = Number(pag.total ?? rows.length);
+
+  return {
+    ...payload,
+    pagination: {
+      page: 1,
+      pageSize: ANON_MARKET_PREVIEW_LIMIT,
+      total: totalAvailable,
+      totalPages: 1,
+    },
+    rows: rows.slice(0, ANON_MARKET_PREVIEW_LIMIT).map((r) => ({
+      ...r,
+      siteToken: "",
+    })),
+    marqueeStations: marquee.slice(0, ANON_MARKET_PREVIEW_LIMIT).map((m) => ({
+      ...m,
+      siteToken: "",
+    })),
+    recentDeals: deals.slice(0, 3).map((d) => ({
+      ...d,
+      siteToken: "",
+    })),
+    authGate: {
+      required: true,
+      previewLimit: ANON_MARKET_PREVIEW_LIMIT,
+      totalAvailable,
+    },
+  };
+}
+
 marketRoutes.get("/market", async (c) => {
   const authed = await isAuthenticatedUser(c);
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   const rawPageSize = Number(c.req.query("pageSize") || 20) || 20;
 
-  if (!authed && !q && page > 5) {
-    return paginationLimitJson(c);
+  if (!authed) {
+    if (!isDefaultMarketPreviewQuery(c)) {
+      return authRequiredJson(c, "切换模型、条件筛选、搜索或翻页需先登录账号（免费注册仅需 10 秒）");
+    }
   }
 
-  const maxPageSize = authed ? 50 : 25;
-  const pageSize = Math.min(maxPageSize, Math.max(10, rawPageSize));
-  const allowEdgeCache = !authed && page <= 5 && rawPageSize <= 25;
+  const maxPageSize = authed ? 50 : ANON_MARKET_PREVIEW_LIMIT;
+  const pageSize = authed ? Math.min(maxPageSize, Math.max(10, rawPageSize)) : ANON_MARKET_PREVIEW_LIMIT;
+  const allowEdgeCache = !authed;
 
   return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
     const snapResult = await queryMarketFromSnapshot(c.env, c.req.query(), page, pageSize);
     if (snapResult) {
-      return snapResult;
+      return authed ? snapResult : applyAnonymousMarketPreview(snapResult);
     }
 
     const db = c.env.DB;
@@ -795,7 +840,7 @@ marketRoutes.get("/market", async (c) => {
       ),
     ]);
 
-    return {
+    const resultPayload = {
       ok: true as const,
       model: activeModel,
       flagships,
@@ -824,6 +869,7 @@ marketRoutes.get("/market", async (c) => {
       recentDeals,
       updatedAt: metaRow?.value ?? null,
     };
+    return authed ? resultPayload : applyAnonymousMarketPreview(resultPayload);
   });
 });
 
@@ -844,6 +890,9 @@ interface RowDetailStationDb {
 }
 
 marketRoutes.get("/market/row-detail", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "展开完整多分组计费明细与镜像域名需先登录账号");
+  }
   const rawTarget = (c.req.query("token") || c.req.query("domain") || "").trim();
   const domain = await resolveDomainParam(rawTarget, c.env);
   const rawModel = (c.req.query("model") || "").trim();

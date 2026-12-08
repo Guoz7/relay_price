@@ -20,7 +20,7 @@ import {
   type MarketRow,
 } from "@relay/shared";
 import { fetchPublicAds, type AdSlotItem } from "../lib/api";
-import { appStore } from "../lib/store";
+import { appStore, useAppStore } from "../lib/store";
 import { getUnifiedRating } from "./StationIdentity";
 
 export interface AdAccentTheme {
@@ -367,6 +367,7 @@ export function HomeShowcaseDeck({
   isLoading,
 }: Props) {
   const [, setLocation] = useLocation();
+  const { authToken } = useAppStore();
   const [paused, setPaused] = useState(false);
 
   const adsQuery = useQuery({
@@ -456,16 +457,24 @@ export function HomeShowcaseDeck({
       ? `/s/${encodeURIComponent(item.siteToken)}`
       : `/site/${encodeURIComponent(item.domain)}`;
 
+    const openCardDetail = () => {
+      if (!authToken || !item.siteToken) {
+        appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register");
+        return;
+      }
+      setLocation(detailHref);
+    };
+
     return (
       <div
         key={`${keyPrefix}-${targetId}`}
         role="link"
         tabIndex={keyPrefix === "a" ? 0 : -1}
-        onClick={() => setLocation(detailHref)}
+        onClick={openCardDetail}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setLocation(detailHref);
+            openCardDetail();
           }
         }}
         title={`${item.name || item.domain} (${item.domain}) · ${rating.tooltip}`}

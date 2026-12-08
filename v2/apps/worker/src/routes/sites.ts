@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { ReviewCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
-import { encodeSiteToken, maskDomain, resolveDomainParam } from "../lib/shield.js";
+import { authRequiredJson, encodeSiteToken, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
 import {
   isD1QuotaError,
   querySiteDetailFromSnapshot,
@@ -93,6 +93,9 @@ interface StationRow {
 }
 
 siteRoutes.get("/sites/:domain", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "查看站点完整档案、全模型报价与接入引导需先登录账号");
+  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
@@ -334,6 +337,9 @@ siteRoutes.get("/sites/:domain", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/quotes", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "查看站点全模型报价明细需先登录账号");
+  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
@@ -403,6 +409,9 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/history", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "查看站点历史走势与同行对比需先登录账号");
+  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
@@ -485,6 +494,9 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/reviews", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "查看站内用户真实评价需先登录账号");
+  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
@@ -524,6 +536,9 @@ siteRoutes.get("/sites/:domain/reviews", async (c) => {
 });
 
 siteRoutes.post("/sites/:domain/reviews", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "提交站点评价需先登录账号");
+  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);

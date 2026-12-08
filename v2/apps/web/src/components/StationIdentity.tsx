@@ -3,6 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { Link } from "wouter";
 import { stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
+import { appStore } from "../lib/store";
 
 export interface UnifiedRating {
   stars: number; // 3.0 – 5.0
@@ -146,13 +147,24 @@ export function StationIdentity({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
-            <Link
-              href={detailHref}
-              className="truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-              title={name || domain}
-            >
-              {name || domain}
-            </Link>
+            {!siteToken && masked ? (
+              <button
+                type="button"
+                onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
+                className="truncate text-left text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                title={`${name || domain}（登录后查看完整档案）`}
+              >
+                {name || domain}
+              </button>
+            ) : (
+              <Link
+                href={detailHref}
+                className="truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                title={name || domain}
+              >
+                {name || domain}
+              </Link>
+            )}
             <span
               className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-medium leading-none tnum ${RATING_BADGE_STYLE[rating.tone]}`}
               title={rating.tooltip}
@@ -202,12 +214,22 @@ export function StationIdentity({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <Link
-            href={detailHref}
-            className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-          >
-            {name || domain}
-          </Link>
+          {!siteToken && masked ? (
+            <button
+              type="button"
+              onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
+              className="truncate text-left text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+            >
+              {name || domain}
+            </button>
+          ) : (
+            <Link
+              href={detailHref}
+              className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+            >
+              {name || domain}
+            </Link>
+          )}
           <span
             className={`inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11.5px] font-medium tnum ${RATING_BADGE_STYLE[rating.tone]}`}
             title={rating.tooltip}

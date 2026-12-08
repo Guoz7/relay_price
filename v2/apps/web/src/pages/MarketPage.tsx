@@ -35,6 +35,7 @@ import {
 } from "@relay/shared";
 import { ApiError, fetchMarket, fetchPublicAds, type AdSlotItem } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { AuthGateWall } from "../components/AuthGateWall";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceDisplay } from "../components/PriceDisplay";
 import { PriceDisclosurePanel } from "../components/PriceDisclosurePanel";
@@ -362,11 +363,22 @@ export function MarketPage() {
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: (count, err) =>
-      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
-      count < 2,
+      !(
+        err instanceof ApiError &&
+        (err.status === 401 || err.status === 403 || err.status === 429 || err.code === "pagination_limit" || err.code === "auth_required")
+      ) && count < 2,
   });
 
   const isPaginationLimit = isError && error instanceof ApiError && error.code === "pagination_limit";
+  const isAuthRequired =
+    isError && error instanceof ApiError && (error.status === 401 || error.code === "auth_required");
+  const isAnonPreview = Boolean(data?.authGate?.required) || !authToken;
+
+  const requireAuth = (reason: string): boolean => {
+    if (authToken) return true;
+    appStore.openAuthGate(reason, "register");
+    return false;
+  };
 
   const isRowInCompare = (row: MarketRow) => {
     const siteId = row.siteToken || row.domain;
@@ -410,6 +422,7 @@ export function MarketPage() {
   };
 
   const handleSort = (nextSort: string) => {
+    if (!requireAuth("登录后即可按性价比、月估价、输入/输出单价、缓存价与速度自由排序")) return;
     if (sort === nextSort) {
       setDir((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -421,6 +434,7 @@ export function MarketPage() {
   };
 
   const toggleExpand = (domain: string, focus: "overview" | "mirrors" = "overview") => {
+    if (!requireAuth("登录后即可展开完整多分组计费公式、镜像站与用量测算")) return;
     setExpandedRow((prev) => {
       if (prev && prev.domain === domain && (focus === "overview" || prev.focus === focus)) {
         return null;
@@ -470,6 +484,7 @@ export function MarketPage() {
   };
 
   const applyCodeScene = () => {
+    if (!requireAuth("登录后即可切换 Claude 写代码专场及全部 17,754 款模型比价")) return;
     const target =
       data?.flagships?.find((m) => m.family === "claude" || m.slug.includes("claude"))?.slug ||
       "claude-sonnet-5-5";
@@ -489,6 +504,7 @@ export function MarketPage() {
   };
 
   const applyFreeScene = () => {
+    if (!requireAuth("登录后即可筛选 0 元免费试用站点与免费福利组")) return;
     setScene("free");
     setOnlyFree(true);
     setOnlyClean(false);
@@ -814,6 +830,9 @@ export function MarketPage() {
               key={m.slug}
               type="button"
               onClick={() => {
+                if (m.slug !== model && !requireAuth(`登录后即可切换 ${m.displayName} 及全部 17,754 款模型实时比价`)) {
+                  return;
+                }
                 setModel(m.slug);
                 if (scene === "chat" && m.family !== "deepseek") setScene(null);
                 if (scene === "code" && m.family !== "claude") setScene(null);
@@ -931,6 +950,7 @@ export function MarketPage() {
             <select
               value={budget}
               onChange={(e) => {
+                if (!requireAuth("登录后即可按月预算、折扣幅度与价格上限精准筛选")) return;
                 setBudget(e.target.value);
                 resetPage();
               }}
@@ -949,6 +969,7 @@ export function MarketPage() {
             <button
               type="button"
               onClick={() => {
+                if (!requireAuth("登录后即可筛选通过人工真实对话实测的站点")) return;
                 setOnlyVerified((v) => !v);
                 setScene(null);
                 resetPage();
@@ -974,7 +995,13 @@ export function MarketPage() {
               <input
                 type="text"
                 value={q}
+                onFocus={() => {
+                  if (!authToken) {
+                    appStore.openAuthGate("登录后即可搜索全库 22,320 家站点与域名", "register");
+                  }
+                }}
                 onChange={(e) => {
+                  if (!requireAuth("登录后即可搜索全库 22,320 家站点与域名")) return;
                   setQ(e.target.value);
                   resetPage();
                 }}
@@ -986,7 +1013,10 @@ export function MarketPage() {
             {/* Advanced Filters Drawer Toggle */}
             <button
               type="button"
-              onClick={() => setShowAdvanced((v) => !v)}
+              onClick={() => {
+                if (!requireAuth("登录后即可使用输入/输出/缓存单价上限与分组渠道高级筛选")) return;
+                setShowAdvanced((v) => !v);
+              }}
               aria-expanded={showAdvanced}
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors ${
                 showAdvanced || activeAdvancedCount > 0
@@ -1646,8 +1676,13 @@ export function MarketPage() {
 
                   {isError && (
                     <tr>
-                      <td colSpan={7} className={isPaginationLimit ? "p-4 sm:p-6" : "py-10 text-center text-sm text-rose-600"}>
-                        {isPaginationLimit ? (
+                      <td
+                        colSpan={7}
+                        className={isPaginationLimit || isAuthRequired ? "p-4 sm:p-6" : "py-10 text-center text-sm text-rose-600"}
+                      >
+                        {isAuthRequired ? (
+                          <AuthGateWall compact title="登录后即可解锁筛选、搜索与全模型比价" />
+                        ) : isPaginationLimit ? (
                           <PaginationLimitCard onResetPage={resetPage} />
                         ) : (
                           <>加载失败：{error instanceof Error ? error.message : "未知错误"}</>
@@ -1983,7 +2018,11 @@ export function MarketPage() {
                   ))}
                 </div>
               ) : isError ? (
-                isPaginationLimit ? (
+                isAuthRequired ? (
+                  <div className="py-3">
+                    <AuthGateWall compact title="登录后即可解锁筛选、搜索与全模型比价" />
+                  </div>
+                ) : isPaginationLimit ? (
                   <div className="py-3">
                     <PaginationLimitCard onResetPage={resetPage} />
                   </div>
@@ -2232,38 +2271,48 @@ export function MarketPage() {
           )}
         </div>
 
-        {/* Clean Server-Side Pagination Footer */}
-        {data && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-800">
-            <span className="tnum">
-              第 {data.pagination.page} / {data.pagination.totalPages} 页 · 共{" "}
-              {data.pagination.total.toLocaleString()} 家站点
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => {
-                  setPage((p) => Math.max(1, p - 1));
-                  setExpandedRow(null);
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" /> 上一页
-              </button>
-              <button
-                type="button"
-                disabled={page >= data.pagination.totalPages}
-                onClick={() => {
-                  setPage((p) => Math.min(data.pagination.totalPages, p + 1));
-                  setExpandedRow(null);
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
-              >
-                下一页 <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
+        {/* Clean Server-Side Pagination Footer OR Strict Auth Gate Wall */}
+        {data && isAnonPreview ? (
+          <div className="border-t border-slate-100 p-4 dark:border-slate-800">
+            <AuthGateWall
+              compact
+              previewCount={data.rows.length}
+              totalAvailable={data.authGate?.totalAvailable ?? data.pagination.total}
+            />
           </div>
+        ) : (
+          data && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-800">
+              <span className="tnum">
+                第 {data.pagination.page} / {data.pagination.totalPages} 页 · 共{" "}
+                {data.pagination.total.toLocaleString()} 家站点
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    setExpandedRow(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> 上一页
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= data.pagination.totalPages}
+                  onClick={() => {
+                    setPage((p) => Math.min(data.pagination.totalPages, p + 1));
+                    setExpandedRow(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+                >
+                  下一页 <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )
         )}
       </div>
 

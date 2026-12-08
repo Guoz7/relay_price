@@ -147,6 +147,13 @@ export const MarketResponseSchema = z.object({
     )
     .optional(),
   updatedAt: z.string().nullable(),
+  authGate: z
+    .object({
+      required: z.boolean(),
+      previewLimit: z.number(),
+      totalAvailable: z.number(),
+    })
+    .optional(),
 });
 
 export type MarketResponse = z.infer<typeof MarketResponseSchema>;

@@ -157,10 +157,16 @@ describe("internal snapshot engine & D1 quota resilience", () => {
   });
 
   it("keeps all core APIs online with 0 D1 reads when D1 throws daily row read limit error", async () => {
+    const authToken = "b".repeat(64);
     const env = {
       DB: createQuotaExceededDb(),
       ASSETS: createMockSnapshotAssets(),
       SHIELD_SECRET: "test-shield-secret",
+      AUTH_KV: {
+        get: async (key: string) =>
+          key.startsWith("s:") ? { username: "tester@gmail.com", expires_at: "2099-01-01T00:00:00Z" } : null,
+        put: async () => undefined,
+      } as unknown as KVNamespace,
     } as unknown as Env;
 
     // 1. Mint legitimate session cookie
@@ -182,6 +188,7 @@ describe("internal snapshot engine & D1 quota resilience", () => {
       "User-Agent": BROWSER_UA,
       Cookie: cookie,
       "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": authToken,
     };
 
     // 2. /api/health

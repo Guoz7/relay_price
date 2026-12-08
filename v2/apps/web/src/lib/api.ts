@@ -690,6 +690,18 @@ export interface AuthSessionResponse {
   vault: AuthVaultBlob;
 }
 
+export interface AuthConfigResponse {
+  ok: true;
+  turnstileSitekey: string | null;
+  strictAuthGate: boolean;
+  registerDailyIpLimit: number;
+  emailRequired: boolean;
+}
+
+export function fetchAuthConfig() {
+  return fetchJson<AuthConfigResponse>(`${API_BASE}/auth/config`);
+}
+
 export function authRegister(body: {
   username: string;
   displayName: string;
@@ -698,6 +710,7 @@ export function authRegister(body: {
   vaultCipher?: string | null;
   vaultIv?: string | null;
   siteCount?: number;
+  turnstileToken?: string;
 }) {
   return fetchJson<AuthSessionResponse>(`${API_BASE}/auth/register`, {
     method: "POST",
@@ -706,7 +719,7 @@ export function authRegister(body: {
   });
 }
 
-export function authLogin(body: { username: string; authProof: string }) {
+export function authLogin(body: { username: string; authProof: string; turnstileToken?: string }) {
   return fetchJson<AuthSessionResponse>(`${API_BASE}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

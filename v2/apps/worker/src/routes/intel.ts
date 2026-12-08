@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { IntelSubmissionCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
-import { maskDomain, resolveDomainParam } from "../lib/shield.js";
+import { authRequiredJson, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
 import { getSnapshotStationByDomain, isD1QuotaError } from "../lib/snapshot.js";
 
 export const intelRoutes = new Hono<{ Bindings: Env }>();
@@ -22,6 +22,9 @@ function safeJsonArray(raw: string | null | undefined): string[] {
  * (prevents hanging/blank/laggy iframes on sites with X-Frame-Options or Cloudflare challenges).
  */
 intelRoutes.get("/probe-embed", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "站内开窗探测需先登录账号");
+  }
   const rawDom = (c.req.query("domain") || "").trim();
   const isToken = rawDom.startsWith("rp_");
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
@@ -125,6 +128,9 @@ CREATE TABLE IF NOT EXISTS station_intel_submissions (
 )`;
 
 intelRoutes.get("/sites/:domain/intel", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "查看站点实测情报需先登录账号");
+  }
   const rawDom = decodeURIComponent(c.req.param("domain")).trim();
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom) return c.json({ ok: true, domain: maskDomain(rawDom), items: [] });
@@ -181,6 +187,9 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
 });
 
 intelRoutes.post("/sites/:domain/intel", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "提交站点实测情报需先登录账号");
+  }
   const rawDom = decodeURIComponent(c.req.param("domain")).trim();
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom) return c.json({ ok: false, error: "station_not_found" }, 404);

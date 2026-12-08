@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 import {
+  authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
@@ -120,6 +121,9 @@ export const signalRoutes = new Hono<{ Bindings: Env }>();
 
 signalRoutes.get("/changes", async (c) => {
   const authed = await isAuthenticatedUser(c);
+  if (!authed) {
+    return authRequiredJson(c, "查看全网调价异动明细需先登录账号");
+  }
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   if (!authed && page > 5) {
     return paginationLimitJson(c);
@@ -189,6 +193,9 @@ signalRoutes.get("/changes", async (c) => {
 
 signalRoutes.get("/trust", async (c) => {
   const authed = await isAuthenticatedUser(c);
+  if (!authed) {
+    return authRequiredJson(c, "查看避坑红黑榜与 0 元实测名单需先登录账号");
+  }
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   if (!authed && page > 5) {
     return paginationLimitJson(c);
@@ -264,6 +271,9 @@ signalRoutes.get("/trust", async (c) => {
 });
 
 signalRoutes.get("/compare", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "使用多站并排对比与预算测算需先登录账号");
+  }
   const raw = (c.req.query("s") || "").trim();
   const rawList = raw
     .split(",")

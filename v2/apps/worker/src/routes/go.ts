@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { type Env, isPrivateHost } from "../env.js";
 import {
+  authRequiredJson,
   checkAndRecordReveal,
   classifyUaFamily,
   decodeGoTicket,
@@ -89,6 +90,11 @@ sessionAndRevealRoutes.get("/session/ping", async (c) => {
  */
 sessionAndRevealRoutes.post("/reveal", async (c) => {
   c.header("Cache-Control", "no-store");
+  const isLoggedIn = await isAuthenticatedUser(c);
+  if (!isLoggedIn) {
+    return authRequiredJson(c, "解锁站点真实地址、站内开窗与一键直达需先登录或注册账号");
+  }
+
   const body = (await c.req.json().catch(() => null)) as {
     token?: unknown;
     domain?: unknown;
@@ -138,7 +144,6 @@ sessionAndRevealRoutes.post("/reveal", async (c) => {
     return c.json({ ok: false, error: "station_not_found", message: "未找到对应站点" }, 404);
   }
 
-  const isLoggedIn = await isAuthenticatedUser(c);
   const ipHash = await hashClientIp(c, c.env);
   const uaFamily = classifyUaFamily(c.req.header("user-agent"));
   const rate = await checkAndRecordReveal(c.env.DB, row.domain, intent, ipHash, uaFamily, isLoggedIn);

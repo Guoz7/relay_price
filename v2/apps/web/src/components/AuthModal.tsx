@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,19 +19,63 @@ import {
   X,
 } from "lucide-react";
 import { formatRelativeTime } from "@relay/shared";
+import { fetchAuthConfig } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { TurnstileWidget } from "./TurnstileWidget";
+
+const EMAIL_SIMPLE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function AuthModal() {
-  const { authModalOpen, authUser, authUnlocked, syncStatus, syncError, vault } = useAppStore();
+  const { authModalOpen, authGateReason, authModalDefaultTab, authUser, authUnlocked, syncStatus, syncError, vault } =
+    useAppStore();
+  const qc = useQueryClient();
   const [tab, setTab] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [unlockPwd, setUnlockPwd] = useState("");
+  const [tsToken, setTsToken] = useState<string | null>(null);
+  const [tsResetNonce, setTsResetNonce] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  const authCfgQ = useQuery({
+    queryKey: ["auth-config"],
+    queryFn: fetchAuthConfig,
+    enabled: authModalOpen && !authUser,
+    staleTime: 300_000,
+  });
+  const turnstileSitekey = authCfgQ.data?.turnstileSitekey ?? null;
+  const dailyIpLimit = authCfgQ.data?.registerDailyIpLimit ?? 2;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || authUser) return;
+    const sp = new URLSearchParams(window.location.search);
+    const authParam = (sp.get("auth") || "").trim().toLowerCase();
+    const emailParam = (sp.get("email") || "").trim().toLowerCase();
+    if (emailParam && emailParam.includes("@")) {
+      setUsername((prev) => prev || emailParam);
+    }
+    if (authParam === "register" || authParam === "login") {
+      appStore.openAuthGate(
+        authParam === "register"
+          ? "用与 free.agentied.top 相同的常用邮箱完成注册，回公益站即可领取 ¥5.00 海外模型体验金"
+          : "登录账号即可同步云端记录与站点目录",
+        authParam,
+      );
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (authModalOpen && !authUser) {
+      setTab(authModalDefaultTab || "login");
+      setErr(null);
+      setOkMsg(null);
+      setTsToken(null);
+    }
+  }, [authModalOpen, authModalDefaultTab, authUser]);
 
   // Cloud unbinding & lifecycle controls (logged-in state)
   const [actionBusy, setActionBusy] = useState<"unbind" | "clear_blob" | "logout_clear" | "delete_acct" | null>(null);
@@ -60,8 +105,13 @@ export function AuthModal() {
     setErr(null);
     setOkMsg(null);
     const u = username.trim().toLowerCase();
-    if (u.length < 3) {
-      setErr("账号或邮箱至少 3 个字符");
+    if (tab === "register") {
+      if (!EMAIL_SIMPLE_RE.test(u)) {
+        setErr("请填写有效的常用邮箱地址（不支持一次性临时邮箱或纯字母昵称）");
+        return;
+      }
+    } else if (u.length < 3) {
+      setErr("请输入已注册的邮箱或账号");
       return;
     }
     if (password.length < 6) {
@@ -72,22 +122,30 @@ export function AuthModal() {
       setErr("两次输入的密码不一致");
       return;
     }
+    if (turnstileSitekey && !tsToken) {
+      setErr("请先完成下方 Cloudflare 人机安全验证后再提交");
+      return;
+    }
     setBusy(true);
     try {
       if (tab === "register") {
-        await appStore.registerAccount(u, password, displayName.trim() || u);
-        setOkMsg("注册成功！本机站点、账号与 Key 已端到端加密同步至云端。");
+        await appStore.registerAccount(u, password, displayName.trim() || u.split("@")[0] || u, tsToken || undefined);
+        setOkMsg("注册成功！已解锁全库比价、真实直达链接与云端端到端加密同步。");
       } else {
-        await appStore.loginAccount(u, password);
-        setOkMsg("登录成功！云端加密档案已解密并与本机记录自动合并。");
+        await appStore.loginAccount(u, password, tsToken || undefined);
+        setOkMsg("登录成功！已解锁全部功能并同步云端档案。");
       }
       setPassword("");
       setPassword2("");
+      setTsToken(null);
+      void qc.invalidateQueries();
       setTimeout(() => {
         setOkMsg(null);
         appStore.setAuthModalOpen(false);
-      }, 900);
+      }, 650);
     } catch (e2: unknown) {
+      setTsToken(null);
+      setTsResetNonce((n) => n + 1);
       const raw = e2 instanceof Error ? e2.message : "";
       if (!raw || raw === "internal_error" || /D1_ERROR|HTTP 500/i.test(raw)) {
         setErr("云端同步服务暂时繁忙，请稍后重试（本机保存不受影响）");
@@ -135,7 +193,7 @@ export function AuthModal() {
     try {
       await appStore.clearCloudVaultBlob();
       setConfirmClearBlob(false);
-      setCloudMsg("已清空云端 D1 加密备份，登录账号与本机所有站点和 Key 均完整保留。");
+      setCloudMsg("已清空云端加密备份，登录账号与本机所有站点和 Key 均完整保留。");
     } catch (e2: unknown) {
       setCloudErr(e2 instanceof Error ? e2.message : "清空云端备份失败");
     } finally {
@@ -339,14 +397,14 @@ export function AuthModal() {
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-amber-900 dark:text-amber-200">清空云端加密备份</div>
                       <div className="mt-0.5 text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                        清除云端 D1 加密密文（解绑云端备份），但保留账号和本机数据
+                        清除云端加密密文（解绑云端备份），但保留账号和本机数据
                       </div>
                     </div>
                   </button>
                 ) : (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/50">
                     <div className="font-bold text-amber-950 dark:text-amber-200">
-                      确认清空云端 D1 加密备份？
+                      确认清空云端加密备份？
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-amber-900/90 dark:text-amber-200/85">
                       服务器仅移除你的密文备份并把云端站点数归零；你的云端账号以及本机浏览器中的所有站点、账号与 Key 均不受影响。
@@ -419,7 +477,7 @@ export function AuthModal() {
                       className="space-y-2.5 border-t border-rose-200/90 px-3 pb-3 pt-2.5 text-xs dark:border-rose-900/70"
                     >
                       <p className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-200">
-                        不可恢复：将永久删除云端 D1 账号、全部加密密文与所有设备会话。请重新输入当前登录密码完成身份核验。
+                        不可恢复：将永久删除云端账号、全部加密密文与所有设备会话。请重新输入当前登录密码完成身份核验。
                       </p>
                       <div>
                         <label className="block text-[11px] font-semibold text-rose-900 dark:text-rose-200">
@@ -511,12 +569,20 @@ export function AuthModal() {
           {/* Case 3: Logged out -> Login / Register */}
           {!authUser && (
             <>
+              {authGateReason && (
+                <div className="mb-3.5 flex items-start gap-2 rounded-xl border border-blue-200/80 bg-blue-50/80 px-3 py-2.5 text-[11.5px] font-medium text-blue-900 dark:border-blue-900/70 dark:bg-blue-950/50 dark:text-blue-200">
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <span>{authGateReason}</span>
+                </div>
+              )}
+
               <div className="mb-4 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-950">
                 <button
                   type="button"
                   onClick={() => {
                     setTab("login");
                     setErr(null);
+                    setTsToken(null);
                   }}
                   className={`rounded-lg py-1.5 transition-colors ${
                     tab === "login"
@@ -531,6 +597,7 @@ export function AuthModal() {
                   onClick={() => {
                     setTab("register");
                     setErr(null);
+                    setTsToken(null);
                   }}
                   className={`rounded-lg py-1.5 transition-colors ${
                     tab === "register"
@@ -538,24 +605,33 @@ export function AuthModal() {
                       : "text-slate-500"
                   }`}
                 >
-                  注册云端同步
+                  免费邮箱注册
                 </button>
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    账号名或邮箱
+                    {tab === "register" ? "常用真实邮箱（拦截一次性临时邮箱）" : "邮箱或已注册账号"}
                   </label>
                   <input
-                    type="text"
+                    type={tab === "register" ? "email" : "text"}
                     required
                     autoFocus
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="例如：me@example.com 或你的常用 ID"
+                    placeholder={
+                      tab === "register"
+                        ? "例如：name@gmail.com / qq.com / 163.com"
+                        : "输入注册邮箱或历史账号名"
+                    }
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                   />
+                  {tab === "register" && (
+                    <p className="mt-1 text-[10.5px] text-slate-400">
+                      防同行刷号规则：拦截临时邮箱与别名套娃，同 IP 每日限注册 {dailyIpLimit} 个账号。
+                    </p>
+                  )}
                 </div>
 
                 {tab === "register" && (
@@ -625,12 +701,21 @@ export function AuthModal() {
                   </div>
                 )}
 
+                {turnstileSitekey && (
+                  <TurnstileWidget
+                    sitekey={turnstileSitekey}
+                    action={tab === "register" ? "signup" : "login"}
+                    resetNonce={tsResetNonce}
+                    onToken={setTsToken}
+                  />
+                )}
+
                 {err && <p className="text-xs font-semibold text-rose-600">{err}</p>}
                 {okMsg && <p className="text-xs font-semibold text-emerald-600">{okMsg}</p>}
 
                 <button
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || (Boolean(turnstileSitekey) && !tsToken)}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
                 >
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
