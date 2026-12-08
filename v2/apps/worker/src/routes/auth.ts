@@ -4,8 +4,12 @@ import { timingSafeEqual, type Env } from "../env.js";
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
+const SESSION_TTL_MS = SESSION_TTL_SEC * 1000;
 const MAX_VAULT_CIPHER_CHARS = 480_000;
+
+const KV_USER_PREFIX = "u:";
+const KV_SESSION_PREFIX = "s:";
 
 function toHex(bytes: Uint8Array): string {
   let out = "";
@@ -43,8 +47,8 @@ async function hashAuthProof(proof: string, saltHex: string): Promise<string> {
   return toHex(new Uint8Array(bits));
 }
 
-interface UserRow {
-  id: number;
+interface UserRecord {
+  id?: number;
   username: string;
   display_name: string;
   auth_salt: string;
@@ -54,43 +58,17 @@ interface UserRow {
   vault_iv: string | null;
   vault_version: number;
   site_count: number;
+  created_at: string;
   updated_at: string;
 }
 
-async function createSession(db: D1Database, userId: number): Promise<string> {
-  const token = randomHex(32);
-  const tokenHash = await sha256Hex(token);
-  const now = new Date();
-  const exp = new Date(now.getTime() + SESSION_TTL_MS);
-  await db
-    .prepare("INSERT INTO user_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-    .bind(tokenHash, userId, exp.toISOString(), now.toISOString())
-    .run();
-  return token;
+interface KvSessionRecord {
+  username: string;
+  expires_at: string;
+  created_at: string;
 }
 
-async function authenticateBearer(db: D1Database, authHeader: string | undefined): Promise<{ user: UserRow; tokenHash: string } | null> {
-  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
-  const token = authHeader.slice(7).trim();
-  if (token.length < 32 || token.length > 128) return null;
-  const tokenHash = await sha256Hex(token);
-  const nowIso = new Date().toISOString();
-  const row = await db
-    .prepare(
-      `SELECT u.id, u.username, u.display_name, u.auth_salt, u.auth_hash, u.vault_salt,
-              u.vault_cipher, u.vault_iv, u.vault_version, u.site_count, u.updated_at
-       FROM user_sessions s
-       JOIN user_accounts u ON u.id = s.user_id
-       WHERE s.token_hash = ? AND s.expires_at > ?
-       LIMIT 1`,
-    )
-    .bind(tokenHash, nowIso)
-    .first<UserRow>();
-  if (!row) return null;
-  return { user: row, tokenHash };
-}
-
-function serializeUser(u: UserRow) {
+function serializeUser(u: UserRecord) {
   return {
     username: u.username,
     displayName: u.display_name,
@@ -99,6 +77,129 @@ function serializeUser(u: UserRow) {
     siteCount: u.site_count,
     updatedAt: u.updated_at,
   };
+}
+
+function friendlyStorageError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  if (/row write limit|D1_ERROR|quota/i.test(msg)) {
+    return "云端数据库今日写入额度已满，请稍后再试（本机记录不受影响）";
+  }
+  return "云端服务暂时繁忙，请稍后重试";
+}
+
+// --- Storage Abstraction: Prefer isolated Cloudflare KV (AUTH_KV), fallback cleanly to D1 ---
+
+async function findUser(env: Env, username: string): Promise<{ user: UserRecord; fromD1: boolean } | null> {
+  if (env.AUTH_KV) {
+    const raw = await env.AUTH_KV.get<UserRecord>(`${KV_USER_PREFIX}${username}`, "json");
+    if (raw) return { user: raw, fromD1: false };
+    // Read-only fallback to D1 so any pre-migration account can still log in and auto-migrate to KV
+    try {
+      const row = await env.DB.prepare(
+        `SELECT id, username, display_name, auth_salt, auth_hash, vault_salt,
+                vault_cipher, vault_iv, vault_version, site_count, created_at, updated_at
+         FROM user_accounts WHERE username = ? LIMIT 1`,
+      )
+        .bind(username)
+        .first<UserRecord>();
+      if (row) return { user: row, fromD1: true };
+    } catch {
+      // ignore D1 read errors if KV is primary
+    }
+    return null;
+  }
+
+  const row = await env.DB.prepare(
+    `SELECT id, username, display_name, auth_salt, auth_hash, vault_salt,
+            vault_cipher, vault_iv, vault_version, site_count, created_at, updated_at
+     FROM user_accounts WHERE username = ? LIMIT 1`,
+  )
+    .bind(username)
+    .first<UserRecord>();
+  return row ? { user: row, fromD1: true } : null;
+}
+
+async function saveUserKv(kv: KVNamespace, user: UserRecord): Promise<void> {
+  await kv.put(`${KV_USER_PREFIX}${user.username}`, JSON.stringify(user));
+}
+
+async function createSession(env: Env, user: UserRecord): Promise<string> {
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  const now = new Date();
+  const exp = new Date(now.getTime() + SESSION_TTL_MS);
+
+  if (env.AUTH_KV) {
+    const rec: KvSessionRecord = {
+      username: user.username,
+      expires_at: exp.toISOString(),
+      created_at: now.toISOString(),
+    };
+    await env.AUTH_KV.put(`${KV_SESSION_PREFIX}${tokenHash}`, JSON.stringify(rec), {
+      expirationTtl: SESSION_TTL_SEC,
+    });
+    return token;
+  }
+
+  await env.DB.prepare(
+    "INSERT INTO user_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+  )
+    .bind(tokenHash, user.id, exp.toISOString(), now.toISOString())
+    .run();
+  return token;
+}
+
+async function authenticateBearer(
+  env: Env,
+  authHeader: string | undefined,
+): Promise<{ user: UserRecord; tokenHash: string; viaKv: boolean } | null> {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  if (token.length < 32 || token.length > 128) return null;
+  const tokenHash = await sha256Hex(token);
+  const nowIso = new Date().toISOString();
+
+  if (env.AUTH_KV) {
+    const sess = await env.AUTH_KV.get<KvSessionRecord>(`${KV_SESSION_PREFIX}${tokenHash}`, "json");
+    if (sess && sess.expires_at > nowIso) {
+      const user = await env.AUTH_KV.get<UserRecord>(`${KV_USER_PREFIX}${sess.username}`, "json");
+      if (user) return { user, tokenHash, viaKv: true };
+    }
+    // Read-only fallback to D1 sessions for existing logged-in browsers
+    try {
+      const row = await env.DB.prepare(
+        `SELECT u.id, u.username, u.display_name, u.auth_salt, u.auth_hash, u.vault_salt,
+                u.vault_cipher, u.vault_iv, u.vault_version, u.site_count, u.created_at, u.updated_at
+         FROM user_sessions s
+         JOIN user_accounts u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?
+         LIMIT 1`,
+      )
+        .bind(tokenHash, nowIso)
+        .first<UserRecord>();
+      if (row) {
+        // Also check if a newer version already lives in KV
+        const kvUser = await env.AUTH_KV.get<UserRecord>(`${KV_USER_PREFIX}${row.username}`, "json");
+        return { user: kvUser ?? row, tokenHash, viaKv: Boolean(kvUser) };
+      }
+    } catch {
+      // ignore D1 fallback errors
+    }
+    return null;
+  }
+
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.username, u.display_name, u.auth_salt, u.auth_hash, u.vault_salt,
+            u.vault_cipher, u.vault_iv, u.vault_version, u.site_count, u.created_at, u.updated_at
+     FROM user_sessions s
+     JOIN user_accounts u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?
+     LIMIT 1`,
+  )
+    .bind(tokenHash, nowIso)
+    .first<UserRecord>();
+  if (!row) return null;
+  return { user: row, tokenHash, viaKv: false };
 }
 
 /**
@@ -142,64 +243,75 @@ authRoutes.post("/auth/register", async (c) => {
     return c.json({ ok: false, error: "同步数据超出上限（最大 450KB）" }, 413);
   }
 
-  const db = c.env.DB;
-  const existing = await db
-    .prepare("SELECT id FROM user_accounts WHERE username = ? LIMIT 1")
-    .bind(username)
-    .first<{ id: number }>();
-  if (existing) {
-    return c.json({ ok: false, error: "该账号已注册，请直接登录" }, 409);
-  }
+  try {
+    const existing = await findUser(c.env, username);
+    if (existing) {
+      return c.json({ ok: false, error: "该账号已注册，请直接登录" }, 409);
+    }
 
-  const authSalt = randomHex(16);
-  const authHash = await hashAuthProof(authProof, authSalt);
-  const nowIso = new Date().toISOString();
-  const initialVer = vaultCipher ? 1 : 0;
+    const authSalt = randomHex(16);
+    const authHash = await hashAuthProof(authProof, authSalt);
+    const nowIso = new Date().toISOString();
+    const initialVer = vaultCipher ? 1 : 0;
 
-  const ins = await db
-    .prepare(
-      `INSERT INTO user_accounts
-         (username, display_name, auth_salt, auth_hash, vault_salt, vault_cipher, vault_iv, vault_version, site_count, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
+    const user: UserRecord = {
       username,
-      displayName,
-      authSalt,
-      authHash,
-      vaultSalt,
-      vaultCipher,
-      vaultIv,
-      initialVer,
-      siteCount,
-      nowIso,
-      nowIso,
-    )
-    .run();
+      display_name: displayName,
+      auth_salt: authSalt,
+      auth_hash: authHash,
+      vault_salt: vaultSalt,
+      vault_cipher: vaultCipher,
+      vault_iv: vaultIv,
+      vault_version: initialVer,
+      site_count: siteCount,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
 
-  const userId = Number(ins.meta.last_row_id || 0);
-  if (!userId) {
-    return c.json({ ok: false, error: "注册失败，请重试" }, 500);
+    if (c.env.AUTH_KV) {
+      await saveUserKv(c.env.AUTH_KV, user);
+    } else {
+      const ins = await c.env.DB.prepare(
+        `INSERT INTO user_accounts
+           (username, display_name, auth_salt, auth_hash, vault_salt, vault_cipher, vault_iv, vault_version, site_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          username,
+          displayName,
+          authSalt,
+          authHash,
+          vaultSalt,
+          vaultCipher,
+          vaultIv,
+          initialVer,
+          siteCount,
+          nowIso,
+          nowIso,
+        )
+        .run();
+      const userId = Number(ins.meta.last_row_id || 0);
+      if (!userId) {
+        return c.json({ ok: false, error: "注册失败，请重试" }, 500);
+      }
+      user.id = userId;
+    }
+
+    const token = await createSession(c.env, user);
+    return c.json({
+      ok: true,
+      token,
+      user: serializeUser(user),
+      vault: {
+        cipher: vaultCipher,
+        iv: vaultIv,
+        version: initialVer,
+      },
+    });
+  } catch (err) {
+    console.error("auth_register_error:", err instanceof Error ? err.message : String(err));
+    return c.json({ ok: false, error: friendlyStorageError(err) }, 500);
   }
-
-  const token = await createSession(db, userId);
-  return c.json({
-    ok: true,
-    token,
-    user: {
-      username,
-      displayName,
-      vaultSalt,
-      vaultVersion: initialVer,
-      siteCount,
-      updatedAt: nowIso,
-    },
-    vault: {
-      cipher: vaultCipher,
-      iv: vaultIv,
-      version: initialVer,
-    },
-  });
 });
 
 /**
@@ -219,43 +331,45 @@ authRoutes.post("/auth/login", async (c) => {
     return c.json({ ok: false, error: "请输入账号与密码" }, 400);
   }
 
-  const db = c.env.DB;
-  const user = await db
-    .prepare(
-      `SELECT id, username, display_name, auth_salt, auth_hash, vault_salt,
-              vault_cipher, vault_iv, vault_version, site_count, updated_at
-       FROM user_accounts WHERE username = ? LIMIT 1`,
-    )
-    .bind(username)
-    .first<UserRow>();
+  try {
+    const found = await findUser(c.env, username);
+    if (!found) {
+      return c.json({ ok: false, error: "账号或密码不正确" }, 401);
+    }
+    const { user, fromD1 } = found;
 
-  if (!user) {
-    return c.json({ ok: false, error: "账号或密码不正确" }, 401);
+    const candidate = await hashAuthProof(authProof, user.auth_salt);
+    const ok = await timingSafeEqual(candidate, user.auth_hash);
+    if (!ok) {
+      return c.json({ ok: false, error: "账号或密码不正确" }, 401);
+    }
+
+    if (c.env.AUTH_KV) {
+      // Seamlessly migrate legacy D1 account into AUTH_KV on first login
+      if (fromD1) {
+        await saveUserKv(c.env.AUTH_KV, user);
+      }
+    } else if (user.id) {
+      await c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= ?")
+        .bind(user.id, new Date().toISOString())
+        .run();
+    }
+
+    const token = await createSession(c.env, user);
+    return c.json({
+      ok: true,
+      token,
+      user: serializeUser(user),
+      vault: {
+        cipher: user.vault_cipher,
+        iv: user.vault_iv,
+        version: user.vault_version,
+      },
+    });
+  } catch (err) {
+    console.error("auth_login_error:", err instanceof Error ? err.message : String(err));
+    return c.json({ ok: false, error: friendlyStorageError(err) }, 500);
   }
-
-  const candidate = await hashAuthProof(authProof, user.auth_salt);
-  const ok = await timingSafeEqual(candidate, user.auth_hash);
-  if (!ok) {
-    return c.json({ ok: false, error: "账号或密码不正确" }, 401);
-  }
-
-  // Opportunistic cleanup of expired sessions for this user
-  await db
-    .prepare("DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= ?")
-    .bind(user.id, new Date().toISOString())
-    .run();
-
-  const token = await createSession(db, user.id);
-  return c.json({
-    ok: true,
-    token,
-    user: serializeUser(user),
-    vault: {
-      cipher: user.vault_cipher,
-      iv: user.vault_iv,
-      version: user.vault_version,
-    },
-  });
 });
 
 /**
@@ -263,7 +377,7 @@ authRoutes.post("/auth/login", async (c) => {
  * Returns current signed-in user metadata and latest encrypted vault blob.
  */
 authRoutes.get("/auth/me", async (c) => {
-  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
   if (!authed) {
     return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
   }
@@ -281,10 +395,10 @@ authRoutes.get("/auth/me", async (c) => {
 
 /**
  * PUT /api/v1/auth/vault
- * Saves client-side AES-256-GCM encrypted vault blob (sites, accounts, keys) in a single D1 update.
+ * Saves client-side AES-256-GCM encrypted vault blob (sites, accounts, keys).
  */
 authRoutes.put("/auth/vault", async (c) => {
-  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
   if (!authed) {
     return c.json({ ok: false, error: "请先登录后再同步云端档案" }, 401);
   }
@@ -310,29 +424,55 @@ authRoutes.put("/auth/vault", async (c) => {
   const nowIso = new Date().toISOString();
   const nextVer = authed.user.vault_version + 1;
 
-  await c.env.DB.prepare(
-    `UPDATE user_accounts
-     SET vault_cipher = ?, vault_iv = ?, vault_version = ?, site_count = ?, display_name = ?, updated_at = ?
-     WHERE id = ?`,
-  )
-    .bind(cipher, iv, nextVer, siteCount, displayName, nowIso, authed.user.id)
-    .run();
+  try {
+    if (c.env.AUTH_KV) {
+      const updated: UserRecord = {
+        ...authed.user,
+        vault_cipher: cipher,
+        vault_iv: iv,
+        vault_version: nextVer,
+        site_count: siteCount,
+        display_name: displayName,
+        updated_at: nowIso,
+      };
+      await saveUserKv(c.env.AUTH_KV, updated);
+    } else {
+      await c.env.DB.prepare(
+        `UPDATE user_accounts
+         SET vault_cipher = ?, vault_iv = ?, vault_version = ?, site_count = ?, display_name = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+        .bind(cipher, iv, nextVer, siteCount, displayName, nowIso, authed.user.id)
+        .run();
+    }
 
-  return c.json({
-    ok: true,
-    vaultVersion: nextVer,
-    siteCount,
-    updatedAt: nowIso,
-  });
+    return c.json({
+      ok: true,
+      vaultVersion: nextVer,
+      siteCount,
+      updatedAt: nowIso,
+    });
+  } catch (err) {
+    console.error("auth_vault_put_error:", err instanceof Error ? err.message : String(err));
+    return c.json({ ok: false, error: friendlyStorageError(err) }, 500);
+  }
 });
 
 /**
  * POST /api/v1/auth/logout
  */
 authRoutes.post("/auth/logout", async (c) => {
-  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
   if (authed) {
-    await c.env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?").bind(authed.tokenHash).run();
+    try {
+      if (c.env.AUTH_KV) {
+        await c.env.AUTH_KV.delete(`${KV_SESSION_PREFIX}${authed.tokenHash}`);
+      } else {
+        await c.env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?").bind(authed.tokenHash).run();
+      }
+    } catch {
+      // best-effort logout cleanup
+    }
   }
   return c.json({ ok: true });
 });
@@ -342,30 +482,48 @@ authRoutes.post("/auth/logout", async (c) => {
  * Clears encrypted cloud vault ciphertext while keeping the user account active.
  */
 authRoutes.delete("/auth/vault", async (c) => {
-  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
   if (!authed) {
     return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
   }
 
   const nextVer = authed.user.vault_version + 1;
   const nowIso = new Date().toISOString();
-  await c.env.DB.prepare(
-    `UPDATE user_accounts
-     SET vault_cipher = NULL, vault_iv = NULL, site_count = 0, vault_version = ?, updated_at = ?
-     WHERE id = ?`,
-  )
-    .bind(nextVer, nowIso, authed.user.id)
-    .run();
 
-  return c.json({ ok: true, vaultVersion: nextVer });
+  try {
+    if (c.env.AUTH_KV) {
+      const updated: UserRecord = {
+        ...authed.user,
+        vault_cipher: null,
+        vault_iv: null,
+        site_count: 0,
+        vault_version: nextVer,
+        updated_at: nowIso,
+      };
+      await saveUserKv(c.env.AUTH_KV, updated);
+    } else {
+      await c.env.DB.prepare(
+        `UPDATE user_accounts
+         SET vault_cipher = NULL, vault_iv = NULL, site_count = 0, vault_version = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+        .bind(nextVer, nowIso, authed.user.id)
+        .run();
+    }
+
+    return c.json({ ok: true, vaultVersion: nextVer });
+  } catch (err) {
+    console.error("auth_vault_del_error:", err instanceof Error ? err.message : String(err));
+    return c.json({ ok: false, error: friendlyStorageError(err) }, 500);
+  }
 });
 
 /**
  * DELETE /api/v1/auth/account
- * Re-verifies password proof and permanently deletes user sessions + account in a transaction.
+ * Re-verifies password proof and permanently deletes user sessions + account.
  */
 authRoutes.delete("/auth/account", async (c) => {
-  const authed = await authenticateBearer(c.env.DB, c.req.header("Authorization"));
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
   if (!authed) {
     return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
   }
@@ -388,10 +546,32 @@ authRoutes.delete("/auth/account", async (c) => {
     return c.json({ ok: false, error: "密码验证失败，无法注销账号" }, 401);
   }
 
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(authed.user.id),
-    c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(authed.user.id),
-  ]);
-
-  return c.json({ ok: true });
+  try {
+    if (c.env.AUTH_KV) {
+      await Promise.all([
+        c.env.AUTH_KV.delete(`${KV_USER_PREFIX}${authed.user.username}`),
+        c.env.AUTH_KV.delete(`${KV_SESSION_PREFIX}${authed.tokenHash}`),
+      ]);
+      // Best-effort cleanup if legacy D1 row exists (ignore D1 write limit errors)
+      if (authed.user.id) {
+        try {
+          await c.env.DB.batch([
+            c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(authed.user.id),
+            c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(authed.user.id),
+          ]);
+        } catch {
+          // ignore if D1 is write-throttled
+        }
+      }
+    } else {
+      await c.env.DB.batch([
+        c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(authed.user.id),
+        c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(authed.user.id),
+      ]);
+    }
+    return c.json({ ok: true });
+  } catch (err) {
+    console.error("auth_account_del_error:", err instanceof Error ? err.message : String(err));
+    return c.json({ ok: false, error: friendlyStorageError(err) }, 500);
+  }
 });

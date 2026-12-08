@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -21,10 +21,13 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -33,6 +36,8 @@ import {
   UserPlus,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime } from "@relay/shared";
 import {
@@ -59,10 +64,23 @@ const PAY_OPTIONS = ["支付宝", "微信", "USDT", "卡密", "银行卡/Stripe"
 const GATE_OPTIONS = ["直接注册", "需邮箱验证", "需邀请码", "需实名"];
 const LINE_TAGS = ["官转稳定", "Claude Code 可用", "有真缓存", "客服响应快", "偶发限流", "疑似降智/慢"];
 
+const SCALE_PRESETS: Array<{ value: number; label: string; hint: string }> = [
+  { value: 1, label: "100%", hint: "原尺寸" },
+  { value: 0.85, label: "85%", hint: "轻度缩略" },
+  { value: 0.75, label: "75%", hint: "推荐 · 桌面版" },
+  { value: 0.65, label: "65%", hint: "宽屏桌面" },
+  { value: 0.5, label: "50%", hint: "超大视口" },
+];
+
 interface SiteViewportProps {
   tab: OpenSiteTab;
   active: boolean;
   compact: boolean;
+  scale: number;
+  hidden?: boolean;
+  canSolo?: boolean;
+  isSolo?: boolean;
+  onToggleSolo?: () => void;
   vaultEntry?: VaultEntry;
   resolvedEmail?: string;
   resolvedPwd?: string;
@@ -73,12 +91,18 @@ interface SiteViewportProps {
 /**
  * Single lag-free site viewport:
  * - Preflights X-Frame-Options / CSP via Worker (<150ms cached) BEFORE spawning a hanging iframe
- * - Supports pause/resume to free CPU/RAM when observing 4 stations simultaneously
+ * - Supports virtual desktop scaling (zoom) so 4-up tiles still render full desktop layouts
+ * - Supports pause/resume and non-destructive solo maximize without reloading sibling frames
  */
 function SiteViewport({
   tab,
   active,
   compact,
+  scale,
+  hidden = false,
+  canSolo = false,
+  isSolo = false,
+  onToggleSolo,
   vaultEntry,
   resolvedEmail = "",
   resolvedPwd = "",
@@ -152,7 +176,7 @@ function SiteViewport({
   return (
     <div
       onMouseDown={onFocus}
-      className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-white dark:bg-slate-950 ${
+      className={`${hidden ? "hidden" : "flex"} min-h-0 flex-col overflow-hidden rounded-xl border bg-white dark:bg-slate-950 ${
         active
           ? "border-blue-500 ring-1 ring-blue-500/30"
           : "border-slate-200 dark:border-slate-800"
@@ -264,6 +288,24 @@ function SiteViewport({
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
           )}
+          {canSolo && onToggleSolo && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFocus();
+                onToggleSolo();
+              }}
+              title={isSolo ? "还原多窗分屏（不重载其他窗口）" : "单独放大此窗口（不重载其他窗口）"}
+              className={`rounded-md p-1 transition-colors ${
+                isSolo
+                  ? "bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-950 dark:text-blue-300"
+                  : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+              }`}
+            >
+              {isSolo ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -291,7 +333,7 @@ function SiteViewport({
       </div>
 
       {/* Viewport Body */}
-      <div className="relative flex-1 min-h-0 bg-white dark:bg-slate-950">
+      <div className="relative flex-1 min-h-0 overflow-hidden bg-white dark:bg-slate-950">
         {tab.paused ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
             <Pause className="h-7 w-7 text-slate-300" />
@@ -409,7 +451,17 @@ function SiteViewport({
               title={tab.name}
               referrerPolicy="no-referrer"
               onLoad={handleLoad}
-              className="h-full w-full border-0 bg-white"
+              className="border-0 bg-white"
+              style={
+                scale < 0.999
+                  ? {
+                      width: `${(100 / scale).toFixed(4)}%`,
+                      height: `${(100 / scale).toFixed(4)}%`,
+                      transform: `scale(${scale})`,
+                      transformOrigin: "0 0",
+                    }
+                  : { width: "100%", height: "100%" }
+              }
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
             />
           </>
@@ -440,15 +492,104 @@ export function MiniBrowserModal() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
+  // Resolution / viewport zoom (null = smart auto: 75% in multi-pane, 100% in single/solo), fullscreen, collapsible resizable sidebar, draggable grid splitters & solo maximize
+  const [viewportScale, setViewportScale] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem("rc_v2_ws_scale");
+      if (!raw) return null;
+      const saved = Number(raw);
+      if (Number.isFinite(saved) && saved >= 0.45 && saved <= 1) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+  const [scaleMenuOpen, setScaleMenuOpen] = useState(false);
+  const scaleMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem("rc_v2_ws_sidebar_w"));
+      if (Number.isFinite(saved) && saved >= 260 && saved <= 560) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 340;
+  });
+  const [colSplitPct, setColSplitPct] = useState(50);
+  const [rowSplitPct, setRowSplitPct] = useState(50);
+  const [soloDomain, setSoloDomain] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<"sidebar" | "col" | "row" | null>(null);
+  const modalBoxRef = useRef<HTMLDivElement | null>(null);
+  const gridBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const updateViewportScale = (next: number) => {
+    const clamped = Math.round(Math.max(0.45, Math.min(1, next)) * 100) / 100;
+    setViewportScale(clamped);
+    try {
+      localStorage.setItem("rc_v2_ws_scale", String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   useEffect(() => {
-    if (!moreMenuOpen) return;
+    if (!dragging) return;
+    const onMove = (e: MouseEvent) => {
+      if (dragging === "sidebar" && modalBoxRef.current) {
+        const rect = modalBoxRef.current.getBoundingClientRect();
+        const nextW = Math.round(Math.max(260, Math.min(560, rect.right - e.clientX)));
+        setSidebarWidth(nextW);
+        try {
+          localStorage.setItem("rc_v2_ws_sidebar_w", String(nextW));
+        } catch {
+          // ignore
+        }
+      } else if (dragging === "col" && gridBoxRef.current) {
+        const rect = gridBoxRef.current.getBoundingClientRect();
+        if (rect.width > 100) {
+          const pct = ((e.clientX - rect.left) / rect.width) * 100;
+          setColSplitPct(Math.round(Math.max(22, Math.min(78, pct)) * 10) / 10);
+        }
+      } else if (dragging === "row" && gridBoxRef.current) {
+        const rect = gridBoxRef.current.getBoundingClientRect();
+        if (rect.height > 100) {
+          const pct = ((e.clientY - rect.top) / rect.height) * 100;
+          setRowSplitPct(Math.round(Math.max(22, Math.min(78, pct)) * 10) / 10);
+        }
+      }
+    };
+    const onUp = () => setDragging(null);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [dragging]);
+
+  useEffect(() => {
+    if (soloDomain && !workspaceTabs.some((t) => t.domain === soloDomain)) {
+      setSoloDomain(null);
+    }
+  }, [soloDomain, workspaceTabs]);
+
+  useEffect(() => {
+    if (!moreMenuOpen && !scaleMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
         setMoreMenuOpen(false);
       }
+      if (scaleMenuRef.current && !scaleMenuRef.current.contains(e.target as Node)) {
+        setScaleMenuOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMoreMenuOpen(false);
+      if (e.key === "Escape") {
+        setMoreMenuOpen(false);
+        setScaleMenuOpen(false);
+      }
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -456,7 +597,7 @@ export function MiniBrowserModal() {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [moreMenuOpen]);
+  }, [moreMenuOpen, scaleMenuOpen]);
 
   // Add-site quick input inside top bar
   const [addDomainOpen, setAddDomainOpen] = useState(false);
@@ -937,11 +1078,36 @@ export function MiniBrowserModal() {
     setAddDomainOpen(false);
   };
 
+  const isTwoCol = !soloDomain && visibleTabs.length >= 2;
+  const isTwoRow = !soloDomain && visibleTabs.length >= 3;
+  const effectiveScale = viewportScale ?? (soloDomain || visibleTabs.length === 1 ? 1 : 0.75);
+  const splitStyle: CSSProperties = {
+    ...(isTwoCol ? ({ "--ws-col": `calc(${colSplitPct}% - 4px)` } as CSSProperties) : {}),
+    ...(isTwoRow ? ({ "--ws-row": `calc(${rowSplitPct}% - 4px)` } as CSSProperties) : {}),
+  };
+
   return (
     <>
+      {/* Drag shield so cross-origin iframes never swallow mousemove/mouseup while resizing */}
+      {dragging && (
+        <div
+          className={`fixed inset-0 z-[60] ${dragging === "row" ? "cursor-row-resize" : "cursor-col-resize"}`}
+        />
+      )}
       {/* Solid scrim (NO backdrop-blur over iframes -> eliminates Windows Chrome compositor lag!) */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-2 sm:p-3">
-        <div className="flex h-[93vh] w-full max-w-[1440px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
+      <div
+        className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 ${
+          isFullscreen ? "p-0" : "p-1.5 sm:p-2.5"
+        }`}
+      >
+        <div
+          ref={modalBoxRef}
+          className={`flex flex-col overflow-hidden bg-slate-100 shadow-2xl dark:bg-slate-950 ${
+            isFullscreen
+              ? "h-screen w-screen max-w-none rounded-none border-0"
+              : "h-[95vh] w-full max-w-[1680px] rounded-2xl border border-slate-200 dark:border-slate-800"
+          }`}
+        >
           {/* Top Multi-Site Workspace Chrome */}
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
             {/* Multi-Site Tabs */}
@@ -1023,7 +1189,10 @@ export function MiniBrowserModal() {
                   <button
                     key={mode}
                     type="button"
-                    onClick={() => appStore.setWorkspaceLayout(mode)}
+                    onClick={() => {
+                      setSoloDomain(null);
+                      appStore.setWorkspaceLayout(mode);
+                    }}
                     className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 font-semibold ${
                       workspaceLayout === mode
                         ? "bg-blue-600 text-white"
@@ -1033,6 +1202,114 @@ export function MiniBrowserModal() {
                     <Icon className="h-3 w-3" /> {lbl}
                   </button>
                 ))}
+              </div>
+
+              {/* Virtual Resolution / Zoom Control */}
+              <div ref={scaleMenuRef} className="relative inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-white text-xs dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => updateViewportScale(effectiveScale - 0.1)}
+                  disabled={effectiveScale <= 0.45}
+                  title="缩小画面以模拟更大桌面分辨率"
+                  className="px-1.5 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScaleMenuOpen((v) => !v)}
+                  title="调整子窗缩放与虚拟桌面分辨率（4同屏推荐 65%–75%）"
+                  className="inline-flex items-center gap-0.5 whitespace-nowrap px-1.5 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  {Math.round(effectiveScale * 100)}%
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateViewportScale(effectiveScale + 0.1)}
+                  disabled={effectiveScale >= 1}
+                  title="放大画面（最高 100% 原尺寸）"
+                  className="px-1.5 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                {scaleMenuOpen && (
+                  <div className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <div className="px-2 py-1 text-[10.5px] font-semibold text-slate-400">
+                      小窗分辨率 / 缩放比例
+                    </div>
+                    {SCALE_PRESETS.map((p) => (
+                      <button
+                        key={p.value}
+                        type="button"
+                        onClick={() => {
+                          updateViewportScale(p.value);
+                          setScaleMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left ${
+                          Math.abs(effectiveScale - p.value) < 0.02
+                            ? "bg-blue-50 font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                            : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        }`}
+                      >
+                        <span className="font-mono">{p.label}</span>
+                        <span className="text-[11px] text-slate-400">{p.hint}</span>
+                      </button>
+                    ))}
+                    {(colSplitPct !== 50 || rowSplitPct !== 50 || sidebarWidth !== 340 || viewportScale !== null) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setColSplitPct(50);
+                          setRowSplitPct(50);
+                          setSidebarWidth(340);
+                          setViewportScale(null);
+                          try {
+                            localStorage.removeItem("rc_v2_ws_scale");
+                            localStorage.removeItem("rc_v2_ws_sidebar_w");
+                          } catch {
+                            // ignore
+                          }
+                          setScaleMenuOpen(false);
+                        }}
+                        className="mt-1 flex w-full items-center gap-1.5 border-t border-slate-100 px-2 py-1.5 text-left text-[11px] font-semibold text-slate-500 hover:text-blue-600 dark:border-slate-800"
+                      >
+                        <RotateCcw className="h-3 w-3" /> 复位缩放与分屏比例
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Fullscreen & Sidebar Visibility Toggles */}
+              <div className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen((v) => !v)}
+                  title={isFullscreen ? "退出全屏" : "铺满全屏放大窗口"}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 text-xs font-semibold transition-colors ${
+                    isFullscreen
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                  <span className="hidden xl:inline">{isFullscreen ? "还原" : "全屏"}</span>
+                </button>
+                <span className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen((v) => !v)}
+                  title={sidebarOpen ? "隐藏右侧参谋/Key 侧栏（给小窗腾出空间）" : "展开右侧参谋/Key 侧栏"}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 text-xs font-semibold transition-colors ${
+                    !sidebarOpen
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {sidebarOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
+                  <span className="hidden xl:inline">{sidebarOpen ? "藏侧栏" : "开侧栏"}</span>
+                </button>
               </div>
 
               <button
@@ -1122,8 +1399,13 @@ export function MiniBrowserModal() {
             </div>
           </div>
 
-          {/* Main Split: Left Multi-Site Grid + Right Smart Advisor / Crowd Intel Sidebar */}
-          <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
+          {/* Main Split: Left Multi-Site Grid + Resizable Handle + Collapsible Smart Sidebar */}
+          <div
+            className={`grid flex-1 min-h-0 grid-cols-1 ${
+              sidebarOpen ? "lg:[grid-template-columns:minmax(0,1fr)_6px_var(--ws-side)]" : ""
+            }`}
+            style={sidebarOpen ? ({ "--ws-side": `${sidebarWidth}px` } as CSSProperties) : undefined}
+          >
             {/* Left Live Observation Deck */}
             <div className="flex min-h-0 flex-col p-2 gap-2">
               {workspaceNotice && (
@@ -1135,12 +1417,14 @@ export function MiniBrowserModal() {
                 </div>
               )}
               <div
-                className={`grid flex-1 min-h-0 gap-2 ${
-                  visibleTabs.length === 1
+                ref={gridBoxRef}
+                style={splitStyle}
+                className={`relative grid flex-1 min-h-0 gap-2 ${
+                  soloDomain || visibleTabs.length === 1
                     ? "grid-cols-1 grid-rows-1"
                     : visibleTabs.length === 2
-                      ? "grid-cols-1 md:grid-cols-2 grid-rows-1"
-                      : "grid-cols-1 md:grid-cols-2 grid-rows-2"
+                      ? "grid-cols-1 md:[grid-template-columns:var(--ws-col)_minmax(0,1fr)] grid-rows-1"
+                      : "grid-cols-1 md:[grid-template-columns:var(--ws-col)_minmax(0,1fr)] md:[grid-template-rows:var(--ws-row)_minmax(0,1fr)]"
                 }`}
               >
                 {visibleTabs.map((t) => {
@@ -1156,12 +1440,18 @@ export function MiniBrowserModal() {
                     resolveManagedSitePassword(unifiedProfile, t.domain) ||
                     ""
                   ).trim();
+                  const isSolo = soloDomain === t.domain;
                   return (
                     <SiteViewport
                       key={t.domain}
                       tab={t}
                       active={t.domain === activeTab.domain}
-                      compact={visibleTabs.length > 1}
+                      compact={visibleTabs.length > 1 && !isSolo}
+                      scale={effectiveScale}
+                      hidden={Boolean(soloDomain && !isSolo)}
+                      canSolo={visibleTabs.length > 1}
+                      isSolo={isSolo}
+                      onToggleSolo={() => setSoloDomain((cur) => (cur === t.domain ? null : t.domain))}
                       vaultEntry={savedEntry}
                       resolvedEmail={resolvedEmail}
                       resolvedPwd={resolvedPwd}
@@ -1173,11 +1463,72 @@ export function MiniBrowserModal() {
                     />
                   );
                 })}
+
+                {/* Draggable Vertical Column Split Handle */}
+                {isTwoCol && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    title="左右拖动调整分屏宽度（双击恢复 50/50）"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setDragging("col");
+                    }}
+                    onDoubleClick={() => setColSplitPct(50)}
+                    style={{ left: `calc(${colSplitPct}% - 4px)` }}
+                    className="group absolute inset-y-0 z-20 hidden w-2 cursor-col-resize items-center justify-center md:flex"
+                  >
+                    <span className="h-12 w-1 rounded-full bg-slate-300/80 transition-colors group-hover:bg-blue-500 dark:bg-slate-700" />
+                  </div>
+                )}
+
+                {/* Draggable Horizontal Row Split Handle */}
+                {isTwoRow && (
+                  <div
+                    role="separator"
+                    aria-orientation="horizontal"
+                    title="上下拖动调整分屏高度（双击恢复 50/50）"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setDragging("row");
+                    }}
+                    onDoubleClick={() => setRowSplitPct(50)}
+                    style={{ top: `calc(${rowSplitPct}% - 4px)` }}
+                    className="group absolute inset-x-0 z-20 hidden h-2 cursor-row-resize items-center justify-center md:flex"
+                  >
+                    <span className="h-1 w-12 rounded-full bg-slate-300/80 transition-colors group-hover:bg-blue-500 dark:bg-slate-700" />
+                  </div>
+                )}
               </div>
             </div>
 
+            {/* Draggable Sidebar Resize Bar */}
+            {sidebarOpen && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                title="左右拖动调整侧边栏宽度（双击恢复默认）"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setDragging("sidebar");
+                }}
+                onDoubleClick={() => {
+                  setSidebarWidth(340);
+                  try {
+                    localStorage.setItem("rc_v2_ws_sidebar_w", "340");
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="group hidden cursor-col-resize items-center justify-center bg-slate-200/70 transition-colors hover:bg-blue-500/70 lg:flex dark:bg-slate-800"
+              >
+                <span className="h-10 w-0.5 rounded-full bg-slate-400/70 group-hover:bg-white" />
+              </div>
+            )}
+
             {/* Right Smart Sidebar: Advisor | Crowd Intel & Captures | Vault & Logs */}
-            <aside className="flex min-h-0 flex-col border-t border-slate-200 bg-white lg:border-t-0 lg:border-l dark:border-slate-800 dark:bg-slate-900">
+            {sidebarOpen && (
+            <aside className="flex min-h-0 flex-col border-t border-slate-200 bg-white lg:border-t-0 dark:border-slate-800 dark:bg-slate-900">
               {/* Sidebar Sub-Nav */}
               <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/80 p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-950/60">
                 <button
@@ -1881,6 +2232,7 @@ export function MiniBrowserModal() {
                 )}
               </div>
             </aside>
+            )}
           </div>
         </div>
       </div>

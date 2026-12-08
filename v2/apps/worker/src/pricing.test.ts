@@ -12,10 +12,15 @@ import {
   savingsPct,
 } from "@relay/shared";
 import { isPrivateHost, timingSafeEqual, type Env } from "./env.js";
-import { adminRoutes } from "./routes/admin.js";
+import { adminRoutes, publicAdRoutes, sanitizeAdTargetUrl } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
 import { selectFlagshipFallbacks } from "./routes/leaderboard.js";
-import { buildBrandKeySql, buildMarketOrderSql } from "./routes/market.js";
+import {
+  buildBrandKeySql,
+  buildMarketOrderSql,
+  dedupeMarqueeStations,
+  dedupeRecentDeals,
+} from "./routes/market.js";
 import { dedupeAndFilterPriceChanges } from "./routes/signals.js";
 
 describe("@relay/shared pricing & consumer formatters", () => {
@@ -275,5 +280,401 @@ describe("worker security helpers", () => {
       emptyEnv,
     );
     expect(r2.status).toBe(401);
+  });
+
+  it("validates ad slot targetUrl strictly against XSS and open-redirect schemes", () => {
+    expect(sanitizeAdTargetUrl("https://agentied.work/promo?a=1#top")).toBe("https://agentied.work/promo?a=1#top");
+    expect(sanitizeAdTargetUrl("http://example.com")).toBe("http://example.com");
+    expect(sanitizeAdTargetUrl("/verify")).toBe("/verify");
+    expect(sanitizeAdTargetUrl("/stations?tier=verified")).toBe("/stations?tier=verified");
+    expect(sanitizeAdTargetUrl("/")).toBe("/");
+
+    expect(sanitizeAdTargetUrl("javascript:alert(1)")).toBeNull();
+    expect(sanitizeAdTargetUrl("JaVaScRiPt:alert(1)")).toBeNull();
+    expect(sanitizeAdTargetUrl("javascript://comment%0aalert(1)")).toBeNull();
+    expect(sanitizeAdTargetUrl("data:text/html,<script>alert(1)</script>")).toBeNull();
+    expect(sanitizeAdTargetUrl("vbscript:msgbox(1)")).toBeNull();
+    expect(sanitizeAdTargetUrl("file:///etc/passwd")).toBeNull();
+    expect(sanitizeAdTargetUrl("//evil.com/phish")).toBeNull();
+    expect(sanitizeAdTargetUrl("/\\evil.com/phish")).toBeNull();
+    expect(sanitizeAdTargetUrl("///evil.com")).toBeNull();
+    expect(sanitizeAdTargetUrl("https://example.com\njavascript:alert(1)")).toBeNull();
+    expect(sanitizeAdTargetUrl("   java\tscript:alert(1)")).toBeNull();
+    expect(sanitizeAdTargetUrl("verify")).toBeNull();
+    expect(sanitizeAdTargetUrl("")).toBeNull();
+    expect(sanitizeAdTargetUrl(null)).toBeNull();
+  });
+
+  it("enforces bearer auth on /admin/ads CRUD endpoints and validates payloads", async () => {
+    interface StoredAd {
+      id: number;
+      placement: string;
+      badge: string;
+      title: string;
+      subtitle: string;
+      target_url: string;
+      station_domain: string | null;
+      promo_code: string | null;
+      cta_label: string;
+      accent: string;
+      priority: number;
+      is_active: number;
+      starts_at: string | null;
+      ends_at: string | null;
+      created_at: string;
+      updated_at: string;
+    }
+
+    const ads: StoredAd[] = [];
+    let nextId = 1;
+    let dataVersion = "v1";
+
+    const mockDb = {
+      prepare(sql: string) {
+        let params: unknown[] = [];
+        const stmt = {
+          bind(...args: unknown[]) {
+            params = args;
+            return stmt;
+          },
+          async first<T>() {
+            if (sql.includes("FROM meta WHERE key = 'data_version'")) {
+              return { value: dataVersion } as T;
+            }
+            if (sql.includes("FROM ad_slots WHERE id = ?")) {
+              const id = Number(params[0]);
+              return (ads.find((a) => a.id === id) ?? null) as T;
+            }
+            return null as T;
+          },
+          async all<T>() {
+            if (sql.includes("FROM ad_slots") && sql.includes("WHERE is_active = 1")) {
+              const placementFilter = params.length >= 3 ? String(params[2]) : null;
+              const rows = ads
+                .filter((a) => a.is_active === 1 && (!placementFilter || a.placement === placementFilter))
+                .sort((a, b) => a.priority - b.priority || a.id - b.id);
+              return { results: rows as T[], success: true, meta: {} };
+            }
+            if (sql.includes("FROM ad_slots")) {
+              const rows = [...ads].sort(
+                (a, b) => a.placement.localeCompare(b.placement) || a.priority - b.priority || a.id - b.id,
+              );
+              return { results: rows as T[], success: true, meta: {} };
+            }
+            return { results: [] as T[], success: true, meta: {} };
+          },
+          async run() {
+            if (sql.startsWith("INSERT OR REPLACE INTO meta")) {
+              dataVersion = String(params[0] ?? dataVersion);
+              return { success: true, meta: { changes: 1, last_row_id: 0 } };
+            }
+            if (sql.startsWith("INSERT INTO ad_slots")) {
+              const id = nextId++;
+              ads.push({
+                id,
+                placement: String(params[0]),
+                badge: String(params[1]),
+                title: String(params[2]),
+                subtitle: String(params[3]),
+                target_url: String(params[4]),
+                station_domain: params[5] as string | null,
+                promo_code: params[6] as string | null,
+                cta_label: String(params[7]),
+                accent: String(params[8]),
+                priority: Number(params[9]),
+                is_active: Number(params[10]),
+                starts_at: params[11] as string | null,
+                ends_at: params[12] as string | null,
+                created_at: String(params[13]),
+                updated_at: String(params[14]),
+              });
+              return { success: true, meta: { changes: 1, last_row_id: id } };
+            }
+            if (sql.startsWith("UPDATE ad_slots")) {
+              const id = Number(params[14]);
+              const row = ads.find((a) => a.id === id);
+              if (!row) return { success: true, meta: { changes: 0, last_row_id: 0 } };
+              row.placement = String(params[0]);
+              row.badge = String(params[1]);
+              row.title = String(params[2]);
+              row.subtitle = String(params[3]);
+              row.target_url = String(params[4]);
+              row.station_domain = params[5] as string | null;
+              row.promo_code = params[6] as string | null;
+              row.cta_label = String(params[7]);
+              row.accent = String(params[8]);
+              row.priority = Number(params[9]);
+              row.is_active = Number(params[10]);
+              row.starts_at = params[11] as string | null;
+              row.ends_at = params[12] as string | null;
+              row.updated_at = String(params[13]);
+              return { success: true, meta: { changes: 1, last_row_id: id } };
+            }
+            if (sql.startsWith("DELETE FROM ad_slots")) {
+              const id = Number(params[0]);
+              const idx = ads.findIndex((a) => a.id === id);
+              if (idx < 0) return { success: true, meta: { changes: 0, last_row_id: 0 } };
+              ads.splice(idx, 1);
+              return { success: true, meta: { changes: 1, last_row_id: id } };
+            }
+            return { success: true, meta: { changes: 0, last_row_id: 0 } };
+          },
+        };
+        return stmt;
+      },
+    } as unknown as D1Database;
+
+    const baseEnv: Env = {
+      DB: mockDb,
+      ASSETS: {} as Fetcher,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+    };
+
+    for (const [method, path] of [
+      ["GET", "/admin/ads"],
+      ["POST", "/admin/ads"],
+      ["PATCH", "/admin/ads/1"],
+      ["DELETE", "/admin/ads/1"],
+    ] as const) {
+      const r503 = await adminRoutes.request(path, { method }, baseEnv);
+      expect(r503.status).toBe(503);
+    }
+
+    const authedEnv: Env = { ...baseEnv, ADMIN_SECRET: "ad-admin-secret" };
+    for (const [method, path] of [
+      ["GET", "/admin/ads"],
+      ["POST", "/admin/ads"],
+      ["PATCH", "/admin/ads/1"],
+      ["DELETE", "/admin/ads/1"],
+    ] as const) {
+      const r401Missing = await adminRoutes.request(path, { method }, authedEnv);
+      expect(r401Missing.status).toBe(401);
+      const r401Wrong = await adminRoutes.request(
+        path,
+        { method, headers: { Authorization: "Bearer wrong-secret" } },
+        authedEnv,
+      );
+      expect(r401Wrong.status).toBe(401);
+    }
+
+    const authHeaders = {
+      "Content-Type": "application/json",
+      Authorization: "Bearer ad-admin-secret",
+    };
+
+    const badUrlRes = await adminRoutes.request(
+      "/admin/ads",
+      {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ title: "XSS", targetUrl: "javascript:alert(1)" }),
+      },
+      authedEnv,
+    );
+    expect(badUrlRes.status).toBe(400);
+    expect(await badUrlRes.json()).toEqual({ ok: false, error: "invalid_target_url" });
+
+    const createRes = await adminRoutes.request(
+      "/admin/ads",
+      {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          placement: "hero_spotlight",
+          badge: "赞助推荐",
+          title: "高稳直连站",
+          subtitle: "99.9% 在线",
+          targetUrl: "https://api.example.com/register?ref=rp",
+          stationDomain: "api.example.com",
+          promoCode: "RP88",
+          ctaLabel: "立即试用",
+          accent: "emerald",
+          priority: 10,
+          isActive: true,
+        }),
+      },
+      authedEnv,
+    );
+    expect(createRes.status).toBe(201);
+    expect(await createRes.json()).toEqual({ ok: true, id: 1 });
+    expect(dataVersion).not.toBe("v1");
+
+    const badPatchRes = await adminRoutes.request(
+      "/admin/ads/1",
+      {
+        method: "PATCH",
+        headers: authHeaders,
+        body: JSON.stringify({ targetUrl: "//evil.com" }),
+      },
+      authedEnv,
+    );
+    expect(badPatchRes.status).toBe(400);
+
+    const patchRes = await adminRoutes.request(
+      "/admin/ads/1",
+      {
+        method: "PATCH",
+        headers: authHeaders,
+        body: JSON.stringify({ targetUrl: "/site/api.example.com", priority: 5 }),
+      },
+      authedEnv,
+    );
+    expect(patchRes.status).toBe(200);
+
+    const listAdminRes = await adminRoutes.request(
+      "/admin/ads",
+      { headers: { Authorization: "Bearer ad-admin-secret" } },
+      authedEnv,
+    );
+    expect(listAdminRes.status).toBe(200);
+    const listAdminJson = (await listAdminRes.json()) as { ok: boolean; slots: Array<Record<string, unknown>> };
+    expect(listAdminJson.slots).toHaveLength(1);
+    expect(listAdminJson.slots[0]).toMatchObject({
+      id: 1,
+      placement: "hero_spotlight",
+      targetUrl: "/site/api.example.com",
+      stationDomain: "api.example.com",
+      promoCode: "RP88",
+      ctaLabel: "立即试用",
+      isActive: true,
+      priority: 5,
+    });
+
+    const prevCaches = (globalThis as { caches?: unknown }).caches;
+    (globalThis as { caches?: unknown }).caches = {};
+    try {
+      const publicRes = await publicAdRoutes.request("/ads?placement=hero_spotlight", {}, authedEnv);
+      expect(publicRes.status).toBe(200);
+      const publicJson = (await publicRes.json()) as { ok: boolean; slots: Array<Record<string, unknown>> };
+      expect(publicJson.ok).toBe(true);
+      expect(publicJson.slots).toHaveLength(1);
+      expect(publicJson.slots[0]?.targetUrl).toBe("/site/api.example.com");
+    } finally {
+      if (prevCaches === undefined) {
+        delete (globalThis as { caches?: unknown }).caches;
+      } else {
+        (globalThis as { caches?: unknown }).caches = prevCaches;
+      }
+    }
+
+    const delRes = await adminRoutes.request(
+      "/admin/ads/1",
+      { method: "DELETE", headers: { Authorization: "Bearer ad-admin-secret" } },
+      authedEnv,
+    );
+    expect(delRes.status).toBe(200);
+    expect(await delRes.json()).toEqual({ ok: true, id: 1 });
+  });
+
+  it("deduplicates marqueeStations by brand, caps paid savingsPct at 99, and dedupes recentDeals", () => {
+    const marquee = dedupeMarqueeStations(
+      [
+        {
+          domain: "a1.example.com",
+          name: "BrandOne",
+          score: 88,
+          grade: "A",
+          verif_level: "L4+",
+          uptime_30d: 100,
+          median_ms: 420,
+          topup_price: 6.7,
+          has_free: 0,
+          model_count: 120,
+          brand_cluster: null,
+          monthly_cny: 0.4,
+          savings_pct: 100,
+          input_cny: 0.1,
+          output_cny: 0.4,
+        },
+        {
+          domain: "a2.example.com",
+          name: "BrandOne",
+          score: 80,
+          grade: "B",
+          verif_level: "L2+",
+          uptime_30d: 99,
+          median_ms: 500,
+          topup_price: 6.7,
+          has_free: 0,
+          model_count: 100,
+          brand_cluster: null,
+          monthly_cny: 5,
+          savings_pct: 96,
+          input_cny: 1,
+          output_cny: 4,
+        },
+        {
+          domain: "free.example.com",
+          name: "FreeHub",
+          score: 75,
+          grade: "B",
+          verif_level: "L0",
+          uptime_30d: 98,
+          median_ms: 600,
+          topup_price: null,
+          has_free: 1,
+          model_count: 50,
+          brand_cluster: null,
+          monthly_cny: 0,
+          savings_pct: 100,
+          input_cny: 0,
+          output_cny: 0,
+        },
+      ],
+      133,
+    );
+
+    expect(marquee).toHaveLength(2);
+    expect(marquee[0]?.domain).toBe("a1.example.com");
+    expect(marquee[0]?.savingsPct).toBe(99);
+    expect(marquee[1]?.savingsPct).toBe(100);
+
+    const deals = dedupeRecentDeals([
+      {
+        station_domain: "s1.com",
+        station_name: "S1",
+        model_slug: "claude-sonnet-5-5",
+        model_name: "Claude Sonnet 5.5",
+        old_in_cny: 10,
+        new_in_cny: 5,
+        pct_delta: -50,
+        occurred_at: "2026-12-08T08:00:00Z",
+      },
+      {
+        station_domain: "s1.com",
+        station_name: "S1",
+        model_slug: "claude-sonnet-5-5",
+        model_name: "Claude Sonnet 5.5",
+        old_in_cny: 12,
+        new_in_cny: 6,
+        pct_delta: -50,
+        occurred_at: "2026-12-08T07:00:00Z",
+      },
+      {
+        station_domain: "s2.com",
+        station_name: "S2",
+        model_slug: "gpt-6-astra",
+        model_name: "GPT-6 Astra",
+        old_in_cny: 10,
+        new_in_cny: 9.8,
+        pct_delta: -2,
+        occurred_at: "2026-12-08T06:00:00Z",
+      },
+    ]);
+
+    expect(deals).toHaveLength(1);
+    expect(deals[0]).toEqual({
+      stationDomain: "s1.com",
+      stationName: "S1",
+      modelSlug: "claude-sonnet-5-5",
+      modelName: "Claude Sonnet 5.5",
+      oldInCny: 10,
+      newInCny: 5,
+      pctDelta: -50,
+      occurredAt: "2026-12-08T08:00:00Z",
+    });
   });
 });

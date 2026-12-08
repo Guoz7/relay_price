@@ -137,6 +137,138 @@ function resolveBrandKeyJs(domain: string, name: string | null, brandCluster: st
   return `b:${nmLower}`;
 }
 
+export interface MarqueeDbRow {
+  domain: string;
+  name: string;
+  score: number;
+  grade: string;
+  verif_level: string;
+  uptime_30d: number | null;
+  median_ms: number | null;
+  topup_price: number | null;
+  has_free: number;
+  model_count: number;
+  brand_cluster?: string | null;
+  monthly_cny: number | null;
+  savings_pct: number | null;
+  input_cny: number | null;
+  output_cny: number | null;
+}
+
+export interface RecentDealDbRow {
+  station_domain: string;
+  station_name: string;
+  model_slug: string;
+  model_name: string;
+  old_in_cny: number | null;
+  new_in_cny: number | null;
+  pct_delta: number | null;
+  occurred_at: string;
+}
+
+export function clampPaidSavingsPct(
+  rawDbSavings: number | null,
+  monthlyCny: number | null,
+  planCny: number,
+): number | null {
+  const rawSav = rawDbSavings ?? savingsPct(monthlyCny, planCny);
+  return rawSav != null && monthlyCny != null && monthlyCny > 0 ? Math.min(99, rawSav) : rawSav;
+}
+
+/**
+ * Deduplicates pre-ranked marquee candidates by governance-aware brand cluster,
+ * returning at most 16 representative stations with paid savingsPct capped at 99.
+ */
+export function dedupeMarqueeStations(rows: MarqueeDbRow[], planCny: number) {
+  const seenBrands = new Set<string>();
+  const out: Array<{
+    domain: string;
+    name: string;
+    score: number;
+    grade: string;
+    verifLevel: string;
+    uptime30d: number | null;
+    medianMs: number | null;
+    topupPrice: number | null;
+    hasFree: boolean;
+    modelCount: number;
+    monthlyCny: number | null;
+    savingsPct: number | null;
+    inputCny: number | null;
+    outputCny: number | null;
+  }> = [];
+
+  for (const r of rows) {
+    const brandKey = resolveBrandKeyJs(r.domain, r.name, r.brand_cluster ?? null);
+    if (seenBrands.has(brandKey)) continue;
+    seenBrands.add(brandKey);
+    out.push({
+      domain: r.domain,
+      name: r.name,
+      score: r.score,
+      grade: r.grade,
+      verifLevel: r.verif_level,
+      uptime30d: r.uptime_30d,
+      medianMs: r.median_ms,
+      topupPrice: r.topup_price,
+      hasFree: r.has_free === 1,
+      modelCount: r.model_count,
+      monthlyCny: r.monthly_cny,
+      savingsPct: clampPaidSavingsPct(r.savings_pct, r.monthly_cny, planCny),
+      inputCny: r.input_cny,
+      outputCny: r.output_cny,
+    });
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
+/**
+ * Deduplicates ordered price-drop records by `(station_domain, model_slug)` and returns at most 5 deals.
+ */
+export function dedupeRecentDeals(rows: RecentDealDbRow[]) {
+  const seen = new Set<string>();
+  const out: Array<{
+    stationDomain: string;
+    stationName: string;
+    modelSlug: string;
+    modelName: string;
+    oldInCny: number | null;
+    newInCny: number | null;
+    pctDelta: number | null;
+    occurredAt: string;
+  }> = [];
+
+  for (const r of rows) {
+    if (
+      r.old_in_cny == null ||
+      r.new_in_cny == null ||
+      r.pct_delta == null ||
+      r.old_in_cny <= 0 ||
+      r.new_in_cny <= 0 ||
+      r.new_in_cny >= r.old_in_cny ||
+      r.pct_delta >= -5
+    ) {
+      continue;
+    }
+    const key = `${r.station_domain}\0${r.model_slug}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      stationDomain: r.station_domain,
+      stationName: r.station_name,
+      modelSlug: r.model_slug,
+      modelName: r.model_name,
+      oldInCny: r.old_in_cny,
+      newInCny: r.new_in_cny,
+      pctDelta: r.pct_delta,
+      occurredAt: r.occurred_at,
+    });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
 /**
  * Builds ORDER BY clause for `/api/v1/market`.
  * Demotes `L2!` warning stations and unstable/D-grade stations below healthy peers in recommendation sorts,
@@ -390,9 +522,10 @@ marketRoutes.get("/market", async (c) => {
       kpiSubWhere.push("((kind = 'token' AND monthly_cny IS NOT NULL) OR (kind = 'call' AND call_cny IS NOT NULL))");
     }
 
+    const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
     const countSelect = dedup ? `COUNT(DISTINCT ${brandKeyS})` : "COUNT(DISTINCT q.station_domain)";
 
-    const [countRow, rowsRes, kpiRow, topTrRow, famRes, corpusRow, metaRow] = await Promise.all([
+    const [countRow, rowsRes, kpiRow, topTrRow, famRes, corpusRow, metaRow, marqueeRes, dealsRes] = await Promise.all([
       db
         .prepare(
           `SELECT ${countSelect} AS cnt
@@ -495,6 +628,57 @@ marketRoutes.get("/market", async (c) => {
           flagged_stations: number;
         }>(),
       db.prepare(`SELECT value FROM meta WHERE key = 'last_ingest_at'`).first<{ value: string }>(),
+      db
+        .prepare(
+          `SELECT
+             s.domain, s.name, s.score, s.grade, s.verif_level,
+             s.uptime_30d, s.median_ms, s.topup_price, s.has_free, s.model_count,
+             g.brand_cluster,
+             q.monthly_cny, q.savings_pct, q.input_cny, q.output_cny,
+             MIN(COALESCE(q.monthly_cny, 999999999)) AS _pick_key
+           FROM quotes q
+           JOIN stations s ON s.domain = q.station_domain
+           LEFT JOIN station_governance g ON g.domain = s.domain
+           WHERE s.status = 'active'
+             AND s.is_flagged = 0
+             AND s.verif_level != 'L2!'
+             AND q.model_slug = ?
+             AND q.lane = 'standard'
+             AND q.kind = 'token'
+             AND q.is_anomaly = 0
+             AND q.monthly_cny IS NOT NULL
+           GROUP BY q.station_domain
+           ORDER BY
+             CASE WHEN COALESCE(s.uptime_30d, 100) < 85 OR s.stability_score < 60 OR s.grade = 'D' THEN 1 ELSE 0 END ASC,
+             (
+               s.score * 0.70
+               + CASE WHEN s.verif_level = 'L4+' THEN 16 WHEN s.verif_level = 'L2+' THEN 10 ELSE 0 END
+               + CASE WHEN s.uptime_30d >= 99 THEN 5 WHEN s.uptime_30d >= 95 THEN 2 WHEN s.uptime_30d IS NULL THEN -3 ELSE 0 END
+               + CASE WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 50000 THEN 6 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 250000 THEN 3 ELSE 0 END
+               + MAX(0, (1.2 - MIN(2.0, MAX(0.05, _pick_key / ?))) * 18)
+               - s.has_caveat_groups * 3
+             ) DESC,
+             s.score DESC,
+             COALESCE(s.traffic_rank, 99999999) ASC,
+             s.domain ASC
+           LIMIT 160`,
+        )
+        .bind(activeModel.slug, safePlan)
+        .all<MarqueeDbRow>(),
+      db
+        .prepare(
+          `SELECT station_domain, station_name, model_slug, model_name,
+                  old_in_cny, new_in_cny, pct_delta, occurred_at
+           FROM price_changes
+           WHERE change_type = 'down'
+             AND old_in_cny > 0
+             AND new_in_cny > 0
+             AND new_in_cny < old_in_cny
+             AND pct_delta < -5
+           ORDER BY occurred_at DESC
+           LIMIT 120`,
+        )
+        .all<RecentDealDbRow>(),
     ]);
 
     const total = countRow?.cnt ?? 0;
@@ -512,8 +696,7 @@ marketRoutes.get("/market", async (c) => {
 
     const rows = (rowsRes.results ?? []).map((r) => {
       const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
-      const rawSav = r.savings_pct ?? savingsPct(r.monthly_cny, planCny);
-      const safeSav = rawSav != null && r.monthly_cny != null && r.monthly_cny > 0 ? Math.min(99, rawSav) : rawSav;
+      const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
       const otherMirrors = dedup
         ? (r.all_domains || "")
             .split(",")
@@ -591,6 +774,8 @@ marketRoutes.get("/market", async (c) => {
       },
       pagination: { page, pageSize, total, totalPages },
       rows,
+      marqueeStations: dedupeMarqueeStations(marqueeRes.results ?? [], safePlan),
+      recentDeals: dedupeRecentDeals(dealsRes.results ?? []),
       updatedAt: metaRow?.value ?? null,
     };
   });
@@ -719,8 +904,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
     ]);
 
     const quotes = (quotesRes.results ?? []).map((q) => {
-      const rawSav = q.savings_pct ?? savingsPct(q.monthly_cny, planCny);
-      const safeSav = rawSav != null && q.monthly_cny != null && q.monthly_cny > 0 ? Math.min(99, rawSav) : rawSav;
+      const safeSav = clampPaidSavingsPct(q.savings_pct, q.monthly_cny, planCny);
       return {
         groupName: q.group_name,
         groupRatio: q.group_ratio ?? 1,

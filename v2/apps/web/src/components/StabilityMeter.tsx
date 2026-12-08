@@ -8,6 +8,7 @@ interface Props {
   verifTps?: number | null;
   verifTtftMs?: number | null;
   onClick?: () => void;
+  compact?: boolean;
 }
 
 const SEG_COLOR: Record<string, string> = {
@@ -20,7 +21,16 @@ const SEG_COLOR: Record<string, string> = {
 
 const HB_LEGEND = "近 12 次巡检心跳图例：绿柱=接口正常、橙黄柱=响应偏慢、红柱=超时或异常、灰柱=暂无记录";
 
-export function StabilityMeter({ uptime30d, medianMs, hbStrip, verifLevel = "L0", verifTps, verifTtftMs, onClick }: Props) {
+export function StabilityMeter({
+  uptime30d,
+  medianMs,
+  hbStrip,
+  verifLevel = "L0",
+  verifTps,
+  verifTtftMs,
+  onClick,
+  compact = false,
+}: Props) {
   const isProbed = verifLevel === "L2+" || verifLevel === "L4+";
   const pctTxt = uptime30d != null ? `${Math.round(uptime30d)}%` : "—";
   const pctCls =
@@ -61,6 +71,47 @@ export function StabilityMeter({ uptime30d, medianMs, hbStrip, verifLevel = "L0"
     isSlow ? "首字响应超过 3 秒，对话等待感较明显" : "",
     HB_LEGEND,
   ].filter(Boolean);
+
+  if (compact) {
+    const compactLatency =
+      latencyMs != null && Number.isFinite(latencyMs) && latencyMs > 0
+        ? latencyMs < 50
+          ? "<0.1s"
+          : `${(latencyMs / 1000).toFixed(1)}s`
+        : isProbed && verifTps
+          ? `${verifTps}t/s`
+          : isProbed
+            ? "实测"
+            : "—";
+    const strip10 = (hbStrip || "..........").slice(-10).padStart(10, ".");
+
+    return (
+      <div
+        onClick={onClick}
+        className={`inline-flex items-center gap-2 whitespace-nowrap tnum ${onClick ? "cursor-pointer group" : ""}`}
+        title={tipParts.join("；")}
+      >
+        <span className={`text-[13px] font-semibold leading-tight ${pctCls}`}>{pctTxt}</span>
+        <span
+          className={`text-[11.5px] leading-tight ${
+            isSlow
+              ? "font-medium text-amber-600 dark:text-amber-400"
+              : "text-slate-500 dark:text-slate-400 group-hover:text-blue-600"
+          }`}
+        >
+          {compactLatency}
+        </span>
+        <div className="inline-flex items-center gap-[2px]" title={HB_LEGEND} aria-label={HB_LEGEND}>
+          {strip10.split("").map((ch, idx) => (
+            <span
+              key={idx}
+              className={`h-2.5 w-[3.5px] rounded-full ${SEG_COLOR[ch] || "bg-slate-200 dark:bg-slate-700"}`}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

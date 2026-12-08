@@ -844,3 +844,64 @@ export function patchAdminQuoteAnomaly(
     body: JSON.stringify(body),
   });
 }
+
+// ---------- Commercial Ad Slots (/api/v1/ads & /api/v1/admin/ads) ----------
+
+export interface AdSlotItem {
+  id: number;
+  placement: "hero_spotlight" | "inline_feed" | "marquee_featured" | string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  targetUrl: string;
+  stationDomain: string | null;
+  promoCode: string | null;
+  ctaLabel: string;
+  accent: "blue" | "emerald" | "indigo" | "amber" | "slate" | string;
+  priority: number;
+  isActive: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  updatedAt: string;
+}
+
+export function fetchPublicAds(placement?: string) {
+  const qs = placement ? `?placement=${encodeURIComponent(placement)}` : "";
+  return fetchJson<{ ok: true; slots: AdSlotItem[] }>(`${API_BASE}/ads${qs}`);
+}
+
+export function fetchAdminAds(secret: string) {
+  return fetchJson<{ ok: true; slots: AdSlotItem[] }>(`${API_BASE}/admin/ads`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function createAdminAd(
+  secret: string,
+  body: Omit<AdSlotItem, "id" | "updatedAt">,
+) {
+  return fetchJson<{ ok: true; id: number }>(`${API_BASE}/admin/ads`, {
+    method: "POST",
+    headers: adminHeaders(secret),
+    body: JSON.stringify(body),
+  });
+}
+
+export function patchAdminAd(
+  secret: string,
+  id: number,
+  body: Partial<Omit<AdSlotItem, "id" | "updatedAt">>,
+) {
+  return fetchJson<{ ok: true; id: number }>(`${API_BASE}/admin/ads/${id}`, {
+    method: "PATCH",
+    headers: adminHeaders(secret),
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteAdminAd(secret: string, id: number) {
+  return fetchJson<{ ok: true; id: number }>(`${API_BASE}/admin/ads/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}

@@ -1,11 +1,296 @@
 import { Hono } from "hono";
+import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
 import { buildBrandKeySql } from "./market.js";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
+export const publicAdRoutes = new Hono<{ Bindings: Env }>();
 
 const VALID_STATUSES = new Set(["active", "gateway", "hidden", "closed", "unreachable"]);
 const VALID_VERIF_LEVELS = new Set(["L0", "L2+", "L2!", "L4+"]);
+const VALID_AD_PLACEMENTS = new Set(["hero_spotlight", "inline_feed", "marquee_featured"]);
+const VALID_AD_ACCENTS = new Set(["blue", "emerald", "indigo", "amber", "slate"]);
+
+interface AdSlotDbRow {
+  id: number;
+  placement: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  target_url: string;
+  station_domain: string | null;
+  promo_code: string | null;
+  cta_label: string;
+  accent: string;
+  priority: number;
+  is_active: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  updated_at: string;
+}
+
+/**
+ * Validates commercial ad redirect URLs, allowing only `https://`, `http://`,
+ * or site-relative `/...` paths (blocking `javascript:`, `data:`, `vbscript:`, `//evil.com`, and `/\evil.com`).
+ */
+export function sanitizeAdTargetUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s || s.length > 500 || /[\u0000-\u001f\u007f]/.test(s)) return null;
+  if (s.startsWith("/")) {
+    if (s.startsWith("//") || s.startsWith("/\\")) return null;
+    try {
+      const parsed = new URL(s, "https://relay.invalid");
+      if (parsed.origin !== "https://relay.invalid") return null;
+      return s;
+    } catch {
+      return null;
+    }
+  }
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const parsed = new URL(s);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+      return null;
+    }
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function parseOptionalAdTimestamp(raw: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== "string") return { ok: false };
+  const s = raw.trim();
+  if (!s) return { ok: true, value: null };
+
+  let normalized = s;
+  // Treat naive date/datetime inputs uniformly as UTC across Node and Cloudflare Workers.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    normalized = `${s}T00:00:00.000Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/.test(s)) {
+    normalized = `${s.replace(" ", "T")}:00.000Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(s)) {
+    normalized = `${s.replace(" ", "T")}Z`;
+  }
+
+  const ms = Date.parse(normalized);
+  if (!Number.isFinite(ms)) return { ok: false };
+  return { ok: true, value: new Date(ms).toISOString() };
+}
+
+function mapAdSlotRow(r: AdSlotDbRow) {
+  return {
+    id: r.id,
+    placement: r.placement,
+    badge: r.badge,
+    title: r.title,
+    subtitle: r.subtitle,
+    targetUrl: r.target_url,
+    stationDomain: r.station_domain ?? null,
+    promoCode: r.promo_code ?? null,
+    ctaLabel: r.cta_label,
+    accent: r.accent,
+    priority: r.priority,
+    isActive: Boolean(r.is_active),
+    startsAt: r.starts_at ?? null,
+    endsAt: r.ends_at ?? null,
+    updatedAt: r.updated_at,
+  };
+}
+
+interface AdMutationData {
+  placement: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  target_url: string;
+  station_domain: string | null;
+  promo_code: string | null;
+  cta_label: string;
+  accent: string;
+  priority: number;
+  is_active: number;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+function parseAdMutationPayload(
+  body: Record<string, unknown>,
+  mode: "create" | "patch",
+  existing?: AdSlotDbRow,
+): { ok: true; data: AdMutationData } | { ok: false; error: string } {
+  const data: AdMutationData = existing
+    ? {
+        placement: existing.placement,
+        badge: existing.badge,
+        title: existing.title,
+        subtitle: existing.subtitle,
+        target_url: existing.target_url,
+        station_domain: existing.station_domain,
+        promo_code: existing.promo_code,
+        cta_label: existing.cta_label,
+        accent: existing.accent,
+        priority: existing.priority,
+        is_active: existing.is_active,
+        starts_at: existing.starts_at,
+        ends_at: existing.ends_at,
+      }
+    : {
+        placement: "hero_spotlight",
+        badge: "精选推荐",
+        title: "",
+        subtitle: "",
+        target_url: "",
+        station_domain: null,
+        promo_code: null,
+        cta_label: "立即查看",
+        accent: "blue",
+        priority: 100,
+        is_active: 1,
+        starts_at: null,
+        ends_at: null,
+      };
+
+  if (mode === "create" || ("title" in body && body.title !== undefined)) {
+    const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
+    if (!title) return { ok: false, error: "invalid_title" };
+    data.title = title;
+  }
+
+  if (mode === "create" || ("targetUrl" in body && body.targetUrl !== undefined)) {
+    const safeUrl = sanitizeAdTargetUrl(body.targetUrl);
+    if (!safeUrl) return { ok: false, error: "invalid_target_url" };
+    data.target_url = safeUrl;
+  }
+
+  if ("placement" in body && body.placement !== undefined) {
+    const p = typeof body.placement === "string" ? body.placement.trim() : "";
+    if (mode === "create" && (body.placement === null || p === "")) {
+      data.placement = "hero_spotlight";
+    } else if (!VALID_AD_PLACEMENTS.has(p)) {
+      return { ok: false, error: "invalid_placement" };
+    } else {
+      data.placement = p;
+    }
+  }
+
+  if ("badge" in body && body.badge !== undefined) {
+    data.badge = body.badge === null ? (mode === "create" ? "精选推荐" : "") : String(body.badge).trim().slice(0, 40);
+  }
+
+  if ("subtitle" in body && body.subtitle !== undefined) {
+    data.subtitle = body.subtitle === null ? "" : String(body.subtitle).trim().slice(0, 280);
+  }
+
+  if ("stationDomain" in body && body.stationDomain !== undefined) {
+    const dom = body.stationDomain === null ? "" : String(body.stationDomain).trim().toLowerCase().slice(0, 120);
+    data.station_domain = dom || null;
+  }
+
+  if ("promoCode" in body && body.promoCode !== undefined) {
+    const code = body.promoCode === null ? "" : String(body.promoCode).trim().slice(0, 48);
+    data.promo_code = code || null;
+  }
+
+  if ("ctaLabel" in body && body.ctaLabel !== undefined) {
+    const label = body.ctaLabel === null ? "" : String(body.ctaLabel).trim().slice(0, 40);
+    data.cta_label = label || "立即查看";
+  }
+
+  if ("accent" in body && body.accent !== undefined) {
+    const acc = typeof body.accent === "string" ? body.accent.trim() : "";
+    if (mode === "create" && (body.accent === null || acc === "")) {
+      data.accent = "blue";
+    } else if (!VALID_AD_ACCENTS.has(acc)) {
+      return { ok: false, error: "invalid_accent" };
+    } else {
+      data.accent = acc;
+    }
+  }
+
+  if ("priority" in body && body.priority !== undefined) {
+    if (mode === "create" && (body.priority === null || body.priority === "")) {
+      data.priority = 100;
+    } else if (body.priority === null || body.priority === "") {
+      return { ok: false, error: "invalid_priority" };
+    } else {
+      const n = Number(body.priority);
+      if (!Number.isFinite(n) || n < -9999 || n > 99999) {
+        return { ok: false, error: "invalid_priority" };
+      }
+      data.priority = Math.trunc(n);
+    }
+  }
+
+  if ("isActive" in body && body.isActive !== undefined) {
+    if (typeof body.isActive !== "boolean") {
+      return { ok: false, error: "invalid_is_active" };
+    }
+    data.is_active = body.isActive ? 1 : 0;
+  }
+
+  if ("startsAt" in body && body.startsAt !== undefined) {
+    const ts = parseOptionalAdTimestamp(body.startsAt);
+    if (!ts.ok) return { ok: false, error: "invalid_starts_at" };
+    data.starts_at = ts.value;
+  }
+
+  if ("endsAt" in body && body.endsAt !== undefined) {
+    const ts = parseOptionalAdTimestamp(body.endsAt);
+    if (!ts.ok) return { ok: false, error: "invalid_ends_at" };
+    data.ends_at = ts.value;
+  }
+
+  return { ok: true, data };
+}
+
+publicAdRoutes.get("/ads", async (c) => {
+  return cachedJson(c, 60, 300, async () => {
+    const db = c.env.DB;
+    const rawPlacement = (c.req.query("placement") || "").trim();
+    if (rawPlacement && !VALID_AD_PLACEMENTS.has(rawPlacement)) {
+      return { ok: true as const, slots: [] };
+    }
+
+    const nowIso = new Date().toISOString();
+    const where = [
+      "is_active = 1",
+      "(starts_at IS NULL OR starts_at = '' OR COALESCE(datetime(starts_at), starts_at) <= datetime(?))",
+      "(ends_at IS NULL OR ends_at = '' OR COALESCE(datetime(ends_at), ends_at) >= datetime(?))",
+    ];
+    const params: unknown[] = [nowIso, nowIso];
+    if (rawPlacement) {
+      where.push("placement = ?");
+      params.push(rawPlacement);
+    }
+
+    try {
+      const res = await db
+        .prepare(
+          `SELECT id, placement, badge, title, subtitle, target_url, station_domain,
+                  promo_code, cta_label, accent, priority, is_active, starts_at, ends_at, updated_at
+           FROM ad_slots
+           WHERE ${where.join(" AND ")}
+           ORDER BY priority ASC, id ASC`,
+        )
+        .bind(...params)
+        .all<AdSlotDbRow>();
+
+      return {
+        ok: true as const,
+        slots: (res.results ?? []).map(mapAdSlotRow),
+      };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "";
+      if (msg.includes("no such table")) {
+        return { ok: true as const, slots: [] };
+      }
+      throw e;
+    }
+  });
+});
 
 async function bumpDataVersion(db: D1Database): Promise<void> {
   const nowIso = new Date().toISOString();
@@ -576,4 +861,142 @@ adminRoutes.patch("/admin/quotes/anomaly", async (c) => {
 
   await bumpDataVersion(db);
   return c.json({ ok: true as const });
+});
+
+adminRoutes.get("/admin/ads", async (c) => {
+  const res = await c.env.DB.prepare(
+    `SELECT id, placement, badge, title, subtitle, target_url, station_domain,
+            promo_code, cta_label, accent, priority, is_active, starts_at, ends_at, updated_at
+     FROM ad_slots
+     ORDER BY placement ASC, priority ASC, id ASC`,
+  ).all<AdSlotDbRow>();
+
+  return c.json({
+    ok: true as const,
+    slots: (res.results ?? []).map(mapAdSlotRow),
+  });
+});
+
+adminRoutes.post("/admin/ads", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const parsed = parseAdMutationPayload(body, "create");
+  if (!parsed.ok) {
+    return c.json({ ok: false, error: parsed.error }, 400);
+  }
+
+  const d = parsed.data;
+  const nowIso = new Date().toISOString();
+  const db = c.env.DB;
+  const res = await db
+    .prepare(
+      `INSERT INTO ad_slots (
+         placement, badge, title, subtitle, target_url, station_domain,
+         promo_code, cta_label, accent, priority, is_active,
+         starts_at, ends_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      d.placement,
+      d.badge,
+      d.title,
+      d.subtitle,
+      d.target_url,
+      d.station_domain,
+      d.promo_code,
+      d.cta_label,
+      d.accent,
+      d.priority,
+      d.is_active,
+      d.starts_at,
+      d.ends_at,
+      nowIso,
+      nowIso,
+    )
+    .run();
+
+  const id = Number(res.meta.last_row_id || 0);
+  await bumpDataVersion(db);
+  return c.json({ ok: true as const, id }, 201);
+});
+
+adminRoutes.patch("/admin/ads/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "invalid_ad_id" }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const db = c.env.DB;
+  const existing = await db
+    .prepare(
+      `SELECT id, placement, badge, title, subtitle, target_url, station_domain,
+              promo_code, cta_label, accent, priority, is_active, starts_at, ends_at, updated_at
+       FROM ad_slots WHERE id = ? LIMIT 1`,
+    )
+    .bind(id)
+    .first<AdSlotDbRow>();
+  if (!existing) {
+    return c.json({ ok: false, error: "ad_not_found", id }, 404);
+  }
+
+  const parsed = parseAdMutationPayload(body, "patch", existing);
+  if (!parsed.ok) {
+    return c.json({ ok: false, error: parsed.error }, 400);
+  }
+
+  const d = parsed.data;
+  const nowIso = new Date().toISOString();
+  await db
+    .prepare(
+      `UPDATE ad_slots
+       SET placement = ?, badge = ?, title = ?, subtitle = ?, target_url = ?,
+           station_domain = ?, promo_code = ?, cta_label = ?, accent = ?,
+           priority = ?, is_active = ?, starts_at = ?, ends_at = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .bind(
+      d.placement,
+      d.badge,
+      d.title,
+      d.subtitle,
+      d.target_url,
+      d.station_domain,
+      d.promo_code,
+      d.cta_label,
+      d.accent,
+      d.priority,
+      d.is_active,
+      d.starts_at,
+      d.ends_at,
+      nowIso,
+      id,
+    )
+    .run();
+
+  await bumpDataVersion(db);
+  return c.json({ ok: true as const, id });
+});
+
+adminRoutes.delete("/admin/ads/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "invalid_ad_id" }, 400);
+  }
+
+  const db = c.env.DB;
+  const res = await db.prepare("DELETE FROM ad_slots WHERE id = ?").bind(id).run();
+  if (!res.meta.changes) {
+    return c.json({ ok: false, error: "ad_not_found", id }, 404);
+  }
+
+  await bumpDataVersion(db);
+  return c.json({ ok: true as const, id });
 });

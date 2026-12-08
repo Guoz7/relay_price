@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { stationMonogram } from "@relay/shared";
 
@@ -103,6 +104,7 @@ interface Props {
   hasCaveatGroups?: boolean;
   hasFree?: boolean;
   compact?: boolean;
+  domainSuffix?: ReactNode;
 }
 
 export function StationIdentity({
@@ -115,6 +117,7 @@ export function StationIdentity({
   hasCaveatGroups,
   hasFree = false,
   compact = false,
+  domainSuffix,
 }: Props) {
   const rating = getUnifiedRating(score, verifLevel, grade);
 
@@ -122,12 +125,58 @@ export function StationIdentity({
   if (groupCount != null && groupCount > 0) metaTipParts.push(`共 ${groupCount} 个渠道分组`);
   if (hasCaveatGroups) metaTipParts.push("含低价特惠或非常规渠道，下单前建议核对所选分组");
 
+  if (compact) {
+    return (
+      <div className="flex items-center gap-2 min-w-0">
+        <div
+          className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold ring-1 select-none ${AVATAR_STYLE[rating.tone]}`}
+        >
+          {stationMonogram(name, domain)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+            <Link
+              href={`/site/${encodeURIComponent(domain)}`}
+              className="truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+              title={name || domain}
+            >
+              {name || domain}
+            </Link>
+            <span
+              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-medium leading-none tnum ${RATING_BADGE_STYLE[rating.tone]}`}
+              title={rating.tooltip}
+            >
+              {rating.tone === "warn"
+                ? "预警"
+                : rating.tone === "verified"
+                  ? `★${rating.stars.toFixed(1)} 实测`
+                  : `★${rating.stars.toFixed(1)}`}
+            </span>
+            {hasFree && (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[2px] text-[10px] font-semibold leading-none text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
+                title="支持 0 元免费模型或注册体验金，建议先免费试跑"
+              >
+                免
+              </span>
+            )}
+          </div>
+          <div
+            className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-[15px] text-slate-400 dark:text-slate-500 min-w-0"
+            title={metaTipParts.join(" · ")}
+          >
+            <span className="font-mono truncate">{domain}</span>
+            {domainSuffix}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-center gap-3.5 min-w-0">
       <div
-        className={`flex shrink-0 items-center justify-center rounded-xl font-semibold ring-1 select-none ${
-          compact ? "h-9 w-9 text-[13px]" : "h-10 w-10 text-[14px]"
-        } ${AVATAR_STYLE[rating.tone]}`}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[14px] font-semibold ring-1 select-none ${AVATAR_STYLE[rating.tone]}`}
       >
         {stationMonogram(name, domain)}
       </div>
@@ -159,6 +208,7 @@ export function StationIdentity({
           title={metaTipParts.join(" · ")}
         >
           <span className="font-mono truncate">{domain}</span>
+          {domainSuffix}
         </div>
       </div>
     </div>

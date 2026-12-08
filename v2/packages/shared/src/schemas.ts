@@ -108,6 +108,40 @@ export const MarketResponseSchema = z.object({
     totalPages: z.number(),
   }),
   rows: z.array(MarketRowSchema),
+  marqueeStations: z
+    .array(
+      z.object({
+        domain: z.string(),
+        name: z.string(),
+        score: z.number(),
+        grade: z.string(),
+        verifLevel: z.string(),
+        uptime30d: z.number().nullable(),
+        medianMs: z.number().nullable(),
+        topupPrice: z.number().nullable(),
+        hasFree: z.boolean(),
+        modelCount: z.number(),
+        monthlyCny: z.number().nullable(),
+        savingsPct: z.number().nullable(),
+        inputCny: z.number().nullable(),
+        outputCny: z.number().nullable(),
+      }),
+    )
+    .optional(),
+  recentDeals: z
+    .array(
+      z.object({
+        stationDomain: z.string(),
+        stationName: z.string(),
+        modelSlug: z.string(),
+        modelName: z.string(),
+        oldInCny: z.number().nullable(),
+        newInCny: z.number().nullable(),
+        pctDelta: z.number().nullable(),
+        occurredAt: z.string(),
+      }),
+    )
+    .optional(),
   updatedAt: z.string().nullable(),
 });
 

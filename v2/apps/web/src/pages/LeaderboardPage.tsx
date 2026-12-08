@@ -33,6 +33,7 @@ const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口�
 
 type LeaderboardTier = "priced" | "verified" | "gateway" | "flagged";
 type SortDir = "asc" | "desc";
+type RowDensity = "compact" | "comfortable";
 
 const VALID_TIERS: readonly LeaderboardTier[] = ["priced", "verified", "gateway", "flagged"];
 
@@ -105,8 +106,28 @@ function LbSortBtn({
   );
 }
 
-function FlagshipPriceStack({ row, mode, tier }: { row: LeaderboardRow; mode: "month" | "token"; tier: LeaderboardTier }) {
+function FlagshipPriceStack({
+  row,
+  mode,
+  tier,
+  compact = true,
+}: {
+  row: LeaderboardRow;
+  mode: "month" | "token";
+  tier: LeaderboardTier;
+  compact?: boolean;
+}) {
   if (tier === "gateway" && !row.claude && !row.gpt && !row.deepseek) {
+    if (compact) {
+      return (
+        <div className="space-y-0.5 text-[11.5px] leading-tight">
+          <div className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            未公开标准价目接口
+          </div>
+          <div className="truncate text-[11px] text-slate-400">存活网关 · 需登录控制台查价</div>
+        </div>
+      );
+    }
     return (
       <div className="space-y-1 text-[12px]">
         <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -119,14 +140,83 @@ function FlagshipPriceStack({ row, mode, tier }: { row: LeaderboardRow; mode: "m
     );
   }
 
-  const items: Array<{ tag: string; q: LeaderboardQuote | null }> = [
-    { tag: "Claude", q: row.claude },
-    { tag: "GPT", q: row.gpt },
-    { tag: "DeepSeek", q: row.deepseek },
+  const items: Array<{ tag: string; shortTag: string; q: LeaderboardQuote | null }> = [
+    { tag: "Claude", shortTag: "C", q: row.claude },
+    { tag: "GPT", shortTag: "G", q: row.gpt },
+    { tag: "DeepSeek", shortTag: "DS", q: row.deepseek },
   ];
   const tp = row.topupPrice;
   const isDiscount = tp != null && tp <= 2.5;
   const isUltraLow = (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
+
+  if (compact) {
+    return (
+      <div className="tnum">
+        <div className="grid grid-cols-3 gap-1.5 text-[12px] leading-tight">
+          {items.map(({ tag, shortTag, q }) => (
+            <div
+              key={tag}
+              className="flex items-baseline gap-1 whitespace-nowrap"
+              title={
+                q
+                  ? mode === "month"
+                    ? `${tag} 月估花费 ${fmtMoney(q.mon)}`
+                    : `${tag} 输入 ${fmtMoney(q.inCny)} / 输出 ${fmtMoney(q.outCny)}（每百万 Token）`
+                  : `${tag} 暂无公开报价`
+              }
+            >
+              <span className="rounded bg-slate-100 px-1 py-0.2 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                {shortTag}
+              </span>
+              {q ? (
+                mode === "month" ? (
+                  <span className="font-semibold text-rose-600 dark:text-rose-400">{fmtMoney(q.mon)}</span>
+                ) : (
+                  <span className="text-[11.5px] font-semibold text-rose-600 dark:text-rose-400">
+                    {fmtMoney(q.inCny)}
+                    <span className="font-normal text-slate-400">/{fmtMoney(q.outCny)}</span>
+                  </span>
+                )
+              ) : (
+                <span className="text-[11.5px] text-slate-300 dark:text-slate-700">—</span>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] leading-tight">
+          {tp != null ? (
+            <span
+              className={
+                isDiscount
+                  ? "font-medium text-emerald-700 dark:text-emerald-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }
+              title={`每充值 ¥${Number(tp.toFixed(2))} 可获 $1 站内额度，已折算进上方月估`}
+            >
+              折算 ¥{Number(tp.toFixed(2))}≈$1{isDiscount ? "（折价）" : ""}
+            </span>
+          ) : (
+            <span className="text-slate-400">折算未公开</span>
+          )}
+          {isUltraLow ? (
+            <span
+              className="rounded bg-amber-50 px-1 py-0.2 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+              title="显著低于官网常规价，可能为特惠或非常规渠道，建议先 0 元或小额核对"
+            >
+              超低价·核对分组
+            </span>
+          ) : row.hasCaveatGroups ? (
+            <span
+              className="rounded bg-amber-50 px-1 py-0.2 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+              title="该站同时含低价特惠或非常规渠道，下单前请核对所选分组"
+            >
+              留意低价渠道
+            </span>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-1 tnum">
@@ -189,10 +279,12 @@ function UnifiedRatingCell({
   row,
   tier,
   onInspect,
+  compact = true,
 }: {
   row: LeaderboardRow;
   tier: LeaderboardTier;
   onInspect: (r: LeaderboardRow) => void;
+  compact?: boolean;
 }) {
   if (tier === "gateway") {
     return (
@@ -200,12 +292,14 @@ function UnifiedRatingCell({
         type="button"
         onClick={() => onInspect(row)}
         title="已探测为存活网关但暂未抓取到公开价目（点击查看巡检信号）"
-        className="group flex flex-col items-start gap-1 rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
+        className={`group rounded-lg text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70 ${
+          compact ? "inline-flex items-center gap-1.5 px-1.5 py-0.5" : "flex flex-col items-start gap-1 px-2 py-1"
+        }`}
       >
-        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
           <Radio className="h-3 w-3 text-emerald-500" /> 存活网关
         </span>
-        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 group-hover:text-blue-500">
+        <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-400 group-hover:text-blue-500">
           待验价 <Info className="h-3 w-3" />
         </span>
       </button>
@@ -218,12 +312,14 @@ function UnifiedRatingCell({
         type="button"
         onClick={() => onInspect(row)}
         title="该站已被风险隔离，点击查看 7 项公开信号"
-        className="group flex flex-col items-start gap-1 rounded-lg px-2 py-1 text-left transition-colors hover:bg-rose-50/70 dark:hover:bg-rose-950/30"
+        className={`group rounded-lg text-left transition-colors hover:bg-rose-50/70 dark:hover:bg-rose-950/30 ${
+          compact ? "inline-flex items-center gap-1.5 px-1.5 py-0.5" : "flex flex-col items-start gap-1 px-2 py-1"
+        }`}
       >
-        <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-[12px] font-semibold text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900">
-          <ShieldAlert className="h-3.5 w-3.5" /> 风险隔离
+        <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900">
+          <ShieldAlert className="h-3 w-3" /> 风险隔离
         </span>
-        <span className="text-[11px] text-slate-400">查看依据 ▸</span>
+        <span className="text-[11px] text-slate-400">依据 ▸</span>
       </button>
     );
   }
@@ -239,6 +335,35 @@ function UnifiedRatingCell({
           : ur.tone === "good"
             ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
             : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={() => onInspect(row)}
+        title={`${ur.tooltip}（点击查看 7 项打分依据）`}
+        className="group inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
+      >
+        {ur.tone === "warn" ? (
+          <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ${pillCls}`}>
+            {ur.label}
+            <Info className="h-3 w-3 opacity-60 group-hover:opacity-100" />
+          </span>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-0.5 tnum">
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+              <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">{ur.stars.toFixed(1)}</span>
+            </span>
+            <span className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${pillCls}`}>
+              {ur.label}
+            </span>
+            <Info className="h-3 w-3 text-slate-300 transition-colors group-hover:text-blue-500" />
+          </>
+        )}
+      </button>
+    );
+  }
 
   return (
     <button
@@ -268,7 +393,7 @@ function UnifiedRatingCell({
   );
 }
 
-function StabilityCell({ row }: { row: LeaderboardRow }) {
+function StabilityCell({ row, compact = true }: { row: LeaderboardRow; compact?: boolean }) {
   const isProbed = row.verifLevel === "L2+" || row.verifLevel === "L4+";
   const hasOutage = row.uptime30d != null && row.uptime30d < 95;
   const latencyMs = isProbed && row.verifTtftMs != null && row.verifTtftMs > 0 ? row.verifTtftMs : row.medianMs;
@@ -278,12 +403,16 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
   if (hasOutage || isSlow) {
     return (
       <div className="tnum">
-        <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-amber-600 dark:text-amber-400">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
+        <div
+          className={`inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400 ${
+            compact ? "text-[12.5px] leading-tight" : "text-[13px]"
+          }`}
+        >
+          <AlertTriangle className={compact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"} />
           <span>{hasOutage ? `近期掉线 ${Math.round(row.uptime30d!)}%` : `偏慢 ${secTxt}`}</span>
         </div>
-        <div className="mt-1 text-[12px] text-slate-500">
-          {isProbed ? "已测通 · 但响应偏慢" : "建议先 0 元或小额试跑"}
+        <div className={compact ? "mt-0.5 text-[11px] leading-tight text-slate-500" : "mt-1 text-[12px] text-slate-500"}>
+          {isProbed ? "已测通 · 响应偏慢" : "建议先 0 元或小额试跑"}
         </div>
       </div>
     );
@@ -291,11 +420,15 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
   if (isProbed) {
     return (
       <div className="tnum">
-        <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
-          <ShieldCheck className="h-4 w-4 shrink-0" />
+        <div
+          className={`inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 ${
+            compact ? "text-[12.5px] leading-tight" : "text-[13px]"
+          }`}
+        >
+          <ShieldCheck className={compact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"} />
           <span>{secTxt ? `${secTxt}出字` : "已实测可用"}</span>
         </div>
-        <div className="mt-1 text-[12px] text-slate-500">
+        <div className={compact ? "mt-0.5 text-[11px] leading-tight text-slate-500" : "mt-1 text-[12px] text-slate-500"}>
           {row.verifTps ? `约 ${row.verifTps} 字/秒` : "真实对话已测"}
           {row.uptime30d != null ? ` · 30天 ${Math.round(row.uptime30d)}%` : ""}
         </div>
@@ -304,23 +437,35 @@ function StabilityCell({ row }: { row: LeaderboardRow }) {
   }
   return (
     <div className="tnum">
-      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
+      <div
+        className={`flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200 ${
+          compact ? "text-[12.5px] leading-tight" : "text-[13px]"
+        }`}
+      >
         <span className="h-2 w-2 rounded-full bg-emerald-500" />
         <span>{row.uptime30d != null ? `30天 ${Math.round(row.uptime30d)}%` : "巡检在线"}</span>
       </div>
-      <div className="mt-1 text-[12px] text-slate-500">
+      <div className={compact ? "mt-0.5 text-[11px] leading-tight text-slate-500" : "mt-1 text-[12px] text-slate-500"}>
         {secTxt ? `${secTxt}响应` : "接口可达"} · 自动巡检
       </div>
     </div>
   );
 }
 
-function CacheRateCell({ row, tier }: { row: LeaderboardRow; tier: LeaderboardTier }) {
+function CacheRateCell({
+  row,
+  tier,
+  compact = true,
+}: {
+  row: LeaderboardRow;
+  tier: LeaderboardTier;
+  compact?: boolean;
+}) {
   if (tier === "gateway" && row.verifCacheRate == null && !row.cacheCoverage) {
     return (
-      <div className="text-[12px] text-slate-400">
+      <div className={`${compact ? "text-[11.5px] leading-tight" : "text-[12px]"} text-slate-400`}>
         <div>待验价</div>
-        <div className="mt-0.5 text-[11px] text-slate-300 dark:text-slate-600">未公开价目</div>
+        {!compact && <div className="mt-0.5 text-[11px] text-slate-300 dark:text-slate-600">未公开价目</div>}
       </div>
     );
   }
@@ -328,17 +473,23 @@ function CacheRateCell({ row, tier }: { row: LeaderboardRow; tier: LeaderboardTi
     const pct = Math.min(100, Math.max(0, Math.round(row.verifCacheRate * 100)));
     return (
       <div
-        className="w-[112px] tnum"
+        className={`${compact ? "w-[104px]" : "w-[112px]"} tnum`}
         title="真实多轮对话实测出的缓存命中率：长对话和写代码时重复上下文能省一大笔"
       >
-        <div className="flex items-center justify-between text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
+        <div
+          className={`flex items-center justify-between font-semibold text-emerald-700 dark:text-emerald-400 ${
+            compact ? "text-[12px] leading-tight" : "text-[13px]"
+          }`}
+        >
           <span>实测省钱</span>
           <span>{pct}%</span>
         </div>
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-950">
+        <div
+          className={`${compact ? "mt-1 h-1" : "mt-1.5 h-1.5"} w-full overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-950`}
+        >
           <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
         </div>
-        <div className="mt-1 text-[11.5px] text-emerald-600/80 dark:text-emerald-400/80">长对话实测命中</div>
+        {!compact && <div className="mt-1 text-[11.5px] text-emerald-600/80 dark:text-emerald-400/80">长对话实测命中</div>}
       </div>
     );
   }
@@ -347,32 +498,41 @@ function CacheRateCell({ row, tier }: { row: LeaderboardRow; tier: LeaderboardTi
     const pct = Math.min(100, Math.max(0, Math.round(cov)));
     return (
       <div
-        className="w-[112px] tnum"
+        className={`${compact ? "w-[104px]" : "w-[112px]"} tnum`}
         title={`该站公开价目中 ${pct}% 的常规模型标明了长对话缓存折扣价（暂未人工对话实测）`}
       >
-        <div className="flex items-center justify-between text-[13px] font-medium text-slate-700 dark:text-slate-200">
+        <div
+          className={`flex items-center justify-between font-medium text-slate-700 dark:text-slate-200 ${
+            compact ? "text-[12px] leading-tight" : "text-[13px]"
+          }`}
+        >
           <span>支持折扣</span>
           <span>{pct}%</span>
         </div>
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <div
+          className={`${compact ? "mt-1 h-1" : "mt-1.5 h-1.5"} w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800`}
+        >
           <div
             className={`h-full rounded-full ${pct >= 80 ? "bg-blue-500" : "bg-slate-400"}`}
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="mt-1 text-[11.5px] text-slate-400">标明缓存折扣</div>
+        {!compact && <div className="mt-1 text-[11.5px] text-slate-400">标明缓存折扣</div>}
       </div>
     );
   }
   return (
-    <div className="text-[12.5px] text-slate-400" title="该站公开价目未标明长对话缓存折扣">
+    <div
+      className={`${compact ? "text-[11.5px] leading-tight" : "text-[12.5px]"} text-slate-400`}
+      title="该站公开价目未标明长对话缓存折扣"
+    >
       <div>未标明</div>
-      <div className="mt-1 text-[11.5px] text-slate-300 dark:text-slate-600">无缓存折扣说明</div>
+      {!compact && <div className="mt-1 text-[11.5px] text-slate-300 dark:text-slate-600">无缓存折扣说明</div>}
     </div>
   );
 }
 
-function ScaleRankCell({ row }: { row: LeaderboardRow }) {
+function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?: boolean }) {
   const rank = row.trafficRank;
   if (rank != null && rank > 0) {
     const isHot = rank <= 200_000;
@@ -383,21 +543,34 @@ function ScaleRankCell({ row }: { row: LeaderboardRow }) {
         title={`全球独立访问热度排名 #${rank.toLocaleString()}（${fmtRank(rank)}）；中转站普遍不公开真实总用量，以此客观反映站点规模`}
       >
         <div
-          className={`inline-flex items-center gap-1 text-[13.5px] font-semibold ${
-            isHot ? "text-indigo-600 dark:text-indigo-400" : "text-slate-800 dark:text-slate-200"
-          }`}
+          className={`inline-flex items-center gap-1 font-semibold ${
+            compact ? "text-[12.5px] leading-tight" : "text-[13.5px]"
+          } ${isHot ? "text-indigo-600 dark:text-indigo-400" : "text-slate-800 dark:text-slate-200"}`}
         >
           {isHot && <Flame className="h-3.5 w-3.5 text-orange-500" />}
           <span>{label}</span>
         </div>
-        <div className="mt-1 text-[11.5px] text-slate-400">全网人气靠前</div>
+        <div className={compact ? "mt-0.5 text-[11px] leading-tight text-slate-400" : "mt-1 text-[11.5px] text-slate-400"}>
+          全网人气靠前
+        </div>
       </div>
     );
   }
   return (
-    <div className="text-[12.5px] text-slate-400" title="未进入全球百万访问榜，多为垂直小众或新站">
+    <div
+      className={`${compact ? "text-[12px] leading-tight" : "text-[12.5px]"} text-slate-400`}
+      title="未进入全球百万访问榜，多为垂直小众或新站"
+    >
       <div>专精小站</div>
-      <div className="mt-1 text-[11.5px] text-slate-300 dark:text-slate-600">小众或新站</div>
+      <div
+        className={
+          compact
+            ? "mt-0.5 text-[11px] leading-tight text-slate-300 dark:text-slate-600"
+            : "mt-1 text-[11.5px] text-slate-300 dark:text-slate-600"
+        }
+      >
+        小众或新站
+      </div>
     </div>
   );
 }
@@ -411,6 +584,8 @@ export function LeaderboardPage() {
   const [sort, setSort] = useState("recommend");
   const [dir, setDir] = useState<SortDir>("desc");
   const [pmode, setPmode] = useState<"month" | "token">("month");
+  const [density, setDensity] = useState<RowDensity>("compact");
+  const isCompact = density === "compact";
 
   // Multi-model price ceiling filters
   const [maxClaude, setMaxClaude] = useState("");
@@ -604,16 +779,16 @@ export function LeaderboardPage() {
         ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       <style>{`@keyframes rp-lb-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}`}</style>
 
-      {/* Unified Page Header + Dual-View Switcher (consistent with `/`) */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      {/* Unified High-Density Page Header + Dual-View Switcher (consistent with `/`) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
+          <h1 className="text-[20px] font-bold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
             全库站点横评 · 同屏对比 Claude / GPT / DeepSeek
           </h1>
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-slate-500 dark:text-slate-400">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-slate-500 dark:text-slate-400">
             <span>
               全库索引{" "}
               <b className="font-semibold text-slate-800 tnum dark:text-slate-200">
@@ -624,8 +799,8 @@ export function LeaderboardPage() {
             {data?.updatedAt && (
               <>
                 <span className="text-slate-300">·</span>
-                <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-emerald-700 dark:text-emerald-400">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   最近巡检 {formatRelativeTime(data.updatedAt)}
                 </span>
               </>
@@ -634,31 +809,31 @@ export function LeaderboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 text-[13px] dark:border-slate-800 dark:bg-slate-900">
+          <div className="inline-flex rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-[12.5px] dark:border-slate-800 dark:bg-slate-900">
             <Link
               href="/"
-              className="inline-flex items-center whitespace-nowrap rounded-lg px-3.5 py-1.5 font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+              className="inline-flex items-center whitespace-nowrap rounded-lg px-3 py-1.5 font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
             >
               按模型选站
             </Link>
             <Link
               href="/stations"
-              className="inline-flex items-center whitespace-nowrap rounded-lg bg-white px-3.5 py-1.5 font-semibold text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
+              className="inline-flex items-center whitespace-nowrap rounded-lg bg-white px-3 py-1.5 font-semibold text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
             >
               三旗舰横评
             </Link>
           </div>
           <Link
             href="/verify"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
           >
             <KeyRound className="h-3.5 w-3.5 text-slate-400" /> 测我的 Key
           </Link>
         </div>
       </div>
 
-      {/* Full-Corpus 22,320 Lifecycle Tier Tabs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="tablist" aria-label="全库站点生命周期分层">
+      {/* Compact Horizontal Lifecycle Tier Strip (4 Tiers Compressed) */}
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label="全库站点生命周期分层">
         {tierTabs.map((t) => {
           const isActive = tier === t.id;
           return (
@@ -668,47 +843,61 @@ export function LeaderboardPage() {
               role="tab"
               aria-selected={isActive}
               onClick={() => selectTier(t.id)}
-              className={`rounded-2xl border p-3.5 text-left transition-all ${
+              title={t.desc}
+              className={`flex flex-col justify-center rounded-xl border px-3 py-2 text-left transition-all ${
                 isActive
                   ? t.activeCls
                   : "border-slate-200/85 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
               }`}
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">{t.label}</span>
-                <span className={`text-[18px] font-semibold tnum ${t.tone}`}>{t.count}</span>
+              <div className="flex items-center justify-between gap-2 leading-tight">
+                <span className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">{t.label}</span>
+                <span className={`shrink-0 text-[15px] font-bold tnum ${t.tone}`}>{t.count}</span>
               </div>
-              <p className="mt-1 line-clamp-1 text-[11.5px] text-slate-500 dark:text-slate-400">{t.desc}</p>
+              <p className="mt-0.5 truncate text-[11px] leading-tight text-slate-500 dark:text-slate-400">{t.desc}</p>
             </button>
           );
         })}
       </div>
 
-      {/* Compact Calm Stat Strip */}
+      {/* Slim Stat Strip */}
       {data && (
-        <div className="flex flex-wrap items-center gap-2 text-[12.5px] tnum">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+        <div className="flex flex-wrap items-center gap-1.5 text-[12px] tnum">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             <Database className="h-3.5 w-3.5 text-blue-500" />
-            全库索引 <b className="font-semibold text-slate-900 dark:text-white">{(summary?.totalIndexed ?? summary?.totalStations ?? 0).toLocaleString()}</b> 站
+            全库索引{" "}
+            <b className="font-semibold text-slate-900 dark:text-white">
+              {(summary?.totalIndexed ?? summary?.totalStations ?? 0).toLocaleString()}
+            </b>{" "}
+            站
           </span>
-          <span className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            近30天稳定 <b className="font-semibold text-emerald-700 dark:text-emerald-400">{(summary?.stableCount ?? 0).toLocaleString()}</b>
+          <span className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            近30天稳定{" "}
+            <b className="font-semibold text-emerald-700 dark:text-emerald-400">
+              {(summary?.stableCount ?? 0).toLocaleString()}
+            </b>
           </span>
           <span
-            className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
             title="综合多方全球独立访问流量榜，客观反映站点规模"
           >
-            人气大站 <b className="font-semibold text-indigo-600 dark:text-indigo-400">{(summary?.rankedScaleCount ?? 0).toLocaleString()}</b>
+            人气大站{" "}
+            <b className="font-semibold text-indigo-600 dark:text-indigo-400">
+              {(summary?.rankedScaleCount ?? 0).toLocaleString()}
+            </b>
           </span>
           <span
-            className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
             title="公开价目或实测支持上下文缓存折扣"
           >
-            支持缓存省钱 <b className="font-semibold text-blue-600 dark:text-blue-400">{(summary?.cacheReadyCount ?? 0).toLocaleString()}</b>
+            支持缓存省钱{" "}
+            <b className="font-semibold text-blue-600 dark:text-blue-400">
+              {(summary?.cacheReadyCount ?? 0).toLocaleString()}
+            </b>
           </span>
           <Link
             href="/models"
-            className="ml-auto rounded-lg border border-blue-200/80 bg-blue-50/70 px-3 py-1.5 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+            className="ml-auto rounded-lg border border-blue-200/80 bg-blue-50/70 px-2.5 py-1 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
           >
             浏览全部模型库 ▸
           </Link>
@@ -716,16 +905,20 @@ export function LeaderboardPage() {
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Buyer Sort, Multi-Model Price Ceiling & Filter Toolbar */}
-        <div className="space-y-3 border-b border-slate-100 bg-slate-50/40 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950/40">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
+        {/* Buyer Sort, Multi-Model Price Ceiling, Filter & Row-Density Toolbar */}
+        <div
+          className={`border-b border-slate-100 bg-slate-50/40 dark:border-slate-800 dark:bg-slate-950/40 ${
+            isCompact ? "space-y-2 px-4 py-2.5" : "space-y-3 px-5 py-3.5"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="inline-flex flex-wrap rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] dark:bg-slate-800/80">
               {sortOptions.map(([k, lbl]) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => handleSort(k)}
-                  className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-all ${
                     sort === k
                       ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
                       : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -737,33 +930,67 @@ export function LeaderboardPage() {
               ))}
             </div>
 
-            {isPriceTier && (
-              <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[13px] dark:bg-slate-800/80">
+            <div className="flex flex-wrap items-center gap-2">
+              {isPriceTier && (
+                <div className="inline-flex rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] dark:bg-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => setPmode("month")}
+                    className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-all ${
+                      pmode === "month"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                        : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                    }`}
+                  >
+                    按月估算
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPmode("token")}
+                    title="按实际 Token 消耗计费（1 百万 Token ≈ 60 万汉字）"
+                    className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-all ${
+                      pmode === "token"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                        : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                    }`}
+                  >
+                    按量单价
+                  </button>
+                </div>
+              )}
+
+              {/* Compact / Comfortable Row Density Toggle (Default: Compact) */}
+              <div
+                className="inline-flex items-center rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] dark:bg-slate-800/80"
+                role="group"
+                aria-label="表格信息密度切换"
+              >
                 <button
                   type="button"
-                  onClick={() => setPmode("month")}
-                  className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
-                    pmode === "month"
-                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                  onClick={() => setDensity("compact")}
+                  title="高信息密度紧凑视图（默认，单行约 58–64px）"
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-all ${
+                    isCompact
+                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                   }`}
                 >
-                  按月估算
+                  紧凑
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPmode("token")}
-                  title="按实际 Token 消耗计费（1 百万 Token ≈ 60 万汉字）"
-                  className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-all ${
-                    pmode === "token"
-                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                  onClick={() => setDensity("comfortable")}
+                  title="宽松多行舒适视图"
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-all ${
+                    !isCompact
+                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                   }`}
                 >
-                  按量单价
+                  舒适
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* Multi-Model Price Ceiling Strip (Claude / GPT / DeepSeek / Topup) */}
@@ -849,12 +1076,12 @@ export function LeaderboardPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 text-[12.5px]">
             {isPriceTier ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <label
                   title="优先看支持上下文缓存折扣的站点，长对话和写代码时重复读取更省钱"
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <input
                     type="checkbox"
@@ -869,7 +1096,7 @@ export function LeaderboardPage() {
                 </label>
                 <label
                   title="兼容 Anthropic 协议，可直接接入 Claude Code / Cursor 写代码"
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <input
                     type="checkbox"
@@ -884,7 +1111,7 @@ export function LeaderboardPage() {
                 </label>
                 <label
                   title="隐藏低价噱头与非常规逆向渠道，只保留常规主力价站点"
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <input
                     type="checkbox"
@@ -897,7 +1124,7 @@ export function LeaderboardPage() {
                   />
                   常规主力价
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={onlyFree}
@@ -910,7 +1137,7 @@ export function LeaderboardPage() {
                   可免费试
                 </label>
                 {tier === "priced" && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                     <input
                       type="checkbox"
                       checked={onlyVerified}
@@ -925,14 +1152,14 @@ export function LeaderboardPage() {
                 )}
               </div>
             ) : (
-              <div className="text-[12.5px] font-medium text-slate-500 tnum dark:text-slate-400">
+              <div className="text-[12px] font-medium text-slate-500 tnum dark:text-slate-400">
                 当前分层共 {data ? data.pagination.total.toLocaleString() : "…"} 家站点
               </div>
             )}
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={q}
@@ -941,7 +1168,7 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="搜站名 / 域名…"
-                  className="w-44 rounded-lg border border-slate-200/90 bg-white py-1.5 pl-9 pr-3 text-[13px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  className="w-44 rounded-lg border border-slate-200/90 bg-white py-1 pl-8 pr-2.5 text-[12.5px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
 
@@ -956,7 +1183,7 @@ export function LeaderboardPage() {
                       )
                     }
                     title={`一键 4 窗同屏打开${quickLabelPrefix}注册与测 Key`}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-blue-700"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 font-medium text-white transition-colors hover:bg-blue-700"
                   >
                     <Grid2x2 className="h-3.5 w-3.5" />
                     {compare.length >= 2 ? `同屏开测 (${quickTargetSites.length})` : "4窗同屏开测"}
@@ -974,7 +1201,7 @@ export function LeaderboardPage() {
                       })
                     }
                     title="一键截取当前真实画面并加 RelayPrice Logo 水印（支持多窗真图拼图）"
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
                     <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图
                   </button>
@@ -1037,7 +1264,7 @@ export function LeaderboardPage() {
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-slate-200/80 bg-slate-50/50 text-[12px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
-                <th className="py-3 pl-5 pr-3">
+                <th className={isCompact ? "py-2 pl-4 pr-2.5" : "py-3 pl-5 pr-3"}>
                   <div className="flex items-center gap-1.5">
                     <span>站点</span>
                     <span className="text-slate-300 dark:text-slate-700">·</span>
@@ -1046,7 +1273,7 @@ export function LeaderboardPage() {
                     <span>评价</span>
                   </div>
                 </th>
-                <th className="px-3 py-3 whitespace-nowrap">
+                <th className={`${isCompact ? "px-2.5 py-2" : "px-3 py-3"} whitespace-nowrap`}>
                   <LbSortBtn
                     field="recommend"
                     label={tier === "gateway" ? "状态" : "推荐度"}
@@ -1056,7 +1283,7 @@ export function LeaderboardPage() {
                   />
                 </th>
                 <th
-                  className="px-3 py-3 whitespace-nowrap"
+                  className={`${isCompact ? "px-2.5 py-2" : "px-3 py-3"} whitespace-nowrap`}
                   title={
                     tier === "gateway"
                       ? "存活网关暂未公开标准价目"
@@ -1075,7 +1302,7 @@ export function LeaderboardPage() {
                     </div>
                   )}
                 </th>
-                <th className="px-3 py-3 whitespace-nowrap">
+                <th className={`${isCompact ? "px-2.5 py-2" : "px-3 py-3"} whitespace-nowrap`}>
                   {tier === "gateway" ? (
                     <span>30天在线 / 响应</span>
                   ) : (
@@ -1089,7 +1316,7 @@ export function LeaderboardPage() {
                     />
                   )}
                 </th>
-                <th className="px-3 py-3 whitespace-nowrap">
+                <th className={`${isCompact ? "px-2.5 py-2" : "px-3 py-3"} whitespace-nowrap`}>
                   {tier === "gateway" ? (
                     <span>缓存支持</span>
                   ) : (
@@ -1103,7 +1330,7 @@ export function LeaderboardPage() {
                     />
                   )}
                 </th>
-                <th className="px-3 py-3 whitespace-nowrap">
+                <th className={`${isCompact ? "px-2.5 py-2" : "px-3 py-3"} whitespace-nowrap`}>
                   <div className="inline-flex items-center gap-1">
                     <LbSortBtn
                       field="scale"
@@ -1116,7 +1343,9 @@ export function LeaderboardPage() {
                     <Info className="h-3.5 w-3.5 text-slate-400" />
                   </div>
                 </th>
-                <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">操作</th>
+                <th className={`${isCompact ? "py-2 pl-2.5 pr-4" : "py-3 pl-3 pr-5"} text-right whitespace-nowrap`}>
+                  操作
+                </th>
               </tr>
             </thead>
             <tbody
@@ -1160,10 +1389,12 @@ export function LeaderboardPage() {
                 return (
                   <tr key={row.domain} className="transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35">
                     {/* Col 1: Station + Model Count + Inline Reviews */}
-                    <td className="py-4 pl-5 pr-3 max-w-[270px]">
-                      <div className="flex items-start gap-3 min-w-0">
+                    <td className={isCompact ? "py-2 pl-4 pr-2.5 max-w-[265px]" : "py-4 pl-5 pr-3 max-w-[270px]"}>
+                      <div className={`flex min-w-0 ${isCompact ? "items-center gap-2.5" : "items-start gap-3"}`}>
                         <span
-                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[13px] font-semibold ring-1 ${
+                          className={`flex shrink-0 items-center justify-center font-semibold ring-1 ${
+                            isCompact ? "h-7 w-7 rounded-lg text-[11.5px]" : "mt-0.5 h-9 w-9 rounded-xl text-[13px]"
+                          } ${
                             tier === "flagged"
                               ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
                               : tier === "gateway"
@@ -1177,35 +1408,47 @@ export function LeaderboardPage() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <Link
                               href={`/site/${encodeURIComponent(row.domain)}`}
-                              className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                              className={`truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400 ${
+                                isCompact ? "text-[13.5px] leading-tight" : "text-[15px] leading-snug"
+                              }`}
                             >
                               {row.name || row.domain}
                             </Link>
                             {tier === "gateway" && (
-                              <span className="whitespace-nowrap rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                                 待验价
                               </span>
                             )}
                             {tier === "flagged" && (
-                              <span className="whitespace-nowrap rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                              <span className="whitespace-nowrap rounded bg-rose-50 px-1 py-0.2 text-[10px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                                 已隔离
                               </span>
                             )}
                             {tier !== "gateway" && row.hasAnthropic && (
                               <span
-                                className="whitespace-nowrap rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                className={`whitespace-nowrap rounded bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 ${
+                                  isCompact ? "px-1 py-0.2 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
+                                }`}
                                 title="支持 Claude Code / Cursor 等写代码客户端直连"
                               >
-                                写代码可用
+                                {isCompact ? "CC" : "写代码可用"}
                               </span>
                             )}
                             {tier !== "gateway" && row.hasFree && (
-                              <span className="whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                可免费试
+                              <span
+                                className={`whitespace-nowrap rounded bg-emerald-50 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ${
+                                  isCompact ? "px-1 py-0.2 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
+                                }`}
+                              >
+                                {isCompact ? "免" : "可免费试"}
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-slate-500">
+                          <div
+                            className={`flex flex-wrap items-center gap-x-1.5 gap-y-0 text-slate-500 ${
+                              isCompact ? "mt-0.5 text-[11.5px] leading-tight" : "mt-1 text-[12px]"
+                            }`}
+                          >
                             <span className="font-mono truncate max-w-[130px]">{row.domain}</span>
                             {row.modelCount > 0 && (
                               <>
@@ -1219,7 +1462,7 @@ export function LeaderboardPage() {
                             <button
                               type="button"
                               onClick={() => setReviewTarget({ domain: row.domain, name: row.name || row.domain })}
-                              className={`inline-flex items-center gap-1 transition-colors ${
+                              className={`inline-flex items-center gap-0.5 transition-colors ${
                                 rvCnt > 0
                                   ? "font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400"
                                   : "text-slate-400 hover:text-blue-600"
@@ -1234,82 +1477,98 @@ export function LeaderboardPage() {
                     </td>
 
                     {/* Col 2: Unified 5-Star Recommendation / Tier Status */}
-                    <td className="px-3 py-4 whitespace-nowrap">
-                      <UnifiedRatingCell row={row} tier={tier} onInspect={setInspectRow} />
+                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                      <UnifiedRatingCell row={row} tier={tier} onInspect={setInspectRow} compact={isCompact} />
                     </td>
 
                     {/* Col 3: Flagship CNY Price Stack / Gateway Status */}
-                    <td className="px-3 py-4 min-w-[215px] max-w-[260px]">
-                      <FlagshipPriceStack row={row} mode={pmode} tier={tier} />
+                    <td
+                      className={
+                        isCompact ? "px-2.5 py-2 min-w-[238px] max-w-[280px]" : "px-3 py-4 min-w-[215px] max-w-[260px]"
+                      }
+                    >
+                      <FlagshipPriceStack row={row} mode={pmode} tier={tier} compact={isCompact} />
                     </td>
 
                     {/* Col 4: Stability */}
-                    <td className="px-3 py-4 whitespace-nowrap">
-                      <StabilityCell row={row} />
+                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                      <StabilityCell row={row} compact={isCompact} />
                     </td>
 
                     {/* Col 5: Cache Savings */}
-                    <td className="px-3 py-4 whitespace-nowrap">
-                      <CacheRateCell row={row} tier={tier} />
+                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                      <CacheRateCell row={row} tier={tier} compact={isCompact} />
                     </td>
 
                     {/* Col 6: Scale / Popularity */}
-                    <td className="px-3 py-4 whitespace-nowrap">
-                      <ScaleRankCell row={row} />
+                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                      <ScaleRankCell row={row} compact={isCompact} />
                     </td>
 
                     {/* Col 7: Direct Actions */}
-                    <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
+                    <td className={`${isCompact ? "py-2 pl-2.5 pr-4" : "py-4 pl-3 pr-5"} text-right whitespace-nowrap`}>
                       {tier === "gateway" ? (
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => appStore.openMiniBrowser(row.domain, row.name || row.domain)}
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1.5 text-[12.5px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 ${
+                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                            }`}
                             title="小窗打开官网控制台查看实时价格"
                           >
-                            <ExternalLink className="h-3.5 w-3.5" /> 开窗查价
+                            <ExternalLink className="h-3 w-3" /> 开窗查价
                           </button>
                           <Link
                             href={`/site/${encodeURIComponent(row.domain)}`}
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-indigo-50/50 px-2.5 py-1.5 text-[12.5px] font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300"
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-indigo-50/50 font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300 ${
+                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                            }`}
                             title="提交实测充值汇率或控制台价格情报"
                           >
-                            <MessageSquarePlus className="h-3.5 w-3.5" /> 贡献情报
+                            <MessageSquarePlus className="h-3 w-3" /> 贡献情报
                           </Link>
                           <button
                             type="button"
                             onClick={() => appStore.openKeyTester(row.domain, row.name || row.domain)}
-                            className="whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
+                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                            }`}
                           >
                             测 Key
                           </button>
                         </div>
                       ) : (
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => appStore.openMiniBrowser(row.domain, row.name || row.domain)}
-                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg font-medium transition-colors ${
+                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                            } ${
                               workspaceTabs.some((t) => t.domain === row.domain)
                                 ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                                 : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
                             }`}
                           >
-                            <ExternalLink className="h-3.5 w-3.5" />{" "}
+                            <ExternalLink className="h-3 w-3" />{" "}
                             {workspaceTabs.some((t) => t.domain === row.domain) ? "观察中" : "开窗"}
                           </button>
                           <button
                             type="button"
                             onClick={() => appStore.openKeyTester(row.domain, row.name || row.domain)}
-                            className="whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
+                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                            }`}
                           >
                             测 Key
                           </button>
                           {tier === "flagged" ? (
                             <Link
                               href={`/site/${encodeURIComponent(row.domain)}`}
-                              className="whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[12.5px] font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                              className={`whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50/70 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300 ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                              }`}
                             >
                               查档案
                             </Link>
@@ -1317,7 +1576,9 @@ export function LeaderboardPage() {
                             <button
                               type="button"
                               onClick={() => appStore.toggleCompare(row.domain)}
-                              className={`whitespace-nowrap rounded-lg border px-2 py-1.5 text-[12.5px] font-medium transition-colors ${
+                              className={`whitespace-nowrap rounded-lg border font-medium transition-colors ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2 py-1.5 text-[12.5px]"
+                              } ${
                                 isCmp
                                   ? "border-blue-600 bg-blue-600 text-white"
                                   : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"

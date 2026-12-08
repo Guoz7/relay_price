@@ -3,6 +3,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Link } from "wouter";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -16,23 +18,32 @@ import {
   Link2,
   Lock,
   LogOut,
+  Megaphone,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Tag,
+  Trash2,
   Unlink,
   X,
 } from "lucide-react";
 import { fmtMoney, formatRelativeTime } from "@relay/shared";
 import {
+  createAdminAd,
+  deleteAdminAd,
   deleteAdminStationOverride,
+  fetchAdminAds,
   fetchAdminAnomalies,
   fetchAdminClusters,
   fetchAdminOverview,
   fetchAdminStations,
+  patchAdminAd,
   patchAdminQuoteAnomaly,
   patchAdminStation,
+  type AdSlotItem,
   type AdminAnomalyRow,
   type AdminClusterGroup,
   type AdminStationRow,
@@ -40,7 +51,588 @@ import {
 
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
-type AdminTab = "stations" | "clusters" | "anomalies";
+type AdminTab = "stations" | "clusters" | "anomalies" | "ads";
+type AdPlacementId = "hero_spotlight" | "inline_feed" | "marquee_featured";
+type AdAccentId = "blue" | "emerald" | "indigo" | "amber" | "slate";
+
+interface AdDraftForm {
+  placement: AdPlacementId;
+  badge: string;
+  title: string;
+  subtitle: string;
+  targetUrl: string;
+  stationDomain: string;
+  promoCode: string;
+  ctaLabel: string;
+  accent: AdAccentId;
+  priority: string;
+  isActive: boolean;
+  startsAt: string;
+  endsAt: string;
+}
+
+interface AdPlacementMeta {
+  id: AdPlacementId;
+  label: string;
+  shortLabel: string;
+  desc: string;
+}
+
+interface AdAccentMeta {
+  id: AdAccentId;
+  label: string;
+  dotCls: string;
+  cardCls: string;
+  badgeCls: string;
+  btnCls: string;
+}
+
+const AD_PLACEMENTS: readonly [AdPlacementMeta, ...AdPlacementMeta[]] = [
+  {
+    id: "hero_spotlight",
+    label: "首页顶部精选位 (hero_spotlight)",
+    shortLabel: "首页顶部精选位",
+    desc: "首页首屏顶部 3 列置顶商业卡片区（按优先级展示前 2 席激活位）",
+  },
+  {
+    id: "inline_feed",
+    label: "列表插屏赞助条 (inline_feed)",
+    shortLabel: "列表插屏赞助条",
+    desc: "穿插在首页主比价表第 5 行下方的原生赞助横条",
+  },
+  {
+    id: "marquee_featured",
+    label: "滚动推荐位 (marquee_featured)",
+    shortLabel: "滚动推荐位",
+    desc: "融入首页实时无限滚动多站卡片流的高亮推荐卡",
+  },
+];
+
+const AD_ACCENTS: readonly [AdAccentMeta, ...AdAccentMeta[]] = [
+  {
+    id: "blue",
+    label: "科技蓝 (blue)",
+    dotCls: "bg-blue-500",
+    cardCls:
+      "border-blue-200/90 bg-gradient-to-br from-blue-50/75 via-white to-white dark:border-blue-900/70 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900",
+    badgeCls: "bg-blue-100/90 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+    btnCls: "bg-blue-600 text-white hover:bg-blue-700",
+  },
+  {
+    id: "emerald",
+    label: "实测绿 (emerald)",
+    dotCls: "bg-emerald-500",
+    cardCls:
+      "border-emerald-200/90 bg-gradient-to-br from-emerald-50/75 via-white to-white dark:border-emerald-900/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900",
+    badgeCls: "bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+    btnCls: "bg-emerald-600 text-white hover:bg-emerald-700",
+  },
+  {
+    id: "indigo",
+    label: "深邃靛 (indigo)",
+    dotCls: "bg-indigo-500",
+    cardCls:
+      "border-indigo-200/90 bg-gradient-to-br from-indigo-50/75 via-white to-white dark:border-indigo-900/70 dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900",
+    badgeCls: "bg-indigo-100/90 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+    btnCls: "bg-indigo-600 text-white hover:bg-indigo-700",
+  },
+  {
+    id: "amber",
+    label: "暖金黄 (amber)",
+    dotCls: "bg-amber-500",
+    cardCls:
+      "border-amber-200/90 bg-gradient-to-br from-amber-50/80 via-white to-white dark:border-amber-900/70 dark:from-amber-950/40 dark:via-slate-900 dark:to-slate-900",
+    badgeCls: "bg-amber-100/90 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+    btnCls: "bg-amber-600 text-white hover:bg-amber-700",
+  },
+  {
+    id: "slate",
+    label: "极简灰 (slate)",
+    dotCls: "bg-slate-500",
+    cardCls:
+      "border-slate-200/90 bg-gradient-to-br from-slate-50/95 via-white to-white dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950",
+    badgeCls: "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    btnCls: "bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900",
+  },
+];
+
+const AD_BADGE_PRESETS = ["官方工具", "赞助推荐", "精选推荐", "广告位招租", "限时特惠", "实测合作"];
+
+function normalizePlacement(raw: string): AdPlacementId {
+  if (raw === "inline_feed" || raw === "marquee_featured") return raw;
+  return "hero_spotlight";
+}
+
+function normalizeAccent(raw: string): AdAccentId {
+  if (raw === "emerald" || raw === "indigo" || raw === "amber" || raw === "slate") return raw;
+  return "blue";
+}
+
+function getAdPlacementMeta(raw: string) {
+  return AD_PLACEMENTS.find((p) => p.id === raw) ?? AD_PLACEMENTS[0];
+}
+
+function getAdAccentMeta(raw: string) {
+  return AD_ACCENTS.find((a) => a.id === raw) ?? AD_ACCENTS[0];
+}
+
+function createDefaultAdDraft(): AdDraftForm {
+  return {
+    placement: "hero_spotlight",
+    badge: "赞助推荐",
+    title: "",
+    subtitle: "",
+    targetUrl: "",
+    stationDomain: "",
+    promoCode: "",
+    ctaLabel: "立即查看",
+    accent: "blue",
+    priority: "50",
+    isActive: true,
+    startsAt: "",
+    endsAt: "",
+  };
+}
+
+function adSlotToDraft(slot: AdSlotItem): AdDraftForm {
+  return {
+    placement: normalizePlacement(slot.placement),
+    badge: slot.badge || "精选推荐",
+    title: slot.title || "",
+    subtitle: slot.subtitle || "",
+    targetUrl: slot.targetUrl || "",
+    stationDomain: slot.stationDomain ?? "",
+    promoCode: slot.promoCode ?? "",
+    ctaLabel: slot.ctaLabel || "立即查看",
+    accent: normalizeAccent(slot.accent),
+    priority: String(slot.priority ?? 100),
+    isActive: Boolean(slot.isActive),
+    startsAt: slot.startsAt ?? "",
+    endsAt: slot.endsAt ?? "",
+  };
+}
+
+function isSafeAdTargetUrl(raw: string): boolean {
+  const u = raw.trim();
+  if (!u) return false;
+  if (u.startsWith("/") && !u.startsWith("//")) return true;
+  return /^https?:\/\/[^\s]+$/i.test(u);
+}
+
+function validateAndBuildAdPayload(
+  draft: AdDraftForm,
+): { ok: true; payload: Omit<AdSlotItem, "id" | "updatedAt"> } | { ok: false; error: string } {
+  const title = draft.title.trim();
+  if (!title) {
+    return { ok: false, error: "请填写广告位主标题" };
+  }
+  const targetUrl = draft.targetUrl.trim();
+  if (!isSafeAdTargetUrl(targetUrl)) {
+    return {
+      ok: false,
+      error: "跳转链接必须以 https://、http:// 或站内相对路径 / 开头（禁止 javascript: 等不安全协议）",
+    };
+  }
+  const parsedPriority = draft.priority.trim() === "" ? 100 : Math.round(Number(draft.priority.trim()));
+  if (!Number.isFinite(parsedPriority) || parsedPriority < 0 || parsedPriority > 99999) {
+    return { ok: false, error: "排序优先级必须为 0 ~ 99999 的有效整数（数值越小越靠前）" };
+  }
+  return {
+    ok: true,
+    payload: {
+      placement: draft.placement,
+      badge: draft.badge.trim() || "精选推荐",
+      title,
+      subtitle: draft.subtitle.trim(),
+      targetUrl,
+      stationDomain: draft.stationDomain.trim() ? draft.stationDomain.trim().toLowerCase() : null,
+      promoCode: draft.promoCode.trim() ? draft.promoCode.trim() : null,
+      ctaLabel: draft.ctaLabel.trim() || "立即查看",
+      accent: draft.accent,
+      priority: parsedPriority,
+      isActive: draft.isActive,
+      startsAt: draft.startsAt.trim() ? draft.startsAt.trim() : null,
+      endsAt: draft.endsAt.trim() ? draft.endsAt.trim() : null,
+    },
+  };
+}
+
+function AdSlotLivePreview({ draft }: { draft: AdDraftForm }) {
+  const accentMeta = getAdAccentMeta(draft.accent);
+  const placementMeta = getAdPlacementMeta(draft.placement);
+  const badgeText = draft.badge.trim() || "精选推荐";
+  const titleText = draft.title.trim() || "在此输入广告位主标题（如：高稳直连 Claude Code 专享站）";
+  const subText =
+    draft.subtitle.trim() || "在此输入单行或双行精炼卖点说明，前台严格标明赞助/合作身份，克制呈现不打扰比价";
+  const ctaText = draft.ctaLabel.trim() || "立即查看";
+  const promoText = draft.promoCode.trim();
+  const urlText = draft.targetUrl.trim() || "/stations";
+
+  return (
+    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 dark:border-slate-700 dark:bg-slate-950/60">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="font-bold text-slate-600 dark:text-slate-300">
+          实时卡片样式预览 · {placementMeta.shortLabel}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-slate-400 tnum">优先级 #{draft.priority || "100"}</span>
+          {!draft.isActive && (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+              当前停用 · 前台不展示
+            </span>
+          )}
+        </div>
+      </div>
+
+      {draft.placement === "hero_spotlight" && (
+        <div
+          className={`flex min-h-[106px] flex-col justify-between rounded-xl border p-3.5 shadow-xs transition-all ${accentMeta.cardCls} ${
+            !draft.isActive ? "opacity-65" : ""
+          }`}
+        >
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ${accentMeta.badgeCls}`}>
+                  {badgeText}
+                </span>
+                {promoText && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-amber-400/80 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                    <Tag className="h-2.5 w-2.5" /> {promoText}
+                  </span>
+                )}
+              </div>
+              {draft.stationDomain.trim() && (
+                <span className="font-mono text-[10.5px] text-slate-400">{draft.stationDomain.trim()}</span>
+              )}
+            </div>
+            <div className="mt-1.5 line-clamp-1 text-[13.5px] font-bold text-slate-900 dark:text-white">
+              {titleText}
+            </div>
+            <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-slate-600 dark:text-slate-300">
+              {subText}
+            </p>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="truncate font-mono text-[10.5px] text-slate-400">{urlText}</span>
+            <span className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold shadow-2xs ${accentMeta.btnCls}`}>
+              {ctaText} <ExternalLink className="h-2.5 w-2.5" />
+            </span>
+          </div>
+        </div>
+      )}
+
+      {draft.placement === "inline_feed" && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 shadow-2xs ${accentMeta.cardCls} ${
+            !draft.isActive ? "opacity-65" : ""
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-bold ${accentMeta.badgeCls}`}>
+                {badgeText}
+              </span>
+              <span className="truncate text-[13px] font-bold text-slate-900 dark:text-white">{titleText}</span>
+              {promoText && (
+                <span className="inline-flex items-center gap-1 rounded border border-dashed border-amber-400/80 bg-amber-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                  折扣码: {promoText}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 truncate text-[11.5px] text-slate-600 dark:text-slate-300">{subText}</div>
+          </div>
+          <span className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold ${accentMeta.btnCls}`}>
+            {ctaText} <ExternalLink className="h-3 w-3" />
+          </span>
+        </div>
+      )}
+
+      {draft.placement === "marquee_featured" && (
+        <div className="flex items-center justify-start">
+          <div
+            className={`flex h-[66px] w-[248px] flex-col justify-between rounded-xl border px-3 py-2 shadow-2xs ${accentMeta.cardCls} ${
+              !draft.isActive ? "opacity-65" : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="truncate text-[12.5px] font-bold text-slate-900 dark:text-white">{titleText}</span>
+              <span className={`shrink-0 rounded px-1.5 py-0.2 text-[10px] font-bold ${accentMeta.badgeCls}`}>
+                {badgeText}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1.5 text-[11px]">
+              <span className="truncate text-slate-600 dark:text-slate-300">
+                {promoText ? `码 ${promoText}` : subText}
+              </span>
+              <span className="shrink-0 font-semibold text-blue-600 dark:text-blue-400">{ctaText} ↗</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdSlotFormPanel({
+  mode,
+  draft,
+  onChange,
+  onSubmit,
+  onCancel,
+  isPending,
+}: {
+  mode: "create" | "edit";
+  draft: AdDraftForm;
+  onChange: (next: AdDraftForm) => void;
+  onSubmit: (e: FormEvent) => void;
+  onCancel: () => void;
+  isPending: boolean;
+}) {
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-blue-200/80 bg-blue-50/20 p-4 lg:grid-cols-12 dark:border-blue-900/60 dark:bg-slate-900/90"
+    >
+      <div className="space-y-3 text-xs lg:col-span-7">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">投放位置 (placement)</label>
+            <select
+              value={draft.placement}
+              onChange={(e) => onChange({ ...draft, placement: normalizePlacement(e.target.value) })}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            >
+              {AD_PLACEMENTS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">排序优先级 (越小越前)</label>
+            <input
+              type="number"
+              min={0}
+              max={99999}
+              step={1}
+              value={draft.priority}
+              onChange={(e) => onChange({ ...draft, priority: e.target.value })}
+              placeholder="100"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold tnum text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">启停状态 (isActive)</label>
+            <button
+              type="button"
+              onClick={() => onChange({ ...draft, isActive: !draft.isActive })}
+              className={`mt-1 flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                draft.isActive
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400"
+              }`}
+            >
+              <span>{draft.isActive ? "已启用 · 立即投放" : "已停用 · 暂不展示"}</span>
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${draft.isActive ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"}`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">角标文案 (badge)</label>
+            <input
+              type="text"
+              maxLength={24}
+              value={draft.badge}
+              onChange={(e) => onChange({ ...draft, badge: e.target.value })}
+              placeholder="如：赞助推荐 / 官方工具 / 广告位招租"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {AD_BADGE_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => onChange({ ...draft, badge: preset })}
+                  className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                    draft.badge === preset
+                      ? "bg-blue-600 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">配色主题 (accent)</label>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {AD_ACCENTS.map((ac) => (
+                <button
+                  key={ac.id}
+                  type="button"
+                  onClick={() => onChange({ ...draft, accent: ac.id })}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-semibold transition-all ${
+                    draft.accent === ac.id
+                      ? "border-blue-600 bg-white text-slate-900 ring-2 ring-blue-500/20 dark:border-blue-400 dark:bg-slate-900 dark:text-white"
+                      : "border-slate-200 bg-white/80 text-slate-600 hover:bg-white dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                  }`}
+                >
+                  <span className={`h-2.5 w-2.5 rounded-full ${ac.dotCls}`} />
+                  <span>{ac.id}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">
+              主标题 (title) <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              maxLength={80}
+              value={draft.title}
+              onChange={(e) => onChange({ ...draft, title: e.target.value })}
+              placeholder="如：高稳直连 Claude Code · 注册立享折上折"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">
+              跳转链接 (targetUrl) <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={draft.targetUrl}
+              onChange={(e) => onChange({ ...draft, targetUrl: e.target.value })}
+              placeholder="https://example.com 或站内路径 /site/example.com"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-bold text-slate-700 dark:text-slate-200">副标题说明 (subtitle)</label>
+          <input
+            type="text"
+            maxLength={160}
+            value={draft.subtitle}
+            onChange={(e) => onChange({ ...draft, subtitle: e.target.value })}
+            placeholder="一句话说明核心优势、实测表现或活动规则（建议 45 字以内）"
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">专属折扣码 (promoCode · 可选)</label>
+            <input
+              type="text"
+              maxLength={32}
+              value={draft.promoCode}
+              onChange={(e) => onChange({ ...draft, promoCode: e.target.value })}
+              placeholder="如：RELAY90（留空不展示）"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">CTA 按钮文案 (ctaLabel)</label>
+            <input
+              type="text"
+              maxLength={20}
+              value={draft.ctaLabel}
+              onChange={(e) => onChange({ ...draft, ctaLabel: e.target.value })}
+              placeholder="立即查看"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200">关联站点域名 (可选)</label>
+            <input
+              type="text"
+              value={draft.stationDomain}
+              onChange={(e) => onChange({ ...draft, stationDomain: e.target.value })}
+              placeholder="如 api.example.com"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block font-medium text-slate-500 dark:text-slate-400">
+              生效起始时间 (startsAt · 可选 ISO，留空立即生效)
+            </label>
+            <input
+              type="text"
+              value={draft.startsAt}
+              onChange={(e) => onChange({ ...draft, startsAt: e.target.value })}
+              placeholder="如 2026-12-08T00:00:00Z"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-[11.5px] text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-500 dark:text-slate-400">
+              自动下线时间 (endsAt · 可选 ISO，留空长期有效)
+            </label>
+            <input
+              type="text"
+              value={draft.endsAt}
+              onChange={(e) => onChange({ ...draft, endsAt: e.target.value })}
+              placeholder="如 2027-01-01T00:00:00Z"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-[11.5px] text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col justify-between gap-3 lg:col-span-5">
+        <AdSlotLivePreview draft={draft} />
+
+        <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3 text-[11.5px] leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+          <div className="font-semibold text-slate-700 dark:text-slate-200">投放位说明</div>
+          <p className="mt-0.5">{getAdPlacementMeta(draft.placement).desc}</p>
+          <p className="mt-1 text-[11px] text-slate-400">
+            保存后自动递增数据版本号刷新边缘缓存，前台页面无需重部署立即生效。
+          </p>
+        </div>
+
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            disabled={isPending}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+          >
+            <Check className="h-3.5 w-3.5" />
+            {isPending ? "正在保存…" : mode === "create" ? "创建并保存广告位" : "保存广告位修改"}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
 type StationTier = "all" | "priced" | "gateway" | "closed" | "flagged" | "overridden" | "unbound";
 
 const STATION_TIERS: Array<{ id: StationTier; label: string }> = [
@@ -258,6 +850,14 @@ export function AdminDataPage() {
   // Keep session-reviewed rows so operators can re-isolate with one click even after query refresh
   const [recentlyReviewed, setRecentlyReviewed] = useState<Record<string, AdminAnomalyRow>>({});
 
+  // Tab 4: Commercial Ad Slots State
+  const [adPlacementFilter, setAdPlacementFilter] = useState<"all" | AdPlacementId>("all");
+  const [isCreatingAd, setIsCreatingAd] = useState(false);
+  const [newAdDraft, setNewAdDraft] = useState<AdDraftForm>(createDefaultAdDraft);
+  const [editingAdId, setEditingAdId] = useState<number | null>(null);
+  const [editAdDraft, setEditAdDraft] = useState<AdDraftForm>(createDefaultAdDraft);
+  const [confirmDeleteAdId, setConfirmDeleteAdId] = useState<number | null>(null);
+
   useEffect(() => {
     const t = window.setTimeout(() => {
       const next = anomalyQInput.trim();
@@ -312,6 +912,9 @@ export function AdminDataPage() {
     setSecret("");
     setSecretInput("");
     setEditingRow(null);
+    setIsCreatingAd(false);
+    setEditingAdId(null);
+    setConfirmDeleteAdId(null);
     setGateError(null);
     queryClient.removeQueries({
       predicate: (q) => Array.isArray(q.queryKey) && String(q.queryKey[0] || "").startsWith("admin-"),
@@ -348,11 +951,97 @@ export function AdminDataPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Tab 4 Query (loaded once authenticated so Tab #4 badge always reflects live slot count)
+  const adsQ = useQuery({
+    queryKey: ["admin-ads", secret],
+    queryFn: () => fetchAdminAds(secret),
+    enabled: Boolean(secret) && overviewQ.isSuccess,
+    placeholderData: keepPreviousData,
+  });
+
   const invalidateAdminAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-stations"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-clusters"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-anomalies"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-ads"] });
+    void queryClient.invalidateQueries({ queryKey: ["public-ads"] });
+  };
+
+  const refreshAdsQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin-ads"] });
+    void queryClient.invalidateQueries({ queryKey: ["public-ads"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+  };
+
+  // Commercial Ad Slot Mutations
+  const createAdMut = useMutation({
+    mutationFn: (body: Omit<AdSlotItem, "id" | "updatedAt">) => createAdminAd(secret, body),
+    onSuccess: (res) => {
+      refreshAdsQueries();
+      setIsCreatingAd(false);
+      setNewAdDraft(createDefaultAdDraft());
+      notify("ok", `已创建商业广告位 #${res.id} 并刷新前台投放缓存`);
+    },
+    onError: (err) => {
+      notify("err", err instanceof Error ? err.message : "新增广告位失败");
+    },
+  });
+
+  const patchAdMut = useMutation({
+    mutationFn: (args: {
+      id: number;
+      body: Partial<Omit<AdSlotItem, "id" | "updatedAt">>;
+      closeInline?: boolean;
+      successMsg?: string;
+    }) => patchAdminAd(secret, args.id, args.body),
+    onSuccess: (_res, vars) => {
+      refreshAdsQueries();
+      if (vars.closeInline) setEditingAdId(null);
+      notify("ok", vars.successMsg || `已更新广告位 #${vars.id}`);
+    },
+    onError: (err) => {
+      notify("err", err instanceof Error ? err.message : "更新广告位失败");
+    },
+  });
+
+  const deleteAdMut = useMutation({
+    mutationFn: (id: number) => deleteAdminAd(secret, id),
+    onSuccess: (_res, id) => {
+      refreshAdsQueries();
+      if (editingAdId === id) setEditingAdId(null);
+      if (confirmDeleteAdId === id) setConfirmDeleteAdId(null);
+      notify("ok", `已删除广告位 #${id}`);
+    },
+    onError: (err) => {
+      notify("err", err instanceof Error ? err.message : "删除广告位失败");
+    },
+  });
+
+  const handleCreateAdSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const check = validateAndBuildAdPayload(newAdDraft);
+    if (!check.ok) {
+      notify("err", check.error);
+      return;
+    }
+    createAdMut.mutate(check.payload);
+  };
+
+  const handleEditAdSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (editingAdId == null) return;
+    const check = validateAndBuildAdPayload(editAdDraft);
+    if (!check.ok) {
+      notify("err", check.error);
+      return;
+    }
+    patchAdMut.mutate({
+      id: editingAdId,
+      body: check.payload,
+      closeInline: true,
+      successMsg: `已保存广告位 #${editingAdId}（${check.payload.title}）`,
+    });
   };
 
   // Station Patch Mutation
@@ -734,6 +1423,10 @@ export function AdminDataPage() {
   const anomalyRows = anomaliesQ.data?.rows ?? [];
   const anomalyPag = anomaliesQ.data?.pagination ?? { page: 1, pageSize: 50, total: 0, totalPages: 1 };
   const releasedList = Object.values(recentlyReviewed).filter((r) => r.is_anomaly === 0);
+  const adSlots: AdSlotItem[] = adsQ.data?.slots ?? [];
+  const activeAdCount = adSlots.filter((s) => s.isActive).length;
+  const filteredAdSlots =
+    adPlacementFilter === "all" ? adSlots : adSlots.filter((s) => s.placement === adPlacementFilter);
 
   return (
     <div className="space-y-5">
@@ -812,7 +1505,7 @@ export function AdminDataPage() {
         </div>
       </div>
 
-      {/* 3 Core Governance Tabs */}
+      {/* 4 Core Governance & Commercial Operations Tabs */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -861,6 +1554,22 @@ export function AdminDataPage() {
           异常报价审核
           <span className="rounded-full bg-black/10 px-1.5 py-0.2 text-[11px] tnum dark:bg-white/15">
             {counts.anomalyQuotes.toLocaleString("zh-CN")}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("ads")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "ads"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <Megaphone className="h-4 w-4" />
+          广告位管理
+          <span className="rounded-full bg-black/10 px-1.5 py-0.2 text-[11px] tnum dark:bg-white/15">
+            {adsQ.data ? adSlots.length : "…"}
           </span>
         </button>
       </div>
@@ -1504,6 +2213,363 @@ export function AdminDataPage() {
                     下一页 <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 4: COMMERCIAL AD SLOTS MANAGEMENT ================= */}
+      {activeTab === "ads" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAdPlacementFilter("all")}
+                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors tnum ${
+                    adPlacementFilter === "all"
+                      ? "bg-blue-600 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  全部席位 ({adSlots.length})
+                </button>
+                {AD_PLACEMENTS.map((p) => {
+                  const cnt = adSlots.filter((s) => s.placement === p.id).length;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setAdPlacementFilter(p.id)}
+                      className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors tnum ${
+                        adPlacementFilter === p.id
+                          ? "bg-blue-600 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      {p.shortLabel} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs text-slate-500 tnum dark:text-slate-400">
+                  生效中 <strong className="text-emerald-600 dark:text-emerald-400">{activeAdCount}</strong> · 已停用{" "}
+                  <strong className="text-slate-700 dark:text-slate-300">{adSlots.length - activeAdCount}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreatingAd((v) => !v);
+                    setEditingAdId(null);
+                    if (!isCreatingAd && adPlacementFilter !== "all") {
+                      setNewAdDraft((prev) => ({ ...prev, placement: adPlacementFilter }));
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-xs transition-colors ${
+                    isCreatingAd
+                      ? "border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      : "bg-blue-600 text-white hover:bg-blue-700"
+                  }`}
+                >
+                  {isCreatingAd ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                  {isCreatingAd ? "收起新增表单" : "+ 新增广告位"}
+                </button>
+              </div>
+            </div>
+
+            {isCreatingAd && (
+              <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                    新增商业推荐 / 赞助广告席位（保存后实时写入 D1 ad_slots）
+                  </span>
+                </div>
+                <AdSlotFormPanel
+                  mode="create"
+                  draft={newAdDraft}
+                  onChange={setNewAdDraft}
+                  onSubmit={handleCreateAdSubmit}
+                  onCancel={() => setIsCreatingAd(false)}
+                  isPending={createAdMut.isPending}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            {adsQ.isLoading ? (
+              <div className="py-16 text-center text-sm text-slate-400">正在加载商业广告位配置…</div>
+            ) : adsQ.isError ? (
+              <div className="py-16 text-center text-sm text-rose-600 dark:text-rose-400">
+                加载广告位失败：{adsQ.error instanceof Error ? adsQ.error.message : "请求异常"}
+              </div>
+            ) : filteredAdSlots.length === 0 ? (
+              <div className="py-16 text-center text-sm text-slate-500">
+                <div>当前位置下暂无广告位配置。</div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (adPlacementFilter !== "all") {
+                      setNewAdDraft((prev) => ({ ...prev, placement: adPlacementFilter }));
+                    }
+                    setIsCreatingAd(true);
+                  }}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-3.5 w-3.5" /> + 新增首个广告位
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/60 text-[11.5px] font-bold text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+                      <th className="py-2.5 pl-4 pr-3 whitespace-nowrap">优先级</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">投放位置 / 配色</th>
+                      <th className="px-3 py-2.5">角标 · 标题 / 副标</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">跳转链接 / 折扣码</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">启停开关</th>
+                      <th className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredAdSlots.map((slot) => {
+                      const isEditingThis = editingAdId === slot.id;
+                      const isConfirmingDelete = confirmDeleteAdId === slot.id;
+                      const pMeta = getAdPlacementMeta(slot.placement);
+                      const acMeta = getAdAccentMeta(slot.accent);
+                      const isExternal = /^https?:\/\//i.test(slot.targetUrl);
+
+                      return (
+                        <tr key={slot.id} className="align-top hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                          {isEditingThis ? (
+                            <td colSpan={6} className="p-4">
+                              <div className="mb-2.5 flex items-center justify-between">
+                                <span className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                                  正在行内编辑广告位 #{slot.id} · {slot.title}
+                                </span>
+                                <span className="font-mono text-[11px] text-slate-400">
+                                  上次更新：{slot.updatedAt || "—"}
+                                </span>
+                              </div>
+                              <AdSlotFormPanel
+                                mode="edit"
+                                draft={editAdDraft}
+                                onChange={setEditAdDraft}
+                                onSubmit={handleEditAdSubmit}
+                                onCancel={() => setEditingAdId(null)}
+                                isPending={patchAdMut.isPending}
+                              />
+                            </td>
+                          ) : (
+                            <>
+                              {/* Col 1: Priority + Quick Up/Down */}
+                              <td className="py-3 pl-4 pr-3 whitespace-nowrap tnum">
+                                <div className="inline-flex items-center gap-1">
+                                  <span className="inline-flex min-w-[36px] items-center justify-center rounded-lg bg-slate-100 px-2 py-1 font-mono text-[12px] font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                                    {slot.priority}
+                                  </span>
+                                  <div className="flex flex-col gap-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={patchAdMut.isPending || slot.priority <= 0}
+                                      onClick={() =>
+                                        patchAdMut.mutate({
+                                          id: slot.id,
+                                          body: { priority: Math.max(0, slot.priority - 10) },
+                                          successMsg: `广告位 #${slot.id} 优先级已调前至 ${Math.max(0, slot.priority - 10)}`,
+                                        })
+                                      }
+                                      title="上调优先级（数值 -10，排序更靠前）"
+                                      className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800 disabled:opacity-30 dark:hover:bg-slate-700 dark:hover:text-white"
+                                    >
+                                      <ArrowUp className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={patchAdMut.isPending}
+                                      onClick={() =>
+                                        patchAdMut.mutate({
+                                          id: slot.id,
+                                          body: { priority: slot.priority + 10 },
+                                          successMsg: `广告位 #${slot.id} 优先级已调后至 ${slot.priority + 10}`,
+                                        })
+                                      }
+                                      title="下调优先级（数值 +10，排序更靠后）"
+                                      className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800 disabled:opacity-30 dark:hover:bg-slate-700 dark:hover:text-white"
+                                    >
+                                      <ArrowDown className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="mt-0.5 font-mono text-[10.5px] text-slate-400">ID #{slot.id}</div>
+                              </td>
+
+                              {/* Col 2: Placement & Accent Theme */}
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="font-semibold text-slate-900 dark:text-white">{pMeta.shortLabel}</div>
+                                <div className="font-mono text-[10.5px] text-slate-400">{slot.placement}</div>
+                                <div className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-slate-200/80 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                                  <span className={`h-2 w-2 rounded-full ${acMeta.dotCls}`} />
+                                  <span>{slot.accent}</span>
+                                </div>
+                              </td>
+
+                              {/* Col 3: Badge + Title + Subtitle + CTA */}
+                              <td className="px-3 py-3 min-w-[260px] max-w-[380px]">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-bold ${acMeta.badgeCls}`}
+                                  >
+                                    {slot.badge}
+                                  </span>
+                                  <span className="text-[13px] font-bold text-slate-900 dark:text-white">
+                                    {slot.title}
+                                  </span>
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                    按钮: {slot.ctaLabel || "立即查看"}
+                                  </span>
+                                </div>
+                                {slot.subtitle && (
+                                  <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+                                    {slot.subtitle}
+                                  </p>
+                                )}
+                                {(slot.startsAt || slot.endsAt) && (
+                                  <div className="mt-1 font-mono text-[10.5px] text-slate-400">
+                                    档期：{slot.startsAt || "即刻"} ~ {slot.endsAt || "长期"}
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* Col 4: Target URL, Domain & Promo Code */}
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="flex items-center gap-1 font-mono text-[11.5px]">
+                                  {isExternal ? (
+                                    <a
+                                      href={slot.targetUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex max-w-[210px] items-center gap-1 truncate text-blue-600 hover:underline dark:text-blue-400"
+                                      title={slot.targetUrl}
+                                    >
+                                      <span className="truncate">{slot.targetUrl}</span>
+                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                    </a>
+                                  ) : (
+                                    <Link
+                                      href={slot.targetUrl}
+                                      className="inline-flex max-w-[210px] items-center gap-1 truncate text-blue-600 hover:underline dark:text-blue-400"
+                                      title={slot.targetUrl}
+                                    >
+                                      <span className="truncate">{slot.targetUrl}</span>
+                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                    </Link>
+                                  )}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  {slot.promoCode ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-amber-400/80 bg-amber-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                                      <Tag className="h-2.5 w-2.5" /> {slot.promoCode}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">无折扣码</span>
+                                  )}
+                                  {slot.stationDomain && (
+                                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                      {slot.stationDomain}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+
+                              {/* Col 5: One-Click Active Toggle */}
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={slot.isActive}
+                                  disabled={patchAdMut.isPending}
+                                  onClick={() =>
+                                    patchAdMut.mutate({
+                                      id: slot.id,
+                                      body: { isActive: !slot.isActive },
+                                      successMsg: slot.isActive
+                                        ? `已停用广告位 #${slot.id}（${slot.title}）`
+                                        : `已启用广告位 #${slot.id}（${slot.title}）`,
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition-colors disabled:opacity-50 ${
+                                    slot.isActive
+                                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                                      : "bg-slate-100 text-slate-500 ring-1 ring-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700"
+                                  }`}
+                                >
+                                  <span
+                                    className={`h-2 w-2 rounded-full ${
+                                      slot.isActive ? "bg-emerald-500" : "bg-slate-400 dark:bg-slate-500"
+                                    }`}
+                                  />
+                                  <span>{slot.isActive ? "启用中" : "已停用"}</span>
+                                </button>
+                              </td>
+
+                              {/* Col 6: Inline Edit & Delete */}
+                              <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsCreatingAd(false);
+                                      setConfirmDeleteAdId(null);
+                                      setEditingAdId(slot.id);
+                                      setEditAdDraft(adSlotToDraft(slot));
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600"
+                                  >
+                                    <Edit3 className="h-3 w-3" /> 编辑
+                                  </button>
+
+                                  {isConfirmingDelete ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={deleteAdMut.isPending}
+                                        onClick={() => deleteAdMut.mutate(slot.id)}
+                                        className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                                      >
+                                        确认删除
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteAdId(null)}
+                                        className="rounded-lg border border-slate-200 px-2 py-1.5 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:border-slate-700"
+                                      >
+                                        取消
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteAdId(slot.id)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 bg-rose-50/70 px-2.5 py-1.5 text-[11.5px] font-semibold text-rose-700 hover:bg-rose-600 hover:text-white dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600"
+                                    >
+                                      <Trash2 className="h-3 w-3" /> 删除
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

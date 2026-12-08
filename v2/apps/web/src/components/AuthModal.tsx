@@ -88,7 +88,12 @@ export function AuthModal() {
         appStore.setAuthModalOpen(false);
       }, 900);
     } catch (e2: unknown) {
-      setErr(e2 instanceof Error ? e2.message : "操作失败，请检查账号密码");
+      const raw = e2 instanceof Error ? e2.message : "";
+      if (!raw || raw === "internal_error" || /D1_ERROR|HTTP 500/i.test(raw)) {
+        setErr("云端同步服务暂时繁忙，请稍后重试（本机保存不受影响）");
+      } else {
+        setErr(raw);
+      }
     } finally {
       setBusy(false);
     }

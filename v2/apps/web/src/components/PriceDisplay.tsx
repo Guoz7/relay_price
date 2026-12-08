@@ -14,6 +14,13 @@ interface Props {
   groupCount?: number;
   expanded?: boolean;
   onToggleDetail?: () => void;
+  compact?: boolean;
+}
+
+function compactTenLabel(monthlyCny: number | null): string {
+  const raw = fmtTenBudget(monthlyCny);
+  if (!raw) return "";
+  return raw.replace("¥10约用", "¥10约").replace("个月", "月");
 }
 
 export function PriceDisplay({
@@ -30,6 +37,7 @@ export function PriceDisplay({
   groupCount,
   expanded = false,
   onToggleDetail,
+  compact = false,
 }: Props) {
   const isPerCall = kind === "call" || (callCny != null && monthlyCny == null && inputCny == null);
   const isFree = isPerCall
@@ -87,6 +95,129 @@ export function PriceDisplay({
           hasCache ? `；缓存读取 ${fmtMoney(cacheCny)}` : ""
         }`
       : "每 100 万 Token ≈ 60 万汉字";
+
+  if (compact) {
+    let compactPill = null;
+    if (isFree) {
+      compactPill = (
+        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[2px] text-[10.5px] font-medium leading-none text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+          免费
+        </span>
+      );
+    } else if (isPerCall) {
+      compactPill = (
+        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-indigo-50 px-1.5 py-[2px] text-[10.5px] font-medium leading-none text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+          按次
+        </span>
+      );
+    } else if (savingsPct != null) {
+      if (savingsPct > 0) {
+        compactPill = (
+          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[2px] text-[10.5px] font-medium leading-none text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+            省{Math.min(99, Math.round(savingsPct))}%
+          </span>
+        );
+      } else if (savingsPct === 0) {
+        compactPill = (
+          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100 px-1.5 py-[2px] text-[10.5px] font-medium leading-none text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            近官网
+          </span>
+        );
+      } else {
+        compactPill = (
+          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-rose-50 px-1.5 py-[2px] text-[10.5px] font-medium leading-none text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+            高{Math.abs(Math.round(savingsPct))}%
+          </span>
+        );
+      }
+    }
+
+    const compactDetailBtn = onToggleDetail ? (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleDetail();
+        }}
+        aria-expanded={expanded}
+        title={
+          groupCount && groupCount > 1
+            ? `展开单价拆解、全部 ${groupCount} 个分组报价与个人用量计算器`
+            : "展开单价拆解、官网对照与个人用量计算器"
+        }
+        className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10.5px] font-medium leading-tight transition-colors ${
+          expanded
+            ? "bg-blue-600 text-white hover:bg-blue-700"
+            : "bg-slate-100/90 text-slate-600 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
+        }`}
+      >
+        {expanded ? "收起▴" : "明细▾"}
+      </button>
+    ) : null;
+
+    const topupTag = hasTopup ? (
+      <span
+        className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-[1px] text-[10px] font-medium leading-tight ${
+          topupPrice! <= 2.5
+            ? "bg-emerald-50/90 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+            : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+        }`}
+        title={`充值折算：每充 ¥${Number(topupPrice!.toFixed(2))} 可获 $1 站内额度，已折算进展示价格`}
+      >
+        ¥{Number(topupPrice!.toFixed(2))}=$1
+      </span>
+    ) : null;
+
+    const callsForTen = isPerCall && callCny != null && callCny > 0 ? Math.floor(10 / callCny) : null;
+    const subPrimaryText = isPerCall
+      ? isFree
+        ? "0元按次"
+        : callsForTen != null && callsForTen > 0
+          ? `¥10约${callsForTen.toLocaleString()}次`
+          : "按次扣费"
+      : isFree
+        ? "0元免费用"
+        : compactTenLabel(monthlyCny) || (mode === "token" ? "每百万Token" : "按量扣费");
+
+    const mainNode = isPerCall ? (
+      <span className={`text-[14px] font-semibold leading-[18px] ${isFree ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+        {fmtMoney(callCny)}
+        <span className="text-[11px] font-normal text-slate-400">/次</span>
+      </span>
+    ) : mode === "token" ? (
+      <span className="text-[13.5px] font-semibold leading-[18px] text-rose-600 dark:text-rose-400">
+        {fmtMoney(inputCny)}
+        <span className="text-[11px] font-normal text-slate-400">/{fmtMoney(outputCny)}</span>
+      </span>
+    ) : isFree ? (
+      <span className="text-[14px] font-semibold leading-[18px] text-emerald-600 dark:text-emerald-400">
+        ¥0<span className="text-[11px] font-normal text-emerald-600/70 dark:text-emerald-400/70">/月</span>
+      </span>
+    ) : (
+      <span className="text-[14px] font-semibold leading-[18px] text-rose-600 dark:text-rose-400">
+        {fmtMoney(monthlyCny)}
+        <span className="text-[11px] font-normal text-slate-400">/月</span>
+      </span>
+    );
+
+    const tip = `${mode === "month" && !isPerCall ? "按每天约 50 轮日常对话估算；" : ""}${unitTip}${
+      showGroupBadge ? `；当前分组：${cleanGroup}` : ""
+    }`;
+
+    return (
+      <div className="tnum" title={tip}>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          {mainNode}
+          {compactPill}
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-[16px] text-slate-500 dark:text-slate-400">
+          <span className="font-medium text-slate-600 dark:text-slate-300">{subPrimaryText}</span>
+          {topupTag}
+          {compactDetailBtn}
+        </div>
+      </div>
+    );
+  }
 
   const microBadgesRow = hasMicroBadges ? (
     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] leading-tight">
