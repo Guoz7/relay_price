@@ -425,6 +425,208 @@ export function SiteDetailPage() {
         </section>
       </div>
 
+      {/* High-Density Deep Station Intelligence Strip (Payment, Onboarding, Modalities, Infra & Owner Cluster) */}
+      {(() => {
+        const dp = (station.deepProfile || {}) as Record<string, any>;
+        const eng = dp.engine || {};
+        const onb = dp.onboarding || {};
+        const bil = dp.billing || {};
+        const cap = dp.capabilities || {};
+        const inf = dp.infra || {};
+        const sup = dp.support || {};
+        const mods = cap.modalities || {};
+        const payLabels: Record<string, string> = {
+          alipay: "支付宝",
+          wechat: "微信",
+          wxpay: "微信",
+          stripe: "Stripe",
+          usdt: "USDT",
+          epay: "易支付",
+          card_shop: "发卡网",
+          paypal: "PayPal",
+        };
+        const payChips = ((bil.payMethods as string[]) || []).map((p) => payLabels[p.toLowerCase()] || p);
+        const cluster = inf.ownerCluster as { id?: string; count?: number; siblings?: string[]; signals?: string[] } | null | undefined;
+        const hasDeep = Boolean(
+          eng.version ||
+            payChips.length > 0 ||
+            (onb.oauth && onb.oauth.length > 0) ||
+            onb.checkinEnabled ||
+            bil.minTopup ||
+            sup.noticeExcerpt ||
+            cluster ||
+            inf.registrar ||
+            mods.image > 0 ||
+            mods.video > 0,
+        );
+        if (!hasDeep) return null;
+        return (
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">深度站点情报</h2>
+                {eng.system && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {eng.system}
+                    {eng.version ? ` ${eng.version}` : ""}
+                  </span>
+                )}
+                {cap.mainlandIpBlock && (
+                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                    ⚠ 限制大陆直连
+                  </span>
+                )}
+                {bil.quotaExpireEnabled && (
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                    ⚠ 额度会过期{bil.quotaExpireDays ? ` (${bil.quotaExpireDays}天)` : ""}
+                  </span>
+                )}
+              </div>
+              {cluster && cluster.count && cluster.count >= 2 && (
+                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  同源运营集群 · 关联 {cluster.count} 个站点
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-2 lg:grid-cols-4">
+              {/* Col 1: Onboarding & Perks */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-bold text-slate-500">注册门槛与福利</div>
+                <div className="flex flex-wrap gap-1">
+                  {onb.registerEnabled === true && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">开放注册</span>}
+                  {onb.registerEnabled === false && <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700">暂停注册</span>}
+                  {onb.checkinEnabled && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">每日签到</span>}
+                  {onb.affEnabled && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">邀请返佣</span>}
+                  {onb.emailVerif && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">需邮箱验证</span>}
+                  {onb.turnstile && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">人机校验</span>}
+                </div>
+                {Array.isArray(onb.oauth) && onb.oauth.length > 0 && (
+                  <div className="text-[11px] text-slate-500">快捷登录：{onb.oauth.join(" / ")}</div>
+                )}
+                {typeof onb.newUserQuota === "number" && onb.newUserQuota > 0 && (
+                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    新人赠送额度：${Number((onb.newUserQuota / 500000).toFixed(2))}
+                  </div>
+                )}
+              </div>
+
+              {/* Col 2: Payments & Billing */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-bold text-slate-500">支付方式与资金政策</div>
+                <div className="flex flex-wrap gap-1">
+                  {payChips.length > 0 ? (
+                    payChips.map((p) => (
+                      <span key={p} className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        {p}
+                      </span>
+                    ))
+                  ) : bil.payOnline ? (
+                    <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700">支持在线充值</span>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">支付渠道需登录查看</span>
+                  )}
+                  {bil.refundPolicy === "refundable" && (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700">支持退款</span>
+                  )}
+                  {bil.transferEnabled && (
+                    <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">支持转额度</span>
+                  )}
+                </div>
+                {bil.minTopup != null && <div className="text-[11px] text-slate-600 dark:text-slate-300 tnum">最低起充：{bil.minTopup}</div>}
+                {bil.stripeUnitPrice != null && <div className="text-[11px] text-slate-500 tnum">Stripe 单价：¥{bil.stripeUnitPrice}/$1</div>}
+                {bil.usdtRate != null && <div className="text-[11px] text-slate-500 tnum">USDT 汇率：{bil.usdtRate}</div>}
+              </div>
+
+              {/* Col 3: Modalities & Technical Capabilities */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-bold text-slate-500">多模态模型与接口能力</div>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 tnum">
+                  {mods.chat > 0 && <span>对话 {mods.chat}</span>}
+                  {mods.image > 0 && <span>· 生图 {mods.image}</span>}
+                  {mods.video > 0 && <span>· 视频 {mods.video}</span>}
+                  {mods.audio > 0 && <span>· 语音 {mods.audio}</span>}
+                  {mods.embedding > 0 && <span>· 向量 {mods.embedding}</span>}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {cap.cacheReadCov != null && (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tnum">
+                      缓存读 {cap.cacheReadCov}%
+                    </span>
+                  )}
+                  {cap.cacheWriteCov != null && cap.cacheWriteCov > 0 && (
+                    <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 tnum">
+                      缓存写 {cap.cacheWriteCov}%
+                    </span>
+                  )}
+                  {cap.webPlayground && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">网页试测</span>}
+                  {cap.uptimeKuma && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">自带状态页</span>}
+                </div>
+              </div>
+
+              {/* Col 4: Infra, Registration, Mirrors & Support */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-bold text-slate-500">建站底细与运维入口</div>
+                {inf.registrar && <div className="truncate text-[11px] text-slate-600 dark:text-slate-300" title={inf.registrar}>注册商：{inf.registrar}</div>}
+                {inf.expiresAt && <div className="text-[11px] text-slate-500 tnum">域名到期：{inf.expiresAt}</div>}
+                {Array.isArray(inf.mirrorDomains) && inf.mirrorDomains.length > 0 && (
+                  <div className="truncate text-[11px] text-slate-500">备用镜像：{inf.mirrorDomains.slice(0, 3).join(", ")}</div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] font-semibold">
+                  {station.docsUrl && (
+                    <a href={station.docsUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                      官方文档 ↗
+                    </a>
+                  )}
+                  {sup.statusPageUrl && (
+                    <a href={sup.statusPageUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-600 hover:underline">
+                      状态监控 ↗
+                    </a>
+                  )}
+                  {sup.telegramBot && <span className="text-slate-500">TG @{sup.telegramBot}</span>}
+                </div>
+              </div>
+            </div>
+
+            {/* Official Notice Excerpt & Same-Owner Cluster Expansion */}
+            {(sup.noticeExcerpt || (cluster && cluster.siblings && cluster.siblings.length > 0) || (Array.isArray(sup.policyTags) && sup.policyTags.length > 0)) && (
+              <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+                {Array.isArray(sup.policyTags) && sup.policyTags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-500">公告提取特征：</span>
+                    {sup.policyTags.map((t: string) => (
+                      <span key={t} className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {sup.noticeExcerpt && (
+                  <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600 dark:bg-slate-950/50 dark:text-slate-300">
+                    <strong className="text-slate-800 dark:text-slate-100">站内公开公告：</strong>
+                    {sup.noticeExcerpt}
+                  </p>
+                )}
+                {cluster && cluster.siblings && cluster.siblings.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-bold text-indigo-700 dark:text-indigo-300">同源运营关联站：</span>
+                    {cluster.siblings.slice(0, 6).map((sib) => (
+                      <Link
+                        key={sib}
+                        href={`/site/${encodeURIComponent(sib)}`}
+                        className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 hover:underline dark:bg-indigo-950/60 dark:text-indigo-300"
+                      >
+                        {sib}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* 3 Lazy-Loaded Clean Tabs */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-1 border-b border-slate-200 px-4 pt-2 dark:border-slate-800">

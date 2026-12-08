@@ -525,6 +525,27 @@ export function MiniBrowserModal() {
       );
     }
 
+    const dp = (st.deepProfile || {}) as Record<string, any>;
+    const bil = dp.billing || {};
+    const cap = dp.capabilities || {};
+    const inf = dp.infra || {};
+    const sup = dp.support || {};
+    if (Array.isArray(bil.payMethods) && bil.payMethods.length > 0) {
+      checks.push(`已知支付方式：${bil.payMethods.join(" / ")}${bil.minTopup ? `（起充 ${bil.minTopup}）` : ""}`);
+    }
+    if (bil.quotaExpireEnabled) {
+      checks.push(`注意额度有效期：该站开启了额度过期机制${bil.quotaExpireDays ? `（${bil.quotaExpireDays} 天）` : ""}，请按需充值`);
+    }
+    if (cap.mainlandIpBlock) {
+      checks.push("注意网络限制：公开配置显示限制大陆直连 IP，调用时请确认网络出口");
+    }
+    if (inf.ownerCluster && inf.ownerCluster.count >= 2) {
+      checks.push(`同源集群提示：与 ${inf.ownerCluster.siblings?.slice(0, 2).join("、")} 等共 ${inf.ownerCluster.count} 站共享运营信号`);
+    }
+    if (sup.noticeExcerpt) {
+      checks.push(`站内公告摘录：${String(sup.noticeExcerpt).slice(0, 72)}…`);
+    }
+
     if (isUnstable || isSlow) {
       return {
         tone: "bad" as const,

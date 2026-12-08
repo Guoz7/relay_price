@@ -189,7 +189,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const wSql = where.join(" AND ");
-    const [cntRow, rowsRes, summaryRow, metaRow] = await Promise.all([
+    const [cntRow, rowsRes, summaryRow, indexedRow, metaRow] = await Promise.all([
       db.prepare(`SELECT COUNT(*) AS cnt FROM stations s WHERE ${wSql}`).bind(...params).first<{ cnt: number }>(),
       db
         .prepare(
@@ -232,6 +232,9 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           cache_ready_cnt: number;
           stable_cnt: number;
         }>(),
+      db
+        .prepare("SELECT COUNT(*) AS cnt FROM stations WHERE status IN ('active', 'gateway')")
+        .first<{ cnt: number }>(),
       db.prepare("SELECT value FROM meta WHERE key = 'last_ingest_at'").first<{ value: string }>(),
     ]);
 
@@ -240,6 +243,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       ok: true as const,
       updatedAt: metaRow?.value ?? null,
       summary: {
+        totalIndexed: indexedRow?.cnt ?? summaryRow?.total_stations ?? total,
         totalStations: summaryRow?.total_stations ?? total,
         verifiedCount: summaryRow?.verified_cnt ?? 0,
         rankedScaleCount: summaryRow?.ranked_scale_cnt ?? 0,

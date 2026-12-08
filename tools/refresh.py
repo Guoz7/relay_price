@@ -283,12 +283,20 @@ def verify_gateway(
     pr_code = first_res.get("pricing_http")
     st_code = first_res.get("status_http")
     st_obj = first_res.get("status")
+    waf_fallback: dict[str, Any] | None = None
     if pr_code in (401, 403):
-        return {
-            "system": "new-api" if isinstance(st_obj, dict) else "waf-or-closed",
+        if isinstance(st_obj, dict) and any(k in st_obj for k in ("system_name", "version", "quota_per_unit", "price")):
+            return {
+                "system": "new-api",
+                "gateway_url": f"https://{domain}",
+                "http_status": pr_code,
+                "site_name": str(st_obj.get("system_name") or "")[:40] or None,
+            }
+        waf_fallback = {
+            "system": "waf-or-closed",
             "gateway_url": f"https://{domain}",
             "http_status": pr_code,
-            "site_name": str((st_obj or {}).get("system_name") or "")[:40] or None,
+            "site_name": None,
         }
     if st_code == 200 and isinstance(st_obj, dict) and any(k in st_obj for k in ("system_name", "version", "quota_per_unit", "price")):
         return {
@@ -330,7 +338,7 @@ def verify_gateway(
                     "http_status": mc,
                     "site_name": None,
                 }
-    return None
+    return waf_fallback
 
 
 def _session_fetch_pricing(

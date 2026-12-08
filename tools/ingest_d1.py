@@ -106,6 +106,28 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
 
     intel = psl.sanitize_intel(B.load_json(DATA / "intel.json", {}))
     contacts_map = CT.load_contacts(DATA)
+    deep_enrich_doc = B.load_json(DATA / "deep-enrichment.json", {})
+    deep_enrich_map = deep_enrich_doc.get("stations") if isinstance(deep_enrich_doc, dict) and isinstance(deep_enrich_doc.get("stations"), dict) else {}
+    owner_cluster_map: dict[str, dict[str, Any]] = {}
+    _oc_path = DATA / "ops" / "owner-clusters.csv"
+    if _oc_path.exists():
+        import csv as _csv
+        try:
+            with _oc_path.open("r", encoding="utf-8-sig", errors="replace") as _fh:
+                for _row in _csv.DictReader(_fh):
+                    cid = str(_row.get("cluster_id") or "").strip()
+                    doms_c = [x.strip().lower() for x in str(_row.get("domains") or "").split(";") if x.strip()]
+                    sigs_c = [x.strip() for x in str(_row.get("shared_signals") or "").split(";") if x.strip()]
+                    if cid and len(doms_c) >= 2:
+                        for _d in doms_c:
+                            owner_cluster_map[_d] = {
+                                "id": cid,
+                                "count": len(doms_c),
+                                "siblings": [x for x in doms_c if x != _d][:8],
+                                "signals": sigs_c[:5],
+                            }
+        except Exception:  # noqa: BLE001
+            pass
     probe_map = probes.load_probe_summary(DATA)
     verif_map = V.load_latest(DATA)
     for dom, st in stations.items():
@@ -355,8 +377,128 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
 
         q_rows = quotes_by_dom.get(dom, [])
         p_hash = _quote_hash(q_rows)
-        st_contact = contacts_map.get(dom) or {}
-        docs_url = st.get("docs_link") or ((st_contact.get("docs_urls") or [None])[0] if isinstance(st_contact, dict) else None)
+        st_contact = contacts_map.get(dom) if isinstance(contacts_map, dict) else {}
+        if not isinstance(st_contact, dict):
+            st_contact = {}
+        st_deep = deep_enrich_map.get(dom) if isinstance(deep_enrich_map, dict) else {}
+        if not isinstance(st_deep, dict):
+            st_deep = {}
+        raw_st = st.get("raw_status") if isinstance(st.get("raw_status"), dict) else {}
+        biz = st_contact.get("business") if isinstance(st_contact.get("business"), dict) else {}
+        docs_url = st.get("docs_link") or ((st_contact.get("docs_urls") or [None])[0] if isinstance(st_contact.get("docs_urls"), list) else None) or st_deep.get("doc_url")
+
+        # Build compact, rich deep_profile stored in station_details.contacts_json (zero schema break!)
+        oauth_list: list[str] = []
+        if st.get("linuxdo_oauth") or raw_st.get("linuxdo_oauth") or st_deep.get("linuxdo_oauth_enabled"):
+            tl = st.get("linuxdo_min_tl") or raw_st.get("linuxdo_min_tl")
+            oauth_list.append(f"Linux.do (TL{tl}+)" if isinstance(tl, int) and tl > 0 else "Linux.do")
+        if st.get("github_oauth") or raw_st.get("github_oauth"):
+            oauth_list.append("GitHub")
+        if st.get("telegram_oauth") or raw_st.get("telegram_oauth"):
+            oauth_list.append("Telegram")
+        if st.get("wechat_login") or raw_st.get("wechat_login"):
+            oauth_list.append("微信")
+        if st.get("discord_oauth") or raw_st.get("discord_oauth"):
+            oauth_list.append("Discord")
+        if st.get("oidc_enabled") or raw_st.get("oidc_enabled"):
+            oauth_list.append("OIDC")
+
+        pay_set: list[str] = []
+        for pm in list(st.get("payment_methods") or raw_st.get("payment_methods") or []) + list(biz.get("pay_methods") or []):
+            pm_s = str(pm or "").strip()
+            if pm_s and pm_s not in pay_set:
+                pay_set.append(pm_s)
+
+        # Modality breakdown across this station's unique models
+        mod_counts = {"chat": 0, "image": 0, "video": 0, "audio": 0, "embedding": 0}
+        seen_mod_slugs: set[str] = set()
+        for qr in q_rows:
+            ms = qr[1]
+            if ms in seen_mod_slugs:
+                continue
+            seen_mod_slugs.add(ms)
+            ml = ms.lower()
+            if any(k in ml for k in ("image", "flux", "dall-e", "midjourney", "mj-", "ideogram", "sd3", "seedream", "imagen")):
+                mod_counts["image"] += 1
+            elif any(k in ml for k in ("sora", "veo", "kling", "runway", "vidu", "minimax-h", "wan2", "seedance", "hailuo", "luma", "video")):
+                mod_counts["video"] += 1
+            elif any(k in ml for k in ("tts", "whisper", "audio", "suno", "speech", "realtime")):
+                mod_counts["audio"] += 1
+            elif any(k in ml for k in ("embed", "rerank", "bge-", "jina-")):
+                mod_counts["embedding"] += 1
+            else:
+                mod_counts["chat"] += 1
+
+        deep_profile: dict[str, Any] = {
+            "engine": {
+                "system": st.get("system") or st_deep.get("system") or "new-api",
+                "version": str(st.get("version") or raw_st.get("version") or "")[:32] or None,
+                "startTime": st.get("start_time") or raw_st.get("start_time"),
+            },
+            "onboarding": {
+                "registerEnabled": st.get("register_enabled") if st.get("register_enabled") is not None else biz.get("register_enabled"),
+                "selfUseMode": bool(st.get("self_use_mode_enabled")),
+                "emailVerif": bool(st.get("email_verification")),
+                "turnstile": bool(st.get("turnstile_check")),
+                "oauth": oauth_list,
+                "newUserQuota": st.get("quota_for_new_user") or raw_st.get("quota_for_new_user"),
+                "checkinEnabled": bool(st.get("checkin_enabled")),
+                "checkinQuota": st.get("checkin_quota"),
+                "affEnabled": bool(st.get("aff_enabled")),
+            },
+            "billing": {
+                "payOnline": st.get("pay_online") if st.get("pay_online") is not None else st.get("enable_online_topup"),
+                "payMethods": pay_set[:8],
+                "minTopup": st.get("min_topup"),
+                "stripeUnitPrice": st.get("stripe_unit_price"),
+                "usdtRate": st.get("custom_usdt_rate"),
+                "quotaExpireEnabled": bool(st.get("quota_expire_enabled")),
+                "quotaExpireDays": st.get("quota_expire_days"),
+                "refundPolicy": biz.get("refund_policy"),
+                "transferEnabled": bool(st.get("transfer_enabled")),
+                "shopUrls": [str(u)[:160] for u in (st_contact.get("shop_urls") or [])[:3]],
+            },
+            "capabilities": {
+                "drawing": bool(st.get("enable_drawing")),
+                "videoTask": bool(st.get("enable_task")),
+                "webPlayground": bool(st.get("web_playground")),
+                "uptimeKuma": bool(st.get("uptime_kuma_enabled") or st.get("uptime_kuma")),
+                "autoGroups": bool(st.get("auto_groups_enabled")),
+                "tokenFallback": bool(st.get("token_fallback_enabled")),
+                "logModelVisible": bool(st.get("log_model_mapping_visible")),
+                "mainlandIpBlock": bool(st.get("mainland_ip_block")),
+                "chats": list(st.get("chats") or [])[:8],
+                "modalities": mod_counts,
+                "cacheReadCov": st.get("cache_read_coverage"),
+                "cacheWriteCov": st.get("cache_write_coverage"),
+            },
+            "infra": {
+                "registrar": str(it.get("registrar") or "")[:64] or None,
+                "registeredAt": it.get("domain_registered_at"),
+                "expiresAt": it.get("domain_expires_at"),
+                "trancoRank": it.get("tranco_rank"),
+                "umbrellaRank": it.get("umbrella_rank"),
+                "majesticRank": it.get("majestic_rank"),
+                "majesticRefIps": it.get("majestic_ref_ips"),
+                "sharedHost": it.get("shared_host"),
+                "mirrorDomains": list(biz.get("mirror_domains") or [])[:6],
+                "ownerCluster": owner_cluster_map.get(dom),
+            },
+            "support": {
+                "docsUrls": [str(u)[:160] for u in (st_contact.get("docs_urls") or [])[:3]],
+                "statusPageUrl": st.get("status_page_url"),
+                "telegramBot": st.get("telegram_bot_name"),
+                "qqGroups": list(dict.fromkeys([str(x)[:32] for x in (st_contact.get("qq_groups") or [])] + [str(x)[:32] for x in (st_deep.get("qq_groups") or [])]))[:3],
+                "telegram": list(dict.fromkeys([str(x)[:80] for x in (st_contact.get("telegram") or [])] + [str(x)[:80] for x in (st_deep.get("telegram") or [])]))[:3],
+                "wechat": [str(x)[:48] for x in (st_contact.get("wechat") or [])[:2]],
+                "email": [str(x)[:80] for x in (st_contact.get("emails") or [])[:2]],
+                "noticeExcerpt": st_deep.get("notice_excerpt") or st_deep.get("home_excerpt") or None,
+                "aboutExcerpt": st_deep.get("about_excerpt") or None,
+                "footerExcerpt": st.get("footer_excerpt") or None,
+                "policyTags": list(st_deep.get("policy_tags") or [])[:8],
+                "lastAnnouncementAt": biz.get("last_announcement_at"),
+            },
+        }
 
         dims_compact = ",".join(str(int(round(d["score"]))) for d in dims)
 
@@ -437,28 +579,82 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             json.dumps(tgs[:12], ensure_ascii=False, separators=(",", ":")),
             json.dumps(groups, ensure_ascii=False, separators=(",", ":")),
             json.dumps(dims, ensure_ascii=False, separators=(",", ":")),
-            json.dumps({}, separators=(",", ":")),
+            json.dumps(deep_profile, ensure_ascii=False, separators=(",", ":")),
             str(st.get("server_address") or "")[:120] or None,
             str(docs_url or "")[:200] or None,
         ))
 
-    # Closed / unreachable stations (for /trust/ radar)
-    for dom, cst in list(closed_stations.items())[:500]:
+    # Verified closed-pricing / gateway relays (Sub2API, closed New-API, API gateways) + offline archive
+    # Index ALL verified gateways (no 500 cap!) so full 20,000+ catalog is searchable & inspectable!
+    for dom, cst in closed_stations.items():
         if dom in allowed_doms:
             continue
+        is_gw = bool(cst.get("gateway_ok"))
+        st_status = "gateway" if is_gw else "closed"
+        sys_n = str(cst.get("system") or ("sub2api" if is_gw else "closed"))
+        c_deep = deep_enrich_map.get(dom) if isinstance(deep_enrich_map, dict) else {}
+        if not isinstance(c_deep, dict):
+            c_deep = {}
+        c_contact = contacts_map.get(dom) if isinstance(contacts_map, dict) else {}
+        if not isinstance(c_contact, dict):
+            c_contact = {}
+        c_it = intel.get(dom) or {}
+        c_biz = c_contact.get("business") if isinstance(c_contact.get("business"), dict) else {}
+        gw_profile = {
+            "engine": {"system": sys_n, "version": None, "startTime": None},
+            "onboarding": {
+                "registerEnabled": c_deep.get("registration_enabled"),
+                "emailVerif": bool(c_deep.get("email_verify_enabled")),
+                "turnstile": bool(c_deep.get("turnstile_enabled")),
+                "oauth": (["Linux.do"] if c_deep.get("linuxdo_oauth_enabled") else []),
+            },
+            "billing": {
+                "payOnline": bool(c_deep.get("purchase_subscription_enabled")) if c_deep.get("purchase_subscription_enabled") is not None else None,
+                "payMethods": list(c_biz.get("pay_methods") or [])[:6],
+                "shopUrls": [str(u)[:160] for u in (c_contact.get("shop_urls") or [])[:2]],
+            },
+            "capabilities": {"modalities": {"chat": 0, "image": 0, "video": 0, "audio": 0, "embedding": 0}},
+            "infra": {
+                "registrar": str(c_it.get("registrar") or "")[:64] or None,
+                "registeredAt": c_it.get("domain_registered_at"),
+                "expiresAt": c_it.get("domain_expires_at"),
+                "trancoRank": c_it.get("tranco_rank"),
+                "ownerCluster": owner_cluster_map.get(dom),
+            },
+            "support": {
+                "docsUrls": list(dict.fromkeys(([str(c_deep["doc_url"])[:160]] if c_deep.get("doc_url") else []) + [str(u)[:160] for u in (c_contact.get("docs_urls") or [])]))[:3],
+                "qqGroups": list(dict.fromkeys([str(x)[:32] for x in (c_contact.get("qq_groups") or [])] + [str(x)[:32] for x in (c_deep.get("qq_groups") or [])]))[:3],
+                "telegram": list(dict.fromkeys([str(x)[:80] for x in (c_contact.get("telegram") or [])] + [str(x)[:80] for x in (c_deep.get("telegram") or [])]))[:3],
+                "noticeExcerpt": c_deep.get("notice_excerpt") or c_deep.get("home_excerpt") or c_deep.get("site_subtitle") or c_deep.get("contact_info") or None,
+                "aboutExcerpt": c_deep.get("about_excerpt") or None,
+                "policyTags": list(c_deep.get("policy_tags") or [])[:8],
+            },
+        }
+        gw_name = str(c_deep.get("site_name") or cst.get("display_name") or dom)[:64]
         stations_rows.append((
             dom,
-            str(cst.get("display_name") or dom)[:64],
-            0.0, "D", 0, "closed", 1,
-            str(cst.get("reason") or "连续失联/已关闭")[:120],
-            0.0, None, None, "xxxxxxxxxxxx",
-            None, None, 0, None, None, None,
+            gw_name,
+            0.0, "D" if not is_gw else "C", 0, st_status, 0 if is_gw else 1,
+            str(cst.get("last_error") or ("登录可见价格/网关站" if is_gw else "连续失联/已关闭"))[:120],
+            None if is_gw else 0.0, None, None, "............" if is_gw else "xxxxxxxxxxxx",
+            S.best_traffic_rank(intel.get(dom) or {}),
+            int(round(float((intel.get(dom) or {})["domain_age_days"]))) if _fin((intel.get(dom) or {}).get("domain_age_days")) else None,
+            100 if is_gw else 0, None, None, None,
             "L0", None, None, None, 0, 0, 0, 0, 0,
             0, None, None, None, None, None, None, None, None, None, None,
-            "0,0,0,0,0,0,0", "",
-            _iso_utc(cst.get("last_ok_at") or now_iso), now_iso,
+            "50,50,50,50,50,50,50" if is_gw else "0,0,0,0,0,0,0", "",
+            _iso_utc(cst.get("last_attempt_at") or now_iso), now_iso,
         ))
-        station_details_rows.append((dom, None, "[]", "[]", "[]", "[]", "{}", None, None))
+        station_details_rows.append((
+            dom,
+            "登录后查看详细价格与模型" if is_gw else None,
+            "[]",
+            json.dumps([sys_n, "登录见价网关"] if is_gw else ["已失联"], ensure_ascii=False, separators=(",", ":")),
+            "[]", "[]",
+            json.dumps(gw_profile, ensure_ascii=False, separators=(",", ":")),
+            str(cst.get("gateway_url") or "")[:120] or None,
+            str(c_deep.get("doc_url") or "")[:200] or None,
+        ))
 
     # Price changes (latest 2000)
     changes_rows: list[tuple[Any, ...]] = []

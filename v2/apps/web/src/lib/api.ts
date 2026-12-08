@@ -344,6 +344,7 @@ export interface LeaderboardResponse {
   ok: true;
   updatedAt?: string | null;
   summary: {
+    totalIndexed?: number;
     totalStations: number;
     verifiedCount: number;
     rankedScaleCount: number;

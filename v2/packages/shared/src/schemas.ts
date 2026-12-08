@@ -129,6 +129,7 @@ export const SiteDetailResponseSchema = z.object({
     tags: z.array(z.string()),
     groups: z.array(StationGroupSchema),
     dims: z.array(StationDimSchema),
+    deepProfile: z.record(z.any()).optional(),
     serverAddress: z.string().nullable(),
     docsUrl: z.string().nullable(),
     fetchedAt: z.string(),

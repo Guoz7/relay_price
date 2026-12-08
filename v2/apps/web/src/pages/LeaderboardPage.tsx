@@ -287,8 +287,13 @@ export function LeaderboardPage() {
         </div>
         {data && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs tnum">
+            {data.summary?.totalIndexed != null && data.summary.totalIndexed > data.summary.totalStations && (
+              <span className="rounded-lg border border-slate-900 bg-slate-900 px-2.5 py-1 font-bold text-white dark:border-blue-600 dark:bg-blue-600">
+                全网收录 <b>{data.summary.totalIndexed.toLocaleString()}</b> 站
+              </span>
+            )}
             <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold dark:border-slate-800 dark:bg-slate-900">
-              在榜 <b>{(data.summary?.totalStations ?? 0).toLocaleString()}</b> 站
+              公开比价 <b>{(data.summary?.totalStations ?? 0).toLocaleString()}</b> 站
             </span>
             <span className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
               30天稳定达标 <b>{(data.summary?.stableCount ?? 0).toLocaleString()}</b> 站

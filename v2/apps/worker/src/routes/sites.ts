@@ -38,6 +38,7 @@ interface StationRow {
   tags_json: string;
   groups_json: string;
   dims_json: string;
+  contacts_json: string;
   server_address: string | null;
   docs_url: string | null;
   fetched_at: string;
@@ -49,7 +50,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
     const db = c.env.DB;
     const st = await db
       .prepare(
-        `SELECT s.*, d.topup_note, d.endpoints_json, d.tags_json, d.groups_json, d.dims_json, d.server_address, d.docs_url
+        `SELECT s.*, d.topup_note, d.endpoints_json, d.tags_json, d.groups_json, d.dims_json, d.contacts_json, d.server_address, d.docs_url
          FROM stations s
          LEFT JOIN station_details d ON d.domain = s.domain
          WHERE s.domain = ? LIMIT 1`,
@@ -155,6 +156,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         tags: safeJsonParse<string[]>(st.tags_json, []),
         groups: safeJsonParse(st.groups_json, []),
         dims: safeJsonParse(st.dims_json, []),
+        deepProfile: safeJsonParse<Record<string, unknown>>(st.contacts_json, {}),
         serverAddress: st.server_address,
         docsUrl: st.docs_url,
         fetchedAt: st.fetched_at,
