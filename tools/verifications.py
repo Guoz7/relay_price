@@ -57,6 +57,12 @@ SOURCE_LABELS: dict[str, str] = {
     "routerhubs": "RouterHubs 监测",
     "veridrop": "Veridrop 检测",
     "aiapipk": "AIAPIPK 评测",
+    "tokenscanai": "TokenAPI Scan 红黑榜",
+    "relaypulse": "RelayPulse 真Token拨测",
+    "chunduai": "纯度AI 验真榜",
+    "aisuce": "Ai速测 评测榜",
+    "apijiance": "绿光API检测",
+    "welfare_hub": "公益站自动巡检",
     "helpaio": "HelpAIO 实测",
     "manual": "人工复核",
 }
@@ -678,6 +684,419 @@ def fetch_aiapipk_attestations(ua: str, timeout: float = 10.0) -> list[dict[str,
     return parse_aiapipk_board(doc)
 
 
+def parse_tokenscanai_stats(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
+    """Parse TokenAPI Scan public `/api/ranking/stats` automated detection ledger (strictly non-seed real runs)."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("data"), list):
+        return []
+    events: list[dict[str, Any]] = []
+    day_fallback = fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
+    for r in doc["data"]:
+        if not isinstance(r, dict):
+            continue
+        # Strictly exclude synthetic seed scores and tiny sample sizes
+        if r.get("seed_score_used"):
+            continue
+        total = int(r.get("total") or 0)
+        if total < 5:
+            continue
+        dom = norm_domain(str(r.get("homepage") or r.get("domain") or ""))
+        if not dom or "." not in dom:
+            continue
+        # Skip first-party official model vendors (reference baselines, not third-party relays)
+        note = str(r.get("note") or "")
+        if "官方参照基线" in note or dom in ("openai.com", "anthropic.com", "deepseek.com", "google.com", "ai.google.dev", "x.ai", "mistral.ai"):
+            continue
+        raw_rate = _fin_num(r.get("raw_pass_rate"))
+        if raw_rate is None:
+            raw_rate = _fin_num(r.get("pass_rate"))
+        if raw_rate is None:
+            continue
+        rate = max(0.0, min(1.0, raw_rate / 100.0))
+        dur = _fin_num(r.get("avg_duration"))
+        svc = str(r.get("service_status") or "").lower()
+        hc = r.get("health_check") if isinstance(r.get("health_check"), dict) else {}
+        ep_ok = hc.get("endpoint_reachable")
+
+        if svc in ("offline", "dead", "down") or ep_ok is False or rate < 0.60:
+            verdict = "downgraded" if rate < 0.40 else "suspect"
+        elif rate >= 0.92 and total >= 30 and str(r.get("confidence") or "").lower() == "high":
+            verdict = "verified_live"
+        elif rate >= 0.80:
+            verdict = "verified_live"
+        else:
+            verdict = "suspect"
+
+        last_det = str(r.get("last_detection") or "").strip()
+        day_ts = f"{last_det[:10]}T00:00:00+00:00" if len(last_det) >= 10 and last_det[4:5] == "-" else day_fallback
+        dur_txt = f"，平均延迟 {int(round(dur))}ms" if dur is not None and dur > 0 else ""
+        conf_lbl = str(r.get("confidence_label") or r.get("confidence") or "").strip()
+        summary = f"TokenAPI Scan 自动化巡检：通过率 {raw_rate:.1f}%（{total} 次样本{dur_txt}{'，' + conf_lbl if conf_lbl else ''}）"
+        events.append(make_event(
+            domain=dom,
+            verdict=verdict,
+            source_type="external_attestation",
+            source_name="tokenscanai",
+            verified_at=day_ts,
+            tier=f"external_{str(r.get('confidence') or 'auto').lower()}",
+            summary=summary,
+            metrics={
+                "pass_rate": round(rate, 4),
+                "uptime_24h": round(raw_rate, 2),
+                "samples": total,
+                "latency_ms": int(round(dur)) if dur is not None and dur > 0 else None,
+                "confidence": str(r.get("confidence") or "") or None,
+                "service_status": svc or None,
+            },
+            proof_url="https://tokenscanai.com/leaderboard",
+        ))
+    return events
+
+
+def fetch_tokenscanai_attestations(ua: str, timeout: float = 12.0) -> list[dict[str, Any]]:
+    """Read-only fetch of TokenAPI Scan public automated detection ledger."""
+    code, body, _ = R._get("https://tokenscanai.com/api/ranking/stats", ua, timeout)
+    if code != 200 or not body:
+        return []
+    try:
+        doc = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return []
+    return parse_tokenscanai_stats(doc)
+
+
+def parse_relaypulse_status(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
+    """Parse RelayPulse (`relaypulse.top/api/status?board=all`) real-token consumption probe ledger."""
+    if not isinstance(doc, dict):
+        return []
+    groups = doc.get("groups") or doc.get("data") or []
+    if not isinstance(groups, list):
+        return []
+    day_ts = fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
+    by_dom_best: dict[str, dict[str, Any]] = {}
+
+    for g in groups:
+        if not isinstance(g, dict):
+            continue
+        dom = norm_domain(str(g.get("probe_url") or g.get("provider_url") or ""))
+        if not dom or "." not in dom:
+            continue
+        layers = g.get("layers") if isinstance(g.get("layers"), list) else []
+        for lay in layers:
+            if not isinstance(lay, dict):
+                continue
+            tl = lay.get("timeline") if isinstance(lay.get("timeline"), list) else []
+            valid_avails = [float(b["availability"]) for b in tl if isinstance(b, dict) and isinstance(b.get("availability"), (int, float)) and float(b["availability"]) >= 0]
+            valid_lats = [float(b["latency"]) for b in tl if isinstance(b, dict) and isinstance(b.get("latency"), (int, float)) and float(b["latency"]) > 0]
+            cs = lay.get("current_status") if isinstance(lay.get("current_status"), dict) else {}
+            st_code = cs.get("status")
+            cur_lat = _fin_num(cs.get("latency"))
+            if not valid_avails and st_code in (None, -1):
+                continue
+            avail_pct = round(sum(valid_avails) / len(valid_avails), 2) if valid_avails else (100.0 if st_code == 1 else (50.0 if st_code == 2 else 0.0))
+            lat_ms = int(round(sum(valid_lats) / len(valid_lats))) if valid_lats else (int(round(cur_lat)) if cur_lat and cur_lat > 0 else None)
+            model = str(lay.get("request_model") or lay.get("model") or "")
+            samples = len(valid_avails) or 1
+            if avail_pct >= 95.0:
+                verdict = "authentic" if samples >= 12 else "verified_live"
+            elif avail_pct >= 75.0:
+                verdict = "verified_live"
+            elif avail_pct >= 40.0:
+                verdict = "suspect"
+            else:
+                verdict = "downgraded"
+            rec = {
+                "dom": dom,
+                "model": model,
+                "group": str(g.get("channel_name") or g.get("service") or ""),
+                "verdict": verdict,
+                "avail": avail_pct,
+                "lat": lat_ms,
+                "samples": samples,
+                "board": str(g.get("board") or "all"),
+            }
+            prev = by_dom_best.get(dom)
+            if not prev or (samples, avail_pct) > (prev["samples"], prev["avail"]):
+                by_dom_best[dom] = rec
+
+    events: list[dict[str, Any]] = []
+    for rec in by_dom_best.values():
+        lat_txt = f"，均延迟 {rec['lat']}ms" if rec["lat"] else ""
+        summary = f"RelayPulse 真Token拨测（{rec['model'] or '主力模型'}）：24h 可用率 {rec['avail']:.1f}%（{rec['samples']} 时段{lat_txt}）"
+        events.append(make_event(
+            domain=rec["dom"],
+            model=rec["model"],
+            group=rec["group"],
+            verdict=rec["verdict"],
+            source_type="external_attestation",
+            source_name="relaypulse",
+            verified_at=day_ts,
+            tier=f"external_{rec['board']}",
+            summary=summary,
+            metrics={
+                "uptime_24h": rec["avail"],
+                "latency_ms": rec["lat"],
+                "samples": rec["samples"],
+            },
+            proof_url="https://relaypulse.top/",
+        ))
+    return events
+
+
+def fetch_relaypulse_attestations(ua: str, timeout: float = 18.0) -> list[dict[str, Any]]:
+    code, body, _ = R._get("https://relaypulse.top/api/status?board=all", ua, timeout)
+    if code != 200 or not body:
+        return []
+    try:
+        doc = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return []
+    return parse_relaypulse_status(doc)
+
+
+def parse_chunduai_rank_html(page_html: str, fallback_ts: str = "") -> list[dict[str, Any]]:
+    """Parse 纯度AI (`chunduai.com/rank`) purity & authenticity leaderboard table."""
+    events: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    day_fallback = fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page_html, re.S | re.I):
+        m_host = re.search(r'href="/relay/([^"]+)"[^>]*>([^<]+)</a>', tr, re.I)
+        if not m_host:
+            continue
+        dom = norm_domain(m_host.group(2) or m_host.group(1))
+        if not dom or "." not in dom or dom in seen:
+            continue
+        seen.add(dom)
+        tds = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
+        if len(tds) < 5:
+            continue
+        grade = tds[1] if len(tds) > 1 else ""
+        score_m = re.search(r"(\d+(?:\.\d+)?)", tds[2] if len(tds) > 2 else "")
+        score_v = float(score_m.group(1)) if score_m else None
+        cnt_m = re.search(r"(\d+)", tds[3] if len(tds) > 3 else "")
+        cnt_v = int(cnt_m.group(1)) if cnt_m else None
+        v_txt = tds[4] if len(tds) > 4 else ""
+        dt_m = re.search(r'datetime="(\d{4}-\d{2}-\d{2})', tr)
+        ts = f"{dt_m.group(1)}T00:00:00+00:00" if dt_m else day_fallback
+        if "假" in v_txt or "伪" in v_txt or grade in ("F", "D"):
+            verdict = "fake" if "假" in v_txt else "downgraded"
+        elif "异常" in v_txt or "风险" in v_txt or grade == "C":
+            verdict = "suspect"
+        elif "通过" in v_txt and (score_v is None or score_v >= 90.0):
+            verdict = "authentic"
+        else:
+            verdict = "verified_live"
+        summary = f"纯度AI 验真评级 {grade or '-'}（中位纯度 {score_v if score_v is not None else '-'}，{cnt_v or 0} 次检测，结论：{v_txt or '通过'}）"
+        events.append(make_event(
+            domain=dom,
+            verdict=verdict,
+            source_type="external_attestation",
+            source_name="chunduai",
+            verified_at=ts,
+            tier="external_purity",
+            summary=summary,
+            metrics={
+                "purity_score": score_v,
+                "samples": cnt_v,
+                "grade": grade or None,
+            },
+            proof_url=f"https://chunduai.com/relay/{dom}",
+        ))
+    return events
+
+
+def fetch_chunduai_attestations(ua: str, timeout: float = 15.0) -> list[dict[str, Any]]:
+    code, body, _ = R._get("https://chunduai.com/rank", ua, timeout)
+    if code != 200 or not body:
+        return []
+    return parse_chunduai_rank_html(body.decode("utf-8", "replace"))
+
+
+def parse_aisuce_html(page_html: str, fallback_ts: str = "") -> list[dict[str, Any]]:
+    """Parse Ai速测 (`aisuce.cc`) capability/performance/consistency/TTFT leaderboard."""
+    events: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    day_ts = fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page_html, re.S | re.I):
+        m_host = re.search(r'<span class="host"[^>]*>([^<]+)</span>', tr, re.I)
+        if not m_host:
+            continue
+        dom = norm_domain(m_host.group(1))
+        if not dom or "." not in dom or dom in seen:
+            continue
+        seen.add(dom)
+        tds = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
+        if len(tds) < 8:
+            continue
+        sc_m = re.search(r"(\d+(?:\.\d+)?)", tds[2])
+        sc_v = float(sc_m.group(1)) if sc_m else None
+        has_risk = "有风险" in tds[2] or "异常" in tds[2]
+        lat_m = re.search(r"(\d+(?:\.\d+)?)\s*秒", tds[6])
+        ttft_m = re.search(r"(\d+(?:\.\d+)?)\s*秒", tds[7])
+        lat_ms = int(round(float(lat_m.group(1)) * 1000)) if lat_m else None
+        ttft_ms = int(round(float(ttft_m.group(1)) * 1000)) if ttft_m else None
+        best_model = tds[8] if len(tds) > 8 else ""
+        if sc_v is None:
+            continue
+        if sc_v < 50.0:
+            verdict = "downgraded"
+        elif has_risk or sc_v < 70.0:
+            verdict = "suspect"
+        else:
+            verdict = "verified_live"
+        summary = f"Ai速测综合 {sc_v:.1f} 分（{'有风险提示，' if has_risk else ''}最快首字 {ttft_ms/1000:.2f}s，均延迟 {lat_ms/1000:.2f}s）" if ttft_ms and lat_ms else f"Ai速测综合 {sc_v:.1f} 分"
+        events.append(make_event(
+            domain=dom,
+            model=best_model,
+            verdict=verdict,
+            source_type="external_attestation",
+            source_name="aisuce",
+            verified_at=day_ts,
+            tier="external_bench",
+            summary=summary,
+            metrics={
+                "bench_score": sc_v,
+                "ttft_ms": ttft_ms,
+                "latency_ms": lat_ms,
+            },
+            proof_url="https://aisuce.cc/",
+        ))
+    return events
+
+
+def fetch_aisuce_attestations(ua: str, timeout: float = 18.0) -> list[dict[str, Any]]:
+    code, body, _ = R._get("https://aisuce.cc/", ua, timeout)
+    if code != 200 or not body:
+        return []
+    return parse_aisuce_html(body.decode("utf-8", "replace"))
+
+
+def parse_apijiance_sites(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
+    """Parse 绿光API检测 (`apijiance.com/api/sites`) anti-shell & uptime telemetry."""
+    if not isinstance(doc, dict):
+        return []
+    data = doc.get("data") if isinstance(doc.get("data"), dict) else doc
+    cats = data.get("categories") if isinstance(data.get("categories"), list) else []
+    ts_raw = str(data.get("updatedAt") or fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00"))
+    day_ts = f"{ts_raw[:10]}T00:00:00+00:00" if len(ts_raw) >= 10 and ts_raw[4:5] == "-" else norm_iso(ts_raw)
+    events: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for cat in cats:
+        if not isinstance(cat, dict):
+            continue
+        model = str(cat.get("model") or "")
+        for s in cat.get("sites") or []:
+            if not isinstance(s, dict):
+                continue
+            dom = norm_domain(str(s.get("affiliateUrl") or s.get("url") or s.get("domain") or ""))
+            if not dom or "." not in dom:
+                continue
+            key = (dom, model)
+            if key in seen:
+                continue
+            seen.add(key)
+            up_m = re.search(r"(\d+(?:\.\d+)?)", str(s.get("uptime") or ""))
+            up_v = float(up_m.group(1)) if up_m else None
+            lat_m = re.search(r"(\d+(?:\.\d+)?)\s*(ms|s)", str(s.get("latency") or ""), re.I)
+            lat_ms = None
+            if lat_m:
+                lv = float(lat_m.group(1))
+                lat_ms = int(round(lv if lat_m.group(2).lower() == "ms" else lv * 1000))
+            fake_txt = str(s.get("fakeRate") or "")
+            st_txt = str(s.get("status") or "").lower()
+            if st_txt in ("offline", "down") or (up_v is not None and up_v < 70.0):
+                verdict = "downgraded"
+            elif any(k in fake_txt for k in ("高", "严重", "套壳", "掺水")):
+                verdict = "suspect"
+            elif up_v is not None and up_v >= 95.0:
+                verdict = "verified_live"
+            else:
+                verdict = "suspect"
+            summary = f"绿光检测（{model or '主力'}）：在线 {up_v if up_v is not None else '-'}%，套壳评估「{fake_txt or '正常'}」" + (f"，延迟 {lat_ms/1000:.1f}s" if lat_ms else "")
+            events.append(make_event(
+                domain=dom,
+                model=model,
+                group=str(s.get("group") or ""),
+                verdict=verdict,
+                source_type="external_attestation",
+                source_name="apijiance",
+                verified_at=day_ts,
+                tier="external_antishell",
+                summary=summary,
+                metrics={"uptime_24h": up_v, "latency_ms": lat_ms},
+                proof_url="https://apijiance.com/",
+            ))
+    return events
+
+
+def fetch_apijiance_attestations(ua: str, timeout: float = 12.0) -> list[dict[str, Any]]:
+    code, body, _ = R._get("https://apijiance.com/api/sites", ua, timeout)
+    if code != 200 or not body:
+        return []
+    try:
+        doc = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return []
+    return parse_apijiance_sites(doc)
+
+
+def fetch_welfare_hub_attestations(ua: str, timeout: float = 12.0) -> list[dict[str, Any]]:
+    """Fetch auto-probed Chinese AI welfare / 公益站 live status feeds (wynx1123 + panxunying)."""
+    events: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    repos = [
+        ("https://raw.githubusercontent.com/wynx1123/ai-welfare-hub/main/data/sites.json",
+         "https://raw.githubusercontent.com/wynx1123/ai-welfare-hub/main/data/live.json",
+         "https://github.com/wynx1123/ai-welfare-hub"),
+        ("https://raw.githubusercontent.com/panxunying/ai-coding-welfare/main/data/sites.json",
+         "https://raw.githubusercontent.com/panxunying/ai-coding-welfare/main/data/live.json",
+         "https://github.com/panxunying/ai-coding-welfare"),
+    ]
+    for s_url, l_url, proof in repos:
+        c1, b1, _ = R._get(s_url, ua, timeout)
+        c2, b2, _ = R._get(l_url, ua, timeout)
+        if c1 != 200 or c2 != 200 or not b1 or not b2:
+            continue
+        try:
+            sd = json.loads(b1.decode("utf-8", "replace"))
+            ld = json.loads(b2.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        s_list = sd.get("sites") if isinstance(sd, dict) else (sd if isinstance(sd, list) else [])
+        id_to_dom: dict[str, str] = {}
+        for s in s_list or []:
+            if isinstance(s, dict) and s.get("id"):
+                d = norm_domain(str(s.get("signupUrl") or s.get("url") or s.get("apiUrl") or s.get("baseUrl") or ""))
+                if d and "." in d:
+                    id_to_dom[str(s["id"])] = d
+        l_list = ld.get("sites") if isinstance(ld, dict) else (ld if isinstance(ld, list) else [])
+        for r in l_list or []:
+            if not isinstance(r, dict):
+                continue
+            sid = str(r.get("id") or "")
+            dom = id_to_dom.get(sid) or norm_domain(str(r.get("url") or ""))
+            if not dom or "." not in dom or dom in seen:
+                continue
+            seen.add(dom)
+            api_ok = bool(r.get("apiOk") or r.get("online"))
+            lat = _fin_num(r.get("latencyMs"))
+            ts_raw = str(r.get("checkedAt") or ld.get("generatedAt") or "")
+            day_ts = f"{ts_raw[:10]}T00:00:00+00:00" if len(ts_raw) >= 10 and ts_raw[4:5] == "-" else datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
+            verdict = "verified_live" if api_ok else "suspect"
+            summary = f"开源公益站 6h 自动拨测：{'接口在线' if api_ok else '探活异常'}" + (f"，响应 {int(round(lat))}ms" if lat and lat > 0 else "")
+            events.append(make_event(
+                domain=dom,
+                verdict=verdict,
+                source_type="external_attestation",
+                source_name="welfare_hub",
+                verified_at=day_ts,
+                tier="external_welfare",
+                summary=summary,
+                metrics={"latency_ms": int(round(lat)) if lat and lat > 0 else None, "uptime_24h": 100.0 if api_ok else 0.0},
+                proof_url=proof,
+            ))
+    return events
+
+
 def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
     """Bridge local `data/probes.json` (Stage 2 self-probe aggregator) into verification events."""
     p = (data_dir or DATA) / "probes.json"
@@ -806,15 +1225,24 @@ def cmd_sync_external(args: argparse.Namespace) -> None:
     hv = fetch_hvoyai_attestations(ua, args.timeout)
     rh = fetch_routerhubs_attestations(ua, args.timeout)
     pk = fetch_aiapipk_attestations(ua, args.timeout)
-    evs.extend(hv)
-    evs.extend(rh)
-    evs.extend(pk)
+    ts = fetch_tokenscanai_attestations(ua, args.timeout)
+    rp = fetch_relaypulse_attestations(ua, max(15.0, args.timeout))
+    cd = fetch_chunduai_attestations(ua, max(15.0, args.timeout))
+    au = fetch_aisuce_attestations(ua, max(18.0, args.timeout))
+    aj = fetch_apijiance_attestations(ua, args.timeout)
+    wh = fetch_welfare_hub_attestations(ua, args.timeout)
+    for chunk in (hv, rh, pk, ts, rp, cd, au, aj, wh):
+        evs.extend(chunk)
     added = append_events(evs)
     all_evs = load_events()
     latest = reduce_ledger(all_evs)
     save_latest(latest)
     print(json.dumps({
-        "fetched": {"hvoyai": len(hv), "routerhubs": len(rh), "aiapipk": len(pk)},
+        "fetched": {
+            "hvoyai": len(hv), "routerhubs": len(rh), "aiapipk": len(pk),
+            "tokenscanai": len(ts), "relaypulse": len(rp), "chunduai": len(cd),
+            "aisuce": len(au), "apijiance": len(aj), "welfare_hub": len(wh),
+        },
         "added_new_events": added,
         "total_events": latest["total_events"],
         "verified_stations": latest["verified_stations"],

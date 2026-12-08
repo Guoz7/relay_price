@@ -207,12 +207,12 @@ def score_transparency(topup_known: bool, priced: int, placeholders: int, groups
 
 
 def best_traffic_rank(it: dict[str, Any] | None) -> int | None:
-    """Return best (lowest) global traffic rank across Tranco/Umbrella/Majestic when host is not shared."""
+    """Return best (lowest) global traffic rank across Tranco/Umbrella/Majestic/CrUX when host is not shared."""
     if not isinstance(it, dict) or it.get("shared_host"):
         return None
     ranks = [
         int(it[k])
-        for k in ("tranco_rank", "umbrella_rank", "majestic_rank")
+        for k in ("tranco_rank", "umbrella_rank", "majestic_rank", "crux_rank", "builtwith_rank", "netapi_rank")
         if isinstance(it.get(k), (int, float)) and not isinstance(it.get(k), bool) and int(it[k]) > 0
     ]
     return min(ranks) if ranks else None
@@ -235,6 +235,7 @@ def score_reputation(
     umbrella: int | None,
     majestic: int | None,
     *,
+    crux: int | None = None,
     ext_samples: int = 0,
 ) -> Dim:
     s = interp(n_sources, [(0, 10), (1, 30), (2, 50), (3, 65), (4, 78), (6, 90)])
@@ -245,8 +246,10 @@ def score_reputation(
         ranks.append(f"Umbrella #{umbrella:,}")
     if majestic:
         ranks.append(f"Majestic #{majestic:,}")
+    if crux:
+        ranks.append(f"CrUX Top {crux:,}")
     if ranks:
-        best = min(r for r in (tranco, umbrella, majestic) if r)
+        best = min(r for r in (tranco, umbrella, majestic, crux) if r)
         s += interp(math.log10(best), [(4, 28), (5, 22), (6, 15), (6.5, 9), (7, 5)])
     if ext_samples >= 10:
         s += interp(ext_samples, [(10, 3), (30, 6), (80, 10)])

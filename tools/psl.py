@@ -38,7 +38,7 @@ SHARED_HOST_SUFFIXES: frozenset[str] = frozenset({
 
 REGISTRY_FIELDS = (
     "domain_age_days", "domain_registered_at", "domain_expires_at", "registrar",
-    "tranco_rank", "umbrella_rank", "majestic_rank", "majestic_ref_subnets", "majestic_ref_ips",
+    "tranco_rank", "umbrella_rank", "majestic_rank", "crux_rank", "builtwith_rank", "netapi_rank", "majestic_ref_subnets", "majestic_ref_ips",
 )
 
 

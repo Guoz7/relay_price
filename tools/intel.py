@@ -18,6 +18,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import io
 import json
 import os
@@ -49,6 +50,14 @@ TRANCO_LATEST_URL = "https://tranco-list.eu/api/lists/date/latest"
 TRANCO_BULK_URL = "https://tranco-list.eu/download/daily/top-1m.csv.zip"
 UMBRELLA_BULK_URL = "https://s3-us-west-1.amazonaws.com/umbrella-static/top-1m.csv.zip"
 MAJESTIC_BULK_URL = "https://downloads.majestic.com/majestic_million.csv"
+CRUX_BULK_URL = "https://raw.githubusercontent.com/zakird/crux-top-lists/main/data/global/current.csv.gz"
+CRUX_REGION_URLS = (
+    ("cn", "https://raw.githubusercontent.com/zakird/crux-top-lists/main/data/country/cn/202610.csv.gz"),
+    ("hk", "https://raw.githubusercontent.com/zakird/crux-top-lists/main/data/country/hk/202610.csv.gz"),
+    ("sg", "https://raw.githubusercontent.com/zakird/crux-top-lists/main/data/country/sg/202610.csv.gz"),
+)
+BUILTWITH_BULK_URL = "https://builtwith.com/dl/builtwith-top1m.zip"
+NETAPI_BULK_URL = "https://netapi.com/netapi_top1mln.csv"
 MAX_RANK_AGE = timedelta(days=7)
 HUB_TOOLS = ROOT.parent / "priceai-research" / "tools"
 HUB_DB = ROOT.parent / "priceai-research" / "data" / "relay-hub.sqlite3"
@@ -524,6 +533,100 @@ def _resolve_tranco_full_url() -> str | None:
     return None
 
 
+def parse_crux_csv_lines(lines: Any, target_domains: set[str]) -> dict[str, int]:
+    """Stream-parse Google CrUX Global Top `origin,rank` CSV (real Chrome user traffic buckets)."""
+    out: dict[str, int] = {}
+    if not target_domains:
+        return out
+    for raw_line in lines:
+        line = raw_line.decode("utf-8", "ignore") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+        line = line.rstrip("\r\n")
+        if not line or line.startswith("origin,"):
+            continue
+        comma = line.rfind(",")
+        if comma <= 0:
+            continue
+        rank_s = line[comma + 1 :].strip()
+        if not rank_s.isdigit():
+            continue
+        origin = line[:comma].strip().lower()
+        host = re.sub(r"^https?://", "", origin).split("/", 1)[0].split(":", 1)[0]
+        if host.startswith("www."):
+            host_bare = host[4:]
+        else:
+            host_bare = host
+        rk = int(rank_s)
+        for cand in (host, host_bare):
+            if cand in target_domains:
+                prev = out.get(cand)
+                if prev is None or rk < prev:
+                    out[cand] = rk
+    return out
+
+
+def load_crux_ranks(
+    target_domains: set[str],
+    *,
+    cache_dir: Path = RANK_CACHE,
+    allow_network: bool = True,
+    force: bool = False,
+) -> dict[str, int]:
+    """Load Google CrUX Global + APAC (CN/HK/SG) real Chrome user popularity buckets (best bucket wins)."""
+    if not target_domains:
+        return {}
+    merged: dict[str, int] = {}
+
+    def _merge(d: dict[str, int]) -> None:
+        for k, v in d.items():
+            prev = merged.get(k)
+            if prev is None or v < prev:
+                merged[k] = v
+
+    cx_path = cache_dir / "crux-global.csv.gz"
+    if _ensure_cached_download(CRUX_BULK_URL, cx_path, allow_network=allow_network, force=force):
+        try:
+            with gzip.open(cx_path, "rb") as fh:
+                _merge(parse_crux_csv_lines(fh, target_domains))
+        except Exception:  # noqa: BLE001
+            pass
+    for cc, url in CRUX_REGION_URLS:
+        rp = cache_dir / f"crux-{cc}.csv.gz"
+        if _ensure_cached_download(url, rp, allow_network=allow_network, force=force):
+            try:
+                with gzip.open(rp, "rb") as fh:
+                    _merge(parse_crux_csv_lines(fh, target_domains))
+            except Exception:  # noqa: BLE001
+                pass
+    return merged
+
+
+def load_extra_bulk_ranks(
+    target_domains: set[str],
+    *,
+    cache_dir: Path = RANK_CACHE,
+    allow_network: bool = True,
+    force: bool = False,
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Load BuiltWith Top 1M (ZIP) and NetAPI Top 1M (CSV) global website popularity rankings."""
+    bw: dict[str, int] = {}
+    na: dict[str, int] = {}
+    if not target_domains:
+        return bw, na
+    bw_path = cache_dir / "builtwith-top1m.zip"
+    if _ensure_cached_download(BUILTWITH_BULK_URL, bw_path, allow_network=allow_network, force=force):
+        try:
+            bw = _read_rank_archive(bw_path, target_domains, is_zip=True)
+        except Exception:  # noqa: BLE001
+            bw = {}
+    na_path = cache_dir / "netapi-top1m.csv"
+    if _ensure_cached_download(NETAPI_BULK_URL, na_path, allow_network=allow_network, force=force):
+        try:
+            na = _read_rank_archive(na_path, target_domains, is_zip=False)
+        except Exception:  # noqa: BLE001
+            na = {}
+    return bw, na
+
+
 def load_bulk_ranks(
     target_domains: set[str],
     *,
@@ -609,15 +712,37 @@ def main() -> None:
                 closed_doms = sorted(str(d).strip().lower() for d in closed_st if str(d).strip())
         except Exception:  # noqa: BLE001
             closed_doms = []
-    domains = sorted(set(raw_domains) | set(closed_doms))
+    seed_doms: list[str] = []
+    seeds_file = ROOT / "seeds.txt"
+    if seeds_file.is_file():
+        for ln in seeds_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = ln.strip().lower()
+            if not s or s.startswith("#"):
+                continue
+            s = re.sub(r"^https?://", "", s).split("/", 1)[0].split(":", 1)[0]
+            if "." in s:
+                seed_doms.append(s)
+    domains = sorted(set(raw_domains) | set(closed_doms) | set(seed_doms))
+    active_priority_set = set(raw_domains) | set(closed_doms)
     roots = {d: psl.registrable_root(d) for d in domains}
     shared = {d for d in domains if psl.shared_host_of(d)}
 
     srcs = hub_sources(domains)
     mdirs, mlinks = mined_sources(domains)
     want_bulk_net = (not args.no_network) and ((not args.rdap_only) or args.bulk_ranks)
+    rank_targets = {d for d in domains if d not in shared} | {roots[d] for d in domains if d not in shared}
     tranco_map, umb, maj = load_bulk_ranks(
-        {d for d in domains if d not in shared} | {roots[d] for d in domains if d not in shared},
+        rank_targets,
+        allow_network=want_bulk_net,
+        force=args.force,
+    )
+    crux_map = load_crux_ranks(
+        rank_targets,
+        allow_network=want_bulk_net,
+        force=args.force,
+    )
+    bw_map, na_map = load_extra_bulk_ranks(
+        rank_targets,
         allow_network=want_bulk_net,
         force=args.force,
     )
@@ -648,6 +773,18 @@ def main() -> None:
                 e["majestic_rank"] = None
                 e.pop("majestic_ref_subnets", None)
                 e.pop("majestic_ref_ips", None)
+        if crux_map:
+            cx_val = crux_map.get(d) or crux_map.get(r)
+            if cx_val is not None or want_bulk_net:
+                e["crux_rank"] = cx_val
+        if bw_map:
+            bw_val = bw_map.get(d) or bw_map.get(r)
+            if bw_val is not None or want_bulk_net:
+                e["builtwith_rank"] = bw_val
+        if na_map:
+            na_val = na_map.get(d) or na_map.get(r)
+            if na_val is not None or want_bulk_net:
+                e["netapi_rank"] = na_val
 
     def _flush() -> None:
         clean = psl.sanitize_intel(intel)
@@ -714,7 +851,10 @@ def main() -> None:
                 idx += 1
             return out_q
 
-        todo_roots = _interleave_by_tld(list(missing_roots)) + _interleave_by_tld(list(stale_roots - missing_roots))
+        # Prioritize active stations first in RDAP queue so active 7.3k+ stations get 100% coverage before gateways
+        active_missing = {roots[d] for d in active_priority_set if d not in shared and (intel.get(d) or {}).get("domain_age_days") is None} & missing_roots
+        gw_missing = missing_roots - active_missing
+        todo_roots = _interleave_by_tld(list(active_missing)) + _interleave_by_tld(list(gw_missing)) + _interleave_by_tld(list(stale_roots - missing_roots))
         bootstrap = load_rdap_bootstrap() if todo_roots else {}
         mode_lbl = "authoritative rdap/cnnic only" if args.rdap_only else "rdap/cnnic + tranco"
         print(f"network intel for {len(todo_roots)} root domains ({mode_lbl}, tlds={len(bootstrap)}, workers={args.workers})…", flush=True)
@@ -751,7 +891,7 @@ def main() -> None:
     _flush()
     intel_final = json.loads(OUT.read_text(encoding="utf-8"))
     have_age = sum(1 for d in domains if (intel_final.get(d) or {}).get("domain_age_days") is not None)
-    have_rank = sum(1 for d in domains if any((intel_final.get(d) or {}).get(k) for k in ("tranco_rank", "umbrella_rank", "majestic_rank")))
+    have_rank = sum(1 for d in domains if any((intel_final.get(d) or {}).get(k) for k in ("tranco_rank", "umbrella_rank", "majestic_rank", "crux_rank", "builtwith_rank", "netapi_rank")))
     print(f"intel: {len(domains)} domains, age known {have_age}, any traffic rank {have_rank}, avg sources {sum(len((intel_final.get(d) or {}).get('sources') or []) for d in domains) / max(1, len(domains)):.2f}")
 
 

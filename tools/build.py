@@ -589,7 +589,7 @@ def station_dims(
             quotes=len(qs),
             anomalies=sum(1 for q in qs if q.anomaly),
         ),
-        S.score_reputation(n_src, it.get("tranco_rank"), it.get("umbrella_rank"), it.get("majestic_rank"), ext_samples=ext_samples),
+        S.score_reputation(n_src, it.get("tranco_rank"), it.get("umbrella_rank"), it.get("majestic_rank"), crux=it.get("crux_rank"), ext_samples=ext_samples),
         S.score_latency(statistics.median(rs["ms"]) if rs["ms"] else None),
         S.score_price_stability(stab, monitored=monitored),
         S.score_purity_protocol(**purity_inputs(st, qs, cfg)),

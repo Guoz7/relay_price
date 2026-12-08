@@ -102,7 +102,7 @@ export function SiteDetailPage() {
     );
   }
 
-  const { station, flagshipQuotes, latestVerification, recentHealthDays, reviewSummary } = detailQ.data;
+  const { station, flagshipQuotes, latestVerification, verifications, recentHealthDays, reviewSummary } = detailQ.data;
   const isCmp = compare.includes(station.domain);
   const isProbed = station.verifLevel === "L2+" || station.verifLevel === "L4+";
   const ratioScale = selectedGroupRatio ?? 1;
@@ -136,11 +136,13 @@ export function SiteDetailPage() {
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                   station.status === "active"
                     ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                    : station.status === "gateway"
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                      : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
                 }`}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${station.status === "active" ? "bg-emerald-500" : "bg-rose-500"}`} />
-                {station.status === "active" ? "接口正常" : "异常/失联"}
+                <span className={`h-1.5 w-1.5 rounded-full ${station.status === "active" ? "bg-emerald-500" : station.status === "gateway" ? "bg-blue-500" : "bg-rose-500"}`} />
+                {station.status === "active" ? "接口正常" : station.status === "gateway" ? "在线网关（登录见价）" : "异常/失联"}
               </span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -447,6 +449,35 @@ export function SiteDetailPage() {
         };
         const payChips = ((bil.payMethods as string[]) || []).map((p) => payLabels[p.toLowerCase()] || p);
         const cluster = inf.ownerCluster as { id?: string; count?: number; siblings?: string[]; signals?: string[] } | null | undefined;
+        const statusPage = inf.statusPage as
+          | { url?: string; engine?: string; title?: string; status?: string; monitorCount?: number | null; upCount?: number | null; uptime24h?: number | null; avgPingMs?: number | null }
+          | null
+          | undefined;
+        const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as Array<{
+          tier: string;
+          verdict: string;
+          sourceName: string;
+          summary: string | null;
+          proofUrl?: string | null;
+          uptime24h: number | null;
+          ttftMs: number | null;
+          tps: number | null;
+          verifiedAt: string;
+        }>;
+        const verifSrcLabels: Record<string, string> = {
+          agentied: "本站探针实测",
+          tokenscanai: "TokenAPI Scan 红黑榜",
+          relaypulse: "RelayPulse 真Token拨测",
+          chunduai: "纯度AI 验真榜",
+          aisuce: "Ai速测 评测榜",
+          apijiance: "绿光API检测",
+          welfare_hub: "公益站 6h 巡检",
+          hvoyai: "HvoyAI 禾维实测",
+          aiapipk: "AIAPIPK 盲测",
+          routerhubs: "RouterHubs 监测",
+          helpaio: "HelpAIO 实测",
+          veridrop: "Veridrop 检测",
+        };
         const hasDeep = Boolean(
           eng.version ||
             payChips.length > 0 ||
@@ -456,6 +487,13 @@ export function SiteDetailPage() {
             sup.noticeExcerpt ||
             cluster ||
             inf.registrar ||
+            inf.cdn ||
+            inf.tlsIssuer ||
+            statusPage ||
+            cap.responsesApi ||
+            cap.geminiApi ||
+            cap.corsEnabled ||
+            verifList.length > 0 ||
             mods.image > 0 ||
             mods.video > 0,
         );
@@ -483,8 +521,12 @@ export function SiteDetailPage() {
                 )}
               </div>
               {cluster && cluster.count && cluster.count >= 2 && (
-                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                  同源运营集群 · 关联 {cluster.count} 个站点
+                <span
+                  className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                  title={cluster.signals?.length ? `归因依据：${cluster.signals.join(" / ")}` : undefined}
+                >
+                  同源运营集群 · 关联 {cluster.count} 站
+                  {cluster.signals && cluster.signals.length > 0 ? `（${cluster.signals.slice(0, 2).join("·")}）` : ""}
                 </span>
               )}
             </div>
@@ -560,15 +602,54 @@ export function SiteDetailPage() {
                     </span>
                   )}
                   {cap.webPlayground && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">网页试测</span>}
+                  {cap.responsesApi && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" title="支持 OpenAI /v1/responses（Codex / GPT-5+ 新协议）">Responses</span>}
+                  {cap.anthropicApi && <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300" title="支持 Anthropic /v1/messages（Claude Code 原生协议）">Claude 原生</span>}
+                  {cap.geminiApi && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300" title="支持 Google Gemini /v1beta 原生协议">Gemini 原生</span>}
+                  {cap.corsEnabled && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300" title="允许浏览器跨域直连（NextChat / LobeChat 免代理）">CORS 直连</span>}
+                  {cap.http3 && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">HTTP/3</span>}
                   {cap.uptimeKuma && <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">自带状态页</span>}
                 </div>
               </div>
 
-              {/* Col 4: Infra, Registration, Mirrors & Support */}
+              {/* Col 4: Infra, Network/CDN/ASN/TLS, Registration, Mirrors & Support */}
               <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
-                <div className="text-[11px] font-bold text-slate-500">建站底细与运维入口</div>
+                <div className="text-[11px] font-bold text-slate-500">网络线路与运维底细</div>
+                {(inf.cdn || inf.countryLabel || inf.asn) && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {inf.cdn && (
+                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        {inf.cdn}
+                      </span>
+                    )}
+                    {inf.countryLabel && (
+                      <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {inf.countryLabel}
+                      </span>
+                    )}
+                    {inf.asn && (
+                      <span className="font-mono text-[10px] text-slate-400" title={inf.asnOrg || undefined}>
+                        AS{inf.asn}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {inf.tlsIssuer && (
+                  <div className="truncate text-[11px] text-slate-500 tnum">
+                    TLS：{inf.tlsIssuer}
+                    {typeof inf.tlsDays === "number" && (
+                      <span className={inf.tlsDays <= 14 ? " font-bold text-amber-600" : ""}>
+                        {" "}· 剩 {inf.tlsDays} 天
+                      </span>
+                    )}
+                  </div>
+                )}
                 {inf.registrar && <div className="truncate text-[11px] text-slate-600 dark:text-slate-300" title={inf.registrar}>注册商：{inf.registrar}</div>}
                 {inf.expiresAt && <div className="text-[11px] text-slate-500 tnum">域名到期：{inf.expiresAt}</div>}
+                {inf.cruxRank && (
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400 tnum">
+                    Chrome 真实用户榜：Top {Number(inf.cruxRank).toLocaleString()}
+                  </div>
+                )}
                 {Array.isArray(inf.mirrorDomains) && inf.mirrorDomains.length > 0 && (
                   <div className="truncate text-[11px] text-slate-500">备用镜像：{inf.mirrorDomains.slice(0, 3).join(", ")}</div>
                 )}
@@ -578,15 +659,76 @@ export function SiteDetailPage() {
                       官方文档 ↗
                     </a>
                   )}
-                  {sup.statusPageUrl && (
-                    <a href={sup.statusPageUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-600 hover:underline">
-                      状态监控 ↗
+                  {(statusPage?.url || sup.statusPageUrl) && (
+                    <a
+                      href={statusPage?.url || sup.statusPageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-emerald-600 hover:underline"
+                      title={statusPage?.title || "独立公开状态监控页"}
+                    >
+                      独立状态页 ↗
+                      {statusPage?.uptime24h != null ? ` (${statusPage.uptime24h}%)` : statusPage?.monitorCount ? ` (${statusPage.monitorCount}节点)` : ""}
                     </a>
                   )}
                   {sup.telegramBot && <span className="text-slate-500">TG @{sup.telegramBot}</span>}
                 </div>
               </div>
             </div>
+
+            {/* Multi-Source Independent Verification Attestations */}
+            {verifList.length > 0 && (
+              <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">
+                    多源实测与第三方监测记录（{verifList.length} 源）
+                  </span>
+                  <span className="text-slate-400">独立来源交叉印证</span>
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {verifList.slice(0, 4).map((v, idx) => {
+                    const ok = v.verdict === "authentic" || v.verdict === "verified_live";
+                    const bad = v.verdict === "fake" || v.verdict === "downgraded";
+                    return (
+                      <div
+                        key={`${v.sourceName}-${idx}`}
+                        className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/40"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                ok
+                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : bad
+                                    ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                    : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                              }`}
+                            >
+                              {verifSrcLabels[v.sourceName] || v.sourceName}
+                            </span>
+                            {v.uptime24h != null && <span className="font-semibold text-slate-700 dark:text-slate-200 tnum">{v.uptime24h}%</span>}
+                            {v.ttftMs != null && <span className="text-slate-500 tnum">{fmtSecZh(v.ttftMs)}</span>}
+                            {v.tps != null && <span className="text-slate-500 tnum">{v.tps} t/s</span>}
+                          </div>
+                          {v.summary && <div className="truncate text-slate-500 dark:text-slate-400" title={v.summary}>{v.summary}</div>}
+                        </div>
+                        {v.proofUrl && (
+                          <a
+                            href={v.proofUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="shrink-0 text-[10.5px] font-semibold text-blue-600 hover:underline"
+                          >
+                            溯源 ↗
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Official Notice Excerpt & Same-Owner Cluster Expansion */}
             {(sup.noticeExcerpt || (cluster && cluster.siblings && cluster.siblings.length > 0) || (Array.isArray(sup.policyTags) && sup.policyTags.length > 0)) && (

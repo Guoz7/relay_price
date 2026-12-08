@@ -61,7 +61,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       return { ok: false, error: "station_not_found", domain: dom };
     }
 
-    const [flagshipQuotes, latestVerif, healthDays, reviewAgg] = await Promise.all([
+    const [flagshipQuotes, verifsRes, healthDays, reviewAgg] = await Promise.all([
       db
         .prepare(
           `SELECT q.model_slug, m.canonical, m.display_name, q.group_name,
@@ -88,11 +88,11 @@ siteRoutes.get("/sites/:domain", async (c) => {
       db
         .prepare(
           `SELECT tier, verdict, model_slug, uptime_24h, ttft_ms, tps, cache_hit_rate,
-                  iq_passed, iq_total, source_name, summary, verified_at
-           FROM verifications WHERE station_domain = ? ORDER BY verified_at DESC LIMIT 1`,
+                  iq_passed, iq_total, source_name, summary, proof_url, verified_at
+           FROM verifications WHERE station_domain = ? ORDER BY verified_at DESC LIMIT 8`,
         )
         .bind(dom)
-        .first<{
+        .all<{
           tier: string;
           verdict: string;
           model_slug: string;
@@ -104,6 +104,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
           iq_total: number | null;
           source_name: string;
           summary: string | null;
+          proof_url: string | null;
           verified_at: string;
         }>(),
       db
@@ -172,22 +173,41 @@ siteRoutes.get("/sites/:domain", async (c) => {
         monthlyCny: q.monthly_cny,
         savingsPct: q.savings_pct,
       })),
-      latestVerification: latestVerif
-        ? {
-            tier: latestVerif.tier,
-            verdict: latestVerif.verdict,
-            modelSlug: latestVerif.model_slug,
-            uptime24h: latestVerif.uptime_24h,
-            ttftMs: latestVerif.ttft_ms,
-            tps: latestVerif.tps,
-            cacheHitRate: latestVerif.cache_hit_rate,
-            iqPassed: latestVerif.iq_passed,
-            iqTotal: latestVerif.iq_total,
-            sourceName: latestVerif.source_name,
-            summary: latestVerif.summary,
-            verifiedAt: latestVerif.verified_at,
-          }
-        : null,
+      latestVerification: (() => {
+        const v0 = (verifsRes.results ?? [])[0];
+        return v0
+          ? {
+              tier: v0.tier,
+              verdict: v0.verdict,
+              modelSlug: v0.model_slug,
+              uptime24h: v0.uptime_24h,
+              ttftMs: v0.ttft_ms,
+              tps: v0.tps,
+              cacheHitRate: v0.cache_hit_rate,
+              iqPassed: v0.iq_passed,
+              iqTotal: v0.iq_total,
+              sourceName: v0.source_name,
+              summary: v0.summary,
+              proofUrl: v0.proof_url,
+              verifiedAt: v0.verified_at,
+            }
+          : null;
+      })(),
+      verifications: (verifsRes.results ?? []).map((v) => ({
+        tier: v.tier,
+        verdict: v.verdict,
+        modelSlug: v.model_slug,
+        uptime24h: v.uptime_24h,
+        ttftMs: v.ttft_ms,
+        tps: v.tps,
+        cacheHitRate: v.cache_hit_rate,
+        iqPassed: v.iq_passed,
+        iqTotal: v.iq_total,
+        sourceName: v.source_name,
+        summary: v.summary,
+        proofUrl: v.proof_url,
+        verifiedAt: v.verified_at,
+      })),
       recentHealthDays: (healthDays.results ?? [])
         .map((d) => ({
           dayUtc: d.day_utc,

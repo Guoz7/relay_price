@@ -539,8 +539,14 @@ export function MiniBrowserModal() {
     if (cap.mainlandIpBlock) {
       checks.push("注意网络限制：公开配置显示限制大陆直连 IP，调用时请确认网络出口");
     }
+    if (inf.cdn || inf.countryLabel) {
+      checks.push(`线路画像：${[inf.cdn, inf.countryLabel, inf.asn ? `AS${inf.asn}` : null].filter(Boolean).join(" · ")}${cap.responsesApi ? " · 支持 Codex Responses" : ""}${cap.corsEnabled ? " · 浏览器 CORS 直连" : ""}`);
+    }
+    if (inf.statusPage?.url) {
+      checks.push(`独立状态页：已配 ${inf.statusPage.engine || "监控面板"}${inf.statusPage.uptime24h != null ? `（24h ${inf.statusPage.uptime24h}%）` : ""}，可核对实时节点故障`);
+    }
     if (inf.ownerCluster && inf.ownerCluster.count >= 2) {
-      checks.push(`同源集群提示：与 ${inf.ownerCluster.siblings?.slice(0, 2).join("、")} 等共 ${inf.ownerCluster.count} 站共享运营信号`);
+      checks.push(`同源集群提示：与 ${inf.ownerCluster.siblings?.slice(0, 2).join("、")} 等共 ${inf.ownerCluster.count} 站共享运营信号${inf.ownerCluster.signals?.length ? `（${inf.ownerCluster.signals.slice(0, 2).join("/")}）` : ""}`);
     }
     if (sup.noticeExcerpt) {
       checks.push(`站内公告摘录：${String(sup.noticeExcerpt).slice(0, 72)}…`);

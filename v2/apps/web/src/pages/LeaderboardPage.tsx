@@ -212,7 +212,7 @@ function ScaleRankCell({ row }: { row: LeaderboardRow }) {
     return (
       <div
         className="tnum"
-        title={`全球独立访问热度排名 #${rank.toLocaleString()}（Tranco / Umbrella）；中转站普遍不公开真实总 Token 量，以此客观反映站点规模`}
+        title={`全球独立访问热度排名 #${rank.toLocaleString()}（Tranco / Google CrUX Chrome / Cisco Umbrella / Majestic 四源联合）；中转站普遍不公开真实总 Token 量，以此客观反映站点规模`}
       >
         <div
           className={`inline-flex items-center gap-1 text-[12.5px] font-extrabold ${
@@ -298,8 +298,17 @@ export function LeaderboardPage() {
             <span className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
               30天稳定达标 <b>{(data.summary?.stableCount ?? 0).toLocaleString()}</b> 站
             </span>
-            <span className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 font-semibold text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">
+            <span
+              className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 font-semibold text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+              title="Tranco 7M + Google CrUX Chrome(全球/CN/HK/SG) + Cisco Umbrella + Majestic + BuiltWith + NetAPI 多源联合"
+            >
               全球热度上榜 <b>{(data.summary?.rankedScaleCount ?? 0).toLocaleString()}</b> 站
+            </span>
+            <span
+              className="rounded-lg border border-violet-200 bg-violet-50/70 px-2.5 py-1 font-semibold text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300"
+              title="本站探针 + RelayPulse 真Token拨测 + TokenAPI Scan + 纯度AI + Ai速测 + 绿光检测 + HvoyAI + AIAPIPK + RouterHubs + 公益站巡检（10大独立源）"
+            >
+              多源实测 <b>{(data.summary?.verifiedCount ?? 0).toLocaleString()}</b> 站
             </span>
             <span className="rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 font-semibold text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
               支持缓存 <b>{(data.summary?.cacheReadyCount ?? 0).toLocaleString()}</b> 站

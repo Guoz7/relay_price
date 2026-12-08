@@ -4,6 +4,7 @@
 0011.ai
 0029.zhongzhuan.wang
 002f.com
+007.007ai.cc
 007.team
 00ccc.cn
 00i00.work
@@ -36,7 +37,9 @@
 10086.it.com
 10086ai.cc
 10086ai.hk
+100dog.com
 100milionseek.top
+100x.im
 101ai.work
 101aix.com
 101gpt.cc
@@ -172,6 +175,7 @@
 257scm.com
 27api.com
 280181.xyz
+29qg.com
 2api.988236.xyz
 2api.app
 2api.asia
@@ -180,6 +184,7 @@
 2api.novai.su
 2api.pasu.one
 2api.powerapi.cc
+2api.qxapi.asia
 2api.rkai6.com
 2api.store
 2b.aicodestudy.com
@@ -211,6 +216,7 @@
 3366.ai
 336736.xyz
 34ku.com
+35-76-171-205.nip.io
 35.aigcbest.top
 36524api.top
 365sub2api.online
@@ -345,6 +351,7 @@
 6ai8.com
 6geapi.com
 708651.xyz
+70api.top
 711ai.cn
 712api.cc
 717333.xyz
@@ -388,6 +395,7 @@
 868986.xyz
 86gamestore.com
 879852.xyz
+88.api456.me
 88.scxai.top
 8800808.xyz
 884819.xyz
@@ -422,6 +430,7 @@
 91jsapi.com
 91kiro.com
 91kun.top
+91token.ai
 91token.com
 91tokenai.com
 91tokenai.top
@@ -491,6 +500,7 @@ a.m.proxy.bbbb.serv00.net
 a.mixlayer.ai
 a.molibingcha.xyz
 a.mytk.lol
+a.neneai.net
 a.new.lmsai.duckdns.org
 a.newapi.relay.api.89-125-25-106.sslip.io
 a.oai.v2.bbbb.serv00.net
@@ -547,6 +557,7 @@ aabao.ai
 aabao.top
 aabao.vip
 aapi.ai
+aapi.feng.cx
 aatoken.cc
 abaiapi.xyz
 abandon.ai
@@ -618,12 +629,15 @@ adm.yunyi.ai
 admin.affordablerouter.com
 admin.aihubapi.ai
 admin.aliveriver.xyz
+admin.anyfast.ai
 admin.comeu.ai
 admin.cuylerchen.uk
 admin.cygnenoir.space
 admin.edumate.vn
+admin.handsfreeclub.com
 admin.heiapi.com
 admin.heyghost.store
+admin.onepayapi.net
 admin.qilongzhu.ai
 admin.rurout.com
 admin.rurout.online
@@ -798,6 +812,7 @@ ai-model.chinaz.net
 ai-na-cf.nullatoms.com
 ai-novatech.com
 ai-one.vip
+ai-open.yxloc.com
 ai-pixel.online
 ai-plan.site
 ai-pocket.xyz
@@ -813,6 +828,7 @@ ai-router.com.cn
 ai-router.dev
 ai-router.fun
 ai-router.openai-vip.com
+ai-router.plugins-world.cn
 ai-router.site
 ai-sourcing.discover-robotics.com
 ai-token.chat
@@ -835,8 +851,10 @@ ai.110956.com
 ai.112102.xyz
 ai.11451418.xyz
 ai.11dun.com
+ai.121628.xyz
 ai.1245135.pp.ua
 ai.12zx.net
+ai.16cloud.org
 ai.1bool.com
 ai.1tim.com
 ai.200395.xyz
@@ -869,6 +887,7 @@ ai.52qcai.com
 ai.5544.me
 ai.558669.xyz
 ai.55a.cn
+ai.5dev.vip
 ai.5mt5.com
 ai.667734.xyz
 ai.667786.xyz
@@ -927,6 +946,7 @@ ai.aiyun.biz
 ai.akaii.top
 ai.akile.ai
 ai.alad.com
+ai.allrealai.com
 ai.aload.xyz
 ai.alphaae.com
 ai.alsl.xyz
@@ -961,6 +981,7 @@ ai.apizn.com
 ai.apizoo.top
 ai.app.direct.proxy.bbbb.serv00.net
 ai.app.plus.proxy.bbbb.serv00.net
+ai.app.w1nt0n.cn
 ai.ard.pm
 ai.ardcloud.com.cn
 ai.arm.moe
@@ -986,6 +1007,7 @@ ai.baipiao.co
 ai.baiquyun.cn
 ai.baishi.asia
 ai.baizhu.vip
+ai.baoyun.com
 ai.baozinb.cn
 ai.batalhaodecristo.com
 ai.bayunzi.shop
@@ -1081,6 +1103,7 @@ ai.cometengine.work
 ai.comfly.chat
 ai.comfly.org
 ai.common.plus
+ai.composiastack.com
 ai.console.direct.proxy.bbbb.serv00.net
 ai.construsuite.com
 ai.cooskin.cc
@@ -1169,6 +1192,7 @@ ai.furry.vg
 ai.fusanchuan.com
 ai.futureapi.top
 ai.fyai.uk
+ai.g-t-l.com
 ai.gameyun.net
 ai.gateway.odalong.com
 ai.geeksphere.xyz
@@ -1335,6 +1359,7 @@ ai.leapstella.com
 ai.leleapi.top
 ai.lenmeng.com
 ai.leonang67.com
+ai.lerd.top
 ai.levolink.com
 ai.lffm.cn
 ai.lfpro.xyz
@@ -1342,6 +1367,7 @@ ai.lfree.org
 ai.lgdfort.com
 ai.liaobots.work
 ai.liaobots1.work
+ai.liaobots3.work
 ai.liliapi.top
 ai.lindecdn.com
 ai.lingee.ltd
@@ -1547,6 +1573,7 @@ ai.seewecoll.com
 ai.sehunb.xyz
 ai.selart.cc
 ai.sg.grok.relay.api.89-125-25-106.sslip.io
+ai.sg.lingjinglive.com
 ai.sg.pro.lmsai.duckdns.org
 ai.sggai.site
 ai.shengqian.de
@@ -1571,6 +1598,7 @@ ai.soisp.xyz
 ai.songsongai.com
 ai.songsongcard.shop
 ai.soulecho.cc
+ai.sourcemind.top
 ai.space.opencsg.com
 ai.srimpz.com
 ai.ssturing.com
@@ -1639,6 +1667,7 @@ ai.tongchenglaike.com
 ai.topxea.com
 ai.totemcustom.com
 ai.trnode.top
+ai.tryflama.com
 ai.tt2066.top
 ai.ttapy.com
 ai.ttchi.online
@@ -1757,6 +1786,7 @@ ai.ydcloud.org
 ai.yeadon.top
 ai.yg.gs
 ai.yhgs.cloud
+ai.yhnotes.com
 ai.yidon.top
 ai.yijiarj.cn
 ai.yixo.com
@@ -1786,6 +1816,7 @@ ai.yyaizh.com
 ai.yzy15.dpdns.org
 ai.zan.top
 ai.zdzz.top
+ai.zenifra.com
 ai.zfb.la
 ai.zhake.win
 ai.zhangrui.xyz
@@ -1800,6 +1831,7 @@ ai.zhongzhuan.win
 ai.zlext.com
 ai.zopenai.com
 ai.zsyn666.uno
+ai.zwztf.net
 ai.zyyun.xyz
 ai0011.cc
 ai007.com.cn
@@ -2502,6 +2534,8 @@ always-keep-alive.icu
 alwaysrouter.com
 aly18.com
 alz-ai.cn
+amandaapi.top
+amaomao.eu.cc
 amapi.ai
 amcloudapi.top
 amd.com
@@ -2708,6 +2742,7 @@ api-maas.teleai.com.cn
 api-market1.shop
 api-media.huahuaapi.com
 api-models.com
+api-new.pows.top
 api-nzai.cn
 api-origin.airelayzone.com
 api-platform-002.xyz
@@ -2717,6 +2752,7 @@ api-ru.dacall.ai
 api-sg.nioflow.com
 api-slb.byteinn.net
 api-slb.crab-ai.net
+api-slb.heiyucode.com
 api-slb.jiji.cc
 api-slb.kbsfdxc.net
 api-slb.micuapi.ai
@@ -2803,6 +2839,7 @@ api.1cfy.top
 api.1dayapi.com
 api.1free.qzz.io
 api.1jidc.cn
+api.1l1l1l1.xyz
 api.1li.li
 api.1more.cc
 api.1xai.ir
@@ -2852,6 +2889,7 @@ api.443.hk
 api.456478.xyz
 api.4allapi.com
 api.4api.cc
+api.4dai.cc
 api.4yshop.com
 api.51ai.io
 api.51bestai.com
@@ -2986,6 +3024,7 @@ api.agii.cc
 api.ah22.vip
 api.ahooqq.com
 api.ai-365.day
+api.ai-box.vn
 api.ai-code.best
 api.ai-gaochao.cn
 api.ai-hysec.com
@@ -3016,6 +3055,7 @@ api.aiaiai001.com
 api.aiaimax.com
 api.aiapisplus.com
 api.aiapix.cn
+api.aiarden.com
 api.aiaw.app
 api.aibaokuan.top
 api.aiberm.com
@@ -3035,6 +3075,7 @@ api.aicode007.com
 api.aicodeapi.cn
 api.aicodec.eu.cc
 api.aicodemirror.ai
+api.aicodemirror.com
 api.aicodewith.ai
 api.aicodewith.com
 api.aicodeyy.top
@@ -3146,6 +3187,7 @@ api.aisecretlair.cc
 api.aisecur1ty.top
 api.aisenyu.com
 api.aiserver.store
+api.aishop520.com
 api.aisj.ai
 api.aiskt.com
 api.aisove.top
@@ -3164,6 +3206,7 @@ api.aitokenapi.cc
 api.aitokengen.com
 api.aitokenhub.online
 api.aitokensale.com
+api.aitokenvibe.com
 api.aitokenzone.xyz
 api.aitonse.com
 api.aitransfer.shop
@@ -3223,6 +3266,7 @@ api.anjiadoer.party
 api.anmoxuan.xyz
 api.anthropicricardo.club
 api.anti2077.xyz
+api.antigravity.abrdns.com
 api.antmoo.cc
 api.antmoo.com
 api.any-router.com
@@ -3242,6 +3286,7 @@ api.api2.dash.relay.api.89-125-25-106.sslip.io
 api.api2.open.lmsai.duckdns.org
 api.api2.relay.api.89-125-25-106.sslip.io
 api.api2.v2.lmsai.duckdns.org
+api.api2box.com
 api.api2cn.com
 api.api3.m.proxy.bbbb.serv00.net
 api.api3.relay.api.89-125-25-106.sslip.io
@@ -3357,6 +3402,7 @@ api.bafangai.com
 api.baicai.club
 api.baichuan-ai.com
 api.baiduqianfan.ai
+api.bailan.store
 api.bailinai.net
 api.baipiao.eu.org
 api.baiyounico.xyz
@@ -3415,6 +3461,7 @@ api.biliksir.ggff.net
 api.bineric.com
 api.bingleimuzi.eu.cc
 api.bingoapi.top
+api.binzzz.xyz
 api.biozen.top
 api.birchsphere.com
 api.bird.com
@@ -3633,6 +3680,7 @@ api.cloudai.center
 api.cloudmist.cloud
 api.cloudpass.space
 api.cloudtoken.ai
+api.cloudvein.cc
 api.cloudypig.com
 api.cloudzone-api.cyou
 api.cmsg666.xyz
@@ -3684,6 +3732,8 @@ api.codexzh.com
 api.codeyu.shop
 api.codezdev-shop.uk
 api.codezhongzhuan.shop
+api.codingplus.ai
+api.coee.ccwu.cc
 api.coffeevibeai.com
 api.cofinapi.top
 api.coldsmirk.com
@@ -3726,6 +3776,7 @@ api.cvapi.vip
 api.cvcode.space
 api.cxbl.top
 api.cxhao.com
+api.cynics.site
 api.cyrenexilian.com
 api.czapi.top
 api.czlj.net
@@ -4238,6 +4289,7 @@ api.inkwan.app
 api.innospark.cn
 api.inputapi.com
 api.intenext.ai
+api.interfaze.ai
 api.interhuman.ai
 api.inxk.com
 api.inyx.ai
@@ -4532,6 +4584,7 @@ api.llmhub.uk
 api.llmp.org
 api.llmport.io
 api.llmroute.cc
+api.llmrouter.one
 api.llmrouter.pro
 api.llmrouter.site
 api.llms.best
@@ -4610,6 +4663,7 @@ api.lyjxka.top
 api.lymtd.top
 api.lynote.ai
 api.lynshen.org
+api.lyozc.top
 api.lyy.team
 api.lyyueqian.tech
 api.lzxapi.store
@@ -4768,6 +4822,7 @@ api.moocoo.ai
 api.moondream.ai
 api.moonup.dev
 api.moportapi.com
+api.moreai.cloud
 api.morecode.top
 api.morecupai.com
 api.moremark.app
@@ -4785,17 +4840,21 @@ api.moxingapi.top
 api.moxingapi.xyz
 api.moyuan.click
 api.moyusub.xyz
+api.mozen.app
+api.mozhe.world
 api.mrboi.app
 api.mrm.lat
 api.mrobot.tech
 api.msairelay.cc
 api.msg.com
 api.muapi.ai
+api.muchu.cloud
 api.mugua.link
 api.multica.ai
 api.mumuverse.space
 api.mundus.chat
 api.muskapi.cc
+api.muskapis.com
 api.muteki.site
 api.muxcode.xyz
 api.muzeai.top
@@ -4812,6 +4871,7 @@ api.myfirstcodeai.com
 api.mygemini2026.asia
 api.myjmai.com
 api.myopenai.cc
+api.mysterys-ai.com
 api.mythos.free
 api.mytokens.cc
 api.mytokens.pro
@@ -4843,12 +4903,14 @@ api.nekoapi.com
 api.nekocats.org
 api.nekocloud.vip
 api.nekofun.top
+api.nengpa.com
 api.neonode.cloud
 api.neopig.top
 api.neorouter.ai
 api.nerverun.com
 api.netonsafe.com
 api.neurallink.cfd
+api.neuralwatt.com
 api.neutralbeats.com
 api.new.bi
 api.new.lmsai.duckdns.org
@@ -4869,6 +4931,7 @@ api.nexarelayapi.com
 api.nexifyrouter.com
 api.nexotoken.top
 api.nexrelay.xyz
+api.nexrouter.ai
 api.next-router.com
 api.nextai-code.com
 api.nextairouter.com
@@ -4888,6 +4951,7 @@ api.niceai.io
 api.niceai.rest
 api.nicecode.ai
 api.niege.app
+api.nifeng8.ccwu.cc
 api.nightrouter.ai
 api.nikoapi.com
 api.nineclaw.cc
@@ -4929,6 +4993,7 @@ api.noxery.net
 api.npseek.top
 api.nrouter.ai
 api.nskeven.uk
+api.nstar.cc.cd
 api.ntmedia.store
 api.ntrapi.cn
 api.nttd.ca
@@ -4980,6 +5045,7 @@ api.okinto.com
 api.okrouter.com
 api.oksoapi.xyz
 api.oldfish.cloud
+api.oldphd.xyz
 api.ollamauncensored.cc
 api.ollaya.dev
 api.omaleai.qzz.io
@@ -4996,6 +5062,7 @@ api.omnirouter.dpdns.org
 api.omytoken.com
 api.one2api.top
 api.oneaiapikey.com
+api.oneais.dev
 api.oneapi.id
 api.oneapi.v2.bbbb.serv00.net
 api.onebool.com
@@ -5008,10 +5075,13 @@ api.onenode.space
 api.oneone.us.ci
 api.onerouter.com
 api.onerouter.pro
+api.oneseatai.com
 api.oneseven.vip
+api.onetoken.best
 api.onetoken.one
 api.onihub.tech
 api.onkuku.com
+api.only-ai.win
 api.only-code.cc
 api.ontoken.id
 api.onysoft.com
@@ -5027,6 +5097,7 @@ api.open.open.lmsai.duckdns.org
 api.open.sub.bbbb.serv00.net
 api.open7x.com
 api.openai-labs.com
+api.openai-next.com
 api.openapis.online
 api.openbear.win
 api.openbili.com
@@ -5052,6 +5123,7 @@ api.openlux.ai
 api.openmetahubs.com
 api.openmodel.ai
 api.opennova.eu.cc
+api.openoai.net
 api.openox.net
 api.openox.tech
 api.openport.cc
@@ -5075,6 +5147,7 @@ api.orbiorbi.com
 api.orbit1.lat
 api.orbitix.site
 api.orcai.cc
+api.orcarouter.ai
 api.oreniva.com
 api.originboostai.cc
 api.originboostai.com
@@ -5113,6 +5186,7 @@ api.passionapi.com
 api.pasu.one
 api.pateway.ai
 api.pawan.krd
+api.paxsenix.org
 api.pccily.shop
 api.pcore.ai
 api.pear-api.top
@@ -5120,9 +5194,11 @@ api.pearapi.ai
 api.peiqian.xyz
 api.pekingdo.net
 api.penguinsaichat.dpdns.org
+api.people-proxy.com
 api.perbell.com
 api.perceptbase.com
 api.peroai.cc
+api.perplexity.ai
 api.phasesai.cc
 api.phenix.lol
 api.pianyitoken.top
@@ -5137,6 +5213,7 @@ api.pingcode.ai
 api.pingcodes.cc
 api.pingstream.online
 api.pingtoken.ai
+api.piqode.com
 api.pirouter.ai
 api.pithai.cc
 api.pithai.cn
@@ -5147,6 +5224,7 @@ api.pixflow.im
 api.pixstudio.art
 api.pixvyn.com
 api.plinero.com
+api.plos.edu.ci
 api.plus.cc2.proxy.bbbb.serv00.net
 api.plus.new.lmsai.duckdns.org
 api.plus.proxy.bbbb.serv00.net
@@ -5163,6 +5241,7 @@ api.popgo.site
 api.portal.grok.relay.api.89-125-25-106.sslip.io
 api.portal.pro.lmsai.duckdns.org
 api.portal.sub2api.v2.bbbb.serv00.net
+api.portapi.ai
 api.portkey.ai
 api.potatoai.cc
 api.poweragi.me
@@ -5186,8 +5265,11 @@ api.pro.grok.relay.api.89-125-25-106.sslip.io
 api.pro.lmsai.duckdns.org
 api.pro.relay.api.89-125-25-106.sslip.io
 api.pro.v3.v2.bbbb.serv00.net
+api.pro63184.ccwu.cc
+api.profundoai.com
 api.projectanna.tech
 api.projectcozy.me
+api.proma.cool
 api.proshopyu.com
 api.provod.ai
 api.proxy-ai.tech
@@ -5220,6 +5302,7 @@ api.qianmoguyu.cn
 api.qianmoguyu.uk
 api.qianshang.cc
 api.qianxi7988.me
+api.qifeng.abrdns.com
 api.qijixing.fun
 api.qimoguagua.top
 api.qinawan.shop
@@ -5253,6 +5336,7 @@ api.qsjyai.top
 api.qtrader.cc
 api.quanquanji.me
 api.quanteex.com
+api.quartzrouter.com
 api.queqiaoai.cn
 api.queqiaoai.link
 api.quickaitool.com
@@ -5268,6 +5352,7 @@ api.qutu.ltd
 api.quya.org
 api.qwecc.icu
 api.qwqzy.top
+api.qygate.com
 api.r9api.cyou
 api.rabah.ai
 api.rainflowtb.com
@@ -5286,6 +5371,7 @@ api.realclaude.com
 api.reapi.ai
 api.redapi.vip
 api.reddoctor.work
+api.redpanda.study
 api.redpill.ai
 api.redwatchai.com
 api.reedexpo.com
@@ -5300,6 +5386,7 @@ api.relay.relay.api.89-125-25-106.sslip.io
 api.relay.x.proxy.bbbb.serv00.net
 api.relayc.ai
 api.relaycat.top
+api.relaycore.cc
 api.relaycore.cn
 api.relaycove.com
 api.relayflows.com
@@ -5353,6 +5440,7 @@ api.routerplus.com
 api.routeryo.com
 api.routex.top
 api.routin.ai
+api.routing.run
 api.routr.cloud
 api.rovoapi.com
 api.rows.us.ci
@@ -5383,6 +5471,7 @@ api.s7e.cn
 api.saiai.top
 api.sailapi.top
 api.sakana.ai
+api.saki.li
 api.sakura886.site
 api.sambanova.ai
 api.samoyeye.com
@@ -5395,6 +5484,7 @@ api.saviour.cc.cd
 api.saygm.com
 api.sbbbbbbbbb.xyz
 api.sbclaude.com
+api.scaleway.ai
 api.schyler.top
 api.scienceedu.me
 api.sciprism.com
@@ -5598,6 +5688,7 @@ api.supeai.top
 api.superaiapi.com
 api.supergpt.dev
 api.superiai.cloud
+api.supermoxi.cn
 api.superoute.uk
 api.superwhv.me
 api.supxh.xin
@@ -5717,6 +5808,7 @@ api.tokenbill.io
 api.tokenbits.net
 api.tokencamel.com
 api.tokence.co
+api.tokenclub.hk
 api.tokencode.qzz.io
 api.tokencoud.online
 api.tokendun.cc
@@ -5758,6 +5850,7 @@ api.tokenrouter.cheap
 api.tokenrouter.com
 api.tokenrouter.shop
 api.tokensea.top
+api.tokensetvip.com
 api.tokensfather.com
 api.tokensfree.xyz
 api.tokensheep.fun
@@ -5855,6 +5948,7 @@ api.unlimitedai.sh
 api.unorouter.com
 api.unsnow.org
 api.upit.top
+api.upstage.ai
 api.us-api.v2.bbbb.serv00.net
 api.us.new.lmsai.duckdns.org
 api.us.relay.api.89-125-25-106.sslip.io
@@ -5989,6 +6083,7 @@ api.weilai.chat
 api.weilaiapi.xyz
 api.weipangai.com
 api.weiweiai.vip
+api.weixungz.com
 api.wellflow.dev
 api.wending.ai
 api.wenjian.win
@@ -6130,10 +6225,12 @@ api.xisheng.xyz
 api.xistree.hk
 api.xisu.ai
 api.xjai.cc
+api.xjbtoken.site
 api.xje96.uk
 api.xjy.de5.net
 api.xjyi.ccwu.cc
 api.xkiro.com
+api.xkj666.chat
 api.xkj666.top
 api.xkool.cfd
 api.xlinks.site
@@ -6176,6 +6273,7 @@ api.xz.wtf
 api.xzg.app
 api.xzgc.asia
 api.xztcodex.cloud
+api.y-api.bestvirtualgoods.com
 api.y2025g.top
 api.yachiyo.im
 api.yan.plus
@@ -6210,6 +6308,7 @@ api.yjs.im
 api.ymeng.cc
 api.ynxh.cc
 api.yonghu.shop
+api.yop.mom
 api.you.com
 api.youdiandou.store
 api.youngqqz.com
@@ -6255,8 +6354,10 @@ api.yunshux.xyz
 api.yunsimka.com
 api.yunsuisui.fun
 api.yunsuisui.top
+api.yunvps.cn
 api.yunwu.ai
 api.yunxiangpnv.lol
+api.yunxicodes.com
 api.yunxuan.xyz
 api.yunyi.ai
 api.yushou.xyz
@@ -6265,6 +6366,7 @@ api.yuyanjia.top
 api.yuzuapi.com
 api.yvle.de
 api.ywnexus.net
+api.yxai88.com
 api.yxh.me
 api.yxqcloud.com
 api.yyapis.com
@@ -6276,6 +6378,7 @@ api.yyqzd.cn
 api.yyyxxx.cc
 api.z004.uno
 api.z0ne.ai
+api.z30.top
 api.zaimod.com
 api.zaowulab.top
 api.zaowuyun.com
@@ -6379,6 +6482,7 @@ api.zzzcoding.org
 api.zzzdu.online
 api.zzzrouter.com
 api000.com
+api01.modelservice.top
 api02.ananops.com
 api09.apiopen.com.cn
 api0hub.com
@@ -6521,6 +6625,7 @@ api1.tok.v3.v2.bbbb.serv00.net
 api1.token.plus.proxy.bbbb.serv00.net
 api1.token.relay.relay.api.89-125-25-106.sslip.io
 api1.token.x.proxy.bbbb.serv00.net
+api1.uiuiapi.com
 api1.us-api.v2.bbbb.serv00.net
 api1.us.new.lmsai.duckdns.org
 api1.us.relay.api.89-125-25-106.sslip.io
@@ -6531,6 +6636,7 @@ api1.v3.v2.bbbb.serv00.net
 api1.vip.grok.relay.api.89-125-25-106.sslip.io
 api1.web.pro.lmsai.duckdns.org
 api1.web.v2.bbbb.serv00.net
+api1.weilai.chat
 api1.x.portal.proxy.bbbb.serv00.net
 api1.x.proxy.bbbb.serv00.net
 api1.x.x.proxy.bbbb.serv00.net
@@ -6551,6 +6657,7 @@ api2.1s1.cc
 api2.4600655.xyz
 api2.4xapi.com
 api2.65535.space
+api2.68886868.xyz
 api2.a.m.proxy.bbbb.serv00.net
 api2.a.portal.proxy.bbbb.serv00.net
 api2.a.v2.lmsai.duckdns.org
@@ -6696,6 +6803,7 @@ api2.proxy.dash.relay.api.89-125-25-106.sslip.io
 api2.proxy.sub2api.v2.bbbb.serv00.net
 api2.proxy.v2.bbbb.serv00.net
 api2.pursueray.cn
+api2.qiandao.mom
 api2.qimingx.net
 api2.qiuqiutoken.com
 api2.qiuqiutoken.jiawuyu.com
@@ -6950,6 +7058,7 @@ apic1.ohmycdn.com
 apicana.com
 apicanary.clawdrouter.com
 apicangku.icu
+apicc.lucoo.net
 apiccmax.com
 apichat.budsin.dev
 apichatgpt.org
@@ -6970,6 +7079,7 @@ apicore.ai
 apicub.one
 apicursor.com
 apicyy.xyz
+apicz.boyuerichdata.com
 apidata.diywb.com
 apiddd.com
 apiddt.com
@@ -7019,6 +7129,7 @@ apilink.olinkdata.com
 apilink.shop
 apilinkapp.top
 apilio.ai
+apillm.globalaiopc.com
 apiloop.top
 apilsin.run
 apimarket.fun
@@ -7044,6 +7155,7 @@ apinebula.cn
 apinebula.com
 apineed.com
 apinet.cloud
+apinetwork.ai
 apinew.eu.cc
 apinew.top
 apinext.cn
@@ -7060,6 +7172,7 @@ apinode.shop
 apinova.cc
 apinova.cn
 apinova.top
+apinvli.cn
 apioai.com
 apiok.cc
 apione.ai
@@ -7107,6 +7220,7 @@ apis.extralink.net
 apis.vvvcode.com
 apis.yinlvai.cn
 apisfreellm.com
+apishen.cn
 apiship.204.13.238.98.sslip.io
 apishop.ai
 apishop.org
@@ -7115,6 +7229,7 @@ apishop.run
 apispace.top
 apispeedroad.com
 apistar.net
+apistation.cn
 apistation.top
 apistore.cloud
 apistore.dpdns.org
@@ -7224,6 +7339,7 @@ app.sub2api.v2.bbbb.serv00.net
 app.supabays.xyz
 app.superbapi.com
 app.tool2ai.com
+app.tracerml.ai
 app.tundralabs.ru
 app.v2.bbbb.serv00.net
 app.v2.lmsai.duckdns.org
@@ -7233,6 +7349,7 @@ app.ydcloud.org
 app.yunshuhub.com
 app.yylx.io
 app.zcsj.top
+app2.heyenewapi.cc.cd
 appeit.com
 appintheloop.com
 appkaola.com
@@ -7275,6 +7392,7 @@ arklin.cn
 arkprts.com
 arm1.521.edu.eu.org
 arnoapi.com
+arpanet.icu
 artbloom.tech
 artderm777.com
 artemcmd.dev
@@ -7372,6 +7490,7 @@ aws.303580.xyz
 aws.baby
 aws.ckffai.com
 aws.openai-up.com
+awsb.ai
 awsb.cc
 awsbedrock.shop
 awsbedrockapi.com
@@ -7380,6 +7499,7 @@ awscc.cc
 awscode.cc
 axeai.top
 axforge.ai
+axh.wo.dehou.men
 axionai.cc
 axis-code.com
 axis.fan
@@ -7395,6 +7515,7 @@ axuezhe-my-newapi.hf.space
 ayze.top
 az-ai.icu
 az.aizlapi.com
+az.gptplus5.com
 az.zlapi.pro
 az.zlapi.vip
 azapi.com.cn
@@ -7407,6 +7528,7 @@ azx.us
 b.ai
 b.ai1.proxy.bbbb.serv00.net
 b.ainano.cloud
+b.apiyi.com
 b.cc2.proxy.bbbb.serv00.net
 b.claude-api.proxy.bbbb.serv00.net
 b.dash.relay.api.89-125-25-106.sslip.io
@@ -7420,6 +7542,7 @@ b.new.lmsai.duckdns.org
 b.newapi.relay.api.89-125-25-106.sslip.io
 b.oai.v2.bbbb.serv00.net
 b.onerouter.com
+b.pandatoken.net
 b.plus.proxy.bbbb.serv00.net
 b.portal.proxy.bbbb.serv00.net
 b.pro.lmsai.duckdns.org
@@ -7518,6 +7641,7 @@ bbyy.site
 bc.sn.cn
 bcai.online
 bcapi.co
+bce.buddycredits.store
 bcj999.com.cn
 bcoding.ai
 bcp.ai-relay.org
@@ -7566,6 +7690,7 @@ belindasanders3487-codex.hf.space
 benszresearch.com
 bertandd-9router.hf.space
 besai.top
+best.xianyunapi.vip
 bestai.chat
 bestapi.space
 bestapirelay.com
@@ -7580,6 +7705,7 @@ beta-control.climatecloud.net
 beta.4dai.cc
 beta.foxtoken.top
 beta.ggapi.cc
+beta.hapuppy.com
 beta.icloud.com.hk
 beta.ifopen.ai
 beta.megallm.io
@@ -7662,6 +7788,7 @@ biz.cdnai.org
 biz.fcloudai.com
 bizdecipher.com
 biznest.top
+bjapi.xiaocaseai.cn
 bjutapibridge.top
 bjxai.top
 bjxrouter.com
@@ -7727,6 +7854,7 @@ botcf.com
 bothub-api.bookab.info
 botmind.tech
 botnio.com
+boundles.cc
 boundless.network
 boundlessapi.com
 bowlslastore.online
@@ -7762,6 +7890,7 @@ buddycode.cloud
 budgetai.cc
 budmindai.com
 budskman-9router.hf.space
+bufan.live
 bufflink.cc
 bugaishop.cn
 bula.cc
@@ -7837,6 +7966,7 @@ c.naiccc.com
 c.newapi.relay.api.89-125-25-106.sslip.io
 c.oai.v2.bbbb.serv00.net
 c.open.lmsai.duckdns.org
+c.pandatoken.net
 c.plus.proxy.bbbb.serv00.net
 c.portal.proxy.bbbb.serv00.net
 c.proxy.v2.bbbb.serv00.net
@@ -7865,6 +7995,7 @@ callapi.ai
 callapi.top
 callapi8.com
 callirra.com
+callmodel.io
 callxyq.xyz
 cam-san-vertex-proxy.hf.space
 camel-hub.cn
@@ -8131,6 +8262,7 @@ cc.zhihuiapi.com
 cc.zhihuiapi.top
 cc1.relay.api.89-125-25-106.sslip.io
 cc1.v2.bbbb.serv00.net
+cc116.energy.xn--fiqs8s
 cc2.annaapi.com
 cc2.cx
 cc2.nightx.cn
@@ -8241,6 +8373,7 @@ cf-api.alltokens.cc
 cf-api.o1key.com
 cf-gateway.iina.ai
 cf-myapi.redwind.top
+cf-newapi.thereapi.top
 cf-sub.xiaozhudf2026.foo
 cf.180txt.cn
 cf.2api.store
@@ -8361,7 +8494,11 @@ chapi.top
 charmlot.com
 chat-api.aispfx.com
 chat-api4.087654.xyz
+chat-api6.087654.xyz
+chat.cordapp.org
 chat.ekti.cc
+chat.orionchat.org
+chat.yunyunj.com
 chat01.ai
 chat1.aispfx.com
 chat1.relay.api.89-125-25-106.sslip.io
@@ -8392,6 +8529,7 @@ chatgpt-balance.top
 chatgpt-cn.co
 chatgpt-code.com
 chatgpt-flutter.h7ml.cn
+chatgpt.8ai.lol
 chatgpt.dairoot.cn
 chatgpt.r.besimple.com.cn
 chatgpt2026.duckdns.org
@@ -8448,6 +8586,7 @@ cheaptokens.shop
 cheaptokens.space
 cheapvibecode.ru
 cheat-ai.shop
+chedankj.com
 cheeseapi.cn
 cheeseapi.top
 chen888.online
@@ -8621,6 +8760,7 @@ claude.codex.portal.proxy.bbbb.serv00.net
 claude.codexcli.club
 claude.console.direct.proxy.bbbb.serv00.net
 claude.console.newapi.relay.api.89-125-25-106.sslip.io
+claude.cookieland.cc
 claude.dash.dash.relay.api.89-125-25-106.sslip.io
 claude.dash.relay.api.89-125-25-106.sslip.io
 claude.deepseek.proxy.bbbb.serv00.net
@@ -8843,6 +8983,7 @@ clodex.cloud
 clodex.xyz
 closeai.space
 closeapiai.top
+closed.congee.pro
 closedai.kylenqaq.com
 closerouter.dev
 closerouter.top
@@ -8854,9 +8995,11 @@ cloud.hongqiye.com
 cloud.omnimind.com.cn
 cloud.sealos.io
 cloud.tenable.com
+cloud.tokenixs.com
 cloud.wenwen-ai.com
 cloud.yiyongai.cn
 cloudai.center
+cloudapi.proppt.link
 cloudborne.cn
 cloudcv.ccwu.cc
 cloudgpu.app
@@ -8880,6 +9023,7 @@ clrm.ai
 cm-console-wiregpt.originraft.com
 cmetricy.xyz
 cmrxx.com
+cn-ai.nodeisle.com
 cn-api.3zapi.com
 cn-api.aabao.vip
 cn-api.aokede.com
@@ -8905,6 +9049,7 @@ cn.aigd.top
 cn.aijuzi.cc
 cn.ambition.qzz.io
 cn.anhzy.cn
+cn.api.xiazhuayun.com
 cn.apibase.cc
 cn.apixly.ai
 cn.augmunt.com
@@ -8941,6 +9086,7 @@ cn.hellox.cloud
 cn.kaienapi.com
 cn.kfcv50.link
 cn.lingtuapi.net
+cn.lymtd.top
 cn.m.proxy.bbbb.serv00.net
 cn.meai.cloud
 cn.megabyai.cc
@@ -8962,6 +9108,7 @@ cn.qianyuan.online
 cn.relay.api.89-125-25-106.sslip.io
 cn.relay.relay.api.89-125-25-106.sslip.io
 cn.runtk.cc
+cn.seeoneapi.com
 cn.sidrune.ai
 cn.silkroadai.io
 cn.sotaai.org
@@ -9006,6 +9153,7 @@ co141-edgetts-api-openai.hf.space
 coai.drawaspark.com
 coai.gjk.cc.cd
 coai.us.ci
+coaiwork.com
 coba27-9router.hf.space
 cobabaai.com
 cobolapi.com
@@ -9225,6 +9373,7 @@ code.tok.v3.v2.bbbb.serv00.net
 code.token.plus.proxy.bbbb.serv00.net
 code.token.relay.relay.api.89-125-25-106.sslip.io
 code.token.x.proxy.bbbb.serv00.net
+code.urpg.net
 code.us-api.v2.bbbb.serv00.net
 code.us.new.lmsai.duckdns.org
 code.v2.bbbb.serv00.net
@@ -9266,6 +9415,7 @@ codeai.ysaikeji.cn
 codeai101.site
 codeapi.cloud
 codeapi.icu
+codeapi.pilipili.tech
 codeapi.pro
 codeapi.swpumc.cn
 codeapix.top
@@ -9311,6 +9461,7 @@ codeplanai.com
 codeproxy.dev
 codeq.top
 coder.setbug.cn
+coder.work-proxy.com
 coderapi.vip
 coderelay.cn
 codermx.fun
@@ -9439,6 +9590,7 @@ codex.grok.v2.bbbb.serv00.net
 codex.growupapi.ltd
 codex.gw.portal.proxy.bbbb.serv00.net
 codex.gw.v2.bbbb.serv00.net
+codex.gzkmdsj.cn
 codex.halinx.me
 codex.helpapis.com
 codex.hermesjj.com
@@ -9577,6 +9729,7 @@ codex.zone.id
 codex.zzapi.cc
 codex101.cf-cdn.site
 codex2.cn
+codex2015.ccwu.cc
 codex2api.cloud
 codex2api.com
 codex2api.net
@@ -9698,6 +9851,7 @@ connect.ptvalleyapi.com
 connet-z.com
 conreix.com
 console-wiregpt.originraft.com
+console.acucompute.com
 console.agrun.si
 console.ai-station.work
 console.ai1.proxy.bbbb.serv00.net
@@ -9767,6 +9921,7 @@ constreet.cc
 contactboxtools.com
 contactboxtools.me
 contrafatores.duckdns.org
+coocapi.top
 coococode.com
 coolhs.com
 coolmoai.cc
@@ -9791,6 +9946,7 @@ cortexlane.net
 cosin.ai
 cosmicapi.cn
 cosmicapi.tech
+cost.tokeng0d.com
 cottonapi.cloud
 coultra.blueshirtmap.com
 coupang-seller-tool.pages.dev
@@ -9874,6 +10030,7 @@ cunapi.vip
 cunzaijiang.cn
 cursor6.com
 cursorapi.aichorage.de
+cursorlinkai.com
 cursoropenai.com
 cursorvip.com
 cutaihub.com
@@ -9952,6 +10109,7 @@ daniellenguyen-cliproxyapiserver.hf.space
 dao.codex119.xyz
 daodun.cc
 daoxe.com
+dapang.cervus.top
 dapaoai.com
 dapi.infitoken.dev
 dapicloud.com
@@ -10022,6 +10180,7 @@ dawnapi.com
 dawnnode.com
 dawnrouter.shop
 dawnseq.com
+dawnshift.xyz
 dawnstudioai.com
 dawvip.com
 daxing-api.top
@@ -10037,6 +10196,7 @@ dbf.hkkkj.qzz.io
 dbittai.com
 dcbot.online
 dclink.xyz
+dct.okmcode.com
 dcyai.fun
 ddd.lrical.com
 dddai.dev
@@ -10107,10 +10267,12 @@ demo.linkygateway.com
 demo.yeelo.fun
 demonroute.com
 dengai.duckdns.org
+dengche.cc
 dengjiuwanle.com
 denivko.top
 denxio.com
 deploy-api.com
+deponia.8t.chat
 deponia.me
 deponia.top
 desenfirman-9router.hf.space
@@ -10150,6 +10312,7 @@ devsail.site
 devstation.com
 devtoks.com
 dexdata.org
+dexps.com
 dexuebao.com
 dfm.cc.cd
 dg8.site
@@ -10176,6 +10339,7 @@ diogenesgateway.com
 direct-api.cangyuansuanli.cn
 direct-api.ccccapi.cc
 direct-api.hyhawang.com
+direct-api.muziai.xyz
 direct-api.zhongchenxi.cc
 direct-gateway.di-matrix.ai
 direct-sub2api.zquant.site
@@ -10359,8 +10523,12 @@ dmxapi.xyz
 dmxcode.cc
 dmxcode.xyz
 dn2.top
+doc.chintao.cn
+doc.mrouter.cn
 docode.cc
 docs.anyrouter.top
+docs.subrouter.ai
+docs.yunqiai.net
 dofsaj-gptload.hf.space
 dogai.ai
 dogai.me
@@ -10416,8 +10584,10 @@ dragonrajai.online
 dragtokens.com
 drakezakuru.com
 draw.456478.xyz
+draw.openai-next.com
 draw.songbey.com
 draw.startailive.com
+drc.totokens.cc
 dreamaitoken.cloud
 dreamrouter.ai
 drigeo.com
@@ -10518,6 +10688,7 @@ easyrouter.im
 easyrouter.io
 easyrouter.work
 easytec.ai
+easytks.linkstor.com
 easytokens.org
 easywithai.com
 eazyai.shop
@@ -10604,11 +10775,14 @@ ent-portal.link
 ent-portal.net
 ent-portal.vip
 ent.apigo.ai
+ent.yzcld.com
 enter9.de
 enterprise.ccws.pro
 enterprise.loveapi.org
+enterprises.tokencraft.cc
 entrylk.cn
 eo.ai.idcidiot.com
+eo.ai.marisa.top
 eo.aigcpro.org
 eo.exacg.cc
 eo.ioll.pp.ua
@@ -10662,6 +10836,7 @@ ewoi.tech
 ex.undyapi.com
 exapi.top
 exchangetoken.ai
+exosai.tech
 expapi.echoflowai.cc
 experientiallabs.ai
 explorer.dacianquantum.com
@@ -10692,8 +10867,10 @@ fakerai.xyz
 fallbackp.top
 falltimout-gemini-openai-proxy.hf.space
 familypro.io
+fan.vntlr.asia
 fanapi.cbbmax.com
 fanfanhenkuai.com
+fangao.aurelionx.icu
 fangyuan.dev
 fanliapi.vip
 fanqieai.top
@@ -10751,6 +10928,7 @@ fast.vanyospace.com
 fast.vcrauo.lat
 fast.vpsairobot.com
 fast.x.proxy.bbbb.serv00.net
+fast.xdai.pro
 fast.xpeach.codes
 fast.yiyezhiqiu.cc.cd
 fast.youkeduo.shop
@@ -10797,6 +10975,7 @@ fbiapi.com
 fbm.cloud
 fc-bdu.pages.dev
 fcapi.xyz
+fchatapi.dykyzdh.top
 fcodex.top
 fconley-open-ai-r-proxy.hf.space
 fcore.asia
@@ -10821,6 +11000,7 @@ feiyang.click
 feiyangapi.com
 feiyuai.icu
 feiyuanapi.com
+femtocloud2.onrender.com
 feng.cx
 feng.mobi
 fengai.cloud
@@ -10925,6 +11105,7 @@ fnuu.net
 folkbench.com
 fomalhaut.vip
 fooktong.kdns.fr
+for-opus.site
 forapi.ai
 forapi.cloud
 forefront.ai
@@ -11121,6 +11302,7 @@ freeapi.tingfengai.art
 freeapi.top
 freeapis.top
 freeapis.xyz
+freeclaw.bbroot.com
 freecode.cc
 freecode.cloud
 freecode.pro
@@ -11160,9 +11342,11 @@ fsyai.vip
 ftowny.com
 fuck-ai.site
 fuck-everyone.com
+fuck.codexapis.com
 fuckanthropic.hongkongti.me
 fuckapi.cloud
 fuckcode.org
+fuckrobot.dpdns.org
 fuel.magiccoreai.com
 fuelapi.top
 fuelix.ai
@@ -11176,6 +11360,7 @@ fuliai-edgetts-api-openai.hf.space
 fulik.cc
 fullcupai.com
 fullon-tech.com
+fullstacklab.xyz
 fullwell.com.cn
 fululai.cn
 fumin.ai
@@ -11212,6 +11397,7 @@ fxlinux-veloera.hf.space
 fxqidian.de5.net
 fyai.uk
 fytapi.com
+fzfz.xyz
 fzu220.ccwu.cc
 g-aisc.xyz
 g.3aa.ai
@@ -11288,6 +11474,7 @@ gateway.curiacorpora.ai
 gateway.cuyitech.com
 gateway.deemos.com
 gateway.dev.areteintelligence.ai
+gateway.di-matrix.ai
 gateway.dilanti.me
 gateway.dothoosh.com
 gateway.dukouagent.com
@@ -11348,6 +11535,7 @@ gcli.komnenos.me
 gcmod.bond
 gcmod.online
 gcom-api.com
+gcp-proxy.proxy-ai.tech
 gdut.reverix.ai
 geek.tm2.xin
 geek2api.com
@@ -11472,6 +11660,7 @@ gget.ai
 ggniao.com
 gguuai.com
 ggwk1.online
+ggxxzapi.xyz
 ghfast.top
 ghostcli.cloud
 giaolink.com
@@ -11502,9 +11691,11 @@ global.api-route.com
 global.bgpup.com
 global.cmdme.cn
 global.common.plus
+global.tongyuye.com
 globalai.chat
 globalai.to
 globalai.vip
+globalapi.swiftapi.top
 globalrouter.com
 globalrouter.shop
 gluapi.com
@@ -11828,6 +12019,7 @@ guyscode.com
 gvmz.systems
 gw-hk.aiapiway.com
 gw.107-175-122-81.sslip.io
+gw.21912101.xyz
 gw.2coding.com
 gw.a.ai1.proxy.bbbb.serv00.net
 gw.a.m.proxy.bbbb.serv00.net
@@ -11986,6 +12178,7 @@ gwarden.su
 gwlink.cc
 gxaimm.com
 gxair.cn
+gxapi.cc.cd
 gyapi.bubuai12.kdns.fr
 gym-rat.online
 gyz.186555.xyz
@@ -12029,6 +12222,7 @@ hanhaoshuai.dpdns.org
 hanhegufei.online
 hanjiu-direct.yunyukeji.cloud
 hanjiu.yunyukeji.cloud
+hankgate.com
 hansyai.cn
 hanxingtu.com
 hanziapi.cc.cd
@@ -12076,6 +12270,7 @@ hb.dockerspeeds.asia
 hboom.ai
 hc.dxlingxiapi.top
 hcap.ai
+hcg.pippi.top
 hctopup.com
 hean.xin
 heartyuan.com
@@ -12201,6 +12396,7 @@ hk-ly.ai3322.site
 hk-newapi.akiyo.fun
 hk-node.modelsrouter.cloud
 hk-user.twskyhope.top
+hk.ai.soulecho.cc
 hk.ai1.proxy.bbbb.serv00.net
 hk.ainowork.ai
 hk.aitrst.com
@@ -12281,6 +12477,7 @@ hk.xiamicq.cn
 hk.xingchen88.top
 hk.xje96.com
 hk.xn--0xv303ar5c.com
+hk.xn--vduyey89e.com
 hk.yuholt.top
 hk.yunzhuhub.com
 hk.zelix.asia
@@ -12291,6 +12488,7 @@ hkapi.lohaoc.xyz
 hkapi.rainnya.asia
 hkc3s.shamiko.uk
 hkkkj.qzz.io
+hlink.qqyunsd.com
 hlool.top
 hncodeai.com
 hnu302.fun
@@ -12319,6 +12517,7 @@ hoperouter.com
 hoplink.ai
 hoploom.com
 hopsapi.com
+horoe.cn
 hose.xin
 host.luobo.world
 host5funny.eu.cc
@@ -12446,6 +12645,7 @@ hub.jp.new.lmsai.duckdns.org
 hub.jp.relay.api.89-125-25-106.sslip.io
 hub.jvsppl.vip
 hub.kfcv50.site
+hub.linux.do
 hub.m.claude-api.proxy.bbbb.serv00.net
 hub.m.open.lmsai.duckdns.org
 hub.max.claude-api.proxy.bbbb.serv00.net
@@ -12585,6 +12785,8 @@ hyacinthia.cn
 hyhawang.com
 hykertz-openai-reverse-proxy.hf.space
 hyl2api.com
+hyper.charm.land
+hyper.maisi-ai.com
 hyperapi.cc
 hyperapi.cloud
 hypereal.cloud
@@ -12678,6 +12880,12 @@ ilovezsq.fun
 im01-chatgpt2api.hf.space
 image-api.memeapi.top
 image-cdn.jk01.top
+image.codebloom.club
+image.codexcn.ccwu.cc
+image.codexplus.shop
+image.fushengyunsuan.cn
+image.fuxingapi.com
+image.hoviw.com
 image2.22codex.xyz
 image2.774966.xyz
 image2pro.top
@@ -12713,11 +12921,13 @@ inference.dahl.global
 inference.do-ai.run
 inference.draconis.uk
 inference.net
+inference.verda.com
 inferencesaver.com
 inferera.com
 inferhold.com
 inferhub.dev
 inferhub.net
+inferris.ai
 inferry.ai
 infinitemodel.app
 infinitex.pro
@@ -12726,6 +12936,7 @@ infistar.ai
 infistar.cc
 infrand04.talkischeap.cloud
 infro.io
+infron.ai
 ingress.lfans.cn
 initapi.ai
 initapi.com
@@ -12742,6 +12953,7 @@ inspecs.servicevision.io
 instance-ai-gateway.tail11e432.ts.net
 insurtechinsights.com
 int-tok.ananops.com
+intbook.ai
 intellect.azertia.org
 intenext.ai
 interhuman.ai
@@ -12781,6 +12993,7 @@ iso.org
 issueacard.top
 istroll-newapi.hf.space
 isxhmt.top
+it-ai.fineres.com
 itbang.bethanyapi.org
 itkk.cc
 itkk.lol
@@ -12812,6 +13025,7 @@ jadeaai.onrender.com
 jadelotus.top
 jammy.one
 jarodfund.xyz
+jarvisclaw.ai
 jasca.co.uk
 javaee.cc
 javashen.top
@@ -12846,6 +13060,7 @@ jfz.aihezu.dev
 jgy.ai
 jhbay.com
 jhtoken.top
+jialaolian.com
 jiangxincang.com
 jiangxinmao.com
 jianlapi.com
@@ -12998,6 +13213,7 @@ juhecode.cn
 juiceapi.cn
 juiceapi.site
 juiceapi.top
+julangai.com
 julianapi.com
 julongkj.top
 julyapi.com
@@ -13020,6 +13236,7 @@ juxingai.xyz
 juxingai888.cyou
 juziai.cloud
 juziai.xyz
+juziapi.ccwu.cc
 juziqishui.net
 juziqishui.org
 jwcore.space
@@ -13070,6 +13287,7 @@ kaopuapi.com
 kaopuapi.xyz
 kapibala.asia
 kapibala.io
+kapy88.com
 karens-api.top
 kataapi.com
 kawang.cc
@@ -13167,6 +13385,7 @@ kiro.pix4k.com
 kiro.skd.moe
 kiro.yzzt.top
 kiroapi-intl.mcbar.cc
+kiroapi.mcbar.cc
 kiroforge.cloud
 kirovip.com
 kissapi.ai
@@ -13236,6 +13455,7 @@ kootapi.com
 koozhan.com
 koozhan.vip
 kopix.ai
+korouter.ai
 kourichat.com
 kouxianl.com
 kovapi.com
@@ -13323,6 +13543,7 @@ laafu.com
 laalaa.me
 labapi.work
 lager.pfalz-multiservice.de
+laiai.ai
 lala.gg
 lamapi.tech
 lamclod.cn
@@ -13382,6 +13603,7 @@ lazymo.ai
 lbapi.pro
 lbapi.top
 lbapi.xyz
+lbrouter.com
 lbwcxknb.ccwu.cc
 lbwcxknb.vip
 lbwnb.jucute.online
@@ -13493,6 +13715,7 @@ linapi.org
 line-9929-mobile.yuzapi.fun
 linfengx.shop
 linfengx.xyz
+lingai.linglingdayo.top
 lingapi.ai
 lingapi.com
 lingateway.net
@@ -13586,6 +13809,7 @@ linzihan.fun
 liookioo.com
 liqingyou-oneapi.hf.space
 liqwq.com
+lirai.l2.ink
 liskovd557-cliproxy.hf.space
 liskovd557-cliproxyapiplus.hf.space
 lisonevf-sub2api.hf.space
@@ -13649,6 +13873,7 @@ ll2.cn
 ll9e.cn
 llai.pro
 llapi.org
+llm-2-api.com
 llm-ai.cc
 llm-ai.hopto.org
 llm-all.cf-cdn.site
@@ -13703,6 +13928,7 @@ llm.107-175-122-81.sslip.io
 llm.a.m.proxy.bbbb.serv00.net
 llm.a.v2.lmsai.duckdns.org
 llm.agents.peralles.com
+llm.ai-token.com.cn
 llm.ai1.proxy.bbbb.serv00.net
 llm.aigokey.cc
 llm.aigokey.cn
@@ -13790,6 +14016,7 @@ llm.iandt.it
 llm.inhabbit.com
 llm.jp.relay.api.89-125-25-106.sslip.io
 llm.julongschool.com
+llm.kimchi.dev
 llm.kiwi
 llm.kloverinfrastructure.com
 llm.koten.cc
@@ -13861,6 +14088,7 @@ llm.shiftd.exchange
 llm.shilitech.cn
 llm.skg.com.vn
 llm.springgate-ai.de
+llm.stoney-cloud.com
 llm.sub.bbbb.serv00.net
 llm.sub.cc2.proxy.bbbb.serv00.net
 llm.sub.oai.v2.bbbb.serv00.net
@@ -13871,6 +14099,8 @@ llm.sub2.plus.proxy.bbbb.serv00.net
 llm.sub2.relay.relay.api.89-125-25-106.sslip.io
 llm.sub2api.dash.relay.api.89-125-25-106.sslip.io
 llm.sub2api.proxy.bbbb.serv00.net
+llm.submodel.ai
+llm.talkweb.com.cn
 llm.tkpro.ai
 llm.tok.newapi.relay.api.89-125-25-106.sslip.io
 llm.tok.proxy.bbbb.serv00.net
@@ -13913,6 +14143,7 @@ llm7.io
 llmai.freebird2913.tech
 llmapi.524228.xyz
 llmapi.ai
+llmapi.aloneio.com
 llmapi.baidu.ooo
 llmapi.blsc.cn
 llmapi.cttai.art
@@ -13953,6 +14184,7 @@ llmhub.ltd
 llmhub.me
 llmhub.net
 llmhub.uk
+llmhubapp.com
 llmlane.com
 llmlite.1995827.xyz
 llmlux.com
@@ -13985,6 +14217,7 @@ llqllq.com
 llwk.cc
 llxzz.store
 lly888.me
+lm.918731.xyz
 lmarena.ai
 lmbsa.xyz
 lmm.best
@@ -14072,6 +14305,7 @@ ltgpt.xyz
 ltzy.top
 lu27net.top
 lucaslml-freellmapi.hf.space
+lucasyuik.xyz
 lucen.plus
 lucif.ai
 luck37.com
@@ -14121,6 +14355,7 @@ luoqianyi.qzz.io
 luotuokj.top
 lurai.cn
 lutfifuadi-9router.hf.space
+lutheos.com
 luuai.xyz
 luunix.com
 luyishiliu.com
@@ -14185,6 +14420,7 @@ m.relay.relay.api.89-125-25-106.sslip.io
 m.srl
 m.sub.bbbb.serv00.net
 m.sub2api.v2.bbbb.serv00.net
+m.taicu.top
 m.token-relay-v.top
 m.v2.bbbb.serv00.net
 m.v2.lmsai.duckdns.org
@@ -14198,6 +14434,8 @@ maas-api.cn-huabei-1.xf-yun.com
 maas-api.computrix.ai
 maas.afirstsoft.com
 maas.hugaitech.com
+maas.marketingforce.com
+maas.mengruankj.com
 maas.rongcloud.net
 maas.staraytek.com
 maas.tatucloud.com
@@ -14324,6 +14562,7 @@ maxapi.ai
 maxapi.hanyue.xyz
 maxapi.tech
 maxdle.com
+maxforai.top
 maxopenapi.com
 maxplus-ai.cc
 maxtoken.org
@@ -14384,7 +14623,10 @@ meoapi.com
 meoapi.top
 meow61.my
 mer3y.xyz
+meragpt.com
 mergeyunai.com
+meridianapi.top
+meridiangolf.xyz
 meshpine.com
 meshycode.com
 meta-aihub.com
@@ -14462,6 +14704,7 @@ milorouter.com
 mimimiaomiao.cc
 mimiy.top
 mimo.ezlook.top
+minara-api.dev.nftgo.dev
 mindeck.cloud
 mindly-ai.ru
 mindshub.ai
@@ -14511,6 +14754,7 @@ mj-api.kun-ai.com
 mj.hdgsb.com
 mj.hk.cn
 mj.paperspss.com
+mjapi.cc
 mjj.boluoapi.cn
 mkaigc.com
 mkeai.com
@@ -14561,6 +14805,7 @@ model101.site
 model8.run
 modelapi.ai
 modelapi.aiaiaiaiai.cloud
+modelapi.taikuntech.com
 modelapi.vn
 modelapi01.com
 modelboxs.com
@@ -14574,12 +14819,14 @@ modelfold.online
 modelgate.store
 modelgate.top
 modelgateway.co
+modelgateway.vkwave.com
 modelgo.ai
 modelhub.my
 modelhub.ren
 modelhub.store
 modelhub.work
 modelink.ai
+modelishub.com
 modelix.cn
 modelmq.top
 modeloop.ai
@@ -14601,6 +14848,7 @@ models.mixlayer.ai
 models.notes.bet
 models.one
 models.pocream.com
+models.think.evroc.com
 models.zuxoai.cn
 modelsafety.net
 modelsbank.ai
@@ -14667,6 +14915,7 @@ monesyapi.xyz
 monetwl.com
 money1698.com
 money2077.com
+monitor.metaapi.tech
 monkey-tools.cn
 monkeyapi.apimonkey.online
 monkeyapi.net
@@ -14707,6 +14956,7 @@ mountainsea.ai
 mouse.lat
 movai.vip
 movcloud.xyz
+movo.lingzhouai.com
 movoapi.cn
 movoapi.top
 moxai.ai
@@ -14854,12 +15104,14 @@ n1.aolna.eu.org
 n126.com
 n1n.ai
 n34.dsjfksdijf.com
+na.hrlu.cn
 na.huihuiyun.top
 naa.to
 naapi.cc
 nacexe.com
 naga.ac
 nagora.ai
+nai.artai.cfd
 nai.rinko.ai
 naiccc.com
 nailongapi.top
@@ -14906,6 +15158,7 @@ nbility.dev
 nbzzz.lol
 ncapi.eu.cc
 ncncapi.top
+ncode.vkm2.com
 ne.aineapi.com
 nearkai.top
 neartoken.cc
@@ -14943,7 +15196,10 @@ new-api-eo.datam.site
 new-api-f.wending6.shop
 new-api-self.tryallai.top
 new-api-vps.172908710.dpdns.org
+new-api.003524.xyz
+new-api.012310.xyz
 new-api.272528.xyz
+new-api.288028.xyz
 new-api.ai
 new-api.cheftin.com
 new-api.cloud
@@ -15102,6 +15358,7 @@ new.linkrun.org
 new.liuhe.cloud
 new.llm.dash.relay.api.89-125-25-106.sslip.io
 new.lmsai.duckdns.org
+new.lrony22.us.ci
 new.lsynb.me
 new.matrixall.top
 new.max.claude-api.proxy.bbbb.serv00.net
@@ -15321,6 +15578,7 @@ newapi.bytonsec.com
 newapi.c.ai1.proxy.bbbb.serv00.net
 newapi.c.m.proxy.bbbb.serv00.net
 newapi.c.proxy.v2.bbbb.serv00.net
+newapi.cc.5201798.xyz
 newapi.cc.open.lmsai.duckdns.org
 newapi.cc2.proxy.bbbb.serv00.net
 newapi.ccaiu.com
@@ -15397,13 +15655,16 @@ newapi.hpa888.top
 newapi.hub.plus.proxy.bbbb.serv00.net
 newapi.huikaoedu.com
 newapi.ifgetlucky.com
+newapi.imagic.eu.org
 newapi.imlast.top
 newapi.ishuhang.top
+newapi.ixuni.win
 newapi.jianxiaozhi.chat
 newapi.joomu.net
 newapi.jp.new.lmsai.duckdns.org
 newapi.jp.relay.api.89-125-25-106.sslip.io
 newapi.kaizdo.com
+newapi.keyidao.cc.cd
 newapi.kohr.cc
 newapi.koyeb.app
 newapi.ksite.xin
@@ -15412,6 +15673,7 @@ newapi.leafory.store
 newapi.lingsiai.vip
 newapi.lingxu.ai
 newapi.link
+newapi.lishuaikang.eu.org
 newapi.liuzh.online
 newapi.lldapi.top
 newapi.llm.dash.relay.api.89-125-25-106.sslip.io
@@ -15419,6 +15681,7 @@ newapi.llmapi.pro
 newapi.llmfree.work
 newapi.llmgate.shop
 newapi.llmumi.ai
+newapi.loki.cc.cd
 newapi.lqsign.ltd
 newapi.lvyrix.com
 newapi.m.claude-api.proxy.bbbb.serv00.net
@@ -15433,7 +15696,9 @@ newapi.megaviews.top
 newapi.micapi.xyz
 newapi.mikumiku.love
 newapi.modelrelay.top
+newapi.mossao.com
 newapi.nanafox.com
+newapi.nanoloong.com
 newapi.nbaallstar.fun
 newapi.nekomoe.cc
 newapi.neonode.cloud
@@ -15443,6 +15708,7 @@ newapi.new.x.proxy.bbbb.serv00.net
 newapi.new2api.cn
 newapi.newapi.portal.proxy.bbbb.serv00.net
 newapi.newapi.relay.api.89-125-25-106.sslip.io
+newapi.nexusvai.xyz
 newapi.node.direct.proxy.bbbb.serv00.net
 newapi.node.plus.proxy.bbbb.serv00.net
 newapi.node.sub.bbbb.serv00.net
@@ -15467,6 +15733,8 @@ newapi.plus.new.lmsai.duckdns.org
 newapi.plus.pro.lmsai.duckdns.org
 newapi.plus.proxy.bbbb.serv00.net
 newapi.pmcstation.com
+newapi.pockgo.com
+newapi.pollyai.net
 newapi.portal.grok.relay.api.89-125-25-106.sslip.io
 newapi.portal.pro.lmsai.duckdns.org
 newapi.portal.proxy.bbbb.serv00.net
@@ -15498,6 +15766,7 @@ newapi.sisct.xyz
 newapi.sisuo.de
 newapi.slowstartai.top
 newapi.spinsnow.fun
+newapi.sssid.live
 newapi.stuhelper.com
 newapi.stuhelper.org
 newapi.sub.bbbb.serv00.net
@@ -15564,6 +15833,7 @@ newapi.yolobuyer.com
 newapi.youkies.cloud
 newapi.youkies.space
 newapi.yujin.icu
+newapi.yunmo-ai.com
 newapi.yuzuojian.top
 newapi.zahml.top
 newapi.zaiwenai.com
@@ -15594,6 +15864,7 @@ newtokens.net
 newtonrouter.com
 newtransfer.site
 nex.mudata.tech
+nex1ai.com
 nexagwapi.com
 nexai.codes
 nexapi.org
@@ -15735,6 +16006,7 @@ node.v2.bbbb.serv00.net
 node.v2.lmsai.duckdns.org
 node.v3.v2.bbbb.serv00.net
 node.x.proxy.bbbb.serv00.net
+node1.viber.vn
 node6.nice188.com
 nodeai.cc
 nodeai.click
@@ -15746,6 +16018,7 @@ nodus.sbs
 nofx.one
 nofy.ai
 noir.blacknoir.cn
+nokeep.ai
 nokemon.eloie.tech
 nolfire99-thanh-9router.hf.space
 nomissapi.cn
@@ -15759,10 +16032,12 @@ nonelinear.com.cn
 nookcode.com
 noonoo.ai
 noot.top
+noproxy.kpzhu.com
 nordrouter.com
 norixor.org
 normahub.cc
 nornless.com
+northbytehub.52ym.xyz
 notrack.ai
 nova-api-gateway.pages.dev
 nova-api.xyz
@@ -15815,6 +16090,7 @@ nuwarouter.com
 nvtokens.com
 nwafu-ai.cn
 nwd-studio.localnode.is
+nx.tokeng0d.com
 nxaiapp.com
 nxaihub.com
 nycatai.com
@@ -15850,11 +16126,14 @@ oaitrain-proxy.wittyisland-3158b851.centralus.azurecontainerapps.io
 oao.ai.id
 oapi-cf.heinu.cc
 oapi.heinu.cc
+oapi.obdo.cc
+oapi.orange-agi.com
 oapi.shop
 oapi.uk
 oapi.vip
 oapi.xtpanel.com
 oarel.com
+oathbreaker.ai
 oba.net
 obc.my.id
 obscurify.ai
@@ -15937,6 +16216,7 @@ ommaiagent.in
 omni-token.ai
 omni.firebee.com.br
 omni.rahadhasan.com
+omni.zforge.xyz
 omniakey.com
 omniall.ai
 omniapi.biz
@@ -15984,12 +16264,14 @@ one.pro.lmsai.duckdns.org
 one.proxy.v2.bbbb.serv00.net
 one.relay.api.89-125-25-106.sslip.io
 one.relay.relay.api.89-125-25-106.sslip.io
+one.router-cloud.club
 one.scholarforce.ai
 one.sub2api.v2.bbbb.serv00.net
 one.v3.v2.bbbb.serv00.net
 one.x.proxy.bbbb.serv00.net
 one2api.top
 oneai.asia
+oneai.desmart.com.cn
 oneai.nyc.mn
 oneai.run
 oneaiapikey.com
@@ -16063,6 +16345,7 @@ oneapi.jp.relay.api.89-125-25-106.sslip.io
 oneapi.llm.dash.relay.api.89-125-25-106.sslip.io
 oneapi.m.claude-api.proxy.bbbb.serv00.net
 oneapi.max.v2.bbbb.serv00.net
+oneapi.mengdodo.com
 oneapi.nekomoe.cc
 oneapi.new.lmsai.duckdns.org
 oneapi.new.relay.relay.api.89-125-25-106.sslip.io
@@ -16153,6 +16436,7 @@ onemodelapi.com
 onenode.space
 onepayapi.net
 oneroute.cc
+onerouter.one
 onerouter.tech
 oneseatai.com
 oneseven.vip
@@ -16184,6 +16468,7 @@ oopsai.dpdns.org
 ootd.haina-api.net
 ooxx.ink
 oozkzi.cn
+op.aixxww.com
 op.aizzz.vip
 opai.pro
 opc365.online
@@ -16373,11 +16658,14 @@ openai.hangulclub.eu.org
 openai.mozhevip.top
 openai.newbotai.cn
 openai.sharkmagic.top
+openai.xbyte.cc
 openai.yueqianyun.com
+openai.zhcxkj.com
 openai66.top
 openai945.cn
 openaiapi.cc
 openaisamaltmanyongshilunhuiustc.top
+openapi.cloud-ai.cn
 openapi.junliai.org
 openapi.wang
 openapi.xz.wtf
@@ -16443,6 +16731,7 @@ openrelayx.cc
 openrouber.com
 openrouter.54sher.com
 openrouter.ai
+openrouter.fans
 openrouter.host
 openroutercn.com
 opens.chat
@@ -16529,6 +16818,7 @@ otterapi.top
 otterl.com
 oua-cdn.wolfoxlabs.xyz
 oua.cc
+oukapi.com
 oullm.com
 ouo-k.com
 ouraic.cn
@@ -16579,6 +16869,8 @@ packyapi.com
 packycode.com
 padi-shop.closeai.hk
 padi.closeai.hk
+page.api666888.com
+paid.tribiosapi.top
 paidax.in
 paient.xyz
 pak1.asia
@@ -16633,6 +16925,7 @@ panshiapi.com
 paolu.asia
 paoluai.com
 paperairplane.com.au
+paperclaude.tech
 papi.hjc.rocks
 papusiaczek-openai-reverse-proxy.hf.space
 pariez-9router-lets-go.hf.space
@@ -16714,6 +17007,7 @@ pioneersoein.com
 pipeapi.top
 pipio.dev
 pipio.io
+pipixia1.online
 pirouter.ai
 pithai.cc
 pithai.cn
@@ -16737,9 +17031,12 @@ platcloud.ai
 platform-ai-gateway.daxko-qa.com
 platform.api4seas.com
 platform.artarch.ai
+platform.claude-api.si
+platform.claude.com
 platform.dataeyes.ai
 platform.ephone.ai
 platform.fkzone.com
+platform.lantian.pro
 platform.modelapi.ai
 platform.tihub.ai
 platform.xiaomimimo.com
@@ -16797,12 +17094,14 @@ pokeapi.com
 pokexiao.com
 poloai.top
 poloapi.top
+polocn.580ai.net
 polocode.ai
 polymer-ai.top
 polyprism.top
 polza.ai
 pomoai.ai
 pomoai.xyz
+pool-ant.puzzlelinks.dev
 pool.chaozhiyuanai.com
 pool.futureppo.top
 pool.gptstore.club
@@ -17164,6 +17463,7 @@ proxy.m.claude-api.proxy.bbbb.serv00.net
 proxy.max.claude-api.proxy.bbbb.serv00.net
 proxy.max.plus.proxy.bbbb.serv00.net
 proxy.max.v2.bbbb.serv00.net
+proxy.memestrategy.meme
 proxy.new.lmsai.duckdns.org
 proxy.new.x.proxy.bbbb.serv00.net
 proxy.newapi.new.lmsai.duckdns.org
@@ -17362,6 +17662,7 @@ qnaigc.com
 qoder.com
 qoder.simon4ever.site
 qoraapi.com
+qproxy.gtimg.com
 qpt.me
 qqowopp.com
 qr.3737.cc.cd
@@ -17739,6 +18040,7 @@ rkshadow.com
 rl666.top
 rly0.com
 rmdmx.com
+roai.ragoffice.asia
 robinsonai.shop
 robydnfs15-9router.hf.space
 rockapi.ai
@@ -17850,6 +18152,7 @@ router.hk-api.relay.api.89-125-25-106.sslip.io
 router.hk.direct.proxy.bbbb.serv00.net
 router.hub.dev.relay.api.89-125-25-106.sslip.io
 router.hub.v2.bbbb.serv00.net
+router.huggingface.co
 router.icu
 router.jp.new.lmsai.duckdns.org
 router.juan.web.id
@@ -17906,6 +18209,7 @@ router.s.plus.proxy.bbbb.serv00.net
 router.s.v2.bbbb.serv00.net
 router.scitrace.cc
 router.selora.lol
+router.sokkan.ch
 router.srbyte.dev
 router.sub.bbbb.serv00.net
 router.sub.oai.v2.bbbb.serv00.net
@@ -17967,6 +18271,7 @@ routex.top
 routin.ai
 routogether.top
 routr.cloud
+rouyashiki.co
 rovinai.com
 rovoapi.com
 roxynode.com
@@ -17985,6 +18290,7 @@ ru.cyber-tk.com
 ru.shinyapi.com
 ruangaplikasi-9router-at-hf.hf.space
 ruanyifeng.com
+rubbyai.com
 rubrix-next.turqizai.com
 rubysuperperola-ruby-litellm-proxy.hf.space
 ruikon.cc
@@ -18001,6 +18307,7 @@ runapi.ink
 runapi.net
 runapi.to
 runcrate.ai
+runinfra.ai
 runix.nibroute.xyz
 runixcloud.io
 runningrun.org
@@ -18016,6 +18323,7 @@ rust.cat
 rustvy.com
 rustvy.xyz
 rxqapi.com
+rxun.cc
 ryapi.cc
 rygaprasetyo-9router-agung-test.hf.space
 ryocuy-9router2.hf.space
@@ -18065,6 +18373,7 @@ s2a.openxlc.top
 s2a.ov0.org
 s2api.top
 s3.ink
+s3.xingjiabiapi.org
 s3ai.cn
 s7e.cn
 sa-test.nvv.me
@@ -18131,6 +18440,7 @@ scottiwarlick86-kiro.hf.space
 scsfywl.com
 scxai.top
 scytheshop.top
+scztsaqt.kdns.fr
 sdgag213-license-api-proxy.hf.space
 sdno116-9router23.hf.space
 sdpwh.top
@@ -18156,6 +18466,7 @@ selene.licco.top
 seller.2000.run
 semuti-9router-day.hf.space
 senjix.cloud
+senkebang.cn
 senko.dpdns.org
 sensetime-api.tokenevol.com
 sensoft.top
@@ -18246,6 +18557,7 @@ shellten.top
 shendun.vip
 shengadai.top
 shengapi.online
+shengou.si
 shengqainbang.cn
 shengqian.de
 shenhua8.cn
@@ -18326,6 +18638,7 @@ simpleapi.chat
 simpledatabase.top
 simplellm.eu
 sin.ioll.pp.ua
+sine.fmusic.cc
 singularity2000-new-api.hf.space
 sinner1-kiro.hf.space
 sinogate.ai
@@ -18446,6 +18759,7 @@ spectr-ai.duckdns.org
 spectrarouter.com
 speed.toter.me
 speed.vokotoken.cc
+speed47.toter.me
 speedance.pro
 speedance.vip
 speedapi.nachoneko.chat
@@ -18465,6 +18779,7 @@ spookapi.xyz
 springlink.site
 spritnest.com
 sprutdock.ru
+sptnzlaq.cloud.sealos.io
 sqface.sbs
 sqhtoken.com
 squarefaceicon.org
@@ -18476,6 +18791,7 @@ sskiro.vip
 ssnaicloud.com
 ssnaiyun.com
 ssrapi.top
+sss.bujidao.icu
 sss.kyky.eu.org
 sss.lingpan.vip
 sssaiapi.com
@@ -18490,6 +18806,7 @@ ssycai.com
 ssyun.cc
 ssyun0.com
 ssz4qvm3ta-account.umilink.ai
+st.kaiyangai.com
 st.subarx.com
 st.walkcoding.top
 sta1n.ai
@@ -18497,6 +18814,7 @@ sta1n.site
 stability.ai
 stable.librechat.top
 stable.monkeyapi.net
+stableapi.vibelearning.top
 stackoverflow.com
 staging-llm-gateway.vida.com
 staging.bopoli.com
@@ -18558,6 +18876,7 @@ stoneapi.cn
 stonefancyx.com
 stonerollai.com
 store.demonrain.top
+store.forcepic.com
 store.rg-adguard.net
 store.steampowered.com
 store.stuhelper.org
@@ -18579,6 +18898,7 @@ su8.codes
 suanapi.com
 suandaai.com
 suanliai.top
+suanliapi.cn
 suanlichillm.glotrai.cn
 suanliqiao.cn
 suanlitaikong.com
@@ -18607,6 +18927,7 @@ sub.52ai6.com
 sub.666api.ai
 sub.66o.uk
 sub.712api.cc
+sub.7clong.net
 sub.812584119.xyz
 sub.88apis.top
 sub.8w8.shop
@@ -18725,6 +19046,7 @@ sub.codex.portal.proxy.bbbb.serv00.net
 sub.codezhongzhuan.com
 sub.codezhonzhuan.shop
 sub.codinggreat.cc
+sub.codkeep.com
 sub.coletoken.de
 sub.console.direct.proxy.bbbb.serv00.net
 sub.console.newapi.relay.api.89-125-25-106.sslip.io
@@ -18733,6 +19055,7 @@ sub.coreapi.vip
 sub.dash.dash.relay.api.89-125-25-106.sslip.io
 sub.dash.open.lmsai.duckdns.org
 sub.dash.relay.api.89-125-25-106.sslip.io
+sub.datie.lol
 sub.deepseek.luxe
 sub.deepseek.x.proxy.bbbb.serv00.net
 sub.deuo.top
@@ -18767,6 +19090,7 @@ sub.go.sub.bbbb.serv00.net
 sub.goldlll.com
 sub.googluck.xyz
 sub.gpt.pro.lmsai.duckdns.org
+sub.gptch.cloud
 sub.grok.relay.api.89-125-25-106.sslip.io
 sub.guanbao.cc
 sub.gw.portal.proxy.bbbb.serv00.net
@@ -19247,6 +19571,7 @@ sub2.x.x.proxy.bbbb.serv00.net
 sub2.xiaok.lol
 sub2.xingqiao.cc
 sub2.xn--cjz.space
+sub2.yangtoken.com
 sub2.ycore.buzz
 sub2.yiyimail.xyz
 sub2.yunzhuhub.com
@@ -19268,6 +19593,7 @@ sub2api.1024hub.org
 sub2api.10huisp.com
 sub2api.129.146.217.253.sslip.io
 sub2api.154.37.152.134.nip.io
+sub2api.172908710.dpdns.org
 sub2api.1key.my
 sub2api.20026666.xyz
 sub2api.2020111.xyz
@@ -19354,6 +19680,7 @@ sub2api.codex.portal.proxy.bbbb.serv00.net
 sub2api.com
 sub2api.console.direct.proxy.bbbb.serv00.net
 sub2api.console.newapi.relay.api.89-125-25-106.sslip.io
+sub2api.console2026.site
 sub2api.copulaai.com
 sub2api.dash.dash.relay.api.89-125-25-106.sslip.io
 sub2api.dash.open.lmsai.duckdns.org
@@ -19391,6 +19718,7 @@ sub2api.gw.v2.bbbb.serv00.net
 sub2api.helpapi.ai
 sub2api.hermesjj.com
 sub2api.hetaoai.top
+sub2api.heyunfei.top
 sub2api.hienxi.com
 sub2api.hitushen.cn
 sub2api.hjlyy.cc
@@ -19598,6 +19926,7 @@ sub2tok.com
 sub3.claudeoffice.com
 sub6ai.cn
 subai.huacangsc.com
+subapi-us.951008.xyz
 subapi.11451495.cc
 subapi.439684.xyz
 subapi.aigcfast.com
@@ -19619,8 +19948,10 @@ subapi.xianyusite.shop
 subapi.xiaoye.lol
 subapi.yangwudongxi.cn
 subapi.yunsucoding.com
+subapi2.huangxuanqi.top
 subapis.com
 subas.imds.ai
+subcs.ctokai.com
 subgo.cc
 subkkai.com
 sublinks.cc
@@ -19691,6 +20022,7 @@ superapi.one
 superapi.store
 superapi.work
 superbapi.com
+superbot.gg
 supercc.cc
 supercharge-vote.com
 supercodes.vip
@@ -19701,6 +20033,7 @@ supersubscribe689.com
 supertoken.cc
 supertoken.pro
 supertoken.shop
+superup.codelypixverse.com
 superwhv.me
 superxihe.com
 support.dijiang.ai
@@ -19732,6 +20065,7 @@ swiftllm.net
 swiftproxy.net
 switch618.com
 switchbase.vip
+swufex.lotusrain.net
 sxcode.online
 sxjiyuan.top
 sxo696-9router.hf.space
@@ -19750,6 +20084,7 @@ syncapi.store
 synterolink.com
 synthapi.asia
 synthetic.new
+synthorai.io
 syon.ai
 sysadmteraslis-9router-teraslis.hf.space
 systemprompt.io
@@ -19757,6 +20092,7 @@ sytokens.cn
 syuan.org
 syun.fun
 syy0.com
+sz.uyilink.com
 szlholdings-llm-router-live.hf.space
 szmapi.online
 szsz.me
@@ -19812,6 +20148,7 @@ tasksetly.com
 tatans.eu.cc
 tawk.to
 taxgpt-dev-litellm-service-17677-2aa4ecc2-tr9msg2o.onporter.run
+taxue.xyz
 taynik.store
 tb.keeps.cc
 tbai.xin
@@ -19853,6 +20190,7 @@ terrafire.top
 terrakinc.com
 teslax.cloud
 test-api.apiqik.online
+test-api.qfzy.top
 test-litellm-proxy.apps.c-managed-talos-lab-rma-0.vshnmanaged.net
 test-llm-proxy.apps.c-managed-talos-lab-rma-0.vshnmanaged.net
 test.ai-hub.center
@@ -19955,8 +20293,12 @@ tixyw.com
 tjxy.innovy-tech.com
 tk-x.ai
 tk.8t.chat
+tk.cc1ai.cn
+tk.ciyuannow.com
+tk.dmxapi.vip
 tk.hb.cn
 tk.shour.bond
+tk.wenxindata.com
 tk168.vip
 tk1688.com
 tk618.cn
@@ -20035,10 +20377,12 @@ token-api.mewinyou.shop
 token-bits.com
 token-fuel.com
 token-gateway.com
+token-gateway.yinlimedia.com
 token-go.ccwu.cc
 token-go.click
 token-hacker.com
 token-link.shop
+token-qiv.cn
 token-rail.com
 token-x.com
 token.3dpclub.com
@@ -20059,6 +20403,7 @@ token.dare-online.com
 token.dash.relay.api.89-125-25-106.sslip.io
 token.dev.relay.api.89-125-25-106.sslip.io
 token.dialoguedui.com
+token.dingtaiyunteng.com
 token.direct.proxy.bbbb.serv00.net
 token.drigeo.com
 token.dslink.cn
@@ -20079,6 +20424,7 @@ token.kechuai.com
 token.kelly.cloud
 token.kwaidoo.com
 token.laibangwo.com
+token.laipic.ai
 token.linkrun.org
 token.lululucy.top
 token.lulurouter.com
@@ -20105,6 +20451,7 @@ token.openstarry.com
 token.pixdance.top
 token.plus.proxy.bbbb.serv00.net
 token.portal.proxy.bbbb.serv00.net
+token.power8.top
 token.pro.lmsai.duckdns.org
 token.proxy.bbbb.serv00.net
 token.pudport.com
@@ -20124,17 +20471,20 @@ token.tongketech.com
 token.topapis.cn
 token.traeai.com
 token.tym.com.cn
+token.uino.com
 token.v-claw.org
 token.v2.bbbb.serv00.net
 token.v2.lmsai.duckdns.org
 token.vibecodes.zone
 token.virexstar.com
 token.vivacloud.cfd
+token.wanhaiwai.com
 token.wankey.xyz
 token.wdcloud.ai
 token.wxlh.cc
 token.x.proxy.bbbb.serv00.net
 token.xgood.xz.cn
+token.xiaoye.io
 token.xn--cjz.space
 token.xn--xsqp6uwvq.live
 token.xyz
@@ -20143,6 +20493,7 @@ token.youngj.icu
 token.yuanxuai.xyz
 token.zhi-api.com
 token.zhihengxiangyu.com
+token.zhisuaninfo.com
 token.zlshag.xyz
 token.zy-cjk.cn
 token0.io
@@ -20157,6 +20508,7 @@ token123.cfd
 token123.co
 token12345.com
 token173.net
+token2.mewinyou.shop
 token2u.ai
 token4r.com
 token4research.cn
@@ -20187,6 +20539,7 @@ tokenbridge.cc
 tokenbridge.vip
 tokenbuddy.cc
 tokenbuddy.site
+tokenbus.wangpudata.com
 tokenbuy.shop
 tokenbyte.ai
 tokenc.net
@@ -20262,12 +20615,14 @@ tokengo.com
 tokengohub.com
 tokengood.net
 tokengood.org
+tokengx.cn
 tokenharbor.ai
 tokenharbor.space
 tokenhot.ai
 tokenhot.cn
 tokenhub-intl.tencentcloudmaas.com
 tokenhub-intl.tencentmaas.com
+tokenhub.aobaai.com
 tokenhub.host
 tokenhub.icu
 tokenhub.junly.top
@@ -20331,6 +20686,7 @@ tokenpapa.ai
 tokenplayer.cn
 tokenports.cc
 tokenpour.com
+tokenpower.net
 tokenpro.cc
 tokenpro.online
 tokenpro.shop
@@ -20356,8 +20712,10 @@ tokenrun.cloud
 tokenrun.dev
 tokenrun.org
 tokenrun.top
+tokens.ai-tokens.app
 tokens.lewiswang.com.au
 tokens.rushxb.top
+tokens.store
 tokens1688.ai
 tokens1688.cn
 tokens1688.com
@@ -20436,6 +20794,7 @@ tokspoke.com
 tokunexai.com
 tokyo.10241970.xyz
 toloveu.asia
+tom.monolith.ws
 tomapi.cc
 tomapi.top
 tomart.ai
@@ -20460,6 +20819,7 @@ toooooken.net
 top-tools-ai.com
 top.agncode.top
 top.douziai.xyz
+top.hcluadecode.xyz
 top.qingyuntop.ai
 top.qingyuntop.com
 top.taluna.ai
@@ -20498,6 +20858,7 @@ trademark.zbjimg.com
 trae.cn
 trans86.com
 transfer-station.cn
+transfer.dongtangyy.com
 transfer.velpro.online
 transformcat.cn
 traxnode.com
@@ -20527,6 +20888,7 @@ tryallapi.com
 tryapi.tryai.chat
 tryflux.net
 trymorse.ai
+tryun.devbench.online
 ts.flatkey.ai
 tsbys.com
 tshuai.icu
@@ -20538,6 +20900,7 @@ ttapi123.xyz
 ttflows.com
 tthai.cc
 ttk.homes
+ttkk.inping.com
 ttmapi.site
 ttttt.ai
 ttttttt.vip
@@ -20575,6 +20938,7 @@ tv2.appkaola.com
 tw.b4u.qzz.io
 tw32w.pages.dev
 twofishai.com
+tww101.us.ci
 txyunding.gshes.com
 tyapi.39205164.xyz
 tyapi.top
@@ -20621,6 +20985,7 @@ umiluxury.com
 unassigned.top
 unbottled.ai
 uncensoredlabs.dev
+uncensuredai.com
 undsky.com
 undyapi.com
 uni-token.com
@@ -20645,6 +21010,7 @@ unlimitedai.sh
 unorouter.ai
 unorouter.com
 unorouter.net
+unrestricted.sh
 unsnow.org
 unsplash.com
 uo.mentoe.com
@@ -20656,9 +21022,11 @@ uphilame-9router.hf.space
 upsoftai.com
 upstage.ai
 upstream.chunxueai.com
+upstream.x-coding.net
 uptime-kuma.928233.xyz
 uptoken.top
 upupkey.com
+uqapi.com
 us-3.nianhuaapi.com
 us-ai.twskyhope.top
 us-ai2.twskyhope.top
@@ -20712,6 +21080,7 @@ us.goforai.vip
 us.gpt168.app
 us.happycode.vip
 us.hbapis.com
+us.hezu.ink
 us.ifopen.ai
 us.julianapi.com
 us.kittyapi.com
@@ -20783,6 +21152,7 @@ usawest.up.railway.app
 usbapi.com
 uscn.si
 usdj.zzshu.cc
+use.aileejing.xyz
 useapi.store
 useapi.xyz
 useccmax.com
@@ -21249,6 +21619,7 @@ v3.yuanyuaicloud.cn
 v4.peroai.cc
 v4.v2.bbbb.serv00.net
 v6k.top
+vaelo.8t.chat
 vaelo.chat
 vai666.com
 vaibcoder.monster
@@ -21260,6 +21631,7 @@ vantyr.xyz
 vanvibe.net
 vanyospace.com
 varai.top
+vayne.cc.cd
 vbcode.io
 vbcoding.cc
 vbing.site
@@ -21310,6 +21682,8 @@ veyra.sale
 veyrarouter.com
 vfzhi.cn
 vfzhi.shop
+vg.a3e.top
+vg.v1api.cc
 viaapi.cn
 viagw.com
 viapi.cc
@@ -21324,6 +21698,7 @@ vibeapi.cc
 vibeapi.cn
 vibecamp.cn
 vibecd.cc
+vibecode-api.top
 vibecode.cab
 vibecode.moe
 vibecodes.zone
@@ -21356,6 +21731,7 @@ vietapikey.com
 vigocode.cn
 vilao.ai
 vioneer.xyz
+vip-api.mind-aku.my.id
 vip-coco.online
 vip-gpt.net
 vip.107-175-122-81.sslip.io
@@ -21557,6 +21933,7 @@ vip.yinli.one
 vip.yw123.cc
 vip.yyyyai.org
 vip1129.cc
+vip888.ai
 vip8ai.com
 vip9908-freellmapi.hf.space
 vipapi.ai
@@ -21708,6 +22085,7 @@ wawazz.xyz
 waytocc.com
 wbhub.site
 wbit.ai
+wbtssfvj.kdns.fr
 wbx918.com
 wcapis.online
 wccene.eu.cc
@@ -21730,6 +22108,7 @@ weapi.pw
 weapis.bond
 weason.cn
 web.ai1.proxy.bbbb.serv00.net
+web.aixhub.org
 web.cc2.proxy.bbbb.serv00.net
 web.cherrychat.org
 web.claude-api.proxy.bbbb.serv00.net
@@ -21805,6 +22184,7 @@ westchesterrtc.com
 wetok.ai
 wetoken.ai
 wetoken.art
+wetoken.lingxixai.com
 wetoken.pro
 wetoken.shop
 wetoken.top
@@ -22002,6 +22382,7 @@ xag-api.com
 xah.io
 xai.740414025.xyz
 xai.kg
+xaix.duoyuanx.net
 xaix.me
 xanadul.cn
 xapi-key.net
@@ -22015,6 +22396,7 @@ xbenefitapi.xyz
 xbhuiz.com
 xbyjs.top
 xcai.pages.dev
+xcapi.top
 xcdw.us
 xchai.xyz
 xckjj.com
@@ -22157,6 +22539,7 @@ xigong.cloud
 xiguapi.cc
 xiguapi.icu
 xihemart.store
+xikapi.com
 ximei.codes
 ximo.mom
 xin-zhi-zhu.com
@@ -22286,6 +22669,7 @@ xn--lbr707ayot.com
 xn--rsts83h.cn
 xn--v5z30ywuk.com
 xn--vduyey89e.com
+xn--yet69f.com
 xn--z4q902gutopnb.subtoken.vip
 xn--zqqy01a9md.top
 xnark.com
@@ -22295,6 +22679,7 @@ xnova.online
 xogpu.com
 xopenai.dev
 xpeach.codes
+xpersona.co
 xpiki.com
 xpivot.cc
 xpivot.top
@@ -22397,6 +22782,7 @@ yanglabs.top
 yangyang12150-h3-video-relay.hf.space
 yangyangapi.shop
 yangyue99.store
+yanqing.chat
 yanshenghuoa.com
 yanyuapi.com
 yanzhouapi.com
@@ -22423,6 +22809,7 @@ ybw-ai.com
 ycapi.xyz
 ycsl.live
 ycyapi.cn
+ydapi.rwminmi.cn
 ydata.space
 ydw.cool
 yeclaw.cc
@@ -22466,6 +22853,7 @@ yigumoyan.xyz
 yiiapi.com
 yijia925.xyz
 yikaedu.top
+yikeapi.org
 yikuaizheng.com
 yilai-ai.com
 yilian.space
@@ -22482,6 +22870,7 @@ yiqinuo.cn
 yisama.asia
 yisu-api.gigaai.cc
 yitaizhongji.com
+yitongapi.com
 yituoshiai.com
 yituotoken.tym.com.cn
 yiwanpi.art
@@ -22551,6 +22940,7 @@ yqybh.de5.net
 yrbridge.vip
 yrzsai.com
 ys.is
+ys.yunshu.icu
 ys666.site
 ys777.cn
 ysilent.com
@@ -22738,6 +23128,7 @@ yzware.com
 z-code.eu.cc
 z.aiwkapi.com
 z.hubway.cc
+z.open-api.ai
 z0000api.site
 z004.uno
 z0ne.ai
@@ -22799,6 +23190,7 @@ zevolve.ai
 zexapi.com
 zexitongxue.com
 zexkora.cc
+zf.musingdrift.com
 zfj.ai
 zfox.uk
 zfylet.icu
@@ -22881,6 +23273,7 @@ zhpapi.com
 zhuan.xyz
 zhudunapi.cn
 zhuizhiyun.cn
+zhuque.yituohub.com
 zhusang.linni03.top
 zicc.cc
 zimuai.top
@@ -22893,6 +23286,7 @@ ziyelian.site
 ziyouxie.online
 ziyuxingyuan-grok2api.hf.space
 zjapi.com
+zjl-oneapi.vul337.team
 zjrua.top
 zjsyy.xyz
 zjuapi.com
@@ -22993,6 +23387,7 @@ zz.211b.site
 zz.ai-wx.cn
 zz.atmai.site
 zz.caijiyun.top
+zz.cxwms.com
 zz.liulianggu.com.cn
 zz.naoy.me
 zz1cc.cc.cd

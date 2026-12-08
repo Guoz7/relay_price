@@ -108,6 +108,10 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
     contacts_map = CT.load_contacts(DATA)
     deep_enrich_doc = B.load_json(DATA / "deep-enrichment.json", {})
     deep_enrich_map = deep_enrich_doc.get("stations") if isinstance(deep_enrich_doc, dict) and isinstance(deep_enrich_doc.get("stations"), dict) else {}
+    infra_doc = B.load_json(DATA / "infra-profile.json", {})
+    infra_map = infra_doc.get("stations") if isinstance(infra_doc, dict) and isinstance(infra_doc.get("stations"), dict) else {}
+    status_pages_doc = B.load_json(DATA / "status-pages.json", {})
+    status_pages_map = status_pages_doc.get("stations") if isinstance(status_pages_doc, dict) and isinstance(status_pages_doc.get("stations"), dict) else {}
     owner_cluster_map: dict[str, dict[str, Any]] = {}
     _oc_path = DATA / "ops" / "owner-clusters.csv"
     if _oc_path.exists():
@@ -128,15 +132,64 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                             }
         except Exception:  # noqa: BLE001
             pass
+    # Merge multi-dimensional Owner Clusters v2 (shared non-CDN origin IP + TLS SAN + TG/QQ + historical)
+    _oc2_doc = B.load_json(DATA / "owner-clusters-v2.json", {})
+    _oc2_by = _oc2_doc.get("by_domain") if isinstance(_oc2_doc, dict) and isinstance(_oc2_doc.get("by_domain"), dict) else {}
+    for _d, _c2 in _oc2_by.items():
+        if not isinstance(_c2, dict) or int(_c2.get("clusterSize") or 0) < 2:
+            continue
+        prev = owner_cluster_map.get(_d)
+        if not prev or int(_c2.get("clusterSize") or 0) >= int(prev.get("count") or 0):
+            owner_cluster_map[_d] = {
+                "id": str(_c2.get("clusterId") or "CL2"),
+                "count": int(_c2.get("clusterSize") or 2),
+                "siblings": [str(x) for x in (_c2.get("clusterPeers") or [])[:8]],
+                "signals": [str(x) for x in (_c2.get("clusterSignals") or [])[:5]],
+            }
     probe_map = probes.load_probe_summary(DATA)
-    verif_map = V.load_latest(DATA)
+    raw_verif_map = V.load_latest(DATA)
+    # Build root-aligned verification lookup (strictly skipping shared hosting suffixes like pages.dev/workers.dev)
+    verif_by_root: dict[str, dict[str, Any]] = {}
+    for _vd, _vr in raw_verif_map.items():
+        if not isinstance(_vr, dict) or psl.shared_host_of(_vd):
+            continue
+        _r = psl.registrable_root(_vd)
+        if _r and _r not in verif_by_root:
+            verif_by_root[_r] = _vr
+
+    def _resolve_verif(dom: str, aliases: list[str] | None = None) -> dict[str, Any] | None:
+        vr = raw_verif_map.get(dom)
+        if vr:
+            return vr
+        for al in (aliases or []):
+            vr = raw_verif_map.get(al)
+            if vr:
+                return vr
+        if not psl.shared_host_of(dom):
+            r = psl.registrable_root(dom)
+            if r in raw_verif_map:
+                return raw_verif_map[r]
+            if r in verif_by_root:
+                return verif_by_root[r]
+        return None
+
+    verif_map: dict[str, dict[str, Any]] = dict(raw_verif_map)
     for dom, st in stations.items():
-        vr = verif_map.get(dom)
-        if vr and vr.get("verdict"):
-            st["verdict"] = str(vr["verdict"])
+        vr = _resolve_verif(dom, list(st.get("aliases") or []))
+        if vr:
+            verif_map[dom] = vr
+            if vr.get("verdict"):
+                st["verdict"] = str(vr["verdict"])
     specs = MS.load_model_specs(DATA)
     benchmarks = MB.load_model_benchmarks(DATA)
     quotes = B.merge_mirrors(quotes, stations, intel)
+    # Re-run alias/root verification lookup AFTER mirror merging so merged aliases inherit verifications!
+    for dom, st in stations.items():
+        vr = _resolve_verif(dom, list(st.get("aliases") or []))
+        if vr:
+            verif_map[dom] = vr
+            if vr.get("verdict"):
+                st["verdict"] = str(vr["verdict"])
     closed_stations = B.load_closed_stations(cfg, stations)
 
     by_model: dict[str, list[P.Quote]] = defaultdict(list)
@@ -351,25 +404,41 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             for day, px in sorted(by_pday.items())[-30:]:
                 price_hist_rows.append((dom, m_slug, day, px, None))
 
-        # Verifications
+        # Verifications (include BOTH self-probe L4 evidence AND all independent external monitors!)
         if isinstance(vr, dict):
-            for ev in (vr.get("latest_external") or [])[:5]:
-                if not isinstance(ev, dict):
+            ev_list: list[dict[str, Any]] = []
+            if isinstance(vr.get("latest_self"), dict):
+                ev_list.append(vr["latest_self"])
+            for ex_ev in (vr.get("latest_external") or [])[:6]:
+                if isinstance(ex_ev, dict):
+                    ev_list.append(ex_ev)
+            seen_vsrc: set[tuple[str, str]] = set()
+            for ev in ev_list:
+                vsrc = str(ev.get("source_name") or "external")
+                vmod = P.slugify(str(ev.get("model") or "unknown"))
+                if (vsrc, vmod) in seen_vsrc:
                     continue
+                seen_vsrc.add((vsrc, vmod))
                 met = ev.get("metrics") or {}
+                lat_val = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else met.get("latency_ms")
+                up_val = met.get("uptime_24h") if _fin(met.get("uptime_24h")) else (
+                    met.get("uptime_7d") if _fin(met.get("uptime_7d")) else (
+                        float(met["pass_rate"]) * 100.0 if _fin(met.get("pass_rate")) else None
+                    )
+                )
                 verif_rows.append((
                     dom,
-                    P.slugify(str(ev.get("model") or "unknown")),
-                    str(ev.get("tier") or "L2"),
+                    vmod,
+                    str(ev.get("tier") or ("L4" if ev.get("source_type") == "self_probe" else "L2")),
                     str(ev.get("verdict") or vr.get("verdict") or "authentic"),
-                    float(met["uptime_24h"]) if _fin(met.get("uptime_24h")) else None,
-                    int(round(float(met["ttft_ms"]))) if _fin(met.get("ttft_ms")) else None,
+                    round(float(up_val), 2) if _fin(up_val) else None,
+                    int(round(float(lat_val))) if _fin(lat_val) else None,
                     round(float(met["tps"]), 1) if _fin(met.get("tps")) else None,
                     round(float(met["cache_hit_rate"]), 3) if _fin(met.get("cache_hit_rate")) else None,
                     round(float(met["tool_call_pass_rate"]), 3) if _fin(met.get("tool_call_pass_rate")) else None,
                     int(met["iq_passed"]) if isinstance(met.get("iq_passed"), int) else None,
                     int(met["iq_total"]) if isinstance(met.get("iq_total"), int) else None,
-                    str(ev.get("source_name") or "external"),
+                    vsrc,
                     str(ev.get("summary") or "")[:240] or None,
                     str(ev.get("proof_url") or "")[:240] or None,
                     str(ev.get("verified_at") or now_iso),
@@ -429,6 +498,9 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             else:
                 mod_counts["chat"] += 1
 
+        st_infra = infra_map.get(dom) if isinstance(infra_map.get(dom), dict) else {}
+        st_protos = st_infra.get("protocols") if isinstance(st_infra.get("protocols"), dict) else {}
+        st_sp = status_pages_map.get(dom) if isinstance(status_pages_map.get(dom), dict) else None
         deep_profile: dict[str, Any] = {
             "engine": {
                 "system": st.get("system") or st_deep.get("system") or "new-api",
@@ -462,7 +534,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 "drawing": bool(st.get("enable_drawing")),
                 "videoTask": bool(st.get("enable_task")),
                 "webPlayground": bool(st.get("web_playground")),
-                "uptimeKuma": bool(st.get("uptime_kuma_enabled") or st.get("uptime_kuma")),
+                "uptimeKuma": bool(st.get("uptime_kuma_enabled") or st.get("uptime_kuma") or (st_sp and st_sp.get("engine") == "uptime-kuma")),
                 "autoGroups": bool(st.get("auto_groups_enabled")),
                 "tokenFallback": bool(st.get("token_fallback_enabled")),
                 "logModelVisible": bool(st.get("log_model_mapping_visible")),
@@ -471,6 +543,11 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 "modalities": mod_counts,
                 "cacheReadCov": st.get("cache_read_coverage"),
                 "cacheWriteCov": st.get("cache_write_coverage"),
+                "responsesApi": bool(st_protos.get("responses")),
+                "anthropicApi": bool(st_protos.get("anthropic") or "anthropic" in list(st.get("endpoints") or [])),
+                "geminiApi": bool(st_protos.get("gemini") or "gemini" in list(st.get("endpoints") or [])),
+                "corsEnabled": bool(st_infra.get("cors")),
+                "http3": bool(st_infra.get("h3")),
             },
             "infra": {
                 "registrar": str(it.get("registrar") or "")[:64] or None,
@@ -479,14 +556,27 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 "trancoRank": it.get("tranco_rank"),
                 "umbrellaRank": it.get("umbrella_rank"),
                 "majesticRank": it.get("majestic_rank"),
+                "cruxRank": it.get("crux_rank"),
+                "builtwithRank": it.get("builtwith_rank"),
+                "netapiRank": it.get("netapi_rank"),
                 "majesticRefIps": it.get("majestic_ref_ips"),
                 "sharedHost": it.get("shared_host"),
                 "mirrorDomains": list(biz.get("mirror_domains") or [])[:6],
                 "ownerCluster": owner_cluster_map.get(dom),
+                "cdn": st_infra.get("cdn"),
+                "isCdn": st_infra.get("isCdn"),
+                "asn": st_infra.get("asn"),
+                "asnOrg": st_infra.get("asnOrg"),
+                "country": st_infra.get("country"),
+                "countryLabel": st_infra.get("countryLabel"),
+                "tlsIssuer": st_infra.get("tlsIssuer"),
+                "tlsExp": st_infra.get("tlsExp"),
+                "tlsDays": st_infra.get("tlsDays"),
+                "statusPage": st_sp,
             },
             "support": {
                 "docsUrls": [str(u)[:160] for u in (st_contact.get("docs_urls") or [])[:3]],
-                "statusPageUrl": st.get("status_page_url"),
+                "statusPageUrl": st.get("status_page_url") or (st_sp.get("url") if st_sp else None),
                 "telegramBot": st.get("telegram_bot_name"),
                 "qqGroups": list(dict.fromkeys([str(x)[:32] for x in (st_contact.get("qq_groups") or [])] + [str(x)[:32] for x in (st_deep.get("qq_groups") or [])]))[:3],
                 "telegram": list(dict.fromkeys([str(x)[:80] for x in (st_contact.get("telegram") or [])] + [str(x)[:80] for x in (st_deep.get("telegram") or [])]))[:3],
@@ -529,7 +619,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         # If DeepSeek also equals broken flat placeholder pricing (in==out==cache), quarantine it too
         if d_in is not None and d_out is not None and d_in > 0 and abs(d_out - d_in) / d_in < 0.05 and c_mon is None and g_mon is None:
             d_mon, d_in, d_out = (None, None, None)
-        has_anthropic = 1 if "anthropic" in list(st.get("endpoints") or []) else 0
+        has_anthropic = 1 if ("anthropic" in list(st.get("endpoints") or []) or bool(st_protos.get("anthropic"))) else 0
         std_tok_mods = {r[1] for r in q_rows if r[2] == "standard" and r[5] == "token" and r[13] == 0}
         cached_tok_mods = {r[1] for r in q_rows if r[2] == "standard" and r[5] == "token" and r[13] == 0 and r[8] is not None and float(r[8]) > 0}
         cache_cov = int(round(100.0 * len(cached_tok_mods) / len(std_tok_mods))) if std_tok_mods else None
@@ -600,6 +690,9 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             c_contact = {}
         c_it = intel.get(dom) or {}
         c_biz = c_contact.get("business") if isinstance(c_contact.get("business"), dict) else {}
+        c_infra = infra_map.get(dom) if isinstance(infra_map.get(dom), dict) else {}
+        c_protos = c_infra.get("protocols") if isinstance(c_infra.get("protocols"), dict) else {}
+        c_sp = status_pages_map.get(dom) if isinstance(status_pages_map.get(dom), dict) else None
         gw_profile = {
             "engine": {"system": sys_n, "version": None, "startTime": None},
             "onboarding": {
@@ -613,16 +706,37 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 "payMethods": list(c_biz.get("pay_methods") or [])[:6],
                 "shopUrls": [str(u)[:160] for u in (c_contact.get("shop_urls") or [])[:2]],
             },
-            "capabilities": {"modalities": {"chat": 0, "image": 0, "video": 0, "audio": 0, "embedding": 0}},
+            "capabilities": {
+                "modalities": {"chat": 0, "image": 0, "video": 0, "audio": 0, "embedding": 0},
+                "responsesApi": bool(c_protos.get("responses")),
+                "anthropicApi": bool(c_protos.get("anthropic")),
+                "geminiApi": bool(c_protos.get("gemini")),
+                "corsEnabled": bool(c_infra.get("cors")),
+                "http3": bool(c_infra.get("h3")),
+            },
             "infra": {
                 "registrar": str(c_it.get("registrar") or "")[:64] or None,
                 "registeredAt": c_it.get("domain_registered_at"),
                 "expiresAt": c_it.get("domain_expires_at"),
                 "trancoRank": c_it.get("tranco_rank"),
+                "umbrellaRank": c_it.get("umbrella_rank"),
+                "majesticRank": c_it.get("majestic_rank"),
+                "cruxRank": c_it.get("crux_rank"),
                 "ownerCluster": owner_cluster_map.get(dom),
+                "cdn": c_infra.get("cdn"),
+                "isCdn": c_infra.get("isCdn"),
+                "asn": c_infra.get("asn"),
+                "asnOrg": c_infra.get("asnOrg"),
+                "country": c_infra.get("country"),
+                "countryLabel": c_infra.get("countryLabel"),
+                "tlsIssuer": c_infra.get("tlsIssuer"),
+                "tlsExp": c_infra.get("tlsExp"),
+                "tlsDays": c_infra.get("tlsDays"),
+                "statusPage": c_sp,
             },
             "support": {
                 "docsUrls": list(dict.fromkeys(([str(c_deep["doc_url"])[:160]] if c_deep.get("doc_url") else []) + [str(u)[:160] for u in (c_contact.get("docs_urls") or [])]))[:3],
+                "statusPageUrl": c_sp.get("url") if c_sp else None,
                 "qqGroups": list(dict.fromkeys([str(x)[:32] for x in (c_contact.get("qq_groups") or [])] + [str(x)[:32] for x in (c_deep.get("qq_groups") or [])]))[:3],
                 "telegram": list(dict.fromkeys([str(x)[:80] for x in (c_contact.get("telegram") or [])] + [str(x)[:80] for x in (c_deep.get("telegram") or [])]))[:3],
                 "noticeExcerpt": c_deep.get("notice_excerpt") or c_deep.get("home_excerpt") or c_deep.get("site_subtitle") or c_deep.get("contact_info") or None,
@@ -630,6 +744,43 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 "policyTags": list(c_deep.get("policy_tags") or [])[:8],
             },
         }
+        gw_vr = _resolve_verif(dom, [])
+        gw_vt = B._extract_verif_telemetry(gw_vr) if isinstance(gw_vr, dict) else {"vl": "L0", "tps": None, "ms": None, "chr": None}
+        if isinstance(gw_vr, dict):
+            ev_list_gw: list[dict[str, Any]] = []
+            if isinstance(gw_vr.get("latest_self"), dict):
+                ev_list_gw.append(gw_vr["latest_self"])
+            for ex_ev in (gw_vr.get("latest_external") or [])[:4]:
+                if isinstance(ex_ev, dict):
+                    ev_list_gw.append(ex_ev)
+            seen_gw_v: set[tuple[str, str]] = set()
+            for ev in ev_list_gw:
+                vsrc = str(ev.get("source_name") or "external")
+                vmod = P.slugify(str(ev.get("model") or "unknown"))
+                if (vsrc, vmod) in seen_gw_v:
+                    continue
+                seen_gw_v.add((vsrc, vmod))
+                met = ev.get("metrics") or {}
+                lat_val = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else met.get("latency_ms")
+                up_val = met.get("uptime_24h") if _fin(met.get("uptime_24h")) else (
+                    met.get("uptime_7d") if _fin(met.get("uptime_7d")) else (
+                        float(met["pass_rate"]) * 100.0 if _fin(met.get("pass_rate")) else None
+                    )
+                )
+                verif_rows.append((
+                    dom, vmod, str(ev.get("tier") or "L2"), str(ev.get("verdict") or gw_vr.get("verdict") or "verified_live"),
+                    round(float(up_val), 2) if _fin(up_val) else None,
+                    int(round(float(lat_val))) if _fin(lat_val) else None,
+                    round(float(met["tps"]), 1) if _fin(met.get("tps")) else None,
+                    round(float(met["cache_hit_rate"]), 3) if _fin(met.get("cache_hit_rate")) else None,
+                    round(float(met["tool_call_pass_rate"]), 3) if _fin(met.get("tool_call_pass_rate")) else None,
+                    int(met["iq_passed"]) if isinstance(met.get("iq_passed"), int) else None,
+                    int(met["iq_total"]) if isinstance(met.get("iq_total"), int) else None,
+                    vsrc, str(ev.get("summary") or "")[:240] or None,
+                    str(ev.get("proof_url") or "")[:240] or None,
+                    str(ev.get("verified_at") or now_iso),
+                ))
+        gw_has_anth = 1 if bool(c_protos.get("anthropic")) else 0
         gw_name = str(c_deep.get("site_name") or cst.get("display_name") or dom)[:64]
         stations_rows.append((
             dom,
@@ -640,8 +791,12 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             S.best_traffic_rank(intel.get(dom) or {}),
             int(round(float((intel.get(dom) or {})["domain_age_days"]))) if _fin((intel.get(dom) or {}).get("domain_age_days")) else None,
             100 if is_gw else 0, None, None, None,
-            "L0", None, None, None, 0, 0, 0, 0, 0,
-            0, None, None, None, None, None, None, None, None, None, None,
+            str(gw_vt["vl"]),
+            round(float(gw_vt["tps"]), 1) if _fin(gw_vt.get("tps")) else None,
+            int(round(float(gw_vt["ms"]))) if _fin(gw_vt.get("ms")) else None,
+            round(float(gw_vt["chr"]) / 100.0, 3) if _fin(gw_vt.get("chr")) else None,
+            0, 0, 0, 0, 0,
+            gw_has_anth, None, None, None, None, None, None, None, None, None, None,
             "50,50,50,50,50,50,50" if is_gw else "0,0,0,0,0,0,0", "",
             _iso_utc(cst.get("last_attempt_at") or now_iso), now_iso,
         ))
@@ -698,7 +853,7 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     con.execute("PRAGMA journal_mode = WAL;")
     con.execute("PRAGMA synchronous = NORMAL;")
     con.execute("PRAGMA temp_store = MEMORY;")
-    con.execute("PRAGMA cache_size = -64000;")
+    con.execute("PRAGMA cache_size = -512000;")
     for mig in sorted(SCHEMA_SQL_PATH.parent.glob("*.sql")):
         con.executescript(mig.read_text(encoding="utf-8"))
 
@@ -803,6 +958,7 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
             ],
         )
 
+    con.execute("PRAGMA analysis_limit = 400;")
     con.execute("ANALYZE;")
     # Verify covering index usage on hot market query
     plan = [r[3] for r in con.execute(

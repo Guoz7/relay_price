@@ -160,9 +160,29 @@ export const SiteDetailResponseSchema = z.object({
       iqTotal: z.number().nullable(),
       sourceName: z.string(),
       summary: z.string().nullable(),
+      proofUrl: z.string().nullable().optional(),
       verifiedAt: z.string(),
     })
     .nullable(),
+  verifications: z
+    .array(
+      z.object({
+        tier: z.string(),
+        verdict: z.string(),
+        modelSlug: z.string(),
+        uptime24h: z.number().nullable(),
+        ttftMs: z.number().nullable(),
+        tps: z.number().nullable(),
+        cacheHitRate: z.number().nullable(),
+        iqPassed: z.number().nullable(),
+        iqTotal: z.number().nullable(),
+        sourceName: z.string(),
+        summary: z.string().nullable(),
+        proofUrl: z.string().nullable().optional(),
+        verifiedAt: z.string(),
+      }),
+    )
+    .optional(),
   recentHealthDays: z.array(
     z.object({
       dayUtc: z.string(),

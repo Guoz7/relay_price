@@ -124036,10 +124036,13 @@
     "last_mined_at": "2026-11-28T16:10:16+00:00"
   },
   "tk.cc1ai.cn": {
-    "directory": [
-      "dir-align-20261129"
-    ],
-    "last_mined_at": "2026-11-29T13:22:55+00:00"
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 43,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
   },
   "tk.hb.cn": {
     "directory": [
@@ -258959,6 +258962,3781 @@
     "sources": {
       "directory": [
         "w5:sub"
+      ]
+    }
+  },
+  "ai-open.yxloc.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 30,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.baoyun.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 131,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "ai.zwztf.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai-router.plugins-world.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.app.w1nt0n.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.allrealai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "29qg.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "a.neneai.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "100dog.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.yhnotes.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "35-76-171-205.nip.io": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.sg.lingjinglive.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.5dev.vip": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 74,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "88.api456.me": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 43,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "aapi.feng.cx": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 76,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "ai.16cloud.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "91token.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 16,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "ai.g-t-l.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 164,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "amaomao.eu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 12,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "2api.qxapi.asia": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 22,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.lerd.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 19,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.121628.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs",
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "007.007ai.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 225,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.composiastack.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "amandaapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 340,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "admin.anyfast.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 4,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "70api.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.liaobots3.work": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "100x.im": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.zenifra.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "api.nengpa.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "admin.onepayapi.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "api.api2box.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.1l1l1l1.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 13,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.codingplus.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 39,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.cloudvein.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.aiarden.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api-new.pows.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.ai-box.vn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 39,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.4dai.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 31,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "api.proma.cool": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.tryflama.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "anthropic-relay",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.coee.ccwu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.xkj666.chat": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api-slb.heiyucode.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ai.sourcemind.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apillm.globalaiopc.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 20,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "api.openoai.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.cynics.site": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.yunvps.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 48,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.muskapis.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.interfaze.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "admin.handsfreeclub.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.aicodemirror.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs",
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "api.oneais.dev": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "arpanet.icu": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "b.pandatoken.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.bailan.store": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 49,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.binzzz.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 173,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.tokensetvip.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apistation.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.qygate.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.oldphd.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 32,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs",
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "api.piqode.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.qifeng.abrdns.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 19,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.nexrouter.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.redpanda.study": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 51,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.nstar.cc.cd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.only-ai.win": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.relaycore.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.mozhe.world": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 112,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.scaleway.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.profundoai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apinvli.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 122,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.quartzrouter.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.supermoxi.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.portapi.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.orcarouter.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 222,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "c.pandatoken.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.perplexity.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.plos.edu.ci": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.aishop520.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 45,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.saki.li": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.openai-next.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 613,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.mysterys-ai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 53,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apicc.lucoo.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.antigravity.abrdns.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.nifeng8.ccwu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 20,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.yunxicodes.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.routing.run": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "api.llmrouter.one": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.mozen.app": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "anthropic-relay",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api01.modelservice.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "bjapi.xiaocaseai.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 345,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api2.68886868.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 177,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "boundles.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.upstage.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.yxai88.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 68,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api2.qiandao.mom": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.oneseatai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "api.y-api.bestvirtualgoods.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 40,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apinetwork.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.paxsenix.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.aitokenvibe.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apicz.boyuerichdata.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 64,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.pro63184.ccwu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.onetoken.best": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 11,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "awsb.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "bce.buddycredits.store": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.z30.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 40,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.people-proxy.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.yop.mom": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.neuralwatt.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "api.xjbtoken.site": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api1.uiuiapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 185,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "az.gptplus5.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 152,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.weixungz.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 112,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.moreai.cloud": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.tokenclub.hk": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 58,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.muchu.cloud": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "best.xianyunapi.vip": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "beta.hapuppy.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 35,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "b.apiyi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 317,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cc116.energy.xn--fiqs8s": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api.lyozc.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "bufan.live": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "app2.heyenewapi.cc.cd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "app.tracerml.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "coocapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "axh.wo.dehou.men": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "chatgpt.8ai.lol": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cf-newapi.thereapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 35,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "callmodel.io": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "chat.yunyunj.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "chat.orionchat.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cn.seeoneapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "chat-api6.087654.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 36,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cloud.tokenixs.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 3,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cloudapi.proppt.link": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 90,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "chedankj.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "codex2015.ccwu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cn.api.xiazhuayun.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "api1.weilai.chat": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 38,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "coaiwork.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 9,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "apishen.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "codeapi.pilipili.tech": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cost.tokeng0d.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 45,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "doc.mrouter.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 169,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "coder.work-proxy.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 40,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "closed.congee.pro": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "claude.cookieland.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "chat.cordapp.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 344,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "doc.chintao.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 77,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "codex.gzkmdsj.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 230,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cn-ai.nodeisle.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "cn.lymtd.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 53,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "deponia.8t.chat": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 144,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "code.urpg.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "dengche.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 69,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "dexps.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "dawnshift.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "direct-api.muziai.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "dapang.cervus.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 132,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "console.acucompute.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 100,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "cursorlinkai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "dct.okmcode.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 51,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "docs.yunqiai.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 16,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "enterprises.tokencraft.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "easytks.linkstor.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 132,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "docs.subrouter.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 990,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "draw.openai-next.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 145,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ent.yzcld.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 94,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "eo.ai.marisa.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 67,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "femtocloud2.onrender.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 6,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fan.vntlr.asia": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 37,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "hcg.pippi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 104,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "for-opus.site": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fast.xdai.pro": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 100,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fuck.codexapis.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "gateway.di-matrix.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fullstacklab.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fchatapi.dykyzdh.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 113,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "drc.totokens.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "exosai.tech": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "freeclaw.bbroot.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 3,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fuckrobot.dpdns.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "gcp-proxy.proxy-ai.tech": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 88,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ggxxzapi.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "globalapi.swiftapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fzfz.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "hankgate.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "gw.21912101.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "gxapi.cc.cd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 32,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "image.fushengyunsuan.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 26,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "hlink.qqyunsd.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 87,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "horoe.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "hyper.maisi-ai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 57,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "image.fuxingapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 5,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "hub.linux.do": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "image.hoviw.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 34,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "image.codexcn.ccwu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "image.codexplus.shop": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 18,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "global.tongyuye.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 38,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "fangao.aurelionx.icu": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "image.codebloom.club": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "hk.xn--vduyey89e.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 188,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "hyper.charm.land": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "inference.verda.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "inferris.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 4,
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "hk.ai.soulecho.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 81,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "it-ai.fineres.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "llm.ai-token.com.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "llm.talkweb.com.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "maas.mengruankj.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "maas.marketingforce.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 86,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "modelapi.taikuntech.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "kiroapi.mcbar.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "na.hrlu.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 10,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "infron.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "llm-2-api.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "meridiangolf.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "lucasyuik.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "movo.lingzhouai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "models.think.evroc.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "mjapi.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "juziapi.ccwu.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 6,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "llm.stoney-cloud.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "lirai.l2.ink": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "maxforai.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "intbook.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "jialaolian.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "llmapi.aloneio.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "julangai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "lm.918731.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "modelgateway.vkwave.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "laiai.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "llm.kimchi.dev": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "monitor.metaapi.tech": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 127,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "jarvisclaw.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 365,
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "modelishub.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 109,
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "minara-api.dev.nftgo.dev": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 58,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "oapi.orange-agi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "lutheos.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "lbrouter.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "oneai.desmart.com.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "openapi.cloud-ai.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 15,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "op.aixxww.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 18,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "new-api.012310.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 45,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "kapy88.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.sssid.live": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "oneapi.mengdodo.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "meragpt.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "openai.zhcxkj.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "omni.zforge.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 69,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.keyidao.cc.cd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 13,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "llmhubapp.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "meridianapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 17,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.nanoloong.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "oukapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.loki.cc.cd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "new-api.003524.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 32,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "nex1ai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.yunmo-ai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 29,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.ixuni.win": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "new.lrony22.us.ci": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.cc.5201798.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "new-api.288028.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "korouter.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "llm.submodel.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "nai.artai.cfd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 66,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ncode.vkm2.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 391,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "lingai.linglingdayo.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.pockgo.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 232,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.pollyai.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.imagic.eu.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.nexusvai.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 47,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "noproxy.kpzhu.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 138,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.lishuaikang.eu.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "node1.viber.vn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 58,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "nx.tokeng0d.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 83,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "oapi.obdo.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "paid.tribiosapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "qproxy.gtimg.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 89,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "nokeep.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "onerouter.one": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "openrouter.fans": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 48,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "openai.xbyte.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 46,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "paperclaude.tech": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 7,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "pipixia1.online": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "polocn.580ai.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 436,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "pool-ant.puzzlelinks.dev": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 29,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "one.router-cloud.club": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 49,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "platform.lantian.pro": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "page.api666888.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 422,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "northbytehub.52ym.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 48,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "newapi.mossao.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "platform.claude-api.si": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "oathbreaker.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "m.taicu.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sine.fmusic.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 19,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "platform.claude.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "sptnzlaq.cloud.sealos.io": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "rubbyai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 31,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "senkebang.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "proxy.memestrategy.meme": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "rouyashiki.co": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "suanliapi.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 9,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "store.forcepic.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 47,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "router.sokkan.ch": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "s3.xingjiabiapi.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sub.codkeep.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 25,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "rxun.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sub2api.heyunfei.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "shengou.si": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "subcs.ctokai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "roai.ragoffice.asia": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "router.huggingface.co": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "test-api.qfzy.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 53,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tk.dmxapi.vip": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token-gateway.yinlimedia.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 38,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tk.wenxindata.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sss.bujidao.icu": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "stableapi.vibelearning.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 20,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token.uino.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 34,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token.dingtaiyunteng.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 18,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tokengx.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token.zhisuaninfo.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 24,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tokenbus.wangpudata.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "speed47.toter.me": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 43,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tokenhub.aobaai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 121,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "transfer.dongtangyy.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 35,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tokens.store": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 32,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ttkk.inping.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 39,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "top.hcluadecode.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 102,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "scztsaqt.kdns.fr": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 125,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "swufex.lotusrain.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 28,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token-qiv.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "taxue.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sz.uyilink.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 58,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "runinfra.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "superbot.gg": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "sub.gptch.cloud": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "vg.v1api.cc": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 106,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "subapi-us.951008.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "sub.datie.lol": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sub2api.172908710.dpdns.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 35,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "token.xiaoye.io": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "wetoken.lingxixai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 85,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "superup.codelypixverse.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 321,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sub2api.console2026.site": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 55,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tk.ciyuannow.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 98,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "uncensuredai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 8,
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "token.wanhaiwai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "st.kaiyangai.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 47,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "subapi2.huangxuanqi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "synthorai.io": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "sub2.yangtoken.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 62,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tom.monolith.ws": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token.laipic.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 129,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tokenpower.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "yitongapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tryun.devbench.online": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 48,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "tww101.us.ci": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 9,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "us.hezu.ink": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "tokens.ai-tokens.app": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 24,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "uqapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token2.mewinyou.shop": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 7,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "zhuque.yituohub.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 20,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "vaelo.8t.chat": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 144,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "zjl-oneapi.vul337.team": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "token.power8.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "vip888.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "vibecode-api.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "vayne.cc.cd": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "zz.cxwms.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "vip-api.mind-aku.my.id": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 35,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "web.aixhub.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "sub.7clong.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "xcapi.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 25,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "ydapi.rwminmi.cn": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 7,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "unrestricted.sh": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "xn--yet69f.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "vg.a3e.top": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 136,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "xikapi.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "upstream.x-coding.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 14,
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "use.aileejing.xyz": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-direct"
+      ]
+    }
+  },
+  "xaix.duoyuanx.net": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 78,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "yikeapi.org": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "z.open-api.ai": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "new-api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "xpersona.co": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "api-gateway",
+    "sources": {
+      "directory": [
+        "leads-wave6-ecosystem"
+      ]
+    }
+  },
+  "ys.yunshu.icu": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 51,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "zf.musingdrift.com": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 84,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "yanqing.chat": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "stage0": true,
+    "system": "sub2api",
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
+      ]
+    }
+  },
+  "wbtssfvj.kdns.fr": {
+    "mined_at": "2026-12-08T05:54:13+00:00",
+    "quotes": 125,
+    "sources": {
+      "directory": [
+        "leads-wave6-dirs"
       ]
     }
   }
