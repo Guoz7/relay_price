@@ -18,6 +18,8 @@ export function KeyTesterDrawer() {
     const saved = vault.find((v) => v.domain === keyTester.domain);
     setBaseUrl(keyTester.baseUrl || saved?.baseUrl || `https://${keyTester.domain}`);
     setApiKey(saved?.apiKey || "");
+    if (saved?.model) setModel(saved.model);
+    if (saved?.protocol) setProtocol(saved.protocol);
     setRes(null);
   }, [keyTester]);
 
@@ -31,6 +33,29 @@ export function KeyTesterDrawer() {
     try {
       const out = await verifyApiKey({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), model: model.trim(), protocol });
       setRes(out);
+      const snap = {
+        ok: out.ok,
+        elapsedMs: out.elapsedMs,
+        httpStatus: out.httpStatus,
+        model: model.trim(),
+        returnedModel: out.returnedModel ?? null,
+        error: out.error,
+        testedAt: out.checkedAt || new Date().toISOString(),
+      };
+      if (vault.some((v) => v.domain === keyTester.domain)) {
+        appStore.updateVaultTest(keyTester.domain, snap);
+      } else {
+        appStore.upsertVault({
+          domain: keyTester.domain,
+          name: keyTester.name,
+          baseUrl: baseUrl.trim(),
+          apiKey: apiKey.trim(),
+          note: "",
+          model: model.trim(),
+          protocol,
+          lastTest: snap,
+        });
+      }
       appStore.logMonitor({
         domain: keyTester.domain,
         name: keyTester.name,

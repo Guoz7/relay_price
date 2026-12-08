@@ -1,12 +1,32 @@
 import { useSyncExternalStore } from "react";
 
+export interface VaultTestSnapshot {
+  ok: boolean;
+  elapsedMs: number;
+  httpStatus: number;
+  model: string;
+  returnedModel?: string | null;
+  error?: string;
+  testedAt: string;
+}
+
 export interface VaultEntry {
   domain: string;
   name: string;
   baseUrl: string;
   apiKey: string;
   note: string;
+  model?: string;
+  protocol?: "openai" | "anthropic";
+  tag?: string;
+  lastTest?: VaultTestSnapshot | null;
   savedAt: string;
+}
+
+export interface PromoPosterRequest {
+  sites: Array<{ domain: string; name: string }>;
+  title?: string;
+  subtitle?: string;
 }
 
 export interface MonitorEvent {
@@ -49,6 +69,7 @@ interface AppLocalState {
   workspaceLayout: WorkspaceLayout;
   localCaptures: LocalCapture[];
   keyTester: { domain: string; name: string; baseUrl?: string } | null;
+  promoPoster: PromoPosterRequest | null;
   cmdOpen: boolean;
 }
 
@@ -76,6 +97,7 @@ let state: AppLocalState = {
   workspaceLayout: "single",
   localCaptures: readLs<LocalCapture[]>(LS_CAPS, []),
   keyTester: null,
+  promoPoster: null,
   cmdOpen: false,
 };
 
@@ -131,6 +153,46 @@ export const appStore = {
       workspaceOpen: true,
       workspaceLayout: nextLayout,
     };
+    emit();
+  },
+  openMultiWorkspace(sites: Array<{ domain: string; name: string }>, layout?: WorkspaceLayout) {
+    const clean = sites
+      .map((s) => ({
+        domain: s.domain.trim().toLowerCase(),
+        name: (s.name || s.domain).trim(),
+      }))
+      .filter((s) => s.domain.includes("."))
+      .slice(0, 6);
+    if (clean.length === 0) return;
+    const now = Date.now();
+    const nextTabs: OpenSiteTab[] = clean.map((s, idx) => ({
+      domain: s.domain,
+      name: s.name,
+      paused: false,
+      addedAt: now + idx,
+    }));
+    const targetLayout: WorkspaceLayout =
+      layout ?? (nextTabs.length >= 3 ? "grid4" : nextTabs.length === 2 ? "split2" : "single");
+    state = {
+      ...state,
+      workspaceTabs: nextTabs,
+      workspaceActive: nextTabs[0]?.domain ?? null,
+      workspaceOpen: true,
+      workspaceLayout: targetLayout,
+    };
+    emit();
+  },
+  openPromoPoster(sites: Array<{ domain: string; name: string }>, title?: string, subtitle?: string) {
+    const clean = sites
+      .map((s) => ({ domain: s.domain.trim().toLowerCase(), name: (s.name || s.domain).trim() }))
+      .filter((s) => s.domain.includes("."))
+      .slice(0, 4);
+    if (clean.length === 0) return;
+    state = { ...state, promoPoster: { sites: clean, title, subtitle } };
+    emit();
+  },
+  closePromoPoster() {
+    state = { ...state, promoPoster: null };
     emit();
   },
   addWorkspaceTab(domain: string, name: string, focusAndOpen = false) {
@@ -222,11 +284,50 @@ export const appStore = {
     emit();
   },
   upsertVault(entry: Omit<VaultEntry, "savedAt">) {
+    const prev = state.vault.find((x) => x.domain === entry.domain);
     const rest = state.vault.filter((x) => x.domain !== entry.domain);
     state = {
       ...state,
-      vault: [{ ...entry, savedAt: new Date().toISOString() }, ...rest],
+      vault: [
+        {
+          ...prev,
+          ...entry,
+          lastTest: entry.lastTest !== undefined ? entry.lastTest : prev?.lastTest ?? null,
+          savedAt: new Date().toISOString(),
+        },
+        ...rest,
+      ],
     };
+    persist();
+    emit();
+  },
+  updateVaultTest(domain: string, test: VaultTestSnapshot) {
+    state = {
+      ...state,
+      vault: state.vault.map((x) => (x.domain === domain ? { ...x, lastTest: test } : x)),
+    };
+    persist();
+    emit();
+  },
+  importVaultEntries(entries: VaultEntry[]) {
+    const byDom = new Map(state.vault.map((v) => [v.domain, v]));
+    for (const e of entries) {
+      if (e && typeof e.domain === "string" && e.domain.includes(".") && typeof e.apiKey === "string") {
+        byDom.set(e.domain.trim().toLowerCase(), {
+          domain: e.domain.trim().toLowerCase(),
+          name: String(e.name || e.domain).slice(0, 64),
+          baseUrl: String(e.baseUrl || `https://${e.domain}`).slice(0, 180),
+          apiKey: e.apiKey.trim(),
+          note: String(e.note || "").slice(0, 120),
+          model: e.model ? String(e.model).slice(0, 80) : undefined,
+          protocol: e.protocol === "anthropic" ? "anthropic" : "openai",
+          tag: e.tag ? String(e.tag).slice(0, 20) : undefined,
+          lastTest: e.lastTest ?? null,
+          savedAt: e.savedAt || new Date().toISOString(),
+        });
+      }
+    }
+    state = { ...state, vault: Array.from(byDom.values()).slice(0, 50) };
     persist();
     emit();
   },

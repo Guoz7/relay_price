@@ -42,6 +42,15 @@ interface StationRow {
   server_address: string | null;
   docs_url: string | null;
   fetched_at: string;
+  claude_mon?: number | null;
+  claude_in?: number | null;
+  claude_out?: number | null;
+  gpt_mon?: number | null;
+  gpt_in?: number | null;
+  gpt_out?: number | null;
+  ds_mon?: number | null;
+  ds_in?: number | null;
+  ds_out?: number | null;
 }
 
 siteRoutes.get("/sites/:domain", async (c) => {
@@ -162,17 +171,61 @@ siteRoutes.get("/sites/:domain", async (c) => {
         docsUrl: st.docs_url,
         fetchedAt: st.fetched_at,
       },
-      flagshipQuotes: (flagshipQuotes.results ?? []).map((q) => ({
-        modelSlug: q.model_slug,
-        canonical: q.canonical,
-        displayName: q.display_name,
-        groupName: q.group_name,
-        inputCny: q.input_cny,
-        outputCny: q.output_cny,
-        cacheCny: q.cache_cny,
-        monthlyCny: q.monthly_cny,
-        savingsPct: q.savings_pct,
-      })),
+      flagshipQuotes: (() => {
+        const direct = (flagshipQuotes.results ?? []).map((q) => ({
+          modelSlug: q.model_slug,
+          canonical: q.canonical,
+          displayName: q.display_name,
+          groupName: q.group_name,
+          inputCny: q.input_cny,
+          outputCny: q.output_cny,
+          cacheCny: q.cache_cny,
+          monthlyCny: q.monthly_cny,
+          savingsPct: q.savings_pct,
+        }));
+        if (direct.length > 0) return direct;
+        const synth: typeof direct = [];
+        if (st.claude_mon != null) {
+          synth.push({
+            modelSlug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude 旗舰",
+            groupName: "default",
+            inputCny: st.claude_in ?? null,
+            outputCny: st.claude_out ?? null,
+            cacheCny: null,
+            monthlyCny: st.claude_mon,
+            savingsPct: null,
+          });
+        }
+        if (st.gpt_mon != null) {
+          synth.push({
+            modelSlug: "gpt-6-astra",
+            canonical: "gpt-6-astra",
+            displayName: "GPT 旗舰",
+            groupName: "default",
+            inputCny: st.gpt_in ?? null,
+            outputCny: st.gpt_out ?? null,
+            cacheCny: null,
+            monthlyCny: st.gpt_mon,
+            savingsPct: null,
+          });
+        }
+        if (st.ds_mon != null) {
+          synth.push({
+            modelSlug: "deepseek-v4.1-flash",
+            canonical: "deepseek-v4.1-flash",
+            displayName: "DeepSeek 旗舰",
+            groupName: "default",
+            inputCny: st.ds_in ?? null,
+            outputCny: st.ds_out ?? null,
+            cacheCny: null,
+            monthlyCny: st.ds_mon,
+            savingsPct: null,
+          });
+        }
+        return synth;
+      })(),
       latestVerification: (() => {
         const v0 = (verifsRes.results ?? [])[0];
         return v0

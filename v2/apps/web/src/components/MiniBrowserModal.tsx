@@ -5,14 +5,20 @@ import {
   Activity,
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
   ClipboardList,
   Columns2,
+  Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Grid2x2,
+  Image as ImageIcon,
   KeyRound,
   LayoutPanelLeft,
   Lightbulb,
+  Loader2,
   Maximize2,
   Minimize2,
   Pause,
@@ -24,7 +30,9 @@ import {
   Sparkles,
   Square,
   Trash2,
+  UserPlus,
   X,
+  Zap,
 } from "lucide-react";
 import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime } from "@relay/shared";
 import {
@@ -33,8 +41,9 @@ import {
   fetchSiteIntel,
   postSiteIntel,
   probeSiteEmbed,
+  verifyApiKey,
 } from "../lib/api";
-import { appStore, type OpenSiteTab, useAppStore, type WorkspaceLayout } from "../lib/store";
+import { appStore, type OpenSiteTab, useAppStore, type VaultEntry, type WorkspaceLayout } from "../lib/store";
 import { type CaptureCategory, CaptureRedactorModal } from "./CaptureRedactorModal";
 
 const TOPUP_PRESETS = ["¥1=$1", "¥2=$1", "¥5=$1", "¥7.3=$1"];
@@ -47,6 +56,7 @@ interface SiteViewportProps {
   tab: OpenSiteTab;
   active: boolean;
   compact: boolean;
+  vaultEntry?: VaultEntry;
   onFocus: () => void;
   onCapture: () => void;
 }
@@ -56,7 +66,7 @@ interface SiteViewportProps {
  * - Preflights X-Frame-Options / CSP via Worker (<150ms cached) BEFORE spawning a hanging iframe
  * - Supports pause/resume to free CPU/RAM when observing 4 stations simultaneously
  */
-function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewportProps) {
+function SiteViewport({ tab, active, compact, vaultEntry, onFocus, onCapture }: SiteViewportProps) {
   const [frameKey, setFrameKey] = useState(0);
   const [forceIframe, setForceIframe] = useState(false);
   const [startedAt, setStartedAt] = useState(() => Date.now());
@@ -96,15 +106,16 @@ function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewport
     });
   };
 
-  const openStandalone = () => {
-    window.open(targetUrl, `rc_win_${tab.domain}`, "width=1120,height=780,noopener");
+  const openStandalone = (path = "") => {
+    const url = path ? `${targetUrl}${path}` : targetUrl;
+    window.open(url, `rc_win_${tab.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
     appStore.logMonitor({
       domain: tab.domain,
       name: tab.name,
       kind: "browse",
       ok: true,
       ms: probe?.probeMs || loadMs || 0,
-      detail: "已用独立流畅窗口打开官网",
+      detail: path === "/register" ? "已打开独立注册页" : path === "/token" ? "已打开令牌管理页" : "已用独立流畅窗口打开官网",
     });
   };
 
@@ -140,9 +151,49 @@ function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewport
               防嵌套保护
             </span>
           )}
+          {vaultEntry?.lastTest ? (
+            <span
+              className={`rounded px-1.5 py-0 text-[10px] font-bold tnum ${
+                vaultEntry.lastTest.ok
+                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+              }`}
+              title={`本机 Key 实测：${vaultEntry.lastTest.model}`}
+            >
+              {vaultEntry.lastTest.ok ? `✓ ${fmtSecZh(vaultEntry.lastTest.elapsedMs)}` : "✕ Key失败"}
+            </span>
+          ) : vaultEntry?.apiKey ? (
+            <span className="rounded bg-blue-50 px-1.5 py-0 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              已存Key
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openStandalone("/register");
+            }}
+            title={`打开 ${tab.name} 注册页`}
+            className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[10.5px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+          >
+            <UserPlus className="h-3 w-3" />
+            {!compact && <span>注册</span>}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openStandalone("/token");
+            }}
+            title={`打开 ${tab.name} 令牌/Key 管理页`}
+            className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <KeyRound className="h-3 w-3" />
+            {!compact && <span>令牌</span>}
+          </button>
           <button
             type="button"
             onClick={(e) => {
@@ -223,7 +274,7 @@ function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewport
               </button>
               <button
                 type="button"
-                onClick={openStandalone}
+                onClick={() => openStandalone()}
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
               >
                 独立窗口打开
@@ -240,16 +291,30 @@ function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewport
                 {tab.name} 开启了防嵌套保护（已跳过卡顿白屏）
               </h4>
               <p className="text-xs leading-relaxed text-slate-500">
-                检测结果：<code className="font-mono">{probe?.reason}</code>（{probe?.probeMs ?? 0}ms）。为避免浏览器白屏或卡顿，推荐直接用独立流畅窗口登录，然后按 <kbd className="rounded bg-slate-100 px-1 font-mono text-[10px]">Ctrl+V</kbd> 粘贴脱敏截图到右侧收集。
+                检测结果：<code className="font-mono">{probe?.reason}</code>（{probe?.probeMs ?? 0}ms）。为避免浏览器白屏或卡顿，推荐直接点下方按钮极速开注册/令牌页，拿到 Key 后粘贴到右侧「Key 管理」一键并发测速。
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={openStandalone}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                onClick={() => openStandalone("/register")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
               >
-                <ExternalLink className="h-3.5 w-3.5" /> 独立流畅窗口打开官网
+                <UserPlus className="h-3.5 w-3.5" /> 一键去注册
+              </button>
+              <button
+                type="button"
+                onClick={() => openStandalone("/token")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+              >
+                <KeyRound className="h-3.5 w-3.5" /> 拿令牌/Key
+              </button>
+              <button
+                type="button"
+                onClick={() => openStandalone()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> 独窗开官网
               </button>
               <button
                 type="button"
@@ -257,9 +322,9 @@ function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewport
                   onFocus();
                   onCapture();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
               >
-                <Camera className="h-3.5 w-3.5" /> 粘贴/截取脱敏图
+                <Camera className="h-3.5 w-3.5" /> 脱敏截图
               </button>
             </div>
             <button
@@ -282,7 +347,7 @@ function SiteViewport({ tab, active, compact, onFocus, onCapture }: SiteViewport
                 </span>
                 <button
                   type="button"
-                  onClick={openStandalone}
+                  onClick={() => openStandalone()}
                   className="pointer-events-auto shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
                 >
                   极速独窗打开
@@ -320,10 +385,15 @@ export function MiniBrowserModal() {
   const [addDomainOpen, setAddDomainOpen] = useState(false);
   const [addDomainVal, setAddDomainVal] = useState("");
 
-  // Vault quick-save state
-  const [apiKeyInput, setApiKeyInput] = useState("");
-  const [noteInput, setNoteInput] = useState("");
-  const [savedToast, setSavedToast] = useState(false);
+  // Multi-station Key manager & batch parallel tester state
+  const [keyDrafts, setKeyDrafts] = useState<
+    Record<string, { apiKey: string; model: string; protocol: "openai" | "anthropic"; note: string }>
+  >({});
+  const [revealedDomains, setRevealedDomains] = useState<Record<string, boolean>>({});
+  const [testingDomains, setTestingDomains] = useState<Record<string, boolean>>({});
+  const [batchTesting, setBatchTesting] = useState(false);
+  const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
 
   // Crowd intel form state
   const [intelCat, setIntelCat] = useState<CaptureCategory>("pricing");
@@ -346,14 +416,30 @@ export function MiniBrowserModal() {
 
   useEffect(() => {
     if (!activeDomain) return;
-    const existing = vault.find((v) => v.domain === activeDomain);
-    setApiKeyInput(existing?.apiKey || "");
-    setNoteInput(existing?.note || "");
-    setSavedToast(false);
     setIntelMsg(null);
     setIntelErr(null);
     setAttachedShot(null);
-  }, [activeDomain, vault]);
+  }, [activeDomain]);
+
+  useEffect(() => {
+    setKeyDrafts((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const t of workspaceTabs) {
+        if (!next[t.domain]) {
+          const saved = vault.find((v) => v.domain === t.domain);
+          next[t.domain] = {
+            apiKey: saved?.apiKey || "",
+            model: saved?.model || "claude-sonnet-5-5",
+            protocol: saved?.protocol || "openai",
+            note: saved?.note || "",
+          };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [workspaceTabs, vault]);
 
   // Fetch live D1 site profile + peers + community intel for the focused station!
   const { data: siteDetail } = useQuery({
@@ -467,7 +553,7 @@ export function MiniBrowserModal() {
   })();
 
   // Tile up to 4 native popups side-by-side (zero iframe lag, bypasses X-Frame-Options!)
-  const handleTilePopups = () => {
+  const handleTilePopups = (path = "") => {
     const targets = workspaceTabs.slice(0, 4);
     const sw = window.screen.availWidth || 1440;
     const sh = window.screen.availHeight || 900;
@@ -475,11 +561,139 @@ export function MiniBrowserModal() {
     const rows = targets.length <= 2 ? 1 : 2;
     const w = Math.floor(sw / cols) - 12;
     const h = Math.floor(sh / rows) - 40;
+    let opened = 0;
     targets.forEach((t, idx) => {
       const left = (idx % cols) * w;
       const top = Math.floor(idx / cols) * h;
-      window.open(`https://${t.domain}`, `rc_tile_${t.domain}`, `width=${w},height=${h},left=${left},top=${top},noopener`);
+      const win = window.open(
+        `https://${t.domain}${path}`,
+        `rc_tile_${path ? "reg_" : ""}${t.domain}`,
+        `width=${w},height=${h},left=${left},top=${top},noopener`,
+      );
+      if (win) opened += 1;
     });
+    if (opened < targets.length) {
+      setWorkspaceNotice(
+        `已发起 ${targets.length} 个${path === "/register" ? "注册" : "官网"}窗口（浏览器拦截了部分弹窗时，请点地址栏右上角「允许弹窗」或逐窗点卡片上的「注册」按钮）`,
+      );
+      setTimeout(() => setWorkspaceNotice(null), 6500);
+    } else {
+      setWorkspaceNotice(
+        `已并排弹出 ${opened} 个${path === "/register" ? "注册页窗口，拿回 Key 后贴到右侧「Key 管理」即可一键并发测速" : "独立流畅窗口"}`,
+      );
+      setTimeout(() => setWorkspaceNotice(null), 4500);
+    }
+  };
+
+  const getDraft = (domain: string) => {
+    const saved = vault.find((v) => v.domain === domain);
+    return (
+      keyDrafts[domain] ?? {
+        apiKey: saved?.apiKey || "",
+        model: saved?.model || "claude-sonnet-5-5",
+        protocol: saved?.protocol || "openai",
+        note: saved?.note || "",
+      }
+    );
+  };
+
+  const updateDraft = (
+    domain: string,
+    patch: Partial<{ apiKey: string; model: string; protocol: "openai" | "anthropic"; note: string }>,
+  ) => {
+    setKeyDrafts((prev) => ({
+      ...prev,
+      [domain]: { ...getDraft(domain), ...patch },
+    }));
+  };
+
+  const runSingleKeyTest = async (tab: OpenSiteTab) => {
+    const d = getDraft(tab.domain);
+    const key = d.apiKey.trim();
+    if (!key) {
+      setSideTab("vault");
+      setWorkspaceNotice(`请先在右侧「Key 管理」粘贴 ${tab.name} 的 sk-... 令牌再测速`);
+      setTimeout(() => setWorkspaceNotice(null), 4000);
+      return false;
+    }
+    const model = d.model.trim() || "claude-sonnet-5-5";
+    const baseUrl = `https://${tab.domain}`;
+    appStore.upsertVault({
+      domain: tab.domain,
+      name: tab.name,
+      baseUrl,
+      apiKey: key,
+      note: d.note.trim(),
+      model,
+      protocol: d.protocol,
+    });
+    setTestingDomains((prev) => ({ ...prev, [tab.domain]: true }));
+    try {
+      const out = await verifyApiKey({ baseUrl, apiKey: key, model, protocol: d.protocol });
+      appStore.updateVaultTest(tab.domain, {
+        ok: out.ok,
+        elapsedMs: out.elapsedMs,
+        httpStatus: out.httpStatus,
+        model,
+        returnedModel: out.returnedModel ?? null,
+        error: out.error,
+        testedAt: out.checkedAt || new Date().toISOString(),
+      });
+      appStore.logMonitor({
+        domain: tab.domain,
+        name: tab.name,
+        kind: "key_test",
+        ok: out.ok,
+        ms: out.elapsedMs,
+        detail: out.ok
+          ? `${model} 通畅 · ${fmtSecZh(out.elapsedMs)}`
+          : `测试失败 (HTTP ${out.httpStatus || "超时"}): ${(out.error || out.replyPreview || "").slice(0, 60)}`,
+      });
+      return out.ok;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "网络请求失败";
+      appStore.updateVaultTest(tab.domain, {
+        ok: false,
+        elapsedMs: 0,
+        httpStatus: 0,
+        model,
+        error: msg,
+        testedAt: new Date().toISOString(),
+      });
+      return false;
+    } finally {
+      setTestingDomains((prev) => ({ ...prev, [tab.domain]: false }));
+    }
+  };
+
+  const handleBatchTestOpenTabs = async () => {
+    const withKeys = workspaceTabs.filter((t) => getDraft(t.domain).apiKey.trim().length > 0);
+    if (withKeys.length === 0) {
+      setSideTab("vault");
+      setWorkspaceNotice("当前同屏站点还没有填入 Key：先点「并排注册」拿令牌，再贴入右侧「Key 管理」即可一键并发测速");
+      setTimeout(() => setWorkspaceNotice(null), 5500);
+      return;
+    }
+    setSideTab("vault");
+    setBatchTesting(true);
+    try {
+      const results = await Promise.all(withKeys.map((t) => runSingleKeyTest(t)));
+      const passCount = results.filter(Boolean).length;
+      setWorkspaceNotice(`并发测速完成：${passCount}/${withKeys.length} 家 Key 连通正常，已写入本机实测成绩（可一键生成宣传海报）`);
+      setTimeout(() => setWorkspaceNotice(null), 5500);
+    } finally {
+      setBatchTesting(false);
+    }
+  };
+
+  const copySnippet = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKeyId(id);
+      setTimeout(() => setCopiedKeyId((cur) => (cur === id ? null : cur)), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   // Compute dynamic smart sidebar advice from live D1 station telemetry
@@ -586,18 +800,6 @@ export function MiniBrowserModal() {
 
   const toggleArr = (arr: string[], val: string, setter: (v: string[]) => void) => {
     setter(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val].slice(0, 6));
-  };
-
-  const handleSaveVault = () => {
-    appStore.upsertVault({
-      domain: activeTab.domain,
-      name: activeTab.name,
-      baseUrl: `https://${activeTab.domain}`,
-      apiKey: apiKeyInput.trim(),
-      note: noteInput.trim(),
-    });
-    setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 1800);
   };
 
   const handleQuickAddSite = (e: React.FormEvent) => {
@@ -713,36 +915,62 @@ export function MiniBrowserModal() {
 
               <button
                 type="button"
-                onClick={handleTilePopups}
-                title="把已选站点平铺为多个独立原生窗口（彻底告别 iframe 卡顿与登录限制）"
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                onClick={() => handleTilePopups("/register")}
+                title="一键把当前多站平铺弹出为独立注册页窗口，无 iframe 限制、极速开号"
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
               >
-                <LayoutPanelLeft className="h-3.5 w-3.5" /> {workspaceTabs.length >= 2 ? "多站并排弹窗" : "极速独窗"}
+                <UserPlus className="h-3.5 w-3.5" /> 并排注册
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBatchTestOpenTabs}
+                disabled={batchTesting}
+                title="并发实测当前全部已填 Key 的真实连通性与速度"
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
+              >
+                {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
+                {batchTesting ? "并发测速中…" : "并发测Key"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  appStore.openPromoPoster(
+                    workspaceTabs.slice(0, 4).map((t) => ({ domain: t.domain, name: t.name })),
+                    `同屏实测 ${Math.min(4, workspaceTabs.length)} 家 AI 中转站推荐对比`,
+                  )
+                }
+                title="一键生成带 RelayPrice Logo 的高清宣传对比海报（自动隐藏 Key 与钱包隐私）"
+                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700"
+              >
+                <ImageIcon className="h-3.5 w-3.5" /> 宣传海报
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleTilePopups("")}
+                title="把已选站点平铺为多个独立原生窗口（彻底告别 iframe 卡顿与登录限制）"
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+              >
+                <LayoutPanelLeft className="h-3.5 w-3.5" /> {workspaceTabs.length >= 2 ? "并排独窗" : "独窗"}
               </button>
 
               <button
                 type="button"
                 onClick={() => setCaptureOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-600"
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-xs font-bold text-white hover:bg-amber-600"
               >
-                <Camera className="h-3.5 w-3.5" /> 脱敏截图
-              </button>
-
-              <button
-                type="button"
-                onClick={() => appStore.openKeyTester(activeTab.domain, activeTab.name, `https://${activeTab.domain}`)}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" /> 测Key
+                <Camera className="h-3.5 w-3.5" /> 脱敏图
               </button>
 
               <button
                 type="button"
                 onClick={() => appStore.minimizeWorkspace()}
                 title="最小化到右下角继续挑选更多站点"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                <Minimize2 className="h-3.5 w-3.5" /> 收起加站
+                <Minimize2 className="h-3.5 w-3.5" /> 收起
               </button>
 
               <button
@@ -759,7 +987,15 @@ export function MiniBrowserModal() {
           {/* Main Split: Left Multi-Site Grid + Right Smart Advisor / Crowd Intel Sidebar */}
           <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
             {/* Left Live Observation Deck */}
-            <div className="flex min-h-0 flex-col p-2">
+            <div className="flex min-h-0 flex-col p-2 gap-2">
+              {workspaceNotice && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200">
+                  <span>{workspaceNotice}</span>
+                  <button type="button" onClick={() => setWorkspaceNotice(null)} className="shrink-0 opacity-70 hover:opacity-100">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <div
                 className={`grid flex-1 min-h-0 gap-2 ${
                   visibleTabs.length === 1
@@ -775,6 +1011,7 @@ export function MiniBrowserModal() {
                     tab={t}
                     active={t.domain === activeTab.domain}
                     compact={visibleTabs.length > 1}
+                    vaultEntry={vault.find((v) => v.domain === t.domain)}
                     onFocus={() => appStore.focusWorkspaceTab(t.domain)}
                     onCapture={() => {
                       appStore.focusWorkspaceTab(t.domain);
@@ -825,7 +1062,12 @@ export function MiniBrowserModal() {
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                   }`}
                 >
-                  <KeyRound className="h-3.5 w-3.5" /> 存Key日志
+                  <KeyRound className="h-3.5 w-3.5" /> Key 管理
+                  {workspaceTabs.some((t) => vault.some((v) => v.domain === t.domain && v.apiKey)) && (
+                    <span className="rounded-full bg-emerald-100 px-1 text-[10px] text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                      {workspaceTabs.filter((t) => vault.some((v) => v.domain === t.domain && v.apiKey)).length}
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -1216,36 +1458,177 @@ export function MiniBrowserModal() {
                   </>
                 )}
 
-                {/* TAB 3: Local Key Vault & Per-Site Logs */}
+                {/* TAB 3: Multi-Site Local Key Manager, Batch Parallel Tester & Logs */}
                 {sideTab === "vault" && (
                   <>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/50">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
-                        <KeyRound className="h-3.5 w-3.5 text-blue-600" />
-                        随手存 Key 到本机实战舱
+                    <div className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/80 to-indigo-50/70 p-3 dark:border-blue-900 dark:from-blue-950/40 dark:to-indigo-950/30">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
+                          <KeyRound className="h-3.5 w-3.5 text-blue-600" />
+                          同屏 {workspaceTabs.length} 站 Key 批量管理
+                        </div>
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">仅存本机</span>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">仅保存于当前浏览器 localStorage，绝不上传服务器。</p>
-                      <input
-                        type="password"
-                        value={apiKeyInput}
-                        onChange={(e) => setApiKeyInput(e.target.value)}
-                        placeholder="粘贴 sk-... 令牌"
-                        className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
-                      <input
-                        type="text"
-                        value={noteInput}
-                        onChange={(e) => setNoteInput(e.target.value)}
-                        placeholder="备注（如：实充 ¥20 / 常用分组）"
-                        className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSaveVault}
-                        className="mt-2.5 w-full rounded-lg bg-slate-900 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600"
-                      >
-                        {savedToast ? "✓ 已存入本地实战舱" : "保存到本地实战舱"}
-                      </button>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                        点「注册/令牌」拿到 Key 后直接贴在下方，一键并发测速并复制 Claude Code / .env 配置。
+                      </p>
+                      <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleBatchTestOpenTabs}
+                          disabled={batchTesting}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 py-1.5 text-[11.5px] font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-blue-600"
+                        >
+                          {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
+                          {batchTesting ? "测速中…" : "并发测全部 Key"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            appStore.openPromoPoster(
+                              workspaceTabs.slice(0, 4).map((t) => ({ domain: t.domain, name: t.name })),
+                              `同屏实测 ${Math.min(4, workspaceTabs.length)} 家 AI 中转站推荐对比`,
+                            )
+                          }
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 py-1.5 text-[11.5px] font-bold text-white hover:from-indigo-700 hover:to-blue-700"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" /> 带成绩出海报
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {workspaceTabs.map((t) => {
+                        const saved = vault.find((v) => v.domain === t.domain);
+                        const d = getDraft(t.domain);
+                        const isRevealed = Boolean(revealedDomains[t.domain]);
+                        const isTesting = Boolean(testingDomains[t.domain]);
+                        const isFocused = t.domain === activeTab.domain;
+                        const ccSnippet = `export ANTHROPIC_BASE_URL="https://${t.domain}"\nexport ANTHROPIC_AUTH_TOKEN="${d.apiKey.trim() || "sk-你的Key"}"`;
+                        const envSnippet = `OPENAI_BASE_URL="https://${t.domain}/v1"\nOPENAI_API_KEY="${d.apiKey.trim() || "sk-你的Key"}"`;
+
+                        return (
+                          <div
+                            key={t.domain}
+                            className={`rounded-xl border p-2.5 text-xs transition-colors ${
+                              isFocused
+                                ? "border-blue-400 bg-blue-50/25 dark:border-blue-700 dark:bg-blue-950/20"
+                                : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950/60"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => appStore.focusWorkspaceTab(t.domain)}
+                                className="truncate font-extrabold text-slate-900 hover:text-blue-600 dark:text-white"
+                              >
+                                {t.name}
+                              </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {saved?.lastTest && (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold tnum ${
+                                      saved.lastTest.ok
+                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                        : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                    }`}
+                                  >
+                                    {saved.lastTest.ok
+                                      ? `✓ ${fmtSecZh(saved.lastTest.elapsedMs)}`
+                                      : `✕ HTTP ${saved.lastTest.httpStatus || "超时"}`}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => window.open(`https://${t.domain}/register`, `rc_reg_${t.domain}`, "width=1080,height=760,noopener")}
+                                  className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                >
+                                  注册↗
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => window.open(`https://${t.domain}/token`, `rc_tok_${t.domain}`, "width=1080,height=760,noopener")}
+                                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                >
+                                  令牌↗
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mt-2 flex items-center gap-1">
+                              <input
+                                type={isRevealed ? "text" : "password"}
+                                value={d.apiKey}
+                                onChange={(e) => updateDraft(t.domain, { apiKey: e.target.value })}
+                                placeholder="粘贴 sk-... API Key"
+                                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-[11px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setRevealedDomains((p) => ({ ...p, [t.domain]: !p[t.domain] }))}
+                                title={isRevealed ? "隐藏 Key" : "显示 Key"}
+                                className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                              >
+                                {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                              </button>
+                            </div>
+
+                            <div className="mt-1.5 grid grid-cols-[1fr_92px] gap-1.5">
+                              <input
+                                type="text"
+                                value={d.model}
+                                onChange={(e) => updateDraft(t.domain, { model: e.target.value })}
+                                placeholder="模型名如 claude-sonnet-5-5"
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                              />
+                              <select
+                                value={d.protocol}
+                                onChange={(e) => updateDraft(t.domain, { protocol: e.target.value as "openai" | "anthropic" })}
+                                className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                              >
+                                <option value="openai">OpenAI</option>
+                                <option value="anthropic">Anthropic</option>
+                              </select>
+                            </div>
+
+                            <input
+                              type="text"
+                              value={d.note}
+                              onChange={(e) => updateDraft(t.domain, { note: e.target.value })}
+                              placeholder="备注（如：主力 / 实充 ¥20 / 免费试）"
+                              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                            />
+
+                            <div className="mt-2 flex flex-wrap items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isTesting}
+                                onClick={() => runSingleKeyTest(t)}
+                                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                              >
+                                {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldCheck className="h-3 w-3" />}
+                                {isTesting ? "测速中…" : "保存并测速"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => copySnippet(`cc:${t.domain}`, ccSnippet)}
+                                className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                {copiedKeyId === `cc:${t.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                Claude
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => copySnippet(`env:${t.domain}`, envSnippet)}
+                                className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                {copiedKeyId === `env:${t.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                .env
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <div>

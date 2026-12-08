@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Moon, Scale, Search, ShieldCheck, Sun, TrendingDown, X } from "lucide-react";
+import { ArrowRight, Image as ImageIcon, Moon, Scale, Search, ShieldCheck, Sun, TrendingDown, X } from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
 import { CommandSearch } from "./CommandSearch";
 import { KeyTesterDrawer } from "./KeyTesterDrawer";
 import { MiniBrowserModal } from "./MiniBrowserModal";
+import { PromoPosterModal } from "./PromoPosterModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "比价大厅" },
@@ -151,14 +152,27 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
           <button
             type="button"
-            onClick={() => {
-              compare.forEach((d) => appStore.addWorkspaceTab(d, d, false));
-              appStore.setWorkspaceLayout(compare.length >= 3 ? "grid4" : compare.length === 2 ? "split2" : "single");
-              if (compare[0]) appStore.focusWorkspaceTab(compare[0]);
-            }}
+            onClick={() =>
+              appStore.openMultiWorkspace(
+                compare.map((d) => ({ domain: d, name: d })),
+                compare.length >= 3 ? "grid4" : compare.length === 2 ? "split2" : "single",
+              )
+            }
             className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
           >
             同屏观察
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              appStore.openPromoPoster(
+                compare.map((d) => ({ domain: d, name: d })),
+                `精选 ${compare.length} 家 AI 中转站实测对比推荐`,
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-3 py-1 text-xs font-bold text-white hover:from-indigo-700 hover:to-blue-700"
+          >
+            <ImageIcon className="h-3.5 w-3.5" /> 宣传海报
           </button>
           <Link
             href={`/compare?s=${encodeURIComponent(compare.join(","))}`}
@@ -179,6 +193,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <CommandSearch />
       <MiniBrowserModal />
       <KeyTesterDrawer />
+      <PromoPosterModal />
     </div>
   );
 }

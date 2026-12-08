@@ -8,6 +8,8 @@ import {
   ChevronRight,
   ExternalLink,
   Flame,
+  Grid2x2,
+  Image as ImageIcon,
   Info,
   MessageSquare,
   Search,
@@ -269,6 +271,16 @@ export function LeaderboardPage() {
 
   const reset = () => setPage(1);
 
+  const quickTargetSites =
+    compare.length >= 2
+      ? compare.slice(0, 4).map((d) => {
+          const hit = data?.rows.find((r) => r.domain === d);
+          return { domain: d, name: hit?.name || d };
+        })
+      : (data?.rows ?? []).slice(0, 4).map((r) => ({ domain: r.domain, name: r.name }));
+
+  const quickLabelPrefix = compare.length >= 2 ? `已选 ${quickTargetSites.length} 站` : `当前榜前 ${quickTargetSites.length} 站`;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -438,18 +450,54 @@ export function LeaderboardPage() {
               </label>
             </div>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={q}
-                onChange={(e) => {
-                  setQ(e.target.value);
-                  reset();
-                }}
-                placeholder="搜站名 / 域名…"
-                className="w-44 rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-              />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={q}
+                  onChange={(e) => {
+                    setQ(e.target.value);
+                    reset();
+                  }}
+                  placeholder="搜站名 / 域名…"
+                  className="w-40 rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+
+              {quickTargetSites.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      appStore.openMultiWorkspace(
+                        quickTargetSites,
+                        quickTargetSites.length >= 3 ? "grid4" : quickTargetSites.length === 2 ? "split2" : "single",
+                      )
+                    }
+                    title={`一键 4 窗同屏打开${quickLabelPrefix}注册与测 Key`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 font-bold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+                  >
+                    <Grid2x2 className="h-3.5 w-3.5" />
+                    {compare.length >= 2 ? `同屏开测 (${quickTargetSites.length})` : "4窗同屏开测"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      appStore.openPromoPoster(
+                        quickTargetSites,
+                        compare.length >= 2
+                          ? `精选 ${quickTargetSites.length} 家 AI 中转站实测对比推荐`
+                          : "RelayPrice 实时榜单 · 4 家精选 AI 中转站横评推荐",
+                      )
+                    }
+                    title={`一键生成${quickLabelPrefix}带 RelayPrice Logo 的高清宣传对比海报`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 font-bold text-white hover:from-indigo-700 hover:to-blue-700"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" /> 宣传海报
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
