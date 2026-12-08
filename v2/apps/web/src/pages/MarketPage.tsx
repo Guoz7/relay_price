@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -32,7 +33,7 @@ import {
   formatRelativeTime,
   type MarketRow,
 } from "@relay/shared";
-import { fetchMarket, fetchPublicAds, type AdSlotItem } from "../lib/api";
+import { ApiError, fetchMarket, fetchPublicAds, type AdSlotItem } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceDisplay } from "../components/PriceDisplay";
@@ -234,8 +235,40 @@ function InlineSponsorBanner({ slot }: { slot: AdSlotItem }) {
   );
 }
 
+function PaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl border border-blue-200/85 bg-gradient-to-b from-blue-50/75 via-white to-white p-6 text-center shadow-xs dark:border-blue-900/60 dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900">
+      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100/90 text-blue-600 dark:bg-blue-950/80 dark:text-blue-300">
+        <ShieldCheck className="h-5 w-5" />
+      </div>
+      <h3 className="mt-3 text-[15px] font-bold text-slate-900 dark:text-white">
+        已展示前 100+ 精选结果（防批量抓库保护）
+      </h3>
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+        普通选站建议直接在上方输入站名关键词或价格上限精准定位；或免费登录账号立即解锁全库无限制翻页。
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          onClick={onResetPage}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3.5 w-3.5" /> 返回第 1 页
+        </button>
+        <button
+          type="button"
+          onClick={() => appStore.setAuthModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+        >
+          免费登录解锁全库
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function MarketPage() {
-  const { compare } = useAppStore();
+  const { compare, authToken, siteTokenMap } = useAppStore();
   const [scene, setScene] = useState<QuickScene>("chat");
   const [model, setModel] = useState("deepseek-v4.1-flash");
   const [pmode, setPmode] = useState<"month" | "token">("month");
@@ -300,6 +333,7 @@ export function MarketPage() {
       dedup,
       dq,
       page,
+      Boolean(authToken),
     ],
     queryFn: () =>
       fetchMarket({
@@ -327,7 +361,31 @@ export function MarketPage() {
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    retry: (count, err) =>
+      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
+      count < 2,
   });
+
+  const isPaginationLimit = isError && error instanceof ApiError && error.code === "pagination_limit";
+
+  const isRowInCompare = (row: MarketRow) => {
+    const siteId = row.siteToken || row.domain;
+    const mapped = siteTokenMap[siteId];
+    return (
+      compare.includes(siteId) ||
+      compare.includes(row.domain) ||
+      Boolean(mapped && compare.includes(mapped))
+    );
+  };
+
+  const toggleRowCompare = (row: MarketRow) => {
+    const siteId = row.siteToken || row.domain;
+    if (!compare.includes(siteId) && compare.includes(row.domain)) {
+      appStore.toggleCompare(row.domain);
+    } else {
+      appStore.toggleCompare(siteId);
+    }
+  };
 
   // Shared cache with HomeShowcaseDeck (single deduplicated network call)
   const adsQuery = useQuery({
@@ -1588,8 +1646,12 @@ export function MarketPage() {
 
                   {isError && (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-sm text-rose-600">
-                        加载失败：{error instanceof Error ? error.message : "未知错误"}
+                      <td colSpan={7} className={isPaginationLimit ? "p-4 sm:p-6" : "py-10 text-center text-sm text-rose-600"}>
+                        {isPaginationLimit ? (
+                          <PaginationLimitCard onResetPage={resetPage} />
+                        ) : (
+                          <>加载失败：{error instanceof Error ? error.message : "未知错误"}</>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -1611,9 +1673,11 @@ export function MarketPage() {
                     </tr>
                   )}
 
-                  {data?.rows.map((row, idx) => {
+                  {!isError && data?.rows.map((row, idx) => {
                     const rankNum = pageOffset + idx + 1;
-                    const isCmp = compare.includes(row.domain);
+                    const siteId = row.siteToken || row.domain;
+                    const displayDomain = row.domainMasked || row.domain;
+                    const isCmp = isRowInCompare(row);
                     const pop = popularityLabel(row.trafficRank);
                     const popTip = [
                       row.trafficRank ? `全球访问热度 ${fmtRank(row.trafficRank)}` : "未进入全球百万流量榜",
@@ -1625,7 +1689,7 @@ export function MarketPage() {
                     ]
                       .filter(Boolean)
                       .join(" · ");
-                    const isExpanded = expandedRow?.domain === row.domain;
+                    const isExpanded = expandedRow?.domain === siteId;
                     const mirrorCount = row.mirrorCount ?? 1;
                     const isPerCall =
                       row.quote.kind === "call" ||
@@ -1642,7 +1706,7 @@ export function MarketPage() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            toggleExpand(row.domain, "mirrors");
+                            toggleExpand(siteId, "mirrors");
                           }}
                           title={
                             row.mirrorDomains && row.mirrorDomains.length > 0
@@ -1663,7 +1727,7 @@ export function MarketPage() {
                       ) : undefined;
 
                     return (
-                      <Fragment key={row.domain}>
+                      <Fragment key={siteId}>
                         <tr
                           className={`transition-colors ${
                             isExpanded
@@ -1685,7 +1749,8 @@ export function MarketPage() {
                           {/* Col 2: Station / Rating */}
                           <td className={`${cellPy} px-2.5 max-w-[290px] xl:max-w-[330px] align-middle`}>
                             <StationIdentity
-                              domain={row.domain}
+                              domain={displayDomain}
+                              siteToken={row.siteToken}
                               name={row.name}
                               grade={row.grade}
                               score={row.score}
@@ -1713,7 +1778,7 @@ export function MarketPage() {
                               callCny={row.quote.callCny}
                               groupCount={row.groupCount}
                               expanded={isExpanded}
-                              onToggleDetail={() => toggleExpand(row.domain, "overview")}
+                              onToggleDetail={() => toggleExpand(siteId, "overview")}
                               compact={isCompact}
                             />
                           </td>
@@ -1829,7 +1894,7 @@ export function MarketPage() {
                             <div className="inline-flex items-center justify-end gap-1">
                               <button
                                 type="button"
-                                onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
+                                onClick={() => appStore.openMiniBrowser(siteId, row.name)}
                                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white ${
                                   isCompact ? "px-2 py-1 text-[11.5px]" : "px-2.5 py-1.5 text-[12.5px]"
                                 }`}
@@ -1839,7 +1904,7 @@ export function MarketPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => appStore.openKeyTester(row.domain, row.name)}
+                                onClick={() => appStore.openKeyTester(siteId, row.name)}
                                 className={`whitespace-nowrap rounded-md border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 ${
                                   isCompact ? "px-2 py-1 text-[11.5px]" : "px-2.5 py-1.5 text-[12.5px]"
                                 }`}
@@ -1848,7 +1913,7 @@ export function MarketPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => appStore.toggleCompare(row.domain)}
+                                onClick={() => toggleRowCompare(row)}
                                 className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border font-medium transition-colors ${
                                   isCompact ? "px-1.5 py-1 text-[11.5px]" : "px-2 py-1.5 text-[12.5px]"
                                 } ${
@@ -1874,7 +1939,8 @@ export function MarketPage() {
                           <tr className="bg-slate-50/75 dark:bg-slate-900/60">
                             <td colSpan={7} className="p-0">
                               <PriceDisclosurePanel
-                                domain={row.domain}
+                                domain={displayDomain}
+                                siteToken={row.siteToken}
                                 stationName={row.name}
                                 modelSlug={data.model.slug}
                                 modelDisplayName={data.model.displayName}
@@ -1917,9 +1983,15 @@ export function MarketPage() {
                   ))}
                 </div>
               ) : isError ? (
-                <div className="py-10 text-center text-sm text-rose-600">
-                  加载失败：{error instanceof Error ? error.message : "未知错误"}
-                </div>
+                isPaginationLimit ? (
+                  <div className="py-3">
+                    <PaginationLimitCard onResetPage={resetPage} />
+                  </div>
+                ) : (
+                  <div className="py-10 text-center text-sm text-rose-600">
+                    加载失败：{error instanceof Error ? error.message : "未知错误"}
+                  </div>
+                )
               ) : data?.rows.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-400">
                   <div>当前筛选条件下暂无站点，可放宽价格上限或重置高级筛选。</div>
@@ -1937,8 +2009,10 @@ export function MarketPage() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {data?.rows.map((row, idx) => {
                     const rankNum = pageOffset + idx + 1;
-                    const isCmp = compare.includes(row.domain);
-                    const isExpanded = expandedRow?.domain === row.domain;
+                    const siteId = row.siteToken || row.domain;
+                    const displayDomain = row.domainMasked || row.domain;
+                    const isCmp = isRowInCompare(row);
+                    const isExpanded = expandedRow?.domain === siteId;
                     const mirrorCount = row.mirrorCount ?? 1;
                     const isPerCall =
                       row.quote.kind === "call" ||
@@ -1955,7 +2029,7 @@ export function MarketPage() {
                       row.quote.cacheCny != null || (row.cacheCoverage != null && row.cacheCoverage > 0);
 
                     return (
-                      <Fragment key={row.domain}>
+                      <Fragment key={siteId}>
                         <div
                           className={`flex flex-col justify-between rounded-xl border p-3 transition-all ${
                             isExpanded
@@ -1977,7 +2051,8 @@ export function MarketPage() {
                               </span>
                               <div className="min-w-0 flex-1">
                                 <StationIdentity
-                                  domain={row.domain}
+                                  domain={displayDomain}
+                                  siteToken={row.siteToken}
                                   name={row.name}
                                   grade={row.grade}
                                   score={row.score}
@@ -2076,7 +2151,7 @@ export function MarketPage() {
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => toggleExpand(row.domain, "overview")}
+                                onClick={() => toggleExpand(siteId, "overview")}
                                 className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors ${
                                   isExpanded
                                     ? "bg-blue-600 text-white"
@@ -2088,7 +2163,7 @@ export function MarketPage() {
                               {mirrorCount > 1 && (
                                 <button
                                   type="button"
-                                  onClick={() => toggleExpand(row.domain, "mirrors")}
+                                  onClick={() => toggleExpand(siteId, "mirrors")}
                                   className="rounded bg-indigo-50 px-1.5 py-1 text-[10.5px] font-medium text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                                 >
                                   {mirrorCount}域
@@ -2099,21 +2174,21 @@ export function MarketPage() {
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
+                                onClick={() => appStore.openMiniBrowser(siteId, row.name)}
                                 className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300"
                               >
                                 <ExternalLink className="h-3 w-3" /> 开窗
                               </button>
                               <button
                                 type="button"
-                                onClick={() => appStore.openKeyTester(row.domain, row.name)}
+                                onClick={() => appStore.openKeyTester(siteId, row.name)}
                                 className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                               >
                                 测Key
                               </button>
                               <button
                                 type="button"
-                                onClick={() => appStore.toggleCompare(row.domain)}
+                                onClick={() => toggleRowCompare(row)}
                                 className={`rounded border px-1.5 py-1 text-[11px] font-medium ${
                                   isCmp
                                     ? "border-blue-500 bg-blue-600 text-white"
@@ -2130,7 +2205,8 @@ export function MarketPage() {
                         {isExpanded && data && (
                           <div className="col-span-full overflow-hidden rounded-xl border border-blue-200/80 dark:border-blue-900/60">
                             <PriceDisclosurePanel
-                              domain={row.domain}
+                              domain={displayDomain}
+                              siteToken={row.siteToken}
                               stationName={row.name}
                               modelSlug={data.model.slug}
                               modelDisplayName={data.model.displayName}
@@ -2240,7 +2316,11 @@ export function MarketPage() {
             </div>
             <div className="mt-5 flex items-center justify-end gap-2">
               <Link
-                href={`/site/${encodeURIComponent(inspectRow.domain)}`}
+                href={
+                  inspectRow.siteToken
+                    ? `/s/${encodeURIComponent(inspectRow.siteToken)}`
+                    : `/site/${encodeURIComponent(inspectRow.domain)}`
+                }
                 onClick={() => setInspectRow(null)}
                 className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
               >

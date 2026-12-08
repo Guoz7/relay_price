@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { ShieldCheck } from "lucide-react";
 import { Link } from "wouter";
 import { stationMonogram } from "@relay/shared";
+import { isMaskedDomain } from "../lib/api";
 
 export interface UnifiedRating {
   stars: number; // 3.0 – 5.0
@@ -96,6 +98,7 @@ const AVATAR_STYLE: Record<UnifiedRating["tone"], string> = {
 
 interface Props {
   domain: string;
+  siteToken?: string;
   name: string;
   grade: string;
   score: number;
@@ -107,8 +110,11 @@ interface Props {
   domainSuffix?: ReactNode;
 }
 
+const MASKED_SHIELD_TITLE = "域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址";
+
 export function StationIdentity({
   domain,
+  siteToken,
   name,
   grade,
   score,
@@ -120,8 +126,13 @@ export function StationIdentity({
   domainSuffix,
 }: Props) {
   const rating = getUnifiedRating(score, verifLevel, grade);
+  const detailHref = siteToken
+    ? `/s/${encodeURIComponent(siteToken)}`
+    : `/site/${encodeURIComponent(domain)}`;
+  const masked = isMaskedDomain(domain);
 
   const metaTipParts = [domain];
+  if (masked) metaTipParts.push(MASKED_SHIELD_TITLE);
   if (groupCount != null && groupCount > 0) metaTipParts.push(`共 ${groupCount} 个渠道分组`);
   if (hasCaveatGroups) metaTipParts.push("含低价特惠或非常规渠道，下单前建议核对所选分组");
 
@@ -136,7 +147,7 @@ export function StationIdentity({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
             <Link
-              href={`/site/${encodeURIComponent(domain)}`}
+              href={detailHref}
               className="truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
               title={name || domain}
             >
@@ -162,10 +173,19 @@ export function StationIdentity({
             )}
           </div>
           <div
-            className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-[15px] text-slate-400 dark:text-slate-500 min-w-0"
+            className="mt-0.5 flex items-center gap-1 text-[11px] leading-[15px] text-slate-400 dark:text-slate-500 min-w-0"
             title={metaTipParts.join(" · ")}
           >
             <span className="font-mono truncate">{domain}</span>
+            {masked && (
+              <span
+                className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
+                title={MASKED_SHIELD_TITLE}
+                aria-label={MASKED_SHIELD_TITLE}
+              >
+                <ShieldCheck className="h-3 w-3" />
+              </span>
+            )}
             {domainSuffix}
           </div>
         </div>
@@ -183,7 +203,7 @@ export function StationIdentity({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 flex-wrap">
           <Link
-            href={`/site/${encodeURIComponent(domain)}`}
+            href={detailHref}
             className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
           >
             {name || domain}
@@ -204,10 +224,19 @@ export function StationIdentity({
           )}
         </div>
         <div
-          className="mt-1 flex items-center gap-2 text-[12.5px] leading-snug text-slate-500 dark:text-slate-400 truncate"
+          className="mt-1 flex items-center gap-1.5 text-[12.5px] leading-snug text-slate-500 dark:text-slate-400 truncate"
           title={metaTipParts.join(" · ")}
         >
           <span className="font-mono truncate">{domain}</span>
+          {masked && (
+            <span
+              className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
+              title={MASKED_SHIELD_TITLE}
+              aria-label={MASKED_SHIELD_TITLE}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+            </span>
+          )}
           {domainSuffix}
         </div>
       </div>

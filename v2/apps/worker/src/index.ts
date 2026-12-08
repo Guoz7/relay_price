@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env.js";
+import { isAllowedOrigin, isScraperUserAgent, verifySessionCookie } from "./lib/shield.js";
 import { adminRoutes, publicAdRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
+import { goRedirectRoutes, sessionAndRevealRoutes } from "./routes/go.js";
 import { ingestRoutes } from "./routes/ingest.js";
 import { intelRoutes } from "./routes/intel.js";
 import { leaderboardRoutes } from "./routes/leaderboard.js";
@@ -14,6 +16,23 @@ import { verifyRoutes } from "./routes/verify.js";
 import { serveSpaWithSeo } from "./seo.js";
 
 const app = new Hono<{ Bindings: Env }>();
+
+const SHIELD_PROTECTED_PREFIXES = [
+  "/api/v1/market",
+  "/api/v1/leaderboard",
+  "/api/v1/models",
+  "/api/v1/sites",
+  "/api/v1/changes",
+  "/api/v1/trust",
+  "/api/v1/compare",
+  "/api/v1/search",
+  "/api/v1/reveal",
+  "/api/v1/probe-embed",
+];
+
+function isShieldProtectedPath(path: string): boolean {
+  return SHIELD_PROTECTED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
 
 // Structured JSON observability & security headers
 app.use("*", async (c, next) => {
@@ -37,11 +56,50 @@ app.use("*", async (c, next) => {
 app.use(
   "/api/*",
   cors({
-    origin: "*",
+    origin: (origin, c) => (origin && isAllowedOrigin(origin, c.env) ? origin : ""),
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
+    allowHeaders: ["Content-Type", "Authorization", "X-RP-Client", "X-RP-Auth"],
+    credentials: true,
   }),
 );
+
+// Anti-scraping shield middleware on protected data & reveal endpoints
+app.use("/api/v1/*", async (c, next) => {
+  if (!isShieldProtectedPath(c.req.path)) {
+    await next();
+    return;
+  }
+
+  const ua = c.req.header("user-agent");
+  if (isScraperUserAgent(ua, { blockSearchBots: true })) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "bot_blocked", message: "禁止自动化脚本直接抓取接口" }, 403);
+  }
+
+  const secFetchSite = (c.req.header("sec-fetch-site") || "").trim().toLowerCase();
+  if (secFetchSite === "cross-site") {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "cross_site_blocked" }, 403);
+  }
+
+  const origin = c.req.header("origin");
+  if (origin && !isAllowedOrigin(origin, c.env)) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "cross_site_blocked" }, 403);
+  }
+
+  const sessionCheck = await verifySessionCookie(c);
+  if (!sessionCheck.ok) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: sessionCheck.reason }, 403);
+  }
+
+  await next();
+  c.header("Vary", "Origin, Cookie", { append: true });
+  if (c.res.status === 200 && c.res.headers.get("Cache-Control")?.includes("public")) {
+    c.header("Cache-Control", "private, max-age=30");
+  }
+});
 
 // Health & metadata check
 app.get("/api/health", async (c) => {
@@ -52,6 +110,7 @@ app.get("/api/health", async (c) => {
 });
 
 // Mount v1 REST APIs
+app.route("/api/v1", sessionAndRevealRoutes);
 app.route("/api/v1", publicAdRoutes);
 app.route("/api/v1", adminRoutes);
 app.route("/api/v1", authRoutes);
@@ -64,6 +123,9 @@ app.route("/api/v1", signalRoutes);
 app.route("/api/v1", verifyRoutes);
 app.route("/api", ingestRoutes);
 
+// Signed 5-minute outbound redirect gateway
+app.route("/", goRedirectRoutes);
+
 // Legacy badge & verify path aliases so existing embeds keep working
 app.get("/api/badge/:slug", (c) => c.redirect(`/api/v1/badge/${encodeURIComponent(c.req.param("slug"))}`, 301));
 
@@ -71,10 +133,10 @@ app.get("/api/badge/:slug", (c) => c.redirect(`/api/v1/badge/${encodeURIComponen
 app.all("/api/*", (c) => c.json({ ok: false, error: "not_found", path: c.req.path }, 404));
 
 // Dynamic SPA + Edge SEO for HTML document routes; static files served directly by ASSETS
-const STATIC_ASSET_RE = /\.(?:js|mjs|css|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|map|txt|xml|webmanifest)$/i;
+const STATIC_ASSET_RE = /\.(?:js|mjs|css|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|map|txt|xml|webmanifest|zip|crx)$/i;
 app.get("*", async (c) => {
   const url = new URL(c.req.url);
-  if (url.pathname.startsWith("/assets/") || STATIC_ASSET_RE.test(url.pathname)) {
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/downloads/") || STATIC_ASSET_RE.test(url.pathname)) {
     return c.env.ASSETS.fetch(c.req.raw);
   }
   return serveSpaWithSeo(c.req.raw, c.env);

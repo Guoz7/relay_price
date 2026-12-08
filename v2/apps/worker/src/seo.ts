@@ -1,5 +1,12 @@
 import { fmtDiscountZh, fmtMoney } from "@relay/shared";
 import type { Env } from "./env.js";
+import {
+  createSessionCookieHeader,
+  isScraperUserAgent,
+  isSearchEngineBot,
+  maskDomain,
+  resolveDomainParam,
+} from "./lib/shield.js";
 
 function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -16,6 +23,28 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   const origin = env.SITE_ORIGIN || url.origin;
   const siteName = env.SITE_NAME || "RelayPrice · AI 中转比价与稳定性监测";
   const path = url.pathname.replace(/\/+$/, "") || "/";
+
+  if (path.startsWith("/s/")) {
+    const rawParam = path.slice(3).split("/")[0] || "";
+    const realDom = await resolveDomainParam(rawParam, env);
+    if (realDom) {
+      const st = await env.DB.prepare(
+        "SELECT name, grade, score, uptime_30d, off_pct, model_count FROM stations WHERE domain = ? LIMIT 1",
+      )
+        .bind(realDom)
+        .first<{ name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number }>();
+      if (st) {
+        const masked = maskDomain(realDom);
+        const up = st.uptime_30d != null ? `近30天在线 ${Math.round(st.uptime_30d)}%` : "自动巡检监测中";
+        const disc = fmtDiscountZh(st.off_pct);
+        return {
+          title: `${st.name} (${masked}) 稳不稳？价格与稳定性档案 · ${siteName}`,
+          description: `${st.name} 综合评分 ${st.grade} 级 ${st.score.toFixed(1)} 分，${up}，${disc}，收录 ${st.model_count} 款模型实时比价。`,
+          canonical: `${origin}/s/${encodeURIComponent(rawParam)}`,
+        };
+      }
+    }
+  }
 
   if (path.startsWith("/site/")) {
     const dom = decodeURIComponent(path.slice(6).split("/")[0] || "").toLowerCase();
@@ -88,6 +117,20 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
  * Serves React SPA `index.html` from Workers Static Assets with dynamic Edge SEO tags injected.
  */
 export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response> {
+  const ua = req.headers.get("user-agent");
+  if (isScraperUserAgent(ua)) {
+    return new Response(
+      JSON.stringify({ ok: false, error: "bot_blocked", message: "禁止自动化脚本直接抓取页面" }),
+      {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+
   const url = new URL(req.url);
   const indexReq = new Request(new URL("/index.html", url.origin), { method: "GET" });
   const assetResp = await env.ASSETS.fetch(indexReq);
@@ -105,13 +148,21 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
       `<meta name="description" content="${escHtml(seo.description)}" /><link rel="canonical" href="${escHtml(seo.canonical)}" />${ldTag}`,
     );
 
+  const headers = new Headers({
+    "Content-Type": "text/html; charset=utf-8",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+  });
+
+  if (isSearchEngineBot(ua)) {
+    headers.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=1800");
+  } else {
+    headers.set("Cache-Control", "private, no-store");
+    headers.append("Set-Cookie", await createSessionCookieHeader(req, env));
+  }
+
   return new Response(injected, {
     status: 200,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=1800",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "strict-origin-when-cross-origin",
-    },
+    headers,
   });
 }

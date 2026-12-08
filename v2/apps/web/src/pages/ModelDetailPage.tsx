@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
 import {
@@ -12,9 +12,10 @@ import {
   ExternalLink,
   RotateCcw,
   Scale,
+  ShieldCheck,
 } from "lucide-react";
 import { fmtAgeShort, fmtMoney, fmtRank, fmtTenBudget } from "@relay/shared";
-import { fetchModelDetail } from "../lib/api";
+import { ApiError, fetchModelDetail, type ModelDetailResponse } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { StationIdentity } from "../components/StationIdentity";
@@ -63,10 +64,43 @@ function laneBadge(lane: string) {
   };
 }
 
+function ModelPaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl border border-blue-200/85 bg-gradient-to-b from-blue-50/75 via-white to-white p-6 text-center shadow-xs dark:border-blue-900/60 dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900">
+      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100/90 text-blue-600 dark:bg-blue-950/80 dark:text-blue-300">
+        <ShieldCheck className="h-5 w-5" />
+      </div>
+      <h3 className="mt-3 text-[15px] font-bold text-slate-900 dark:text-white">
+        已展示前 100+ 精选结果（防批量抓库保护）
+      </h3>
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+        普通选站建议直接在上方输入站名关键词或价格上限精准定位；或免费登录账号立即解锁全库无限制翻页。
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          onClick={onResetPage}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3.5 w-3.5" /> 返回第 1 页
+        </button>
+        <button
+          type="button"
+          onClick={() => appStore.setAuthModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+        >
+          免费登录解锁全库
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ModelDetailPage() {
   const params = useParams<{ slug: string }>();
   const slug = decodeURIComponent(params.slug || "").toLowerCase();
-  const { compare } = useAppStore();
+  const { compare, authToken, siteTokenMap } = useAppStore();
+  const lastModelRef = useRef<ModelDetailResponse["model"] | null>(null);
 
   const [sort, setSort] = useState<ModelSortKey>("price");
   const [dir, setDir] = useState<SortDir>("asc");
@@ -137,7 +171,7 @@ export function ModelDetailPage() {
     setPage(1);
   };
 
-  const { data, isLoading, isFetching, isError } = useQuery({
+  const { data, isLoading, isFetching, isError, error } = useQuery({
     queryKey: [
       "model-detail",
       slug,
@@ -151,6 +185,7 @@ export function ModelDetailPage() {
       onlyClean,
       onlyVerified,
       page,
+      Boolean(authToken),
     ],
     queryFn: () =>
       fetchModelDetail(slug, {
@@ -167,13 +202,30 @@ export function ModelDetailPage() {
       }),
     enabled: !!slug,
     placeholderData: keepPreviousData,
+    retry: (count, err) =>
+      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
+      count < 2,
   });
+
+  if (data?.ok && data.model) {
+    lastModelRef.current = data.model;
+  }
+
+  const isPaginationLimit = isError && error instanceof ApiError && error.code === "pagination_limit";
 
   if (isLoading) {
     return <div className="py-16 text-center text-sm text-slate-400">正在查库加载模型全网实时比价…</div>;
   }
 
-  if (isError || !data?.ok) {
+  if (isPaginationLimit && !lastModelRef.current) {
+    return (
+      <div className="py-6">
+        <ModelPaginationLimitCard onResetPage={() => setPage(1)} />
+      </div>
+    );
+  }
+
+  if ((!isPaginationLimit && isError) || (!data?.ok && !lastModelRef.current)) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
         <p className="font-bold text-slate-900 dark:text-white">未找到模型：{slug}</p>
@@ -189,7 +241,9 @@ export function ModelDetailPage() {
     );
   }
 
-  const { model, rows, pagination } = data;
+  const model = data?.model ?? lastModelRef.current!;
+  const rows = isPaginationLimit ? [] : (data?.rows ?? []);
+  const pagination = data?.pagination ?? { page, pageSize: 30, total: 0, totalPages: 1 };
   const friendlyTitle =
     model.display_name && model.display_name.trim() ? model.display_name.trim() : model.canonical;
 
@@ -442,7 +496,11 @@ export function ModelDetailPage() {
         </div>
 
         {/* Comparison Table */}
-        {rows.length === 0 ? (
+        {isPaginationLimit ? (
+          <div className="p-6">
+            <ModelPaginationLimitCard onResetPage={() => setPage(1)} />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="py-16 text-center">
             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">当前筛选条件下暂无在售站点</p>
             <p className="mt-1 text-xs text-slate-500">请尝试放宽价格上限或切换渠道类型与计费方式</p>
@@ -492,12 +550,21 @@ export function ModelDetailPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {rows.map((r) => {
+                  const siteId = r.siteToken || r.domain;
+                  const displayDomain =
+                    "domainMasked" in r && typeof r.domainMasked === "string" && r.domainMasked
+                      ? r.domainMasked
+                      : r.domain;
+                  const mappedDom = siteTokenMap[siteId];
                   const isFree =
                     r.monthly_cny === 0 ||
                     (r.kind !== "call" && r.input_cny === 0 && (r.output_cny == null || r.output_cny === 0)) ||
                     (r.kind === "call" && r.call_cny === 0);
                   const lb = laneBadge(r.lane);
-                  const inCompare = compare.includes(r.domain);
+                  const inCompare =
+                    compare.includes(siteId) ||
+                    compare.includes(r.domain) ||
+                    Boolean(mappedDom && compare.includes(mappedDom));
                   const tenBudget = fmtTenBudget(r.monthly_cny);
                   const cappedSavings =
                     !isFree && r.savings_pct != null && r.savings_pct > 0
@@ -506,12 +573,13 @@ export function ModelDetailPage() {
 
                   return (
                     <tr
-                      key={`${r.domain}-${r.group_name}-${r.lane}-${r.kind}`}
+                      key={`${siteId}-${r.group_name}-${r.lane}-${r.kind}`}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                     >
                       <td className="py-3.5 pl-4 pr-3">
                         <StationIdentity
-                          domain={r.domain}
+                          domain={displayDomain}
+                          siteToken={r.siteToken}
                           name={r.name}
                           grade={r.grade}
                           score={r.score}
@@ -628,7 +696,7 @@ export function ModelDetailPage() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => appStore.toggleCompare(r.domain)}
+                            onClick={() => appStore.toggleCompare(siteId)}
                             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${
                               inCompare
                                 ? "border-blue-600 bg-blue-600 text-white"
@@ -641,7 +709,7 @@ export function ModelDetailPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => appStore.openMiniBrowser(r.domain, r.name)}
+                            onClick={() => appStore.openMiniBrowser(siteId, r.name)}
                             className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
                           >
                             <ExternalLink className="h-3 w-3" /> 开窗
@@ -656,7 +724,7 @@ export function ModelDetailPage() {
           </div>
         )}
 
-        {pagination.totalPages > 1 && (
+        {!isPaginationLimit && pagination.totalPages > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
             <span className="tnum">
               第 <strong className="text-slate-800 dark:text-slate-200">{pagination.page}</strong> /{" "}

@@ -1,0 +1,76 @@
+{
+  "manifest_version": 3,
+  "name": "RelayPrice 4窗站内伴侣",
+  "short_name": "RelayPrice 伴侣",
+  "version": "1.0.0",
+  "description": "严格仅在 RelayPrice 站内 4 窗工作台子框架生效：解除防嵌套响应头、本地一键填表与主动回填 API Key（零云端上传、不存密码、不碰验证码）。",
+  "minimum_chrome_version": "101",
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "RelayPrice 4窗站内伴侣",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "permissions": [
+    "declarativeNetRequest",
+    "webNavigation"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "relayprice_subframe_headers",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://relay-price-v2.pages.dev/*",
+        "https://*.relay-price-v2.pages.dev/*",
+        "https://agentied.work/*",
+        "https://www.agentied.work/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "bridge-relayprice.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "exclude_matches": [
+        "https://relay-price-v2.pages.dev/*",
+        "https://*.relay-price-v2.pages.dev/*",
+        "https://agentied.work/*",
+        "https://www.agentied.work/*"
+      ],
+      "js": [
+        "autofill-frame.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

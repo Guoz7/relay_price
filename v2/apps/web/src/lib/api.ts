@@ -2,11 +2,64 @@ import type { MarketResponse, SiteDetailResponse } from "@relay/shared";
 
 const API_BASE = "/api/v1";
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  const data = (await res.json().catch(() => null)) as T & { ok?: boolean; error?: string } | null;
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  constructor(message: string, status: number, code = "api_error") {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+let sessionPingInflight: Promise<void> | null = null;
+
+async function ensureEdgeSession(): Promise<void> {
+  if (!sessionPingInflight) {
+    sessionPingInflight = fetch(`${API_BASE}/session/ping`, {
+      method: "GET",
+      credentials: "same-origin",
+      headers: { "X-RP-Client": "web-v2" },
+    })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        sessionPingInflight = null;
+      });
+  }
+  return sessionPingInflight;
+}
+
+async function fetchJson<T>(url: string, init?: RequestInit, retried = false): Promise<T> {
+  const headers = new Headers(init?.headers || undefined);
+  if (!headers.has("X-RP-Client")) headers.set("X-RP-Client", "web-v2");
+  const authToken = typeof localStorage !== "undefined" ? localStorage.getItem("rc_v2_auth_token") : null;
+  if (authToken && !headers.has("Authorization") && !url.includes("/admin/")) {
+    headers.set("X-RP-Auth", authToken);
+  }
+  const res = await fetch(url, {
+    ...init,
+    credentials: "same-origin",
+    headers,
+  });
+  const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; error?: string; message?: string }) | null;
+  if (
+    !retried &&
+    res.status === 403 &&
+    data &&
+    (data.error === "session_required" || data.error === "session_expired")
+  ) {
+    await ensureEdgeSession();
+    return fetchJson<T>(url, init, true);
+  }
   if (!res.ok || !data) {
-    throw new Error((data && "error" in data && String(data.error)) || `请求失败 (${res.status})`);
+    const code = (data && "error" in data && String(data.error)) || `http_${res.status}`;
+    const msg =
+      (data && "message" in data && data.message && String(data.message)) ||
+      (data && "error" in data && String(data.error)) ||
+      `请求失败 (${res.status})`;
+    throw new ApiError(msg, res.status, code);
   }
   return data;
 }
@@ -105,6 +158,7 @@ export interface MarketRowDetailResponse {
   }>;
   mirrors: Array<{
     domain: string;
+    siteToken?: string;
     name: string;
     score: number;
     uptime30d: number | null;
@@ -114,8 +168,12 @@ export interface MarketRowDetailResponse {
   priceHistory: Array<{ day: string; price: number }>;
 }
 
-export function fetchMarketRowDetail(domain: string, model: string): Promise<MarketRowDetailResponse> {
-  const qs = new URLSearchParams({ domain, model });
+export function fetchMarketRowDetail(domainOrToken: string, model: string): Promise<MarketRowDetailResponse> {
+  const qs = new URLSearchParams(
+    domainOrToken.startsWith("rp_")
+      ? { token: domainOrToken, model }
+      : { domain: domainOrToken, model },
+  );
   return fetchJson<MarketRowDetailResponse>(`${API_BASE}/market/row-detail?${qs.toString()}`);
 }
 
@@ -211,7 +269,7 @@ export function postSiteReview(domain: string, body: { rating: number; authorLab
 export interface SearchResponse {
   ok: true;
   models: Array<{ slug: string; canonical: string; display_name: string; family: string; station_count: number; median_monthly_cny: number | null }>;
-  stations: Array<{ domain: string; name: string; grade: string; score: number; uptime_30d: number | null; traffic_rank: number | null }>;
+  stations: Array<{ domain: string; siteToken?: string; name: string; grade: string; score: number; uptime_30d: number | null; traffic_rank: number | null }>;
 }
 
 export function fetchSearch(q: string) {
@@ -235,6 +293,7 @@ export interface ModelDetailResponse {
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: Array<{
     domain: string;
+    siteToken?: string;
     name: string;
     grade: string;
     score: number;
@@ -336,6 +395,7 @@ export interface ChangesResponse {
   rows: Array<{
     id: number;
     station_domain: string;
+    siteToken?: string;
     station_name: string;
     model_slug: string;
     model_name: string;
@@ -362,6 +422,7 @@ export interface TrustResponse {
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: Array<{
     domain: string;
+    siteToken?: string;
     name: string;
     grade: string;
     score: number;
@@ -393,6 +454,7 @@ export interface CompareResponse {
   ok: true;
   stations: Array<{
     domain: string;
+    siteToken?: string;
     name: string;
     grade: string;
     score: number;
@@ -452,6 +514,8 @@ export interface EasyRating {
 
 export interface LeaderboardRow {
   domain: string;
+  siteToken?: string;
+  domainMasked?: string;
   name: string;
   grade: string;
   score: number;
@@ -904,4 +968,53 @@ export function deleteAdminAd(secret: string, id: number) {
     method: "DELETE",
     headers: { Authorization: `Bearer ${secret.trim()}` },
   });
+}
+
+// ---------- Anti-Scraping Reveal & Signed Outbound Redirects ----------
+
+export interface RevealSiteResponse {
+  ok: true;
+  siteToken: string;
+  domain: string;
+  baseUrl: string;
+  registerUrl: string;
+  tokenUrl: string;
+  goUrl: string;
+  goRegisterUrl: string;
+  goTokenUrl: string;
+  expiresInSec: number;
+  remainingMinute?: number;
+}
+
+const revealCache = new Map<string, { data: RevealSiteResponse; exp: number }>();
+
+export function isMaskedDomain(value: string | null | undefined): boolean {
+  return Boolean(value && value.includes("*"));
+}
+
+export function getCachedReveal(tokenOrDomain: string): RevealSiteResponse | null {
+  const hit = revealCache.get(tokenOrDomain);
+  if (hit && hit.exp > Date.now()) return hit.data;
+  return null;
+}
+
+export async function revealSite(
+  tokenOrDomain: string,
+  intent: "visit" | "register" | "token" | "copy_url" | "open_window" = "visit",
+): Promise<RevealSiteResponse> {
+  const key = tokenOrDomain.trim();
+  const cached = getCachedReveal(key);
+  if (cached && intent !== "visit" && intent !== "register" && intent !== "token") {
+    return cached;
+  }
+  const res = await fetchJson<RevealSiteResponse>(`${API_BASE}/reveal`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(key.startsWith("rp_") ? { token: key, intent } : { domain: key, intent }),
+  });
+  const exp = Date.now() + Math.max(60, (res.expiresInSec || 300) - 30) * 1000;
+  revealCache.set(key, { data: res, exp });
+  if (res.siteToken) revealCache.set(res.siteToken, { data: res, exp });
+  if (res.domain) revealCache.set(res.domain, { data: res, exp });
+  return res;
 }

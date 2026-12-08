@@ -37,7 +37,15 @@ import {
   Zap,
 } from "lucide-react";
 import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, type SiteDetailResponse } from "@relay/shared";
-import { fetchLeaderboard, fetchSiteDetail, type KeyVerifyResult, verifyApiKey } from "../lib/api";
+import {
+  fetchLeaderboard,
+  fetchSiteDetail,
+  getCachedReveal,
+  isMaskedDomain,
+  type KeyVerifyResult,
+  revealSite,
+  verifyApiKey,
+} from "../lib/api";
 import {
   appStore,
   resolveManagedSitePassword,
@@ -145,8 +153,19 @@ function MiniHeartbeat({ strip }: { strip?: string | null }) {
 }
 
 export function VerifyVaultPage() {
-  const { vault, unifiedProfile, monitorLog, authUser, authUnlocked, syncStatus } = useAppStore();
+  const {
+    vault,
+    unifiedProfile,
+    monitorLog,
+    authUser,
+    authUnlocked,
+    syncStatus,
+    companionExtVersion,
+    siteTokenMap,
+  } = useAppStore();
   const [presetId, setPresetId] = useState<PresetId>("recommend");
+  const [revealingMap, setRevealingMap] = useState<Record<string, boolean>>({});
+  const [batchRevealing, setBatchRevealing] = useState(false);
   const [showMasterPwd, setShowMasterPwd] = useState(false);
   const hasUnifiedConfig = Boolean(
     unifiedProfile.email.trim() || unifiedProfile.username.trim() || unifiedProfile.masterPassword.trim(),
@@ -169,6 +188,7 @@ export function VerifyVaultPage() {
     queries: vault.map((v) => ({
       queryKey: ["site-detail", v.domain],
       queryFn: () => fetchSiteDetail(v.domain),
+      enabled: Boolean(v.domain && !isMaskedDomain(v.domain) && !v.domain.startsWith("rp_")),
       staleTime: 180_000,
       retry: false,
     })),
@@ -291,31 +311,128 @@ export function VerifyVaultPage() {
     });
   };
 
-  const tileRegisterPopups = (sites: Array<{ domain: string; name: string }>) => {
+  const getKnownRealDomain = (site: { domain: string; siteToken?: string }): string | null => {
+    const dom = site.domain.trim();
+    if (dom && !isMaskedDomain(dom) && !dom.startsWith("rp_")) return dom.toLowerCase();
+    const tok = site.siteToken?.trim();
+    const cached = (tok ? getCachedReveal(tok) : null) || getCachedReveal(dom);
+    if (cached?.domain && !isMaskedDomain(cached.domain) && !cached.domain.startsWith("rp_")) {
+      return cached.domain.trim().toLowerCase();
+    }
+    const mapped = (tok ? siteTokenMap[tok] : undefined) || siteTokenMap[dom];
+    if (mapped && !isMaskedDomain(mapped) && !mapped.startsWith("rp_")) {
+      return mapped.toLowerCase();
+    }
+    return null;
+  };
+
+  const resolveRealSite = async (
+    site: { domain: string; name: string; siteToken?: string },
+    intent: "register" | "visit" | "open_window" = "register",
+  ): Promise<{
+    domain: string;
+    name: string;
+    siteToken?: string;
+    registerUrl: string;
+    goRegisterUrl: string;
+  } | null> => {
+    const known = getKnownRealDomain(site);
+    const key = (site.siteToken || site.domain).trim();
+    const needsReveal = isMaskedDomain(site.domain) || site.domain.startsWith("rp_") || Boolean(site.siteToken);
+    if (!needsReveal && known) {
+      return {
+        domain: known,
+        name: site.name,
+        siteToken: site.siteToken,
+        registerUrl: `https://${known}/register`,
+        goRegisterUrl: `https://${known}/register`,
+      };
+    }
+    if (known && intent === "open_window") {
+      return {
+        domain: known,
+        name: site.name,
+        siteToken: site.siteToken,
+        registerUrl: `https://${known}/register`,
+        goRegisterUrl: `https://${known}/register`,
+      };
+    }
+    try {
+      const rev = await revealSite(key, intent);
+      const realDom = rev.domain.trim().toLowerCase();
+      appStore.rememberSiteToken(key, realDom);
+      if (site.domain) appStore.rememberSiteToken(site.domain, realDom);
+      if (rev.siteToken) appStore.rememberSiteToken(rev.siteToken, realDom);
+      return {
+        domain: realDom,
+        name: site.name,
+        siteToken: rev.siteToken || site.siteToken,
+        registerUrl: rev.registerUrl || `https://${realDom}/register`,
+        goRegisterUrl: rev.goRegisterUrl || rev.registerUrl || `https://${realDom}/register`,
+      };
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "解锁真实站点地址失败，请稍后再试", 4200);
+      return null;
+    }
+  };
+
+  const tileRegisterPopups = async (sites: Array<{ domain: string; name: string; siteToken?: string }>) => {
     const targets = sites.slice(0, 4);
-    if (targets.length === 0) return;
-    const sw = window.screen.availWidth || 1440;
-    const sh = window.screen.availHeight || 900;
+    if (targets.length === 0) return [];
+    const scr = window.screen as Screen & { availLeft?: number; availTop?: number };
+    const availLeft = Number.isFinite(scr.availLeft) ? Number(scr.availLeft) : 0;
+    const availTop = Number.isFinite(scr.availTop) ? Number(scr.availTop) : 0;
+    const sw = Math.max(800, window.screen.availWidth || 1440);
+    const sh = Math.max(600, window.screen.availHeight || 900);
+    const edgePad = 12;
+    const bottomReserve = 24;
+    const gap = 10;
     const cols = targets.length <= 1 ? 1 : 2;
     const rows = targets.length <= 2 ? 1 : 2;
-    const w = Math.floor(sw / cols) - 12;
-    const h = Math.floor(sh / rows) - 40;
-    let opened = 0;
-    targets.forEach((t, idx) => {
-      const left = (idx % cols) * w;
-      const top = Math.floor(idx / cols) * h;
-      const win = window.open(
-        `https://${t.domain}/register`,
-        `rc_reg_${t.domain}`,
-        `width=${w},height=${h},left=${left},top=${top},noopener`,
-      );
-      if (win) opened += 1;
+    const w = Math.max(420, Math.floor((sw - edgePad * 2 - gap * (cols - 1)) / cols));
+    const h = Math.max(360, Math.floor((sh - edgePad - bottomReserve - gap * (rows - 1)) / rows));
+
+    // Synchronously reserve popup slots during the click gesture before awaiting revealSite
+    const placeholders = targets.map((t, idx) => {
+      const left = Math.round(availLeft + edgePad + (idx % cols) * (w + gap));
+      const top = Math.round(availTop + edgePad + Math.floor(idx / cols) * (h + gap));
+      const known = getKnownRealDomain(t);
+      const features = `popup=yes,width=${w},height=${h},left=${left},top=${top}`;
+      if (known && !t.siteToken && !isMaskedDomain(t.domain)) {
+        window.open(`https://${known}/register`, `rc_reg_${known}`, `${features},noopener`);
+        return null;
+      }
+      return window.open("about:blank", `rc_reg_${t.siteToken || known || t.domain}`, features);
     });
-    if (opened < targets.length) {
+
+    const resolvedList = await Promise.all(targets.map((t) => resolveRealSite(t, "register")));
+    let navigated = 0;
+    resolvedList.forEach((resolved, idx) => {
+      const win = placeholders[idx];
+      if (!resolved) {
+        if (win && !win.closed) win.close();
+        return;
+      }
+      const targetUrl = resolved.goRegisterUrl || resolved.registerUrl || `https://${resolved.domain}/register`;
+      if (win && !win.closed) {
+        try {
+          win.opener = null;
+        } catch {
+          // ignore
+        }
+        win.location.replace(targetUrl);
+        navigated += 1;
+      } else if (!win) {
+        navigated += 1;
+      }
+    });
+
+    if (navigated < targets.length) {
       showToast(`已尝试并排打开 ${targets.length} 个注册页；若浏览器拦截弹窗，请点地址栏「允许弹窗」或逐卡点「注册↗」`, 6000);
     } else {
-      showToast(`已并排弹出 ${opened} 个官方注册页！注册完即可登记账号与 Key 并云端加密同步`, 4500);
+      showToast(`已并排弹出 ${navigated} 个官方注册页！注册完即可登记账号与 Key 并云端加密同步`, 4500);
     }
+    return resolvedList.filter((r): r is NonNullable<typeof r> => Boolean(r));
   };
 
   const runKeyTest = async (entry: VaultEntry, keyItem?: VaultKeyItem) => {
@@ -715,30 +832,56 @@ export function VerifyVaultPage() {
     return "deepseek";
   }, [presetId, top4]);
 
-  const handleUnifiedBatchRegister = (sites: Array<{ domain: string; name: string }>, openPopups: boolean) => {
+  const handleUnifiedBatchRegister = async (
+    sites: Array<{ domain: string; name: string; siteToken?: string }>,
+    openPopups: boolean,
+  ) => {
     if (sites.length === 0) return;
     if (!unifiedProfile.email.trim() && !unifiedProfile.masterPassword.trim()) {
       setUnifiedExpanded(true);
       showToast("请先在上方展开的「统一开号身份」填一次邮箱和密码，即可自动托管并批量开号！", 4800);
       return;
     }
-    appStore.batchProvisionSites(sites);
-    if (openPopups) {
-      tileRegisterPopups(sites);
-    } else {
-      appStore.openMultiWorkspace(sites, sites.length >= 3 ? "grid4" : sites.length === 2 ? "split2" : "single");
+    setBatchRevealing(true);
+    try {
+      let provisionedTargets: Array<{ domain: string; name: string; siteToken?: string }>;
+      if (openPopups) {
+        const resolved = await tileRegisterPopups(sites);
+        provisionedTargets = resolved.map((r) => ({ domain: r.domain, name: r.name, siteToken: r.siteToken }));
+      } else {
+        const resolved = await Promise.all(
+          sites.map(async (s) => {
+            const known = getKnownRealDomain(s);
+            if (known) return { domain: known, name: s.name, siteToken: s.siteToken };
+            const r = await resolveRealSite(s, "register");
+            return r ? { domain: r.domain, name: r.name, siteToken: r.siteToken } : null;
+          }),
+        );
+        provisionedTargets = resolved.filter((r): r is NonNullable<typeof r> => Boolean(r));
+        if (provisionedTargets.length > 0) {
+          appStore.openMultiWorkspace(
+            provisionedTargets,
+            provisionedTargets.length >= 3 ? "grid4" : provisionedTargets.length === 2 ? "split2" : "single",
+          );
+        }
+      }
+      if (provisionedTargets.length > 0) {
+        appStore.batchProvisionSites(provisionedTargets);
+        showToast(
+          `已用统一身份为 ${provisionedTargets.length} 家站点自动建档并托管密码（${unifiedProfile.perSiteDerived ? "每站独立派生强密码" : "统一密码"}）！`,
+          5200,
+        );
+      }
+    } finally {
+      setBatchRevealing(false);
     }
-    showToast(
-      `已用统一身份为 ${sites.length} 家站点自动建档并托管密码（${unifiedProfile.perSiteDerived ? "每站独立派生强密码" : "统一密码"}）！`,
-      5200,
-    );
   };
 
   return (
     <div className="space-y-6">
-      {/* Page Header + Cloud Login Sync Banner */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      {/* Page Header + Companion Extension Pill + Cloud Login Sync Banner */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
           <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
             多窗实战舱 · 我的中转站点、账号与 Key
           </h1>
@@ -746,11 +889,24 @@ export function VerifyVaultPage() {
             一键 4 窗并排注册测速；登录后可跨设备端到端加密管理自己用过的所有中转站点、登录账号与多把 API Key，并支持一键实机截图加 Logo 分享。
           </p>
         </div>
-        {toast && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-[13px] font-medium text-blue-800 shadow-xs dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
-            {toast}
-          </div>
-        )}
+        <div className="flex flex-col items-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => appStore.setExtInstallModalOpen(true)}
+            className={
+              companionExtVersion
+                ? "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 shadow-xs transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-bold text-blue-700 shadow-xs transition-colors hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/50"
+            }
+          >
+            {companionExtVersion ? "⚡ 4窗伴侣已连" : "⚡ 安装 4 窗伴侣（站内直开不跳出）"}
+          </button>
+          {toast && (
+            <div className="max-w-md rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-[13px] font-medium text-blue-800 shadow-xs dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
+              {toast}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Cloud Sync Account Status Strip */}
@@ -975,7 +1131,9 @@ export function VerifyVaultPage() {
                 />
               ))
             : top4.map((row, idx) => {
-                const saved = vault.find((v) => v.domain === row.domain);
+                const knownDom = getKnownRealDomain(row);
+                const vaultMatchDom = knownDom || row.domain;
+                const saved = vault.find((v) => v.domain === vaultMatchDom);
                 const unifiedQuote = row[rowQuoteModel];
                 const unifiedModelLabel =
                   rowQuoteModel === "claude" ? "Claude" : rowQuoteModel === "gpt" ? "GPT" : "DeepSeek";
@@ -984,11 +1142,21 @@ export function VerifyVaultPage() {
                   : (saved?.accountEmail || saved?.accountUsername || unifiedProfile.email || unifiedProfile.username || "").trim();
                 const cardPwd = saved?.detachUnified
                   ? (saved.accountSecret || "").trim()
-                  : (saved?.accountSecret || resolveManagedSitePassword(unifiedProfile, row.domain) || "").trim();
+                  : (
+                      saved?.accountSecret ||
+                      (knownDom ? resolveManagedSitePassword(unifiedProfile, knownDom) : "") ||
+                      ""
+                    ).trim();
+                const showDerivedCopy = Boolean(cardPwd || (!saved?.detachUnified && unifiedProfile.masterPassword.trim()));
+                const cardBusyKey = row.siteToken || row.domain;
+                const isCardBusy = Boolean(revealingMap[cardBusyKey]);
+
+                const setCardBusy = (busy: boolean) =>
+                  setRevealingMap((prev) => ({ ...prev, [cardBusyKey]: busy }));
 
                 return (
                   <div
-                    key={row.domain}
+                    key={row.siteToken || row.domain}
                     className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition-colors hover:border-blue-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-blue-700"
                   >
                     <div>
@@ -999,13 +1167,19 @@ export function VerifyVaultPage() {
                               #{idx + 1}
                             </span>
                             <Link
-                              href={`/site/${encodeURIComponent(row.domain)}`}
+                              href={
+                                row.siteToken
+                                  ? `/s/${encodeURIComponent(row.siteToken)}`
+                                  : `/site/${encodeURIComponent(row.domain)}`
+                              }
                               className="truncate text-sm font-extrabold text-slate-900 hover:text-blue-600 dark:text-white"
                             >
                               {row.name}
                             </Link>
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">{row.domain}</div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                            {knownDom || row.domain}
+                          </div>
                         </div>
                         <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
                           {row.grade} · {row.score.toFixed(0)}
@@ -1041,15 +1215,15 @@ export function VerifyVaultPage() {
                         </span>
                       </div>
 
-                      {(cardEmail || cardPwd) && (
+                      {(cardEmail || showDerivedCopy) && (
                         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/60 pt-2 dark:border-slate-800">
                           {cardEmail && (
                             <button
                               type="button"
-                              onClick={() => void copyText(`rec-mail:${row.domain}`, cardEmail, `已复制邮箱 ${cardEmail}`)}
+                              onClick={() => void copyText(`rec-mail:${cardBusyKey}`, cardEmail, `已复制邮箱 ${cardEmail}`)}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                             >
-                              {copiedId === `rec-mail:${row.domain}` ? (
+                              {copiedId === `rec-mail:${cardBusyKey}` ? (
                                 <Check className="h-3 w-3 text-emerald-600" />
                               ) : (
                                 <Copy className="h-3 w-3" />
@@ -1057,15 +1231,27 @@ export function VerifyVaultPage() {
                               复制邮箱
                             </button>
                           )}
-                          {cardPwd && (
+                          {showDerivedCopy && (
                             <button
                               type="button"
-                              onClick={() =>
-                                void copyText(`rec-pwd:${row.domain}`, cardPwd, `已复制 ${row.name} 的专属密码`)
-                              }
+                              onClick={async () => {
+                                if (cardPwd) {
+                                  await copyText(`rec-pwd:${cardBusyKey}`, cardPwd, `已复制 ${row.name} 的专属密码`);
+                                  return;
+                                }
+                                setCardBusy(true);
+                                try {
+                                  const resolved = await resolveRealSite(row, "register");
+                                  if (!resolved) return;
+                                  const pwd = resolveManagedSitePassword(unifiedProfile, resolved.domain);
+                                  if (pwd) await copyText(`rec-pwd:${cardBusyKey}`, pwd, `已复制 ${row.name} 的专属密码`);
+                                } finally {
+                                  setCardBusy(false);
+                                }
+                              }}
                               className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
                             >
-                              {copiedId === `rec-pwd:${row.domain}` ? (
+                              {copiedId === `rec-pwd:${cardBusyKey}` ? (
                                 <Check className="h-3 w-3 text-emerald-600" />
                               ) : (
                                 <KeyRound className="h-3 w-3" />
@@ -1080,45 +1266,107 @@ export function VerifyVaultPage() {
                     <div className="mt-3 flex items-center gap-1.5 border-t border-slate-200/60 pt-2.5 dark:border-slate-800">
                       <button
                         type="button"
-                        onClick={() => window.open(`https://${row.domain}/register`, `rc_reg_${row.domain}`, "width=1080,height=760,noopener")}
-                        className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2 py-1.5 text-[12px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                        disabled={isCardBusy}
+                        onClick={async () => {
+                          if (!isMaskedDomain(row.domain) && !row.domain.startsWith("rp_") && !row.siteToken) {
+                            window.open(`https://${row.domain}/register`, `rc_reg_${row.domain}`, "width=1080,height=760,noopener");
+                            return;
+                          }
+                          const placeholder = window.open("about:blank", `rc_reg_${row.siteToken || row.domain}`, "width=1080,height=760");
+                          setCardBusy(true);
+                          try {
+                            const resolved = await resolveRealSite(row, "register");
+                            if (!resolved) {
+                              if (placeholder && !placeholder.closed) placeholder.close();
+                              return;
+                            }
+                            const targetUrl = resolved.goRegisterUrl || resolved.registerUrl || `https://${resolved.domain}/register`;
+                            if (placeholder && !placeholder.closed) {
+                              try {
+                                placeholder.opener = null;
+                              } catch {
+                                // ignore
+                              }
+                              placeholder.location.replace(targetUrl);
+                            } else {
+                              window.open(targetUrl, `rc_reg_${resolved.domain}`, "width=1080,height=760,noopener");
+                            }
+                          } finally {
+                            setCardBusy(false);
+                          }
+                        }}
+                        className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2 py-1.5 text-[12px] font-medium text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:bg-blue-950/60 dark:text-blue-300"
                       >
                         <UserPlus className="h-3.5 w-3.5" /> 去官网注册↗
                       </button>
                       <button
                         type="button"
-                        onClick={() => appStore.openMiniBrowser(row.domain, row.name)}
-                        className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        disabled={isCardBusy}
+                        onClick={async () => {
+                          if (knownDom) {
+                            appStore.openMiniBrowser(knownDom, row.name, row.siteToken);
+                            return;
+                          }
+                          setCardBusy(true);
+                          try {
+                            const resolved = await resolveRealSite(row, "register");
+                            if (resolved) {
+                              appStore.openMiniBrowser(resolved.domain, row.name, resolved.siteToken);
+                            }
+                          } finally {
+                            setCardBusy(false);
+                          }
+                        }}
+                        className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
                         开窗
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (!saved) {
-                            appStore.upsertVault({
-                              domain: row.domain,
-                              name: row.name,
-                              baseUrl: `https://${row.domain}`,
-                              apiKey: "",
-                              note: "",
-                              status: "registered",
-                              loginMethod: "email",
-                              accountEmail: cardEmail || undefined,
-                              accountSecret: cardPwd || undefined,
-                            });
-                            showToast(
-                              cardEmail || cardPwd
-                                ? `已登记 ${row.name} 并同步托管邮箱与专属密码`
-                                : `已将 ${row.name} 加入下方「我用过的站点」列表，可补充账号与 Key`,
-                            );
-                          } else {
-                            appStore.openKeyTester(row.domain, row.name, `https://${row.domain}`);
+                        disabled={isCardBusy}
+                        onClick={async () => {
+                          if (saved) {
+                            appStore.openKeyTester(saved.domain, row.name, saved.baseUrl || `https://${saved.domain}`);
+                            return;
                           }
+                          let realDom = knownDom;
+                          if (!realDom) {
+                            setCardBusy(true);
+                            try {
+                              const resolved = await resolveRealSite(row, "register");
+                              if (!resolved) return;
+                              realDom = resolved.domain;
+                            } finally {
+                              setCardBusy(false);
+                            }
+                          }
+                          const existing = appStore.getSnapshot().vault.find((v) => v.domain === realDom);
+                          if (existing) {
+                            appStore.openKeyTester(existing.domain, row.name, existing.baseUrl || `https://${existing.domain}`);
+                            return;
+                          }
+                          const regEmail = (unifiedProfile.email || unifiedProfile.username || "").trim();
+                          const regPwd = resolveManagedSitePassword(unifiedProfile, realDom).trim();
+                          appStore.upsertVault({
+                            domain: realDom,
+                            name: row.name,
+                            baseUrl: `https://${realDom}`,
+                            apiKey: "",
+                            note: "",
+                            status: "registered",
+                            loginMethod: "email",
+                            accountEmail: regEmail || undefined,
+                            accountSecret: regPwd || undefined,
+                          });
+                          showToast(
+                            regEmail || regPwd
+                              ? `已登记 ${row.name}（${realDom}）并同步托管邮箱与专属密码`
+                              : `已将 ${row.name}（${realDom}）加入下方「我用过的站点」列表，可补充账号与 Key`,
+                          );
                         }}
-                        className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
-                        {saved ? (saved.lastTest?.ok ? "✓ 已测" : "测Key") : "+ 登记"}
+                        {isCardBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : saved ? (saved.lastTest?.ok ? "✓ 已测" : "测Key") : "+ 登记"}
                       </button>
                     </div>
                   </div>
@@ -1136,28 +1384,41 @@ export function VerifyVaultPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={top4.length === 0}
+              disabled={top4.length === 0 || batchRevealing}
               onClick={() =>
-                handleUnifiedBatchRegister(
-                  top4.map((r) => ({ domain: r.domain, name: r.name })),
+                void handleUnifiedBatchRegister(
+                  top4.map((r) => ({ domain: r.domain, name: r.name, siteToken: r.siteToken })),
                   true,
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
             >
-              <UserPlus className="h-3.5 w-3.5" /> 统一邮箱密码批量开 4 站并托管
+              {batchRevealing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+              统一邮箱密码批量开 4 站并托管
             </button>
             <button
               type="button"
-              disabled={top4.length === 0}
-              onClick={() => {
-                if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
-                  appStore.batchProvisionSites(top4.map((r) => ({ domain: r.domain, name: r.name })));
+              disabled={top4.length === 0 || batchRevealing}
+              onClick={async () => {
+                setBatchRevealing(true);
+                try {
+                  const resolved = await Promise.all(
+                    top4.map(async (r) => {
+                      const known = getKnownRealDomain(r);
+                      if (known) return { domain: known, name: r.name, siteToken: r.siteToken };
+                      const rev = await resolveRealSite(r, "register");
+                      return rev ? { domain: rev.domain, name: r.name, siteToken: rev.siteToken } : null;
+                    }),
+                  );
+                  const ready = resolved.filter((x): x is NonNullable<typeof x> => Boolean(x));
+                  if (ready.length === 0) return;
+                  if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
+                    appStore.batchProvisionSites(ready);
+                  }
+                  appStore.openMultiWorkspace(ready, "grid4");
+                } finally {
+                  setBatchRevealing(false);
                 }
-                appStore.openMultiWorkspace(
-                  top4.map((r) => ({ domain: r.domain, name: r.name })),
-                  "grid4",
-                );
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
@@ -1168,7 +1429,7 @@ export function VerifyVaultPage() {
               disabled={top4.length === 0}
               onClick={() =>
                 openRealShowcaseWithCapture(
-                  top4.map((r) => ({ domain: r.domain, name: r.name })),
+                  top4.map((r) => ({ domain: getKnownRealDomain(r) || r.siteToken || r.domain, name: r.name })),
                   `RelayPrice 实机展示 · ${preset.label}`,
                 )
               }

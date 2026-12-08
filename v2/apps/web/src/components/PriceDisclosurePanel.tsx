@@ -9,6 +9,7 @@ import {
   GitBranch,
   Layers,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   TrendingDown,
   TrendingUp,
@@ -23,11 +24,12 @@ import {
   OFFICIAL_PLAN_CNY,
   savingsPct,
 } from "@relay/shared";
-import { fetchMarketRowDetail, type MarketRowDetailResponse } from "../lib/api";
+import { fetchMarketRowDetail, isMaskedDomain, type MarketRowDetailResponse } from "../lib/api";
 import { appStore } from "../lib/store";
 
 interface Props {
   domain: string;
+  siteToken?: string;
   stationName: string;
   modelSlug: string;
   modelDisplayName: string;
@@ -99,6 +101,7 @@ function fmtPriceVsOfficial(price: number | null | undefined, official: number |
 
 export function PriceDisclosurePanel({
   domain,
+  siteToken,
   stationName,
   modelSlug,
   modelDisplayName,
@@ -109,16 +112,20 @@ export function PriceDisclosurePanel({
   const [rounds, setRounds] = useState(50);
   const [cacheHit, setCacheHit] = useState(50);
   const [selectedQuoteKey, setSelectedQuoteKey] = useState<string | null>(null);
+  const targetId = siteToken || domain;
+  const detailHref = siteToken
+    ? `/s/${encodeURIComponent(siteToken)}`
+    : `/site/${encodeURIComponent(domain)}`;
 
   const { data, isLoading, isError, error, refetch } = useQuery<MarketRowDetailResponse>({
-    queryKey: ["market-row-detail", domain, modelSlug],
-    queryFn: () => fetchMarketRowDetail(domain, modelSlug),
+    queryKey: ["market-row-detail", targetId, modelSlug],
+    queryFn: () => fetchMarketRowDetail(targetId, modelSlug),
     staleTime: 120_000,
   });
 
   useEffect(() => {
     setSelectedQuoteKey(null);
-  }, [domain, modelSlug, activeGroupName]);
+  }, [targetId, modelSlug, activeGroupName]);
 
   const quotes = data?.quotes ?? [];
   const selectedQuote = useMemo(() => {
@@ -318,7 +325,7 @@ export function PriceDisclosurePanel({
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href={`/site/${encodeURIComponent(domain)}`}
+            href={detailHref}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             完整站点档案 <ArrowUpRight className="h-3.5 w-3.5" />
@@ -515,7 +522,7 @@ export function PriceDisclosurePanel({
           <div className="mt-3 space-y-3">
             <div>
               <div className="flex items-center justify-between text-[12px]">
-                <label htmlFor={`rounds-${domain}`} className="font-medium text-slate-600 dark:text-slate-300">
+                <label htmlFor={`rounds-${targetId}`} className="font-medium text-slate-600 dark:text-slate-300">
                   {isSelectedPerCall ? "每天调用几次" : "每天聊几轮"}
                 </label>
                 <span className="font-semibold text-blue-600 tnum dark:text-blue-400">
@@ -523,7 +530,7 @@ export function PriceDisclosurePanel({
                 </span>
               </div>
               <input
-                id={`rounds-${domain}`}
+                id={`rounds-${targetId}`}
                 type="range"
                 min={10}
                 max={300}
@@ -543,13 +550,13 @@ export function PriceDisclosurePanel({
             {!isSelectedPerCall && (
               <div>
                 <div className="flex items-center justify-between text-[12px]">
-                  <label htmlFor={`cache-${domain}`} className="font-medium text-slate-600 dark:text-slate-300">
+                  <label htmlFor={`cache-${targetId}`} className="font-medium text-slate-600 dark:text-slate-300">
                     长对话缓存命中率
                   </label>
                   <span className="font-semibold text-blue-600 tnum dark:text-blue-400">{cacheHit}%</span>
                 </div>
                 <input
-                  id={`cache-${domain}`}
+                  id={`cache-${targetId}`}
                   type="range"
                   min={0}
                   max={90}
@@ -725,11 +732,19 @@ export function PriceDisclosurePanel({
 
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 tnum">
             {mirrors.map((m) => {
-              const isCurrent = m.domain === domain;
+              const mId = m.siteToken || m.domain;
+              const mHref = m.siteToken
+                ? `/s/${encodeURIComponent(m.siteToken)}`
+                : `/site/${encodeURIComponent(m.domain)}`;
+              const isCurrent =
+                (siteToken && m.siteToken ? m.siteToken === siteToken : false) ||
+                m.domain === domain ||
+                m.domain === station.domain;
               const secTxt = fmtSecZh(m.medianMs);
+              const mMasked = isMaskedDomain(m.domain);
               return (
                 <div
-                  key={m.domain}
+                  key={mId}
                   className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[12px] ${
                     isCurrent
                       ? "border-blue-200 bg-blue-50/45 dark:border-blue-900/70 dark:bg-blue-950/30"
@@ -737,13 +752,21 @@ export function PriceDisclosurePanel({
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <Link
-                        href={`/site/${encodeURIComponent(m.domain)}`}
+                        href={mHref}
                         className="truncate font-mono font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
                       >
                         {m.domain}
                       </Link>
+                      {mMasked && (
+                        <span
+                          className="inline-flex shrink-0 items-center text-slate-400/90 dark:text-slate-500"
+                          title="域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址"
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                        </span>
+                      )}
                       {isCurrent && (
                         <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.2 text-[10px] font-medium text-blue-700 dark:bg-blue-900/70 dark:text-blue-300">
                           当前
@@ -763,15 +786,15 @@ export function PriceDisclosurePanel({
                   <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => appStore.openMiniBrowser(m.domain, m.name || m.domain)}
+                      onClick={() => appStore.openMiniBrowser(mId, m.name || m.domain)}
                       className="rounded-md bg-blue-50 p-1.5 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
-                      title={`小窗打开 ${m.domain}`}
-                      aria-label={`小窗打开 ${m.domain}`}
+                      title={`小窗打开 ${m.name || m.domain}`}
+                      aria-label={`小窗打开 ${m.name || m.domain}`}
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </button>
                     <Link
-                      href={`/site/${encodeURIComponent(m.domain)}`}
+                      href={mHref}
                       className="rounded-md border border-slate-200/80 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                     >
                       详情
@@ -783,6 +806,28 @@ export function PriceDisclosurePanel({
           </div>
         </div>
       )}
+
+      {/* Compact Bottom Quick Action Footer */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+        <span className="text-[11.5px] text-slate-400">
+          以上报价按人民币统一折算，实际下单前可在站点档案核对最新渠道分组与接口配置
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => appStore.openMiniBrowser(targetId, station.name || stationName)}
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
+          >
+            <ExternalLink className="h-3 w-3" /> 站内开窗试水
+          </button>
+          <Link
+            href={detailHref}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            完整站点档案 ↗
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

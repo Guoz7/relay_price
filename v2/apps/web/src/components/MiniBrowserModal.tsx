@@ -44,8 +44,11 @@ import {
   fetchSiteDetail,
   fetchSiteHistory,
   fetchSiteIntel,
+  getCachedReveal,
+  isMaskedDomain,
   postSiteIntel,
   probeSiteEmbed,
+  revealSite,
   verifyApiKey,
 } from "../lib/api";
 import {
@@ -57,6 +60,7 @@ import {
   type WorkspaceLayout,
 } from "../lib/store";
 import { type CaptureCategory, CaptureRedactorModal } from "./CaptureRedactorModal";
+import { ExtensionInstallModal } from "./ExtensionInstallModal";
 
 const TOPUP_PRESETS = ["¥1=$1", "¥2=$1", "¥5=$1", "¥7.3=$1"];
 const MIN_TOPUP_PRESETS = ["¥1起充", "¥5起充", "¥10起充", "¥50起充"];
@@ -83,16 +87,21 @@ interface SiteViewportProps {
   onToggleSolo?: () => void;
   vaultEntry?: VaultEntry;
   resolvedEmail?: string;
+  resolvedUsername?: string;
   resolvedPwd?: string;
+  companionExtVersion: string | null;
+  onOpenExtModal: () => void;
+  onAutofillNotify: (msg: string) => void;
   onFocus: () => void;
   onCapture: () => void;
 }
 
 /**
  * Single lag-free site viewport:
- * - Preflights X-Frame-Options / CSP via Worker (<150ms cached) BEFORE spawning a hanging iframe
- * - Supports virtual desktop scaling (zoom) so 4-up tiles still render full desktop layouts
- * - Supports pause/resume and non-destructive solo maximize without reloading sibling frames
+ * - Safely waits for rp_... / masked domain reveal before loading any iframe or probe
+ * - When RelayPrice Chrome Companion is connected, skips X-Frame-Options probe block screen and enables 1-click local autofill
+ * - Preflights X-Frame-Options / CSP via Worker (<150ms cached) when extension is not installed
+ * - Supports virtual desktop scaling (zoom), pause/resume, and non-destructive solo maximize
  */
 function SiteViewport({
   tab,
@@ -105,7 +114,11 @@ function SiteViewport({
   onToggleSolo,
   vaultEntry,
   resolvedEmail = "",
+  resolvedUsername = "",
   resolvedPwd = "",
+  companionExtVersion,
+  onOpenExtModal,
+  onAutofillNotify,
   onFocus,
   onCapture,
 }: SiteViewportProps) {
@@ -115,6 +128,13 @@ function SiteViewport({
   const [loadMs, setLoadMs] = useState<number | null>(null);
   const [slowHint, setSlowHint] = useState(false);
   const [copiedField, setCopiedField] = useState<"email" | "pwd" | null>(null);
+  const [autofilledFlash, setAutofilledFlash] = useState(false);
+  const prevConnectedRef = useRef(Boolean(companionExtVersion));
+
+  const companionConnected = Boolean(companionExtVersion);
+  const isUnresolved = Boolean(tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain));
+  const hasRevealErr = Boolean(tab.revealError && isUnresolved);
+  const targetUrl = !isUnresolved ? `https://${tab.domain}` : "";
 
   const copyField = async (field: "email" | "pwd", value: string) => {
     if (!value) return;
@@ -127,26 +147,36 @@ function SiteViewport({
     }
   };
 
-  const targetUrl = `https://${tab.domain}`;
   const { data: probe, isLoading: probing } = useQuery({
     queryKey: ["probe-embed", tab.domain],
     queryFn: () => probeSiteEmbed(tab.domain),
+    enabled: !isUnresolved && !companionConnected && !tab.paused,
     staleTime: 30 * 60_000,
     retry: false,
   });
 
-  const blocked = probe && !probe.embeddable && !forceIframe;
+  // When companion extension is connected, skip the X-Frame-Options block screen completely!
+  const blocked = !isUnresolved && !companionConnected && Boolean(probe && !probe.embeddable && !forceIframe);
 
   useEffect(() => {
-    if (tab.paused || blocked) return;
+    const prev = prevConnectedRef.current;
+    prevConnectedRef.current = companionConnected;
+    if (!prev && companionConnected && !isUnresolved && !tab.paused) {
+      setFrameKey((k) => k + 1);
+    }
+  }, [companionConnected, isUnresolved, tab.paused]);
+
+  useEffect(() => {
+    if (tab.paused || blocked || isUnresolved) return;
     setStartedAt(Date.now());
     setLoadMs(null);
     setSlowHint(false);
     const t = setTimeout(() => setSlowHint(true), 3200);
     return () => clearTimeout(t);
-  }, [tab.domain, tab.paused, blocked, frameKey]);
+  }, [tab.domain, tab.paused, blocked, isUnresolved, frameKey]);
 
   const handleLoad = () => {
+    if (isUnresolved) return;
     const ms = Math.max(10, Date.now() - startedAt);
     setLoadMs(ms);
     setSlowHint(false);
@@ -160,8 +190,58 @@ function SiteViewport({
     });
   };
 
+  const resolveOutboundUrl = (path = "") => {
+    const freshGo = tab.revealedAt && Date.now() - tab.revealedAt < 240_000;
+    if (freshGo) {
+      if (path === "/register" && tab.goRegisterUrl) return tab.goRegisterUrl;
+      if (path === "/token" && tab.goTokenUrl) return tab.goTokenUrl;
+      if (!path && tab.goUrl) return tab.goUrl;
+    }
+    return path ? `${targetUrl}${path}` : targetUrl;
+  };
+
   const openStandalone = (path = "") => {
-    const url = path ? `${targetUrl}${path}` : targetUrl;
+    if (isUnresolved) {
+      const lookup = tab.siteToken || tab.domain;
+      const cached = getCachedReveal(lookup);
+      if (cached && cached.domain && !isMaskedDomain(cached.domain)) {
+        const directUrl =
+          path === "/register"
+            ? cached.goRegisterUrl || `${cached.baseUrl || `https://${cached.domain}`}/register`
+            : path === "/token"
+              ? cached.goTokenUrl || `${cached.baseUrl || `https://${cached.domain}`}/token`
+              : cached.goUrl || cached.baseUrl || `https://${cached.domain}`;
+        window.open(directUrl, `rc_win_${cached.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
+        return;
+      }
+      const win = window.open("about:blank", `rc_win_${lookup}${path ? "_sub" : ""}`, "width=1120,height=780");
+      void revealSite(lookup, path === "/register" ? "register" : path === "/token" ? "token" : "visit")
+        .then((rev) => {
+          appStore.rememberSiteToken(lookup, rev.domain);
+          const url =
+            path === "/register"
+              ? rev.goRegisterUrl || rev.registerUrl
+              : path === "/token"
+                ? rev.goTokenUrl || rev.tokenUrl
+                : rev.goUrl || rev.baseUrl;
+          if (win && !win.closed) {
+            try {
+              win.opener = null;
+            } catch {
+              // ignore
+            }
+            win.location.replace(url);
+          } else {
+            window.open(url, `rc_win_${rev.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
+          }
+        })
+        .catch(() => {
+          if (win && !win.closed) win.close();
+        });
+      return;
+    }
+
+    const url = resolveOutboundUrl(path);
     window.open(url, `rc_win_${tab.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
     appStore.logMonitor({
       domain: tab.domain,
@@ -173,29 +253,60 @@ function SiteViewport({
     });
   };
 
+  const handleLocalAutofill = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isUnresolved) return;
+    if (!resolvedEmail && !resolvedUsername && !resolvedPwd) {
+      onAutofillNotify(`尚未配置 ${tab.name} 的账号或统一开号密码：请去「我的账号与 Key」设置，或在右侧「Key 管理」填写邮箱`);
+      return;
+    }
+    window.postMessage(
+      {
+        type: "RELAYPRICE_AUTOFILL_REQUEST",
+        targetOrigin: `https://${tab.domain}`,
+        email: resolvedEmail,
+        username: resolvedUsername,
+        password: resolvedPwd,
+      },
+      window.location.origin,
+    );
+    setAutofilledFlash(true);
+    setTimeout(() => setAutofilledFlash((cur) => (cur ? false : cur)), 2200);
+    onAutofillNotify(`⚡ 已向 ${tab.name} 窗口本地填入账号与专属密码（不自动提交、不碰验证码）`);
+  };
+
   return (
     <div
       onMouseDown={onFocus}
-      className={`${hidden ? "hidden" : "flex"} min-h-0 flex-col overflow-hidden rounded-xl border bg-white dark:bg-slate-950 ${
+      className={`${hidden ? "hidden" : "flex"} ${
+        compact ? "min-h-[220px] md:min-h-0" : "min-h-0"
+      } flex-col overflow-hidden rounded-xl border bg-white dark:bg-slate-950 ${
         active
           ? "border-blue-500 ring-1 ring-blue-500/30"
           : "border-slate-200 dark:border-slate-800"
       }`}
-      style={{ contain: "layout paint" }}
     >
       {/* Compact Pane Toolbar */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-1.5 min-w-0">
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
-              tab.paused ? "bg-slate-400" : blocked ? "bg-amber-500" : "bg-emerald-500"
+              tab.paused
+                ? "bg-slate-400"
+                : hasRevealErr
+                  ? "bg-rose-500"
+                  : isUnresolved
+                    ? "bg-blue-500 animate-pulse"
+                    : blocked
+                      ? "bg-amber-500"
+                      : "bg-emerald-500"
             }`}
           />
           <strong className="truncate font-bold text-slate-900 dark:text-white">{tab.name}</strong>
-          {!compact && (
+          {!compact && !isUnresolved && (
             <span className="hidden xl:inline truncate font-mono text-[11px] text-slate-400">{tab.domain}</span>
           )}
-          {loadMs != null && !blocked && !tab.paused && (
+          {loadMs != null && !blocked && !tab.paused && !isUnresolved && (
             <span className="rounded bg-emerald-50 px-1.5 py-0 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tnum">
               {fmtSecZh(loadMs)}
             </span>
@@ -227,26 +338,42 @@ function SiteViewport({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {companionConnected && !isUnresolved && (
+            <button
+              type="button"
+              onClick={handleLocalAutofill}
+              title={`向 ${tab.name} 本地填入邮箱与专属密码（绝不自动提交、不碰验证码）`}
+              className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-2 py-1 text-[10.5px] font-bold text-white shadow-xs transition-colors ${
+                autofilledFlash
+                  ? "bg-emerald-700"
+                  : "bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700"
+              }`}
+            >
+              {autofilledFlash ? "✓ 已填表" : "⚡ 本地填表"}
+            </button>
+          )}
           <button
             type="button"
+            disabled={isUnresolved}
             onClick={(e) => {
               e.stopPropagation();
               openStandalone("/register");
             }}
             title={`打开 ${tab.name} 注册页`}
-            className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[10.5px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+            className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[10.5px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
           >
             <UserPlus className="h-3 w-3" />
             {!compact && <span>注册</span>}
           </button>
           <button
             type="button"
+            disabled={isUnresolved}
             onClick={(e) => {
               e.stopPropagation();
               openStandalone("/token");
             }}
             title={`打开 ${tab.name} 令牌/Key 管理页`}
-            className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <KeyRound className="h-3 w-3" />
             {!compact && <span>令牌</span>}
@@ -275,7 +402,7 @@ function SiteViewport({
           >
             {tab.paused ? <Play className="h-3.5 w-3.5 text-emerald-600" /> : <Pause className="h-3.5 w-3.5" />}
           </button>
-          {!blocked && !tab.paused && (
+          {!blocked && !tab.paused && !isUnresolved && (
             <button
               type="button"
               onClick={(e) => {
@@ -308,12 +435,13 @@ function SiteViewport({
           )}
           <button
             type="button"
+            disabled={isUnresolved}
             onClick={(e) => {
               e.stopPropagation();
               openStandalone();
             }}
             title="独立窗口零卡顿打开"
-            className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 px-1.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+            className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 px-1.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             <ExternalLink className="h-3 w-3" />
             {!compact && <span>独窗</span>}
@@ -333,7 +461,10 @@ function SiteViewport({
       </div>
 
       {/* Viewport Body */}
-      <div className="relative flex-1 min-h-0 overflow-hidden bg-white dark:bg-slate-950">
+      <div
+        className="relative flex-1 min-h-0 overflow-hidden bg-white dark:bg-slate-950"
+        style={{ clipPath: "inset(0)" }}
+      >
         {tab.paused ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
             <Pause className="h-7 w-7 text-slate-300" />
@@ -356,6 +487,33 @@ function SiteViewport({
               </button>
             </div>
           </div>
+        ) : hasRevealErr ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/60">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="max-w-sm space-y-1">
+              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                暂未能解锁 {tab.name} 真实地址
+              </h4>
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                {tab.revealError || "请求过于频繁或签名已过期，请稍后重试（登录后享有更高解锁额度）"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => appStore.openMiniBrowser(tab.siteToken || tab.domain, tab.name, tab.siteToken)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> 重新解锁站点地址
+            </button>
+          </div>
+        ) : isUnresolved ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2.5 p-6 text-center">
+            <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">正在安全解锁站点地址...</p>
+            <p className="text-[11px] text-slate-400">{tab.name} · 验证防搬运签名后立即直连</p>
+          </div>
         ) : blocked ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950/60">
@@ -363,12 +521,19 @@ function SiteViewport({
             </div>
             <div className="max-w-md space-y-1.5">
               <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {tab.name} 需在新窗口打开
+                {tab.name} 需在新窗口或装伴侣站内打开
               </h4>
               <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                该中转站禁止站内嵌框，点击下方打开官网注册，再回来粘贴 API Key 测速即可
+                该中转站禁止站内嵌框，推荐安装 20KB 伴侣插件实现全站站内 4 窗同屏与一键本地填表，或在新窗口打开官网注册
               </p>
             </div>
+            <button
+              type="button"
+              onClick={onOpenExtModal}
+              className="inline-flex w-full max-w-sm items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-all hover:from-blue-700 hover:to-indigo-700"
+            >
+              ⚡ 装 4 窗伴侣插件（20KB · 永久站内直开全部站点，不跳出）
+            </button>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
@@ -433,8 +598,10 @@ function SiteViewport({
                 <span className="inline-flex items-center gap-2">
                   <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
                   {slowHint
-                    ? `${tab.name} 响应偏慢或禁用了内嵌，建议直接用「独立窗口」流畅打开`
-                    : `正在直连 ${tab.domain}…${probing ? "（同步检测防嵌套）" : ""}`}
+                    ? `${tab.name} 响应偏慢，可点右侧「极速独窗打开」或稍候加载`
+                    : companionConnected
+                      ? `⚡ 4 窗伴侣已解锁嵌框，正在直连 ${tab.domain}…`
+                      : `正在直连 ${tab.domain}…${probing ? "（同步检测防嵌套）" : ""}`}
                 </span>
                 <button
                   type="button"
@@ -451,7 +618,7 @@ function SiteViewport({
               title={tab.name}
               referrerPolicy="no-referrer"
               onLoad={handleLoad}
-              className="border-0 bg-white"
+              className="absolute left-0 top-0 border-0 bg-white"
               style={
                 scale < 0.999
                   ? {
@@ -484,6 +651,8 @@ export function MiniBrowserModal() {
     vault,
     unifiedProfile,
     localCaptures,
+    companionExtVersion,
+    extInstallModalOpen,
   } = useAppStore();
   const qc = useQueryClient();
 
@@ -507,7 +676,9 @@ export function MiniBrowserModal() {
   const [scaleMenuOpen, setScaleMenuOpen] = useState(false);
   const scaleMenuRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 1024,
+  );
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem("rc_v2_ws_sidebar_w"));
@@ -631,6 +802,91 @@ export function MiniBrowserModal() {
     [workspaceTabs, workspaceActive],
   );
   const activeDomain = activeTab?.domain ?? "";
+  const canQueryActiveSite = Boolean(
+    activeDomain &&
+      workspaceOpen &&
+      !activeTab?.revealing &&
+      !activeDomain.startsWith("rp_") &&
+      !isMaskedDomain(activeDomain),
+  );
+
+  // Global Chrome Companion extension handshake + key capture listener (active even when workspace is closed)
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data as Record<string, unknown> | null;
+      if (!msg || typeof msg !== "object") return;
+
+      if (msg.type === "RELAYPRICE_COMPANION_READY") {
+        const ver = typeof msg.version === "string" && msg.version.trim() ? msg.version.trim() : "1.0.0";
+        appStore.setCompanionExtVersion(ver);
+      } else if (msg.type === "RELAYPRICE_KEY_CAPTURED") {
+        const rawDom = typeof msg.domain === "string" ? msg.domain.trim() : "";
+        const apiKey = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
+        if (!rawDom || !apiKey) return;
+
+        let host = rawDom.toLowerCase();
+        try {
+          if (host.includes("://")) host = new URL(host).hostname.toLowerCase();
+          else host = host.replace(/\/.*$/, "").replace(/:\d+$/, "");
+        } catch {
+          // fallback to rawDom
+        }
+
+        const snap = appStore.getSnapshot();
+        const matchedTab =
+          snap.workspaceTabs.find((t) => t.domain === host) ||
+          snap.workspaceTabs.find((t) => host.endsWith(`.${t.domain}`) || t.domain.endsWith(`.${host}`));
+        const targetDom = matchedTab?.domain || host;
+        const targetName = matchedTab?.name || host;
+        const saved = snap.vault.find((v) => v.domain === targetDom);
+
+        setKeyDrafts((prev) => ({
+          ...prev,
+          [targetDom]: {
+            accountEmail: prev[targetDom]?.accountEmail ?? saved?.accountEmail ?? "",
+            apiKey,
+            model: prev[targetDom]?.model ?? saved?.model ?? "claude-sonnet-5-5",
+            protocol: prev[targetDom]?.protocol ?? saved?.protocol ?? "openai",
+            note: prev[targetDom]?.note ?? saved?.note ?? "",
+          },
+        }));
+        setSideTab("vault");
+        setSidebarOpen(true);
+
+        const notice = `⚡ 已捕获并回填 ${targetName} 的 API Key（${apiKey.slice(0, 8)}…），点右侧「保存并测速」即可验证`;
+        setWorkspaceNotice(notice);
+        setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 6500);
+      } else if (msg.type === "RELAYPRICE_AUTOFILL_RESULT") {
+        const rawOrigin = typeof msg.targetOrigin === "string" ? msg.targetOrigin : "";
+        let host = rawOrigin;
+        try {
+          if (rawOrigin) host = new URL(rawOrigin).hostname.toLowerCase();
+        } catch {
+          // ignore
+        }
+        const ok = Boolean(msg.ok);
+        const filledCount = typeof msg.filledCount === "number" ? msg.filledCount : 0;
+        const fields = Array.isArray(msg.fields) ? msg.fields.filter((f): f is string => typeof f === "string") : [];
+        const matchedTab = appStore.getSnapshot().workspaceTabs.find((t) => t.domain === host);
+        const label = matchedTab?.name || host || "目标站点";
+        const notice = ok
+          ? `⚡ 已为 ${label} 本地填入 ${filledCount} 项（${fields.join(" / ") || "账号/密码"}），请自行完成验证码并提交`
+          : `未在 ${label} 当前页面检测到注册/登录输入框，请先切到注册或登录页后再点「⚡ 本地填表」`;
+        setWorkspaceNotice(notice);
+        setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5000);
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "RELAYPRICE_COMPANION_PING" }, window.location.origin);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  useEffect(() => {
+    if (!extInstallModalOpen) return;
+    window.postMessage({ type: "RELAYPRICE_COMPANION_PING" }, window.location.origin);
+  }, [extInstallModalOpen]);
 
   useEffect(() => {
     if (!activeDomain) return;
@@ -664,21 +920,21 @@ export function MiniBrowserModal() {
   const { data: siteDetail } = useQuery({
     queryKey: ["site-detail", activeDomain],
     queryFn: () => fetchSiteDetail(activeDomain),
-    enabled: Boolean(activeDomain && workspaceOpen),
+    enabled: canQueryActiveSite,
     staleTime: 120_000,
   });
 
   const { data: siteHistory } = useQuery({
     queryKey: ["site-history", activeDomain],
     queryFn: () => fetchSiteHistory(activeDomain),
-    enabled: Boolean(activeDomain && workspaceOpen),
+    enabled: canQueryActiveSite,
     staleTime: 180_000,
   });
 
   const { data: siteIntel } = useQuery({
     queryKey: ["site-intel", activeDomain],
     queryFn: () => fetchSiteIntel(activeDomain),
-    enabled: Boolean(activeDomain && workspaceOpen),
+    enabled: canQueryActiveSite,
     staleTime: 30_000,
   });
 
@@ -733,75 +989,107 @@ export function MiniBrowserModal() {
     },
   });
 
-  // Floating Minimized Dock Pill when user minimizes workspace to keep browsing leaderboard!
-  if (workspaceTabs.length > 0 && !workspaceOpen) {
-    return (
-      <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-3.5 py-2 text-xs text-white shadow-2xl dark:border-slate-700">
-        <span className="h-2 w-2 rounded-full bg-emerald-400" />
-        <span className="font-bold">观察舱 · {workspaceTabs.length} 站运行中</span>
-        <span className="hidden sm:inline max-w-[160px] truncate text-slate-300">
-          ({workspaceTabs.map((t) => t.name).join(" / ")})
-        </span>
-        <button
-          type="button"
-          onClick={() => appStore.restoreWorkspace()}
-          className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white hover:bg-blue-500"
-        >
-          <Maximize2 className="h-3 w-3" /> 展开观察
-        </button>
-        <button
-          type="button"
-          onClick={() => appStore.closeAllWorkspace()}
-          title="关闭全部观察站"
-          className="rounded-md p-1 text-slate-400 hover:text-white"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    );
-  }
-
-  if (!workspaceOpen || !activeTab) return null;
+  const isMinimizedDock = workspaceTabs.length > 0 && !workspaceOpen;
+  const isWorkspaceActive = Boolean(workspaceOpen && activeTab);
 
   // Determine visible panes according to chosen layout (single | split2 | grid4)
   const visibleTabs: OpenSiteTab[] = (() => {
+    if (!activeTab) return [];
     if (workspaceLayout === "single" || workspaceTabs.length === 1) return [activeTab];
     const maxN = workspaceLayout === "split2" ? 2 : 4;
     const others = workspaceTabs.filter((t) => t.domain !== activeTab.domain);
     return [activeTab, ...others].slice(0, maxN);
   })();
 
-  // Tile up to 4 native popups side-by-side (zero iframe lag, bypasses X-Frame-Options!)
+  // Tile up to 4 native popups side-by-side using exact screen.availLeft/availTop/availWidth/availHeight quadrants
   const handleTilePopups = (path = "") => {
     const targets = workspaceTabs.slice(0, 4);
-    const sw = window.screen.availWidth || 1440;
-    const sh = window.screen.availHeight || 900;
+    if (targets.length === 0) return;
+
+    const scr = window.screen as Screen & { availLeft?: number; availTop?: number };
+    const availLeft = Number.isFinite(scr.availLeft) ? Number(scr.availLeft) : 0;
+    const availTop = Number.isFinite(scr.availTop) ? Number(scr.availTop) : 0;
+    const availW = Math.max(800, window.screen.availWidth || 1440);
+    const availH = Math.max(600, window.screen.availHeight || 900);
+
+    const edgePad = 12;
+    const bottomReserve = 24;
+    const gap = 10;
+    const usableW = availW - edgePad * 2;
+    const usableH = availH - edgePad - bottomReserve;
     const cols = targets.length <= 1 ? 1 : 2;
     const rows = targets.length <= 2 ? 1 : 2;
-    const w = Math.floor(sw / cols) - 12;
-    const h = Math.floor(sh / rows) - 40;
-    let opened = 0;
+    const winW = Math.max(420, Math.floor((usableW - gap * (cols - 1)) / cols));
+    const winH = Math.max(360, Math.floor((usableH - gap * (rows - 1)) / rows));
+
+    const now = Date.now();
     targets.forEach((t, idx) => {
-      const left = (idx % cols) * w;
-      const top = Math.floor(idx / cols) * h;
-      const win = window.open(
-        `https://${t.domain}${path}`,
-        `rc_tile_${path ? "reg_" : ""}${t.domain}`,
-        `width=${w},height=${h},left=${left},top=${top},noopener`,
-      );
-      if (win) opened += 1;
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const left = Math.round(availLeft + edgePad + col * (winW + gap));
+      const top = Math.round(availTop + edgePad + row * (winH + gap));
+      const features = `popup=yes,width=${winW},height=${winH},left=${left},top=${top}`;
+
+      const unresolved = Boolean(t.revealing || t.domain.startsWith("rp_") || isMaskedDomain(t.domain));
+      if (!unresolved) {
+        const freshGo = t.revealedAt && now - t.revealedAt < 240_000;
+        const url = freshGo
+          ? path === "/register"
+            ? t.goRegisterUrl || `https://${t.domain}/register`
+            : path === "/token"
+              ? t.goTokenUrl || `https://${t.domain}/token`
+              : t.goUrl || `https://${t.domain}${path}`
+          : `https://${t.domain}${path}`;
+        window.open(url, `rc_tile_${path ? "reg_" : ""}${t.domain}`, `${features},noopener`);
+        return;
+      }
+
+      const lookup = t.siteToken || t.domain;
+      const cached = getCachedReveal(lookup);
+      if (cached && cached.domain && !isMaskedDomain(cached.domain)) {
+        appStore.rememberSiteToken(lookup, cached.domain);
+        const url =
+          path === "/register"
+            ? cached.goRegisterUrl || cached.registerUrl
+            : path === "/token"
+              ? cached.goTokenUrl || cached.tokenUrl
+              : cached.goUrl || cached.baseUrl;
+        window.open(url, `rc_tile_${path ? "reg_" : ""}${cached.domain}`, `${features},noopener`);
+        return;
+      }
+
+      const placeholder = window.open("about:blank", `rc_tile_${path ? "reg_" : ""}${lookup}`, features);
+      void revealSite(lookup, path === "/register" ? "register" : path === "/token" ? "token" : "open_window")
+        .then((rev) => {
+          appStore.rememberSiteToken(lookup, rev.domain);
+          const url =
+            path === "/register"
+              ? rev.goRegisterUrl || rev.registerUrl
+              : path === "/token"
+                ? rev.goTokenUrl || rev.tokenUrl
+                : rev.goUrl || rev.baseUrl;
+          if (placeholder && !placeholder.closed) {
+            try {
+              placeholder.opener = null;
+            } catch {
+              // ignore
+            }
+            placeholder.location.replace(url);
+          } else {
+            window.open(url, `rc_tile_${path ? "reg_" : ""}${rev.domain}`, `${features},noopener`);
+          }
+        })
+        .catch(() => {
+          if (placeholder && !placeholder.closed) placeholder.close();
+        });
     });
-    if (opened < targets.length) {
-      setWorkspaceNotice(
-        `已发起 ${targets.length} 个${path === "/register" ? "注册" : "官网"}窗口（浏览器拦截了部分弹窗时，请点地址栏右上角「允许弹窗」或逐窗点卡片上的「注册」按钮）`,
-      );
-      setTimeout(() => setWorkspaceNotice(null), 6500);
-    } else {
-      setWorkspaceNotice(
-        `已并排弹出 ${opened} 个${path === "/register" ? "注册页窗口，拿回 Key 后贴到右侧「Key 管理」即可一键并发测速" : "独立流畅窗口"}`,
-      );
-      setTimeout(() => setWorkspaceNotice(null), 4500);
-    }
+
+    const noticeMsg =
+      path === "/register"
+        ? `已按 2×2 屏幕象限发起 ${targets.length} 个注册独窗（如浏览器拦截弹窗，请点地址栏右上角「允许弹窗」）`
+        : `已按 2×2 屏幕象限排布发起 ${targets.length} 个伴随独窗（如浏览器拦截弹窗，请点地址栏右上角「允许弹窗」）`;
+    setWorkspaceNotice(noticeMsg);
+    setTimeout(() => setWorkspaceNotice((cur) => (cur === noticeMsg ? null : cur)), 6000);
   };
 
   const getDraft = (domain: string) => {
@@ -836,6 +1124,11 @@ export function MiniBrowserModal() {
   };
 
   const runSingleKeyTest = async (tab: OpenSiteTab) => {
+    if (tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain)) {
+      setWorkspaceNotice(`${tab.name} 正在安全解锁站点地址，请稍候片刻再测速`);
+      setTimeout(() => setWorkspaceNotice(null), 3500);
+      return false;
+    }
     const d = getDraft(tab.domain);
     const key = d.apiKey.trim();
     if (!key) {
@@ -1080,7 +1373,7 @@ export function MiniBrowserModal() {
 
   const isTwoCol = !soloDomain && visibleTabs.length >= 2;
   const isTwoRow = !soloDomain && visibleTabs.length >= 3;
-  const effectiveScale = viewportScale ?? (soloDomain || visibleTabs.length === 1 ? 1 : 0.75);
+  const effectiveScale = viewportScale ?? 1;
   const splitStyle: CSSProperties = {
     ...(isTwoCol ? ({ "--ws-col": `calc(${colSplitPct}% - 4px)` } as CSSProperties) : {}),
     ...(isTwoRow ? ({ "--ws-row": `calc(${rowSplitPct}% - 4px)` } as CSSProperties) : {}),
@@ -1088,6 +1381,42 @@ export function MiniBrowserModal() {
 
   return (
     <>
+      {isMinimizedDock ? (
+        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-3.5 py-2 text-xs text-white shadow-2xl dark:border-slate-700">
+          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          <span className="font-bold">观察舱 · {workspaceTabs.length} 站运行中</span>
+          <span className="hidden sm:inline max-w-[160px] truncate text-slate-300">
+            ({workspaceTabs.map((t) => t.name).join(" / ")})
+          </span>
+          <button
+            type="button"
+            onClick={() => appStore.restoreWorkspace()}
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white hover:bg-blue-500"
+          >
+            <Maximize2 className="h-3 w-3" /> 展开观察
+          </button>
+          <button
+            type="button"
+            onClick={() => appStore.closeAllWorkspace()}
+            title="关闭全部观察站"
+            className="rounded-md p-1 text-slate-400 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {!isWorkspaceActive && workspaceNotice ? (
+        <div className="fixed top-16 right-4 z-50 flex max-w-md items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-semibold text-blue-800 shadow-lg dark:border-blue-900 dark:bg-slate-900 dark:text-blue-200">
+          <span>{workspaceNotice}</span>
+          <button type="button" onClick={() => setWorkspaceNotice(null)} className="shrink-0 opacity-70 hover:opacity-100">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {isWorkspaceActive && activeTab ? (
+        <>
       {/* Drag shield so cross-origin iframes never swallow mousemove/mouseup while resizing */}
       {dragging && (
         <div
@@ -1109,9 +1438,9 @@ export function MiniBrowserModal() {
           }`}
         >
           {/* Top Multi-Site Workspace Chrome */}
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
             {/* Multi-Site Tabs */}
-            <div className="flex flex-1 items-center gap-1.5 overflow-x-auto min-w-0">
+            <div className="flex min-w-[160px] flex-1 items-center gap-1.5 overflow-x-auto">
               {workspaceTabs.map((t) => {
                 const isAct = t.domain === activeTab.domain;
                 return (
@@ -1128,7 +1457,11 @@ export function MiniBrowserModal() {
                       onClick={() => appStore.focusWorkspaceTab(t.domain)}
                       className="flex items-center gap-1.5 max-w-[124px]"
                     >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.paused ? "bg-slate-400" : "bg-emerald-500"}`} />
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          t.paused ? "bg-slate-400" : t.revealing ? "bg-blue-500 animate-pulse" : "bg-emerald-500"
+                        }`}
+                      />
                       <span className="truncate">{t.name}</span>
                     </button>
                     <button
@@ -1176,8 +1509,26 @@ export function MiniBrowserModal() {
                 ))}
             </div>
 
-            {/* Layout & Global Workspace Controls (Slim 4 Core Controls + More Dropdown) */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Layout & Global Workspace Controls (Wraps cleanly on narrow windows so nothing clips) */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Companion Extension Status Badge */}
+              <button
+                type="button"
+                onClick={() => appStore.setExtInstallModalOpen(true)}
+                title={
+                  companionExtVersion
+                    ? `4 窗伴侣插件 v${companionExtVersion} 已连接：全站可直接站内打开并支持一键本地填表`
+                    : "安装 20KB 4 窗伴侣插件，全部中转站均可直接站内 4 窗打开不跳出"
+                }
+                className={
+                  companionExtVersion
+                    ? "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+                }
+              >
+                {companionExtVersion ? `⚡ 伴侣已连 v${companionExtVersion}` : "⚡ 装4窗伴侣"}
+              </button>
+
               <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
                 {(
                   [
@@ -1320,7 +1671,7 @@ export function MiniBrowserModal() {
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
               >
                 {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
-                {batchTesting ? "测速中…" : "测全部 Key"}
+                <span>{batchTesting ? "测速中…" : "测Key"}</span>
               </button>
 
               <button
@@ -1329,7 +1680,8 @@ export function MiniBrowserModal() {
                 title="一键截取当前真实实机画面并加 RelayPrice Logo 水印"
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700"
               >
-                <Camera className="h-3.5 w-3.5" /> 实机截图
+                <Camera className="h-3.5 w-3.5" />
+                <span><span className="hidden md:inline">实机</span>截图</span>
               </button>
 
               <div ref={moreMenuRef} className="relative shrink-0">
@@ -1341,7 +1693,17 @@ export function MiniBrowserModal() {
                   更多 <ChevronDown className="h-3 w-3 opacity-70" />
                 </button>
                 {moreMenuOpen && (
-                  <div className="absolute right-0 top-full z-30 mt-1.5 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        handleTilePopups("");
+                      }}
+                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+                    >
+                      <LayoutPanelLeft className="h-3.5 w-3.5 text-indigo-600" /> 2×2 伴随独窗排布
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1350,17 +1712,7 @@ export function MiniBrowserModal() {
                       }}
                       className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
                     >
-                      <UserPlus className="h-3.5 w-3.5" /> 并排注册
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        handleTilePopups("");
-                      }}
-                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <LayoutPanelLeft className="h-3.5 w-3.5 text-indigo-600" /> 并排独窗
+                      <UserPlus className="h-3.5 w-3.5" /> 2×2 并排注册独窗
                     </button>
                     <button
                       type="button"
@@ -1407,7 +1759,7 @@ export function MiniBrowserModal() {
             style={sidebarOpen ? ({ "--ws-side": `${sidebarWidth}px` } as CSSProperties) : undefined}
           >
             {/* Left Live Observation Deck */}
-            <div className="flex min-h-0 flex-col p-2 gap-2">
+            <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2 md:overflow-hidden">
               {workspaceNotice && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200">
                   <span>{workspaceNotice}</span>
@@ -1429,16 +1781,31 @@ export function MiniBrowserModal() {
               >
                 {visibleTabs.map((t) => {
                   const savedEntry = vault.find((v) => v.domain === t.domain);
+                  const isDetached = savedEntry?.detachUnified === true;
+                  const draft = keyDrafts[t.domain];
                   const resolvedEmail = (
-                    savedEntry?.accountEmail ||
-                    unifiedProfile.email ||
-                    unifiedProfile.username ||
-                    ""
+                    draft?.accountEmail?.trim() ||
+                    (isDetached
+                      ? savedEntry?.accountEmail || savedEntry?.accountUsername || ""
+                      : savedEntry?.accountEmail ||
+                        savedEntry?.accountUsername ||
+                        unifiedProfile.email ||
+                        unifiedProfile.username ||
+                        "")
+                  ).trim();
+                  const resolvedUsername = (
+                    isDetached
+                      ? savedEntry?.accountUsername || ""
+                      : savedEntry?.accountUsername || unifiedProfile.username || ""
                   ).trim();
                   const resolvedPwd = (
-                    savedEntry?.accountSecret ||
-                    resolveManagedSitePassword(unifiedProfile, t.domain) ||
-                    ""
+                    isDetached
+                      ? savedEntry?.accountSecret || ""
+                      : savedEntry?.accountSecret ||
+                        (!t.revealing && !t.domain.startsWith("rp_") && !isMaskedDomain(t.domain)
+                          ? resolveManagedSitePassword(unifiedProfile, t.domain)
+                          : "") ||
+                        ""
                   ).trim();
                   const isSolo = soloDomain === t.domain;
                   return (
@@ -1454,7 +1821,14 @@ export function MiniBrowserModal() {
                       onToggleSolo={() => setSoloDomain((cur) => (cur === t.domain ? null : t.domain))}
                       vaultEntry={savedEntry}
                       resolvedEmail={resolvedEmail}
+                      resolvedUsername={resolvedUsername}
                       resolvedPwd={resolvedPwd}
+                      companionExtVersion={companionExtVersion}
+                      onOpenExtModal={() => appStore.setExtInstallModalOpen(true)}
+                      onAutofillNotify={(msg) => {
+                        setWorkspaceNotice(msg);
+                        setTimeout(() => setWorkspaceNotice((cur) => (cur === msg ? null : cur)), 4500);
+                      }}
                       onFocus={() => appStore.focusWorkspaceTab(t.domain)}
                       onCapture={() => {
                         appStore.focusWorkspaceTab(t.domain);
@@ -2097,20 +2471,24 @@ export function MiniBrowserModal() {
                                       : `✕ HTTP ${saved.lastTest.httpStatus || "超时"}`}
                                   </span>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => window.open(`https://${t.domain}/register`, `rc_reg_${t.domain}`, "width=1080,height=760,noopener")}
-                                  className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
-                                >
-                                  注册↗
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => window.open(`https://${t.domain}/token`, `rc_tok_${t.domain}`, "width=1080,height=760,noopener")}
-                                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                                >
-                                  令牌↗
-                                </button>
+                                {!(t.revealing || t.domain.startsWith("rp_") || isMaskedDomain(t.domain)) && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => window.open(`https://${t.domain}/register`, `rc_reg_${t.domain}`, "width=1080,height=760,noopener")}
+                                      className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                    >
+                                      注册↗
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => window.open(`https://${t.domain}/token`, `rc_tok_${t.domain}`, "width=1080,height=760,noopener")}
+                                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                    >
+                                      令牌↗
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </div>
 
@@ -2261,6 +2639,15 @@ export function MiniBrowserModal() {
           }}
         />
       )}
+        </>
+      ) : null}
+
+      {/* Globally mounted Chrome Companion Extension install & status modal */}
+      <ExtensionInstallModal
+        open={extInstallModalOpen}
+        onClose={() => appStore.setExtInstallModalOpen(false)}
+        connectedVersion={companionExtVersion}
+      />
     </>
   );
 }

@@ -18,6 +18,8 @@ export const StationDimSchema = z.object({
 
 export const MarketRowSchema = z.object({
   domain: z.string(),
+  siteToken: z.string().optional(),
+  domainMasked: z.string().optional(),
   name: z.string(),
   grade: z.string(),
   score: z.number(),
@@ -112,6 +114,7 @@ export const MarketResponseSchema = z.object({
     .array(
       z.object({
         domain: z.string(),
+        siteToken: z.string().optional(),
         name: z.string(),
         score: z.number(),
         grade: z.string(),
@@ -132,6 +135,7 @@ export const MarketResponseSchema = z.object({
     .array(
       z.object({
         stationDomain: z.string(),
+        siteToken: z.string().optional(),
         stationName: z.string(),
         modelSlug: z.string(),
         modelName: z.string(),
@@ -151,6 +155,8 @@ export const SiteDetailResponseSchema = z.object({
   ok: z.literal(true),
   station: z.object({
     domain: z.string(),
+    siteToken: z.string().optional(),
+    isDomainMasked: z.boolean().optional(),
     name: z.string(),
     score: z.number(),
     grade: z.string(),

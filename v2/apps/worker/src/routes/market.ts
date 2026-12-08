@@ -2,6 +2,14 @@ import { Hono } from "hono";
 import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
+import {
+  cachedOrDirectJson,
+  encodeSiteToken,
+  isAuthenticatedUser,
+  maskDomain,
+  paginationLimitJson,
+  resolveDomainParam,
+} from "../lib/shield.js";
 
 const FAMILY_LABELS: Record<string, string> = {
   all: "全部品牌",
@@ -318,7 +326,20 @@ const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup
 export const marketRoutes = new Hono<{ Bindings: Env }>();
 
 marketRoutes.get("/market", async (c) => {
-  return cachedJson(c, 300, 3600, async () => {
+  const authed = await isAuthenticatedUser(c);
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  const rawPageSize = Number(c.req.query("pageSize") || 20) || 20;
+
+  if (!authed && !q && page > 5) {
+    return paginationLimitJson(c);
+  }
+
+  const maxPageSize = authed ? 50 : 25;
+  const pageSize = Math.min(maxPageSize, Math.max(10, rawPageSize));
+  const allowEdgeCache = !authed && page <= 5 && rawPageSize <= 25;
+
+  return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
     const db = c.env.DB;
     const planCny = Number(c.env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
 
@@ -405,9 +426,6 @@ marketRoutes.get("/market", async (c) => {
     const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
     const dedup = c.req.query("dedup") !== "0";
 
-    const q = (c.req.query("q") || "").trim().toLowerCase();
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-    const pageSize = Math.min(50, Math.max(10, Number(c.req.query("pageSize") || 20) || 20));
     const offset = (page - 1) * pageSize;
 
     const where: string[] = [
@@ -694,60 +712,78 @@ marketRoutes.get("/market", async (c) => {
       }),
     );
 
-    const rows = (rowsRes.results ?? []).map((r) => {
-      const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
-      const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
-      const otherMirrors = dedup
-        ? (r.all_domains || "")
-            .split(",")
-            .map((d) => d.trim())
-            .filter((d) => d && d !== r.domain)
-            .slice(0, 8)
-        : [];
-      return {
-        domain: r.domain,
-        name: r.name,
-        grade: r.grade,
-        score: r.score,
-        verifLevel: r.verif_level,
-        isFlagged: r.is_flagged === 1,
-        uptime30d: r.uptime_30d,
-        medianMs: r.median_ms,
-        hbStrip: r.hb_strip || "............",
-        trafficRank: r.traffic_rank,
-        domainAgeDays: r.domain_age_days,
-        modelCount: r.model_count,
-        groupCount: r.group_count,
-        hasFree: r.has_free === 1,
-        hasWebChat: r.has_web_chat === 1,
-        hasCaveatGroups: r.has_caveat_groups === 1,
-        hasAnthropic: r.has_anthropic === 1,
-        topupPrice: r.topup_price,
-        cacheCoverage: r.cache_coverage,
-        mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
-        mirrorDomains: otherMirrors,
-        verifTps: r.verif_tps,
-        verifTtftMs: r.verif_ttft_ms,
-        verifCacheRate: r.verif_cache_rate,
-        dims,
-        reviewCount: r.review_count ?? 0,
-        reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
-        quote: {
-          modelSlug: r.model_slug,
-          groupName: r.group_name,
-          groupRatio: r.group_ratio ?? 1,
-          lane: r.lane,
-          kind: r.kind || "token",
-          inputCny: r.input_cny,
-          outputCny: r.output_cny,
-          cacheCny: r.cache_cny,
-          callCny: r.call_cny,
-          monthlyCny: r.monthly_cny,
-          savingsPct: safeSav,
-          isFree: r.is_free === 1,
-        },
-      };
-    });
+    const rows = await Promise.all(
+      (rowsRes.results ?? []).map(async (r) => {
+        const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
+        const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
+        const [siteToken, maskedDomain] = [
+          await encodeSiteToken(r.domain, c.env),
+          maskDomain(r.domain),
+        ];
+        return {
+          domain: maskedDomain,
+          siteToken,
+          domainMasked: maskedDomain,
+          name: r.name,
+          grade: r.grade,
+          score: r.score,
+          verifLevel: r.verif_level,
+          isFlagged: r.is_flagged === 1,
+          uptime30d: r.uptime_30d,
+          medianMs: r.median_ms,
+          hbStrip: r.hb_strip || "............",
+          trafficRank: r.traffic_rank,
+          domainAgeDays: r.domain_age_days,
+          modelCount: r.model_count,
+          groupCount: r.group_count,
+          hasFree: r.has_free === 1,
+          hasWebChat: r.has_web_chat === 1,
+          hasCaveatGroups: r.has_caveat_groups === 1,
+          hasAnthropic: r.has_anthropic === 1,
+          topupPrice: r.topup_price,
+          cacheCoverage: r.cache_coverage,
+          mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
+          mirrorDomains: [] as string[],
+          verifTps: r.verif_tps,
+          verifTtftMs: r.verif_ttft_ms,
+          verifCacheRate: r.verif_cache_rate,
+          dims,
+          reviewCount: r.review_count ?? 0,
+          reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
+          quote: {
+            modelSlug: r.model_slug,
+            groupName: r.group_name,
+            groupRatio: r.group_ratio ?? 1,
+            lane: r.lane,
+            kind: r.kind || "token",
+            inputCny: r.input_cny,
+            outputCny: r.output_cny,
+            cacheCny: r.cache_cny,
+            callCny: r.call_cny,
+            monthlyCny: r.monthly_cny,
+            savingsPct: safeSav,
+            isFree: r.is_free === 1,
+          },
+        };
+      }),
+    );
+
+    const [marqueeStations, recentDeals] = await Promise.all([
+      Promise.all(
+        dedupeMarqueeStations(marqueeRes.results ?? [], safePlan).map(async (m) => ({
+          ...m,
+          siteToken: await encodeSiteToken(m.domain, c.env),
+          domain: maskDomain(m.domain),
+        })),
+      ),
+      Promise.all(
+        dedupeRecentDeals(dealsRes.results ?? []).map(async (d) => ({
+          ...d,
+          siteToken: await encodeSiteToken(d.stationDomain, c.env),
+          stationDomain: maskDomain(d.stationDomain),
+        })),
+      ),
+    ]);
 
     return {
       ok: true as const,
@@ -774,8 +810,8 @@ marketRoutes.get("/market", async (c) => {
       },
       pagination: { page, pageSize, total, totalPages },
       rows,
-      marqueeStations: dedupeMarqueeStations(marqueeRes.results ?? [], safePlan),
-      recentDeals: dedupeRecentDeals(dealsRes.results ?? []),
+      marqueeStations,
+      recentDeals,
       updatedAt: metaRow?.value ?? null,
     };
   });
@@ -798,7 +834,8 @@ interface RowDetailStationDb {
 }
 
 marketRoutes.get("/market/row-detail", async (c) => {
-  const domain = (c.req.query("domain") || "").trim().toLowerCase();
+  const rawTarget = (c.req.query("token") || c.req.query("domain") || "").trim();
+  const domain = await resolveDomainParam(rawTarget, c.env);
   const rawModel = (c.req.query("model") || "").trim();
   if (!domain || !rawModel) {
     return c.json({ ok: false, error: "missing_domain_or_model" }, 400);
@@ -819,7 +856,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
     .first<RowDetailStationDb>();
 
   if (!st) {
-    return c.json({ ok: false, error: "station_not_found", domain }, 404);
+    return c.json({ ok: false, error: "station_not_found", domain: maskDomain(domain) }, 404);
   }
 
   return cachedJson(c, 300, 3600, async () => {
@@ -925,7 +962,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
       .filter((q) => !q.isAnomaly && q.monthlyCny != null)
       .reduce<number | null>((best, q) => (best == null || q.monthlyCny! < best ? q.monthlyCny! : best), null);
 
-    const mirrors =
+    const rawMirrors =
       mirrorsRes.results && mirrorsRes.results.length > 0
         ? mirrorsRes.results.map((m) => ({
             domain: m.domain,
@@ -946,12 +983,26 @@ marketRoutes.get("/market/row-detail", async (c) => {
             },
           ];
 
+    const [siteToken, mirrors] = await Promise.all([
+      encodeSiteToken(st.domain, c.env),
+      Promise.all(
+        rawMirrors.map(async (m) => ({
+          ...m,
+          siteToken: await encodeSiteToken(m.domain, c.env),
+          domain: maskDomain(m.domain),
+        })),
+      ),
+    ]);
+    const maskedDomain = maskDomain(st.domain);
+
     return {
       ok: true as const,
-      domain: st.domain,
+      domain: maskedDomain,
+      siteToken,
       modelSlug,
       station: {
-        domain: st.domain,
+        domain: maskedDomain,
+        siteToken,
         name: st.name,
         topupPrice: st.topup_price,
         topupNote: st.topup_note,

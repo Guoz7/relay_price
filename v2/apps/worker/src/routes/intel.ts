@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { IntelSubmissionCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
+import { maskDomain, resolveDomainParam } from "../lib/shield.js";
 
 export const intelRoutes = new Hono<{ Bindings: Env }>();
 
@@ -20,7 +21,9 @@ function safeJsonArray(raw: string | null | undefined): string[] {
  * (prevents hanging/blank/laggy iframes on sites with X-Frame-Options or Cloudflare challenges).
  */
 intelRoutes.get("/probe-embed", async (c) => {
-  const dom = (c.req.query("domain") || "").trim().toLowerCase();
+  const rawDom = (c.req.query("domain") || "").trim();
+  const isToken = rawDom.startsWith("rp_");
+  const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dom)) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
@@ -70,22 +73,22 @@ intelRoutes.get("/probe-embed", async (c) => {
       }
       return {
         ok: true as const,
-        domain: dom,
+        domain: isToken ? maskDomain(dom) : dom,
         embeddable,
         reason,
         status: resp.status,
         probeMs,
-        finalUrl: resp.url || target,
+        finalUrl: isToken ? "" : resp.url || target,
       };
     } catch {
       return {
         ok: true as const,
-        domain: dom,
+        domain: isToken ? maskDomain(dom) : dom,
         embeddable: true,
         reason: "timeout_fallback",
         status: 0,
         probeMs: Date.now() - started,
-        finalUrl: target,
+        finalUrl: isToken ? "" : target,
       };
     } finally {
       clearTimeout(timer);
@@ -112,7 +115,9 @@ CREATE TABLE IF NOT EXISTS station_intel_submissions (
 )`;
 
 intelRoutes.get("/sites/:domain/intel", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const rawDom = decodeURIComponent(c.req.param("domain")).trim();
+  const dom = (await resolveDomainParam(rawDom, c.env)) || "";
+  if (!dom) return c.json({ ok: true, domain: maskDomain(rawDom), items: [] });
   try {
     const rows = await c.env.DB.prepare(
       `SELECT id, category, topup_actual, min_topup, payments_json, register_gate,
@@ -140,7 +145,7 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
 
     return c.json({
       ok: true,
-      domain: dom,
+      domain: maskDomain(dom),
       items: (rows.results ?? []).map((r) => ({
         id: r.id,
         category: r.category,
@@ -166,7 +171,9 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
 });
 
 intelRoutes.post("/sites/:domain/intel", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const rawDom = decodeURIComponent(c.req.param("domain")).trim();
+  const dom = (await resolveDomainParam(rawDom, c.env)) || "";
+  if (!dom) return c.json({ ok: false, error: "station_not_found" }, 404);
   const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
   if (!exists) return c.json({ ok: false, error: "station_not_found" }, 404);
 

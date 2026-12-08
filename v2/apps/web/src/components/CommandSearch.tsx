@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Cpu, Globe, Search, X } from "lucide-react";
+import { Cpu, Globe, Search, ShieldCheck, X } from "lucide-react";
 import { useLocation } from "wouter";
 import { fmtMoney } from "@relay/shared";
-import { fetchSearch } from "../lib/api";
+import { fetchSearch, isMaskedDomain } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { getUnifiedRating } from "./StationIdentity";
 
@@ -158,17 +158,31 @@ export function CommandSearch() {
               <div className="space-y-0.5">
                 {data.stations.map((s) => {
                   const rating = getUnifiedRating(s.score, "L0", s.grade);
+                  const sHref = s.siteToken
+                    ? `/s/${encodeURIComponent(s.siteToken)}`
+                    : `/site/${encodeURIComponent(s.domain)}`;
+                  const masked = isMaskedDomain(s.domain);
                   return (
                     <button
-                      key={s.domain}
+                      key={s.siteToken || s.domain}
                       type="button"
-                      onClick={() => go(`/site/${encodeURIComponent(s.domain)}`)}
+                      onClick={() => go(sHref)}
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <Globe className="h-4 w-4 shrink-0 text-emerald-500" />
                         <span className="font-semibold truncate text-slate-900 dark:text-slate-100">{s.name}</span>
-                        <span className="font-mono text-xs text-slate-400 truncate">{s.domain}</span>
+                        <span className="inline-flex items-center gap-1 min-w-0 font-mono text-xs text-slate-400">
+                          <span className="truncate">{s.domain}</span>
+                          {masked && (
+                            <span
+                              className="inline-flex shrink-0 items-center text-slate-400/90 dark:text-slate-500"
+                              title="域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址"
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                            </span>
+                          )}
+                        </span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0 text-xs tnum">
                         <span

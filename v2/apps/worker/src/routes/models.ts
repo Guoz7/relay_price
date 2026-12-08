@@ -1,6 +1,13 @@
 import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
+import {
+  cachedOrDirectJson,
+  encodeSiteToken,
+  isAuthenticatedUser,
+  maskDomain,
+  paginationLimitJson,
+} from "../lib/shield.js";
 
 function parseOptNum(v: string | undefined): number | null {
   if (v == null || v.trim() === "") return null;
@@ -11,14 +18,19 @@ function parseOptNum(v: string | undefined): number | null {
 export const modelRoutes = new Hono<{ Bindings: Env }>();
 
 modelRoutes.get("/models", async (c) => {
-  return cachedJson(c, 300, 3600, async () => {
+  const authed = await isAuthenticatedUser(c);
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  if (!authed && !q && page > 5) {
+    return paginationLimitJson(c);
+  }
+
+  return cachedOrDirectJson(c, !authed && page <= 5, 300, 3600, async () => {
     const db = c.env.DB;
     const family = (c.req.query("family") || "all").trim().toLowerCase();
-    const q = (c.req.query("q") || "").trim().toLowerCase();
     const sort = (c.req.query("sort") || "popular").trim().toLowerCase();
     const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const minStations = parseOptNum(c.req.query("minStations"));
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
     const offset = (page - 1) * pageSize;
 
@@ -78,18 +90,34 @@ modelRoutes.get("/models", async (c) => {
     ];
 
     const total = cnt?.cnt ?? 0;
+    const maskedRows = (rows.results ?? []).map((r: Record<string, unknown>) => ({
+      ...r,
+      cheapest_domain:
+        typeof r.cheapest_domain === "string" && r.cheapest_domain ? maskDomain(r.cheapest_domain) : null,
+      recommended_domain:
+        typeof r.recommended_domain === "string" && r.recommended_domain ? maskDomain(r.recommended_domain) : null,
+    }));
     return {
       ok: true as const,
       families,
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: rows.results ?? [],
+      rows: maskedRows,
     };
   });
 });
 
 modelRoutes.get("/models/:slug", async (c) => {
+  const authed = await isAuthenticatedUser(c);
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  const rawPageSize = Number(c.req.query("pageSize") || 40) || 40;
+  if (!authed && page > 5) {
+    return paginationLimitJson(c);
+  }
+  const pageSize = Math.min(authed ? 100 : 40, Math.max(15, rawPageSize));
+  const allowEdgeCache = !authed && page <= 5 && rawPageSize <= 40;
+
   const slug = decodeURIComponent(c.req.param("slug")).trim().toLowerCase();
-  return cachedJson(c, 300, 3600, async () => {
+  return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
     const db = c.env.DB;
     const model = await db
       .prepare(`SELECT * FROM models WHERE slug = ? OR LOWER(canonical) = ? LIMIT 1`)
@@ -109,8 +137,6 @@ modelRoutes.get("/models/:slug", async (c) => {
     const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const onlyClean = c.req.query("onlyClean") === "1";
     const onlyVerified = c.req.query("onlyVerified") === "1";
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-    const pageSize = Math.min(100, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
     const offset = (page - 1) * pageSize;
 
     const where = ["q.model_slug = ?", "s.status = 'active'", "s.is_flagged = 0", "q.is_anomaly = 0"];
@@ -195,17 +221,39 @@ modelRoutes.get("/models/:slug", async (c) => {
     ]);
 
     const total = cnt?.cnt ?? 0;
+    const maskedRows = await Promise.all(
+      (rows.results ?? []).map(async (r: Record<string, unknown>) => {
+        const realDom = String(r.domain || "");
+        return {
+          ...r,
+          domain: maskDomain(realDom),
+          siteToken: await encodeSiteToken(realDom, c.env),
+        };
+      }),
+    );
     return {
       ok: true as const,
       model,
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: rows.results ?? [],
+      rows: maskedRows,
     };
   });
 });
 
 modelRoutes.get("/search", async (c) => {
   const q = (c.req.query("q") || "").trim().toLowerCase();
+  const maskStations = async (items: Array<Record<string, unknown>>) =>
+    Promise.all(
+      items.map(async (s) => {
+        const realDom = String(s.domain || "");
+        return {
+          ...s,
+          domain: maskDomain(realDom),
+          siteToken: await encodeSiteToken(realDom, c.env),
+        };
+      }),
+    );
+
   if (!q) {
     return cachedJson(c, 300, 3600, async () => {
       const [models, stations] = await Promise.all([
@@ -219,7 +267,11 @@ modelRoutes.get("/search", async (c) => {
            ORDER BY score DESC, COALESCE(traffic_rank, 99999999) ASC LIMIT 8`,
         ).all(),
       ]);
-      return { ok: true as const, models: models.results ?? [], stations: stations.results ?? [] };
+      return {
+        ok: true as const,
+        models: models.results ?? [],
+        stations: await maskStations((stations.results ?? []) as Array<Record<string, unknown>>),
+      };
     });
   }
 
@@ -243,6 +295,10 @@ modelRoutes.get("/search", async (c) => {
         .bind(like, like)
         .all(),
     ]);
-    return { ok: true as const, models: models.results ?? [], stations: stations.results ?? [] };
+    return {
+      ok: true as const,
+      models: models.results ?? [],
+      stations: await maskStations((stations.results ?? []) as Array<Record<string, unknown>>),
+    };
   });
 });

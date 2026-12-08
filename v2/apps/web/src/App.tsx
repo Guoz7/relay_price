@@ -17,6 +17,7 @@ export function App() {
         <Route path="/" component={MarketPage} />
         <Route path="/stations" component={LeaderboardPage} />
         <Route path="/models" component={ModelsCatalogPage} />
+        <Route path="/s/:domain" component={SiteDetailPage} />
         <Route path="/site/:domain" component={SiteDetailPage} />
         <Route path="/model/:slug" component={ModelDetailPage} />
         <Route path="/verify" component={VerifyVaultPage} />

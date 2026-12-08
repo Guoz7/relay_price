@@ -15,6 +15,8 @@ import {
   Sparkles,
   Star,
   Terminal,
+  Unlock,
+  X,
 } from "lucide-react";
 import {
   fmtAgeShort,
@@ -26,11 +28,16 @@ import {
   stationMonogram,
 } from "@relay/shared";
 import {
+  ApiError,
   fetchSiteDetail,
   fetchSiteHistory,
   fetchSiteQuotes,
   fetchSiteReviews,
+  getCachedReveal,
+  isMaskedDomain,
   postSiteReview,
+  revealSite,
+  type RevealSiteResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
@@ -117,8 +124,9 @@ function formatCnyQuotaAmount(rawVal: unknown, unitCnyRate: number): string | nu
 
 export function SiteDetailPage() {
   const params = useParams<{ domain: string }>();
-  const domain = decodeURIComponent(params.domain || "").toLowerCase();
-  const { compare } = useAppStore();
+  const decodedParam = decodeURIComponent(params.domain || "").trim();
+  const rawParam = decodedParam.startsWith("rp_") ? decodedParam : decodedParam.toLowerCase();
+  const { compare, siteTokenMap } = useAppStore();
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<"quotes" | "history" | "setup">("quotes");
@@ -129,43 +137,56 @@ export function SiteDetailPage() {
   const [qPage, setQPage] = useState(1);
   const [copiedIdx, setCopiedIdx] = useState<string | null>(null);
 
+  const [revealed, setRevealed] = useState<RevealSiteResponse | null>(() =>
+    rawParam ? getCachedReveal(rawParam) : null,
+  );
+  const [revealing, setRevealing] = useState(false);
+  const [revealErr, setRevealErr] = useState("");
+
   // Review form state
   const [rating, setRating] = useState(5);
   const [authorLabel, setAuthorLabel] = useState("");
   const [comment, setComment] = useState("");
 
+  const detailQ = useQuery({
+    queryKey: ["site-detail", rawParam],
+    queryFn: () => fetchSiteDetail(rawParam),
+    enabled: !!rawParam,
+  });
+
+  const stationToken = detailQ.data?.ok ? detailQ.data.station.siteToken : undefined;
+
   useEffect(() => {
     setSelectedGroupName(null);
     setQPage(1);
-  }, [domain]);
-
-  const detailQ = useQuery({
-    queryKey: ["site-detail", domain],
-    queryFn: () => fetchSiteDetail(domain),
-    enabled: !!domain,
-  });
+    setRevealErr("");
+    setRevealed(
+      (stationToken ? getCachedReveal(stationToken) : null) ||
+        (rawParam ? getCachedReveal(rawParam) : null),
+    );
+  }, [rawParam, stationToken]);
 
   const quotesQ = useQuery({
-    queryKey: ["site-quotes", domain, qSearch.trim(), qLane, qPage],
-    queryFn: () => fetchSiteQuotes(domain, { q: qSearch.trim(), lane: qLane, page: qPage }),
-    enabled: !!domain && tab === "quotes",
+    queryKey: ["site-quotes", rawParam, qSearch.trim(), qLane, qPage],
+    queryFn: () => fetchSiteQuotes(rawParam, { q: qSearch.trim(), lane: qLane, page: qPage }),
+    enabled: !!rawParam && tab === "quotes",
   });
 
   const historyQ = useQuery({
-    queryKey: ["site-history", domain],
-    queryFn: () => fetchSiteHistory(domain),
-    enabled: !!domain && tab === "history",
+    queryKey: ["site-history", rawParam],
+    queryFn: () => fetchSiteHistory(rawParam),
+    enabled: !!rawParam && tab === "history",
   });
 
   const reviewsQ = useQuery({
-    queryKey: ["site-reviews", domain],
-    queryFn: () => fetchSiteReviews(domain),
-    enabled: !!domain && tab === "setup",
+    queryKey: ["site-reviews", rawParam],
+    queryFn: () => fetchSiteReviews(rawParam),
+    enabled: !!rawParam && tab === "setup",
   });
 
   const reviewMut = useMutation({
     mutationFn: () =>
-      postSiteReview(domain, {
+      postSiteReview(rawParam, {
         rating,
         authorLabel: authorLabel.trim() || "匿名用户",
         tags: [],
@@ -173,8 +194,8 @@ export function SiteDetailPage() {
       }),
     onSuccess: () => {
       setComment("");
-      qc.invalidateQueries({ queryKey: ["site-reviews", domain] });
-      qc.invalidateQueries({ queryKey: ["site-detail", domain] });
+      qc.invalidateQueries({ queryKey: ["site-reviews", rawParam] });
+      qc.invalidateQueries({ queryKey: ["site-detail", rawParam] });
     },
   });
 
@@ -184,7 +205,7 @@ export function SiteDetailPage() {
   if (detailQ.isError || !detailQ.data?.ok) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
-        <p className="text-base font-bold">未找到站点：{domain}</p>
+        <p className="text-base font-bold">未找到站点：{rawParam}</p>
         <Link href="/" className="mt-3 inline-block text-sm font-semibold text-blue-600 hover:underline">
           ← 返回比价大厅
         </Link>
@@ -193,7 +214,24 @@ export function SiteDetailPage() {
   }
 
   const { station, flagshipQuotes, latestVerification, verifications, recentHealthDays, reviewSummary } = detailQ.data;
-  const isCmp = compare.includes(station.domain);
+  const siteId = station.siteToken || rawParam;
+  const isStationMasked = Boolean(station.isDomainMasked || isMaskedDomain(station.domain));
+  const showMaskUnlock = isStationMasked && !revealed;
+  const effectiveDomain = revealed?.domain || station.domain;
+
+  const mappedDom = siteTokenMap[siteId];
+  const isCmp =
+    compare.includes(siteId) ||
+    compare.includes(station.domain) ||
+    Boolean(mappedDom && compare.includes(mappedDom));
+  const handleToggleCompare = () => {
+    if (!compare.includes(siteId) && compare.includes(station.domain)) {
+      appStore.toggleCompare(station.domain);
+    } else {
+      appStore.toggleCompare(siteId);
+    }
+  };
+
   const isProbed = station.verifLevel === "L2+" || station.verifLevel === "L4+";
   const isWarn = station.verifLevel === "L2!" || station.isFlagged;
 
@@ -202,13 +240,123 @@ export function SiteDetailPage() {
     : null;
   const ratioScale = selectedGroup ? selectedGroup.ratio : 1;
 
-  const baseUrl = (station.serverAddress || `https://${station.domain}`).trim().replace(/\/+$/, "");
+  const rawBaseUrl = revealed?.baseUrl
+    ? revealed.baseUrl
+    : station.serverAddress && !isMaskedDomain(station.serverAddress)
+      ? station.serverAddress
+      : `https://${effectiveDomain}`;
+  const baseUrl = rawBaseUrl.trim().replace(/\/+$/, "");
   const baseUrlV1 = baseUrl.endsWith("/v1") ? baseUrl : `${baseUrl}/v1`;
+  const resolvedTesterBaseUrl = !showMaskUnlock && !isMaskedDomain(baseUrl) ? baseUrl : undefined;
 
-  const copyText = (id: string, txt: string) => {
-    navigator.clipboard?.writeText(txt);
+  const formatRevealError = (err: unknown): string => {
+    if (err instanceof ApiError && (err.status === 429 || err.code === "reveal_rate_limited")) {
+      return "操作过于频繁，请稍等 1 分钟后再试（登录后可享更高解锁额度）";
+    }
+    return err instanceof Error && err.message ? err.message : "暂时无法解锁站点完整地址，请稍后重试";
+  };
+
+  const writeClipboard = async (txt: string) => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(txt);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  };
+
+  const handleUnlockDomain = async () => {
+    if (revealing) return;
+    setRevealing(true);
+    setRevealErr("");
+    try {
+      const res = await revealSite(siteId, "visit");
+      setRevealed(res);
+      appStore.rememberSiteToken(siteId, res.domain);
+    } catch (err) {
+      setRevealErr(formatRevealError(err));
+    } finally {
+      setRevealing(false);
+    }
+  };
+
+  const handleOutboundVisit = async (intent: "visit" | "register") => {
+    setRevealErr("");
+    const popup = window.open("", "_blank");
+    if (popup) {
+      popup.opener = null;
+    }
+    setRevealing(true);
+    try {
+      const res = await revealSite(siteId, intent);
+      setRevealed(res);
+      appStore.rememberSiteToken(siteId, res.domain);
+      const targetUrl =
+        intent === "register"
+          ? res.goRegisterUrl || res.goUrl || res.registerUrl || `https://${res.domain}`
+          : res.goUrl || res.baseUrl || `https://${res.domain}`;
+      if (popup && !popup.closed) {
+        popup.location.replace(targetUrl);
+      } else {
+        window.location.assign(targetUrl);
+      }
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      setRevealErr(formatRevealError(err));
+    } finally {
+      setRevealing(false);
+    }
+  };
+
+  const buildEndpointSnippet = (
+    targetBase: string,
+    mode: "base" | "v1" | "claude-cli" | "cursor-openai",
+  ): string => {
+    const cleanBase = targetBase.trim().replace(/\/+$/, "");
+    const cleanV1 = cleanBase.endsWith("/v1") ? cleanBase : `${cleanBase}/v1`;
+    if (mode === "base") return cleanBase;
+    if (mode === "v1") return cleanV1;
+    if (mode === "claude-cli") {
+      return `export ANTHROPIC_BASE_URL="${cleanBase}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`;
+    }
+    return `Base URL: ${cleanV1}\nAPI Key:  sk-替换成你在该站创建的令牌`;
+  };
+
+  const handleCopyEndpoint = async (
+    id: string,
+    mode: "base" | "v1" | "claude-cli" | "cursor-openai",
+  ) => {
+    setRevealErr("");
+    let targetBase = baseUrl;
+    if (showMaskUnlock || isMaskedDomain(targetBase)) {
+      setRevealing(true);
+      try {
+        const res = await revealSite(siteId, "copy_url");
+        setRevealed(res);
+        appStore.rememberSiteToken(siteId, res.domain);
+        targetBase = (res.baseUrl || `https://${res.domain}`).trim().replace(/\/+$/, "");
+      } catch (err) {
+        setRevealing(false);
+        setRevealErr(formatRevealError(err));
+        return;
+      }
+      setRevealing(false);
+    }
+    await writeClipboard(buildEndpointSnippet(targetBase, mode));
     setCopiedIdx(id);
-    setTimeout(() => setCopiedIdx(null), 1500);
+    setTimeout(() => setCopiedIdx(null), 1600);
   };
 
   const totalChecks = recentHealthDays.reduce((s, d) => s + d.checksTotal, 0);
@@ -285,14 +433,26 @@ export function SiteDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-lg font-black text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
-            {stationMonogram(station.name, station.domain)}
+            {stationMonogram(station.name, effectiveDomain)}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="truncate text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 {station.name}
               </h1>
-              <span className="font-mono text-xs text-slate-500">{station.domain}</span>
+              <span className="font-mono text-xs text-slate-500">{effectiveDomain}</span>
+              {showMaskUnlock && (
+                <button
+                  type="button"
+                  disabled={revealing}
+                  onClick={() => void handleUnlockDomain()}
+                  title="域名已防搬运脱敏，点击立即解锁并显示完整真实地址"
+                  className="inline-flex items-center gap-1 rounded-md border border-blue-200/90 bg-blue-50/85 px-2 py-0.5 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+                >
+                  <Unlock className="h-3 w-3" />
+                  <span>{revealing ? "解锁中…" : "解锁完整地址"}</span>
+                </button>
+              )}
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                   station.status === "active"
@@ -332,21 +492,21 @@ export function SiteDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => appStore.openMiniBrowser(station.domain, station.name)}
+            onClick={() => appStore.openMiniBrowser(siteId, station.name)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
           >
             <Globe className="h-3.5 w-3.5" /> 站内开窗登录
           </button>
           <button
             type="button"
-            onClick={() => appStore.openKeyTester(station.domain, station.name, baseUrl)}
+            onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
           >
             <ShieldCheck className="h-3.5 w-3.5" /> 现场测 Key
           </button>
           <button
             type="button"
-            onClick={() => appStore.toggleCompare(station.domain)}
+            onClick={handleToggleCompare}
             className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
               isCmp
                 ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
@@ -355,16 +515,39 @@ export function SiteDetailPage() {
           >
             <Scale className="h-3.5 w-3.5" /> {isCmp ? "已加对比" : "+对比"}
           </button>
-          <a
-            href={`https://${station.domain}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          <button
+            type="button"
+            disabled={revealing}
+            onClick={() => void handleOutboundVisit("visit")}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             去官网 <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          </button>
         </div>
       </div>
+
+      {revealErr && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/85 bg-amber-50/85 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>{revealErr}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => appStore.setAuthModalOpen(true)}
+              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+            >
+              免费登录提额
+            </button>
+            <button
+              type="button"
+              onClick={() => setRevealErr("")}
+              className="rounded p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              aria-label="关闭提示"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Executive 2-Card Bento Row: Left = "稳不稳", Right = "便不便宜 & 怎么买" */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -766,17 +949,17 @@ export function SiteDetailPage() {
                 <strong>「令牌 / API Key」→「添加令牌」</strong>，生成一串以 <code className="font-mono">sk-</code> 开头的密钥并复制。
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <a
-                  href={`https://${station.domain}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
-                >
-                  打开官网拿 Key <ExternalLink className="h-3 w-3" />
-                </a>
                 <button
                   type="button"
-                  onClick={() => appStore.openMiniBrowser(station.domain, station.name)}
+                  disabled={revealing}
+                  onClick={() => void handleOutboundVisit("register")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  打开官网拿 Key <ExternalLink className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => appStore.openMiniBrowser(siteId, station.name)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   站内开窗
@@ -832,24 +1015,31 @@ export function SiteDetailPage() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => copyText("gui-base", baseUrl)}
-                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                        disabled={revealing}
+                        onClick={() => void handleCopyEndpoint("gui-base", "base")}
+                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
                       >
                         {copiedIdx === "gui-base" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                         {copiedIdx === "gui-base" ? "已复制" : "一键复制"}
                       </button>
                       <button
                         type="button"
-                        onClick={() => copyText("gui-base-v1", baseUrlV1)}
-                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                        disabled={revealing}
+                        onClick={() => void handleCopyEndpoint("gui-base-v1", "v1")}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
                         title="部分客户端要求末尾带 /v1，点此复制带 /v1 的完整地址"
                       >
                         {copiedIdx === "gui-base-v1" ? "已复制 /v1" : "带 /v1"}
                       </button>
                     </div>
                   </div>
-                  <div className="mt-1 truncate font-mono text-[11.5px] font-bold text-slate-800 dark:text-slate-100">
-                    {baseUrl}
+                  <div className="mt-1 flex items-center gap-1.5 truncate font-mono text-[11.5px] font-bold text-slate-800 dark:text-slate-100">
+                    <span className="truncate">{baseUrl}</span>
+                    {showMaskUnlock && (
+                      <span className="shrink-0 font-sans text-[10.5px] font-normal text-blue-600 dark:text-blue-400">
+                        （点复制自动解锁完整地址）
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -858,7 +1048,7 @@ export function SiteDetailPage() {
                     <span className="font-semibold text-slate-600 dark:text-slate-300">框 ② API 密钥（API Key）</span>
                     <button
                       type="button"
-                      onClick={() => appStore.openKeyTester(station.domain, station.name, baseUrl)}
+                      onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
                       className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
                     >
                       <ShieldCheck className="h-3 w-3" /> 先测一下通不通
@@ -873,18 +1063,22 @@ export function SiteDetailPage() {
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            {[
-              {
-                id: "claude-cli",
-                title: "Claude Code 命令行环境变量",
-                code: `export ANTHROPIC_BASE_URL="${baseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`,
-              },
-              {
-                id: "cursor-openai",
-                title: "Cursor / OpenAI SDK 兼容接入参数",
-                code: `Base URL: ${baseUrlV1}\nAPI Key:  sk-替换成你在该站创建的令牌`,
-              },
-            ].map((snip) => (
+            {(
+              [
+                {
+                  id: "claude-cli",
+                  mode: "claude-cli" as const,
+                  title: "Claude Code 命令行环境变量",
+                  code: `export ANTHROPIC_BASE_URL="${baseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`,
+                },
+                {
+                  id: "cursor-openai",
+                  mode: "cursor-openai" as const,
+                  title: "Cursor / OpenAI SDK 兼容接入参数",
+                  code: `Base URL: ${baseUrlV1}\nAPI Key:  sk-替换成你在该站创建的令牌`,
+                },
+              ] as const
+            ).map((snip) => (
               <div
                 key={snip.id}
                 className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950"
@@ -893,8 +1087,9 @@ export function SiteDetailPage() {
                   <span>{snip.title}</span>
                   <button
                     type="button"
-                    onClick={() => copyText(snip.id, snip.code)}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                    disabled={revealing}
+                    onClick={() => void handleCopyEndpoint(snip.id, snip.mode)}
+                    className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 disabled:opacity-60 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
                   >
                     {copiedIdx === snip.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                     {copiedIdx === snip.id ? "已复制" : "一键复制"}
@@ -1069,28 +1264,35 @@ export function SiteDetailPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {historyQ.data.peers.map((p) => (
-                          <tr key={p.domain}>
-                            <td className="py-2.5 pr-3 font-semibold">
-                              <Link href={`/site/${encodeURIComponent(p.domain)}`} className="text-blue-600 hover:underline">
-                                {p.name}
-                              </Link>
-                              <span className="ml-1.5 font-mono text-[11px] text-slate-400">{p.domain}</span>
-                            </td>
-                            <td className="px-3 py-2.5 font-bold">
-                              {p.grade} {p.score.toFixed(1)}
-                            </td>
-                            <td className="px-3 py-2.5">{fmtDiscountZh(p.off_pct)}</td>
-                            <td className="px-3 py-2.5 text-emerald-700 dark:text-emerald-400">
-                              {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%` : "—"}
-                              {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-500">
-                              {fmtAgeShort(p.domain_age_days)}
-                              {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
-                            </td>
-                          </tr>
-                        ))}
+                        {historyQ.data.peers.map((p) => {
+                          const pToken =
+                            "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
+                          const pHref = pToken
+                            ? `/s/${encodeURIComponent(pToken)}`
+                            : `/site/${encodeURIComponent(p.domain)}`;
+                          return (
+                            <tr key={pToken || p.domain}>
+                              <td className="py-2.5 pr-3 font-semibold">
+                                <Link href={pHref} className="text-blue-600 hover:underline">
+                                  {p.name}
+                                </Link>
+                                <span className="ml-1.5 font-mono text-[11px] text-slate-400">{p.domain}</span>
+                              </td>
+                              <td className="px-3 py-2.5 font-bold">
+                                {p.grade} {p.score.toFixed(1)}
+                              </td>
+                              <td className="px-3 py-2.5">{fmtDiscountZh(p.off_pct)}</td>
+                              <td className="px-3 py-2.5 text-emerald-700 dark:text-emerald-400">
+                                {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%` : "—"}
+                                {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-500">
+                                {fmtAgeShort(p.domain_age_days)}
+                                {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1424,12 +1626,12 @@ export function SiteDetailPage() {
                 <div className="truncate text-[11px] text-slate-500">备用镜像：{inf.mirrorDomains.slice(0, 3).join(", ")}</div>
               )}
               <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] font-semibold">
-                {station.docsUrl && (
+                {station.docsUrl && !isMaskedDomain(station.docsUrl) && (
                   <a href={station.docsUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
                     官方文档 ↗
                   </a>
                 )}
-                {(statusPage?.url || sup.statusPageUrl) && (
+                {(statusPage?.url || sup.statusPageUrl) && !isMaskedDomain(statusPage?.url || sup.statusPageUrl) && (
                   <a
                     href={statusPage?.url || sup.statusPageUrl}
                     target="_blank"
@@ -1535,15 +1737,28 @@ export function SiteDetailPage() {
               {cluster && cluster.siblings && cluster.siblings.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span className="font-bold text-indigo-700 dark:text-indigo-300">同源运营关联站：</span>
-                  {cluster.siblings.slice(0, 6).map((sib) => (
-                    <Link
-                      key={sib}
-                      href={`/site/${encodeURIComponent(sib)}`}
-                      className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 hover:underline dark:bg-indigo-950/60 dark:text-indigo-300"
-                    >
-                      {sib}
-                    </Link>
-                  ))}
+                  {cluster.siblings.slice(0, 6).map((sib) =>
+                    isMaskedDomain(sib) ? (
+                      <span
+                        key={sib}
+                        className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      >
+                        {sib}
+                      </span>
+                    ) : (
+                      <Link
+                        key={sib}
+                        href={
+                          sib.startsWith("rp_")
+                            ? `/s/${encodeURIComponent(sib)}`
+                            : `/site/${encodeURIComponent(sib)}`
+                        }
+                        className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 hover:underline dark:bg-indigo-950/60 dark:text-indigo-300"
+                      >
+                        {sib}
+                      </Link>
+                    ),
+                  )}
                 </div>
               )}
             </div>

@@ -230,7 +230,11 @@ function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
             </button>
           ) : slot.stationDomain ? (
             <Link
-              href={`/site/${encodeURIComponent(slot.stationDomain)}`}
+              href={
+                slot.stationDomain.startsWith("rp_")
+                  ? `/s/${encodeURIComponent(slot.stationDomain)}`
+                  : `/site/${encodeURIComponent(slot.stationDomain)}`
+              }
               className="truncate font-mono text-[11px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
             >
               {slot.stationDomain}
@@ -287,7 +291,11 @@ function LiveDealsCard({ deals, isLoading }: { deals: DealItem[]; isLoading?: bo
                 : d.oldInCny && d.newInCny != null && d.oldInCny > 0
                   ? Math.round(((d.newInCny - d.oldInCny) / d.oldInCny) * 100)
                   : null;
-            const href = d.stationDomain ? `/site/${encodeURIComponent(d.stationDomain)}` : "/changes";
+            const href = d.siteToken
+              ? `/s/${encodeURIComponent(d.siteToken)}`
+              : d.stationDomain
+                ? `/site/${encodeURIComponent(d.stationDomain)}`
+                : "/changes";
             const priceTip = [
               `${d.stationName || d.stationDomain} · ${d.modelName || d.modelSlug}`,
               d.oldInCny != null && d.newInCny != null
@@ -300,7 +308,7 @@ function LiveDealsCard({ deals, isLoading }: { deals: DealItem[]; isLoading?: bo
 
             return (
               <Link
-                key={`${d.stationDomain}-${d.modelSlug}-${idx}`}
+                key={`${d.siteToken || d.stationDomain}-${d.modelSlug}-${idx}`}
                 href={href}
                 title={priceTip}
                 className="group flex items-center justify-between gap-2 rounded px-1.5 py-[2px] -mx-1.5 text-[11.5px] leading-[17px] transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/70"
@@ -392,7 +400,8 @@ export function HomeShowcaseDeck({
     }
     if (fallbackRows && fallbackRows.length > 0) {
       return fallbackRows.slice(0, 12).map((r) => ({
-        domain: r.domain,
+        domain: r.domainMasked || r.domain,
+        siteToken: r.siteToken,
         name: r.name,
         score: r.score,
         grade: r.grade,
@@ -414,7 +423,9 @@ export function HomeShowcaseDeck({
   const durationSec = Math.max(24, Math.min(72, marqueeItems.length * 4.2));
 
   const handleOpenTop4 = () => {
-    const top4 = marqueeItems.slice(0, 4).map((s) => ({ domain: s.domain, name: s.name || s.domain }));
+    const top4 = marqueeItems
+      .slice(0, 4)
+      .map((s) => ({ domain: s.siteToken || s.domain, name: s.name || s.domain }));
     if (top4.length === 0) return;
     appStore.openMultiWorkspace(top4, top4.length >= 3 ? "grid4" : top4.length === 2 ? "split2" : "single");
   };
@@ -429,17 +440,21 @@ export function HomeShowcaseDeck({
       !isFree && item.savingsPct != null && item.savingsPct > 0
         ? Math.min(99, Math.round(item.savingsPct))
         : null;
+    const targetId = item.siteToken || item.domain;
+    const detailHref = item.siteToken
+      ? `/s/${encodeURIComponent(item.siteToken)}`
+      : `/site/${encodeURIComponent(item.domain)}`;
 
     return (
       <div
-        key={`${keyPrefix}-${item.domain}`}
+        key={`${keyPrefix}-${targetId}`}
         role="link"
         tabIndex={keyPrefix === "a" ? 0 : -1}
-        onClick={() => setLocation(`/site/${encodeURIComponent(item.domain)}`)}
+        onClick={() => setLocation(detailHref)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setLocation(`/site/${encodeURIComponent(item.domain)}`);
+            setLocation(detailHref);
           }
         }}
         title={`${item.name || item.domain} (${item.domain}) · ${rating.tooltip}`}
@@ -517,7 +532,7 @@ export function HomeShowcaseDeck({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                appStore.openMiniBrowser(item.domain, item.name || item.domain);
+                appStore.openMiniBrowser(targetId, item.name || item.domain);
               }}
               title={`小窗打开 ${item.name || item.domain}`}
               aria-label={`小窗打开 ${item.name || item.domain}`}

@@ -1,6 +1,12 @@
 import { Hono } from "hono";
-import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
+import {
+  cachedOrDirectJson,
+  encodeSiteToken,
+  isAuthenticatedUser,
+  maskDomain,
+  paginationLimitJson,
+} from "../lib/shield.js";
 
 export interface LeaderboardFallbackQuoteRow {
   station_domain: string;
@@ -224,16 +230,43 @@ function parseOptNum(v: string | undefined): number | null {
 const LB_LOWER_BETTER = new Set(["scale", "claude", "gpt", "deepseek", "topup", "speed"]);
 
 leaderboardRoutes.get("/leaderboard", async (c) => {
-  return cachedJson(c, 300, 3600, async () => {
+  const authed = await isAuthenticatedUser(c);
+  const rawTier = (c.req.query("tier") || "priced").trim().toLowerCase();
+  const tier =
+    rawTier === "verified" || rawTier === "gateway" || rawTier === "flagged" ? rawTier : "priced";
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  const rawPageSize = Number(c.req.query("pageSize") || 25) || 25;
+
+  if (!authed) {
+    if (tier === "gateway") {
+      if (!q && page > 2) {
+        return paginationLimitJson(
+          c,
+          "存活网关全库匿名浏览最多查看前 2 页，请使用关键词检索精准定位，或登录账号解锁全库翻页",
+        );
+      }
+      if (q && page > 3) {
+        return paginationLimitJson(
+          c,
+          "存活网关检索匿名浏览最多查看前 3 页，请缩小搜索词范围，或登录账号解锁全库翻页",
+        );
+      }
+    } else if (!q && page > 5) {
+      return paginationLimitJson(c);
+    }
+  }
+
+  const maxPageSize = authed ? 50 : 25;
+  const pageSize = Math.min(maxPageSize, Math.max(15, rawPageSize));
+  const allowEdgeCache = !authed && rawPageSize <= 25 && page <= (tier === "gateway" ? 2 : 5);
+
+  return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
     const db = c.env.DB;
     const sort = (c.req.query("sort") || "recommend").trim().toLowerCase();
     const rawDir = (c.req.query("dir") || "").trim().toLowerCase();
     const dir: "ASC" | "DESC" =
       rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : LB_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
-
-    const rawTier = (c.req.query("tier") || "priced").trim().toLowerCase();
-    const tier =
-      rawTier === "verified" || rawTier === "gateway" || rawTier === "flagged" ? rawTier : "priced";
 
     const maxClaude = parseOptNum(c.req.query("maxClaude"));
     const maxGpt = parseOptNum(c.req.query("maxGpt"));
@@ -245,9 +278,6 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     const onlyFree = c.req.query("onlyFree") === "1";
     const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
     const onlyCache = c.req.query("onlyCache") === "1";
-    const q = (c.req.query("q") || "").trim().toLowerCase();
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-    const pageSize = Math.min(50, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
     const offset = (page - 1) * pageSize;
 
     const where: string[] = [];
@@ -471,6 +501,54 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const total = cntRow?.cnt ?? 0;
+    const maskedRows = await Promise.all(
+      lbRows.map(async (r) => {
+        const siteToken = await encodeSiteToken(r.domain, c.env);
+        const masked = maskDomain(r.domain);
+        return {
+          domain: masked,
+          siteToken,
+          domainMasked: masked,
+          name: r.name,
+          grade: r.grade,
+          score: r.score,
+          easyRating: buildEasyRating(r),
+          verifLevel: r.verif_level,
+          verifTps: r.verif_tps,
+          verifTtftMs: r.verif_ttft_ms,
+          verifCacheRate: r.verif_cache_rate,
+          cacheCoverage: r.cache_coverage,
+          uptime30d: r.uptime_30d,
+          medianMs: r.median_ms,
+          stabilityScore: r.stability_score,
+          trafficRank: r.traffic_rank,
+          topupPrice: r.topup_price,
+          offPct: r.off_pct,
+          modelCount: r.model_count,
+          groupCount: r.group_count,
+          hasFree: r.has_free === 1,
+          hasWebChat: r.has_web_chat === 1,
+          hasCaveatGroups: r.has_caveat_groups === 1,
+          hasAnthropic: r.has_anthropic === 1,
+          dims: (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50),
+          reviewCount: r.review_count ?? 0,
+          reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
+          claude:
+            r.claude_mon != null
+              ? { mon: r.claude_mon, inCny: r.claude_in, outCny: r.claude_out }
+              : (fallbacks.claude.get(r.domain) ?? null),
+          gpt:
+            r.gpt_mon != null
+              ? { mon: r.gpt_mon, inCny: r.gpt_in, outCny: r.gpt_out }
+              : (fallbacks.gpt.get(r.domain) ?? null),
+          deepseek:
+            r.ds_mon != null
+              ? { mon: r.ds_mon, inCny: r.ds_in, outCny: r.ds_out }
+              : (fallbacks.deepseek.get(r.domain) ?? null),
+        };
+      }),
+    );
+
     return {
       ok: true as const,
       updatedAt: metaRow?.value ?? null,
@@ -486,45 +564,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         stableCount: summaryRow?.stable_cnt ?? 0,
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: lbRows.map((r) => ({
-        domain: r.domain,
-        name: r.name,
-        grade: r.grade,
-        score: r.score,
-        easyRating: buildEasyRating(r),
-        verifLevel: r.verif_level,
-        verifTps: r.verif_tps,
-        verifTtftMs: r.verif_ttft_ms,
-        verifCacheRate: r.verif_cache_rate,
-        cacheCoverage: r.cache_coverage,
-        uptime30d: r.uptime_30d,
-        medianMs: r.median_ms,
-        stabilityScore: r.stability_score,
-        trafficRank: r.traffic_rank,
-        topupPrice: r.topup_price,
-        offPct: r.off_pct,
-        modelCount: r.model_count,
-        groupCount: r.group_count,
-        hasFree: r.has_free === 1,
-        hasWebChat: r.has_web_chat === 1,
-        hasCaveatGroups: r.has_caveat_groups === 1,
-        hasAnthropic: r.has_anthropic === 1,
-        dims: (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50),
-        reviewCount: r.review_count ?? 0,
-        reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
-        claude:
-          r.claude_mon != null
-            ? { mon: r.claude_mon, inCny: r.claude_in, outCny: r.claude_out }
-            : (fallbacks.claude.get(r.domain) ?? null),
-        gpt:
-          r.gpt_mon != null
-            ? { mon: r.gpt_mon, inCny: r.gpt_in, outCny: r.gpt_out }
-            : (fallbacks.gpt.get(r.domain) ?? null),
-        deepseek:
-          r.ds_mon != null
-            ? { mon: r.ds_mon, inCny: r.ds_in, outCny: r.ds_out }
-            : (fallbacks.deepseek.get(r.domain) ?? null),
-      })),
+      rows: maskedRows,
     };
   });
 });

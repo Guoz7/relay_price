@@ -1,0 +1,689 @@
+import type { Context } from "hono";
+import { cachedJson } from "../cache.js";
+import { type Env, isPrivateHost, timingSafeEqual } from "../env.js";
+
+const DEFAULT_SHIELD_SECRET = "rp-edge-shield-v2-default";
+const SESSION_COOKIE_NAME = "rp_s";
+const SESSION_TTL_SEC = 1800; // 30 minutes
+const GO_TICKET_TTL_SEC = 300; // 5 minutes
+
+const ALLOWED_EXACT_ORIGINS = new Set([
+  "https://relay-price-v2.pages.dev",
+  "https://agentied.work",
+  "https://www.agentied.work",
+]);
+
+const SCRAPER_UA_SUBSTRINGS = [
+  "python-requests",
+  "python-urllib",
+  "scrapy",
+  "curl/",
+  "wget/",
+  "go-http-client",
+  "axios/",
+  "node-fetch",
+  "httpx",
+  "aiohttp",
+  "java/",
+  "okhttp",
+  "libwww-perl",
+  "postmanruntime",
+  "insomnia",
+  "httpie",
+  "php/",
+  "undici",
+  "pycurl",
+  "mechanize",
+  "headlesschrome",
+  "playwright",
+  "puppeteer",
+  "phantomjs",
+  "selenium",
+];
+
+const BARE_SCRAPER_UA_RE = /^(?:curl|wget|scrapy|axios|httpie|httpx|python|go-http-client)(?:[\s/]|$)/i;
+const SEARCH_BOT_UA_RE = /(?:googlebot|bingbot|baiduspider)/i;
+const MULTI_PART_TLDS = new Set(["co.uk", "com.cn", "net.cn", "org.cn", "com.hk", "com.tw", "co.jp"]);
+
+const hmacKeyCache = new Map<string, CryptoKey>();
+const textEnc = new TextEncoder();
+const textDec = new TextDecoder();
+
+export function getShieldSecret(env: Env): string {
+  const candidate = (env.SHIELD_SECRET || env.REVIEW_SALT || env.INGEST_SECRET || "").trim();
+  return candidate || DEFAULT_SHIELD_SECRET;
+}
+
+async function getHmacKey(secret: string): Promise<CryptoKey> {
+  const cached = hmacKeyCache.get(secret);
+  if (cached) return cached;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    textEnc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  if (hmacKeyCache.size > 16) hmacKeyCache.clear();
+  hmacKeyCache.set(secret, key);
+  return key;
+}
+
+async function hmacSha256(secret: string, input: string | Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  const key = await getHmacKey(secret);
+  const bytes = typeof input === "string" ? textEnc.encode(input) : new Uint8Array(input);
+  const sig = await crypto.subtle.sign("HMAC", key, bytes);
+  return new Uint8Array(sig);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", textEnc.encode(input));
+  const bytes = new Uint8Array(digest);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += (bytes[i] ?? 0).toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i] ?? 0);
+  }
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(str: string): Uint8Array | null {
+  if (!str || !/^[A-Za-z0-9_-]+$/.test(str)) return null;
+  const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+  try {
+    const bin = atob(padded);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function constantTimeBytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+function concatBytes(...parts: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
+function decodeURIComponentSafe(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export function isAllowedOrigin(origin: string | null | undefined, env?: Env): boolean {
+  if (!origin || typeof origin !== "string") return false;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.origin !== origin) return false;
+
+  if (env?.SITE_ORIGIN) {
+    try {
+      const siteOrigin = new URL(env.SITE_ORIGIN);
+      if ((siteOrigin.protocol === "http:" || siteOrigin.protocol === "https:") && origin === siteOrigin.origin) {
+        return true;
+      }
+    } catch {
+      // ignore invalid SITE_ORIGIN env
+    }
+  }
+
+  if (ALLOWED_EXACT_ORIGINS.has(origin)) return true;
+
+  if (
+    url.protocol === "https:" &&
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.relay-price-v2\.pages\.dev$/i.test(url.hostname)
+  ) {
+    return true;
+  }
+
+  if (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isSearchEngineBot(ua: string | null | undefined): boolean {
+  if (!ua || typeof ua !== "string") return false;
+  return SEARCH_BOT_UA_RE.test(ua);
+}
+
+export function isScraperUserAgent(
+  ua: string | null | undefined,
+  options?: { blockSearchBots?: boolean },
+): boolean {
+  if (!ua || typeof ua !== "string") return true;
+  const trimmed = ua.trim();
+  if (!trimmed) return true;
+
+  if (isSearchEngineBot(trimmed)) {
+    return Boolean(options?.blockSearchBots);
+  }
+
+  if (BARE_SCRAPER_UA_RE.test(trimmed)) return true;
+  const lower = trimmed.toLowerCase();
+  for (const sig of SCRAPER_UA_SUBSTRINGS) {
+    if (lower.includes(sig)) return true;
+  }
+  return false;
+}
+
+function maskSldLabel(label: string, hasSubdomain: boolean): string {
+  if (label.length <= 2) return "***";
+  if (label.length === 3) return `${label[0]}***`;
+  if (label.length === 4) return `${label[0]}***${label[3]}`;
+  if (hasSubdomain && label.includes("-")) {
+    const dashIdx = label.indexOf("-");
+    const keep = Math.min(3, Math.max(2, dashIdx + 1));
+    const stars = Math.max(2, Math.min(4, label.length - keep));
+    return `${label.slice(0, keep)}${"*".repeat(stars)}`;
+  }
+  return `${label.slice(0, 2)}***${label.slice(-1)}`;
+}
+
+export function maskDomain(domain: string): string {
+  const clean = (domain || "").trim().toLowerCase();
+  if (!clean) return "***";
+  const parts = clean.split(".").filter(Boolean);
+  if (parts.length <= 1) {
+    const maskedSingle = maskSldLabel(parts[0] || clean, false);
+    return maskedSingle.includes("*") ? maskedSingle : "***";
+  }
+
+  let sldIdx = parts.length - 2;
+  if (parts.length >= 3) {
+    const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
+    if (MULTI_PART_TLDS.has(lastTwo)) {
+      sldIdx = parts.length - 3;
+    }
+  }
+
+  const hasSubdomain = sldIdx > 0;
+  const maskedSld = maskSldLabel(parts[sldIdx] || "", hasSubdomain);
+  const out = [...parts.slice(0, sldIdx), maskedSld, ...parts.slice(sldIdx + 1)].join(".");
+  return out.includes("*") ? out : `${out}***`;
+}
+
+async function deriveKeystream(secret: string, mac8: Uint8Array, length: number): Promise<Uint8Array> {
+  const prefix = textEnc.encode("rp_site_ks|");
+  const out = new Uint8Array(length);
+  let written = 0;
+  let blockIdx = 0;
+  while (written < length) {
+    const blockInput = concatBytes(prefix, mac8, new Uint8Array([blockIdx & 0xff]));
+    const block = await hmacSha256(secret, blockInput);
+    const take = Math.min(block.length, length - written);
+    out.set(block.subarray(0, take), written);
+    written += take;
+    blockIdx++;
+  }
+  return out;
+}
+
+function xorBytes(data: Uint8Array, keystream: Uint8Array): Uint8Array {
+  const out = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i++) {
+    out[i] = (data[i] ?? 0) ^ (keystream[i] ?? 0);
+  }
+  return out;
+}
+
+function isValidHostnameShape(domain: string): boolean {
+  if (!domain || domain.length < 3 || domain.length > 253) return false;
+  if (/[\s/\\?#*\u0000-\u001f]/.test(domain)) return false;
+  return domain.includes(".");
+}
+
+export async function encodeSiteToken(domain: string, env: Env): Promise<string> {
+  const clean = domain.trim().toLowerCase();
+  const secret = getShieldSecret(env);
+  const plain = textEnc.encode(clean);
+  const macFull = await hmacSha256(secret, `rp_site_mac|${clean}`);
+  const mac8 = macFull.subarray(0, 8);
+  const keystream = await deriveKeystream(secret, mac8, plain.length);
+  const cipher = xorBytes(plain, keystream);
+  return `rp_${base64UrlEncode(concatBytes(cipher, mac8))}`;
+}
+
+export async function decodeSiteToken(token: string, env: Env): Promise<string | null> {
+  if (!token || typeof token !== "string" || !token.startsWith("rp_")) return null;
+  const raw = base64UrlDecode(token.slice(3));
+  if (!raw || raw.length <= 8 || raw.length > 265) return null;
+
+  const cipher = raw.subarray(0, raw.length - 8);
+  const mac8 = raw.subarray(raw.length - 8);
+  const secret = getShieldSecret(env);
+  const keystream = await deriveKeystream(secret, mac8, cipher.length);
+  const plain = xorBytes(cipher, keystream);
+
+  let candidate: string;
+  try {
+    candidate = textDec.decode(plain).trim().toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!isValidHostnameShape(candidate)) return null;
+
+  const expectedMac8 = (await hmacSha256(secret, `rp_site_mac|${candidate}`)).subarray(0, 8);
+  if (!constantTimeBytesEqual(mac8, expectedMac8)) return null;
+  return candidate;
+}
+
+export async function resolveDomainParam(raw: string | null | undefined, env: Env): Promise<string | null> {
+  if (!raw || typeof raw !== "string") return null;
+  const cleaned = decodeURIComponentSafe(raw).trim();
+  if (!cleaned) return null;
+  if (cleaned.startsWith("rp_")) {
+    return decodeSiteToken(cleaned, env);
+  }
+  const normalized = cleaned.toLowerCase();
+  if (!isValidHostnameShape(normalized)) return null;
+  return normalized;
+}
+
+function getRawRequest(reqOrCtx: Request | Context<{ Bindings: Env }>): Request {
+  return "req" in reqOrCtx ? reqOrCtx.req.raw : reqOrCtx;
+}
+
+export function getClientIp(reqOrCtx: Request | Context<{ Bindings: Env }>): string {
+  const req = getRawRequest(reqOrCtx);
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (xff) return xff;
+  return "127.0.0.1";
+}
+
+export function getClientIpPrefix(reqOrCtx: Request | Context<{ Bindings: Env }>): string {
+  let ip = getClientIp(reqOrCtx).toLowerCase();
+  if (ip.startsWith("::ffff:")) {
+    ip = ip.slice(7);
+  }
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/.exec(ip);
+  if (v4) {
+    return `${v4[1]}.${v4[2]}.${v4[3]}`;
+  }
+  if (ip.includes(":")) {
+    return ip.split(":").slice(0, 4).join(":");
+  }
+  return ip;
+}
+
+export async function hashClientIp(
+  reqOrCtx: Request | Context<{ Bindings: Env }>,
+  env: Env,
+): Promise<string> {
+  const ip = getClientIp(reqOrCtx);
+  const hex = await sha256Hex(`${getShieldSecret(env)}|ip|${ip}`);
+  return hex.slice(0, 24);
+}
+
+export function classifyUaFamily(ua: string | null | undefined): string {
+  const s = (ua || "").toLowerCase();
+  if (!s) return "empty";
+  if (s.includes("micromessenger")) return "wechat";
+  if (s.includes("edg/")) return "edge";
+  if (s.includes("chrome/") || s.includes("crios/")) return "chrome";
+  if (s.includes("firefox/") || s.includes("fxios/")) return "firefox";
+  if (s.includes("safari/")) return "safari";
+  return "web";
+}
+
+async function computeUaShortHash(ua: string | null | undefined): Promise<string> {
+  const hex = await sha256Hex((ua || "").trim());
+  return hex.slice(0, 12);
+}
+
+async function signSessionToken(
+  secret: string,
+  ipPrefix: string,
+  uaHash: string,
+  exp: number,
+): Promise<string> {
+  const mac = await hmacSha256(secret, `rp_s|${ipPrefix}|${uaHash}|${exp}`);
+  return base64UrlEncode(mac.subarray(0, 12)); // 16 URL-safe chars
+}
+
+function readCookieValue(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return part.slice(idx + 1).trim();
+    }
+  }
+  return null;
+}
+
+export async function createSessionCookieHeader(
+  req: Request,
+  env: Env,
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const secret = getShieldSecret(env);
+  const ipPrefix = getClientIpPrefix(req);
+  const uaHash = await computeUaShortHash(req.headers.get("user-agent"));
+  const exp = nowSec + SESSION_TTL_SEC;
+  const sig16 = await signSessionToken(secret, ipPrefix, uaHash, exp);
+
+  let isHttps = false;
+  try {
+    isHttps = new URL(req.url).protocol === "https:";
+  } catch {
+    isHttps = false;
+  }
+  if (!isHttps && req.headers.get("x-forwarded-proto") === "https") {
+    isHttps = true;
+  }
+
+  return `${SESSION_COOKIE_NAME}=${exp}.${sig16}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_SEC}${isHttps ? "; Secure" : ""}`;
+}
+
+export async function mintSessionCookie(c: Context<{ Bindings: Env }>): Promise<void> {
+  const headerVal = await createSessionCookieHeader(c.req.raw, c.env);
+  c.header("Set-Cookie", headerVal, { append: true });
+}
+
+export async function verifySessionCookieFromRequest(
+  req: Request,
+  env: Env,
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<{ ok: true; exp: number } | { ok: false; reason: "session_required" | "session_expired" }> {
+  const raw = readCookieValue(req.headers.get("cookie"), SESSION_COOKIE_NAME);
+  if (!raw) return { ok: false, reason: "session_required" };
+
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === raw.length - 1) {
+    return { ok: false, reason: "session_required" };
+  }
+  const expStr = raw.slice(0, dotIdx);
+  const sig = raw.slice(dotIdx + 1);
+  if (!/^\d{9,12}$/.test(expStr) || !/^[A-Za-z0-9_-]{12,64}$/.test(sig)) {
+    return { ok: false, reason: "session_required" };
+  }
+  const exp = Number(expStr);
+  if (!Number.isInteger(exp) || exp <= 0) {
+    return { ok: false, reason: "session_required" };
+  }
+
+  const secret = getShieldSecret(env);
+  const ipPrefix = getClientIpPrefix(req);
+  const uaHash = await computeUaShortHash(req.headers.get("user-agent"));
+  const expectedSig = await signSessionToken(secret, ipPrefix, uaHash, exp);
+  if (!(await timingSafeEqual(sig, expectedSig))) {
+    return { ok: false, reason: "session_required" };
+  }
+
+  if (exp <= nowSec) {
+    return { ok: false, reason: "session_expired" };
+  }
+  return { ok: true, exp };
+}
+
+export async function verifySessionCookie(
+  c: Context<{ Bindings: Env }>,
+): Promise<{ ok: true; exp: number } | { ok: false; reason: "session_required" | "session_expired" }> {
+  return verifySessionCookieFromRequest(c.req.raw, c.env);
+}
+
+const authSessionCache = new WeakMap<Request, boolean>();
+
+export async function isAuthenticatedUser(c: Context<{ Bindings: Env }>): Promise<boolean> {
+  const cached = authSessionCache.get(c.req.raw);
+  if (cached !== undefined) return cached;
+
+  let token = (c.req.header("x-rp-auth") || "").trim();
+  if (!token) {
+    const authHeader = (c.req.header("authorization") || "").trim();
+    const m = /^Bearer\s+(.+)$/i.exec(authHeader);
+    if (m?.[1]) token = m[1].trim();
+  }
+
+  if (!token || token.length < 32 || token.length > 128) {
+    authSessionCache.set(c.req.raw, false);
+    return false;
+  }
+
+  const adminSecret = (c.env.ADMIN_SECRET || c.env.INGEST_SECRET || "").trim();
+  if (adminSecret && (await timingSafeEqual(token, adminSecret))) {
+    authSessionCache.set(c.req.raw, false);
+    return false;
+  }
+
+  const tokenHash = await sha256Hex(token);
+  const nowIso = new Date().toISOString();
+
+  if (c.env.AUTH_KV) {
+    try {
+      const sess = await c.env.AUTH_KV.get<{ expires_at?: string }>(`s:${tokenHash}`, "json");
+      if (sess?.expires_at && sess.expires_at > nowIso) {
+        authSessionCache.set(c.req.raw, true);
+        return true;
+      }
+    } catch {
+      // fall through to D1
+    }
+  }
+
+  try {
+    const row = await c.env.DB.prepare(
+      `SELECT 1 FROM user_sessions WHERE token_hash = ? AND expires_at > ? LIMIT 1`,
+    )
+      .bind(tokenHash, nowIso)
+      .first();
+    const ok = Boolean(row);
+    authSessionCache.set(c.req.raw, ok);
+    return ok;
+  } catch {
+    authSessionCache.set(c.req.raw, false);
+    return false;
+  }
+}
+
+export function sanitizeGoPath(path: string | null | undefined): string {
+  const s = (path || "").trim();
+  if (!s || s === "/") return "";
+  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\")) return "";
+  if (/[\u0000-\u001f\u007f]/.test(s) || s.length > 128) return "";
+  return s;
+}
+
+export async function encodeGoTicket(
+  domain: string,
+  path: string,
+  ipPrefix: string,
+  env: Env,
+  ttlSec = GO_TICKET_TTL_SEC,
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const cleanDom = domain.trim().toLowerCase();
+  if (!isValidHostnameShape(cleanDom) || isPrivateHost(cleanDom)) {
+    throw new Error("Invalid domain for outbound ticket");
+  }
+  const safePath = sanitizeGoPath(path);
+  const exp = nowSec + ttlSec;
+  const payload = JSON.stringify({ d: cleanDom, p: safePath, i: ipPrefix, e: exp });
+  const payloadB64 = base64UrlEncode(textEnc.encode(payload));
+  const sigBytes = await hmacSha256(getShieldSecret(env), `rp_go|${payloadB64}`);
+  const sigB64 = base64UrlEncode(sigBytes.subarray(0, 16));
+  return `${payloadB64}.${sigB64}`;
+}
+
+export async function decodeGoTicket(
+  ticket: string,
+  ipPrefix: string,
+  env: Env,
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<{ domain: string; path: string; exp: number } | null> {
+  if (!ticket || typeof ticket !== "string") return null;
+  const dotIdx = ticket.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === ticket.length - 1 || ticket.indexOf(".", dotIdx + 1) !== -1) {
+    return null;
+  }
+  const payloadB64 = ticket.slice(0, dotIdx);
+  const sigB64 = ticket.slice(dotIdx + 1);
+  if (!/^[A-Za-z0-9_-]+$/.test(payloadB64) || !/^[A-Za-z0-9_-]{16,64}$/.test(sigB64)) {
+    return null;
+  }
+
+  const expectedBytes = await hmacSha256(getShieldSecret(env), `rp_go|${payloadB64}`);
+  const expectedSig = base64UrlEncode(expectedBytes.subarray(0, 16));
+  if (!(await timingSafeEqual(sigB64, expectedSig))) {
+    return null;
+  }
+
+  const rawBytes = base64UrlDecode(payloadB64);
+  if (!rawBytes) return null;
+
+  let parsed: { d?: unknown; p?: unknown; i?: unknown; e?: unknown };
+  try {
+    parsed = JSON.parse(textDec.decode(rawBytes)) as { d?: unknown; p?: unknown; i?: unknown; e?: unknown };
+  } catch {
+    return null;
+  }
+
+  if (
+    typeof parsed.d !== "string" ||
+    typeof parsed.p !== "string" ||
+    typeof parsed.i !== "string" ||
+    typeof parsed.e !== "number"
+  ) {
+    return null;
+  }
+  if (!Number.isFinite(parsed.e) || parsed.e <= nowSec) return null;
+  if (parsed.i !== ipPrefix) return null;
+
+  const cleanDom = parsed.d.trim().toLowerCase();
+  if (!isValidHostnameShape(cleanDom) || isPrivateHost(cleanDom)) return null;
+  const safePath = sanitizeGoPath(parsed.p);
+  if (parsed.p !== "" && safePath !== parsed.p) return null;
+
+  return { domain: cleanDom, path: safePath, exp: parsed.e };
+}
+
+export async function checkAndRecordReveal(
+  db: D1Database,
+  domain: string,
+  intent: string,
+  ipHash: string,
+  uaFamily: string,
+  isLoggedIn: boolean,
+): Promise<{ allowed: boolean; remainingMinute: number }> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const minuteAgoIso = new Date(nowMs - 60_000).toISOString();
+  const hourAgoIso = new Date(nowMs - 3_600_000).toISOString();
+
+  const minuteLimit = isLoggedIn ? 30 : 12;
+  const hourLimit = isLoggedIn ? 120 : 40;
+
+  let cntMin = 0;
+  let cntHour = 0;
+  try {
+    const row = await db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS cnt_min,
+           COUNT(*) AS cnt_hour
+         FROM outbound_clicks
+         WHERE ip_hash = ? AND created_at >= ?`,
+      )
+      .bind(minuteAgoIso, ipHash, hourAgoIso)
+      .first<{ cnt_min: number | null; cnt_hour: number | null }>();
+    cntMin = Number(row?.cnt_min ?? 0);
+    cntHour = Number(row?.cnt_hour ?? 0);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "";
+    if (!msg.includes("no such table")) {
+      throw err;
+    }
+    return { allowed: true, remainingMinute: minuteLimit };
+  }
+
+  if (cntMin >= minuteLimit || cntHour >= hourLimit) {
+    return { allowed: false, remainingMinute: 0 };
+  }
+
+  try {
+    await db
+      .prepare(
+        `INSERT INTO outbound_clicks (domain, intent, ip_hash, ua_family, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .bind(domain, intent, ipHash, uaFamily, nowIso)
+      .run();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err || "");
+    if (!msg.includes("no such table") && !/7500|write limit|quota/i.test(msg)) {
+      throw err;
+    }
+  }
+
+  return {
+    allowed: true,
+    remainingMinute: Math.max(0, minuteLimit - (cntMin + 1)),
+  };
+}
+
+export function paginationLimitJson(
+  c: Context<{ Bindings: Env }>,
+  message = "匿名浏览最多查看前 5 页，请使用关键词/价格筛选精准定位，或登录账号解锁全库翻页",
+) {
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    {
+      ok: false,
+      error: "pagination_limit",
+      message,
+    },
+    403,
+  );
+}
+
+export async function cachedOrDirectJson<T>(
+  c: Context<{ Bindings: Env }>,
+  allowEdgeCache: boolean,
+  ttlSeconds: number,
+  swrSeconds: number,
+  compute: () => Promise<T>,
+): Promise<Response> {
+  if (allowEdgeCache) {
+    return cachedJson(c, ttlSeconds, swrSeconds, compute);
+  }
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await compute());
+}

@@ -1,6 +1,14 @@
 import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
+import {
+  cachedOrDirectJson,
+  encodeSiteToken,
+  isAuthenticatedUser,
+  maskDomain,
+  paginationLimitJson,
+  resolveDomainParam,
+} from "../lib/shield.js";
 
 export interface PriceChangeRow {
   id: number;
@@ -106,11 +114,16 @@ export function dedupeAndFilterPriceChanges(rows: PriceChangeRow[]): PriceChange
 export const signalRoutes = new Hono<{ Bindings: Env }>();
 
 signalRoutes.get("/changes", async (c) => {
-  return cachedJson(c, 180, 1800, async () => {
+  const authed = await isAuthenticatedUser(c);
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  if (!authed && page > 5) {
+    return paginationLimitJson(c);
+  }
+
+  return cachedOrDirectJson(c, !authed && page <= 5, 180, 1800, async () => {
     const db = c.env.DB;
     const type = (c.req.query("type") || "all").trim();
     const q = (c.req.query("q") || "").trim().toLowerCase();
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 30) || 30));
     const offset = (page - 1) * pageSize;
 
@@ -150,20 +163,32 @@ signalRoutes.get("/changes", async (c) => {
     });
 
     const total = filtered.length;
+    const maskedRows = await Promise.all(
+      filtered.slice(offset, offset + pageSize).map(async (r) => ({
+        ...r,
+        station_domain: maskDomain(r.station_domain),
+        siteToken: await encodeSiteToken(r.station_domain, c.env),
+      })),
+    );
     return {
       ok: true as const,
       counts: { down, up, new: nw },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: filtered.slice(offset, offset + pageSize),
+      rows: maskedRows,
     };
   });
 });
 
 signalRoutes.get("/trust", async (c) => {
-  return cachedJson(c, 300, 3600, async () => {
+  const authed = await isAuthenticatedUser(c);
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  if (!authed && page > 5) {
+    return paginationLimitJson(c);
+  }
+
+  return cachedOrDirectJson(c, !authed && page <= 5, 300, 3600, async () => {
     const db = c.env.DB;
     const tab = (c.req.query("tab") || "verified").trim();
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(60, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
     const offset = (page - 1) * pageSize;
 
@@ -203,6 +228,16 @@ signalRoutes.get("/trust", async (c) => {
     ]);
 
     const total = cnt?.cnt ?? 0;
+    const maskedRows = await Promise.all(
+      (rows.results ?? []).map(async (r: Record<string, unknown>) => {
+        const realDom = String(r.domain || "");
+        return {
+          ...r,
+          domain: maskDomain(realDom),
+          siteToken: await encodeSiteToken(realDom, c.env),
+        };
+      }),
+    );
     return {
       ok: true as const,
       tab,
@@ -212,18 +247,27 @@ signalRoutes.get("/trust", async (c) => {
         free: counts?.free_cnt ?? 0,
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: rows.results ?? [],
+      rows: maskedRows,
     };
   });
 });
 
 signalRoutes.get("/compare", async (c) => {
   const raw = (c.req.query("s") || "").trim();
-  const doms = raw
+  const rawList = raw
     .split(",")
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 4);
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+  const resolvedList = await Promise.all(rawList.map((item) => resolveDomainParam(item, c.env)));
+  const doms: string[] = [];
+  const seen = new Set<string>();
+  for (const d of resolvedList) {
+    if (!d || seen.has(d)) continue;
+    seen.add(d);
+    doms.push(d);
+    if (doms.length >= 4) break;
+  }
 
   return cachedJson(c, 180, 1800, async () => {
     const db = c.env.DB;
@@ -266,12 +310,32 @@ signalRoutes.get("/compare", async (c) => {
         }>(),
     ]);
 
+    const tokenByDom = new Map<string, string>();
+    await Promise.all(
+      doms.map(async (d) => {
+        tokenByDom.set(d, await encodeSiteToken(d, c.env));
+      }),
+    );
+
     const byDom = new Map((stRes.results ?? []).map((s: Record<string, unknown>) => [String(s.domain), s]));
-    const orderedStations = doms.map((d) => byDom.get(d)).filter(Boolean);
+    const orderedStations = doms
+      .map((d) => {
+        const s = byDom.get(d);
+        if (!s) return null;
+        const siteToken = tokenByDom.get(d)!;
+        return {
+          ...s,
+          domain: maskDomain(d),
+          siteToken,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
     const matrix: Record<string, Record<string, unknown>> = {};
     for (const r of qRes.results ?? []) {
       if (!matrix[r.model_slug]) matrix[r.model_slug] = {};
-      matrix[r.model_slug]![r.station_domain] = {
+      const key = tokenByDom.get(r.station_domain) ?? maskDomain(r.station_domain);
+      matrix[r.model_slug]![key] = {
         monthlyCny: r.monthly_cny,
         inputCny: r.input_cny,
         outputCny: r.output_cny,

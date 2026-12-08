@@ -2,6 +2,39 @@ import { Hono } from "hono";
 import { ReviewCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
+import { encodeSiteToken, maskDomain, resolveDomainParam } from "../lib/shield.js";
+
+function sanitizeDeepProfile(rawJson: string): Record<string, unknown> {
+  const dp = safeJsonParse<Record<string, unknown>>(rawJson, {});
+  const infra = dp.infra;
+  if (infra && typeof infra === "object" && !Array.isArray(infra)) {
+    const nextInfra: Record<string, unknown> = { ...(infra as Record<string, unknown>) };
+    if (Array.isArray(nextInfra.mirrorDomains)) {
+      nextInfra.mirrorDomains = nextInfra.mirrorDomains.map((d) => maskDomain(String(d || "")));
+    }
+    const cluster = nextInfra.ownerCluster;
+    if (cluster && typeof cluster === "object" && !Array.isArray(cluster)) {
+      const nextCluster: Record<string, unknown> = { ...(cluster as Record<string, unknown>) };
+      if (Array.isArray(nextCluster.siblings)) {
+        nextCluster.siblings = nextCluster.siblings.map((d) => maskDomain(String(d || "")));
+      }
+      nextInfra.ownerCluster = nextCluster;
+    }
+    if (nextInfra.statusPage && typeof nextInfra.statusPage === "object") {
+      const sp = { ...(nextInfra.statusPage as Record<string, unknown>) };
+      delete sp.url;
+      nextInfra.statusPage = sp;
+    }
+    dp.infra = nextInfra;
+  }
+  const support = dp.support;
+  if (support && typeof support === "object" && !Array.isArray(support)) {
+    const nextSupport = { ...(support as Record<string, unknown>) };
+    delete nextSupport.statusPageUrl;
+    dp.support = nextSupport;
+  }
+  return dp;
+}
 
 export const siteRoutes = new Hono<{ Bindings: Env }>();
 
@@ -54,7 +87,10 @@ interface StationRow {
 }
 
 siteRoutes.get("/sites/:domain", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const dom = await resolveDomainParam(c.req.param("domain"), c.env);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
   return cachedJson(c, 300, 3600, async () => {
     const db = c.env.DB;
     const st = await db
@@ -67,7 +103,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       .bind(dom)
       .first<StationRow>();
     if (!st) {
-      return { ok: false, error: "station_not_found", domain: dom };
+      return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
     }
 
     const [flagshipQuotes, verifsRes, healthDays, reviewAgg] = await Promise.all([
@@ -131,10 +167,15 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .first<{ cnt: number; avg_rating: number | null }>(),
     ]);
 
+    const siteToken = await encodeSiteToken(st.domain, c.env);
+    const maskedDomain = maskDomain(st.domain);
+
     return {
       ok: true as const,
       station: {
-        domain: st.domain,
+        domain: maskedDomain,
+        siteToken,
+        isDomainMasked: true,
         name: st.name,
         score: st.score,
         grade: st.grade,
@@ -162,13 +203,13 @@ siteRoutes.get("/sites/:domain", async (c) => {
         hasFree: st.has_free === 1,
         hasWebChat: st.has_web_chat === 1,
         hasCaveatGroups: st.has_caveat_groups === 1,
-        endpoints: safeJsonParse<string[]>(st.endpoints_json, []),
+        endpoints: [] as string[],
         tags: safeJsonParse<string[]>(st.tags_json, []),
         groups: safeJsonParse(st.groups_json, []),
         dims: safeJsonParse(st.dims_json, []),
-        deepProfile: safeJsonParse<Record<string, unknown>>(st.contacts_json, {}),
-        serverAddress: st.server_address,
-        docsUrl: st.docs_url,
+        deepProfile: sanitizeDeepProfile(st.contacts_json),
+        serverAddress: null,
+        docsUrl: null,
         fetchedAt: st.fetched_at,
       },
       flagshipQuotes: (() => {
@@ -279,7 +320,10 @@ siteRoutes.get("/sites/:domain", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/quotes", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const dom = await resolveDomainParam(c.req.param("domain"), c.env);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
   return cachedJson(c, 300, 3600, async () => {
     const db = c.env.DB;
     const q = (c.req.query("q") || "").trim().toLowerCase();
@@ -328,7 +372,8 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
     const total = cnt?.cnt ?? 0;
     return {
       ok: true as const,
-      domain: dom,
+      domain: maskDomain(dom),
+      siteToken: await encodeSiteToken(dom, c.env),
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: rows.results ?? [],
     };
@@ -336,7 +381,10 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/history", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const dom = await resolveDomainParam(c.req.param("domain"), c.env);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
   return cachedJson(c, 300, 3600, async () => {
     const db = c.env.DB;
     const [phRes, peersRes, changesRes] = await Promise.all([
@@ -381,18 +429,36 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
       byModel[r.model_slug]!.points.push({ day: r.day_utc, price: r.input_cny });
     }
 
+    const [siteToken, maskedPeers] = await Promise.all([
+      encodeSiteToken(dom, c.env),
+      Promise.all(
+        (peersRes.results ?? []).map(async (p: Record<string, unknown>) => {
+          const realDom = String(p.domain || "");
+          return {
+            ...p,
+            domain: maskDomain(realDom),
+            siteToken: await encodeSiteToken(realDom, c.env),
+          };
+        }),
+      ),
+    ]);
+
     return {
       ok: true as const,
-      domain: dom,
+      domain: maskDomain(dom),
+      siteToken,
       priceSeries: Object.values(byModel),
-      peers: peersRes.results ?? [],
+      peers: maskedPeers,
       recentChanges: changesRes.results ?? [],
     };
   });
 });
 
 siteRoutes.get("/sites/:domain/reviews", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const dom = await resolveDomainParam(c.req.param("domain"), c.env);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
   const rows = await c.env.DB.prepare(
     `SELECT id, author_label, rating, tags_json, comment, created_at
      FROM reviews WHERE station_domain = ? ORDER BY created_at DESC LIMIT 30`,
@@ -402,7 +468,8 @@ siteRoutes.get("/sites/:domain/reviews", async (c) => {
 
   return c.json({
     ok: true,
-    domain: dom,
+    domain: maskDomain(dom),
+    siteToken: await encodeSiteToken(dom, c.env),
     reviews: (rows.results ?? []).map((r) => ({
       id: r.id,
       authorLabel: r.author_label,
@@ -415,7 +482,10 @@ siteRoutes.get("/sites/:domain/reviews", async (c) => {
 });
 
 siteRoutes.post("/sites/:domain/reviews", async (c) => {
-  const dom = decodeURIComponent(c.req.param("domain")).trim().toLowerCase();
+  const dom = await resolveDomainParam(c.req.param("domain"), c.env);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
   const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
   if (!exists) return c.json({ ok: false, error: "station_not_found" }, 404);
 

@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
-import { ExternalLink, Search, ShieldAlert, ShieldCheck, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  ExternalLink,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, formatRelativeTime } from "@relay/shared";
-import { fetchChanges, fetchTrust } from "../lib/api";
-import { appStore } from "../lib/store";
+import { ApiError, fetchChanges, fetchTrust } from "../lib/api";
+import { appStore, useAppStore } from "../lib/store";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { StationIdentity } from "../components/StationIdentity";
 
@@ -46,7 +55,40 @@ function formatFlagReasonZh(raw: string | null | undefined, status?: string): st
   return "存在异常风险";
 }
 
+function SignalsPaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl border border-blue-200/85 bg-gradient-to-b from-blue-50/75 via-white to-white p-6 text-center shadow-xs dark:border-blue-900/60 dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900">
+      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100/90 text-blue-600 dark:bg-blue-950/80 dark:text-blue-300">
+        <ShieldCheck className="h-5 w-5" />
+      </div>
+      <h3 className="mt-3 text-[15px] font-bold text-slate-900 dark:text-white">
+        已展示前 100+ 精选结果（防批量抓库保护）
+      </h3>
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+        普通选站建议直接在上方输入站名关键词或价格上限精准定位；或免费登录账号立即解锁全库无限制翻页。
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          onClick={onResetPage}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3.5 w-3.5" /> 返回第 1 页
+        </button>
+        <button
+          type="button"
+          onClick={() => appStore.setAuthModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+        >
+          免费登录解锁全库
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "changes" | "trust" }) {
+  const { authToken } = useAppStore();
   const [location, setLocation] = useLocation();
   const searchStr = useSearch();
   const [mode, setMode] = useState<"changes" | "trust">(location.startsWith("/trust") ? "trust" : defaultMode);
@@ -79,17 +121,28 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
   }, [searchStr]);
 
   const changesQ = useQuery({
-    queryKey: ["changes", chgType, chgQ.trim(), chgPage],
+    queryKey: ["changes", chgType, chgQ.trim(), chgPage, Boolean(authToken)],
     queryFn: () => fetchChanges({ type: chgType, q: chgQ.trim(), page: chgPage }),
     enabled: mode === "changes",
+    retry: (count, err) =>
+      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
+      count < 2,
   });
 
   // P0 fix: NEVER use keepPreviousData on trustQ so whitelist stations never flash red when switching tabs
   const trustQ = useQuery({
-    queryKey: ["trust", trustTab, trustPage],
+    queryKey: ["trust", trustTab, trustPage, Boolean(authToken)],
     queryFn: () => fetchTrust(trustTab, trustPage),
     enabled: mode === "trust",
+    retry: (count, err) =>
+      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
+      count < 2,
   });
+
+  const isChangesPaginationLimit =
+    changesQ.isError && changesQ.error instanceof ApiError && changesQ.error.code === "pagination_limit";
+  const isTrustPaginationLimit =
+    trustQ.isError && trustQ.error instanceof ApiError && trustQ.error.code === "pagination_limit";
 
   const lastTrustCountsRef = useRef<{ verified: number; flagged: number; free: number } | null>(null);
   if (trustQ.data?.counts) {
@@ -226,54 +279,72 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
                     </tr>
                   ))}
 
+                {!changesQ.isLoading && !changesQ.isFetching && changesQ.isError && (
+                  <tr>
+                    <td colSpan={5} className={isChangesPaginationLimit ? "p-6" : "py-10 text-center text-rose-600"}>
+                      {isChangesPaginationLimit ? (
+                        <SignalsPaginationLimitCard onResetPage={() => setChgPage(1)} />
+                      ) : (
+                        <>加载失败：{changesQ.error instanceof Error ? changesQ.error.message : "请稍后重试"}</>
+                      )}
+                    </td>
+                  </tr>
+                )}
+
                 {!changesQ.isLoading &&
                   !changesQ.isFetching &&
-                  validChangeRows.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 pl-4 pr-3">
-                        {r.change_type === "down" ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            <TrendingDown className="h-3 w-3" /> 降价
-                          </span>
-                        ) : r.change_type === "up" ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                            <TrendingUp className="h-3 w-3" /> 涨价
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                            <Sparkles className="h-3 w-3" /> 上新
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 font-semibold">
-                        <Link href={`/site/${encodeURIComponent(r.station_domain)}`} className="hover:text-blue-600">
-                          {r.station_name}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-2.5 font-mono">
-                        <Link href={`/model/${encodeURIComponent(r.model_slug)}`} className="hover:text-blue-600">
-                          {r.model_name}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        {r.change_type === "new" && (r.old_in_cny == null || r.old_in_cny <= 0) ? (
-                          <span className="text-slate-400">新上架</span>
-                        ) : (
-                          <span className="text-slate-400">{fmtMoney(r.old_in_cny)}</span>
-                        )}
-                        <span className="mx-1.5 text-slate-400">→</span>
-                        <span className="font-extrabold text-rose-700 dark:text-rose-400">{fmtMoney(r.new_in_cny)}</span>
-                        {r.pct_delta != null && (
-                          <span className={`ml-1.5 font-bold ${r.pct_delta < 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                            {r.pct_delta > 0 ? `+${r.pct_delta}%` : `${r.pct_delta}%`}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pl-3 pr-4 text-right text-slate-400">{formatRelativeTime(r.occurred_at)}</td>
-                    </tr>
-                  ))}
+                  !changesQ.isError &&
+                  validChangeRows.map((r) => {
+                    const chgHref = r.siteToken
+                      ? `/s/${encodeURIComponent(r.siteToken)}`
+                      : `/site/${encodeURIComponent(r.station_domain)}`;
+                    return (
+                      <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-2.5 pl-4 pr-3">
+                          {r.change_type === "down" ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <TrendingDown className="h-3 w-3" /> 降价
+                            </span>
+                          ) : r.change_type === "up" ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                              <TrendingUp className="h-3 w-3" /> 涨价
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                              <Sparkles className="h-3 w-3" /> 上新
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold">
+                          <Link href={chgHref} className="hover:text-blue-600">
+                            {r.station_name || r.station_domain}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono">
+                          <Link href={`/model/${encodeURIComponent(r.model_slug)}`} className="hover:text-blue-600">
+                            {r.model_name}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          {r.change_type === "new" && (r.old_in_cny == null || r.old_in_cny <= 0) ? (
+                            <span className="text-slate-400">新上架</span>
+                          ) : (
+                            <span className="text-slate-400">{fmtMoney(r.old_in_cny)}</span>
+                          )}
+                          <span className="mx-1.5 text-slate-400">→</span>
+                          <span className="font-extrabold text-rose-700 dark:text-rose-400">{fmtMoney(r.new_in_cny)}</span>
+                          {r.pct_delta != null && (
+                            <span className={`ml-1.5 font-bold ${r.pct_delta < 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                              {r.pct_delta > 0 ? `+${r.pct_delta}%` : `${r.pct_delta}%`}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pl-3 pr-4 text-right text-slate-400">{formatRelativeTime(r.occurred_at)}</td>
+                      </tr>
+                    );
+                  })}
 
-                {!changesQ.isLoading && !changesQ.isFetching && validChangeRows.length === 0 && (
+                {!changesQ.isLoading && !changesQ.isFetching && !changesQ.isError && validChangeRows.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
                       暂无符合筛选条件的有效调价记录
@@ -393,54 +464,75 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
                     </tr>
                   ))}
 
-                {!isTrustBusy &&
-                  trustQ.data?.rows.map((r) => (
-                    <tr key={r.domain} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-3 pl-4 pr-3">
-                        <StationIdentity
-                          domain={r.domain}
-                          name={r.name}
-                          grade={r.grade}
-                          score={r.score}
-                          verifLevel={r.verif_level}
-                          groupCount={r.group_count}
-                        />
-                      </td>
-                      <td className="px-3 py-3 text-xs">
-                        {isFlaggedTabReady && trustTab === "flagged" ? (
-                          <span className="inline-flex items-center rounded bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                            {formatFlagReasonZh(r.flag_reason, r.status)}
-                          </span>
-                        ) : (
-                          <span className="font-bold text-rose-700 dark:text-rose-400">{fmtDiscountZh(r.off_pct)}</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3">
-                        <StabilityMeter
-                          uptime30d={r.uptime_30d}
-                          medianMs={r.median_ms}
-                          hbStrip={r.hb_strip}
-                          verifLevel={r.verif_level}
-                          verifTps={r.verif_tps}
-                          verifTtftMs={r.verif_ttft_ms}
-                        />
-                      </td>
-                      <td className="hidden md:table-cell px-3 py-3 text-xs text-slate-500 tnum">
-                        {r.traffic_rank ? fmtRank(r.traffic_rank) : fmtAgeShort(r.domain_age_days)}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => appStore.openMiniBrowser(r.domain, r.name)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
-                        >
-                          <ExternalLink className="h-3 w-3" /> 开窗
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                {!isTrustBusy && trustQ.isError && (
+                  <tr>
+                    <td colSpan={5} className={isTrustPaginationLimit ? "p-6" : "py-10 text-center text-xs text-rose-600"}>
+                      {isTrustPaginationLimit ? (
+                        <SignalsPaginationLimitCard onResetPage={() => setTrustPage(1)} />
+                      ) : (
+                        <>加载失败：{trustQ.error instanceof Error ? trustQ.error.message : "请稍后重试"}</>
+                      )}
+                    </td>
+                  </tr>
+                )}
 
-                {!isTrustBusy && trustQ.data && trustQ.data.rows.length === 0 && (
+                {!isTrustBusy &&
+                  !trustQ.isError &&
+                  trustQ.data?.rows.map((r) => {
+                    const siteId = r.siteToken || r.domain;
+                    const displayDomain =
+                      "domainMasked" in r && typeof r.domainMasked === "string" && r.domainMasked
+                        ? r.domainMasked
+                        : r.domain;
+                    return (
+                      <tr key={siteId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-3 pl-4 pr-3">
+                          <StationIdentity
+                            domain={displayDomain}
+                            siteToken={r.siteToken}
+                            name={r.name}
+                            grade={r.grade}
+                            score={r.score}
+                            verifLevel={r.verif_level}
+                            groupCount={r.group_count}
+                          />
+                        </td>
+                        <td className="px-3 py-3 text-xs">
+                          {isFlaggedTabReady && trustTab === "flagged" ? (
+                            <span className="inline-flex items-center rounded bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                              {formatFlagReasonZh(r.flag_reason, r.status)}
+                            </span>
+                          ) : (
+                            <span className="font-bold text-rose-700 dark:text-rose-400">{fmtDiscountZh(r.off_pct)}</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <StabilityMeter
+                            uptime30d={r.uptime_30d}
+                            medianMs={r.median_ms}
+                            hbStrip={r.hb_strip}
+                            verifLevel={r.verif_level}
+                            verifTps={r.verif_tps}
+                            verifTtftMs={r.verif_ttft_ms}
+                          />
+                        </td>
+                        <td className="hidden md:table-cell px-3 py-3 text-xs text-slate-500 tnum">
+                          {r.traffic_rank ? fmtRank(r.traffic_rank) : fmtAgeShort(r.domain_age_days)}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => appStore.openMiniBrowser(siteId, r.name)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                          >
+                            <ExternalLink className="h-3 w-3" /> 开窗
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                {!isTrustBusy && !trustQ.isError && trustQ.data && trustQ.data.rows.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-xs text-slate-400">
                       该分类下暂无站点数据

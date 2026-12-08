@@ -3,7 +3,15 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { ExternalLink, Globe, Scale, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, fmtSecZh } from "@relay/shared";
-import { type CompareResponse, fetchCompare, fetchSiteDetail } from "../lib/api";
+import {
+  ApiError,
+  type CompareResponse,
+  fetchCompare,
+  fetchSiteDetail,
+  getCachedReveal,
+  isMaskedDomain,
+  revealSite,
+} from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
 type CompareStationExt = CompareResponse["stations"][number] & {
@@ -34,18 +42,26 @@ function formatFlagHintZh(raw: string | null | undefined): string {
   return /[\u4e00-\u9fff]/.test(clean) ? clean : "存在异常风险，请谨慎充值";
 }
 
+function normalizeCompareId(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.startsWith("rp_") ? trimmed : trimmed.toLowerCase();
+}
+
 export function ComparePage() {
-  const { compare } = useAppStore();
+  const { compare, siteTokenMap } = useAppStore();
   const [, setLocation] = useLocation();
   const wouterSearch = useSearch();
   const [, bumpSearch] = useState(0);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [revealedDomains, setRevealedDomains] = useState<Record<string, string>>({});
+  const [revealErr, setRevealErr] = useState("");
 
   const currentSearch = typeof window !== "undefined" ? window.location.search : wouterSearch;
   const searchParams = new URLSearchParams(currentSearch);
   const hasUrlS = searchParams.has("s");
   const urlDoms = (searchParams.get("s") || "")
     .split(",")
-    .map((x) => x.trim().toLowerCase())
+    .map(normalizeCompareId)
     .filter(Boolean)
     .slice(0, 4);
 
@@ -67,15 +83,29 @@ export function ComparePage() {
     })),
   });
 
-  const detailByDomain = new Map(
-    detailQueries
-      .map((q) => (q.data?.ok ? [q.data.station.domain.toLowerCase(), q.data.station] : null))
-      .filter((entry): entry is [string, NonNullable<(typeof detailQueries)[number]["data"]>["station"]] => entry !== null),
-  );
+  const detailByKey = new Map<string, NonNullable<(typeof detailQueries)[number]["data"]>["station"]>();
+  for (const q of detailQueries) {
+    if (q.data?.ok) {
+      const st = q.data.station;
+      detailByKey.set(st.domain.toLowerCase(), st);
+      if (st.siteToken) {
+        detailByKey.set(st.siteToken, st);
+      }
+    }
+  }
 
-  const handleRemoveStation = (targetDomain: string) => {
-    const target = targetDomain.trim().toLowerCase();
-    const next = domains.filter((d) => d !== target);
+  const handleRemoveStation = (targetStation: CompareStationExt) => {
+    const sTok = targetStation.siteToken;
+    const sDom = targetStation.domain.trim().toLowerCase();
+    const mappedReal = sTok ? siteTokenMap[sTok] : undefined;
+    const next = domains.filter((d) => {
+      if (sTok && d === sTok) return false;
+      const dLow = d.toLowerCase();
+      if (dLow === sDom) return false;
+      if (mappedReal && dLow === mappedReal) return false;
+      if (sTok && siteTokenMap[d] && mappedReal && siteTokenMap[d] === mappedReal) return false;
+      return true;
+    });
     appStore.clearCompare();
     for (const d of next) {
       appStore.toggleCompare(d);
@@ -86,6 +116,38 @@ export function ComparePage() {
       setLocation("/compare", { replace: true });
     }
     bumpSearch((n) => n + 1);
+  };
+
+  const handleOutboundVisit = async (s: CompareStationExt) => {
+    const targetId = s.siteToken || s.domain;
+    setRevealErr("");
+    const popup = window.open("", "_blank");
+    if (popup) {
+      popup.opener = null;
+    }
+    setOpeningId(targetId);
+    try {
+      const res = await revealSite(targetId, "visit");
+      appStore.rememberSiteToken(targetId, res.domain);
+      setRevealedDomains((prev) => ({ ...prev, [targetId]: res.domain }));
+      const url = res.goUrl || res.baseUrl || `https://${res.domain}`;
+      if (popup && !popup.closed) {
+        popup.location.replace(url);
+      } else {
+        window.location.assign(url);
+      }
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      if (err instanceof ApiError && (err.status === 429 || err.code === "reveal_rate_limited")) {
+        setRevealErr("操作过于频繁，请稍等 1 分钟后再试（登录后可享更高解锁额度）");
+      } else {
+        setRevealErr(err instanceof Error ? err.message : "暂时无法打开站点官网，请稍后重试");
+      }
+    } finally {
+      setOpeningId(null);
+    }
   };
 
   const handleClearAll = () => {
@@ -117,7 +179,8 @@ export function ComparePage() {
   // Precompute unified latency (verif_ttft_ms ?? median_ms) and warning state per station
   const stationMeta = new Map(
     stations.map((s) => {
-      const det = detailByDomain.get(s.domain.toLowerCase());
+      const sKey = s.siteToken || s.domain;
+      const det = (s.siteToken ? detailByKey.get(s.siteToken) : undefined) ?? detailByKey.get(s.domain.toLowerCase());
       const rawTtft = s.verif_ttft_ms ?? det?.verifTtftMs ?? null;
       const ttftMs = rawTtft != null && Number.isFinite(rawTtft) && rawTtft > 0 ? rawTtft : null;
       const medMs = s.median_ms != null && Number.isFinite(s.median_ms) && s.median_ms > 0 ? s.median_ms : null;
@@ -127,7 +190,7 @@ export function ComparePage() {
       const isWarn = s.verif_level === "L2!" || isFlagged || Boolean(flagReason);
       const isVerified = !isWarn && (s.verif_level === "L2+" || s.verif_level === "L4+");
       return [
-        s.domain,
+        sKey,
         {
           ttftMs,
           medMs,
@@ -142,7 +205,7 @@ export function ComparePage() {
 
   // Winner calculation for speed (lower effectiveMs wins)
   const validSpeeds = stations
-    .map((s) => stationMeta.get(s.domain)?.effectiveMs)
+    .map((s) => stationMeta.get(s.siteToken || s.domain)?.effectiveMs)
     .filter((ms): ms is number => ms != null && Number.isFinite(ms) && ms > 0);
   const fastestMs =
     validSpeeds.length >= 2 && Math.min(...validSpeeds) < Math.max(...validSpeeds)
@@ -176,6 +239,29 @@ export function ComparePage() {
         </button>
       </div>
 
+      {revealErr && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/85 bg-amber-50/85 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>{revealErr}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => appStore.setAuthModalOpen(true)}
+              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+            >
+              免费登录提额
+            </button>
+            <button
+              type="button"
+              onClick={() => setRevealErr("")}
+              className="rounded p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              aria-label="关闭提示"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {isLoading && <div className="py-12 text-center text-sm text-slate-400">正在加载并排对比矩阵…</div>}
 
       {data && stations.length > 0 && (
@@ -185,14 +271,18 @@ export function ComparePage() {
               <tr className="border-b border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/40">
                 <th className="w-44 py-3 pl-4 pr-3 font-bold text-slate-500">对比维度</th>
                 {stations.map((s) => {
-                  const meta = stationMeta.get(s.domain);
+                  const sKey = s.siteToken || s.domain;
+                  const meta = stationMeta.get(sKey);
+                  const cached = getCachedReveal(sKey);
+                  const displayDom = revealedDomains[sKey] || cached?.domain || s.domain;
+                  const masked = isMaskedDomain(displayDom);
                   return (
-                    <th key={s.domain} className="min-w-[200px] px-4 py-3 align-top">
+                    <th key={sKey} className="min-w-[200px] px-4 py-3 align-top">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Link
-                              href={`/site/${encodeURIComponent(s.domain)}`}
+                              href={`/s/${encodeURIComponent(s.siteToken || s.domain)}`}
                               className="text-sm font-extrabold text-blue-600 hover:underline"
                             >
                               {s.name}
@@ -211,11 +301,21 @@ export function ComparePage() {
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 font-mono text-[11px] font-normal text-slate-400">{s.domain}</div>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] font-normal text-slate-400">
+                            <span className="truncate">{displayDom}</span>
+                            {masked && (
+                              <span
+                                className="inline-flex shrink-0 items-center text-slate-400/90 dark:text-slate-500"
+                                title="域名已防搬运脱敏，点站内开窗或去官网自动解锁完整地址"
+                              >
+                                <ShieldCheck className="h-3 w-3" />
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleRemoveStation(s.domain)}
+                          onClick={() => handleRemoveStation(s)}
                           title={`移除 ${s.name}`}
                           aria-label={`移除 ${s.name}`}
                           className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
@@ -232,9 +332,10 @@ export function ComparePage() {
               <tr>
                 <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">综合稳健评分</td>
                 {stations.map((s) => {
-                  const meta = stationMeta.get(s.domain);
+                  const sKey = s.siteToken || s.domain;
+                  const meta = stationMeta.get(sKey);
                   return (
-                    <td key={s.domain} className="px-4 py-2.5 font-extrabold">
+                    <td key={sKey} className="px-4 py-2.5 font-extrabold">
                       <span>
                         {s.grade} 级 · {s.score.toFixed(1)} 分
                       </span>
@@ -251,7 +352,8 @@ export function ComparePage() {
               <tr>
                 <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">近 30 天在线 / 响应速度</td>
                 {stations.map((s) => {
-                  const meta = stationMeta.get(s.domain);
+                  const sKey = s.siteToken || s.domain;
+                  const meta = stationMeta.get(sKey);
                   const effMs = meta?.effectiveMs ?? null;
                   const isFastest = fastestMs != null && effMs === fastestMs;
                   const speedText =
@@ -261,7 +363,7 @@ export function ComparePage() {
                         ? fmtSecZh(effMs)
                         : "";
                   return (
-                    <td key={s.domain} className="px-4 py-2.5">
+                    <td key={sKey} className="px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-400">
                         <span>
                           {s.uptime_30d != null ? `${Math.round(s.uptime_30d)}%` : "—"}
@@ -281,9 +383,10 @@ export function ComparePage() {
               <tr>
                 <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">全站价格水平</td>
                 {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
                   const isCheapestOverall = cheapestOffPct != null && s.off_pct === cheapestOffPct;
                   return (
-                    <td key={s.domain} className="px-4 py-2.5">
+                    <td key={sKey} className="px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5 font-bold">
                         <span>{fmtDiscountZh(s.off_pct)}</span>
                         {isCheapestOverall && (
@@ -300,7 +403,7 @@ export function ComparePage() {
               <tr>
                 <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">是否支持免费试</td>
                 {stations.map((s) => (
-                  <td key={s.domain} className="px-4 py-2.5">
+                  <td key={s.siteToken || s.domain} className="px-4 py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {s.has_free ? (
                         <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -322,7 +425,7 @@ export function ComparePage() {
               <tr>
                 <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">热度 / 建站资历</td>
                 {stations.map((s) => (
-                  <td key={s.domain} className="px-4 py-2.5">
+                  <td key={s.siteToken || s.domain} className="px-4 py-2.5">
                     {s.traffic_rank ? `${fmtRank(s.traffic_rank)} · ` : ""}
                     {fmtAgeShort(s.domain_age_days)}
                   </td>
@@ -330,8 +433,10 @@ export function ComparePage() {
               </tr>
 
               {data.models.map((m) => {
+                const getCell = (st: CompareStationExt) =>
+                  data.matrix[m.slug]?.[st.siteToken || st.domain] ?? data.matrix[m.slug]?.[st.domain];
                 const rowPrices = stations
-                  .map((s) => data.matrix[m.slug]?.[s.domain]?.monthlyCny)
+                  .map((s) => getCell(s)?.monthlyCny)
                   .filter((v): v is number => v != null && Number.isFinite(v) && v >= 0);
                 const minRowPrice =
                   rowPrices.length >= 2 && Math.min(...rowPrices) < Math.max(...rowPrices)
@@ -346,11 +451,12 @@ export function ComparePage() {
                       </Link>
                     </td>
                     {stations.map((s) => {
-                      const cell = data.matrix[m.slug]?.[s.domain];
+                      const sKey = s.siteToken || s.domain;
+                      const cell = getCell(s);
                       const isRowCheapest =
                         minRowPrice != null && cell?.monthlyCny != null && cell.monthlyCny === minRowPrice;
                       return (
-                        <td key={s.domain} className="px-4 py-2.5">
+                        <td key={sKey} className="px-4 py-2.5">
                           {cell?.monthlyCny != null ? (
                             <div>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -379,27 +485,31 @@ export function ComparePage() {
 
               <tr className="bg-slate-50/50 dark:bg-slate-950/30">
                 <td className="py-3 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">去官网↗ / 开窗试水</td>
-                {stations.map((s) => (
-                  <td key={s.domain} className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={`https://${s.domain}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 whitespace-nowrap"
-                      >
-                        去官网↗ <ExternalLink className="h-3 w-3" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => appStore.openMiniBrowser(s.domain, s.name)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 whitespace-nowrap"
-                      >
-                        <Globe className="h-3 w-3" /> 站内开窗
-                      </button>
-                    </div>
-                  </td>
-                ))}
+                {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
+                  const isOpening = openingId === sKey;
+                  return (
+                    <td key={sKey} className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isOpening}
+                          onClick={() => void handleOutboundVisit(s)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {isOpening ? "跳转中…" : "去官网↗"} <ExternalLink className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => appStore.openMiniBrowser(sKey, s.name)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 whitespace-nowrap"
+                        >
+                          <Globe className="h-3 w-3" /> 站内开窗
+                        </button>
+                      </div>
+                    </td>
+                  );
+                })}
               </tr>
             </tbody>
           </table>

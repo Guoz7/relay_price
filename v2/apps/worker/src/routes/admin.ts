@@ -317,7 +317,8 @@ adminRoutes.use("/admin/*", async (c, next) => {
 
 adminRoutes.get("/admin/overview", async (c) => {
   const db = c.env.DB;
-  const [stRow, mdlRow, anomRow, govRow, metaRes] = await Promise.all([
+  const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [stRow, mdlRow, anomRow, govRow, clicksRow, metaRes] = await Promise.all([
     db
       .prepare(
         `SELECT
@@ -349,6 +350,11 @@ adminRoutes.get("/admin/overview", async (c) => {
       .first<{ governance_overrides: number; unbound_mirrors: number }>()
       .catch(() => ({ governance_overrides: 0, unbound_mirrors: 0 })),
     db
+      .prepare("SELECT COUNT(*) AS cnt FROM outbound_clicks WHERE created_at >= ?")
+      .bind(since24hIso)
+      .first<{ cnt: number }>()
+      .catch(() => ({ cnt: 0 })),
+    db
       .prepare("SELECT key, value FROM meta WHERE key IN ('last_ingest_at', 'data_version')")
       .all<{ key: string; value: string }>(),
   ]);
@@ -367,6 +373,7 @@ adminRoutes.get("/admin/overview", async (c) => {
       anomalyQuotes: anomRow?.cnt ?? 0,
       governanceOverrides: govRow?.governance_overrides ?? 0,
       unboundMirrors: govRow?.unbound_mirrors ?? 0,
+      clicks24h: clicksRow?.cnt ?? 0,
     },
     lastIngestAt: metaMap.get("last_ingest_at") ?? null,
     dataVersion: metaMap.get("data_version") ?? null,

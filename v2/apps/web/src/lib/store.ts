@@ -8,6 +8,10 @@ import {
   authRegister,
   authSyncVault,
   type AuthUserProfile,
+  getCachedReveal,
+  isMaskedDomain,
+  revealSite,
+  type RevealSiteResponse,
 } from "./api";
 import {
   cacheVaultKeyInSession,
@@ -97,6 +101,13 @@ export interface MonitorEvent {
 export interface OpenSiteTab {
   domain: string;
   name: string;
+  siteToken?: string;
+  goUrl?: string;
+  goRegisterUrl?: string;
+  goTokenUrl?: string;
+  revealedAt?: number;
+  revealing?: boolean;
+  revealError?: string;
   paused?: boolean;
   addedAt: number;
 }
@@ -125,9 +136,19 @@ interface AppLocalState {
   workspaceOpen: boolean;
   workspaceLayout: WorkspaceLayout;
   localCaptures: LocalCapture[];
-  keyTester: { domain: string; name: string; baseUrl?: string } | null;
+  keyTester: {
+    domain: string;
+    name: string;
+    baseUrl?: string;
+    siteToken?: string;
+    revealing?: boolean;
+    revealError?: string;
+  } | null;
   realShowcase: RealShowcaseRequest | null;
   cmdOpen: boolean;
+  companionExtVersion: string | null;
+  extInstallModalOpen: boolean;
+  siteTokenMap: Record<string, string>;
   authUser: AuthUserProfile | null;
   authToken: string | null;
   authUnlocked: boolean;
@@ -271,6 +292,9 @@ let state: AppLocalState = {
   keyTester: null,
   realShowcase: null,
   cmdOpen: false,
+  companionExtVersion: null,
+  extInstallModalOpen: false,
+  siteTokenMap: {},
   authUser: readLs<AuthUserProfile | null>(LS_USER, null),
   authToken: (() => {
     try {
@@ -402,6 +426,295 @@ function resetAuthSessionState(clearLocal: boolean) {
   emit();
 }
 
+function normalizeSiteId(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.startsWith("rp_") ? trimmed : trimmed.toLowerCase();
+}
+
+function isOpaqueOrMaskedSiteId(raw: string): boolean {
+  const s = raw.trim();
+  return s.startsWith("rp_") || isMaskedDomain(s);
+}
+
+function isValidSiteInput(raw: string): boolean {
+  const s = raw.trim();
+  return Boolean(s && (s.startsWith("rp_") || s.includes(".")));
+}
+
+function sanitizeBaseUrl(baseUrl: string | undefined, resolvedDomain: string): string | undefined {
+  if (!baseUrl) return undefined;
+  const trimmed = baseUrl.trim();
+  if (!trimmed || trimmed.includes("*") || /\brp_/.test(trimmed)) {
+    return !isOpaqueOrMaskedSiteId(resolvedDomain) ? `https://${resolvedDomain}` : undefined;
+  }
+  return trimmed;
+}
+
+function resolveSiteTargetSync(
+  rawDomainOrToken: string,
+  explicitSiteToken?: string,
+): {
+  domain: string;
+  siteToken?: string;
+  cached: RevealSiteResponse | null;
+  needsReveal: boolean;
+} {
+  const normDom = normalizeSiteId(rawDomainOrToken);
+  const cleanTok = explicitSiteToken?.trim() || (normDom.startsWith("rp_") ? normDom : undefined);
+
+  if (normDom && !isOpaqueOrMaskedSiteId(normDom)) {
+    const cached = getCachedReveal(cleanTok || normDom) || getCachedReveal(normDom);
+    return {
+      domain: normDom,
+      siteToken: cleanTok || cached?.siteToken,
+      cached,
+      needsReveal: false,
+    };
+  }
+
+  const lookupKeys = [cleanTok, normDom].filter((k): k is string => Boolean(k));
+  for (const key of lookupKeys) {
+    const cached = getCachedReveal(key);
+    if (cached?.domain && !isOpaqueOrMaskedSiteId(cached.domain)) {
+      return {
+        domain: cached.domain.trim().toLowerCase(),
+        siteToken: cached.siteToken || cleanTok,
+        cached,
+        needsReveal: false,
+      };
+    }
+    const mapped = state.siteTokenMap[key];
+    if (mapped && !isOpaqueOrMaskedSiteId(mapped)) {
+      return {
+        domain: mapped,
+        siteToken: cleanTok,
+        cached: getCachedReveal(mapped),
+        needsReveal: false,
+      };
+    }
+  }
+
+  const fallbackId = cleanTok || normDom;
+  return {
+    domain: fallbackId,
+    siteToken: cleanTok,
+    cached: null,
+    needsReveal: Boolean(fallbackId),
+  };
+}
+
+const inflightReveals = new Map<string, Promise<RevealSiteResponse | null>>();
+
+function applyRevealToPendingState(lookupKey: string, res: RevealSiteResponse) {
+  const realDom = res.domain.trim().toLowerCase();
+  const nextMap: Record<string, string> = { ...state.siteTokenMap };
+  if (realDom && !isOpaqueOrMaskedSiteId(realDom)) {
+    nextMap[lookupKey] = realDom;
+    if (res.siteToken) nextMap[res.siteToken] = realDom;
+  }
+  const now = Date.now();
+
+  let changed = false;
+  const seen = new Set<string>();
+  const nextTabs: OpenSiteTab[] = [];
+  for (const t of state.workspaceTabs) {
+    const matches =
+      t.domain === lookupKey || t.siteToken === lookupKey || (res.siteToken && t.siteToken === res.siteToken);
+    if (matches) {
+      changed = true;
+      if (!seen.has(realDom)) {
+        seen.add(realDom);
+        nextTabs.push({
+          ...t,
+          domain: realDom,
+          name: t.name === lookupKey || isOpaqueOrMaskedSiteId(t.name) ? realDom : t.name,
+          siteToken: res.siteToken || t.siteToken || (lookupKey.startsWith("rp_") ? lookupKey : undefined),
+          goUrl: res.goUrl,
+          goRegisterUrl: res.goRegisterUrl,
+          goTokenUrl: res.goTokenUrl,
+          revealedAt: now,
+          revealing: false,
+          revealError: undefined,
+        });
+      }
+    } else if (!seen.has(t.domain)) {
+      seen.add(t.domain);
+      nextTabs.push(t);
+    }
+  }
+
+  let nextActive = state.workspaceActive;
+  if (nextActive === lookupKey) {
+    nextActive = realDom;
+    changed = true;
+  }
+
+  let nextKeyTester = state.keyTester;
+  if (
+    nextKeyTester &&
+    (nextKeyTester.domain === lookupKey ||
+      nextKeyTester.siteToken === lookupKey ||
+      (res.siteToken && nextKeyTester.siteToken === res.siteToken))
+  ) {
+    nextKeyTester = {
+      ...nextKeyTester,
+      domain: realDom,
+      name: nextKeyTester.name === lookupKey || isOpaqueOrMaskedSiteId(nextKeyTester.name) ? realDom : nextKeyTester.name,
+      baseUrl: res.baseUrl || `https://${realDom}`,
+      siteToken: res.siteToken || nextKeyTester.siteToken,
+      revealing: false,
+      revealError: undefined,
+    };
+    changed = true;
+  }
+
+  let nextShowcase = state.realShowcase;
+  if (nextShowcase && nextShowcase.sites.some((s) => s.domain === lookupKey)) {
+    nextShowcase = {
+      ...nextShowcase,
+      sites: nextShowcase.sites.map((s) =>
+        s.domain === lookupKey
+          ? {
+              domain: realDom,
+              name: s.name === lookupKey || isOpaqueOrMaskedSiteId(s.name) ? realDom : s.name,
+            }
+          : s,
+      ),
+    };
+    changed = true;
+  }
+
+  state = {
+    ...state,
+    siteTokenMap: nextMap,
+    workspaceTabs: changed ? nextTabs : state.workspaceTabs,
+    workspaceActive: nextActive,
+    keyTester: nextKeyTester,
+    realShowcase: nextShowcase,
+  };
+  emit();
+}
+
+function applyRevealErrorToPendingState(lookupKey: string, errMsg: string) {
+  let changed = false;
+  const nextTabs = state.workspaceTabs.map((t) => {
+    if (t.domain === lookupKey || t.siteToken === lookupKey) {
+      changed = true;
+      return { ...t, revealing: false, revealError: errMsg };
+    }
+    return t;
+  });
+  let nextKeyTester = state.keyTester;
+  if (nextKeyTester && (nextKeyTester.domain === lookupKey || nextKeyTester.siteToken === lookupKey)) {
+    nextKeyTester = { ...nextKeyTester, revealing: false, revealError: errMsg };
+    changed = true;
+  }
+  if (changed) {
+    state = { ...state, workspaceTabs: nextTabs, keyTester: nextKeyTester };
+    emit();
+  }
+}
+
+function triggerBackgroundReveal(lookupKey: string) {
+  const cleanKey = normalizeSiteId(lookupKey);
+  if (!cleanKey || !isOpaqueOrMaskedSiteId(cleanKey)) return;
+  if (inflightReveals.has(cleanKey)) return;
+  const p = revealSite(cleanKey, "open_window")
+    .then((res) => {
+      applyRevealToPendingState(cleanKey, res);
+      return res;
+    })
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : "安全解锁站点地址失败";
+      applyRevealErrorToPendingState(cleanKey, msg);
+      return null;
+    })
+    .finally(() => {
+      inflightReveals.delete(cleanKey);
+    });
+  inflightReveals.set(cleanKey, p);
+}
+
+function upsertWorkspaceTabAndOpen(
+  rawDomainOrToken: string,
+  name: string,
+  opts: { focus: boolean; open: boolean; unpause: boolean; siteToken?: string },
+) {
+  const resolved = resolveSiteTargetSync(rawDomainOrToken, opts.siteToken);
+  if (!resolved.domain || !isValidSiteInput(resolved.domain)) return;
+
+  const nextTokenMap =
+    !resolved.needsReveal && resolved.siteToken && !isOpaqueOrMaskedSiteId(resolved.domain)
+      ? { ...state.siteTokenMap, [resolved.siteToken]: resolved.domain }
+      : state.siteTokenMap;
+
+  const existing = state.workspaceTabs.find(
+    (t) =>
+      t.domain === resolved.domain ||
+      (resolved.siteToken && t.siteToken === resolved.siteToken),
+  );
+  const now = Date.now();
+  const cleanName = (name || resolved.domain).trim();
+  const tabUpdate: Partial<OpenSiteTab> = {
+    domain: resolved.domain,
+    siteToken: resolved.siteToken || existing?.siteToken,
+    goUrl: resolved.cached?.goUrl ?? existing?.goUrl,
+    goRegisterUrl: resolved.cached?.goRegisterUrl ?? existing?.goRegisterUrl,
+    goTokenUrl: resolved.cached?.goTokenUrl ?? existing?.goTokenUrl,
+    revealedAt: resolved.cached ? now : existing?.revealedAt,
+    revealing: resolved.needsReveal,
+    revealError: resolved.needsReveal ? undefined : existing?.revealError,
+  };
+
+  const nextTabs = existing
+    ? state.workspaceTabs.map((t) =>
+        t === existing
+          ? {
+              ...t,
+              ...tabUpdate,
+              paused: opts.unpause ? false : t.paused,
+            }
+          : t,
+      )
+    : [
+        ...state.workspaceTabs,
+        {
+          domain: resolved.domain,
+          name: cleanName,
+          siteToken: resolved.siteToken,
+          goUrl: resolved.cached?.goUrl,
+          goRegisterUrl: resolved.cached?.goRegisterUrl,
+          goTokenUrl: resolved.cached?.goTokenUrl,
+          revealedAt: resolved.cached ? now : undefined,
+          revealing: resolved.needsReveal,
+          paused: false,
+          addedAt: now,
+        },
+      ].slice(-6);
+
+  const shouldSplit2 =
+    !existing &&
+    nextTabs.length >= 2 &&
+    state.workspaceLayout === "single" &&
+    (opts.open ? (state.workspaceOpen || nextTabs.length === 2) : false);
+
+  const nextLayout: WorkspaceLayout = shouldSplit2 ? "split2" : state.workspaceLayout;
+
+  state = {
+    ...state,
+    siteTokenMap: nextTokenMap,
+    workspaceTabs: nextTabs,
+    workspaceActive: opts.focus || !state.workspaceActive ? resolved.domain : state.workspaceActive,
+    workspaceOpen: opts.open ? true : state.workspaceOpen,
+    workspaceLayout: nextLayout,
+  };
+  emit();
+
+  if (resolved.needsReveal) {
+    triggerBackgroundReveal(resolved.domain);
+  }
+}
+
 export const appStore = {
   subscribe(listener: () => void) {
     listeners.add(listener);
@@ -410,9 +723,42 @@ export const appStore = {
   getSnapshot(): AppLocalState {
     return state;
   },
+  setCompanionExtVersion(v: string | null) {
+    const next = v && v.trim() ? v.trim() : null;
+    if (state.companionExtVersion === next) return;
+    state = { ...state, companionExtVersion: next };
+    emit();
+  },
+  setExtInstallModalOpen(open: boolean) {
+    if (state.extInstallModalOpen === open) return;
+    state = { ...state, extInstallModalOpen: open };
+    emit();
+  },
+  rememberSiteToken(tokenOrMasked: string, realDomain: string) {
+    const key = normalizeSiteId(tokenOrMasked);
+    const val = realDomain.trim().toLowerCase();
+    if (!key || !val || isOpaqueOrMaskedSiteId(val) || state.siteTokenMap[key] === val) return;
+    state = { ...state, siteTokenMap: { ...state.siteTokenMap, [key]: val } };
+    emit();
+  },
   toggleCompare(domain: string) {
-    const exists = state.compare.includes(domain);
-    const next = exists ? state.compare.filter((d) => d !== domain) : [...state.compare, domain].slice(0, 4);
+    const norm = normalizeSiteId(domain);
+    if (!norm) return;
+    const resolved = state.siteTokenMap[norm];
+    const exists = state.compare.includes(norm);
+    const aliasMatch = exists
+      ? null
+      : state.compare.find((item) => {
+          const mapped = state.siteTokenMap[item];
+          if (mapped && mapped === norm) return true;
+          if (resolved && (item === resolved || (mapped && mapped === resolved))) return true;
+          return false;
+        });
+    const next = exists
+      ? state.compare.filter((d) => d !== norm)
+      : aliasMatch
+        ? state.compare.filter((d) => d !== aliasMatch)
+        : [...state.compare, norm].slice(0, 4);
     state = { ...state, compare: next };
     persist();
     emit();
@@ -422,56 +768,73 @@ export const appStore = {
     persist();
     emit();
   },
-  openMiniBrowser(domain: string, name: string) {
-    const exists = state.workspaceTabs.some((t) => t.domain === domain);
-    const nextTabs = exists
-      ? state.workspaceTabs.map((t) => (t.domain === domain ? { ...t, paused: false } : t))
-      : [...state.workspaceTabs, { domain, name, paused: false, addedAt: Date.now() }].slice(-6);
-    const nextLayout: WorkspaceLayout =
-      !exists && state.workspaceOpen && nextTabs.length === 2 && state.workspaceLayout === "single"
-        ? "split2"
-        : state.workspaceLayout;
-    state = {
-      ...state,
-      workspaceTabs: nextTabs,
-      workspaceActive: domain,
-      workspaceOpen: true,
-      workspaceLayout: nextLayout,
-    };
-    emit();
+  openMiniBrowser(domain: string, name: string, siteToken?: string) {
+    upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken });
   },
-  openMultiWorkspace(sites: Array<{ domain: string; name: string }>, layout?: WorkspaceLayout) {
-    const clean = sites
-      .map((s) => ({
-        domain: s.domain.trim().toLowerCase(),
-        name: (s.name || s.domain).trim(),
-      }))
-      .filter((s) => s.domain.includes("."))
-      .slice(0, 6);
-    if (clean.length === 0) return;
+  openMultiWorkspace(sites: Array<{ domain: string; name: string; siteToken?: string }>, layout?: WorkspaceLayout) {
     const now = Date.now();
-    const nextTabs: OpenSiteTab[] = clean.map((s, idx) => ({
-      domain: s.domain,
-      name: s.name,
-      paused: false,
-      addedAt: now + idx,
-    }));
+    const seen = new Set<string>();
+    const nextTabs: OpenSiteTab[] = [];
+    const nextTokenMap = { ...state.siteTokenMap };
+    const revealQueue: string[] = [];
+
+    for (const s of sites) {
+      if (!isValidSiteInput(s.domain) && !(s.siteToken && s.siteToken.startsWith("rp_"))) continue;
+      const resolved = resolveSiteTargetSync(s.domain, s.siteToken);
+      if (!resolved.domain || seen.has(resolved.domain)) continue;
+      seen.add(resolved.domain);
+      if (!resolved.needsReveal && resolved.siteToken && !isOpaqueOrMaskedSiteId(resolved.domain)) {
+        nextTokenMap[resolved.siteToken] = resolved.domain;
+      }
+      nextTabs.push({
+        domain: resolved.domain,
+        name: (s.name || resolved.domain).trim(),
+        siteToken: resolved.siteToken,
+        goUrl: resolved.cached?.goUrl,
+        goRegisterUrl: resolved.cached?.goRegisterUrl,
+        goTokenUrl: resolved.cached?.goTokenUrl,
+        revealedAt: resolved.cached ? now : undefined,
+        revealing: resolved.needsReveal,
+        paused: false,
+        addedAt: now + nextTabs.length,
+      });
+      if (resolved.needsReveal) revealQueue.push(resolved.domain);
+      if (nextTabs.length >= 6) break;
+    }
+
+    if (nextTabs.length === 0) return;
     const targetLayout: WorkspaceLayout =
       layout ?? (nextTabs.length >= 3 ? "grid4" : nextTabs.length === 2 ? "split2" : "single");
     state = {
       ...state,
+      siteTokenMap: nextTokenMap,
       workspaceTabs: nextTabs,
       workspaceActive: nextTabs[0]?.domain ?? null,
       workspaceOpen: true,
       workspaceLayout: targetLayout,
     };
     emit();
+
+    for (const key of revealQueue) {
+      triggerBackgroundReveal(key);
+    }
   },
   openRealShowcase(req: RealShowcaseRequest) {
-    const clean = (req.sites || [])
-      .map((s) => ({ domain: s.domain.trim().toLowerCase(), name: (s.name || s.domain).trim() }))
-      .filter((s) => s.domain.includes("."))
-      .slice(0, 4);
+    const revealQueue: string[] = [];
+    const seen = new Set<string>();
+    const clean: Array<{ domain: string; name: string }> = [];
+    for (const s of req.sites || []) {
+      if (!isValidSiteInput(s.domain)) continue;
+      const resolved = resolveSiteTargetSync(s.domain);
+      if (!resolved.domain || seen.has(resolved.domain)) continue;
+      seen.add(resolved.domain);
+      clean.push({
+        domain: resolved.domain,
+        name: (s.name || resolved.domain).trim(),
+      });
+      if (resolved.needsReveal) revealQueue.push(resolved.domain);
+      if (clean.length >= 4) break;
+    }
     state = {
       ...state,
       realShowcase: {
@@ -482,26 +845,16 @@ export const appStore = {
       },
     };
     emit();
+    for (const key of revealQueue) {
+      triggerBackgroundReveal(key);
+    }
   },
   closeRealShowcase() {
     state = { ...state, realShowcase: null };
     emit();
   },
-  addWorkspaceTab(domain: string, name: string, focusAndOpen = false) {
-    const exists = state.workspaceTabs.some((t) => t.domain === domain);
-    const nextTabs = exists
-      ? state.workspaceTabs
-      : [...state.workspaceTabs, { domain, name, paused: false, addedAt: Date.now() }].slice(-6);
-    const nextLayout: WorkspaceLayout =
-      nextTabs.length >= 2 && state.workspaceLayout === "single" && focusAndOpen ? "split2" : state.workspaceLayout;
-    state = {
-      ...state,
-      workspaceTabs: nextTabs,
-      workspaceActive: focusAndOpen || !state.workspaceActive ? domain : state.workspaceActive,
-      workspaceOpen: focusAndOpen ? true : state.workspaceOpen,
-      workspaceLayout: nextLayout,
-    };
-    emit();
+  addWorkspaceTab(domain: string, name: string, focusAndOpen = false, siteToken?: string) {
+    upsertWorkspaceTabAndOpen(domain, name, { focus: focusAndOpen, open: focusAndOpen, unpause: false, siteToken });
   },
   focusWorkspaceTab(domain: string) {
     state = { ...state, workspaceActive: domain, workspaceOpen: true };
@@ -564,8 +917,28 @@ export const appStore = {
     emit();
   },
   openKeyTester(domain: string, name: string, baseUrl?: string) {
-    state = { ...state, keyTester: { domain, name, baseUrl } };
+    const resolved = resolveSiteTargetSync(domain);
+    const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
+    const nextMap =
+      !resolved.needsReveal && resolved.siteToken && !isOpaqueOrMaskedSiteId(resolved.domain)
+        ? { ...state.siteTokenMap, [resolved.siteToken]: resolved.domain }
+        : state.siteTokenMap;
+    state = {
+      ...state,
+      siteTokenMap: nextMap,
+      keyTester: {
+        domain: resolved.domain,
+        name: (name || resolved.domain).trim(),
+        baseUrl: resolved.needsReveal ? undefined : cleanBase,
+        siteToken: resolved.siteToken,
+        revealing: resolved.needsReveal,
+        revealError: undefined,
+      },
+    };
     emit();
+    if (resolved.needsReveal) {
+      triggerBackgroundReveal(resolved.domain);
+    }
   },
   closeKeyTester() {
     state = { ...state, keyTester: null };
@@ -635,13 +1008,22 @@ export const appStore = {
    * Provisions/records a batch of target relay sites under the user's unified email & password
    * so RelayPrice manages all their accounts & site passwords from the moment they open registration.
    */
-  batchProvisionSites(sites: Array<{ domain: string; name: string }>) {
+  batchProvisionSites(sites: Array<{ domain: string; name: string; siteToken?: string }>) {
     const prof = state.unifiedProfile;
     const now = new Date().toISOString();
     const byDom = new Map(state.vault.map((v) => [v.domain, v]));
+    const nextTokenMap = { ...state.siteTokenMap };
+    const asyncPending: Array<{ rawKey: string; name: string }> = [];
+
     for (const s of sites) {
-      const dom = s.domain.trim().toLowerCase();
-      if (!dom.includes(".")) continue;
+      const resolved = resolveSiteTargetSync(s.domain, s.siteToken);
+      if (resolved.needsReveal) {
+        asyncPending.push({ rawKey: resolved.domain, name: s.name });
+        continue;
+      }
+      const dom = resolved.domain;
+      if (!dom.includes(".") || isOpaqueOrMaskedSiteId(dom)) continue;
+      if (resolved.siteToken) nextTokenMap[resolved.siteToken] = dom;
       const prev = byDom.get(dom);
       const isDetached = prev?.detachUnified === true;
       const sitePwd = resolveManagedSitePassword(prof, dom);
@@ -666,6 +1048,7 @@ export const appStore = {
     }
     state = {
       ...state,
+      siteTokenMap: nextTokenMap,
       vault: Array.from(byDom.values())
         .sort((a, b) => (Date.parse(b.savedAt || "") || 0) - (Date.parse(a.savedAt || "") || 0))
         .slice(0, 100),
@@ -673,6 +1056,21 @@ export const appStore = {
     persist();
     emit();
     scheduleCloudSync();
+
+    if (asyncPending.length > 0) {
+      void Promise.all(
+        asyncPending.map((item) =>
+          revealSite(item.rawKey, "register")
+            .then((rev) => ({ domain: rev.domain, name: item.name, siteToken: rev.siteToken }))
+            .catch(() => null),
+        ),
+      ).then((results) => {
+        const ready = results.filter((r): r is { domain: string; name: string; siteToken: string } => Boolean(r));
+        if (ready.length > 0) {
+          appStore.batchProvisionSites(ready);
+        }
+      });
+    }
   },
 
   /**
@@ -813,13 +1211,33 @@ export const appStore = {
 
   // --- Used Sites, Accounts & Multi-Key Vault Operations ---
   upsertVault(entry: Omit<VaultEntry, "savedAt">) {
-    const dom = entry.domain.trim().toLowerCase();
+    const resolved = resolveSiteTargetSync(entry.domain);
+    if (resolved.needsReveal) {
+      void revealSite(resolved.domain, "register")
+        .then((rev) => {
+          const realDom = rev.domain.trim().toLowerCase();
+          if (!realDom || isOpaqueOrMaskedSiteId(realDom)) return;
+          appStore.rememberSiteToken(resolved.domain, realDom);
+          appStore.upsertVault({
+            ...entry,
+            domain: realDom,
+            baseUrl: sanitizeBaseUrl(entry.baseUrl, realDom) || `https://${realDom}`,
+          });
+        })
+        .catch(() => {
+          // ignore reveal failures for unresolvable masked entries
+        });
+      return;
+    }
+    const dom = resolved.domain.trim().toLowerCase();
+    if (!dom || !dom.includes(".") || isOpaqueOrMaskedSiteId(dom)) return;
     const prev = state.vault.find((x) => x.domain === dom);
     const rest = state.vault.filter((x) => x.domain !== dom);
     const merged = normalizeVaultEntry({
       ...prev,
       ...entry,
       domain: dom,
+      baseUrl: sanitizeBaseUrl(entry.baseUrl, dom) || prev?.baseUrl || `https://${dom}`,
       keys: entry.keys !== undefined ? entry.keys : prev?.keys,
       lastTest: entry.lastTest !== undefined ? entry.lastTest : prev?.lastTest ?? null,
       savedAt: new Date().toISOString(),
@@ -828,6 +1246,44 @@ export const appStore = {
     persist();
     emit();
     scheduleCloudSync();
+  },
+
+  addVaultSite(
+    domain: string,
+    name: string,
+    extra?: Partial<Omit<VaultEntry, "domain" | "name" | "savedAt">>,
+  ) {
+    const prof = state.unifiedProfile;
+    const resolved = resolveSiteTargetSync(domain);
+    const saveForDomain = (realDom: string) => {
+      const cleanDom = realDom.trim().toLowerCase();
+      if (!cleanDom.includes(".") || isOpaqueOrMaskedSiteId(cleanDom)) return;
+      appStore.upsertVault({
+        domain: cleanDom,
+        name: (name || cleanDom).trim(),
+        baseUrl: `https://${cleanDom}`,
+        apiKey: "",
+        note: "",
+        status: "registered",
+        loginMethod: "email",
+        accountEmail: prof.email.trim() || prof.username.trim() || undefined,
+        accountUsername: prof.username.trim() || undefined,
+        accountSecret: resolveManagedSitePassword(prof, cleanDom) || undefined,
+        ...extra,
+      });
+    };
+    if (resolved.needsReveal) {
+      void revealSite(resolved.domain, "register")
+        .then((rev) => {
+          appStore.rememberSiteToken(resolved.domain, rev.domain);
+          saveForDomain(rev.domain);
+        })
+        .catch(() => {
+          // ignore
+        });
+      return;
+    }
+    saveForDomain(resolved.domain);
   },
 
   addKeyToSite(domain: string, name: string, keyItem: Omit<VaultKeyItem, "id" | "createdAt">) {

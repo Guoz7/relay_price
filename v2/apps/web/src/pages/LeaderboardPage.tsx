@@ -24,7 +24,14 @@ import {
   X,
 } from "lucide-react";
 import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, stationMonogram } from "@relay/shared";
-import { fetchLeaderboard, type LeaderboardQuote, type LeaderboardRow } from "../lib/api";
+import {
+  ApiError,
+  fetchLeaderboard,
+  getCachedReveal,
+  isMaskedDomain,
+  type LeaderboardQuote,
+  type LeaderboardRow,
+} from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { ReviewDrawer } from "../components/ReviewDrawer";
 import { getUnifiedRating } from "../components/StationIdentity";
@@ -575,8 +582,40 @@ function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?:
   );
 }
 
+function LeaderboardPaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl border border-blue-200/85 bg-gradient-to-b from-blue-50/75 via-white to-white p-6 text-center shadow-xs dark:border-blue-900/60 dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900">
+      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100/90 text-blue-600 dark:bg-blue-950/80 dark:text-blue-300">
+        <ShieldCheck className="h-5 w-5" />
+      </div>
+      <h3 className="mt-3 text-[15px] font-bold text-slate-900 dark:text-white">
+        已展示前 100+ 精选结果（防批量抓库保护）
+      </h3>
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+        普通选站建议直接在上方输入站名关键词或价格上限精准定位；或免费登录账号立即解锁全库无限制翻页。
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          onClick={onResetPage}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3.5 w-3.5" /> 返回第 1 页
+        </button>
+        <button
+          type="button"
+          onClick={() => appStore.setAuthModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+        >
+          免费登录解锁全库
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function LeaderboardPage() {
-  const { compare, workspaceTabs } = useAppStore();
+  const { compare, workspaceTabs, authToken, siteTokenMap } = useAppStore();
   const [, setLocation] = useLocation();
   const searchStr = useSearch();
 
@@ -628,7 +667,7 @@ export function LeaderboardPage() {
 
   const isPriceTier = tier === "priced" || tier === "verified";
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isError, error } = useQuery({
     queryKey: [
       "leaderboard",
       tier,
@@ -645,6 +684,7 @@ export function LeaderboardPage() {
       isPriceTier ? onlyCache : false,
       dq,
       page,
+      Boolean(authToken),
     ],
     queryFn: () =>
       fetchLeaderboard({
@@ -665,7 +705,21 @@ export function LeaderboardPage() {
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    retry: (count, err) =>
+      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
+      count < 2,
   });
+
+  const isPaginationLimit = isError && error instanceof ApiError && error.code === "pagination_limit";
+
+  const toggleRowCompare = (row: LeaderboardRow) => {
+    const siteId = row.siteToken || row.domain;
+    if (!compare.includes(siteId) && compare.includes(row.domain)) {
+      appStore.toggleCompare(row.domain);
+    } else {
+      appStore.toggleCompare(siteId);
+    }
+  };
 
   const reset = () => setPage(1);
 
@@ -700,11 +754,20 @@ export function LeaderboardPage() {
 
   const quickTargetSites =
     compare.length >= 2
-      ? compare.slice(0, 4).map((d) => {
-          const hit = data?.rows.find((r) => r.domain === d);
-          return { domain: d, name: hit?.name || d };
+      ? compare.slice(0, 4).map((id) => {
+          const hit = data?.rows.find((r) => r.siteToken === id || r.domain === id);
+          return { domain: hit?.siteToken || id, name: hit?.name || id };
         })
-      : (data?.rows ?? []).slice(0, 4).map((r) => ({ domain: r.domain, name: r.name }));
+      : (data?.rows ?? []).slice(0, 4).map((r) => ({ domain: r.siteToken || r.domain, name: r.name }));
+
+  const quickShowcaseSites =
+    compare.length >= 2
+      ? compare.slice(0, 4).map((id) => {
+          const hit = data?.rows.find((r) => r.siteToken === id || r.domain === id);
+          const dom = hit?.domainMasked || hit?.domain || (id.includes(".") ? id : `${id.slice(0, 10)}.relay`);
+          return { domain: dom, name: hit?.name || dom };
+        })
+      : (data?.rows ?? []).slice(0, 4).map((r) => ({ domain: r.domainMasked || r.domain, name: r.name }));
 
   const quickLabelPrefix = compare.length >= 2 ? `已选 ${quickTargetSites.length} 站` : `当前榜前 ${quickTargetSites.length} 站`;
 
@@ -1192,11 +1255,11 @@ export function LeaderboardPage() {
                     type="button"
                     onClick={() =>
                       appStore.openRealShowcase({
-                        sites: quickTargetSites,
+                        sites: quickShowcaseSites,
                         style: "frame",
                         caption:
                           compare.length >= 2
-                            ? `实机对比 ${quickTargetSites.length} 家 AI 中转站`
+                            ? `实机对比 ${quickShowcaseSites.length} 家 AI 中转站`
                             : "RelayPrice 实时榜单 · 实机比价展示",
                       })
                     }
@@ -1360,7 +1423,18 @@ export function LeaderboardPage() {
                   </td>
                 </tr>
               )}
-              {!isLoading && data?.rows.length === 0 && (
+              {isError && (
+                <tr>
+                  <td colSpan={7} className={isPaginationLimit ? "p-4 sm:p-6" : "py-12 text-center text-sm text-rose-600"}>
+                    {isPaginationLimit ? (
+                      <LeaderboardPaginationLimitCard onResetPage={reset} />
+                    ) : (
+                      <>加载失败：{error instanceof Error ? error.message : "未知错误"}</>
+                    )}
+                  </td>
+                </tr>
+              )}
+              {!isLoading && !isError && data?.rows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-slate-400">
                     <div>当前筛选条件下暂无匹配站点，试试放宽价格上限或筛选条件。</div>
@@ -1376,9 +1450,27 @@ export function LeaderboardPage() {
                   </td>
                 </tr>
               )}
-              {data?.rows.map((row) => {
-                const isCmp = compare.includes(row.domain);
-                const delta = localReviewDelta[row.domain];
+              {!isError && data?.rows.map((row) => {
+                const siteId = row.siteToken || row.domain;
+                const displayDomain = row.domainMasked || row.domain;
+                const detailHref = row.siteToken
+                  ? `/s/${encodeURIComponent(row.siteToken)}`
+                  : `/site/${encodeURIComponent(row.domain)}`;
+                const masked = isMaskedDomain(displayDomain);
+                const mappedDom = siteTokenMap[siteId];
+                const isCmp =
+                  compare.includes(siteId) ||
+                  compare.includes(row.domain) ||
+                  Boolean(mappedDom && compare.includes(mappedDom));
+                const cachedRev = getCachedReveal(siteId);
+                const isObserving = workspaceTabs.some(
+                  (t) =>
+                    t.domain === siteId ||
+                    t.domain === row.domain ||
+                    (mappedDom != null && t.domain === mappedDom) ||
+                    (cachedRev != null && t.domain === cachedRev.domain),
+                );
+                const delta = localReviewDelta[siteId] ?? localReviewDelta[row.domain];
                 const rvCnt = row.reviewCount + (delta?.countAdd ?? 0);
                 const rvAvg =
                   rvCnt > 0
@@ -1387,7 +1479,7 @@ export function LeaderboardPage() {
                       ) / 10
                     : null;
                 return (
-                  <tr key={row.domain} className="transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35">
+                  <tr key={siteId} className="transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35">
                     {/* Col 1: Station + Model Count + Inline Reviews */}
                     <td className={isCompact ? "py-2 pl-4 pr-2.5 max-w-[265px]" : "py-4 pl-5 pr-3 max-w-[270px]"}>
                       <div className={`flex min-w-0 ${isCompact ? "items-center gap-2.5" : "items-start gap-3"}`}>
@@ -1402,17 +1494,17 @@ export function LeaderboardPage() {
                                 : "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
                           }`}
                         >
-                          {stationMonogram(row.name, row.domain)}
+                          {stationMonogram(row.name, displayDomain)}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <Link
-                              href={`/site/${encodeURIComponent(row.domain)}`}
+                              href={detailHref}
                               className={`truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400 ${
                                 isCompact ? "text-[13.5px] leading-tight" : "text-[15px] leading-snug"
                               }`}
                             >
-                              {row.name || row.domain}
+                              {row.name || displayDomain}
                             </Link>
                             {tier === "gateway" && (
                               <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
@@ -1445,11 +1537,20 @@ export function LeaderboardPage() {
                             )}
                           </div>
                           <div
-                            className={`flex flex-wrap items-center gap-x-1.5 gap-y-0 text-slate-500 ${
+                            className={`flex flex-wrap items-center gap-x-1 gap-y-0 text-slate-500 ${
                               isCompact ? "mt-0.5 text-[11.5px] leading-tight" : "mt-1 text-[12px]"
                             }`}
                           >
-                            <span className="font-mono truncate max-w-[130px]">{row.domain}</span>
+                            <span className="font-mono truncate max-w-[122px]">{displayDomain}</span>
+                            {masked && (
+                              <span
+                                className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
+                                title="域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址"
+                                aria-label="域名已防搬运脱敏"
+                              >
+                                <ShieldCheck className="h-3 w-3" />
+                              </span>
+                            )}
                             {row.modelCount > 0 && (
                               <>
                                 <span className="text-slate-300">·</span>
@@ -1461,7 +1562,7 @@ export function LeaderboardPage() {
                             <span className="text-slate-300">·</span>
                             <button
                               type="button"
-                              onClick={() => setReviewTarget({ domain: row.domain, name: row.name || row.domain })}
+                              onClick={() => setReviewTarget({ domain: siteId, name: row.name || displayDomain })}
                               className={`inline-flex items-center gap-0.5 transition-colors ${
                                 rvCnt > 0
                                   ? "font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400"
@@ -1511,7 +1612,7 @@ export function LeaderboardPage() {
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => appStore.openMiniBrowser(row.domain, row.name || row.domain)}
+                            onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
                             className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 ${
                               isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                             }`}
@@ -1520,7 +1621,7 @@ export function LeaderboardPage() {
                             <ExternalLink className="h-3 w-3" /> 开窗查价
                           </button>
                           <Link
-                            href={`/site/${encodeURIComponent(row.domain)}`}
+                            href={detailHref}
                             className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-indigo-50/50 font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300 ${
                               isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                             }`}
@@ -1530,7 +1631,7 @@ export function LeaderboardPage() {
                           </Link>
                           <button
                             type="button"
-                            onClick={() => appStore.openKeyTester(row.domain, row.name || row.domain)}
+                            onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
                             className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
                               isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                             }`}
@@ -1542,21 +1643,20 @@ export function LeaderboardPage() {
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => appStore.openMiniBrowser(row.domain, row.name || row.domain)}
+                            onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
                             className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg font-medium transition-colors ${
                               isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                             } ${
-                              workspaceTabs.some((t) => t.domain === row.domain)
+                              isObserving
                                 ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                                 : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
                             }`}
                           >
-                            <ExternalLink className="h-3 w-3" />{" "}
-                            {workspaceTabs.some((t) => t.domain === row.domain) ? "观察中" : "开窗"}
+                            <ExternalLink className="h-3 w-3" /> {isObserving ? "观察中" : "开窗"}
                           </button>
                           <button
                             type="button"
-                            onClick={() => appStore.openKeyTester(row.domain, row.name || row.domain)}
+                            onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
                             className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
                               isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                             }`}
@@ -1565,7 +1665,7 @@ export function LeaderboardPage() {
                           </button>
                           {tier === "flagged" ? (
                             <Link
-                              href={`/site/${encodeURIComponent(row.domain)}`}
+                              href={detailHref}
                               className={`whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50/70 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300 ${
                                 isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                               }`}
@@ -1575,7 +1675,7 @@ export function LeaderboardPage() {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => appStore.toggleCompare(row.domain)}
+                              onClick={() => toggleRowCompare(row)}
                               className={`whitespace-nowrap rounded-lg border font-medium transition-colors ${
                                 isCompact ? "px-2 py-1 text-[12px]" : "px-2 py-1.5 text-[12.5px]"
                               } ${
@@ -1680,7 +1780,8 @@ export function LeaderboardPage() {
                   </span>
                 </div>
                 <h3 className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                  {inspectRow.name || inspectRow.domain}（{inspectRow.domain}）
+                  {inspectRow.name || inspectRow.domainMasked || inspectRow.domain}（
+                  {inspectRow.domainMasked || inspectRow.domain}）
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">{inspectRow.easyRating.hint}</p>
               </div>
@@ -1722,14 +1823,18 @@ export function LeaderboardPage() {
                 onClick={() => {
                   const t = inspectRow;
                   setInspectRow(null);
-                  appStore.openKeyTester(t.domain, t.name || t.domain);
+                  appStore.openKeyTester(t.siteToken || t.domain, t.name || t.domain);
                 }}
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
               >
                 带 Key 现场实测
               </button>
               <Link
-                href={`/site/${encodeURIComponent(inspectRow.domain)}`}
+                href={
+                  inspectRow.siteToken
+                    ? `/s/${encodeURIComponent(inspectRow.siteToken)}`
+                    : `/site/${encodeURIComponent(inspectRow.domain)}`
+                }
                 onClick={() => setInspectRow(null)}
                 className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
               >
