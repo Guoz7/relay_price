@@ -22,7 +22,7 @@ function dp(b,h){
   for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);h1=Math.imul(h1^c,0x01000193)>>>0;h2=Math.imul(h2^((c+i*31)&255),0x85ebca6b)>>>0;}
   var up="ABCDEFGHJKLMNPQRSTUVWXYZ",lo="abcdefghijkmnopqrstuvwxyz",di="23456789",al=up+lo+di,o="",x=h1,y=h2;
   for(var j=0;j<10;j++){x=Math.imul(x^(x>>>15),0x2c1b3c6d)>>>0;y=Math.imul(y^(y>>>13),0x297a2d39)>>>0;o+=al[((x^y)>>>0)%al.length];}
-  return "Rp"+up[h1%up.length]+lo[h2%lo.length]+di[(h1^h2)%di.length]+o+"!";
+  return "Rp"+up[(h1>>>0)%up.length]+lo[(h2>>>0)%lo.length]+di[((h1^h2)>>>0)%di.length]+o+"!";
 }
 var P=dp(M,location.hostname);
 var setVal=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;

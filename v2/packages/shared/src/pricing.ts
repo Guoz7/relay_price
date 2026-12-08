@@ -45,5 +45,8 @@ export function savingsPct(price: number | null | undefined, refPrice: number | 
   if (price == null || refPrice == null || !Number.isFinite(price) || !Number.isFinite(refPrice) || refPrice <= 0) {
     return null;
   }
-  return Math.round((1 - price / refPrice) * 100);
+  if (price === 0) return 100;
+  const pct = Math.round((1 - price / refPrice) * 100);
+  if (price > 0 && price < refPrice) return Math.min(99, pct);
+  return pct === 0 ? 0 : pct;
 }

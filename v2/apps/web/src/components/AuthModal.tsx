@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -93,7 +94,7 @@ export function AuthModal() {
         aria-modal="true"
         aria-label="RelayPrice 账号与云端加密同步"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950">
@@ -213,6 +214,7 @@ export function AuthModal() {
                 <input
                   type="password"
                   required
+                  minLength={6}
                   autoFocus
                   value={unlockPwd}
                   onChange={(e) => setUnlockPwd(e.target.value)}
@@ -286,7 +288,7 @@ export function AuthModal() {
                     autoFocus
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="例如 me@example.com 或你的常用 ID"
+                    placeholder="例如：me@example.com 或你的常用 ID"
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
@@ -313,6 +315,7 @@ export function AuthModal() {
                   <input
                     type="password"
                     required
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="至少 6 位，请务必牢记"
@@ -326,6 +329,7 @@ export function AuthModal() {
                     <input
                       type="password"
                       required
+                      minLength={6}
                       value={password2}
                       onChange={(e) => setPassword2(e.target.value)}
                       placeholder="再次输入登录密码"
@@ -344,6 +348,17 @@ export function AuthModal() {
                     {vault.length > 0 && ` 当前本机已有 ${vault.length} 家站点记录，登录后会自动合并加密上传。`}
                   </p>
                 </div>
+
+                {tab === "register" && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-[11px] leading-relaxed text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/50 dark:text-amber-200">
+                    <div className="flex items-start gap-1.5 font-bold">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        重要提醒：本站采用零知识端到端加密，服务器不存你的明文密码。请务必牢记登录密码（建议在控制台顺手点「导出」备份 JSON），忘记后云端密文无法通过邮箱找回。
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {err && <p className="text-xs font-semibold text-rose-600">{err}</p>}
                 {okMsg && <p className="text-xs font-semibold text-emerald-600">{okMsg}</p>}

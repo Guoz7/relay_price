@@ -2,6 +2,107 @@ import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 
+export interface LeaderboardFallbackQuoteRow {
+  station_domain: string;
+  model_slug: string;
+  input_cny: number | null;
+  output_cny: number | null;
+  monthly_cny: number | null;
+}
+
+export interface LeaderboardSlotQuote {
+  mon: number;
+  inCny: number | null;
+  outCny: number | null;
+}
+
+const CLAUDE_FLAGSHIP_SLUGS = [
+  "claude-sonnet-5-5",
+  "claude-opus-5-5",
+  "claude-sonnet-5",
+  "claude-sonnet-4-6",
+  "claude-opus-5",
+  "claude-opus-4-8",
+  "claude-opus-4-7",
+  "claude-opus-4-6",
+  "claude-sonnet-4-5",
+  "claude-haiku-5-5",
+  "claude-fable-5",
+] as const;
+
+const GPT_FLAGSHIP_SLUGS = [
+  "gpt-6.1-sol",
+  "gpt-6-astra",
+  "gpt-6-sol",
+  "gpt-6.2-sol",
+  "gpt-6.2-astra",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.5",
+] as const;
+
+const DS_FLAGSHIP_SLUGS = [
+  "deepseek-v4.1-flash",
+  "deepseek-v4-pro",
+  "deepseek-v4-flash",
+  "deepseek-v4.1-flash-1017",
+  "deepseek-v4-pro-0813",
+  "deepseek-v3.2",
+  "deepseek-r1",
+] as const;
+
+const FLAGSHIP_PRIORITY_MAP = new Map<string, { family: "claude" | "gpt" | "deepseek"; rank: number }>([
+  ...CLAUDE_FLAGSHIP_SLUGS.map((slug, idx): [string, { family: "claude"; rank: number }] => [slug, { family: "claude", rank: idx }]),
+  ...GPT_FLAGSHIP_SLUGS.map((slug, idx): [string, { family: "gpt"; rank: number }] => [slug, { family: "gpt", rank: idx }]),
+  ...DS_FLAGSHIP_SLUGS.map((slug, idx): [string, { family: "deepseek"; rank: number }] => [slug, { family: "deepseek", rank: idx }]),
+]);
+
+function isFlatPlaceholder(pi: number | null, po: number | null): boolean {
+  if (pi == null || po == null || pi <= 0) return false;
+  return Math.abs(po - pi) / pi < 0.05;
+}
+
+/**
+ * Picks the highest-priority valid flagship quote per `(station_domain, family)` from batch rows.
+ * Rejects broken flat `completion_ratio=1` placeholder rows for Claude and GPT (matching ingest rules).
+ */
+export function selectFlagshipFallbacks(
+  rows: LeaderboardFallbackQuoteRow[],
+): Record<"claude" | "gpt" | "deepseek", Map<string, LeaderboardSlotQuote>> {
+  const bestRank = {
+    claude: new Map<string, { rank: number; quote: LeaderboardSlotQuote }>(),
+    gpt: new Map<string, { rank: number; quote: LeaderboardSlotQuote }>(),
+    deepseek: new Map<string, { rank: number; quote: LeaderboardSlotQuote }>(),
+  };
+
+  for (const q of rows) {
+    if (q.monthly_cny == null || !Number.isFinite(q.monthly_cny)) continue;
+    const meta = FLAGSHIP_PRIORITY_MAP.get(q.model_slug);
+    if (!meta) continue;
+    if ((meta.family === "claude" || meta.family === "gpt") && isFlatPlaceholder(q.input_cny, q.output_cny)) {
+      continue;
+    }
+    const targetMap = bestRank[meta.family];
+    const existing = targetMap.get(q.station_domain);
+    const shouldReplace =
+      !existing ||
+      meta.rank < existing.rank ||
+      (meta.rank === existing.rank && q.monthly_cny < existing.quote.mon);
+    if (shouldReplace) {
+      targetMap.set(q.station_domain, {
+        rank: meta.rank,
+        quote: { mon: q.monthly_cny, inCny: q.input_cny, outCny: q.output_cny },
+      });
+    }
+  }
+
+  return {
+    claude: new Map(Array.from(bestRank.claude.entries(), ([dom, v]) => [dom, v.quote])),
+    gpt: new Map(Array.from(bestRank.gpt.entries(), ([dom, v]) => [dom, v.quote])),
+    deepseek: new Map(Array.from(bestRank.deepseek.entries(), ([dom, v]) => [dom, v.quote])),
+  };
+}
+
 export const leaderboardRoutes = new Hono<{ Bindings: Env }>();
 
 interface LbRow {
@@ -238,6 +339,58 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       db.prepare("SELECT value FROM meta WHERE key = 'last_ingest_at'").first<{ value: string }>(),
     ]);
 
+    const lbRows = rowsRes.results ?? [];
+    const missingDomSet = new Set<string>();
+    let needClaude = false;
+    let needGpt = false;
+    let needDs = false;
+    for (const r of lbRows) {
+      if (r.claude_mon == null) {
+        needClaude = true;
+        missingDomSet.add(r.domain);
+      }
+      if (r.gpt_mon == null) {
+        needGpt = true;
+        missingDomSet.add(r.domain);
+      }
+      if (r.ds_mon == null) {
+        needDs = true;
+        missingDomSet.add(r.domain);
+      }
+    }
+
+    let fallbacks: Record<"claude" | "gpt" | "deepseek", Map<string, LeaderboardSlotQuote>> = {
+      claude: new Map(),
+      gpt: new Map(),
+      deepseek: new Map(),
+    };
+    if (missingDomSet.size > 0) {
+      const targetSlugs: string[] = [
+        ...(needClaude ? CLAUDE_FLAGSHIP_SLUGS : []),
+        ...(needGpt ? GPT_FLAGSHIP_SLUGS : []),
+        ...(needDs ? DS_FLAGSHIP_SLUGS : []),
+      ];
+      if (targetSlugs.length > 0) {
+        const missingDoms = Array.from(missingDomSet);
+        const slugSql = targetSlugs.map((s) => `'${s}'`).join(",");
+        const domPh = missingDoms.map(() => "?").join(",");
+        const fbRes = await db
+          .prepare(
+            `SELECT q.station_domain, q.model_slug, q.input_cny, q.output_cny, q.monthly_cny
+             FROM quotes q
+             WHERE q.model_slug IN (${slugSql})
+               AND q.lane = 'standard'
+               AND q.is_anomaly = 0
+               AND q.kind = 'token'
+               AND q.station_domain IN (${domPh})
+               AND q.monthly_cny IS NOT NULL`,
+          )
+          .bind(...missingDoms)
+          .all<LeaderboardFallbackQuoteRow>();
+        fallbacks = selectFlagshipFallbacks(fbRes.results ?? []);
+      }
+    }
+
     const total = cntRow?.cnt ?? 0;
     return {
       ok: true as const,
@@ -251,7 +404,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         stableCount: summaryRow?.stable_cnt ?? 0,
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: (rowsRes.results ?? []).map((r) => ({
+      rows: lbRows.map((r) => ({
         domain: r.domain,
         name: r.name,
         grade: r.grade,
@@ -277,9 +430,18 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         dims: (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50),
         reviewCount: r.review_count ?? 0,
         reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
-        claude: r.claude_mon != null ? { mon: r.claude_mon, inCny: r.claude_in, outCny: r.claude_out } : null,
-        gpt: r.gpt_mon != null ? { mon: r.gpt_mon, inCny: r.gpt_in, outCny: r.gpt_out } : null,
-        deepseek: r.ds_mon != null ? { mon: r.ds_mon, inCny: r.ds_in, outCny: r.ds_out } : null,
+        claude:
+          r.claude_mon != null
+            ? { mon: r.claude_mon, inCny: r.claude_in, outCny: r.claude_out }
+            : (fallbacks.claude.get(r.domain) ?? null),
+        gpt:
+          r.gpt_mon != null
+            ? { mon: r.gpt_mon, inCny: r.gpt_in, outCny: r.gpt_out }
+            : (fallbacks.gpt.get(r.domain) ?? null),
+        deepseek:
+          r.ds_mon != null
+            ? { mon: r.ds_mon, inCny: r.ds_in, outCny: r.ds_out }
+            : (fallbacks.deepseek.get(r.domain) ?? null),
       })),
     };
   });

@@ -69,11 +69,13 @@ function drawBrandLogo(ctx: CanvasRenderingContext2D, x: number, y: number, size
 
 /**
  * Applies genuine pixelated frosted-glass mosaic directly over a region of the real screenshot
- * so wallet balances, emails, or visible API keys are irreversibly scrubbed while looking clean.
+ * (or stitched collage canvas) so wallet balances, emails, or visible API keys are irreversibly scrubbed.
  */
 function applyFrostedMosaic(
   ctx: CanvasRenderingContext2D,
-  srcImg: HTMLImageElement,
+  src: CanvasImageSource,
+  srcWidth: number,
+  srcHeight: number,
   imgX: number,
   imgY: number,
   imgW: number,
@@ -85,10 +87,10 @@ function applyFrostedMosaic(
   const dw = Math.max(8, Math.round(rect.w * imgW));
   const dh = Math.max(8, Math.round(rect.h * imgH));
 
-  const sx = Math.round(rect.x * srcImg.naturalWidth);
-  const sy = Math.round(rect.y * srcImg.naturalHeight);
-  const sw = Math.max(4, Math.round(rect.w * srcImg.naturalWidth));
-  const sh = Math.max(4, Math.round(rect.h * srcImg.naturalHeight));
+  const sx = Math.round(rect.x * srcWidth);
+  const sy = Math.round(rect.y * srcHeight);
+  const sw = Math.max(4, Math.round(rect.w * srcWidth));
+  const sh = Math.max(4, Math.round(rect.h * srcHeight));
 
   const blocksX = Math.max(3, Math.round(dw / 14));
   const blocksY = Math.max(2, Math.round(dh / 14));
@@ -97,7 +99,7 @@ function applyFrostedMosaic(
   tmp.height = blocksY;
   const tctx = tmp.getContext("2d");
   if (!tctx) return;
-  tctx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, blocksX, blocksY);
+  tctx.drawImage(src, sx, sy, sw, sh, 0, 0, blocksX, blocksY);
 
   ctx.save();
   roundRect(ctx, dx, dy, dw, dh, 6);
@@ -134,8 +136,9 @@ export function RealShowcaseModal() {
   const [activeSlotIdx, setActiveSlotIdx] = useState(0);
   const slotImgsRef = useRef<Map<number, HTMLImageElement>>(new Map());
 
-  // Frosted-glass mosaic redaction boxes over the main real screenshot
+  // Frosted-glass mosaic redaction boxes (both single screenshot and multi-stitch collage)
   const [blurs, setBlurs] = useState<BlurRect[]>([]);
+  const [stitchBlurs, setStitchBlurs] = useState<BlurRect[]>([]);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragNow, setDragNow] = useState<{ x: number; y: number } | null>(null);
   const imageBoundsRef = useRef<{ x: number; y: number; w: number; h: number; cw: number; ch: number }>({
@@ -183,6 +186,7 @@ export function RealShowcaseModal() {
     setCaption(realShowcase.caption || "");
     setStatusMsg(null);
     setBlurs([]);
+    setStitchBlurs([]);
     slotImgsRef.current.clear();
 
     const initSlots: StitchSlot[] = (
@@ -357,7 +361,7 @@ export function RealShowcaseModal() {
         ctx.fillStyle = backdrop === "studio-dark" ? "#f8fafc" : "#0f172a";
         ctx.font = `800 16px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.fillText(
-          caption.trim() || `RelayPrice 实机多窗实测 · ${filled.map((f) => f.slot.name).join(" / ")}`,
+          caption.trim() || `RelayPrice 实机验真 · ${filled.map((f) => f.slot.name).join(" / ")}`,
           pad + 50,
           fy + 27,
         );
@@ -365,177 +369,181 @@ export function RealShowcaseModal() {
         ctx.font = `600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace`;
         ctx.fillText(`relay-price-v2.pages.dev  ·  agentied.work  ·  实机截图 ${dateStr}`, pad + 50, fy + 46);
       }
-      return;
-    }
 
-    // --- MODE 1 & 2: SINGLE REAL SCREENSHOT ("frame" OR "raw-badge") ---
-    const img = mainImgRef.current;
-    if (!img) return;
+      imageBoundsRef.current = { x: 0, y: 0, w: W, h: H, cw: W, ch: H };
+      for (const b of stitchBlurs) {
+        applyFrostedMosaic(ctx, canvas, W, H, 0, 0, W, H, b);
+      }
+    } else {
+      // --- MODE 1 & 2: SINGLE REAL SCREENSHOT ("frame" OR "raw-badge") ---
+      const img = mainImgRef.current;
+      if (!img) return;
 
-    const maxW = 1920;
-    const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
-    const iw = Math.max(1, Math.round(img.naturalWidth * scale));
-    const ih = Math.max(1, Math.round(img.naturalHeight * scale));
+      const maxW = 1920;
+      const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
+      const iw = Math.max(1, Math.round(img.naturalWidth * scale));
+      const ih = Math.max(1, Math.round(img.naturalHeight * scale));
 
-    if (style === "raw-badge") {
-      // 100% full-bleed authentic screenshot + clean frosted-glass RP logo corner watermark!
-      canvas.width = iw;
-      canvas.height = ih;
-      ctx.drawImage(img, 0, 0, iw, ih);
-      imageBoundsRef.current = { x: 0, y: 0, w: iw, h: ih, cw: iw, ch: ih };
+      if (style === "raw-badge") {
+        // 100% full-bleed authentic screenshot + clean frosted-glass RP logo corner watermark!
+        canvas.width = iw;
+        canvas.height = ih;
+        ctx.drawImage(img, 0, 0, iw, ih);
+        imageBoundsRef.current = { x: 0, y: 0, w: iw, h: ih, cw: iw, ch: ih };
 
-      for (const b of blurs) applyFrostedMosaic(ctx, img, 0, 0, iw, ih, b);
+        for (const b of blurs) {
+          applyFrostedMosaic(ctx, img, img.naturalWidth, img.naturalHeight, 0, 0, iw, ih, b);
+        }
 
-      if (showLogoBar) {
-        const logoS = Math.max(28, Math.round(iw * 0.022));
-        const fontMain = Math.max(13, Math.round(iw * 0.01));
-        const fontSub = Math.max(11, Math.round(iw * 0.0085));
-        const label = caption.trim() || "RelayPrice 实机比价";
-        const sub = "relay-price-v2.pages.dev";
-        ctx.font = `800 ${fontMain}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const w1 = ctx.measureText(label).width;
-        ctx.font = `600 ${fontSub}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        const w2 = ctx.measureText(sub).width;
-        const bw = logoS + Math.max(w1, w2) + 34;
-        const bh = logoS + 18;
-        const margin = Math.max(16, Math.round(iw * 0.015));
+        if (showLogoBar) {
+          const logoS = Math.max(28, Math.round(iw * 0.022));
+          const fontMain = Math.max(13, Math.round(iw * 0.01));
+          const fontSub = Math.max(11, Math.round(iw * 0.0085));
+          const label = caption.trim() || "RelayPrice 实机验真";
+          const sub = "relay-price-v2.pages.dev";
+          ctx.font = `800 ${fontMain}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+          const w1 = ctx.measureText(label).width;
+          ctx.font = `600 ${fontSub}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          const w2 = ctx.measureText(sub).width;
+          const bw = logoS + Math.max(w1, w2) + 34;
+          const bh = logoS + 18;
+          const margin = Math.max(16, Math.round(iw * 0.015));
 
-        const bx = badgePos === "bl" ? margin : iw - bw - margin;
-        const by = badgePos === "tr" ? margin : ih - bh - margin;
+          const bx = badgePos === "bl" ? margin : iw - bw - margin;
+          const by = badgePos === "tr" ? margin : ih - bh - margin;
 
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,0.28)";
+          ctx.shadowBlur = 16;
+          ctx.shadowOffsetY = 4;
+          roundRect(ctx, bx, by, bw, bh, 12);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+          ctx.fill();
+          ctx.restore();
+
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+          ctx.lineWidth = 1;
+          roundRect(ctx, bx + 0.5, by + 0.5, bw - 1, bh - 1, 12);
+          ctx.stroke();
+
+          drawBrandLogo(ctx, bx + 10, by + 9, logoS);
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = `800 ${fontMain}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.fillText(label, bx + 18 + logoS, by + 10 + fontMain * 0.95);
+          ctx.fillStyle = "#93c5fd";
+          ctx.font = `600 ${fontSub}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillText(sub, bx + 18 + logoS, by + bh - 11);
+        }
+      } else {
+        // CleanShot X / Shots.so style authentic browser device frame!
+        const padX = Math.max(36, Math.round(iw * 0.032));
+        const padTop = Math.max(32, Math.round(iw * 0.028));
+        const barH = Math.max(38, Math.round(iw * 0.028));
+        const footH = showLogoBar ? Math.max(66, Math.round(iw * 0.048)) : Math.round(padTop * 0.9);
+        const W = iw + padX * 2;
+        const H = padTop + barH + ih + footH;
+
+        canvas.width = W;
+        canvas.height = H;
+
+        // Subtle clean studio backdrop
+        const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+        if (backdrop === "studio-dark") {
+          bgGrad.addColorStop(0, "#0b1120");
+          bgGrad.addColorStop(1, "#172033");
+        } else if (backdrop === "clean-white") {
+          bgGrad.addColorStop(0, "#ffffff");
+          bgGrad.addColorStop(1, "#f8fafc");
+        } else {
+          bgGrad.addColorStop(0, "#eef2f7");
+          bgGrad.addColorStop(0.5, "#e7edf6");
+          bgGrad.addColorStop(1, "#dde5f0");
+        }
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        const wx = padX;
+        const wy = padTop;
+        const ww = iw;
+        const wh = barH + ih;
+
+        // Realistic window elevation shadow
         ctx.save();
-        ctx.shadowColor = "rgba(0,0,0,0.28)";
-        ctx.shadowBlur = 16;
-        ctx.shadowOffsetY = 4;
-        roundRect(ctx, bx, by, bw, bh, 12);
-        ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+        ctx.shadowColor = backdrop === "studio-dark" ? "rgba(0,0,0,0.55)" : "rgba(15,23,42,0.16)";
+        ctx.shadowBlur = 36;
+        ctx.shadowOffsetY = 16;
+        roundRect(ctx, wx, wy, ww, wh, 14);
+        ctx.fillStyle = "#ffffff";
         ctx.fill();
         ctx.restore();
 
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+        // Clipped browser window with real screenshot inside
+        ctx.save();
+        roundRect(ctx, wx, wy, ww, wh, 14);
+        ctx.clip();
+
+        // Browser chrome top strip
+        ctx.fillStyle = backdrop === "studio-dark" ? "#1e293b" : "#f8fafc";
+        ctx.fillRect(wx, wy, ww, barH);
+        ctx.fillStyle = backdrop === "studio-dark" ? "#334155" : "#e2e8f0";
+        ctx.fillRect(wx, wy + barH - 1, ww, 1);
+
+        const dotR = Math.max(5, Math.round(barH * 0.14));
+        ["#ff5f56", "#ffbd2e", "#27c93f"].forEach((hex, di) => {
+          ctx.beginPath();
+          ctx.arc(wx + 20 + di * (dotR * 3.1), wy + barH / 2, dotR, 0, Math.PI * 2);
+          ctx.fillStyle = hex;
+          ctx.fill();
+        });
+
+        // Centered authentic URL pill
+        const pillW = Math.min(ww * 0.56, Math.max(280, urlBarLabel.length * 8 + 44));
+        const pillH = Math.round(barH * 0.62);
+        const pillX = wx + (ww - pillW) / 2;
+        const pillY = wy + (barH - pillH) / 2;
+        roundRect(ctx, pillX, pillY, pillW, pillH, 7);
+        ctx.fillStyle = backdrop === "studio-dark" ? "#0f172a" : "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = backdrop === "studio-dark" ? "#334155" : "#e2e8f0";
         ctx.lineWidth = 1;
-        roundRect(ctx, bx + 0.5, by + 0.5, bw - 1, bh - 1, 12);
         ctx.stroke();
 
-        drawBrandLogo(ctx, bx + 10, by + 9, logoS);
-        ctx.fillStyle = "#f8fafc";
-        ctx.font = `800 ${fontMain}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(label, bx + 18 + logoS, by + 10 + fontMain * 0.95);
-        ctx.fillStyle = "#93c5fd";
-        ctx.font = `600 ${fontSub}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.fillText(sub, bx + 18 + logoS, by + bh - 11);
-      }
-    } else {
-      // CleanShot X / Shots.so style authentic browser device frame!
-      const padX = Math.max(36, Math.round(iw * 0.032));
-      const padTop = Math.max(32, Math.round(iw * 0.028));
-      const barH = Math.max(38, Math.round(iw * 0.028));
-      const footH = showLogoBar ? Math.max(66, Math.round(iw * 0.048)) : Math.round(padTop * 0.9);
-      const W = iw + padX * 2;
-      const H = padTop + barH + ih + footH;
+        ctx.fillStyle = backdrop === "studio-dark" ? "#cbd5e1" : "#475569";
+        ctx.font = `600 ${Math.max(12, Math.round(barH * 0.32))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(urlBarLabel.slice(0, 76), wx + ww / 2, wy + barH / 2 + 0.5);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
 
-      canvas.width = W;
-      canvas.height = H;
+        // Draw actual real screenshot pixel-for-pixel
+        const imgTop = wy + barH;
+        ctx.drawImage(img, wx, imgTop, iw, ih);
+        imageBoundsRef.current = { x: wx, y: imgTop, w: iw, h: ih, cw: W, ch: H };
 
-      // Subtle clean studio backdrop
-      const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-      if (backdrop === "studio-dark") {
-        bgGrad.addColorStop(0, "#0b1120");
-        bgGrad.addColorStop(1, "#172033");
-      } else if (backdrop === "clean-white") {
-        bgGrad.addColorStop(0, "#ffffff");
-        bgGrad.addColorStop(1, "#f8fafc");
-      } else {
-        bgGrad.addColorStop(0, "#eef2f7");
-        bgGrad.addColorStop(0.5, "#e7edf6");
-        bgGrad.addColorStop(1, "#dde5f0");
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+        // Paint frosted-glass mosaic redactions strictly on the real screenshot
+        for (const b of blurs) {
+          applyFrostedMosaic(ctx, img, img.naturalWidth, img.naturalHeight, wx, imgTop, iw, ih, b);
+        }
 
-      const wx = padX;
-      const wy = padTop;
-      const ww = iw;
-      const wh = barH + ih;
+        // Subtle window hairline border
+        ctx.strokeStyle = backdrop === "studio-dark" ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)";
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, wx + 0.75, wy + 0.75, ww - 1.5, wh - 1.5, 14);
+        ctx.stroke();
+        ctx.restore();
 
-      // Realistic window elevation shadow
-      ctx.save();
-      ctx.shadowColor = backdrop === "studio-dark" ? "rgba(0,0,0,0.55)" : "rgba(15,23,42,0.16)";
-      ctx.shadowBlur = 36;
-      ctx.shadowOffsetY = 16;
-      roundRect(ctx, wx, wy, ww, wh, 14);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.restore();
-
-      // Clipped browser window with real screenshot inside
-      ctx.save();
-      roundRect(ctx, wx, wy, ww, wh, 14);
-      ctx.clip();
-
-      // Browser chrome top strip
-      ctx.fillStyle = backdrop === "studio-dark" ? "#1e293b" : "#f8fafc";
-      ctx.fillRect(wx, wy, ww, barH);
-      ctx.fillStyle = backdrop === "studio-dark" ? "#334155" : "#e2e8f0";
-      ctx.fillRect(wx, wy + barH - 1, ww, 1);
-
-      const dotR = Math.max(5, Math.round(barH * 0.14));
-      ["#ff5f56", "#ffbd2e", "#27c93f"].forEach((hex, di) => {
-        ctx.beginPath();
-        ctx.arc(wx + 20 + di * (dotR * 3.1), wy + barH / 2, dotR, 0, Math.PI * 2);
-        ctx.fillStyle = hex;
-        ctx.fill();
-      });
-
-      // Centered authentic URL pill
-      const pillW = Math.min(ww * 0.56, Math.max(280, urlBarLabel.length * 8 + 44));
-      const pillH = Math.round(barH * 0.62);
-      const pillX = wx + (ww - pillW) / 2;
-      const pillY = wy + (barH - pillH) / 2;
-      roundRect(ctx, pillX, pillY, pillW, pillH, 7);
-      ctx.fillStyle = backdrop === "studio-dark" ? "#0f172a" : "#ffffff";
-      ctx.fill();
-      ctx.strokeStyle = backdrop === "studio-dark" ? "#334155" : "#e2e8f0";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = backdrop === "studio-dark" ? "#cbd5e1" : "#475569";
-      ctx.font = `600 ${Math.max(12, Math.round(barH * 0.32))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(urlBarLabel.slice(0, 76), wx + ww / 2, wy + barH / 2 + 0.5);
-      ctx.textAlign = "left";
-      ctx.textBaseline = "alphabetic";
-
-      // Draw actual real screenshot pixel-for-pixel
-      const imgTop = wy + barH;
-      ctx.drawImage(img, wx, imgTop, iw, ih);
-      imageBoundsRef.current = { x: wx, y: imgTop, w: iw, h: ih, cw: W, ch: H };
-
-      // Paint frosted-glass mosaic redactions strictly on the real screenshot
-      for (const b of blurs) applyFrostedMosaic(ctx, img, wx, imgTop, iw, ih, b);
-
-      // Subtle window hairline border
-      ctx.strokeStyle = backdrop === "studio-dark" ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)";
-      ctx.lineWidth = 1.5;
-      roundRect(ctx, wx + 0.75, wy + 0.75, ww - 1.5, wh - 1.5, 14);
-      ctx.stroke();
-      ctx.restore();
-
-      // Slim, refined bottom attribution strip with RelayPrice RP Logo
-      if (showLogoBar) {
-        const fy = wy + wh + Math.round((footH - 36) / 2);
-        drawBrandLogo(ctx, wx, fy, 36);
-        ctx.fillStyle = backdrop === "studio-dark" ? "#f8fafc" : "#0f172a";
-        ctx.font = `800 15px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(
-          caption.trim() || "RelayPrice 实机展示 · 22,320+ AI 中转站实时比价与稳定性监测",
-          wx + 48,
-          fy + 16,
-        );
-        ctx.fillStyle = backdrop === "studio-dark" ? "#94a3b8" : "#64748b";
-        ctx.font = `600 12px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.fillText(`relay-price-v2.pages.dev  ·  agentied.work  ·  实机截屏 ${dateStr}`, wx + 48, fy + 34);
+        // Slim, refined bottom attribution strip with RelayPrice RP Logo
+        if (showLogoBar) {
+          const fy = wy + wh + Math.round((footH - 36) / 2);
+          drawBrandLogo(ctx, wx, fy, 36);
+          ctx.fillStyle = backdrop === "studio-dark" ? "#f8fafc" : "#0f172a";
+          ctx.font = `800 15px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.fillText(caption.trim() || "RelayPrice 实机验真 · relay-price-v2.pages.dev", wx + 48, fy + 16);
+          ctx.fillStyle = backdrop === "studio-dark" ? "#94a3b8" : "#64748b";
+          ctx.font = `600 12px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillText(`relay-price-v2.pages.dev  ·  agentied.work  ·  实机截屏 ${dateStr}`, wx + 48, fy + 34);
+        }
       }
     }
 
@@ -555,7 +563,7 @@ export function RealShowcaseModal() {
       ctx.strokeRect(rx, ry, rw, rh);
       ctx.restore();
     }
-  }, [style, backdrop, badgePos, showLogoBar, caption, urlBarLabel, blurs, dragStart, dragNow, slots, imgTick]);
+  }, [style, backdrop, badgePos, showLogoBar, caption, urlBarLabel, blurs, stitchBlurs, dragStart, dragNow, slots, imgTick]);
 
   useEffect(() => {
     if (!realShowcase) return;
@@ -566,6 +574,8 @@ export function RealShowcaseModal() {
   if (!realShowcase) return null;
 
   const hasPreview = style === "multi-stitch" ? slots.some((s) => Boolean(s.src)) : Boolean(mainSrc);
+  const activeBlurs = style === "multi-stitch" ? stitchBlurs : blurs;
+  const setActiveBlurs = style === "multi-stitch" ? setStitchBlurs : setBlurs;
 
   const handleCaptureClick = async (slotIdx?: number) => {
     setCapturing(true);
@@ -617,7 +627,7 @@ export function RealShowcaseModal() {
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (style === "multi-stitch" || !mainSrc) return;
+    if (!hasPreview) return;
     const pt = getNormPt(e);
     setDragStart(pt);
     setDragNow(pt);
@@ -635,7 +645,7 @@ export function RealShowcaseModal() {
       const w = Math.abs(dragNow.x - dragStart.x);
       const h = Math.abs(dragNow.y - dragStart.y);
       if (w > 0.015 && h > 0.015) {
-        setBlurs((prev) => [...prev, { id: `m-${Date.now()}`, x, y, w, h }]);
+        setActiveBlurs((prev) => [...prev, { id: `m-${Date.now()}`, x, y, w, h }]);
       }
     }
     setDragStart(null);
@@ -781,20 +791,44 @@ export function RealShowcaseModal() {
             )}
 
             {!hasPreview ? (
-              <div className="flex flex-1 min-h-[380px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 p-8 text-center dark:border-slate-700 dark:bg-slate-900/60">
+              <div className="flex flex-1 min-h-[380px] flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 p-6 sm:p-8 text-center dark:border-slate-700 dark:bg-slate-900/60">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60">
                   <Camera className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
                   <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {style === "multi-stitch"
-                      ? "点击上方任意站点「抓窗口」，或选中后按 Ctrl+V 贴入真实网站截图"
-                      : "一键截取真实运行画面，或直接按 Ctrl+V 粘贴任意实机截图"}
+                      ? "多窗拼图模式 · 3 步完成实机拼接与打码"
+                      : "3 步生成带 RP Logo 的干净实机截图"}
                   </h4>
                   <p className="text-xs text-slate-500">
-                    支持截取当前 4 窗工作台、系统桌面平铺的多个中转站官网窗口，或粘贴系统/微信截图（原分辨率无损导出）
+                    {style === "multi-stitch"
+                      ? "先点击上方站点槽位抓窗，或点下方按钮直接开始："
+                      : "仅保留你的真实界面画面，不伪造任何数据："}
                   </p>
                 </div>
+
+                <ol className="grid w-full max-w-2xl grid-cols-1 gap-2 text-left text-xs sm:grid-cols-3">
+                  <li className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <div className="font-extrabold text-blue-600 dark:text-blue-400">① 抓取或粘贴真图</div>
+                    <p className="mt-1 leading-relaxed text-slate-600 dark:text-slate-300">
+                      点下方蓝色按钮截取你屏幕上的真实窗口（或直接 Ctrl+V 粘贴截图）
+                    </p>
+                  </li>
+                  <li className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <div className="font-extrabold text-amber-600 dark:text-amber-400">② 鼠标涂抹打码</div>
+                    <p className="mt-1 leading-relaxed text-slate-600 dark:text-slate-300">
+                      鼠标涂抹遮住邮箱/Key，毛玻璃不可逆遮挡保护隐私
+                    </p>
+                  </li>
+                  <li className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <div className="font-extrabold text-emerald-600 dark:text-emerald-400">③ 一键导出分享</div>
+                    <p className="mt-1 leading-relaxed text-slate-600 dark:text-slate-300">
+                      自动套干净边框与 RP Logo，一键下载或复制分享
+                    </p>
+                  </li>
+                </ol>
+
                 <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
@@ -803,7 +837,7 @@ export function RealShowcaseModal() {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-blue-700 disabled:opacity-60"
                   >
                     {capturing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
-                    {capturing ? "请在弹窗选择画面…" : "一键截取真实屏幕/窗口"}
+                    {capturing ? "请在弹窗选择画面…" : "截取屏幕/窗口"}
                   </button>
                   <button
                     type="button"
@@ -819,23 +853,21 @@ export function RealShowcaseModal() {
               </div>
             ) : (
               <div className="space-y-2">
-                {style !== "multi-stitch" && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
-                      <EyeOff className="h-3.5 w-3.5 text-blue-600" />
-                      在真实截图上按住鼠标左键拖动，即可对余额或 Key 涂抹毛玻璃马赛克（已打码 {blurs.length} 处）
-                    </span>
-                    {blurs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setBlurs([])}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
-                      >
-                        <RotateCcw className="h-3 w-3" /> 撤回全部打码
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
+                    <EyeOff className="h-3.5 w-3.5 text-blue-600" />
+                    在截图上按住鼠标左键拖动，即可对邮箱/余额/Key 涂抹毛玻璃马赛克（已打码 {activeBlurs.length} 处）
+                  </span>
+                  {activeBlurs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveBlurs([])}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                    >
+                      <RotateCcw className="h-3 w-3" /> 撤回全部打码
+                    </button>
+                  )}
+                </div>
                 <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-900/5 shadow-md dark:border-slate-800">
                   <canvas
                     ref={canvasRef}
@@ -843,7 +875,7 @@ export function RealShowcaseModal() {
                     onMouseMove={handleMouseMove}
                     onMouseUp={handleMouseUp}
                     onMouseLeave={handleMouseUp}
-                    className={`block w-full select-none ${style !== "multi-stitch" ? "cursor-crosshair" : ""}`}
+                    className="block w-full select-none cursor-crosshair"
                   />
                 </div>
               </div>
@@ -978,9 +1010,9 @@ export function RealShowcaseModal() {
                 )}
               </div>
 
-              {blurs.length > 0 && style !== "multi-stitch" && (
+              {activeBlurs.length > 0 && (
                 <div className="flex flex-wrap gap-1">
-                  {blurs.map((b, i) => (
+                  {activeBlurs.map((b, i) => (
                     <span
                       key={b.id}
                       className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -988,7 +1020,7 @@ export function RealShowcaseModal() {
                       马赛克 #{i + 1}
                       <button
                         type="button"
-                        onClick={() => setBlurs((prev) => prev.filter((x) => x.id !== b.id))}
+                        onClick={() => setActiveBlurs((prev) => prev.filter((x) => x.id !== b.id))}
                         className="text-slate-400 hover:text-rose-500"
                       >
                         <X className="h-3 w-3" />

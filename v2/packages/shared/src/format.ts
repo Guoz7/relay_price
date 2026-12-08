@@ -32,6 +32,7 @@ export function fmtTenBudget(estMon: number | null | undefined): string {
 
 export function fmtAgeShort(days: number | null | undefined): string {
   if (days == null || !Number.isFinite(days) || days < 0) return "新站";
+  if (days > 365 * 8) return "老域挂载";
   if (days >= 365) return `${(days / 365).toFixed(1)}年老站`;
   return `${Math.max(1, Math.round(days / 30))}个月`;
 }

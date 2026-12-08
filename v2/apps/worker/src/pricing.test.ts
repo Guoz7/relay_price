@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   blendCache,
   blendChat,
+  fmtAgeShort,
   fmtDiscountZh,
   fmtMoney,
   fmtRank,
@@ -11,6 +12,9 @@ import {
   savingsPct,
 } from "@relay/shared";
 import { isPrivateHost, timingSafeEqual } from "./env.js";
+import { selectFlagshipFallbacks } from "./routes/leaderboard.js";
+import { buildBrandKeySql, buildMarketOrderSql } from "./routes/market.js";
+import { dedupeAndFilterPriceChanges } from "./routes/signals.js";
 
 describe("@relay/shared pricing & consumer formatters", () => {
   it("matches canonical PricingMath formulas exactly", () => {
@@ -21,6 +25,15 @@ describe("@relay/shared pricing & consumer formatters", () => {
       6,
     );
     expect(savingsPct(22, 133)).toBe(83);
+  });
+
+  it("caps non-zero savingsPct at 99% and only returns 100% when price === 0", () => {
+    expect(savingsPct(0.54, 133)).toBe(99);
+    expect(savingsPct(0.01, 133)).toBe(99);
+    expect(savingsPct(0, 133)).toBe(100);
+    expect(savingsPct(133, 133)).toBe(0);
+    expect(savingsPct(200, 133)).toBe(-50);
+    expect(savingsPct(null, 133)).toBeNull();
   });
 
   it("formats consumer-facing metrics in plain Chinese without infra jargon", () => {
@@ -34,6 +47,130 @@ describe("@relay/shared pricing & consumer formatters", () => {
     expect(fmtRank(13447)).toBe("Top 1.3万");
     expect(fmtDiscountZh(32)).toBe("约官网 3.2 折");
     expect(fmtDiscountZh(110)).toBe("官网 1.1 倍");
+  });
+
+  it("labels domains over 8 years old as parent-domain mounts instead of absurd ages", () => {
+    expect(fmtAgeShort(null)).toBe("新站");
+    expect(fmtAgeShort(90)).toBe("3个月");
+    expect(fmtAgeShort(730)).toBe("2.0年老站");
+    expect(fmtAgeShort(365 * 8)).toBe("8.0年老站");
+    expect(fmtAgeShort(365 * 8 + 1)).toBe("老域挂载");
+    expect(fmtAgeShort(29 * 365)).toBe("老域挂载");
+  });
+});
+
+describe("worker route data hygiene & ranking helpers", () => {
+  it("filters empty price_changes rows and collapses conflicting same-hour multi-group deltas", () => {
+    const cleaned = dedupeAndFilterPriceChanges([
+      {
+        id: 1,
+        station_domain: "empty.com",
+        station_name: "Empty",
+        model_slug: "gpt-6-astra",
+        model_name: "gpt-6-astra",
+        change_type: "new",
+        old_in_cny: null,
+        new_in_cny: null,
+        pct_delta: null,
+        occurred_at: "2026-12-08T01:00:00Z",
+      },
+      {
+        id: 2,
+        station_domain: "zero.com",
+        station_name: "Zero",
+        model_slug: "gpt-6-astra",
+        model_name: "gpt-6-astra",
+        change_type: "up",
+        old_in_cny: 0,
+        new_in_cny: 0,
+        pct_delta: null,
+        occurred_at: "2026-12-08T01:00:00Z",
+      },
+      {
+        id: 3,
+        station_domain: "api.cocoapi.top",
+        station_name: "COCO API",
+        model_slug: "deepseek-v4.1-flash",
+        model_name: "deepseek-v4.1-flash",
+        change_type: "down",
+        old_in_cny: 1.8,
+        new_in_cny: 0.3,
+        pct_delta: -83.3,
+        occurred_at: "2026-12-08T01:15:00Z",
+      },
+      {
+        id: 4,
+        station_domain: "api.cocoapi.top",
+        station_name: "COCO API",
+        model_slug: "deepseek-v4.1-flash",
+        model_name: "deepseek-v4.1-flash",
+        change_type: "up",
+        old_in_cny: 0.39,
+        new_in_cny: 0.8,
+        pct_delta: 105.1,
+        occurred_at: "2026-12-08T01:40:00Z",
+      },
+      {
+        id: 5,
+        station_domain: "api.cocoapi.top",
+        station_name: "COCO API",
+        model_slug: "deepseek-v4.1-flash",
+        model_name: "deepseek-v4.1-flash",
+        change_type: "up",
+        old_in_cny: 0.5,
+        new_in_cny: 0.75,
+        pct_delta: 50,
+        occurred_at: "2026-12-08T03:00:00Z",
+      },
+      {
+        id: 6,
+        station_domain: "newbie.ai",
+        station_name: "Newbie",
+        model_slug: "claude-opus-5-5",
+        model_name: "claude-opus-5-5",
+        change_type: "new",
+        old_in_cny: null,
+        new_in_cny: 14,
+        pct_delta: null,
+        occurred_at: "2026-12-08T02:00:00Z",
+      },
+    ]);
+
+    expect(cleaned).toHaveLength(3);
+    expect(cleaned[0]?.occurred_at).toBe("2026-12-08T03:00:00Z");
+    expect(cleaned[1]?.station_domain).toBe("newbie.ai");
+    expect(cleaned[2]).toMatchObject({
+      station_domain: "api.cocoapi.top",
+      change_type: "down",
+      old_in_cny: 1.095,
+      new_in_cny: 0.55,
+      pct_delta: -49.8,
+    });
+  });
+
+  it("backfills missing leaderboard flagship quotes with priority order and rejects flat placeholders", () => {
+    const fb = selectFlagshipFallbacks([
+      // Broken flat placeholder on sonnet-5-5 must be ignored in favor of opus-5-5
+      { station_domain: "api.tu-zi.com", model_slug: "claude-sonnet-5-5", input_cny: 2, output_cny: 2, monthly_cny: 10 },
+      { station_domain: "api.tu-zi.com", model_slug: "claude-haiku-5-5", input_cny: 0.07, output_cny: 0.35, monthly_cny: 0.45 },
+      { station_domain: "api.tu-zi.com", model_slug: "claude-opus-5-5", input_cny: 2.8, output_cny: 14, monthly_cny: 17.89 },
+      { station_domain: "api.tu-zi.com", model_slug: "claude-opus-5-5", input_cny: 10, output_cny: 50, monthly_cny: 63.9 },
+      { station_domain: "alt.example.com", model_slug: "gpt-6-astra", input_cny: 5.6, output_cny: 28, monthly_cny: 35.78 },
+    ]);
+
+    expect(fb.claude.get("api.tu-zi.com")).toEqual({ mon: 17.89, inCny: 2.8, outCny: 14 });
+    expect(fb.gpt.get("alt.example.com")).toEqual({ mon: 35.78, inCny: 5.6, outCny: 28 });
+  });
+
+  it("generates warning-demoting order SQL and safe brand dedup SQL for market route", () => {
+    const recSql = buildMarketOrderSql("recommend", "DESC", "b", "b");
+    expect(recSql).toContain("verif_level = 'L2!'");
+    expect(recSql.indexOf("verif_level = 'L2!'")).toBeLessThan(recSql.indexOf("b.score DESC"));
+    expect(buildMarketOrderSql("score", "DESC", "d", "d")).toContain("verif_level = 'L2!'");
+
+    const brandSql = buildBrandKeySql("s");
+    expect(brandSql).toContain("LOWER(TRIM(s.domain))");
+    expect(brandSql).toContain("'new api'");
   });
 });
 

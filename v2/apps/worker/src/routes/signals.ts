@@ -2,6 +2,107 @@ import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 
+export interface PriceChangeRow {
+  id: number;
+  station_domain: string;
+  station_name: string;
+  model_slug: string;
+  model_name: string;
+  change_type: "up" | "down" | "new" | string;
+  old_in_cny: number | null;
+  new_in_cny: number | null;
+  pct_delta: number | null;
+  occurred_at: string;
+}
+
+function posNum(v: number | null | undefined): number | null {
+  return v != null && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+function hourBucketKey(occurredAt: string): string {
+  const ms = Date.parse(occurredAt);
+  if (Number.isFinite(ms)) return String(Math.floor(ms / 3_600_000));
+  return occurredAt.slice(0, 13);
+}
+
+function occurredMs(occurredAt: string): number {
+  const ms = Date.parse(occurredAt);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function round6(v: number): number {
+  return Math.round(v * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Drops invalid empty rows (both old and new price missing or <= 0) and collapses
+ * conflicting multi-group changes for the same (station_domain, model_slug, hourBucket)
+ * into a single net-change representative row.
+ */
+export function dedupeAndFilterPriceChanges(rows: PriceChangeRow[]): PriceChangeRow[] {
+  const buckets = new Map<string, PriceChangeRow[]>();
+
+  for (const r of rows) {
+    const oldVal = posNum(r.old_in_cny);
+    const newVal = posNum(r.new_in_cny);
+    if (oldVal == null && newVal == null) continue;
+    if (r.change_type !== "new" && oldVal != null && newVal != null && Math.abs(newVal - oldVal) <= 1e-9) {
+      continue;
+    }
+    const key = `${r.station_domain}\0${r.model_slug}\0${hourBucketKey(r.occurred_at)}`;
+    const list = buckets.get(key);
+    const normalized: PriceChangeRow = { ...r, old_in_cny: oldVal, new_in_cny: newVal };
+    if (list) list.push(normalized);
+    else buckets.set(key, [normalized]);
+  }
+
+  const merged: PriceChangeRow[] = [];
+  for (const grp of buckets.values()) {
+    grp.sort((a, b) => occurredMs(b.occurred_at) - occurredMs(a.occurred_at) || b.id - a.id);
+    const head = grp[0]!;
+    if (grp.length === 1) {
+      merged.push(head);
+      continue;
+    }
+
+    const pricedDiffs = grp.filter((r) => r.old_in_cny != null && r.new_in_cny != null);
+    if (pricedDiffs.length > 0) {
+      let sumOld = 0;
+      let sumNew = 0;
+      for (const r of pricedDiffs) {
+        sumOld += r.old_in_cny!;
+        sumNew += r.new_in_cny!;
+      }
+      const avgOld = round6(sumOld / pricedDiffs.length);
+      const avgNew = round6(sumNew / pricedDiffs.length);
+      if (Math.abs(avgNew - avgOld) <= 1e-9) continue;
+      const pctDelta = Math.round(((avgNew - avgOld) / avgOld) * 1000) / 10;
+      merged.push({
+        ...head,
+        change_type: avgNew > avgOld ? "up" : "down",
+        old_in_cny: avgOld,
+        new_in_cny: avgNew,
+        pct_delta: pctDelta === 0 ? 0 : pctDelta,
+      });
+      continue;
+    }
+
+    // Only partial or 'new' rows exist in this bucket: prefer up/down over new, else lowest valid new price.
+    const diffRow = grp.find((r) => r.change_type === "up" || r.change_type === "down");
+    if (diffRow) {
+      merged.push(diffRow);
+    } else {
+      const sortedNew = [...grp].sort(
+        (a, b) => (a.new_in_cny ?? Number.POSITIVE_INFINITY) - (b.new_in_cny ?? Number.POSITIVE_INFINITY),
+      );
+      merged.push(sortedNew[0]!);
+    }
+  }
+
+  merged.sort((a, b) => occurredMs(b.occurred_at) - occurredMs(a.occurred_at) || b.id - a.id);
+  return merged;
+}
+
 export const signalRoutes = new Hono<{ Bindings: Env }>();
 
 signalRoutes.get("/changes", async (c) => {
@@ -13,46 +114,47 @@ signalRoutes.get("/changes", async (c) => {
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 30) || 30));
     const offset = (page - 1) * pageSize;
 
-    const where: string[] = ["1=1"];
-    const params: unknown[] = [];
-    if (type === "up" || type === "down" || type === "new") {
-      where.push("change_type = ?");
-      params.push(type);
-    }
-    if (q) {
-      where.push("(LOWER(station_domain) LIKE ? OR LOWER(station_name) LIKE ? OR LOWER(model_name) LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
-    }
-    const wSql = where.join(" AND ");
+    const rawRes = await db
+      .prepare(
+        `SELECT id, station_domain, station_name, model_slug, model_name, change_type,
+                old_in_cny, new_in_cny, pct_delta, occurred_at
+         FROM price_changes
+         WHERE (COALESCE(old_in_cny, 0) > 0 OR COALESCE(new_in_cny, 0) > 0)
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT 5000`,
+      )
+      .all<PriceChangeRow>();
 
-    const [cnt, rows, stats] = await Promise.all([
-      db.prepare(`SELECT COUNT(*) AS cnt FROM price_changes WHERE ${wSql}`).bind(...params).first<{ cnt: number }>(),
-      db
-        .prepare(
-          `SELECT id, station_domain, station_name, model_slug, model_name, change_type,
-                  old_in_cny, new_in_cny, pct_delta, occurred_at
-           FROM price_changes WHERE ${wSql}
-           ORDER BY occurred_at DESC LIMIT ? OFFSET ?`,
-        )
-        .bind(...params, pageSize, offset)
-        .all(),
-      db
-        .prepare(
-          `SELECT
-             SUM(CASE WHEN change_type = 'down' THEN 1 ELSE 0 END) AS down_cnt,
-             SUM(CASE WHEN change_type = 'up' THEN 1 ELSE 0 END) AS up_cnt,
-             SUM(CASE WHEN change_type = 'new' THEN 1 ELSE 0 END) AS new_cnt
-           FROM price_changes`,
-        )
-        .first<{ down_cnt: number; up_cnt: number; new_cnt: number }>(),
-    ]);
+    const merged = dedupeAndFilterPriceChanges(rawRes.results ?? []);
 
-    const total = cnt?.cnt ?? 0;
+    let down = 0;
+    let up = 0;
+    let nw = 0;
+    for (const r of merged) {
+      if (r.change_type === "down") down++;
+      else if (r.change_type === "up") up++;
+      else if (r.change_type === "new") nw++;
+    }
+
+    const filtered = merged.filter((r) => {
+      if ((type === "up" || type === "down" || type === "new") && r.change_type !== type) return false;
+      if (q) {
+        return (
+          r.station_domain.toLowerCase().includes(q) ||
+          r.station_name.toLowerCase().includes(q) ||
+          r.model_name.toLowerCase().includes(q) ||
+          r.model_slug.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    const total = filtered.length;
     return {
       ok: true as const,
-      counts: { down: stats?.down_cnt ?? 0, up: stats?.up_cnt ?? 0, new: stats?.new_cnt ?? 0 },
+      counts: { down, up, new: nw },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: rows.results ?? [],
+      rows: filtered.slice(offset, offset + pageSize),
     };
   });
 });

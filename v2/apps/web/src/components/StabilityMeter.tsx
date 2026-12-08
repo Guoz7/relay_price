@@ -12,11 +12,13 @@ interface Props {
 
 const SEG_COLOR: Record<string, string> = {
   o: "bg-emerald-500",
+  l: "bg-emerald-400",
   s: "bg-amber-500",
   x: "bg-rose-500",
-  l: "bg-blue-400/80",
   e: "bg-rose-400",
 };
+
+const HB_LEGEND = "近 12 次巡检心跳图例：绿柱=接口正常、橙黄柱=响应偏慢、红柱=超时或异常、灰柱=暂无记录";
 
 export function StabilityMeter({ uptime30d, medianMs, hbStrip, verifLevel = "L0", verifTps, verifTtftMs, onClick }: Props) {
   const isProbed = verifLevel === "L2+" || verifLevel === "L4+";
@@ -30,32 +32,47 @@ export function StabilityMeter({ uptime30d, medianMs, hbStrip, verifLevel = "L0"
           ? "text-amber-600 dark:text-amber-400"
           : "text-rose-600 dark:text-rose-400";
 
-  const secTxt = fmtSecZh(isProbed && verifTtftMs ? verifTtftMs : medianMs);
-  const subTxt = isProbed
-    ? verifTps
-      ? `实测 ${verifTps} 字/秒`
+  const latencyMs = isProbed && verifTtftMs != null && verifTtftMs > 0 ? verifTtftMs : medianMs;
+  const secTxt = fmtSecZh(latencyMs);
+  const isSlow = latencyMs != null && latencyMs > 3000;
+
+  const subTxt =
+    isSlow && secTxt
+      ? `偏慢 ${secTxt}`
       : secTxt
-        ? `首字 ${secTxt}`
-        : "已实测"
-    : secTxt
-      ? `响应 ${secTxt}`
-      : uptime30d != null
-        ? "自动巡检"
-        : "累积中";
+        ? `${secTxt}出字`
+        : isProbed && verifTps
+          ? `实测 ${verifTps} 字/秒`
+          : isProbed
+            ? "已实测"
+            : uptime30d != null
+              ? "巡检正常"
+              : "监测中";
+
+  const subCls = isSlow
+    ? "text-amber-600 font-medium dark:text-amber-400"
+    : "text-slate-500 dark:text-slate-400 group-hover:text-blue-600";
 
   const strip = (hbStrip || "............").slice(-12).padStart(12, ".");
+
+  const tipParts = [
+    isProbed ? "已通过真实对话实测" : "近 30 天公开接口自动巡检在线率与首字响应时间",
+    verifTps ? `实测生成速度约 ${verifTps} 字/秒` : "",
+    isSlow ? "首字响应超过 3 秒，对话等待感较明显" : "",
+    HB_LEGEND,
+  ].filter(Boolean);
 
   return (
     <div
       onClick={onClick}
       className={`inline-flex flex-col gap-1.5 tnum ${onClick ? "cursor-pointer group" : ""}`}
-      title={isProbed ? "已实测真实对话稳定性与响应速度" : "近 30 天公开接口自动巡检在线率与响应时间"}
+      title={tipParts.join("；")}
     >
       <div className="flex items-baseline gap-2">
         <span className={`text-[14.5px] font-semibold ${pctCls}`}>{pctTxt}</span>
-        <span className="text-[12.5px] text-slate-500 dark:text-slate-400 group-hover:text-blue-600">{subTxt}</span>
+        <span className={`text-[12.5px] ${subCls}`}>{subTxt}</span>
       </div>
-      <div className="flex items-center gap-[3.5px]" aria-hidden="true">
+      <div className="flex items-center gap-[3.5px]" title={HB_LEGEND} aria-label={HB_LEGEND}>
         {strip.split("").map((ch, idx) => (
           <span
             key={idx}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Columns2,
   Copy,
@@ -63,6 +64,8 @@ interface SiteViewportProps {
   active: boolean;
   compact: boolean;
   vaultEntry?: VaultEntry;
+  resolvedEmail?: string;
+  resolvedPwd?: string;
   onFocus: () => void;
   onCapture: () => void;
 }
@@ -72,12 +75,33 @@ interface SiteViewportProps {
  * - Preflights X-Frame-Options / CSP via Worker (<150ms cached) BEFORE spawning a hanging iframe
  * - Supports pause/resume to free CPU/RAM when observing 4 stations simultaneously
  */
-function SiteViewport({ tab, active, compact, vaultEntry, onFocus, onCapture }: SiteViewportProps) {
+function SiteViewport({
+  tab,
+  active,
+  compact,
+  vaultEntry,
+  resolvedEmail = "",
+  resolvedPwd = "",
+  onFocus,
+  onCapture,
+}: SiteViewportProps) {
   const [frameKey, setFrameKey] = useState(0);
   const [forceIframe, setForceIframe] = useState(false);
   const [startedAt, setStartedAt] = useState(() => Date.now());
   const [loadMs, setLoadMs] = useState<number | null>(null);
   const [slowHint, setSlowHint] = useState(false);
+  const [copiedField, setCopiedField] = useState<"email" | "pwd" | null>(null);
+
+  const copyField = async (field: "email" | "pwd", value: string) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((cur) => (cur === field ? null : cur)), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const targetUrl = `https://${tab.domain}`;
   const { data: probe, isLoading: probing } = useQuery({
@@ -153,8 +177,11 @@ function SiteViewport({ tab, active, compact, vaultEntry, onFocus, onCapture }: 
             </span>
           )}
           {blocked && (
-            <span className="rounded bg-amber-50 px-1.5 py-0 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-              防嵌套保护
+            <span
+              title="该站禁止站内嵌框，点击下方按钮在新窗口打开即可"
+              className="whitespace-nowrap rounded bg-amber-50 px-1.5 py-0 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+            >
+              需新窗口打开
             </span>
           )}
           {vaultEntry?.lastTest ? (
@@ -292,54 +319,70 @@ function SiteViewport({ tab, active, compact, vaultEntry, onFocus, onCapture }: 
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950/60">
               <AlertTriangle className="h-5 w-5" />
             </div>
-            <div className="max-w-sm space-y-1">
+            <div className="max-w-md space-y-1.5">
               <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {tab.name} 开启了防嵌套保护（已跳过卡顿白屏）
+                {tab.name} 需在新窗口打开
               </h4>
-              <p className="text-xs leading-relaxed text-slate-500">
-                检测结果：<code className="font-mono">{probe?.reason}</code>（{probe?.probeMs ?? 0}ms）。为避免浏览器白屏或卡顿，推荐直接点下方按钮极速开注册/令牌页，拿到 Key 后粘贴到右侧「Key 管理」一键并发测速。
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                该中转站禁止站内嵌框，点击下方打开官网注册，再回来粘贴 API Key 测速即可
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => openStandalone("/register")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
               >
-                <UserPlus className="h-3.5 w-3.5" /> 一键去注册
+                <UserPlus className="h-3.5 w-3.5" /> 打开官网注册↗
               </button>
+              {resolvedEmail && (
+                <button
+                  type="button"
+                  onClick={() => void copyField("email", resolvedEmail)}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedField === "email" ? "已复制邮箱" : "复制邮箱"}
+                </button>
+              )}
+              {resolvedPwd && (
+                <button
+                  type="button"
+                  onClick={() => void copyField("pwd", resolvedPwd)}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                >
+                  {copiedField === "pwd" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <KeyRound className="h-3.5 w-3.5" />}
+                  {copiedField === "pwd" ? "已复制密码" : "复制密码"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openStandalone("/token")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
               >
-                <KeyRound className="h-3.5 w-3.5" /> 拿令牌/Key
+                <KeyRound className="h-3.5 w-3.5" /> 拿 Key↗
               </button>
-              <button
-                type="button"
-                onClick={() => openStandalone()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
-              >
-                <ExternalLink className="h-3.5 w-3.5" /> 独窗开官网
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-400">
+              <button type="button" onClick={() => openStandalone()} className="hover:text-blue-600">
+                打开首页↗
               </button>
+              <span>·</span>
               <button
                 type="button"
                 onClick={() => {
                   onFocus();
                   onCapture();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+                className="hover:text-amber-600"
               >
-                <Camera className="h-3.5 w-3.5" /> 脱敏截图
+                脱敏截图
+              </button>
+              <span>·</span>
+              <button type="button" onClick={() => setForceIframe(true)} className="underline hover:text-slate-600">
+                仍强制尝试站内嵌套
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setForceIframe(true)}
-              className="text-[11px] text-slate-400 underline hover:text-slate-600"
-            >
-              仍强制尝试站内嵌套
-            </button>
           </div>
         ) : (
           <>
@@ -394,6 +437,26 @@ export function MiniBrowserModal() {
 
   const [sideTab, setSideTab] = useState<"advisor" | "intel" | "vault">("advisor");
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [moreMenuOpen]);
 
   // Add-site quick input inside top bar
   const [addDomainOpen, setAddDomainOpen] = useState(false);
@@ -710,7 +773,7 @@ export function MiniBrowserModal() {
     const withKeys = workspaceTabs.filter((t) => getDraft(t.domain).apiKey.trim().length > 0);
     if (withKeys.length === 0) {
       setSideTab("vault");
-      setWorkspaceNotice("当前同屏站点还没有填入 Key：先点「并排注册」拿令牌，再贴入右侧「Key 管理」即可一键并发测速");
+      setWorkspaceNotice("当前同屏站点还没有填入 Key：点站点卡片「注册↗」或右上「更多 → 并排注册」拿令牌，贴入右侧「Key 管理」即可一键测速");
       setTimeout(() => setWorkspaceNotice(null), 5500);
       return;
     }
@@ -743,67 +806,82 @@ export function MiniBrowserModal() {
       return {
         tone: "blue" as const,
         headline: "正在读取全网 30 天监控档案…",
-        checks: ["请先核对实际充值汇率与最低起充金额", "新建令牌后优先点右上角「测 Key」3 秒验真"],
+        checks: [
+          "参考价：核对官网标称充值汇率与实际模型单价是否一致",
+          "在线与速度：拿回 API Key 后点顶栏「测全部 Key」即可实测延迟",
+          "充值/支付提醒：建议先用免费额度或最低起充金额试水",
+        ],
+        techDetails: [] as string[],
       };
     }
     const isProbed = st.verifLevel === "L2+" || st.verifLevel === "L4+";
     const isUnstable = (st.uptime30d != null && st.uptime30d < 95) || st.stabilityScore < 80;
     const isSlow = st.medianMs != null && st.medianMs > 3000;
-    const checks: string[] = [];
-
-    if (st.topupPrice != null) {
-      checks.push(
-        `充值比例核对：公开标称 ¥${Number(st.topupPrice.toFixed(2))} = $1，进后台核对实际付款是否一致（切勿截图余额页）`,
-      );
-    } else {
-      checks.push("充值比例未公开：进后台先看「钱包/充值」实际汇率，顺手填到右侧「资料」帮大家避坑");
-    }
-
-    if (st.hasCaveatGroups) {
-      checks.push(`分组避坑：该站共 ${st.groupCount} 个分组且含特惠/逆向组，建令牌时确认所选分组倍率与稳定性`);
-    } else {
-      checks.push(`分组干净：${st.groupCount} 个纯常规分组，可直接核对模型广场是否含所需旗舰`);
-    }
-
-    if (st.endpoints.includes("anthropic")) {
-      checks.push("支持 Anthropic 协议：可直接配置给 Claude Code / Cursor，建议开启 Prompt 缓存省钱");
-    } else {
-      checks.push("未标明原生 Anthropic 端点：若用于 Claude Code 请先用 1 条对话实测兼容性");
-    }
-
-    if (!isProbed) {
-      checks.push("尚未人工对话实测：领到体验金或小额充值后，点上方「测 Key」验证真实首字速度与模型名");
-    } else {
-      checks.push(
-        `已有实测记录：${st.verifTtftMs ? `首字 ${fmtSecZh(st.verifTtftMs)}` : "真伪核验通过"}${st.verifTps ? ` · ${st.verifTps} 字/秒` : ""}`,
-      );
-    }
 
     const dp = (st.deepProfile || {}) as Record<string, any>;
     const bil = dp.billing || {};
     const cap = dp.capabilities || {};
     const inf = dp.infra || {};
     const sup = dp.support || {};
+
+    // Top 3 plain-Chinese consumer checklist items
+    const priceCheck =
+      st.topupPrice != null
+        ? `参考价：官网标称充 ¥${Number(st.topupPrice.toFixed(2))} = $1，进充值页核对实际付款是否一致`
+        : "参考价：暂未公开充值比例，请参考上方旗舰月估并进官网充值页确认";
+
+    const speedDesc = st.verifTtftMs
+      ? `实测首字约 ${fmtSecZh(st.verifTtftMs)}`
+      : st.medianMs
+        ? `中位响应约 ${fmtSecZh(st.medianMs)}`
+        : "响应监测中";
+    const uptimeDesc = st.uptime30d != null ? `30天在线 ${Math.round(st.uptime30d)}%` : "30天持续监测中";
+    const healthCheck = `在线与速度：${uptimeDesc} · ${speedDesc}${isProbed ? "（已实测核验）" : "，拿到 Key 后点「测全部 Key」可立即验真"}`;
+
+    const payParts: string[] = [];
     if (Array.isArray(bil.payMethods) && bil.payMethods.length > 0) {
-      checks.push(`已知支付方式：${bil.payMethods.join(" / ")}${bil.minTopup ? `（起充 ${bil.minTopup}）` : ""}`);
+      payParts.push(`支持 ${bil.payMethods.join(" / ")}`);
+    } else {
+      payParts.push("支持方式请以官网充值页为准");
     }
+    if (bil.minTopup) payParts.push(`起充 ${bil.minTopup}`);
+    if (st.hasCaveatGroups) payParts.push("含低价特惠分组，建 Key 注意选组");
     if (bil.quotaExpireEnabled) {
-      checks.push(`注意额度有效期：该站开启了额度过期机制${bil.quotaExpireDays ? `（${bil.quotaExpireDays} 天）` : ""}，请按需充值`);
+      payParts.push(`额度有有效期${bil.quotaExpireDays ? `（${bil.quotaExpireDays}天）` : ""}`);
     }
-    if (cap.mainlandIpBlock) {
-      checks.push("注意网络限制：公开配置显示限制大陆直连 IP，调用时请确认网络出口");
-    }
-    if (inf.cdn || inf.countryLabel) {
-      checks.push(`线路画像：${[inf.cdn, inf.countryLabel, inf.asn ? `AS${inf.asn}` : null].filter(Boolean).join(" · ")}${cap.responsesApi ? " · 支持 Codex Responses" : ""}${cap.corsEnabled ? " · 浏览器 CORS 直连" : ""}`);
+    if (cap.mainlandIpBlock) payParts.push("注意部分节点限制大陆直连 IP");
+    const payCheck = `充值/支付提醒：${payParts.join("；")}，建议先小额试水`;
+
+    const checks = [priceCheck, healthCheck, payCheck];
+
+    // Technical / Ops details tucked neatly into collapsed <details>
+    const techDetails: string[] = [];
+    techDetails.push(
+      `协议接口：${st.endpoints.includes("anthropic") ? "支持原生 Anthropic 协议（可直接用于 Claude Code / Cursor）" : "仅标注 OpenAI 兼容端点，用于 Claude Code 建议先测 1 条对话"}`,
+    );
+    techDetails.push(
+      st.hasCaveatGroups
+        ? `分组配置：共 ${st.groupCount} 个分组（含特惠/逆向分组），建令牌时请确认分组倍率`
+        : `分组配置：共 ${st.groupCount} 个纯常规分组`,
+    );
+    if (st.verifTps) techDetails.push(`实测输出速度：${st.verifTps} 字/秒`);
+    if (inf.cdn || inf.countryLabel || inf.asn || cap.responsesApi || cap.corsEnabled) {
+      techDetails.push(
+        `线路画像：${[inf.cdn, inf.countryLabel, inf.asn ? `AS${inf.asn}` : null].filter(Boolean).join(" · ") || "常规线路"}${cap.responsesApi ? " · 支持 Codex Responses" : ""}${cap.corsEnabled ? " · 浏览器 CORS 直连" : ""}`,
+      );
     }
     if (inf.statusPage?.url) {
-      checks.push(`独立状态页：已配 ${inf.statusPage.engine || "监控面板"}${inf.statusPage.uptime24h != null ? `（24h ${inf.statusPage.uptime24h}%）` : ""}，可核对实时节点故障`);
+      techDetails.push(
+        `独立状态页：${inf.statusPage.engine || "监控面板"}${inf.statusPage.uptime24h != null ? `（24h ${inf.statusPage.uptime24h}%）` : ""}`,
+      );
     }
     if (inf.ownerCluster && inf.ownerCluster.count >= 2) {
-      checks.push(`同源集群提示：与 ${inf.ownerCluster.siblings?.slice(0, 2).join("、")} 等共 ${inf.ownerCluster.count} 站共享运营信号${inf.ownerCluster.signals?.length ? `（${inf.ownerCluster.signals.slice(0, 2).join("/")}）` : ""}`);
+      techDetails.push(
+        `同源集群提示：与 ${inf.ownerCluster.siblings?.slice(0, 2).join("、")} 等共 ${inf.ownerCluster.count} 站共享运营信号${inf.ownerCluster.signals?.length ? `（${inf.ownerCluster.signals.slice(0, 2).join("/")}）` : ""}`,
+      );
     }
     if (sup.noticeExcerpt) {
-      checks.push(`站内公告摘录：${String(sup.noticeExcerpt).slice(0, 72)}…`);
+      techDetails.push(`站内公告摘录：${String(sup.noticeExcerpt).slice(0, 72)}…`);
     }
 
     if (isUnstable || isSlow) {
@@ -811,6 +889,7 @@ export function MiniBrowserModal() {
         tone: "bad" as const,
         headline: `注意：近 30 天监测到${isUnstable ? `掉线波动（在线 ${Math.round(st.uptime30d ?? 0)}%）` : `接口偏慢（中位 ${fmtSecZh(st.medianMs)}）`}，强烈建议小额试水，勿一次大额充值。`,
         checks,
+        techDetails,
       };
     }
     if (st.hasCaveatGroups) {
@@ -818,6 +897,7 @@ export function MiniBrowserModal() {
         tone: "warn" as const,
         headline: `性价比较高但含低价特惠分组；建议同时把下方 1 家纯常规站拉进「2分屏」并排对比后再决定充值。`,
         checks,
+        techDetails,
       };
     }
     if (st.trafficRank && st.trafficRank <= 500_000) {
@@ -825,12 +905,14 @@ export function MiniBrowserModal() {
         tone: "ok" as const,
         headline: `稳态热门大站（${fmtRank(st.trafficRank)} · 30天 ${Math.round(st.uptime30d ?? 100)}% 在线），适合作为主力候选；可顺手核对实际起充门槛与支付方式。`,
         checks,
+        techDetails,
       };
     }
     return {
       tone: "blue" as const,
-      headline: `30 天巡检表现稳定（${Math.round(st.uptime30d ?? 100)}% · 中位 ${fmtSecZh(st.medianMs) || "正常"}），建议先用最低起充金额配合「测 Key」验证真实速度。`,
+      headline: `30 天巡检表现稳定（${Math.round(st.uptime30d ?? 100)}% · 中位 ${fmtSecZh(st.medianMs) || "正常"}），建议先用最低起充金额配合「测全部 Key」验证真实速度。`,
       checks,
+      techDetails,
     };
   })();
 
@@ -861,7 +943,7 @@ export function MiniBrowserModal() {
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-2 sm:p-3">
         <div className="flex h-[93vh] w-full max-w-[1440px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
           {/* Top Multi-Site Workspace Chrome */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
             {/* Multi-Site Tabs */}
             <div className="flex flex-1 items-center gap-1.5 overflow-x-auto min-w-0">
               {workspaceTabs.map((t) => {
@@ -878,7 +960,7 @@ export function MiniBrowserModal() {
                     <button
                       type="button"
                       onClick={() => appStore.focusWorkspaceTab(t.domain)}
-                      className="flex items-center gap-1.5 max-w-[140px]"
+                      className="flex items-center gap-1.5 max-w-[124px]"
                     >
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.paused ? "bg-slate-400" : "bg-emerald-500"}`} />
                       <span className="truncate">{t.name}</span>
@@ -904,15 +986,15 @@ export function MiniBrowserModal() {
                       value={addDomainVal}
                       onChange={(e) => setAddDomainVal(e.target.value)}
                       placeholder="输入域名如 dmxapi.com"
-                      className="w-40 rounded-lg border border-blue-400 bg-white px-2 py-1 text-xs focus:outline-none dark:bg-slate-800"
+                      className="w-36 rounded-lg border border-blue-400 bg-white px-2 py-1 text-xs focus:outline-none dark:bg-slate-800"
                     />
-                    <button type="submit" className="rounded-lg bg-blue-600 px-2 py-1 text-xs font-bold text-white">
+                    <button type="submit" className="whitespace-nowrap shrink-0 rounded-lg bg-blue-600 px-2 py-1 text-xs font-bold text-white">
                       添加
                     </button>
                     <button
                       type="button"
                       onClick={() => setAddDomainOpen(false)}
-                      className="rounded-lg p-1 text-slate-400 hover:text-slate-600"
+                      className="shrink-0 rounded-lg p-1 text-slate-400 hover:text-slate-600"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -921,16 +1003,16 @@ export function MiniBrowserModal() {
                   <button
                     type="button"
                     onClick={() => setAddDomainOpen(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2 py-1 text-xs font-semibold text-slate-500 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700"
                   >
                     <Plus className="h-3.5 w-3.5" /> 加站同屏
                   </button>
                 ))}
             </div>
 
-            {/* Layout & Global Workspace Controls */}
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+            {/* Layout & Global Workspace Controls (Slim 4 Core Controls + More Dropdown) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
                 {(
                   [
                     ["single", "单站", Square],
@@ -942,7 +1024,7 @@ export function MiniBrowserModal() {
                     key={mode}
                     type="button"
                     onClick={() => appStore.setWorkspaceLayout(mode)}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold ${
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 font-semibold ${
                       workspaceLayout === mode
                         ? "bg-blue-600 text-white"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
@@ -955,67 +1037,88 @@ export function MiniBrowserModal() {
 
               <button
                 type="button"
-                onClick={() => handleTilePopups("/register")}
-                title="一键把当前多站平铺弹出为独立注册页窗口，无 iframe 限制、极速开号"
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
-              >
-                <UserPlus className="h-3.5 w-3.5" /> 并排注册
-              </button>
-
-              <button
-                type="button"
                 onClick={handleBatchTestOpenTabs}
                 disabled={batchTesting}
                 title="并发实测当前全部已填 Key 的真实连通性与速度"
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
               >
                 {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
-                {batchTesting ? "并发测速中…" : "并发测Key"}
+                {batchTesting ? "测速中…" : "测全部 Key"}
               </button>
 
               <button
                 type="button"
                 onClick={handleRealWorkbenchCapture}
-                title="一键截取当前真实实机画面并加 RelayPrice Logo 水印（也支持多窗真图拼图和毛玻璃打码）"
-                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700"
+                title="一键截取当前真实实机画面并加 RelayPrice Logo 水印"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700"
               >
                 <Camera className="h-3.5 w-3.5" /> 实机截图
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleTilePopups("")}
-                title="把已选站点平铺为多个独立原生窗口（彻底告别 iframe 卡顿与登录限制）"
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
-              >
-                <LayoutPanelLeft className="h-3.5 w-3.5" /> {workspaceTabs.length >= 2 ? "并排独窗" : "独窗"}
-              </button>
+              <div ref={moreMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMoreMenuOpen((v) => !v)}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  更多 <ChevronDown className="h-3 w-3 opacity-70" />
+                </button>
+                {moreMenuOpen && (
+                  <div className="absolute right-0 top-full z-30 mt-1.5 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        handleTilePopups("/register");
+                      }}
+                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" /> 并排注册
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        handleTilePopups("");
+                      }}
+                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <LayoutPanelLeft className="h-3.5 w-3.5 text-indigo-600" /> 并排独窗
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setCaptureOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/50"
+                    >
+                      <Camera className="h-3.5 w-3.5" /> 脱敏截图
+                    </button>
+                  </div>
+                )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setCaptureOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-xs font-bold text-white hover:bg-amber-600"
-              >
-                <Camera className="h-3.5 w-3.5" /> 脱敏图
-              </button>
-
-              <button
-                type="button"
-                onClick={() => appStore.minimizeWorkspace()}
-                title="最小化到右下角继续挑选更多站点"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <Minimize2 className="h-3.5 w-3.5" /> 收起
-              </button>
-
-              <button
-                type="button"
-                onClick={() => appStore.closeAllWorkspace()}
-                title="关闭全部观察窗口"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => appStore.minimizeWorkspace()}
+                  title="最小化到右下角继续挑选更多站点"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" /> 收起
+                </button>
+                <span className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+                <button
+                  type="button"
+                  onClick={() => appStore.closeAllWorkspace()}
+                  title="关闭全部观察窗口"
+                  aria-label="关闭观察舱"
+                  className="shrink-0 px-2 py-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-300 dark:hover:bg-rose-950/40"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1040,20 +1143,36 @@ export function MiniBrowserModal() {
                       : "grid-cols-1 md:grid-cols-2 grid-rows-2"
                 }`}
               >
-                {visibleTabs.map((t) => (
-                  <SiteViewport
-                    key={t.domain}
-                    tab={t}
-                    active={t.domain === activeTab.domain}
-                    compact={visibleTabs.length > 1}
-                    vaultEntry={vault.find((v) => v.domain === t.domain)}
-                    onFocus={() => appStore.focusWorkspaceTab(t.domain)}
-                    onCapture={() => {
-                      appStore.focusWorkspaceTab(t.domain);
-                      setCaptureOpen(true);
-                    }}
-                  />
-                ))}
+                {visibleTabs.map((t) => {
+                  const savedEntry = vault.find((v) => v.domain === t.domain);
+                  const resolvedEmail = (
+                    savedEntry?.accountEmail ||
+                    unifiedProfile.email ||
+                    unifiedProfile.username ||
+                    ""
+                  ).trim();
+                  const resolvedPwd = (
+                    savedEntry?.accountSecret ||
+                    resolveManagedSitePassword(unifiedProfile, t.domain) ||
+                    ""
+                  ).trim();
+                  return (
+                    <SiteViewport
+                      key={t.domain}
+                      tab={t}
+                      active={t.domain === activeTab.domain}
+                      compact={visibleTabs.length > 1}
+                      vaultEntry={savedEntry}
+                      resolvedEmail={resolvedEmail}
+                      resolvedPwd={resolvedPwd}
+                      onFocus={() => appStore.focusWorkspaceTab(t.domain)}
+                      onCapture={() => {
+                        appStore.focusWorkspaceTab(t.domain);
+                        setCaptureOpen(true);
+                      }}
+                    />
+                  );
+                })}
               </div>
             </div>
 
@@ -1164,7 +1283,7 @@ export function MiniBrowserModal() {
                     {/* Login & Inspection Checklist */}
                     <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
                       <div className="mb-2 text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                        进站观察重点核对清单
+                        进站观察 3 条核心核对
                       </div>
                       <ul className="space-y-2 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
                         {advice.checks.map((ck, i) => (
@@ -1174,6 +1293,20 @@ export function MiniBrowserModal() {
                           </li>
                         ))}
                       </ul>
+                      {advice.techDetails.length > 0 && (
+                        <details className="mt-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 text-[11px] dark:border-slate-800 dark:bg-slate-950/40">
+                          <summary className="cursor-pointer select-none font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400">
+                            查看线路与技术参数（ASN / CORS / 集群等 {advice.techDetails.length} 项）
+                          </summary>
+                          <ul className="mt-2 space-y-1.5 text-slate-600 dark:text-slate-300">
+                            {advice.techDetails.map((td, idx) => (
+                              <li key={idx} className="leading-relaxed">
+                                • {td}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                       <button
                         type="button"
                         onClick={() => setSideTab("intel")}
@@ -1521,7 +1654,7 @@ export function MiniBrowserModal() {
                           className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 py-1.5 text-[11.5px] font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-blue-600"
                         >
                           {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
-                          {batchTesting ? "测速中…" : "并发测全部 Key"}
+                          {batchTesting ? "测速中…" : "测全部 Key"}
                         </button>
                         <button
                           type="button"

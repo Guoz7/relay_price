@@ -177,7 +177,7 @@ export function resolveManagedSitePassword(profile: UnifiedRegProfile, domain: s
     const v = (x ^ y) >>> 0;
     s += all[v % all.length]!;
   }
-  return `Rp${upper[h1 % upper.length]}${lower[h2 % lower.length]}${digits[(h1 ^ h2) % digits.length]}${s}!`;
+  return `Rp${upper[(h1 >>> 0) % upper.length]}${lower[(h2 >>> 0) % lower.length]}${digits[((h1 ^ h2) >>> 0) % digits.length]}${s}!`;
 }
 
 function readLs<T>(key: string, fallback: T): T {
@@ -691,6 +691,12 @@ export const appStore = {
     emit();
   },
 
+  clearMonitorLog() {
+    state = { ...state, monitorLog: [] };
+    persist();
+    emit();
+  },
+
   // --- Zero-Knowledge Account Login, Registration & E2EE Cloud Sync ---
   async registerAccount(username: string, password: string, displayName?: string) {
     const cleanUser = username.trim().toLowerCase();
@@ -954,7 +960,10 @@ export const appStore = {
     state = {
       ...state,
       vault: clearLocal ? [] : state.vault,
-      unifiedProfile: clearLocal ? DEFAULT_UNIFIED : state.unifiedProfile,
+      unifiedProfile: clearLocal ? { ...DEFAULT_UNIFIED } : state.unifiedProfile,
+      monitorLog: clearLocal ? [] : state.monitorLog,
+      localCaptures: clearLocal ? [] : state.localCaptures,
+      compare: clearLocal ? [] : state.compare,
       authToken: null,
       authUser: null,
       authUnlocked: false,
@@ -963,6 +972,18 @@ export const appStore = {
       authModalOpen: false,
     };
     persist();
+    if (clearLocal) {
+      try {
+        localStorage.removeItem(LS_VAULT);
+        localStorage.removeItem(LS_UNIFIED);
+        localStorage.removeItem(LS_MON);
+        localStorage.removeItem(LS_CAPS);
+        localStorage.removeItem(LS_CMP);
+        localStorage.removeItem("rc_v2_compare");
+      } catch {
+        // ignore storage errors
+      }
+    }
     emit();
   },
 };
