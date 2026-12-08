@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-08T00:47:39+00:00",
+  "generated_at": "2026-12-08T02:14:11+00:00",
   "passed": true,
   "resnap_domains": [
     "555aiapi.com",
@@ -25,24 +25,24 @@
     "weifengyun.xyz",
     "weipangai.com",
     "wowaiai.com",
-    "airouter.mxyhi.com",
+    "aiacc.space",
+    "veritapi.com",
+    "api.yourapi.cn",
     "ai.comfly.org",
+    "api.apilio.ai",
+    "api.fastlyai.cn",
+    "api.liangrekui.com",
+    "fanapi.cbbmax.com",
+    "api.camel-hub.cn",
+    "api.hoxkai.top",
+    "googluck.xyz",
+    "huablog.org",
     "api.cocoapi.top",
-    "apihub.hangfeizk.com",
-    "unorouter.ai",
-    "ergouapi.com",
-    "bluebirdapi.com",
-    "changhuai.ai",
-    "susu.kzyun.fun",
-    "nexoapi.work",
-    "roxynode.com",
-    "xinyuntoken.com",
-    "ycapi.xyz",
-    "ai.modelyard.cc",
-    "cn.meta-api.vip",
-    "daliniu.vip",
-    "deepkey.top",
-    "openrouter.ai"
+    "ai.daoyivip.com",
+    "duya88.top",
+    "36524api.top",
+    "api.wenwenapi.top",
+    "ycapi.xyz"
   ],
   "verdict_alerts": [
     {
@@ -175,7 +175,7 @@
       "domain": "wowaiai.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.8s · 50 tok/s · 7d 智商 0/2 · 真缓存命中 44%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：疑似降智/缩水 · 24h 可用率 95.7% · 首字 123.3s · 8806 tok/s · 7d 智商 0/2 · 真缓存命中 44%"
     }
   ],
   "low_balance_alerts": []
