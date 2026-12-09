@@ -117,6 +117,57 @@ jobs:
           echo "Skipping legacy V1 dist/ deploy to Cloudflare Pages project 'relay-price'."
           echo "agentied.work is served by RelayPrice v2; keep data refresh only to avoid overwriting v2."
 
+      - name: Setup Node.js for V2 build & Pages deploy
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "v2/package-lock.json"
+
+      - name: Install V2 workspace dependencies
+        working-directory: v2
+        run: npm ci
+
+      - name: Rebuild V2 SQLite replica & internal read-replica snapshots
+        run: |
+          rm -f /tmp/v2_ci.sqlite /tmp/v2_ci.sqlite-wal /tmp/v2_ci.sqlite-shm
+          python tools/ingest_d1.py --sqlite /tmp/v2_ci.sqlite
+          python v2/scripts/build_snapshots.py \
+            --db-path /tmp/v2_ci.sqlite \
+            --ad-slots data/ad_slots.json \
+            --out-dir v2/apps/web/public/_internal_snap
+
+      - name: Build V2 web bundle & Worker _worker.js
+        working-directory: v2
+        run: |
+          npm run build:web
+          ./node_modules/.bin/esbuild apps/worker/src/index.ts \
+            --bundle \
+            --format=esm \
+            --target=es2022 \
+            --platform=neutral \
+            --main-fields=module,main \
+            --conditions=workerd,worker,browser \
+            --external:node:* \
+            --external:cloudflare:* \
+            --outfile=apps/web/dist/_worker.js
+          ls -lh apps/web/dist/_worker.js apps/web/dist/_internal_snap/
+
+      - name: Deploy V2 bundle & snapshots to Cloudflare Pages (dual projects)
+        working-directory: v2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not configured; skipping Cloudflare Pages deploy."
+            exit 0
+          fi
+          cp wrangler.pages.jsonc wrangler.jsonc
+          trap 'rm -f wrangler.jsonc' EXIT
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price --branch=main --no-bundle --commit-dirty=true
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price-v2 --branch=main --no-bundle --commit-dirty=true
+
       - name: Push fresh URLs to IndexNow (Bing / cn.bing.com) & Baidu
         env:
           BAIDU_PUSH_TOKEN: ${{ secrets.BAIDU_PUSH_TOKEN }}

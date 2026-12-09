@@ -1,0 +1,30 @@
+name: RelayPrice v2 Alerts Cron Dispatch
+
+on:
+  schedule:
+    - cron: "5 * * * *" # 每小时第 5 分钟触发 Pro 涨价与掉线 Webhook 推送
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-alerts-cron
+  cancel-in-progress: false
+
+jobs:
+  dispatch-alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch Pro Vault price & outage alerts
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET secret is not configured; skipping /api/v1/internal/alerts/dispatch."
+            exit 0
+          fi
+          curl -fsS --max-time 60 -X POST "https://agentied.work/api/v1/internal/alerts/dispatch" \
+            -H "Authorization: Bearer $CRON_SECRET"
+          echo ""

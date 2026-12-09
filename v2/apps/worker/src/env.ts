@@ -13,6 +13,7 @@ export interface Env {
   RADAR_WEBHOOK_SECRET?: string;
   RADAR_RECEIPT_SECRET?: string;
   FREE_RADAR_WEBHOOK_URL?: string;
+  CRON_SECRET?: string;
   TURNSTILE_SITEKEY?: string;
   TURNSTILE_SECRET?: string;
   TURNSTILE_HOSTNAMES?: string;

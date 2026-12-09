@@ -8,10 +8,19 @@ import {
   resolveDomainParam,
 } from "./lib/shield.js";
 import {
+  computeModelFloor,
+  getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
   loadPriceShieldPolicy,
   matchesDomainList,
 } from "./lib/price-shield.js";
+import {
+  TOP_SEO_MODEL_SLUGS,
+  buildModelGuideJsonLd,
+  getModelBuyingGuide,
+  renderModelGuideSsrHtml,
+  serializeJsonLd,
+} from "./lib/model-guides.js";
 import {
   getSitemapSlugsFromSnapshot,
   getSnapshotModelBySlug,
@@ -27,7 +36,8 @@ interface SeoMeta {
   description: string;
   canonical: string;
   noindex?: boolean;
-  jsonLd?: Record<string, unknown>;
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
+  ssrBodyHtml?: string;
 }
 
 async function isDomainShieldedForSeo(env: Env, domain: string): Promise<boolean> {
@@ -141,33 +151,95 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   }
 
   if (path.startsWith("/model/")) {
-    const slug = decodeURIComponent(path.slice(7).split("/")[0] || "").toLowerCase();
+    const slug = decodeURIComponent(path.slice(7).split("/")[0] || "").trim().toLowerCase();
     if (slug) {
-      let m: { canonical: string; display_name: string; station_count: number; median_monthly_cny: number | null; cheapest_monthly_cny: number | null } | null = null;
+      let m: {
+        canonical: string;
+        display_name: string;
+        family: string | null;
+        station_count: number;
+        median_monthly_cny: number | null;
+        official_in_cny: number | null;
+        official_out_cny: number | null;
+        official_cache_cny: number | null;
+      } | null = null;
       const snapM = await getSnapshotModelBySlug(env, slug);
       if (snapM) {
         m = {
           canonical: snapM.canonical,
           display_name: snapM.displayName,
+          family: snapM.family,
           station_count: snapM.stationCount,
           median_monthly_cny: snapM.medianMonthlyCny,
-          cheapest_monthly_cny: snapM.cheapestMonthlyCny,
+          official_in_cny: snapM.officialInCny,
+          official_out_cny: snapM.officialOutCny,
+          official_cache_cny: snapM.officialCacheCny,
         };
       } else {
         try {
           m = await env.DB.prepare(
-            "SELECT canonical, display_name, station_count, median_monthly_cny, cheapest_monthly_cny FROM models WHERE slug = ? LIMIT 1",
+            "SELECT canonical, display_name, family, station_count, median_monthly_cny, official_in_cny, official_out_cny, official_cache_cny FROM models WHERE slug = ? LIMIT 1",
           )
             .bind(slug)
-            .first<{ canonical: string; display_name: string; station_count: number; median_monthly_cny: number | null; cheapest_monthly_cny: number | null }>();
+            .first<{
+              canonical: string;
+              display_name: string;
+              family: string | null;
+              station_count: number;
+              median_monthly_cny: number | null;
+              official_in_cny: number | null;
+              official_out_cny: number | null;
+              official_cache_cny: number | null;
+            }>();
         } catch {
           m = null;
         }
       }
+
+      // Enforce price-shield floor on median summary so sub-floor prices can never leak
+      let safeMedianMonthlyCny = m?.median_monthly_cny ?? null;
+      if (safeMedianMonthlyCny != null) {
+        const policy = await loadPriceShieldPolicy(env);
+        if (policy.enabled) {
+          const benchPrices = await getBenchmarkPricesByModel(env, policy);
+          const floor = computeModelFloor(policy, safeMedianMonthlyCny, benchPrices.get(slug) ?? null);
+          if (floor.effectiveFloorCny > 0 && safeMedianMonthlyCny < floor.effectiveFloorCny) {
+            safeMedianMonthlyCny = Math.ceil(floor.effectiveFloorCny * 100) / 100;
+          }
+        }
+      }
+
+      const guide = getModelBuyingGuide(
+        slug,
+        m
+          ? {
+              canonical: m.canonical,
+              displayName: m.display_name,
+              family: m.family,
+              stationCount: m.station_count,
+              medianMonthlyCny: safeMedianMonthlyCny,
+              officialInCny: m.official_in_cny,
+              officialOutCny: m.official_out_cny,
+              officialCacheCny: m.official_cache_cny,
+            }
+          : null,
+      );
+
+      if (guide) {
+        const canonicalUrl = `${origin}/model/${encodeURIComponent(guide.slug)}`;
+        return {
+          title: `${guide.titleTag} · ${siteName}`,
+          description: guide.metaDescription,
+          canonical: canonicalUrl,
+          jsonLd: buildModelGuideJsonLd(guide, canonicalUrl, siteName),
+          ssrBodyHtml: renderModelGuideSsrHtml(guide, origin),
+        };
+      }
+
       if (m) {
         return {
           title: `${m.display_name} (${m.canonical}) 全网中转站实时比价 · ${siteName}`,
-          description: `实时对比 ${m.station_count} 家在售站点，全网中位月费 ${fmtMoney(m.median_monthly_cny)}/月，支持按稳定性、预算与实测状态筛选。`,
+          description: `实时对比 ${m.station_count} 家在售站点，全网中位月费 ${fmtMoney(safeMedianMonthlyCny)}/月，支持按稳定性、预算与实测状态筛选。`,
           canonical: `${origin}/model/${encodeURIComponent(slug)}`,
         };
       }
@@ -346,6 +418,16 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     }
   }
 
+  const topSlugSet = new Set<string>(TOP_SEO_MODEL_SLUGS);
+  const seenSlugs = new Set<string>();
+  const orderedModelSlugs: string[] = [];
+  for (const rawSlug of [...TOP_SEO_MODEL_SLUGS, ...modelSlugs]) {
+    const clean = (rawSlug || "").trim().toLowerCase();
+    if (!clean || seenSlugs.has(clean)) continue;
+    seenSlugs.add(clean);
+    orderedModelSlugs.push(clean);
+  }
+
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -355,9 +437,10 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
       `  <url><loc>${escHtml(origin + u.loc)}</loc><lastmod>${today}</lastmod><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`,
     );
   }
-  for (const slug of modelSlugs) {
+  for (const slug of orderedModelSlugs) {
+    const prio = topSlugSet.has(slug) ? "0.8" : "0.7";
     lines.push(
-      `  <url><loc>${escHtml(`${origin}/model/${encodeURIComponent(slug)}`)}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>0.7</priority></url>`,
+      `  <url><loc>${escHtml(`${origin}/model/${encodeURIComponent(slug)}`)}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>${prio}</priority></url>`,
     );
   }
   lines.push("</urlset>");
@@ -398,14 +481,29 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
 
   const html = await assetResp.text();
   const seo = await resolveSeoMeta(url, env);
-  const ldTag = seo.jsonLd ? `<script type="application/ld+json">${JSON.stringify(seo.jsonLd)}</script>` : "";
+  const ldItems = Array.isArray(seo.jsonLd) ? seo.jsonLd : seo.jsonLd ? [seo.jsonLd] : [];
+  const ldTag = ldItems
+    .map((item) => `<script type="application/ld+json">${serializeJsonLd(item)}</script>`)
+    .join("");
   const robotsTag = seo.noindex ? `<meta name="robots" content="noindex, nofollow" />` : "";
-  const injected = html
-    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escHtml(seo.title)}</title>`)
+  let injected = html
+    .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escHtml(seo.title)}</title>`)
     .replace(
       /<meta name="description" content="[^"]*"\s*\/?>/i,
-      `<meta name="description" content="${escHtml(seo.description)}" />${robotsTag}<link rel="canonical" href="${escHtml(seo.canonical)}" />${ldTag}`,
+      () =>
+        `<meta name="description" content="${escHtml(seo.description)}" />${robotsTag}<link rel="canonical" href="${escHtml(seo.canonical)}" />${ldTag}`,
     );
+
+  if (seo.ssrBodyHtml) {
+    const rootDivRe = /<div\s+id=["']root["'][^>]*>\s*<\/div>/i;
+    if (rootDivRe.test(injected)) {
+      injected = injected.replace(rootDivRe, (match) =>
+        match.replace(/<\/div>\s*$/i, () => `${seo.ssrBodyHtml}</div>`),
+      );
+    } else if (/<body[^>]*>/i.test(injected)) {
+      injected = injected.replace(/<body[^>]*>/i, (openTag) => `${openTag}<div id="root">${seo.ssrBodyHtml}</div>`);
+    }
+  }
 
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Builds compact internal read-replica JSON snapshots under `v2/apps/web/public/_internal_snap/`
-from a local SQLite replica of Cloudflare D1.
+from a SQLite replica of Cloudflare D1 (or generates one via `tools/ingest_d1.py`).
 
 Security note:
   External HTTP requests to `/_internal_snap/*` are strictly rejected with HTTP 403 in Worker `index.ts`.
@@ -11,40 +11,209 @@ Security note:
 
 from __future__ import annotations
 
+import argparse
+from datetime import datetime, timezone
 import json
-import os
-import shutil
 import sqlite3
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from typing import Any
 
-ROOT = Path(r"d:\workspace\中转\relay-compare")
-LOCAL_D1 = (
-    ROOT
-    / r"v2\apps\worker\.wrangler\state\v3\d1\miniflare-D1DatabaseObject"
-    / "7871a176a648c653b28683888eaf9c7559256af5ec5f7930b0f801ac84f0b445.sqlite"
-)
-SCRATCH = Path(
-    r"C:\Users\54736\.gemini\antigravity\brain\3b010921-c90c-4799-be59-11d81c678415\scratch"
-)
-DELTA_DIR = SCRATCH / "d1_delta_w6"
-MIGRATIONS_DIR = ROOT / r"v2\apps\worker\migrations"
-SELF_ADS_SQL = SCRATCH / "update_self_ads.sql"
-WORK_DB = SCRATCH / "snap_source_prod_parity.sqlite"
-OUT_DIR = ROOT / r"v2\apps\web\public\_internal_snap"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS_DIR = REPO_ROOT / "v2" / "apps" / "worker" / "migrations"
+DEFAULT_AD_SLOTS = REPO_ROOT / "data" / "ad_slots.json"
+DEFAULT_OUT_DIR = REPO_ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
+INGEST_SCRIPT = REPO_ROOT / "tools" / "ingest_d1.py"
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Build RelayPrice v2 internal read-replica JSON snapshots with circuit-breaker checks."
+    )
+    parser.add_argument(
+        "--db-path",
+        type=Path,
+        default=None,
+        help="Path to existing SQLite/D1 database. If omitted, builds a temporary SQLite via tools/ingest_d1.py.",
+    )
+    parser.add_argument(
+        "--ad-slots",
+        type=Path,
+        default=DEFAULT_AD_SLOTS,
+        help=f"Path to version-controlled ad_slots.json (default: {DEFAULT_AD_SLOTS}).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=DEFAULT_OUT_DIR,
+        help=f"Output snapshot directory (default: {DEFAULT_OUT_DIR}).",
+    )
+    parser.add_argument(
+        "--min-stations",
+        type=int,
+        default=500,
+        help="Minimum required corpus.pricedStations in core.json (default: 500).",
+    )
+    parser.add_argument(
+        "--min-models",
+        type=int,
+        default=100,
+        help="Minimum required corpus.totalModels in core.json (default: 100).",
+    )
+    parser.add_argument(
+        "--max-file-mb",
+        type=float,
+        default=20.0,
+        help="Maximum allowed JSON file size in MiB (default: 20.0, below Cloudflare Pages 25MiB limit).",
+    )
+    return parser.parse_args(argv)
 
 
 def apply_sql_file(con: sqlite3.Connection, path: Path) -> None:
     if not path.exists():
-        print(f"  [skip missing] {path}")
-        return
+        raise FileNotFoundError(f"Missing migration SQL file: {path}")
     sql = path.read_text(encoding="utf-8-sig")
     try:
         con.executescript(sql)
         print(f"  [applied] {path.name} ({path.stat().st_size:,} bytes)")
-    except sqlite3.OperationalError as e:
-        # Handle idempotent migration errors (e.g. duplicate column/index) gracefully
-        print(f"  [partial/warn] {path.name}: {e}")
+    except sqlite3.OperationalError as exc:
+        msg = str(exc).lower()
+        if "duplicate column" in msg or "already exists" in msg:
+            print(f"  [partial/warn] {path.name}: {exc}")
+        else:
+            raise
+
+
+def load_ad_slots_json(ad_slots_path: Path) -> list[dict[str, Any]]:
+    if not ad_slots_path.exists():
+        raise FileNotFoundError(f"Missing ad_slots.json file: {ad_slots_path}")
+    raw = json.loads(ad_slots_path.read_text(encoding="utf-8-sig"))
+    if isinstance(raw, dict) and isinstance(raw.get("slots"), list):
+        items = raw["slots"]
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        raise ValueError(f"Invalid ad_slots JSON structure in {ad_slots_path}: expected array")
+
+    if not items:
+        raise ValueError(f"ad_slots JSON file is empty: {ad_slots_path}")
+
+    normalized: list[dict[str, Any]] = []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Invalid ad_slots entry #{idx}: expected object")
+        title = str(item.get("title") or "").strip()
+        raw_target = item.get("target_url") if "target_url" in item else item.get("targetUrl")
+        target_url = str(raw_target or "").strip()
+        if not title or not target_url:
+            raise ValueError(f"ad_slots entry #{idx} must define non-empty title and target_url")
+
+        raw_station = item.get("station_domain") if "station_domain" in item else item.get("stationDomain")
+        station_domain = str(raw_station).strip() if raw_station not in (None, "") else None
+
+        raw_promo = item.get("promo_code") if "promo_code" in item else item.get("promoCode")
+        promo_code = str(raw_promo).strip() if raw_promo not in (None, "") else None
+
+        raw_cta = item.get("cta_label") if "cta_label" in item else item.get("ctaLabel")
+        cta_label = str(raw_cta or "立即查看").strip()
+
+        raw_active = item.get("is_active") if "is_active" in item else item.get("isActive", 1)
+        is_active = 1 if raw_active else 0
+
+        raw_starts = item.get("starts_at") if "starts_at" in item else item.get("startsAt")
+        starts_at = str(raw_starts).strip() if raw_starts not in (None, "") else None
+
+        raw_ends = item.get("ends_at") if "ends_at" in item else item.get("endsAt")
+        ends_at = str(raw_ends).strip() if raw_ends not in (None, "") else None
+
+        slot_id = int(item["id"]) if item.get("id") is not None else idx
+        normalized.append(
+            {
+                "id": slot_id,
+                "placement": str(item.get("placement") or "hero_spotlight").strip(),
+                "badge": str(item.get("badge") or "精选推荐").strip(),
+                "title": title,
+                "subtitle": str(item.get("subtitle") or "").strip(),
+                "target_url": target_url,
+                "station_domain": station_domain,
+                "promo_code": promo_code,
+                "cta_label": cta_label,
+                "accent": str(item.get("accent") or "blue").strip(),
+                "priority": int(item.get("priority") if item.get("priority") is not None else 100),
+                "is_active": is_active,
+                "starts_at": starts_at,
+                "ends_at": ends_at,
+                "created_at": str(item.get("created_at") or "").strip() or None,
+                "updated_at": str(item.get("updated_at") or item.get("updatedAt") or "").strip() or None,
+            }
+        )
+    return normalized
+
+
+def sync_ad_slots(con: sqlite3.Connection, ad_slots_path: Path) -> int:
+    slots = load_ad_slots_json(ad_slots_path)
+    now_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with con:
+        con.execute("DELETE FROM ad_slots")
+        con.executemany(
+            """
+            INSERT INTO ad_slots (
+                id, placement, badge, title, subtitle, target_url, station_domain,
+                promo_code, cta_label, accent, priority, is_active, starts_at, ends_at,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    s["id"],
+                    s["placement"],
+                    s["badge"],
+                    s["title"],
+                    s["subtitle"],
+                    s["target_url"],
+                    s["station_domain"],
+                    s["promo_code"],
+                    s["cta_label"],
+                    s["accent"],
+                    s["priority"],
+                    s["is_active"],
+                    s["starts_at"],
+                    s["ends_at"],
+                    s["created_at"] or now_ts,
+                    s["updated_at"] or now_ts,
+                )
+                for s in slots
+            ],
+        )
+    print(f"  [ad_slots] synced {len(slots)} slot(s) from {ad_slots_path}")
+    return len(slots)
+
+
+def prepare_working_db(db_path: Path | None, work_db: Path) -> None:
+    if db_path is not None:
+        resolved = db_path.expanduser().resolve()
+        if not resolved.exists():
+            raise FileNotFoundError(f"SQLite database not found at --db-path: {resolved}")
+        print(f"1. Copying SQLite database via backup API: {resolved} -> {work_db}")
+        src_con = sqlite3.connect(str(resolved))
+        dst_con = sqlite3.connect(str(work_db))
+        try:
+            src_con.backup(dst_con)
+        finally:
+            dst_con.close()
+            src_con.close()
+        return
+
+    if not INGEST_SCRIPT.exists():
+        raise FileNotFoundError(f"Missing ingestor script to build temp SQLite: {INGEST_SCRIPT}")
+    print(f"1. --db-path not provided; generating temporary SQLite via {INGEST_SCRIPT.name} -> {work_db}")
+    subprocess.run(
+        [sys.executable, str(INGEST_SCRIPT), "--sqlite", str(work_db)],
+        cwd=str(REPO_ROOT),
+        check=True,
+    )
 
 
 def round_opt(v: object, digits: int = 4) -> float | None:
@@ -62,420 +231,500 @@ def round_opt(v: object, digits: int = 4) -> float | None:
 def write_json(path: Path, data: object) -> int:
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     path.write_bytes(raw)
-    print(f"  -> {path.name}: {len(raw):,} bytes ({len(raw)/1024:.1f} KB)")
+    print(f"  -> {path.name}: {len(raw):,} bytes ({len(raw) / 1024:.1f} KB)")
     return len(raw)
 
 
-def main() -> None:
-    if not LOCAL_D1.exists():
-        sys.exit(f"Missing local D1 sqlite: {LOCAL_D1}")
+def validate_snapshots(
+    out_dir: Path,
+    written_files: list[Path],
+    *,
+    min_stations: int,
+    min_models: int,
+    max_file_mb: float,
+) -> None:
+    failures: list[str] = []
+    max_bytes = int(max_file_mb * 1024 * 1024)
 
-    print(f"1. Copying local D1 replica -> {WORK_DB}")
-    shutil.copy2(LOCAL_D1, WORK_DB)
+    core_path = out_dir / "core.json"
+    if not core_path.exists():
+        failures.append(f"Missing required snapshot file: {core_path}")
+    else:
+        core_data = json.loads(core_path.read_text(encoding="utf-8"))
+        corpus = core_data.get("corpus") or {}
+        priced_stations = int(corpus.get("pricedStations") or 0)
+        total_models = int(corpus.get("totalModels") or 0)
+        ad_slots = core_data.get("adSlots") or []
 
-    con = sqlite3.connect(str(WORK_DB))
-    con.row_factory = sqlite3.Row
-
-    print("2. Applying production parity deltas & migrations...")
-    for mig in [
-        MIGRATIONS_DIR / "0002_intel_submissions.sql",
-        MIGRATIONS_DIR / "0003_user_vault.sql",
-        MIGRATIONS_DIR / "0004_station_governance.sql",
-        MIGRATIONS_DIR / "0005_ad_slots.sql",
-        MIGRATIONS_DIR / "0006_shield_clicks.sql",
-    ]:
-        apply_sql_file(con, mig)
-
-    if DELTA_DIR.exists():
-        for sql_file in sorted(DELTA_DIR.glob("*.sql")):
-            apply_sql_file(con, sql_file)
-
-    if SELF_ADS_SQL.exists():
-        apply_sql_file(con, SELF_ADS_SQL)
-
-    con.commit()
-
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for old in OUT_DIR.glob("*.json"):
-        old.unlink()
-
-    cur = con.cursor()
-
-    # Meta
-    meta_map = {r["key"]: r["value"] for r in cur.execute("SELECT key, value FROM meta").fetchall()}
-
-    # Corpus stats
-    corpus_row = cur.execute(
-        """
-        SELECT
-          COUNT(*) AS total_indexed,
-          SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
-          SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
-          SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
-          SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations,
-          SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND has_free = 1 THEN 1 ELSE 0 END) AS free_stations
-        FROM stations
-        """
-    ).fetchone()
-
-    # Models (all station_count > 0)
-    model_rows = cur.execute(
-        """
-        SELECT slug, canonical, display_name, family, is_flagship, flagship_order,
-               official_in_cny, official_out_cny, official_cache_cny,
-               station_count, median_monthly_cny, cheapest_monthly_cny,
-               cheapest_domain, recommended_domain
-        FROM models
-        WHERE station_count > 0
-        ORDER BY is_flagship DESC, flagship_order ASC, station_count DESC, canonical ASC
-        """
-    ).fetchall()
-
-    fam_counts: dict[str, int] = {}
-    models_compact = []
-    flagships = []
-    for r in model_rows:
-        fam = r["family"] or "other"
-        fam_counts[fam] = fam_counts.get(fam, 0) + 1
-        models_compact.append(
-            [
-                r["slug"],
-                r["canonical"],
-                r["display_name"],
-                fam,
-                1 if r["is_flagship"] else 0,
-                round_opt(r["official_in_cny"], 4),
-                round_opt(r["official_out_cny"], 4),
-                round_opt(r["official_cache_cny"], 4),
-                int(r["station_count"] or 0),
-                round_opt(r["median_monthly_cny"], 2),
-                round_opt(r["cheapest_monthly_cny"], 2),
-                r["cheapest_domain"] or None,
-                r["recommended_domain"] or None,
-            ]
-        )
-        if r["is_flagship"] and len(flagships) < 8:
-            flagships.append(
-                {
-                    "slug": r["slug"],
-                    "canonical": r["canonical"],
-                    "displayName": r["display_name"],
-                    "family": fam,
-                    "stationCount": int(r["station_count"] or 0),
-                    "officialInCny": round_opt(r["official_in_cny"], 4),
-                    "officialOutCny": round_opt(r["official_out_cny"], 4),
-                    "officialCacheCny": round_opt(r["official_cache_cny"], 4),
-                    "medianMonthlyCny": round_opt(r["median_monthly_cny"], 2),
-                }
+        if priced_stations < min_stations:
+            failures.append(
+                f"corpus.pricedStations={priced_stations} < --min-stations={min_stations}"
+            )
+        if total_models < min_models:
+            failures.append(
+                f"corpus.totalModels={total_models} < --min-models={min_models}"
+            )
+        if len(ad_slots) < 2:
+            failures.append(
+                f"len(core.adSlots)={len(ad_slots)} < 2 (ad slots must not be wiped)"
             )
 
-    families_sorted = sorted(
-        [{"id": k, "count": v} for k, v in fam_counts.items()],
-        key=lambda x: (-x["count"], x["id"]),
-    )
-    total_models = len(model_rows)
-
-    # Ad slots
-    ad_rows = cur.execute(
-        """
-        SELECT id, placement, badge, title, subtitle, target_url, station_domain,
-               promo_code, cta_label, accent, priority, is_active, starts_at, ends_at, updated_at
-        FROM ad_slots
-        WHERE is_active = 1
-        ORDER BY priority ASC, id ASC
-        """
-    ).fetchall()
-    ad_slots = [
-        {
-            "id": int(r["id"]),
-            "placement": r["placement"],
-            "badge": r["badge"],
-            "title": r["title"],
-            "subtitle": r["subtitle"],
-            "targetUrl": r["target_url"],
-            "stationDomain": r["station_domain"],
-            "promoCode": r["promo_code"],
-            "ctaLabel": r["cta_label"],
-            "accent": r["accent"],
-            "priority": int(r["priority"] or 100),
-            "isActive": bool(r["is_active"]),
-            "startsAt": r["starts_at"],
-            "endsAt": r["ends_at"],
-            "updatedAt": r["updated_at"],
-        }
-        for r in ad_rows
-    ]
-
-    # Price changes (all valid rows, typically ~1,992 rows)
-    change_rows = cur.execute(
-        """
-        SELECT id, station_domain, station_name, model_slug, model_name, change_type,
-               old_in_cny, new_in_cny, pct_delta, occurred_at
-        FROM price_changes
-        WHERE (COALESCE(old_in_cny, 0) > 0 OR COALESCE(new_in_cny, 0) > 0)
-        ORDER BY occurred_at DESC, id DESC
-        LIMIT 2500
-        """
-    ).fetchall()
-    changes_compact = [
-        [
-            int(r["id"]),
-            r["station_domain"],
-            r["station_name"],
-            r["model_slug"],
-            r["model_name"],
-            r["change_type"],
-            round_opt(r["old_in_cny"], 6),
-            round_opt(r["new_in_cny"], 6),
-            round_opt(r["pct_delta"], 2),
-            r["occurred_at"],
-        ]
-        for r in change_rows
-    ]
-
-    # Governance overrides
-    gov_map: dict[str, str] = {}
-    try:
-        for r in cur.execute("SELECT domain, brand_cluster FROM station_governance WHERE brand_cluster IS NOT NULL").fetchall():
-            if r["brand_cluster"]:
-                gov_map[r["domain"]] = r["brand_cluster"]
-    except sqlite3.OperationalError:
-        pass
-
-    # Reviews aggregates
-    rev_map: dict[str, tuple[int, float | None]] = {}
-    try:
-        for r in cur.execute("SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_r FROM reviews GROUP BY station_domain").fetchall():
-            rev_map[r["station_domain"]] = (int(r["cnt"]), round_opt(r["avg_r"], 2))
-    except sqlite3.OperationalError:
-        pass
-
-    # Stations: ALL active/verified/flagged + top 600 gateways (by score, traffic_rank)
-    st_rows = cur.execute(
-        """
-        SELECT s.domain, s.name, s.grade, s.score, s.stage, s.status, s.is_flagged, s.flag_reason,
-               s.uptime_30d, s.median_ms, s.p90_ms, s.hb_strip, s.traffic_rank, s.domain_age_days,
-               s.stability_score, s.off_pct, s.cheaper_pct, s.topup_price, s.verif_level,
-               s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.model_count, s.group_count,
-               s.has_free, s.has_web_chat, s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
-               s.claude_mon, s.claude_in, s.claude_out,
-               s.gpt_mon, s.gpt_in, s.gpt_out,
-               s.ds_mon, s.ds_in, s.ds_out,
-               s.dims_compact, s.fetched_at, s.updated_at,
-               d.server_address, d.topup_note
-        FROM stations s
-        LEFT JOIN station_details d ON d.domain = s.domain
-        WHERE (s.status = 'active' AND s.is_flagged = 0)
-           OR s.is_flagged = 1
-           OR s.verif_level IN ('L2+', 'L4+')
-        ORDER BY s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC
-        """
-    ).fetchall()
-
-    seen_domains = {r["domain"] for r in st_rows}
-
-    gw_rows = cur.execute(
-        """
-        SELECT s.domain, s.name, s.grade, s.score, s.stage, s.status, s.is_flagged, s.flag_reason,
-               s.uptime_30d, s.median_ms, s.p90_ms, s.hb_strip, s.traffic_rank, s.domain_age_days,
-               s.stability_score, s.off_pct, s.cheaper_pct, s.topup_price, s.verif_level,
-               s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.model_count, s.group_count,
-               s.has_free, s.has_web_chat, s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
-               s.claude_mon, s.claude_in, s.claude_out,
-               s.gpt_mon, s.gpt_in, s.gpt_out,
-               s.ds_mon, s.ds_in, s.ds_out,
-               s.dims_compact, s.fetched_at, s.updated_at,
-               d.server_address, d.topup_note
-        FROM stations s
-        LEFT JOIN station_details d ON d.domain = s.domain
-        WHERE s.status IN ('active', 'gateway') AND s.is_flagged = 0
-          AND s.claude_mon IS NULL AND s.gpt_mon IS NULL AND s.ds_mon IS NULL
-        ORDER BY CASE WHEN s.traffic_rank IS NOT NULL THEN 0 ELSE 1 END ASC,
-                 s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC
-        LIMIT 800
-        """
-    ).fetchall()
-
-    all_st_rows = list(st_rows)
-    for r in gw_rows:
-        if r["domain"] not in seen_domains:
-            seen_domains.add(r["domain"])
-            all_st_rows.append(r)
-
-    # Compact station tuple format (42 elements, documented in v2/apps/worker/src/lib/snapshot.ts)
-    stations_compact = []
-    domain_to_idx: dict[str, int] = {}
-    for idx, r in enumerate(all_st_rows):
-        dom = r["domain"]
-        domain_to_idx[dom] = idx
-        rv = rev_map.get(dom, (0, None))
-        flags = (
-            (1 if r["is_flagged"] else 0)
-            | ((1 if r["has_free"] else 0) << 1)
-            | ((1 if r["has_web_chat"] else 0) << 2)
-            | ((1 if r["has_caveat_groups"] else 0) << 3)
-            | ((1 if r["has_anthropic"] else 0) << 4)
-        )
-        # Compact server_address only if it differs from https://<dom>
-        srv = (r["server_address"] or "").strip().rstrip("/")
-        if srv.lower() in ("", f"https://{dom}", f"http://{dom}"):
-            srv = ""
-        stations_compact.append(
-            [
-                dom,                                    # 0
-                r["name"],                              # 1
-                r["grade"],                             # 2
-                round_opt(r["score"], 2) or 0,          # 3
-                int(r["stage"] or 1),                   # 4
-                r["status"],                            # 5
-                flags,                                  # 6 bitmask: flagged|free|web|caveat|anthropic
-                r["flag_reason"] or "",                 # 7
-                round_opt(r["uptime_30d"], 2),          # 8
-                int(r["median_ms"]) if r["median_ms"] is not None else None,  # 9
-                int(r["p90_ms"]) if r["p90_ms"] is not None else None,        # 10
-                r["hb_strip"] or "............",        # 11
-                int(r["traffic_rank"]) if r["traffic_rank"] is not None else None,      # 12
-                int(r["domain_age_days"]) if r["domain_age_days"] is not None else None,# 13
-                int(r["stability_score"] if r["stability_score"] is not None else 100), # 14
-                round_opt(r["off_pct"], 2),             # 15
-                round_opt(r["cheaper_pct"], 2),         # 16
-                round_opt(r["topup_price"], 3),         # 17
-                r["verif_level"] or "L0",               # 18
-                round_opt(r["verif_tps"], 2),           # 19
-                int(r["verif_ttft_ms"]) if r["verif_ttft_ms"] is not None else None,    # 20
-                round_opt(r["verif_cache_rate"], 4),    # 21
-                int(r["model_count"] or 0),             # 22
-                int(r["group_count"] or 1),             # 23
-                int(r["cache_coverage"]) if r["cache_coverage"] is not None else None,  # 24
-                round_opt(r["claude_mon"], 2),          # 25
-                round_opt(r["claude_in"], 4),           # 26
-                round_opt(r["claude_out"], 4),          # 27
-                round_opt(r["gpt_mon"], 2),             # 28
-                round_opt(r["gpt_in"], 4),              # 29
-                round_opt(r["gpt_out"], 4),             # 30
-                round_opt(r["ds_mon"], 2),              # 31
-                round_opt(r["ds_in"], 4),               # 32
-                round_opt(r["ds_out"], 4),              # 33
-                r["dims_compact"] or "50,50,50,50,50,50,50",  # 34
-                r["fetched_at"] or "",                  # 35
-                r["updated_at"] or "",                  # 36
-                gov_map.get(dom, ""),                   # 37 brand_cluster override
-                rv[0],                                  # 38 review_count
-                rv[1],                                  # 39 review_avg
-                srv,                                    # 40 custom server_address (if != https://dom)
-                (r["topup_note"] or "")[:120],          # 41 topup_note
-            ]
-        )
-
-    # Top verifications map (for /sites/:domain fallback)
-    verif_rows = cur.execute(
-        """
-        SELECT station_domain, tier, verdict, model_slug, uptime_24h, ttft_ms, tps,
-               cache_hit_rate, iq_passed, iq_total, source_name, summary, proof_url, verified_at
-        FROM verifications
-        ORDER BY verified_at DESC
-        """
-    ).fetchall()
-    verifs_by_dom: dict[str, list] = {}
-    for r in verif_rows:
-        d = r["station_domain"]
-        lst = verifs_by_dom.setdefault(d, [])
-        if len(lst) >= 6:
+    for file_path in written_files:
+        if not file_path.exists():
+            failures.append(f"Expected snapshot file missing: {file_path}")
             continue
-        lst.append(
-            [
-                r["tier"],
-                r["verdict"],
-                r["model_slug"],
-                round_opt(r["uptime_24h"], 2),
-                int(r["ttft_ms"]) if r["ttft_ms"] is not None else None,
-                round_opt(r["tps"], 2),
-                round_opt(r["cache_hit_rate"], 4),
-                int(r["iq_passed"]) if r["iq_passed"] is not None else None,
-                int(r["iq_total"]) if r["iq_total"] is not None else None,
-                r["source_name"],
-                r["summary"] or None,
-                r["proof_url"] or None,
-                r["verified_at"],
-            ]
-        )
-
-    print("\n3. Writing internal snapshot files...")
-    total_bytes = 0
-
-    core_payload = {
-        "schema": 1,
-        "dataVersion": meta_map.get("data_version", "snap-v1"),
-        "updatedAt": meta_map.get("last_ingest_at", ""),
-        "corpus": {
-            "totalIndexed": int(corpus_row["total_indexed"] or 0),
-            "activeGateways": int(corpus_row["active_gateways"] or 0),
-            "pricedStations": int(corpus_row["priced_stations"] or 0),
-            "totalModels": total_models,
-            "verifiedStations": int(corpus_row["verified_stations"] or 0),
-            "flaggedStations": int(corpus_row["flagged_stations"] or 0),
-            "freeStations": int(corpus_row["free_stations"] or 0),
-        },
-        "flagships": flagships,
-        "families": families_sorted,
-        "adSlots": ad_slots,
-        "changes": changes_compact,
-        "verifications": verifs_by_dom,
-    }
-    total_bytes += write_json(OUT_DIR / "core.json", core_payload)
-    total_bytes += write_json(OUT_DIR / "stations.json", {"schema": 1, "rows": stations_compact})
-    total_bytes += write_json(OUT_DIR / "models.json", {"schema": 1, "rows": models_compact})
-
-    # Market quote snapshots for all 6 flagship models
-    # Lane enum: 0=standard, 1=caveat, 2=welfare; Kind enum: 0=token, 1=call
-    lane_id = {"standard": 0, "caveat": 1, "welfare": 2}
-    kind_id = {"token": 0, "call": 1}
-
-    for f in flagships:
-        slug = f["slug"]
-        q_rows = cur.execute(
-            """
-            SELECT q.station_domain, q.group_name, q.group_ratio, q.lane, q.kind,
-                   q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
-                   q.monthly_cny, q.savings_pct, q.is_free
-            FROM quotes q
-            JOIN stations s ON s.domain = q.station_domain
-            WHERE q.model_slug = ? AND q.is_anomaly = 0
-              AND s.status = 'active' AND s.is_flagged = 0
-            ORDER BY q.station_domain ASC, COALESCE(q.monthly_cny, q.call_cny, q.input_cny, 999999) ASC
-            """,
-            (slug,),
-        ).fetchall()
-        compact_q = []
-        for r in q_rows:
-            s_idx = domain_to_idx.get(r["station_domain"])
-            if s_idx is None:
-                continue
-            compact_q.append(
-                [
-                    s_idx,                                  # 0 station index into stations.json
-                    r["group_name"] or "default",           # 1
-                    round_opt(r["group_ratio"], 4) or 1.0,  # 2
-                    lane_id.get(r["lane"] or "standard", 0),# 3
-                    kind_id.get(r["kind"] or "token", 0),   # 4
-                    round_opt(r["input_cny"], 4),           # 5
-                    round_opt(r["output_cny"], 4),          # 6
-                    round_opt(r["cache_cny"], 4),           # 7
-                    round_opt(r["call_cny"], 4),            # 8
-                    round_opt(r["monthly_cny"], 2),         # 9
-                    round_opt(r["savings_pct"], 1),         # 10
-                    1 if r["is_free"] else 0,               # 11
-                ]
+        size = file_path.stat().st_size
+        if size <= 0:
+            failures.append(f"Generated snapshot file is empty: {file_path.name}")
+        elif size > max_bytes:
+            failures.append(
+                f"Snapshot file {file_path.name} is {size / (1024 * 1024):.2f} MiB > --max-file-mb={max_file_mb:.2f} MiB"
             )
-        total_bytes += write_json(OUT_DIR / f"market-{slug}.json", {"schema": 1, "slug": slug, "rows": compact_q})
 
-    con.close()
-    print(f"\nDONE! Total snapshot bundle: {total_bytes:,} bytes ({total_bytes / (1024*1024):.2f} MB)")
+    if failures:
+        raise RuntimeError("Snapshot validation failed:\n  - " + "\n  - ".join(failures))
+
+
+def build_snapshots(args: argparse.Namespace) -> None:
+    ad_slots_path = args.ad_slots.expanduser().resolve()
+    out_dir = args.out_dir.expanduser().resolve()
+
+    if not MIGRATIONS_DIR.exists():
+        raise FileNotFoundError(f"Missing migrations directory: {MIGRATIONS_DIR}")
+
+    with tempfile.TemporaryDirectory(prefix="rp_snap_") as tmp_dir:
+        work_db = Path(tmp_dir) / "snap_work.sqlite"
+        prepare_working_db(args.db_path, work_db)
+
+        con = sqlite3.connect(str(work_db))
+        con.row_factory = sqlite3.Row
+        try:
+            print("2. Applying migrations & version-controlled ad_slots...")
+            migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
+            if not migration_files:
+                raise FileNotFoundError(f"No migration SQL files found in {MIGRATIONS_DIR}")
+            for mig in migration_files:
+                apply_sql_file(con, mig)
+
+            sync_ad_slots(con, ad_slots_path)
+            con.commit()
+
+            out_dir.mkdir(parents=True, exist_ok=True)
+            for old in out_dir.glob("*.json"):
+                old.unlink()
+
+            cur = con.cursor()
+
+            # Meta
+            meta_map = {
+                r["key"]: r["value"] for r in cur.execute("SELECT key, value FROM meta").fetchall()
+            }
+
+            # Corpus stats
+            corpus_row = cur.execute(
+                """
+                SELECT
+                  COUNT(*) AS total_indexed,
+                  SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
+                  SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
+                  SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
+                  SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations,
+                  SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND has_free = 1 THEN 1 ELSE 0 END) AS free_stations
+                FROM stations
+                """
+            ).fetchone()
+
+            # Models (all station_count > 0)
+            model_rows = cur.execute(
+                """
+                SELECT slug, canonical, display_name, family, is_flagship, flagship_order,
+                       official_in_cny, official_out_cny, official_cache_cny,
+                       station_count, median_monthly_cny, cheapest_monthly_cny,
+                       cheapest_domain, recommended_domain
+                FROM models
+                WHERE station_count > 0
+                ORDER BY is_flagship DESC, flagship_order ASC, station_count DESC, canonical ASC
+                """
+            ).fetchall()
+
+            fam_counts: dict[str, int] = {}
+            models_compact = []
+            flagships = []
+            for r in model_rows:
+                fam = r["family"] or "other"
+                fam_counts[fam] = fam_counts.get(fam, 0) + 1
+                models_compact.append(
+                    [
+                        r["slug"],
+                        r["canonical"],
+                        r["display_name"],
+                        fam,
+                        1 if r["is_flagship"] else 0,
+                        round_opt(r["official_in_cny"], 4),
+                        round_opt(r["official_out_cny"], 4),
+                        round_opt(r["official_cache_cny"], 4),
+                        int(r["station_count"] or 0),
+                        round_opt(r["median_monthly_cny"], 2),
+                        round_opt(r["cheapest_monthly_cny"], 2),
+                        r["cheapest_domain"] or None,
+                        r["recommended_domain"] or None,
+                    ]
+                )
+                if r["is_flagship"] and len(flagships) < 8:
+                    flagships.append(
+                        {
+                            "slug": r["slug"],
+                            "canonical": r["canonical"],
+                            "displayName": r["display_name"],
+                            "family": fam,
+                            "stationCount": int(r["station_count"] or 0),
+                            "officialInCny": round_opt(r["official_in_cny"], 4),
+                            "officialOutCny": round_opt(r["official_out_cny"], 4),
+                            "officialCacheCny": round_opt(r["official_cache_cny"], 4),
+                            "medianMonthlyCny": round_opt(r["median_monthly_cny"], 2),
+                        }
+                    )
+
+            families_sorted = sorted(
+                [{"id": k, "count": v} for k, v in fam_counts.items()],
+                key=lambda x: (-x["count"], x["id"]),
+            )
+            total_models = len(model_rows)
+
+            # Ad slots
+            ad_rows = cur.execute(
+                """
+                SELECT id, placement, badge, title, subtitle, target_url, station_domain,
+                       promo_code, cta_label, accent, priority, is_active, starts_at, ends_at, updated_at
+                FROM ad_slots
+                WHERE is_active = 1
+                ORDER BY priority ASC, id ASC
+                """
+            ).fetchall()
+            ad_slots = [
+                {
+                    "id": int(r["id"]),
+                    "placement": r["placement"],
+                    "badge": r["badge"],
+                    "title": r["title"],
+                    "subtitle": r["subtitle"],
+                    "targetUrl": r["target_url"],
+                    "stationDomain": r["station_domain"],
+                    "promoCode": r["promo_code"],
+                    "ctaLabel": r["cta_label"],
+                    "accent": r["accent"],
+                    "priority": int(r["priority"] or 100),
+                    "isActive": bool(r["is_active"]),
+                    "startsAt": r["starts_at"],
+                    "endsAt": r["ends_at"],
+                    "updatedAt": r["updated_at"],
+                }
+                for r in ad_rows
+            ]
+
+            # Price changes (all valid rows, typically ~1,992 rows)
+            change_rows = cur.execute(
+                """
+                SELECT id, station_domain, station_name, model_slug, model_name, change_type,
+                       old_in_cny, new_in_cny, pct_delta, occurred_at
+                FROM price_changes
+                WHERE (COALESCE(old_in_cny, 0) > 0 OR COALESCE(new_in_cny, 0) > 0)
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT 2500
+                """
+            ).fetchall()
+            changes_compact = [
+                [
+                    int(r["id"]),
+                    r["station_domain"],
+                    r["station_name"],
+                    r["model_slug"],
+                    r["model_name"],
+                    r["change_type"],
+                    round_opt(r["old_in_cny"], 6),
+                    round_opt(r["new_in_cny"], 6),
+                    round_opt(r["pct_delta"], 2),
+                    r["occurred_at"],
+                ]
+                for r in change_rows
+            ]
+
+            # Governance overrides
+            gov_map: dict[str, str] = {}
+            try:
+                for r in cur.execute(
+                    "SELECT domain, brand_cluster FROM station_governance WHERE brand_cluster IS NOT NULL"
+                ).fetchall():
+                    if r["brand_cluster"]:
+                        gov_map[r["domain"]] = r["brand_cluster"]
+            except sqlite3.OperationalError:
+                pass
+
+            # Reviews aggregates
+            rev_map: dict[str, tuple[int, float | None]] = {}
+            try:
+                for r in cur.execute(
+                    "SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_r FROM reviews GROUP BY station_domain"
+                ).fetchall():
+                    rev_map[r["station_domain"]] = (int(r["cnt"]), round_opt(r["avg_r"], 2))
+            except sqlite3.OperationalError:
+                pass
+
+            # Stations: ALL active/verified/flagged + top 800 gateways (by score, traffic_rank)
+            st_rows = cur.execute(
+                """
+                SELECT s.domain, s.name, s.grade, s.score, s.stage, s.status, s.is_flagged, s.flag_reason,
+                       s.uptime_30d, s.median_ms, s.p90_ms, s.hb_strip, s.traffic_rank, s.domain_age_days,
+                       s.stability_score, s.off_pct, s.cheaper_pct, s.topup_price, s.verif_level,
+                       s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.model_count, s.group_count,
+                       s.has_free, s.has_web_chat, s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
+                       s.claude_mon, s.claude_in, s.claude_out,
+                       s.gpt_mon, s.gpt_in, s.gpt_out,
+                       s.ds_mon, s.ds_in, s.ds_out,
+                       s.dims_compact, s.fetched_at, s.updated_at,
+                       d.server_address, d.topup_note
+                FROM stations s
+                LEFT JOIN station_details d ON d.domain = s.domain
+                WHERE (s.status = 'active' AND s.is_flagged = 0)
+                   OR s.is_flagged = 1
+                   OR s.verif_level IN ('L2+', 'L4+')
+                ORDER BY s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC
+                """
+            ).fetchall()
+
+            seen_domains = {r["domain"] for r in st_rows}
+
+            gw_rows = cur.execute(
+                """
+                SELECT s.domain, s.name, s.grade, s.score, s.stage, s.status, s.is_flagged, s.flag_reason,
+                       s.uptime_30d, s.median_ms, s.p90_ms, s.hb_strip, s.traffic_rank, s.domain_age_days,
+                       s.stability_score, s.off_pct, s.cheaper_pct, s.topup_price, s.verif_level,
+                       s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.model_count, s.group_count,
+                       s.has_free, s.has_web_chat, s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
+                       s.claude_mon, s.claude_in, s.claude_out,
+                       s.gpt_mon, s.gpt_in, s.gpt_out,
+                       s.ds_mon, s.ds_in, s.ds_out,
+                       s.dims_compact, s.fetched_at, s.updated_at,
+                       d.server_address, d.topup_note
+                FROM stations s
+                LEFT JOIN station_details d ON d.domain = s.domain
+                WHERE s.status IN ('active', 'gateway') AND s.is_flagged = 0
+                  AND s.claude_mon IS NULL AND s.gpt_mon IS NULL AND s.ds_mon IS NULL
+                ORDER BY CASE WHEN s.traffic_rank IS NOT NULL THEN 0 ELSE 1 END ASC,
+                         s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC
+                LIMIT 800
+                """
+            ).fetchall()
+
+            all_st_rows = list(st_rows)
+            for r in gw_rows:
+                if r["domain"] not in seen_domains:
+                    seen_domains.add(r["domain"])
+                    all_st_rows.append(r)
+
+            # Compact station tuple format (42 elements, documented in v2/apps/worker/src/lib/snapshot.ts)
+            stations_compact = []
+            domain_to_idx: dict[str, int] = {}
+            for idx, r in enumerate(all_st_rows):
+                dom = r["domain"]
+                domain_to_idx[dom] = idx
+                rv = rev_map.get(dom, (0, None))
+                flags = (
+                    (1 if r["is_flagged"] else 0)
+                    | ((1 if r["has_free"] else 0) << 1)
+                    | ((1 if r["has_web_chat"] else 0) << 2)
+                    | ((1 if r["has_caveat_groups"] else 0) << 3)
+                    | ((1 if r["has_anthropic"] else 0) << 4)
+                )
+                # Compact server_address only if it differs from https://<dom>
+                srv = (r["server_address"] or "").strip().rstrip("/")
+                if srv.lower() in ("", f"https://{dom}", f"http://{dom}"):
+                    srv = ""
+                stations_compact.append(
+                    [
+                        dom,                                    # 0
+                        r["name"],                              # 1
+                        r["grade"],                             # 2
+                        round_opt(r["score"], 2) or 0,          # 3
+                        int(r["stage"] or 1),                   # 4
+                        r["status"],                            # 5
+                        flags,                                  # 6 bitmask: flagged|free|web|caveat|anthropic
+                        r["flag_reason"] or "",                 # 7
+                        round_opt(r["uptime_30d"], 2),          # 8
+                        int(r["median_ms"]) if r["median_ms"] is not None else None,  # 9
+                        int(r["p90_ms"]) if r["p90_ms"] is not None else None,        # 10
+                        r["hb_strip"] or "............",        # 11
+                        int(r["traffic_rank"]) if r["traffic_rank"] is not None else None,      # 12
+                        int(r["domain_age_days"]) if r["domain_age_days"] is not None else None,# 13
+                        int(r["stability_score"] if r["stability_score"] is not None else 100), # 14
+                        round_opt(r["off_pct"], 2),             # 15
+                        round_opt(r["cheaper_pct"], 2),         # 16
+                        round_opt(r["topup_price"], 3),         # 17
+                        r["verif_level"] or "L0",               # 18
+                        round_opt(r["verif_tps"], 2),           # 19
+                        int(r["verif_ttft_ms"]) if r["verif_ttft_ms"] is not None else None,    # 20
+                        round_opt(r["verif_cache_rate"], 4),    # 21
+                        int(r["model_count"] or 0),             # 22
+                        int(r["group_count"] or 1),             # 23
+                        int(r["cache_coverage"]) if r["cache_coverage"] is not None else None,  # 24
+                        round_opt(r["claude_mon"], 2),          # 25
+                        round_opt(r["claude_in"], 4),           # 26
+                        round_opt(r["claude_out"], 4),          # 27
+                        round_opt(r["gpt_mon"], 2),             # 28
+                        round_opt(r["gpt_in"], 4),              # 29
+                        round_opt(r["gpt_out"], 4),             # 30
+                        round_opt(r["ds_mon"], 2),              # 31
+                        round_opt(r["ds_in"], 4),               # 32
+                        round_opt(r["ds_out"], 4),              # 33
+                        r["dims_compact"] or "50,50,50,50,50,50,50",  # 34
+                        r["fetched_at"] or "",                  # 35
+                        r["updated_at"] or "",                  # 36
+                        gov_map.get(dom, ""),                   # 37 brand_cluster override
+                        rv[0],                                  # 38 review_count
+                        rv[1],                                  # 39 review_avg
+                        srv,                                    # 40 custom server_address (if != https://dom)
+                        (r["topup_note"] or "")[:120],          # 41 topup_note
+                    ]
+                )
+
+            # Top verifications map (for /sites/:domain fallback)
+            verif_rows = cur.execute(
+                """
+                SELECT station_domain, tier, verdict, model_slug, uptime_24h, ttft_ms, tps,
+                       cache_hit_rate, iq_passed, iq_total, source_name, summary, proof_url, verified_at
+                FROM verifications
+                ORDER BY verified_at DESC
+                """
+            ).fetchall()
+            verifs_by_dom: dict[str, list] = {}
+            for r in verif_rows:
+                d = r["station_domain"]
+                lst = verifs_by_dom.setdefault(d, [])
+                if len(lst) >= 6:
+                    continue
+                lst.append(
+                    [
+                        r["tier"],
+                        r["verdict"],
+                        r["model_slug"],
+                        round_opt(r["uptime_24h"], 2),
+                        int(r["ttft_ms"]) if r["ttft_ms"] is not None else None,
+                        round_opt(r["tps"], 2),
+                        round_opt(r["cache_hit_rate"], 4),
+                        int(r["iq_passed"]) if r["iq_passed"] is not None else None,
+                        int(r["iq_total"]) if r["iq_total"] is not None else None,
+                        r["source_name"],
+                        r["summary"] or None,
+                        r["proof_url"] or None,
+                        r["verified_at"],
+                    ]
+                )
+
+            print("\n3. Writing internal snapshot files...")
+            total_bytes = 0
+            written_files: list[Path] = []
+
+            core_payload = {
+                "schema": 1,
+                "dataVersion": meta_map.get("data_version", "snap-v1"),
+                "updatedAt": meta_map.get("last_ingest_at", ""),
+                "corpus": {
+                    "totalIndexed": int(corpus_row["total_indexed"] or 0),
+                    "activeGateways": int(corpus_row["active_gateways"] or 0),
+                    "pricedStations": int(corpus_row["priced_stations"] or 0),
+                    "totalModels": total_models,
+                    "verifiedStations": int(corpus_row["verified_stations"] or 0),
+                    "flaggedStations": int(corpus_row["flagged_stations"] or 0),
+                    "freeStations": int(corpus_row["free_stations"] or 0),
+                },
+                "flagships": flagships,
+                "families": families_sorted,
+                "adSlots": ad_slots,
+                "changes": changes_compact,
+                "verifications": verifs_by_dom,
+            }
+
+            core_path = out_dir / "core.json"
+            stations_path = out_dir / "stations.json"
+            models_path = out_dir / "models.json"
+            total_bytes += write_json(core_path, core_payload)
+            written_files.append(core_path)
+            total_bytes += write_json(stations_path, {"schema": 1, "rows": stations_compact})
+            written_files.append(stations_path)
+            total_bytes += write_json(models_path, {"schema": 1, "rows": models_compact})
+            written_files.append(models_path)
+
+            # Market quote snapshots for flagship models
+            # Lane enum: 0=standard, 1=caveat, 2=welfare; Kind enum: 0=token, 1=call
+            lane_id = {"standard": 0, "caveat": 1, "welfare": 2}
+            kind_id = {"token": 0, "call": 1}
+
+            for f in flagships:
+                slug = f["slug"]
+                q_rows = cur.execute(
+                    """
+                    SELECT q.station_domain, q.group_name, q.group_ratio, q.lane, q.kind,
+                           q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
+                           q.monthly_cny, q.savings_pct, q.is_free
+                    FROM quotes q
+                    JOIN stations s ON s.domain = q.station_domain
+                    WHERE q.model_slug = ? AND q.is_anomaly = 0
+                      AND s.status = 'active' AND s.is_flagged = 0
+                    ORDER BY q.station_domain ASC, COALESCE(q.monthly_cny, q.call_cny, q.input_cny, 999999) ASC
+                    """,
+                    (slug,),
+                ).fetchall()
+                compact_q = []
+                for r in q_rows:
+                    s_idx = domain_to_idx.get(r["station_domain"])
+                    if s_idx is None:
+                        continue
+                    compact_q.append(
+                        [
+                            s_idx,                                  # 0 station index into stations.json
+                            r["group_name"] or "default",           # 1
+                            round_opt(r["group_ratio"], 4) or 1.0,  # 2
+                            lane_id.get(r["lane"] or "standard", 0),# 3
+                            kind_id.get(r["kind"] or "token", 0),   # 4
+                            round_opt(r["input_cny"], 4),           # 5
+                            round_opt(r["output_cny"], 4),          # 6
+                            round_opt(r["cache_cny"], 4),           # 7
+                            round_opt(r["call_cny"], 4),            # 8
+                            round_opt(r["monthly_cny"], 2),         # 9
+                            round_opt(r["savings_pct"], 1),         # 10
+                            1 if r["is_free"] else 0,               # 11
+                        ]
+                    )
+                mq_path = out_dir / f"market-{slug}.json"
+                total_bytes += write_json(mq_path, {"schema": 1, "slug": slug, "rows": compact_q})
+                written_files.append(mq_path)
+        finally:
+            con.close()
+
+    print("\n4. Running circuit-breaker snapshot validations...")
+    validate_snapshots(
+        out_dir,
+        written_files,
+        min_stations=args.min_stations,
+        min_models=args.min_models,
+        max_file_mb=args.max_file_mb,
+    )
+
+    print(f"\nDONE! Total snapshot bundle: {total_bytes:,} bytes ({total_bytes / (1024 * 1024):.2f} MB)")
     print("Corpus:", core_payload["corpus"])
     print("Flagships:", [f["slug"] for f in flagships])
     print("Stations indexed in snapshot:", len(stations_compact))
     print("Models indexed in snapshot:", len(models_compact))
     print("Ads in snapshot:", [(a["placement"], a["title"], a["targetUrl"]) for a in ad_slots])
+
+
+def main() -> None:
+    args = parse_args()
+    try:
+        build_snapshots(args)
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

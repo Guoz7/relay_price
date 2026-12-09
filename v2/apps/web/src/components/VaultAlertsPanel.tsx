@@ -9,6 +9,7 @@ import {
   Loader2,
   RefreshCw,
   Save,
+  Send,
   Settings2,
   ShieldAlert,
   Terminal,
@@ -19,7 +20,9 @@ import {
   checkVaultAlerts,
   fetchVaultAlertPrefs,
   saveVaultAlertPrefs,
+  testVaultAlertWebhook,
   type VaultAlertItem,
+  type VaultAlertTestResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
@@ -45,6 +48,7 @@ export function VaultAlertsPanel() {
   const [notifyPriceDrop, setNotifyPriceDrop] = useState(true);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const vaultTargets = vault
     .map((v) => ({
@@ -100,6 +104,25 @@ export function VaultAlertsPanel() {
     onError: (err: unknown) => {
       setSaveMsg(null);
       setSaveErr(err instanceof Error ? err.message : "保存失败，请检查输入格式");
+    },
+  });
+
+  const testWebhookMut = useMutation({
+    mutationFn: () => testVaultAlertWebhook(webhookUrl.trim() || undefined),
+    onMutate: () => {
+      setTestResult(null);
+    },
+    onSuccess: (res: VaultAlertTestResponse) => {
+      setTestResult({
+        ok: Boolean(res.delivered),
+        message: res.message || `已通过 ${res.provider} 送达测试卡片 (HTTP ${res.httpStatus})`,
+      });
+    },
+    onError: (err: unknown) => {
+      setTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : "测试告警发送失败，请检查 Webhook 地址",
+      });
     },
   });
 
@@ -276,7 +299,7 @@ export function VaultAlertsPanel() {
             </div>
             <div>
               <label className="mb-1 block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
-                接收预警邮箱
+                接收预警邮箱（预留）
               </label>
               <input
                 type="email"
@@ -285,6 +308,9 @@ export function VaultAlertsPanel() {
                 placeholder="you@company.com"
                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12.5px] dark:border-slate-700 dark:bg-slate-950"
               />
+              <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+                预留（当前优先通过飞书/企微/钉钉 Webhook 实时推送）
+              </p>
             </div>
             <div>
               <label className="mb-1 block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
@@ -314,18 +340,40 @@ export function VaultAlertsPanel() {
                 降价捡漏提醒
               </label>
             </div>
-            <button
-              type="button"
-              disabled={savePrefsMut.isPending}
-              onClick={() => savePrefsMut.mutate()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {savePrefsMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              保存预警规则
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={testWebhookMut.isPending}
+                onClick={() => testWebhookMut.mutate()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+              >
+                {testWebhookMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                发送测试告警
+              </button>
+              <button
+                type="button"
+                disabled={savePrefsMut.isPending}
+                onClick={() => savePrefsMut.mutate()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {savePrefsMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                保存预警规则
+              </button>
+            </div>
           </div>
           {saveMsg && <div className="mt-2 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300">{saveMsg}</div>}
           {saveErr && <div className="mt-2 text-[11.5px] font-medium text-rose-600 dark:text-rose-400">{saveErr}</div>}
+          {testResult && (
+            <div
+              className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium ${
+                testResult.ok
+                  ? "border-emerald-200 bg-emerald-50/70 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                  : "border-rose-200 bg-rose-50/70 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"
+              }`}
+            >
+              {testResult.message}
+            </div>
+          )}
         </div>
       )}
 

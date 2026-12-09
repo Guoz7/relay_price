@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "relay-price",
+  "pages_build_output_dir": "apps/web/dist",
+  "compatibility_date": "2025-03-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "relay_price_db",
+      "database_id": "8b36c195-1a3d-456a-b801-4b6101c3825a"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "AUTH_KV",
+      "id": "d8463909abaa45b496e4354b648aa1f6"
+    }
+  ],
+  "vars": {
+    "SITE_NAME": "RelayPrice · AI 中转比价与稳定性监测",
+    "SITE_ORIGIN": "https://agentied.work",
+    "USD_CNY_RATE": "6.67",
+    "OFFICIAL_PLAN_CNY": "133",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAGmBEai18GqJ6S7N",
+    "TURNSTILE_HOSTNAMES": "agentied.work,www.agentied.work,relay-price.pages.dev,relay-price-v2.pages.dev"
+  }
+}

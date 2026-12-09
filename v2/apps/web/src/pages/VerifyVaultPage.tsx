@@ -184,6 +184,7 @@ export function VerifyVaultPage() {
     unifiedProfile,
     monitorLog,
     authUser,
+    authToken,
     authUnlocked,
     syncStatus,
     companionExtVersion,
@@ -201,10 +202,11 @@ export function VerifyVaultPage() {
   const [showEditSecret, setShowEditSecret] = useState<boolean>(false);
   const preset = PRESETS.find((p) => p.id === presetId) ?? PRESETS[0]!;
 
-  // Live recommended top-4 stations for selected preset (real D1 data)
+  // Live recommended top-4 stations for selected preset (requires login; gated to avoid unauthenticated 401)
   const { data: presetLb, isLoading: presetLoading } = useQuery({
     queryKey: ["verify-preset-lb", preset.id],
     queryFn: () => fetchLeaderboard({ ...preset.query, page: 1 }),
+    enabled: Boolean(authToken),
     staleTime: 120_000,
   });
   const top4 = useMemo(() => (presetLb?.rows ?? []).slice(0, 4), [presetLb]);
@@ -1222,15 +1224,51 @@ export function VerifyVaultPage() {
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {presetLoading && top4.length === 0
-            ? Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-36 animate-pulse rounded-xl border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
-                />
-              ))
-            : top4.map((row, idx) => {
+        {!authToken ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/80 bg-gradient-to-r from-blue-50/75 via-white to-slate-50/75 px-4 py-3.5 dark:border-blue-900/60 dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-950">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                <Lock className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-bold text-slate-900 dark:text-white">
+                  登录后解锁官方推荐组合与一键 4 窗并排试水
+                </div>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  含「稳妥推荐 / 免费试水 / Claude Code 专享 / 全球大站」实时精选 Top 4，支持统一邮箱派生密码与并排开窗注册。
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => appStore.openAuthGate("登录后解锁官方推荐组合与一键 4 窗并排试水", "register")}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                免费注册
+              </button>
+              <button
+                type="button"
+                onClick={() => appStore.openAuthGate("登录后解锁官方推荐组合与一键 4 窗并排试水", "login")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-[12px] font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                立即登录解锁
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {presetLoading && top4.length === 0
+                ? Array.from({ length: 4 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-36 animate-pulse rounded-xl border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
+                    />
+                  ))
+                : top4.map((row, idx) => {
                 const knownDom = getKnownRealDomain(row);
                 const vaultMatchDom = knownDom || row.domain;
                 const saved = vault.find((v) => v.domain === vaultMatchDom);
@@ -1472,73 +1510,75 @@ export function VerifyVaultPage() {
                   </div>
                 );
               })}
-        </div>
+            </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/50">
-          <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300">
-            <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
-            <span>
-              当前组合：<strong className="font-semibold text-slate-900 dark:text-white">{preset.label}</strong>
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={top4.length === 0 || batchRevealing}
-              onClick={() =>
-                void handleUnifiedBatchRegister(
-                  top4.map((r) => ({ domain: r.domain, name: r.name, siteToken: r.siteToken })),
-                  true,
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
-            >
-              {batchRevealing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
-              统一邮箱密码批量开 4 站并托管
-            </button>
-            <button
-              type="button"
-              disabled={top4.length === 0 || batchRevealing}
-              onClick={async () => {
-                setBatchRevealing(true);
-                try {
-                  const resolved = await Promise.all(
-                    top4.map(async (r) => {
-                      const known = getKnownRealDomain(r);
-                      if (known) return { domain: known, name: r.name, siteToken: r.siteToken };
-                      const rev = await resolveRealSite(r, "register");
-                      return rev ? { domain: rev.domain, name: r.name, siteToken: rev.siteToken } : null;
-                    }),
-                  );
-                  const ready = resolved.filter((x): x is NonNullable<typeof x> => Boolean(x));
-                  if (ready.length === 0) return;
-                  if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
-                    appStore.batchProvisionSites(ready);
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300">
+                <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
+                <span>
+                  当前组合：<strong className="font-semibold text-slate-900 dark:text-white">{preset.label}</strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={top4.length === 0 || batchRevealing}
+                  onClick={() =>
+                    void handleUnifiedBatchRegister(
+                      top4.map((r) => ({ domain: r.domain, name: r.name, siteToken: r.siteToken })),
+                      true,
+                    )
                   }
-                  appStore.openMultiWorkspace(ready, "grid4");
-                } finally {
-                  setBatchRevealing(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Grid2x2 className="h-3.5 w-3.5 text-slate-500" /> 4 窗同屏打开
-            </button>
-            <button
-              type="button"
-              disabled={top4.length === 0}
-              onClick={() =>
-                openRealShowcaseWithCapture(
-                  top4.map((r) => ({ domain: getKnownRealDomain(r) || r.siteToken || r.domain, name: r.name })),
-                  `RelayPrice 实机展示 · ${preset.label}`,
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图（带 Logo）
-            </button>
-          </div>
-        </div>
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {batchRevealing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+                  统一邮箱密码批量开 4 站并托管
+                </button>
+                <button
+                  type="button"
+                  disabled={top4.length === 0 || batchRevealing}
+                  onClick={async () => {
+                    setBatchRevealing(true);
+                    try {
+                      const resolved = await Promise.all(
+                        top4.map(async (r) => {
+                          const known = getKnownRealDomain(r);
+                          if (known) return { domain: known, name: r.name, siteToken: r.siteToken };
+                          const rev = await resolveRealSite(r, "register");
+                          return rev ? { domain: rev.domain, name: r.name, siteToken: rev.siteToken } : null;
+                        }),
+                      );
+                      const ready = resolved.filter((x): x is NonNullable<typeof x> => Boolean(x));
+                      if (ready.length === 0) return;
+                      if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
+                        appStore.batchProvisionSites(ready);
+                      }
+                      appStore.openMultiWorkspace(ready, "grid4");
+                    } finally {
+                      setBatchRevealing(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Grid2x2 className="h-3.5 w-3.5 text-slate-500" /> 4 窗同屏打开
+                </button>
+                <button
+                  type="button"
+                  disabled={top4.length === 0}
+                  onClick={() =>
+                    openRealShowcaseWithCapture(
+                      top4.map((r) => ({ domain: getKnownRealDomain(r) || r.siteToken || r.domain, name: r.name })),
+                      `RelayPrice 实机展示 · ${preset.label}`,
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图（带 Logo）
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {/* SECTION 2: Unified Used Relays + Accounts + Multi-Key & Stability Control Center */}

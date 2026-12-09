@@ -518,6 +518,53 @@ export function verifyApiKey(body: {
   });
 }
 
+export type DeepVerifyCheckId = "ttft" | "tool" | "cache" | "iq";
+
+export interface DeepVerifyCheckItem {
+  status: "pass" | "warn" | "fail" | "skipped";
+  elapsedMs: number;
+  httpStatus?: number;
+  detail: string;
+  ttftMs?: number | null;
+  tps?: number | null;
+  returnedModel?: string | null;
+  toolCalled?: boolean;
+  toolName?: string | null;
+  cacheReadTokens?: number | null;
+  cacheCreationTokens?: number | null;
+  promptTokens?: number | null;
+}
+
+export interface DeepVerifyResponse {
+  ok: boolean;
+  checkedAt: string;
+  model: string;
+  protocol: "openai" | "anthropic";
+  summary: {
+    passed: number;
+    warned: number;
+    failed: number;
+    total: number;
+    verdict: "excellent" | "partial" | "failed";
+  };
+  checks: Partial<Record<DeepVerifyCheckId, DeepVerifyCheckItem>>;
+  error?: string;
+}
+
+export function deepVerifyApiKey(body: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  protocol: "openai" | "anthropic" | "auto";
+  checks?: DeepVerifyCheckId[];
+}) {
+  return fetchJson<DeepVerifyResponse>(`${API_BASE}/verify/deep-check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export interface LeaderboardQuote {
   mon: number;
   inCny: number | null;
@@ -1282,6 +1329,23 @@ export function saveVaultAlertPrefs(prefs: Partial<VaultAlertPrefs>) {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(prefs),
+  });
+}
+
+export interface VaultAlertTestResponse {
+  ok: boolean;
+  delivered: boolean;
+  provider: "feishu" | "wecom" | "dingtalk" | "generic";
+  httpStatus: number;
+  message: string;
+  error?: string;
+}
+
+export function testVaultAlertWebhook(webhookUrl?: string) {
+  return fetchJson<VaultAlertTestResponse>(`${API_BASE}/vault/alerts/test`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(webhookUrl ? { webhookUrl } : {}),
   });
 }
 
