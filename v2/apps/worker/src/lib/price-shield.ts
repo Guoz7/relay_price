@@ -110,17 +110,17 @@ const MAX_INQUIRIES_STORED = 200;
 export const ULTRA_LOW_PER_CALL_FLOOR_CNY = 0.05;
 
 export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
-  headline: "维护健康市场秩序 · 异常超低价渠道已保护性遮蔽",
+  headline: "公开透明比价治理 · 效率工具、企业采购与认证合作",
   subline:
-    "为避免异常超低价扰乱正常市场价盘或暴露敏感私有渠道，显著低于市场合理区间与平台基准线的站点已自动隐匿域名与直达入口。个人与团队可开通 Pro 专业版（含涨价掉线预警），企业客户可咨询合规对公采购对接，渠道白名单与商务合作请联系我们。",
-  subscriptionLabel: "开通 Pro 订阅",
+    "RelayPrice 坚持公开中立比价，所有价格区间带（含极低价风险带）均透明标注并可通过场景筛选核查；仅对存在明确安全、欺诈或合规黑名单记录的站点实施屏蔽。个人开发者可选购 Pro 效率工具（含 Vault 涨价/掉线止损预警与历史走势），企业客户可对接对公合同与增值税开票采购，优质站点可申请透明认证合作。",
+  subscriptionLabel: "开通 Pro 效率版",
   enterpriseLabel: "企业采购对接",
-  businessLabel: "商务合作 / 品牌白名单",
+  businessLabel: "商务合作 / 透明认证入驻",
   email: "submit@agentied.work",
   qqGroup: "132871458",
   wechat: "",
   telegram: "",
-  subscriptionNote: "Pro 专业版 ¥29/月：解锁完整未遮蔽行情、Vault 暗中涨价/掉线止损预警、客户端一键配置与月度价格异动报告",
+  subscriptionNote: "Pro 专业版 ¥29/月：解锁 90 天价格历史、30 天健康走势、Vault 暗中涨价/掉线止损预警与客户端一键配置",
   enterpriseNote: "面向中小研发团队与企业客户：提供合规对公采购咨询、多模型高稳通道与合作资质主体开票对接（具体开票与点位按采购方案核定）",
 };
 
@@ -128,9 +128,9 @@ export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
   enabled: true,
   mode: "aggregate",
   showShieldedCount: true,
-  marketFloorEnabled: true,
+  marketFloorEnabled: false,
   marketMedianRatio: 0.4,
-  benchmarkEnabled: true,
+  benchmarkEnabled: false,
   benchmarkDomain: "agentied.top",
   benchmarkRatio: 0.9,
   whitelistDomains: ["agentied.top", "api.odys.work", "odys.work", "free.agentied.top"],
@@ -138,7 +138,7 @@ export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
   subscriberBypassEnabled: true,
   subscriberUsernames: ["admin@agentied.work"],
   businessContact: { ...DEFAULT_BUSINESS_CONTACT },
-  updatedAt: "default-v1",
+  updatedAt: "default-v2",
 };
 
 let cachedPolicy: { value: PriceShieldPolicy; fetchedAt: number; kvRef?: KVNamespace } | null = null;
@@ -555,118 +555,129 @@ export async function getGlobalShieldedDomains(
   const stationsSnap = await loadStationsSnapshot(env);
 
   if (core && stationsSnap) {
-    const [benchPrices, flagshipSnaps] = await Promise.all([
-      getBenchmarkPricesByModel(env, policy),
-      Promise.all(
-        core.flagships.map(async (flagship) => ({
-          flagship,
-          mSnap: await loadMarketQuotesSnapshot(env, flagship.slug),
-        })),
-      ),
-    ]);
+    const needsPriceFloorScan = policy.benchmarkEnabled || policy.marketFloorEnabled;
+    if (needsPriceFloorScan) {
+      const [benchPrices, flagshipSnaps] = await Promise.all([
+        getBenchmarkPricesByModel(env, policy),
+        Promise.all(
+          core.flagships.map(async (flagship) => ({
+            flagship,
+            mSnap: await loadMarketQuotesSnapshot(env, flagship.slug),
+          })),
+        ),
+      ]);
 
-    const floorsBySlug = new Map<string, ModelFloorResult>();
+      const floorsBySlug = new Map<string, ModelFloorResult>();
 
-    // 1) Scan EVERY flagship model's market quotes (covers all 6+ flagships & per-call ultra-low pricing)
-    for (const { flagship, mSnap } of flagshipSnaps) {
-      const floor = computeModelFloor(policy, flagship.medianMonthlyCny, benchPrices.get(flagship.slug) ?? null);
-      floorsBySlug.set(flagship.slug, floor);
-      if (!mSnap) continue;
+      // 1) Scan EVERY flagship model's market quotes (covers all 6+ flagships & per-call ultra-low pricing)
+      for (const { flagship, mSnap } of flagshipSnaps) {
+        const floor = computeModelFloor(policy, flagship.medianMonthlyCny, benchPrices.get(flagship.slug) ?? null);
+        floorsBySlug.set(flagship.slug, floor);
+        if (!mSnap) continue;
 
-      for (const q of mSnap.rows) {
-        const st = stationsSnap.list[q[0]];
-        if (!st) continue;
+        for (const q of mSnap.rows) {
+          const st = stationsSnap.list[q[0]];
+          if (!st) continue;
+          if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
+          const isFree = q[11] === 1;
+          if (isFree) continue;
+
+          const kind = q[4]; // 0=token, 1=call
+          const callCny = q[8];
+          const monthlyCny = q[9];
+
+          if (monthlyCny != null && monthlyCny > 0 && floor.effectiveFloorCny > 0 && monthlyCny < floor.effectiveFloorCny) {
+            const reason =
+              floor.benchmarkFloorCny > 0 && monthlyCny < floor.benchmarkFloorCny
+                ? "below_benchmark"
+                : "below_market_floor";
+            markShielded(st.domainLower, reason);
+          } else if (
+            kind === 1 &&
+            callCny != null &&
+            callCny > 0 &&
+            callCny < ULTRA_LOW_PER_CALL_FLOOR_CNY &&
+            (floor.effectiveFloorCny > 0 || policy.marketFloorEnabled)
+          ) {
+            markShielded(st.domainLower, "below_market_floor");
+          }
+        }
+      }
+
+      // 2) Compute 3-column floors (st.gptMon tracks gpt-6.1-sol first when present, falling back to gpt-6-astra)
+      const dsFloor =
+        floorsBySlug.get("deepseek-v4.1-flash") ??
+        computeModelFloor(policy, null, benchPrices.get("deepseek-v4.1-flash") ?? null);
+      const claudeFloor =
+        floorsBySlug.get("claude-sonnet-5-5") ??
+        computeModelFloor(policy, null, benchPrices.get("claude-sonnet-5-5") ?? null);
+      const gptSummarySlug = floorsBySlug.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
+      const gptFloor =
+        floorsBySlug.get(gptSummarySlug) ??
+        computeModelFloor(policy, null, benchPrices.get(gptSummarySlug) ?? null);
+
+      // 3) Compute benchmark offPct & market median offPct across active non-flagged priced stations
+      const benchStation = policy.benchmarkDomain
+        ? stationsSnap.byDomain.get(policy.benchmarkDomain.trim().toLowerCase())
+        : undefined;
+      const benchOffPct =
+        benchStation?.offPct != null && Number.isFinite(benchStation.offPct) && benchStation.offPct > 0
+          ? benchStation.offPct
+          : 0;
+
+      const offPctValues: number[] = [];
+      for (const st of stationsSnap.list) {
+        if (st.status === "active" && !st.isFlagged && st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
+          offPctValues.push(st.offPct);
+        }
+      }
+      offPctValues.sort((a, b) => a - b);
+      const medianOffPct =
+        offPctValues.length > 0
+          ? offPctValues.length % 2 === 1
+            ? offPctValues[(offPctValues.length - 1) / 2]!
+            : (offPctValues[offPctValues.length / 2 - 1]! + offPctValues[offPctValues.length / 2]!) / 2
+          : 0;
+
+      // 4) Scan all stations for blacklist, ANY 3-column undercut, or overall offPct undercut
+      for (const st of stationsSnap.list) {
         if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
-        const isFree = q[11] === 1;
-        if (isFree) continue;
+        if (matchesDomainList(st.domainLower, policy.blacklistDomains)) {
+          markShielded(st.domainLower, "blacklist");
+          continue;
+        }
 
-        const kind = q[4]; // 0=token, 1=call
-        const callCny = q[8];
-        const monthlyCny = q[9];
+        const checks: Array<{ val: number | null; floor: ModelFloorResult }> = [
+          { val: st.dsMon, floor: dsFloor },
+          { val: st.claudeMon, floor: claudeFloor },
+          { val: st.gptMon, floor: gptFloor },
+        ];
 
-        if (monthlyCny != null && monthlyCny > 0 && floor.effectiveFloorCny > 0 && monthlyCny < floor.effectiveFloorCny) {
-          const reason =
-            floor.benchmarkFloorCny > 0 && monthlyCny < floor.benchmarkFloorCny
-              ? "below_benchmark"
-              : "below_market_floor";
-          markShielded(st.domainLower, reason);
-        } else if (
-          kind === 1 &&
-          callCny != null &&
-          callCny > 0 &&
-          callCny < ULTRA_LOW_PER_CALL_FLOOR_CNY &&
-          (floor.effectiveFloorCny > 0 || policy.marketFloorEnabled)
-        ) {
-          markShielded(st.domainLower, "below_market_floor");
+        for (const item of checks) {
+          if (item.val == null || item.val <= 0) continue;
+          if (item.floor.effectiveFloorCny > 0 && item.val < item.floor.effectiveFloorCny) {
+            const reason =
+              item.floor.benchmarkFloorCny > 0 && item.val < item.floor.benchmarkFloorCny
+                ? "below_benchmark"
+                : "below_market_floor";
+            markShielded(st.domainLower, reason);
+          }
+        }
+
+        if (st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
+          if (policy.benchmarkEnabled && benchOffPct > 0 && st.offPct < benchOffPct * policy.benchmarkRatio) {
+            markShielded(st.domainLower, "below_benchmark");
+          } else if (policy.marketFloorEnabled && medianOffPct > 0 && st.offPct < medianOffPct * policy.marketMedianRatio) {
+            markShielded(st.domainLower, "below_market_floor");
+          }
         }
       }
-    }
-
-    // 2) Compute 3-column floors (st.gptMon tracks gpt-6.1-sol first when present, falling back to gpt-6-astra)
-    const dsFloor =
-      floorsBySlug.get("deepseek-v4.1-flash") ??
-      computeModelFloor(policy, null, benchPrices.get("deepseek-v4.1-flash") ?? null);
-    const claudeFloor =
-      floorsBySlug.get("claude-sonnet-5-5") ??
-      computeModelFloor(policy, null, benchPrices.get("claude-sonnet-5-5") ?? null);
-    const gptSummarySlug = floorsBySlug.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
-    const gptFloor =
-      floorsBySlug.get(gptSummarySlug) ??
-      computeModelFloor(policy, null, benchPrices.get(gptSummarySlug) ?? null);
-
-    // 3) Compute benchmark offPct & market median offPct across active non-flagged priced stations
-    const benchStation = policy.benchmarkDomain
-      ? stationsSnap.byDomain.get(policy.benchmarkDomain.trim().toLowerCase())
-      : undefined;
-    const benchOffPct =
-      benchStation?.offPct != null && Number.isFinite(benchStation.offPct) && benchStation.offPct > 0
-        ? benchStation.offPct
-        : 0;
-
-    const offPctValues: number[] = [];
-    for (const st of stationsSnap.list) {
-      if (st.status === "active" && !st.isFlagged && st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
-        offPctValues.push(st.offPct);
-      }
-    }
-    offPctValues.sort((a, b) => a - b);
-    const medianOffPct =
-      offPctValues.length > 0
-        ? offPctValues.length % 2 === 1
-          ? offPctValues[(offPctValues.length - 1) / 2]!
-          : (offPctValues[offPctValues.length / 2 - 1]! + offPctValues[offPctValues.length / 2]!) / 2
-        : 0;
-
-    // 4) Scan all stations for blacklist, ANY 3-column undercut, or overall offPct undercut
-    for (const st of stationsSnap.list) {
-      if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
-      if (matchesDomainList(st.domainLower, policy.blacklistDomains)) {
-        markShielded(st.domainLower, "blacklist");
-        continue;
-      }
-
-      const checks: Array<{ val: number | null; floor: ModelFloorResult }> = [
-        { val: st.dsMon, floor: dsFloor },
-        { val: st.claudeMon, floor: claudeFloor },
-        { val: st.gptMon, floor: gptFloor },
-      ];
-
-      for (const item of checks) {
-        if (item.val == null || item.val <= 0) continue;
-        if (item.floor.effectiveFloorCny > 0 && item.val < item.floor.effectiveFloorCny) {
-          const reason =
-            item.floor.benchmarkFloorCny > 0 && item.val < item.floor.benchmarkFloorCny
-              ? "below_benchmark"
-              : "below_market_floor";
-          markShielded(st.domainLower, reason);
-        }
-      }
-
-      if (st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
-        if (policy.benchmarkEnabled && benchOffPct > 0 && st.offPct < benchOffPct * policy.benchmarkRatio) {
-          markShielded(st.domainLower, "below_benchmark");
-        } else if (policy.marketFloorEnabled && medianOffPct > 0 && st.offPct < medianOffPct * policy.marketMedianRatio) {
-          markShielded(st.domainLower, "below_market_floor");
+    } else if (policy.blacklistDomains.length > 0) {
+      // Fast path when floor shielding is disabled: only map blacklisted snapshot domains
+      for (const st of stationsSnap.list) {
+        if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
+        if (matchesDomainList(st.domainLower, policy.blacklistDomains)) {
+          markShielded(st.domainLower, "blacklist");
         }
       }
     }

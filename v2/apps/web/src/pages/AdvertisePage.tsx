@@ -397,9 +397,17 @@ export function AdvertisePage() {
 
       {/* Section 3: Strict Editorial Firewall & Admission Criteria */}
       <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-5 sm:p-6 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-        <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
-          <ShieldCheck className="h-5 w-5" />
-          <h2 className="text-[16px] font-bold">投放准入与客观中立承诺</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-emerald-800 dark:text-emerald-300">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5" />
+            <h2 className="text-[16px] font-bold">投放准入与客观中立承诺</h2>
+          </div>
+          <Link
+            href="/governance"
+            className="text-[12.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+          >
+            阅读平台治理与透明度宪章 →
+          </Link>
         </div>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {AD_RULES.map((r) => (
@@ -408,6 +416,70 @@ export function AdvertisePage() {
               <p className="mt-1 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">{r.desc}</p>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Section 3.5: Transparent Third-Party Affiliate & Business Certification */}
+      <section className="rounded-2xl border border-blue-200/80 bg-white p-5 shadow-xs sm:p-6 dark:border-blue-900/60 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              透明返佣与资质核验机制
+            </div>
+            <h2 className="mt-2 text-[17px] font-bold text-slate-900 dark:text-white">
+              第三方返佣（Affiliate）与商务认证入驻
+            </h2>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
+              <strong className="font-semibold text-slate-900 dark:text-white">
+                商务认证入驻仅用于核验稳定性、开票与合同资质以进入生产/企业场景池，不出售自然排名；返佣合作透明标注且不影响算法分。
+              </strong>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/sla"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              自营与开票说明 →
+            </Link>
+            <button
+              type="button"
+              onClick={() => appStore.openInquiryModal("business", "advertise-partner")}
+              className="rounded-xl bg-blue-600 px-3.5 py-2 text-[12px] font-semibold text-white hover:bg-blue-700"
+            >
+              申请返佣或商务认证
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                合作
+              </span>
+              <h3 className="text-[14px] font-bold text-slate-900 dark:text-white">第三方返佣（Affiliate）合作</h3>
+            </div>
+            <ul className="mt-2 space-y-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+              <li>• 支持在站内安全外跳链接中绑定同域名返佣参数（仅限站方主域或子域，严格防跨站跳转）。</li>
+              <li>• 所有返佣合作站在全站列表与详情页强制展示「合作」标识，不隐藏商业关系。</li>
+              <li>• 返佣比例与是否合作完全不参与综合性价比与自然榜单计算，预警或故障同样如实公示。</li>
+            </ul>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                可开票
+              </span>
+              <h3 className="text-[14px] font-bold text-slate-900 dark:text-white">商务认证入驻（企业 / 生产场景核验）</h3>
+            </div>
+            <ul className="mt-2 space-y-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+              <li>• 面向可提供对公签约、增值税发票与书面 SLA 文档的正规第三方服务商开放资质核验。</li>
+              <li>• 通过核验后登记「可开票」等合规标签并进入「企业合规」场景筛选池，与平台自营同台透明对比。</li>
+              <li>• 认证记录自动写入公开治理审计日志；若后续出现长期故障或违约记录，平台有权撤销认证标识。</li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -483,6 +555,8 @@ export function AdvertisePage() {
                     <option value="比价主表原生插屏赞助条 (inline_feed)">比价主表原生插屏赞助条 (inline_feed)</option>
                     <option value="顶部滚动多站高亮位 (marquee_featured)">顶部滚动多站高亮位 (marquee_featured)</option>
                     <option value="全站组合投放包">全站组合投放包</option>
+                    <option value="第三方返佣合作 (Affiliate)">第三方返佣合作 (Affiliate)</option>
+                    <option value="商务认证入驻（开票/合同/SLA 核验）">商务认证入驻（开票/合同/SLA 核验）</option>
                   </select>
                 </div>
               </div>

@@ -66,8 +66,22 @@ export function AboutPage() {
           评分与计价方法 · 利益披露
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          RelayPrice（<code className="font-mono">agentied.work</code>）的每一项评分都基于可复核的公开只读接口与独立真实调用探针结果。未实测站点永远严格封顶 B 级（&lt; 74 分），绝不卖分、绝不删差评。
+          RelayPrice（<code className="font-mono">agentied.work</code>）采用公开透明的<strong>「平台 + 自营」</strong>模式，每一项评分均基于可复核的公开只读接口、统一探活监控与独立真实调用探针结果。未实测站点严格封顶 B 级（&lt; 74 分），自然排序对自营站严格零加权（0% 身份加分），绝不卖分、绝不删差评。
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2.5 text-xs">
+          <Link
+            href="/governance"
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+          >
+            查看完整治理与透明度宪章 →
+          </Link>
+          <Link
+            href="/sla"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            查看自营与企业开票说明 →
+          </Link>
+        </div>
       </section>
 
       {/* Stage 0 / 1 / 2 */}
@@ -159,6 +173,28 @@ export function AboutPage() {
             <strong>Stage 1 平滑封顶</strong>：未实测站点经软拐点压缩（K=45, m=0.65）与指数逼近映射至严格 &lt; 74 分，既守住实测红线又拉开头部真实差距。
           </li>
         </ul>
+
+        <div className="mt-4 rounded-xl border border-blue-200/80 bg-blue-50/45 p-4 text-xs leading-relaxed text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/25 dark:text-slate-300">
+          <div className="font-bold text-slate-900 dark:text-white">
+            行情默认「综合性价比（value）」五因子反唯低价公式
+          </div>
+          <p className="mt-1.5">
+            主比价表的默认综合性价比分由五个公开因子加权并乘以风险折损乘数得出：
+            <strong>稳定性 35%</strong>（近 30 天探活在线率，无监控样本保守按 0.50 计）＋
+            <strong>延迟 20%</strong>（实测 TTFT 或接口中位耗时，300ms 满分、3000ms 归零）＋
+            <strong>价格 ≤ 20%</strong>（相对同模型市场中位价：0.15x–1.00x 线性得分 1.00→0.50，
+            <strong>低于 0.15x 封顶 0.50 不再加分</strong>，高于 1.00x 按 <code className="font-mono">max(0, 0.50 × (2 − ratio))</code> 在 1.0x→2.0x 连续从 0.50 降至 0）＋
+            <strong>信任与资历 15%</strong>（60% 实测等级 + 40% 域名注册时长）＋
+            <strong>综合功能特性 10%</strong>（来自上方七维基础信誉分）。
+          </p>
+          <p className="mt-1.5">
+            风险折损乘数：预警站点 <span className="font-mono font-semibold">×0.50</span>、含陷阱或特殊限制分组 <span className="font-mono font-semibold">×0.80</span>、极低价风险带（&lt;0.15x 中位价或按次 &lt;¥0.05）非预警站点再叠乘 <span className="font-mono font-semibold">×0.90</span>。公式严格禁止读取域名或自营身份。完整细则见{" "}
+            <Link href="/governance" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+              /governance 治理与透明度宪章
+            </Link>
+            。
+          </p>
+        </div>
       </section>
 
       {/* Pricing & Cache Semantics */}
@@ -182,20 +218,33 @@ export function AboutPage() {
 
       {/* Independence & Disclosure */}
       <section className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-6 dark:border-amber-900/50 dark:bg-amber-950/25">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">四、利益披露与零优待独立性声明</h2>
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">四、「平台 + 自营」利益披露与零优待独立性声明</h2>
         <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-          本站（<code className="font-mono">agentied.work</code>）由 Agentied 团队维护，团队同时运营自营中转站{" "}
-          <code className="font-mono">agentied.top</code>；站内部分商业推广位与外链会显著标明「赞助 / 广告」或返佣提示。
+          本站（<code className="font-mono">agentied.work</code>）由 Agentied 团队维护，团队同时运营两家自营 API 服务：
+          <code className="font-mono">agentied.top</code>（Agentied API）与{" "}
+          <code className="font-mono">api.odys.work</code>（Odys API）。两家自营服务在全站强制展示「平台自营」徽章；站内商业推广位永久标明「推广 / 赞助」，返佣合作站透明标注「合作」。
         </p>
         <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-          <strong>零优待原则</strong>：自营站与所有合作或非合作第三方站点执行完全相同的公开抓取、分层封顶、否决与探针实测代码，不存在任何手工加分、白名单豁免或付费买分。
+          <strong>零优待原则</strong>：自营站与所有合作或非合作第三方站点执行完全相同的公开抓取、探活脚本、超时阈值、分层封顶、否决与综合性价比公式（0% 自营身份加分），且竞争性低价本身不构成屏蔽理由。
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
           <Link
-            href="/submit"
+            href="/governance"
             className="rounded-xl bg-blue-600 px-3.5 py-2 font-semibold text-white hover:bg-blue-700"
           >
-            提交收录 / 纠错 →
+            查看治理与透明度宪章 →
+          </Link>
+          <Link
+            href="/sla"
+            className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+          >
+            自营与企业开票说明
+          </Link>
+          <Link
+            href="/submit"
+            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            提交收录 / 纠错
           </Link>
           <Link
             href="/merchant"

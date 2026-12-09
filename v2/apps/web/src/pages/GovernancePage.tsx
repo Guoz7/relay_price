@@ -1,0 +1,740 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Building2,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Info,
+  Layers,
+  Loader2,
+  Mail,
+  Scale,
+  ShieldCheck,
+  Sliders,
+} from "lucide-react";
+import {
+  PRICE_ZONE_META,
+  SELF_OPERATED_PROFILES,
+  formatRelativeTime,
+  type PriceZone,
+} from "@relay/shared";
+import {
+  fetchPublicGovernance,
+  type GovernanceLogAction,
+} from "../lib/api";
+
+const APPEAL_EMAIL = "submit@agentied.work";
+
+const SITE_TIERS: Array<{
+  name: string;
+  badge: string;
+  badgeCls: string;
+  criteria: string;
+  treatment: string;
+}> = [
+  {
+    name: "头部第三方",
+    badge: "高质量自然站",
+    badgeCls:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+    criteria: "近 30 天在线率高、首字延迟健康、通过 L2+/L4+ 实测或历史稳定，价格处于主流稳健/低价观察带。",
+    treatment: "在个人性价比与生产主力场景中凭借真实指标自然排在前列；支持申请商务认证核验开票与合同资质。",
+  },
+  {
+    name: "普通第三方",
+    badge: "常规公开站",
+    badgeCls:
+      "bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+    criteria: "公开价格接口可读取、无跑路/造假/降智黑名单记录的常规 API 中转服务。",
+    treatment: "按统一综合性价比公式客观计算排序分，完整参与全站公开比价与对比，不因商业关系歧视。",
+  },
+  {
+    name: "极低价高风险",
+    badge: "透明提示 · 不暗中屏蔽",
+    badgeCls:
+      "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900",
+    criteria: "月估算价低于同模型市场中位价 15%（< 0.15x）或按次价格低于 ¥0.05/次。",
+    treatment: "保留公开收录与全量榜可见性，标注「极低价·需核实」警示，价格分封顶（0.50）并施加 ×0.90 风险乘数，外跳前弹出风险确认页。",
+  },
+  {
+    name: "平台自营",
+    badge: "强制披露 · 零算法加权",
+    badgeCls:
+      "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+    criteria: "RelayPrice 团队同时运营的自营通道（agentied.top / api.odys.work）。",
+    treatment: "全站强制显示「平台自营」徽章，与第三方共享同一套探活脚本与超时阈值；自然排序算法零加权（0% 身份加分）。",
+  },
+  {
+    name: "免费体验",
+    badge: "PoC / 0 元试水",
+    badgeCls:
+      "bg-teal-50 text-teal-700 ring-1 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-900",
+    criteria: "明确标价为 ¥0 的公益、福利或限额体验分组。",
+    treatment: "标注「免费体验通道」，默认与生产主力场景隔离，在「极客测试」与「全量原始榜」中完整展示，避免误导生产采购。",
+  },
+];
+
+const ORDERED_PRICE_ZONES: Array<{ zone: PriceZone; band: string; policy: string }> = [
+  {
+    zone: "extreme-low-risk",
+    band: "< 0.15x 市场中位价（或按次 < ¥0.05）",
+    policy: "价格分封顶 0.50 不再因更低价加分；叠加 ×0.90 风险乘数；保留公开收录但默认在「个人性价比 / 生产主力」过滤，外跳前弹出风险确认。",
+  },
+  {
+    zone: "low-watch",
+    band: "0.15x – 0.60x 市场中位价",
+    policy: "正常参与性价比加分（区间线性提升至 1.00），附带「低价·关注稳定性」提示，引导开发者同步核查 30 天在线率与延迟。",
+  },
+  {
+    zone: "mainstream",
+    band: "0.60x – 1.80x 市场中位价",
+    policy: "主流合理价格区间；0.60x–1.00x 保持平滑价格分，1.00x–1.80x 随溢价线性收敛，由稳定性与延迟主导排序。",
+  },
+  {
+    zone: "premium",
+    band: "> 1.80x 市场中位价",
+    policy: "标注「溢价服务带」，价格分随相对中位价继续下降至 0；提醒核对是否包含企业合规开票、专属线路或书面 SLA。",
+  },
+  {
+    zone: "free",
+    band: "¥0 免费体验",
+    policy: "价格分固定 0.50（不因免费挤占生产付费榜首），归入免费体验通道，供 PoC 与低风险试水。",
+  },
+];
+
+const GOVERNANCE_REDLINES = [
+  {
+    id: "红线 1",
+    title: "自然排序算法零自营加权（0% 身份加分）",
+    detail: "综合性价比与榜单排序函数严格禁止读取域名或自营身份字段；相同指标下，自营站与任何第三方站得分完全一致。",
+  },
+  {
+    id: "红线 2",
+    title: "竞争性低价本身不构成屏蔽理由",
+    detail: "默认关闭基于自营基准价与市场中位价地板的自动屏蔽；低价风险通过四档价格带、场景筛选与外跳确认页透明处理。",
+  },
+  {
+    id: "红线 3",
+    title: "同源公开探活与统一超时口径",
+    detail: "自营服务与所有第三方站点使用同一套探活脚本、采样频率与超时判定，绝不为自营站开设独立豁免接口。",
+  },
+  {
+    id: "红线 4",
+    title: "广告位与返佣合作物理隔离且强制标注",
+    detail: "付费推广位永久标注「推广」并置于自然榜单之外；返佣合作站透明标注「合作」，严禁以商业合作换取自然排名或删差评。",
+  },
+  {
+    id: "红线 5",
+    title: "黑名单治理留痕与 5 工作日公开申诉",
+    detail: "任何标黑、下架、政策调整与认证操作均写入治理审计日志并公开摘要，被处理站点享有明确的书面申诉与复核通道。",
+  },
+];
+
+const ACTION_META: Record<GovernanceLogAction, { label: string; cls: string }> = {
+  flag: {
+    label: "风险预警",
+    cls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900",
+  },
+  unflag: {
+    label: "解除预警",
+    cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+  },
+  blacklist: {
+    label: "加入黑名单",
+    cls: "bg-rose-100 text-rose-800 ring-1 ring-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:ring-rose-800",
+  },
+  unblacklist: {
+    label: "移出黑名单",
+    cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+  },
+  policy_change: {
+    label: "策略变更",
+    cls: "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+  },
+  partner_certified: {
+    label: "商务认证",
+    cls: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-900",
+  },
+  affiliate_updated: {
+    label: "返佣合作更新",
+    cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+  },
+  appeal_resolved: {
+    label: "申诉处理完毕",
+    cls: "bg-teal-50 text-teal-700 ring-1 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-900",
+  },
+};
+
+function zoneBadgeClass(tone: "rose" | "amber" | "slate" | "indigo" | "emerald"): string {
+  switch (tone) {
+    case "rose":
+      return "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900";
+    case "amber":
+      return "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900";
+    case "indigo":
+      return "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-900";
+    case "emerald":
+      return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900";
+    default:
+      return "bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700";
+  }
+}
+
+export function GovernancePage() {
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  const govQ = useQuery({
+    queryKey: ["public-governance"],
+    queryFn: fetchPublicGovernance,
+    staleTime: 60_000,
+    retry: 1,
+  });
+
+  const gov = govQ.data;
+  const weights = gov?.algorithm.weights ?? {
+    stability: 0.35,
+    latency: 0.2,
+    price: 0.2,
+    trust: 0.15,
+    feature: 0.1,
+  };
+  const selfBoost = gov?.algorithm.selfOperatedBoost ?? 0;
+  const extremeLowCap = gov?.algorithm.extremeLowCapRatio ?? 0.15;
+  const extremeLowMult = gov?.algorithm.extremeLowRiskMultiplier ?? 0.9;
+  const policy = gov?.policySummary;
+  const partnerStats = gov?.partnerStats;
+  const logs = gov?.logs ?? [];
+
+  const copyAppealEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(APPEAL_EMAIL);
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 pb-12">
+      {/* Hero Charter Header */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs sm:p-7 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[12px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              RelayPrice 平台治理与透明度宪章
+            </div>
+            <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
+              平台 + 自营公开披露、反「唯低价论」排序与治理审计
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              RelayPrice（<code className="font-mono text-[13px]">agentied.work</code>）公开披露商业身份、排序公式、价格风险分区与治理记录。我们坚持：
+              <strong className="font-semibold text-slate-900 dark:text-white">
+                竞争性低价本身不构成屏蔽理由，自然排序算法对平台自营零加权（{Math.round(selfBoost * 100)}% 身份加分）
+              </strong>
+              。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/sla"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Building2 className="h-3.5 w-3.5" /> 自营与开票说明
+            </Link>
+            <Link
+              href="/about"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Scale className="h-3.5 w-3.5" /> 完整评分方法
+            </Link>
+          </div>
+        </div>
+
+        {/* Live Governance Status Strip */}
+        <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-5 sm:grid-cols-4 dark:border-slate-800 tnum">
+          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
+            <div className="text-[11.5px] text-slate-500">自营自然排序加权</div>
+            <div className="mt-0.5 text-[18px] font-bold text-emerald-600 dark:text-emerald-400">
+              {Math.round(selfBoost * 100)}%（严格零加权）
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
+            <div className="text-[11.5px] text-slate-500">价格地板硬屏蔽</div>
+            <div className="mt-0.5 text-[15px] font-bold text-slate-900 dark:text-white">
+              {policy
+                ? !policy.benchmarkEnabled && !policy.marketFloorEnabled
+                  ? "默认关闭（透明分区）"
+                  : `已开启${policy.benchmarkEnabled ? " · 基准线" : ""}${policy.marketFloorEnabled ? " · 市场地板" : ""}`
+                : "默认关闭（透明分区）"}
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
+            <div className="text-[11.5px] text-slate-500">手工黑名单域名</div>
+            <div className="mt-0.5 text-[18px] font-bold text-slate-900 dark:text-white">
+              {policy ? `${policy.blacklistCount} 家` : "—"}
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
+            <div className="text-[11.5px] text-slate-500">已登记认证 / 返佣合作</div>
+            <div className="mt-0.5 text-[15px] font-bold text-blue-600 dark:text-blue-400">
+              {partnerStats
+                ? `认证 ${partnerStats.certifiedCount} · 返佣 ${partnerStats.affiliateCount}`
+                : "公开可查"}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5 Governance Redlines */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            核心治理五条红线（代码级与制度级约束）
+          </h2>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {GOVERNANCE_REDLINES.map((r) => (
+            <div
+              key={r.id}
+              className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50"
+            >
+              <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                {r.id}
+              </span>
+              <h3 className="mt-2 text-[13.5px] font-bold text-slate-900 dark:text-white">{r.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">{r.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 1: Platform + Self-Operated Disclosure */}
+      <section className="rounded-2xl border border-blue-200/80 bg-white p-6 dark:border-blue-900/50 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Info className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              一、平台 + 自营身份公开披露
+            </h2>
+          </div>
+          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+            强制标注「平台自营」· 0% 算法加权
+          </span>
+        </div>
+
+        <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          我们主动且永久披露：RelayPrice 运营团队在维护中立比价平台的同时，也直接运营以下自营 API 服务。在全站所有行情列表、横评卡片、站点详情与对照参考中，自营服务均强制展示
+          <strong className="font-semibold text-blue-700 dark:text-blue-300">「平台自营」</strong>
+          徽章。自营服务与所有第三方站点使用同一套探活脚本、采样频率、超时判定与综合评分代码，不存在任何隐藏加分或监控白名单。
+        </p>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          {SELF_OPERATED_PROFILES.map((profile) => (
+            <div
+              key={profile.canonicalDomain}
+              className="rounded-xl border border-slate-200/85 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">{profile.brand}</span>
+                  <span className="rounded-md bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    {profile.badge}
+                  </span>
+                </div>
+                <code className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                  {profile.canonicalDomain}
+                </code>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">{profile.tagline}</p>
+              <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">{profile.pricingModelSummary}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                <Link
+                  href={`/site/${encodeURIComponent(profile.canonicalDomain)}`}
+                  className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  查看同源实时监控档案 <ArrowRight className="h-3 w-3" />
+                </Link>
+                <Link
+                  href="/sla"
+                  className="text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300"
+                >
+                  开票与合规说明
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 2: 5 Site Tiers & 4 Price Zones */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <Layers className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            二、五类站点分级与四档价格区间带
+          </h2>
+        </div>
+
+        <div className="mt-3 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <strong>核心声明：「竞争性低价本身不构成屏蔽理由」</strong>。RelayPrice
+          仅对存在可核实跑路、模型造假、严重暗扣或安全风险的黑名单站点执行硬屏蔽；正常竞争性低价站点全部公开展示，并通过价格区间带、场景筛选和隐性成本指标帮助开发者自主判断。
+        </div>
+
+        {/* 5 Site Tiers Table */}
+        <h3 className="mt-5 text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
+          2.1 五类站点分级标准
+        </h3>
+        <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <tr>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">站点类别</th>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">页面标识</th>
+                <th className="px-3.5 py-2.5 font-semibold">界定依据</th>
+                <th className="px-3.5 py-2.5 font-semibold">平台展示与治理方式</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+              {SITE_TIERS.map((tier) => (
+                <tr key={tier.name}>
+                  <td className="px-3.5 py-2.5 font-semibold whitespace-nowrap text-slate-900 dark:text-white">
+                    {tier.name}
+                  </td>
+                  <td className="px-3.5 py-2.5 whitespace-nowrap">
+                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ${tier.badgeCls}`}>
+                      {tier.badge}
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-2.5">{tier.criteria}</td>
+                  <td className="px-3.5 py-2.5">{tier.treatment}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* 4 Price Zones + Free */}
+        <h3 className="mt-5 text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
+          2.2 四档价格区间带（另设 0 元免费体验通道）
+        </h3>
+        <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <tr>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">价格带</th>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">相对市场中位价区间</th>
+                <th className="px-3.5 py-2.5 font-semibold">前端提示与算法处理</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+              {ORDERED_PRICE_ZONES.map(({ zone, band, policy: zonePolicy }) => {
+                const meta = gov?.priceZones?.[zone] ?? PRICE_ZONE_META[zone];
+                return (
+                  <tr key={zone}>
+                    <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <span
+                        className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ${zoneBadgeClass(meta.tone)}`}
+                      >
+                        {meta.label}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5 font-mono text-[11.5px] whitespace-nowrap text-slate-800 dark:text-slate-200">
+                      {band}
+                    </td>
+                    <td className="px-3.5 py-2.5">
+                      <div>{zonePolicy}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{meta.description}</div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Section 3: Anti-Cheapest-Only Value Formula */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <Sliders className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            三、反「唯低价论」新综合性价比公式（完全公开）
+          </h2>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          为避免无底线超低价通道刷屏首页、劣币驱逐良币，RelayPrice 的默认「综合性价比」排序将稳定性和延迟设为第一权重，并对低于市场中位价{" "}
+          <span className="font-mono font-semibold">{Math.round(extremeLowCap * 100)}%</span> 的极低价报价实施封顶（不再继续加分）与风险折损：
+        </p>
+
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-200">
+          <div>
+            <strong>ValueScore</strong> = (
+            稳定性 × <strong>{Math.round(weights.stability * 100)}%</strong> + 延迟 ×{" "}
+            <strong>{Math.round(weights.latency * 100)}%</strong> + 价格 ×{" "}
+            <strong>≤ {Math.round(weights.price * 100)}%</strong> + 信任资历 ×{" "}
+            <strong>{Math.round(weights.trust * 100)}%</strong> + 功能特性 ×{" "}
+            <strong>{Math.round(weights.feature * 100)}%</strong>
+            ) × <strong>风险折损乘数</strong>
+          </div>
+          <div className="mt-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+            * 身份加分项 = 0（严格禁止引入域名或自营标记）；极低价 &lt; {extremeLowCap.toFixed(2)}x 时价格子分封顶 0.50，ratio &gt; 1.0x 时连续按 max(0, 0.50 × (2 − ratio)) 在 1.0x→2.0x 间从 0.50 降至 0
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 tnum">
+          {[
+            {
+              title: "稳定性",
+              pct: `${Math.round(weights.stability * 100)}%`,
+              desc: "近 30 天公开探活在线率（0–100% 线性映射）；无监控样本按保守值 0.50 计，防止新站越级压过 99% 老站。",
+            },
+            {
+              title: "首字与响应延迟",
+              pct: `${Math.round(weights.latency * 100)}%`,
+              desc: "优先取实测 TTFT，否则取接口中位耗时；300ms 内满分 1.00，线性衰减至 3000ms 为 0。",
+            },
+            {
+              title: "价格合理度",
+              pct: `≤ ${Math.round(weights.price * 100)}%`,
+              desc: "0.15x–1.00x 线性得分 1.00→0.50；< 0.15x 封顶 0.50 不再加分；> 1.00x 按 max(0, 0.50×(2−ratio)) 连续由 0.50 降至 2.0x 时归 0。",
+            },
+            {
+              title: "信任与资历",
+              pct: `${Math.round(weights.trust * 100)}%`,
+              desc: "60% 实测认证等级（L4+ 1.0 / L2+ 0.85 / L1 0.35 / L0 0.15 / L2! 0）+ 40% 主域名注册时长（3 年满分）。",
+            },
+            {
+              title: "综合功能特性",
+              pct: `${Math.round(weights.feature * 100)}%`,
+              desc: "由七维站点基础信誉分（价稳、纯净、透明、协议支持与缓存覆盖等）归一化折算。",
+            },
+          ].map((dim) => (
+            <div
+              key={dim.title}
+              className="rounded-xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/40"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{dim.title}</span>
+                <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                  {dim.pct}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-400">{dim.desc}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Risk Multipliers */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-3.5 dark:border-rose-900/60 dark:bg-rose-950/25">
+            <div className="flex items-center justify-between text-xs font-bold text-rose-800 dark:text-rose-200">
+              <span>实测或治理预警（isFlagged）</span>
+              <span className="font-mono">× 0.50</span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-rose-700/90 dark:text-rose-300/90">
+              存在降智、造假、暗扣或连续故障预警记录的站点直接腰斩排序分。
+            </p>
+          </div>
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/25">
+            <div className="flex items-center justify-between text-xs font-bold text-amber-900 dark:text-amber-200">
+              <span>含陷阱 / 特殊限制分组</span>
+              <span className="font-mono">× 0.80</span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-amber-800/90 dark:text-amber-300/90">
+              含逆向、限时、低价引流等特殊限制分组的未预警站点施加 ×0.80 折损。
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+              <span>极低价风险带（&lt; {extremeLowCap.toFixed(2)}x）</span>
+              <span className="font-mono">× {extremeLowMult.toFixed(2)}</span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-400">
+              在价格分封顶 0.50 的基础上，对非预警极低价风险通道再叠乘 ×{extremeLowMult.toFixed(2)}。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 4: Commercial Relationship Firewall */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <FileText className="h-4.5 w-4.5 text-amber-600 dark:text-amber-400" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            四、商业关系防火墙
+          </h2>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                推广
+              </span>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white">商业广告位物理隔离</h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              首页顶部精选位、插屏赞助条与滚动高亮位永久标注「推广 / 赞助」角标，全部位于自然榜单排序体系之外；严禁以广告费换取自然排名或评分修改。
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                合作
+              </span>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white">返佣合作透明标注</h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              通过外跳链接产生推介返佣的第三方站点统一透明标注「合作」，返佣参数仅在站内安全白名单域名内拼接，绝不参与排序分计算或影响风险预警。
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                可开票
+              </span>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white">商务认证仅核验资质</h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              第三方商务认证仅用于核验站点主体稳定性、增值税开票与对公合同能力以进入「企业合规」场景池，不出售自然排名；详见{" "}
+              <Link href="/advertise" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                商业合作说明 →
+              </Link>
+              。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 5: Live Public Governance Log & 5-Business-Day Appeal */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              五、实时公开治理日志 &amp; 站长 5 工作日申诉入口
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              以下治理记录由 <code className="font-mono">/api/v1/governance/public</code> 实时拉取（仅隐藏运营个人邮箱，保留操作类型、目标域名、原因与时间）。
+            </p>
+          </div>
+          {gov?.updatedAt && (
+            <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+              最近同步：{formatRelativeTime(gov.updatedAt) || gov.updatedAt}
+            </span>
+          )}
+        </div>
+
+        {/* Live Audit Log Table */}
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+          {govQ.isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在加载实时公开治理日志…
+            </div>
+          ) : govQ.isError ? (
+            <div className="flex items-center gap-2 bg-amber-50/70 px-4 py-4 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>暂时无法拉取实时治理日志，请稍后刷新页面重试。</span>
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              当前暂无公开治理变更记录。自新宪章生效后，所有标黑、解除预警、策略修改与合作认证均会自动记录并公示于此。
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">时间</th>
+                    <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">操作类型</th>
+                    <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">目标域名</th>
+                    <th className="px-3.5 py-2.5 font-semibold">治理原因与依据</th>
+                    <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">已通知站方</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+                  {logs.map((entry) => {
+                    const meta = ACTION_META[entry.action] ?? {
+                      label: entry.action,
+                      cls: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+                    };
+                    return (
+                      <tr key={entry.id}>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] whitespace-nowrap text-slate-500">
+                          {entry.createdAt.slice(0, 16).replace("T", " ")}
+                        </td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ${meta.cls}`}>
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold whitespace-nowrap text-slate-900 dark:text-white">
+                          {entry.targetDomain}
+                        </td>
+                        <td className="px-3.5 py-2.5">{entry.reason}</td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          {entry.notifiedTarget ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" /> 是
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">否 / 通用策略</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Station Owner Appeal Process Box */}
+        <div className="mt-5 rounded-xl border border-amber-200/85 bg-amber-50/50 p-5 dark:border-amber-900/60 dark:bg-amber-950/25">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-2xl">
+              <div className="text-sm font-bold text-slate-900 dark:text-white">
+                站长申诉与纠错通道（5 个工作日内书面答复）
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                如果您认为贵站的价格解析、分组识别、风险预警或黑名单处置存在误判，请将<strong>站点域名、受影响模型/分组、复现截图或公开接口证据</strong>发送至公开申诉邮箱。RelayPrice 治理团队承诺在{" "}
+                <strong>5 个工作日</strong>内完成核查、给出书面复核结论，并将已确认的修正结果同步公示至上方公开治理日志。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`mailto:${APPEAL_EMAIL}?subject=${encodeURIComponent("[站长申诉/治理复核] 请填写您的站点域名")}`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                发送申诉邮件：{APPEAL_EMAIL}
+              </a>
+              <button
+                type="button"
+                onClick={copyAppealEmail}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                {copiedEmail ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedEmail ? "已复制邮箱" : "复制邮箱"}
+              </button>
+              <Link
+                href="/submit"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                在线提交纠错表单 →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

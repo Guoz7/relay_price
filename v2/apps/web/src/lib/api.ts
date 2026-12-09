@@ -1,4 +1,4 @@
-import type { MarketResponse, PriceShieldMeta, SiteDetailResponse } from "@relay/shared";
+import type { MarketResponse, PriceShieldMeta, PriceZone, PriceZoneMeta, SiteDetailResponse } from "@relay/shared";
 
 const API_BASE = "/api/v1";
 
@@ -73,6 +73,9 @@ export interface MarketQueryParams {
   model: string;
   sort: string;
   dir?: string;
+  scene?: string;
+  minUptime?: number;
+  requiresInvoice?: boolean;
   budget?: string;
   lane?: "standard" | "all" | "caveat" | "welfare";
   kind?: "token" | "call" | "all";
@@ -99,6 +102,9 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
   qs.set("model", p.model);
   qs.set("sort", p.sort);
   if (p.dir) qs.set("dir", p.dir);
+  if (p.scene) qs.set("scene", p.scene);
+  if (p.minUptime != null && p.minUptime > 0) qs.set("minUptime", String(p.minUptime));
+  if (p.requiresInvoice) qs.set("requiresInvoice", "1");
   if (p.budget) qs.set("budget", p.budget);
   if (p.lane && p.lane !== "standard") qs.set("lane", p.lane);
   if (p.kind && p.kind !== "token") qs.set("kind", p.kind);
@@ -1598,4 +1604,147 @@ export async function revealSite(
   if (res.siteToken) revealCache.set(res.siteToken, { data: res, exp });
   if (res.domain) revealCache.set(res.domain, { data: res, exp });
   return res;
+}
+
+// ---------- Public Governance Transparency & Admin Partner / Governance Log API ----------
+
+export type PartnerRegistryTier = "certified" | "affiliate" | "standard";
+
+export interface PartnerEntry {
+  domain: string;
+  tier: PartnerRegistryTier;
+  affiliateEnabled: boolean;
+  affiliateParamName: string;
+  affiliateCode: string;
+  affiliateUrl: string;
+  supportsInvoice: boolean;
+  supportsContract: boolean;
+  supportsSla: boolean;
+  note: string;
+  updatedAt: string;
+}
+
+export type GovernanceLogAction =
+  | "flag"
+  | "unflag"
+  | "blacklist"
+  | "unblacklist"
+  | "policy_change"
+  | "partner_certified"
+  | "affiliate_updated"
+  | "appeal_resolved";
+
+export interface GovernanceLogEntry {
+  id: string;
+  action: GovernanceLogAction;
+  targetDomain: string;
+  reason: string;
+  notifiedTarget: boolean;
+  actor: string;
+  createdAt: string;
+}
+
+export interface PublicGovernanceResponse {
+  ok: true;
+  updatedAt: string;
+  redlinesCount: number;
+  algorithm: {
+    weights: {
+      stability: number;
+      latency: number;
+      price: number;
+      trust: number;
+      feature: number;
+    };
+    extremeLowCapRatio: number;
+    extremeLowRiskMultiplier: number;
+    selfOperatedBoost: number;
+  };
+  priceZones: Record<PriceZone, PriceZoneMeta>;
+  policySummary: {
+    enabled: boolean;
+    mode: string;
+    benchmarkEnabled: boolean;
+    marketFloorEnabled: boolean;
+    blacklistCount: number;
+  };
+  partnerStats: {
+    certifiedCount: number;
+    affiliateCount: number;
+    selfOperatedDomains: string[];
+  };
+  logs: GovernanceLogEntry[];
+}
+
+export interface AdminUpsertPartnerPayload {
+  tier?: PartnerRegistryTier;
+  affiliateEnabled?: boolean;
+  affiliateParamName?: string;
+  affiliateCode?: string;
+  affiliateUrl?: string;
+  supportsInvoice?: boolean;
+  supportsContract?: boolean;
+  supportsSla?: boolean;
+  note?: string;
+  notifiedTarget?: boolean;
+}
+
+export interface AdminCreateGovernanceLogPayload {
+  action: GovernanceLogAction;
+  targetDomain: string;
+  reason: string;
+  notifiedTarget?: boolean;
+}
+
+export function fetchPublicGovernance() {
+  return fetchJson<PublicGovernanceResponse>(`${API_BASE}/governance/public`);
+}
+
+export function adminListPartners(adminSecret: string) {
+  return fetchJson<{ ok: true; items: PartnerEntry[] }>(`${API_BASE}/admin/partners`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+}
+
+export function adminUpsertPartner(
+  adminSecret: string,
+  domain: string,
+  payload: AdminUpsertPartnerPayload,
+) {
+  return fetchJson<{ ok: true; item: PartnerEntry }>(
+    `${API_BASE}/admin/partners/${encodeURIComponent(domain.trim().toLowerCase())}`,
+    {
+      method: "PUT",
+      headers: adminHeaders(adminSecret),
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function adminDeletePartner(adminSecret: string, domain: string) {
+  return fetchJson<{ ok: true; deleted: boolean }>(
+    `${API_BASE}/admin/partners/${encodeURIComponent(domain.trim().toLowerCase())}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+    },
+  );
+}
+
+export function adminListGovernanceLogs(adminSecret: string, limit?: number) {
+  const qs = limit != null && Number.isFinite(limit) ? `?limit=${encodeURIComponent(String(limit))}` : "";
+  return fetchJson<{ ok: true; items: GovernanceLogEntry[] }>(`${API_BASE}/admin/governance-log${qs}`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+}
+
+export function adminCreateGovernanceLog(
+  adminSecret: string,
+  payload: AdminCreateGovernanceLogPayload,
+) {
+  return fetchJson<{ ok: true; item: GovernanceLogEntry }>(`${API_BASE}/admin/governance-log`, {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
 }

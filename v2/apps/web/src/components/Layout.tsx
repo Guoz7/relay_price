@@ -234,6 +234,12 @@ export function Layout({ children }: { children: ReactNode }) {
             <Link href="/advertise" className="whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
               广告合作
             </Link>
+            <Link href="/governance" className="whitespace-nowrap hover:text-blue-600">
+              治理与透明度
+            </Link>
+            <Link href="/sla" className="whitespace-nowrap hover:text-blue-600">
+              自营与开票说明
+            </Link>
             <Link href="/about" className="whitespace-nowrap hover:text-blue-600">
               评分方法
             </Link>

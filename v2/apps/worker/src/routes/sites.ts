@@ -6,6 +6,8 @@ import { authRequiredJson, encodeSiteToken, isAuthenticatedUser, maskDomain, res
 import {
   type CoreSnapshot,
   type SnapStation,
+  buildSteadyAlternatives,
+  deriveStationPriceZone,
   getSnapshotStationByDomain,
   isD1QuotaError,
   loadCoreSnapshot,
@@ -13,7 +15,9 @@ import {
   querySiteDetailFromSnapshot,
   querySiteHistoryFromSnapshot,
   querySiteQuotesFromSnapshot,
+  resolveStationGovernanceMeta,
 } from "../lib/snapshot.js";
+import { loadPartnerRegistry } from "../lib/partners.js";
 import {
   getGlobalShieldedDomains,
   isDomainGloballyShielded,
@@ -135,11 +139,11 @@ siteRoutes.get("/sites/:domain", async (c) => {
         return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
       }
 
-    const [flagshipQuotes, verifsRes, healthDays, reviewAgg] = await Promise.all([
+    const [flagshipQuotes, verifsRes, healthDays, reviewAgg, partnerMap, coreSnap] = await Promise.all([
       db
         .prepare(
-          `SELECT q.model_slug, m.canonical, m.display_name, q.group_name,
-                  q.input_cny, q.output_cny, q.cache_cny, q.monthly_cny, q.savings_pct
+          `SELECT q.model_slug, m.canonical, m.display_name, m.median_monthly_cny, q.group_name,
+                  q.input_cny, q.output_cny, q.cache_cny, q.monthly_cny, q.savings_pct, q.is_free
            FROM quotes q
            JOIN models m ON m.slug = q.model_slug
            WHERE q.station_domain = ? AND q.lane = 'standard' AND q.kind = 'token' AND q.is_anomaly = 0
@@ -152,12 +156,14 @@ siteRoutes.get("/sites/:domain", async (c) => {
           model_slug: string;
           canonical: string;
           display_name: string;
+          median_monthly_cny?: number | null;
           group_name: string;
           input_cny: number | null;
           output_cny: number | null;
           cache_cny: number | null;
           monthly_cny: number | null;
           savings_pct: number | null;
+          is_free?: number;
         }>(),
       db
         .prepare(
@@ -194,9 +200,94 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .prepare(`SELECT COUNT(*) AS cnt, AVG(rating) AS avg_rating FROM reviews WHERE station_domain = ?`)
         .bind(dom)
         .first<{ cnt: number; avg_rating: number | null }>(),
+      loadPartnerRegistry(c.env),
+      loadCoreSnapshot(c.env),
     ]);
 
-    const siteToken = await encodeSiteToken(st.domain, c.env);
+    const resolvedFlagshipQuotes = (() => {
+      const direct = (flagshipQuotes.results ?? []).map((q) => ({
+        modelSlug: q.model_slug,
+        canonical: q.canonical,
+        displayName: q.display_name,
+        groupName: q.group_name,
+        inputCny: q.input_cny,
+        outputCny: q.output_cny,
+        cacheCny: q.cache_cny,
+        monthlyCny: q.monthly_cny,
+        savingsPct: q.savings_pct,
+      }));
+      if (direct.length > 0) return direct;
+      const synth: typeof direct = [];
+      if (st.claude_mon != null) {
+        synth.push({
+          modelSlug: "claude-sonnet-5-5",
+          canonical: "claude-sonnet-5-5",
+          displayName: "Claude 旗舰",
+          groupName: "default",
+          inputCny: st.claude_in ?? null,
+          outputCny: st.claude_out ?? null,
+          cacheCny: null,
+          monthlyCny: st.claude_mon,
+          savingsPct: null,
+        });
+      }
+      if (st.gpt_mon != null) {
+        synth.push({
+          modelSlug: "gpt-6-astra",
+          canonical: "gpt-6-astra",
+          displayName: "GPT 旗舰",
+          groupName: "default",
+          inputCny: st.gpt_in ?? null,
+          outputCny: st.gpt_out ?? null,
+          cacheCny: null,
+          monthlyCny: st.gpt_mon,
+          savingsPct: null,
+        });
+      }
+      if (st.ds_mon != null) {
+        synth.push({
+          modelSlug: "deepseek-v4.1-flash",
+          canonical: "deepseek-v4.1-flash",
+          displayName: "DeepSeek 旗舰",
+          groupName: "default",
+          inputCny: st.ds_in ?? null,
+          outputCny: st.ds_out ?? null,
+          cacheCny: null,
+          monthlyCny: st.ds_mon,
+          savingsPct: null,
+        });
+      }
+      return synth;
+    })();
+
+    const medianBySlug = new Map<string, number | null>();
+    if (coreSnap) {
+      for (const f of coreSnap.flagships) {
+        medianBySlug.set(f.slug.toLowerCase(), f.medianMonthlyCny);
+      }
+    }
+    for (const q of flagshipQuotes.results ?? []) {
+      if (q.median_monthly_cny != null) {
+        medianBySlug.set(q.model_slug.toLowerCase(), q.median_monthly_cny);
+      }
+    }
+
+    const gov = resolveStationGovernanceMeta(st.domain, partnerMap);
+    const priceZone = deriveStationPriceZone(
+      resolvedFlagshipQuotes.map((q, idx) => ({
+        modelSlug: q.modelSlug,
+        monthlyCny: q.monthlyCny,
+        isFree: (flagshipQuotes.results ?? [])[idx]?.is_free === 1 || q.monthlyCny === 0,
+      })),
+      medianBySlug,
+      { hasFree: st.has_free === 1 },
+    );
+    const primaryModelSlug = resolvedFlagshipQuotes[0]?.modelSlug ?? null;
+
+    const [siteToken, steadyAlternatives] = await Promise.all([
+      encodeSiteToken(st.domain, c.env),
+      buildSteadyAlternatives(c.env, st.domain, primaryModelSlug, shieldCtx, partnerMap),
+    ]);
     const maskedDomain = maskDomain(st.domain);
 
     return {
@@ -240,62 +331,15 @@ siteRoutes.get("/sites/:domain", async (c) => {
         serverAddress: null,
         docsUrl: null,
         fetchedAt: st.fetched_at,
+        isSelfOperated: gov.isSelfOperated,
+        isAffiliatePartner: gov.isAffiliatePartner,
+        supportsInvoice: gov.supportsInvoice,
+        supportsContract: gov.supportsContract,
+        supportsSla: gov.supportsSla,
+        priceZone,
       },
-      flagshipQuotes: (() => {
-        const direct = (flagshipQuotes.results ?? []).map((q) => ({
-          modelSlug: q.model_slug,
-          canonical: q.canonical,
-          displayName: q.display_name,
-          groupName: q.group_name,
-          inputCny: q.input_cny,
-          outputCny: q.output_cny,
-          cacheCny: q.cache_cny,
-          monthlyCny: q.monthly_cny,
-          savingsPct: q.savings_pct,
-        }));
-        if (direct.length > 0) return direct;
-        const synth: typeof direct = [];
-        if (st.claude_mon != null) {
-          synth.push({
-            modelSlug: "claude-sonnet-5-5",
-            canonical: "claude-sonnet-5-5",
-            displayName: "Claude 旗舰",
-            groupName: "default",
-            inputCny: st.claude_in ?? null,
-            outputCny: st.claude_out ?? null,
-            cacheCny: null,
-            monthlyCny: st.claude_mon,
-            savingsPct: null,
-          });
-        }
-        if (st.gpt_mon != null) {
-          synth.push({
-            modelSlug: "gpt-6-astra",
-            canonical: "gpt-6-astra",
-            displayName: "GPT 旗舰",
-            groupName: "default",
-            inputCny: st.gpt_in ?? null,
-            outputCny: st.gpt_out ?? null,
-            cacheCny: null,
-            monthlyCny: st.gpt_mon,
-            savingsPct: null,
-          });
-        }
-        if (st.ds_mon != null) {
-          synth.push({
-            modelSlug: "deepseek-v4.1-flash",
-            canonical: "deepseek-v4.1-flash",
-            displayName: "DeepSeek 旗舰",
-            groupName: "default",
-            inputCny: st.ds_in ?? null,
-            outputCny: st.ds_out ?? null,
-            cacheCny: null,
-            monthlyCny: st.ds_mon,
-            savingsPct: null,
-          });
-        }
-        return synth;
-      })(),
+      steadyAlternatives,
+      flagshipQuotes: resolvedFlagshipQuotes,
       latestVerification: (() => {
         const v0 = (verifsRes.results ?? [])[0];
         return v0
@@ -347,7 +391,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
-        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom);
+        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx);
         if (snapDetail) return snapDetail;
       }
       throw err;

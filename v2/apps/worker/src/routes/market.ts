@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
+import { OFFICIAL_PLAN_CNY, classifyPriceZone, savingsPct, type PriceZone } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
 import {
@@ -14,9 +14,16 @@ import {
 } from "../lib/shield.js";
 import {
   isD1QuotaError,
+  matchesMarketScene,
+  normalizeMarketScene,
   queryMarketFromSnapshot,
   queryMarketRowDetailFromSnapshot,
+  resolveStationGovernanceMeta,
+  type PriceZoneCounts,
+  type StationGovernanceMeta,
 } from "../lib/snapshot.js";
+import { loadPartnerRegistry } from "../lib/partners.js";
+import { computeValueScore } from "../lib/value.js";
 import {
   buildPublicShieldMeta,
   computeModelFloor,
@@ -78,6 +85,7 @@ interface MarketJoinRow {
   verif_ttft_ms: number | null;
   verif_cache_rate: number | null;
   dims_compact: string;
+  stability_score?: number;
   model_slug: string;
   group_name: string;
   group_ratio: number;
@@ -471,6 +479,10 @@ marketRoutes.get("/market", async (c) => {
     const dir: "ASC" | "DESC" =
       rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
 
+    const sceneApplied = normalizeMarketScene(c.req.query("scene"));
+    const minUptime = parseOptNum(c.req.query("minUptime"));
+    const requiresInvoice = c.req.query("requiresInvoice") === "1" || c.req.query("requiresInvoice") === "true";
+
     const budget = c.req.query("budget") || "";
     const rawLane = (c.req.query("lane") || "standard").trim().toLowerCase();
     const lane = rawLane === "all" || rawLane === "caveat" || rawLane === "welfare" ? rawLane : "standard";
@@ -645,93 +657,50 @@ marketRoutes.get("/market", async (c) => {
         )
       : null;
 
-    const mainRowsQuery = shieldCtx.active
-      ? db
-          .prepare(
-            `WITH base AS (${dedupSql}),
-             cluster_stats AS (
-               SELECT
-                 _brand_key,
-                 COUNT(*) AS mirror_count,
-                 GROUP_CONCAT(domain, ',') AS all_domains
-               FROM base
-               GROUP BY _brand_key
-             ),
-             ranked AS (
-               SELECT
-                 b.*,
-                 cs.mirror_count,
-                 cs.all_domains,
-                 ROW_NUMBER() OVER (PARTITION BY b._brand_key ORDER BY ${innerOrderSql}) AS _brand_rn
-               FROM base b
-               JOIN cluster_stats cs ON cs._brand_key = b._brand_key
-             )
-             SELECT
-               d.domain, d.name, d.grade, d.score, d.verif_level, d.is_flagged,
-               d.uptime_30d, d.median_ms, d.hb_strip, d.traffic_rank, d.domain_age_days,
-               d.model_count, d.group_count, d.has_free, d.has_web_chat, d.has_caveat_groups,
-               d.has_anthropic, d.topup_price, d.cache_coverage,
-               d.verif_tps, d.verif_ttft_ms, d.verif_cache_rate, d.dims_compact,
-               d.model_slug, d.group_name, d.group_ratio, d.lane, d.kind,
-               d.input_cny, d.output_cny, d.cache_cny, d.call_cny, d.monthly_cny, d.savings_pct, d.is_free,
-               d.mirror_count, d.all_domains,
-               COALESCE(rv.cnt, 0) AS review_count,
-               rv.avg_rating AS review_avg
-             FROM ranked d
-             LEFT JOIN (
-               SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
-               FROM reviews GROUP BY station_domain
-             ) rv ON rv.station_domain = d.domain
-             ${dedup ? "WHERE d._brand_rn = 1" : ""}
-             ORDER BY ${outerOrderSql}
-             LIMIT 2000`,
-          )
-          .bind(...params)
-          .all<MarketJoinRow>()
-      : db
-          .prepare(
-            `WITH base AS (${dedupSql}),
-             cluster_stats AS (
-               SELECT
-                 _brand_key,
-                 COUNT(*) AS mirror_count,
-                 GROUP_CONCAT(domain, ',') AS all_domains
-               FROM base
-               GROUP BY _brand_key
-             ),
-             ranked AS (
-               SELECT
-                 b.*,
-                 cs.mirror_count,
-                 cs.all_domains,
-                 ROW_NUMBER() OVER (PARTITION BY b._brand_key ORDER BY ${innerOrderSql}) AS _brand_rn
-               FROM base b
-               JOIN cluster_stats cs ON cs._brand_key = b._brand_key
-             )
-             SELECT
-               d.domain, d.name, d.grade, d.score, d.verif_level, d.is_flagged,
-               d.uptime_30d, d.median_ms, d.hb_strip, d.traffic_rank, d.domain_age_days,
-               d.model_count, d.group_count, d.has_free, d.has_web_chat, d.has_caveat_groups,
-               d.has_anthropic, d.topup_price, d.cache_coverage,
-               d.verif_tps, d.verif_ttft_ms, d.verif_cache_rate, d.dims_compact,
-               d.model_slug, d.group_name, d.group_ratio, d.lane, d.kind,
-               d.input_cny, d.output_cny, d.cache_cny, d.call_cny, d.monthly_cny, d.savings_pct, d.is_free,
-               d.mirror_count, d.all_domains,
-               COALESCE(rv.cnt, 0) AS review_count,
-               rv.avg_rating AS review_avg
-             FROM ranked d
-             LEFT JOIN (
-               SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
-               FROM reviews GROUP BY station_domain
-             ) rv ON rv.station_domain = d.domain
-             ${dedup ? "WHERE d._brand_rn = 1" : ""}
-             ORDER BY ${outerOrderSql}
-             LIMIT ? OFFSET ?`,
-          )
-          .bind(...params, pageSize, offset)
-          .all<MarketJoinRow>();
+    const mainRowsQuery = db
+      .prepare(
+        `WITH base AS (${dedupSql}),
+         cluster_stats AS (
+           SELECT
+             _brand_key,
+             COUNT(*) AS mirror_count,
+             GROUP_CONCAT(domain, ',') AS all_domains
+           FROM base
+           GROUP BY _brand_key
+         ),
+         ranked AS (
+           SELECT
+             b.*,
+             cs.mirror_count,
+             cs.all_domains,
+             ROW_NUMBER() OVER (PARTITION BY b._brand_key ORDER BY ${innerOrderSql}) AS _brand_rn
+           FROM base b
+           JOIN cluster_stats cs ON cs._brand_key = b._brand_key
+         )
+         SELECT
+           d.domain, d.name, d.grade, d.score, d.verif_level, d.is_flagged,
+           d.uptime_30d, d.median_ms, d.hb_strip, d.traffic_rank, d.domain_age_days,
+           d.model_count, d.group_count, d.has_free, d.has_web_chat, d.has_caveat_groups,
+           d.has_anthropic, d.topup_price, d.cache_coverage,
+           d.verif_tps, d.verif_ttft_ms, d.verif_cache_rate, d.dims_compact, d.stability_score,
+           d.model_slug, d.group_name, d.group_ratio, d.lane, d.kind,
+           d.input_cny, d.output_cny, d.cache_cny, d.call_cny, d.monthly_cny, d.savings_pct, d.is_free,
+           d.mirror_count, d.all_domains,
+           COALESCE(rv.cnt, 0) AS review_count,
+           rv.avg_rating AS review_avg
+         FROM ranked d
+         LEFT JOIN (
+           SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
+           FROM reviews GROUP BY station_domain
+         ) rv ON rv.station_domain = d.domain
+         ${dedup ? "WHERE d._brand_rn = 1" : ""}
+         ORDER BY ${outerOrderSql}
+         LIMIT 2000`,
+      )
+      .bind(...params)
+      .all<MarketJoinRow>();
 
-    const [countRow, rowsRes, kpiRow, topTrRow, famRes, corpusRow, metaRow, marqueeRes, dealsRes] = await Promise.all([
+    const [countRow, rowsRes, kpiRow, topTrRow, famRes, corpusRow, metaRow, marqueeRes, dealsRes, partnerMap] = await Promise.all([
       db
         .prepare(
           `SELECT ${countSelect} AS cnt
@@ -844,13 +813,12 @@ marketRoutes.get("/market", async (c) => {
            LIMIT 120`,
         )
         .all<RecentDealDbRow>(),
+      loadPartnerRegistry(c.env),
     ]);
 
     let shieldedCount = 0;
     const maskedPreviewRows: Array<{ label: string; grade: string; priceBand: string; reason: string }> = [];
     let keptRows: MarketJoinRow[];
-    let pageSliceRows: MarketJoinRow[];
-    let total: number;
 
     if (shieldCtx.active && floor) {
       keptRows = [];
@@ -887,16 +855,103 @@ marketRoutes.get("/market", async (c) => {
         }
         keptRows.push(r);
       }
-      total = keptRows.length;
-      pageSliceRows = keptRows.slice(offset, offset + pageSize);
     } else {
       keptRows = rowsRes.results ?? [];
-      pageSliceRows = keptRows;
-      total = countRow?.cnt ?? 0;
     }
 
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const medMon = activeModel.medianMonthlyCny;
+    interface EnrichedD1Row {
+      r: MarketJoinRow;
+      priceZone: PriceZone;
+      valueScore: number;
+      gov: StationGovernanceMeta;
+    }
+
+    const enrichedRows: EnrichedD1Row[] = keptRows.map((r) => {
+      const isFree = r.is_free === 1;
+      const rKind = r.kind || "token";
+      const priceZone = classifyPriceZone(r.monthly_cny, medMon, {
+        isFree,
+        kind: rKind,
+        callCny: r.call_cny,
+      });
+      const valueScore = computeValueScore({
+        uptime30d: r.uptime_30d,
+        verifTtftMs: r.verif_ttft_ms,
+        medianMs: r.median_ms,
+        monthlyCny: r.monthly_cny,
+        medianMonthlyCny: medMon,
+        callCny: r.call_cny,
+        kind: rKind,
+        isFree,
+        verifLevel: r.verif_level,
+        domainAgeDays: r.domain_age_days,
+        score: r.score,
+        isFlagged: r.is_flagged === 1,
+        hasCaveatGroups: r.has_caveat_groups === 1,
+        priceZone,
+      });
+      const gov = resolveStationGovernanceMeta(r.domain, partnerMap);
+      return { r, priceZone, valueScore, gov };
+    });
+
+    // Compute priceZoneCounts across deduped matched stations BEFORE applying scene filter
+    const priceZoneCounts: PriceZoneCounts = {
+      "extreme-low-risk": 0,
+      "low-watch": 0,
+      mainstream: 0,
+      premium: 0,
+      free: 0,
+    };
+    for (const item of enrichedRows) {
+      priceZoneCounts[item.priceZone] += 1;
+    }
+
+    const sceneFiltered = enrichedRows.filter(({ r, priceZone, gov }) => {
+      if (minUptime !== null && minUptime > 0 && (r.uptime_30d == null || r.uptime_30d < minUptime)) {
+        return false;
+      }
+      if (requiresInvoice && !gov.supportsInvoice) {
+        return false;
+      }
+      return matchesMarketScene(sceneApplied, {
+        uptime30d: r.uptime_30d,
+        score: r.score,
+        priceZone,
+        isFlagged: r.is_flagged === 1,
+        hasFree: r.has_free === 1,
+        supportsInvoice: gov.supportsInvoice,
+      });
+    });
+
+    // Replace legacy SQL value sort with domain-agnostic computeValueScore (Governance Redline #1)
+    if (sort === "value") {
+      const rowWarnRank = (r: MarketJoinRow) => {
+        if (r.verif_level === "L2!") return 2;
+        if ((r.uptime_30d ?? 100) < 85 || (r.stability_score ?? 100) < 60 || r.grade === "D") return 1;
+        return 0;
+      };
+      sceneFiltered.sort((a, b) => {
+        const wrDiff = rowWarnRank(a.r) - rowWarnRank(b.r);
+        if (wrDiff) return wrDiff;
+        if (a.valueScore !== b.valueScore) {
+          return dir === "ASC" ? a.valueScore - b.valueScore : b.valueScore - a.valueScore;
+        }
+        return b.r.score - a.r.score || a.r.domain.localeCompare(b.r.domain);
+      });
+    }
+
+    const total =
+      !shieldCtx.active &&
+      sceneApplied === "all" &&
+      minUptime === null &&
+      !requiresInvoice &&
+      (rowsRes.results ?? []).length >= 2000
+        ? Math.max(sceneFiltered.length, countRow?.cnt ?? 0)
+        : sceneFiltered.length;
+    const pageSliceRows = sceneFiltered.slice(offset, offset + pageSize);
+
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const famMap = new Map((famRes.results ?? []).map((x) => [x.family, x.cnt]));
     const totalModels = (famRes.results ?? []).reduce((a, b) => a + b.cnt, 0);
     const families = ["all", "claude", "deepseek", "gpt", "gemini", "qwen", "grok", "glm", "minimax", "kimi"].map(
@@ -908,7 +963,7 @@ marketRoutes.get("/market", async (c) => {
     );
 
     const rows = await Promise.all(
-      pageSliceRows.map(async (r) => {
+      pageSliceRows.map(async ({ r, priceZone, valueScore, gov }) => {
         const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
         const [siteToken, maskedDomain] = [
@@ -922,8 +977,15 @@ marketRoutes.get("/market", async (c) => {
           name: r.name,
           grade: r.grade,
           score: r.score,
+          valueScore,
           verifLevel: r.verif_level,
           isFlagged: r.is_flagged === 1,
+          isSelfOperated: gov.isSelfOperated,
+          isAffiliatePartner: gov.isAffiliatePartner,
+          partnerTier: gov.partnerTier,
+          supportsInvoice: gov.supportsInvoice,
+          supportsContract: gov.supportsContract,
+          supportsSla: gov.supportsSla,
           uptime30d: r.uptime_30d,
           medianMs: r.median_ms,
           hbStrip: r.hb_strip || "............",
@@ -951,6 +1013,7 @@ marketRoutes.get("/market", async (c) => {
             groupRatio: r.group_ratio ?? 1,
             lane: r.lane,
             kind: r.kind || "token",
+            priceZone,
             inputCny: r.input_cny,
             outputCny: r.output_cny,
             cacheCny: r.cache_cny,
@@ -1037,6 +1100,8 @@ marketRoutes.get("/market", async (c) => {
       marqueeStations,
       recentDeals,
       updatedAt: metaRow?.value ?? null,
+      sceneApplied,
+      priceZoneCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         floorBasis: floor?.basis ?? "none",

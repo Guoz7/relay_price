@@ -16,6 +16,14 @@ export const StationDimSchema = z.object({
   note: z.string().default(""),
 });
 
+export const PriceZoneSchema = z.enum([
+  "extreme-low-risk",
+  "low-watch",
+  "mainstream",
+  "premium",
+  "free",
+]);
+
 export const MarketRowSchema = z.object({
   domain: z.string(),
   siteToken: z.string().optional(),
@@ -23,8 +31,15 @@ export const MarketRowSchema = z.object({
   name: z.string(),
   grade: z.string(),
   score: z.number(),
+  valueScore: z.number().optional(),
   verifLevel: z.string(),
   isFlagged: z.boolean(),
+  isSelfOperated: z.boolean().optional(),
+  isAffiliatePartner: z.boolean().optional(),
+  partnerTier: z.enum(["self", "certified", "affiliate", "standard"]).optional(),
+  supportsInvoice: z.boolean().optional(),
+  supportsContract: z.boolean().optional(),
+  supportsSla: z.boolean().optional(),
   uptime30d: z.number().nullable(),
   medianMs: z.number().nullable(),
   hbStrip: z.string(),
@@ -52,6 +67,7 @@ export const MarketRowSchema = z.object({
     groupRatio: z.number().optional(),
     lane: z.string(),
     kind: z.string().optional(),
+    priceZone: PriceZoneSchema.optional(),
     inputCny: z.number().nullable(),
     outputCny: z.number().nullable(),
     cacheCny: z.number().nullable(),
@@ -191,6 +207,16 @@ export const MarketResponseSchema = z.object({
       }),
     )
     .optional(),
+  sceneApplied: z.string().optional(),
+  priceZoneCounts: z
+    .object({
+      "extreme-low-risk": z.number(),
+      "low-watch": z.number(),
+      mainstream: z.number(),
+      premium: z.number(),
+      free: z.number(),
+    })
+    .optional(),
 });
 
 export type PriceShieldMeta = NonNullable<z.infer<typeof MarketResponseSchema>["priceShield"]>;
@@ -238,7 +264,30 @@ export const SiteDetailResponseSchema = z.object({
     serverAddress: z.string().nullable(),
     docsUrl: z.string().nullable(),
     fetchedAt: z.string(),
+    isSelfOperated: z.boolean().optional(),
+    isAffiliatePartner: z.boolean().optional(),
+    supportsInvoice: z.boolean().optional(),
+    supportsContract: z.boolean().optional(),
+    supportsSla: z.boolean().optional(),
+    priceZone: PriceZoneSchema.optional(),
   }),
+  steadyAlternatives: z
+    .array(
+      z.object({
+        domain: z.string(),
+        siteToken: z.string().optional(),
+        name: z.string(),
+        isSelfOperated: z.boolean(),
+        uptime30d: z.number().nullable(),
+        medianMs: z.number().nullable(),
+        score: z.number(),
+        verifLevel: z.string(),
+        monthlyCny: z.number().nullable(),
+        modelSlug: z.string().nullable(),
+        supportsInvoice: z.boolean(),
+      }),
+    )
+    .optional(),
   flagshipQuotes: z.array(
     z.object({
       modelSlug: z.string(),

@@ -2,10 +2,14 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
 import {
+  AlertTriangle,
+  Building2,
   Check,
   ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
+  FileCheck2,
   Globe,
   Info,
   MessageSquare,
@@ -21,12 +25,16 @@ import {
   X,
 } from "lucide-react";
 import {
+  computeHiddenCosts,
   fmtAgeShort,
   fmtDiscountZh,
   fmtMoney,
   fmtRank,
   fmtSecZh,
   formatRelativeTime,
+  getSelfOperatedProfile,
+  isSelfOperatedDomain,
+  PRICE_ZONE_META,
   stationMonogram,
 } from "@relay/shared";
 import {
@@ -152,6 +160,7 @@ export function SiteDetailPage() {
   const [liveCheck, setLiveCheck] = useState<SiteLivePriceCheckResponse | null>(null);
   const [liveChecking, setLiveChecking] = useState(false);
   const [liveCheckErr, setLiveCheckErr] = useState("");
+  const [hiddenCostsOverride, setHiddenCostsOverride] = useState<boolean | null>(null);
 
   // Review form state
   const [rating, setRating] = useState(5);
@@ -172,6 +181,7 @@ export function SiteDetailPage() {
     setRevealErr("");
     setLiveCheck(null);
     setLiveCheckErr("");
+    setHiddenCostsOverride(null);
     setRevealed(
       (stationToken ? getCachedReveal(stationToken) : null) ||
         (rawParam ? getCachedReveal(rawParam) : null),
@@ -225,11 +235,57 @@ export function SiteDetailPage() {
     );
   }
 
-  const { station, flagshipQuotes, latestVerification, verifications, recentHealthDays, reviewSummary } = detailQ.data;
+  const {
+    station,
+    steadyAlternatives = [],
+    flagshipQuotes,
+    latestVerification,
+    verifications,
+    recentHealthDays,
+    reviewSummary,
+  } = detailQ.data;
   const siteId = station.siteToken || rawParam;
   const isStationMasked = Boolean(station.isDomainMasked || isMaskedDomain(station.domain));
   const showMaskUnlock = isStationMasked && !revealed;
   const effectiveDomain = revealed?.domain || station.domain;
+
+  const selfProfile = getSelfOperatedProfile(effectiveDomain) || getSelfOperatedProfile(station.domain);
+  const isSelfOperated = Boolean(station.isSelfOperated || selfProfile || isSelfOperatedDomain(effectiveDomain));
+  const isAffiliatePartner = !isSelfOperated && Boolean(station.isAffiliatePartner);
+  const supportsInvoice = station.supportsInvoice ?? Boolean(selfProfile?.supportsInvoice);
+  const supportsContract = station.supportsContract ?? Boolean(selfProfile?.supportsContract);
+  const supportsSla = station.supportsSla ?? Boolean(selfProfile?.supportsSlaDoc);
+
+  const hiddenCosts = computeHiddenCosts({
+    uptime30d: station.uptime30d,
+    verifTtftMs: station.verifTtftMs ?? latestVerification?.ttftMs ?? null,
+    medianMs: station.medianMs,
+    verifLevel: station.verifLevel,
+    hasCaveatGroups: station.hasCaveatGroups,
+    topupPrice: station.topupPrice,
+    priceZone: station.priceZone ?? null,
+    supportsInvoice,
+    supportsContract,
+    supportsSla,
+  });
+  const defaultExpandHiddenCosts =
+    hiddenCosts.retryRiskLevel === "high" ||
+    hiddenCosts.ttftGrade === "slow" ||
+    station.hasCaveatGroups ||
+    station.priceZone === "extreme-low-risk";
+  const isHiddenCostsOpen = hiddenCostsOverride ?? defaultExpandHiddenCosts;
+
+  const showSteadyAlternatives =
+    station.priceZone === "extreme-low-risk" ||
+    (station.uptime30d != null && station.uptime30d < 95) ||
+    station.isFlagged;
+  const steadyReasonParts = [
+    station.priceZone === "extreme-low-risk" ? "报价处于极低价风险带（低于中位价 30%）" : "",
+    station.uptime30d != null && station.uptime30d < 95
+      ? `近 30 天在线率偏低（${Number(station.uptime30d.toFixed(1))}%）`
+      : "",
+    station.isFlagged ? "存在平台风险预警记录" : "",
+  ].filter(Boolean);
 
   const mappedDom = siteTokenMap[siteId];
   const isCmp =
@@ -472,6 +528,30 @@ export function SiteDetailPage() {
               <h1 className="truncate text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 {station.name}
               </h1>
+              {isSelfOperated && (
+                <span
+                  className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
+                  title="RelayPrice 平台自营服务 · 自然排序与第三方完全同权，零算法加权"
+                >
+                  平台自营
+                </span>
+              )}
+              {isAffiliatePartner && (
+                <span
+                  className="inline-flex items-center rounded-md bg-amber-50/90 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+                  title="该站与平台存在返佣或认证合作，不影响基础排名算法"
+                >
+                  合作
+                </span>
+              )}
+              {supportsInvoice && (
+                <span
+                  className="inline-flex items-center rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
+                  title="已登记支持企业对公采购与增值税发票开具"
+                >
+                  可开票
+                </span>
+              )}
               <span className="font-mono text-xs text-slate-500">{effectiveDomain}</span>
               {showMaskUnlock && (
                 <button
@@ -505,6 +585,15 @@ export function SiteDetailPage() {
                 />
                 {station.status === "active" ? "接口正常" : station.status === "gateway" ? "在线网关（登录见价）" : "异常/失联"}
               </span>
+              {station.priceZone === "extreme-low-risk" && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+                  title={PRICE_ZONE_META["extreme-low-risk"].description}
+                >
+                  <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                  极低价·需核实
+                </span>
+              )}
               {isWarn && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                   <ShieldAlert className="h-3 w-3" /> 避坑预警
@@ -866,23 +955,38 @@ export function SiteDetailPage() {
                             {q.canonical}
                           </Link>
                         </td>
-                        <td className="py-2 px-2 text-right font-extrabold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                        <td
+                          className={`py-2 px-2 text-right font-extrabold whitespace-nowrap ${
+                            station.priceZone === "extreme-low-risk"
+                              ? "text-amber-700 dark:text-amber-400"
+                              : "text-slate-900 dark:text-slate-100"
+                          }`}
+                        >
                           {mon != null ? `≈${fmtMoney(mon)}/月` : "—"}
                         </td>
                         <td className="py-2 px-2 text-right text-slate-500 whitespace-nowrap">
                           {fmtMoney(pi)} / {fmtMoney(po)}
                         </td>
                         <td className="py-2 pl-2 text-right whitespace-nowrap">
-                          {effSavings != null && (
+                          {station.priceZone === "extreme-low-risk" && mon !== 0 ? (
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
-                                effSavings >= 0
-                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                  : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                              }`}
+                              className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300"
+                              title={PRICE_ZONE_META["extreme-low-risk"].description}
                             >
-                              {mon === 0 ? "免费" : effSavings >= 0 ? `省${effSavings}%` : `高${-effSavings}%`}
+                              极低价·需核实
                             </span>
+                          ) : (
+                            effSavings != null && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                                  effSavings >= 0
+                                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                }`}
+                              >
+                                {mon === 0 ? "免费" : effSavings >= 0 ? `省${effSavings}%` : `高${-effSavings}%`}
+                              </span>
+                            )
                           )}
                         </td>
                       </tr>
@@ -936,6 +1040,346 @@ export function SiteDetailPage() {
           )}
         </section>
       </div>
+
+      {/* Hidden Costs Analysis Card (identical rules for BOTH self-operated & third-party) */}
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <button
+          type="button"
+          onClick={() => setHiddenCostsOverride(!isHiddenCostsOpen)}
+          aria-expanded={isHiddenCostsOpen}
+          className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-sm font-bold text-slate-900 dark:text-white">隐性成本分析</span>
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold tnum ${
+                hiddenCosts.retryRiskLevel === "low"
+                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : hiddenCosts.retryRiskLevel === "high"
+                    ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                    : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+              }`}
+            >
+              停服风险：{hiddenCosts.retryLabel}
+            </span>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 tnum dark:bg-slate-800 dark:text-slate-300">
+              账单透明 ★{hiddenCosts.billingStars}/5
+            </span>
+            {!isHiddenCostsOpen && (
+              <span className="hidden sm:inline text-[11.5px] text-slate-400">
+                点击展开首字体验、账单口径与合规支持拆解
+              </span>
+            )}
+          </div>
+          {isHiddenCostsOpen ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+          )}
+        </button>
+
+        {isHiddenCostsOpen && (
+          <div className="border-t border-slate-100 px-5 py-4 dark:border-slate-800">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 tnum">
+              {/* 1. Downtime & Retry Risk */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-semibold text-slate-500">停服与重试风险</div>
+                <div
+                  className={`mt-1 text-[13.5px] font-bold ${
+                    hiddenCosts.retryRiskLevel === "low"
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : hiddenCosts.retryRiskLevel === "high"
+                        ? "text-rose-700 dark:text-rose-400"
+                        : hiddenCosts.retryRiskLevel === "medium"
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-slate-700 dark:text-slate-200"
+                  }`}
+                >
+                  {hiddenCosts.retryLabel}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-400">
+                  {hiddenCosts.downtimeHoursMonth != null
+                    ? `按 720h/月估算不可用时长，高频生产建议关注 ≥ 99% 在线率`
+                    : "探活样本仍在累积，建议先小额试跑"}
+                </div>
+              </div>
+
+              {/* 2. TTFT Experience */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-semibold text-slate-500">首字等待体验 (TTFT)</div>
+                <div
+                  className={`mt-1 text-[13.5px] font-bold ${
+                    hiddenCosts.ttftGrade === "fast"
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : hiddenCosts.ttftGrade === "slow"
+                        ? "text-amber-700 dark:text-amber-300"
+                        : "text-slate-800 dark:text-slate-100"
+                  }`}
+                >
+                  {hiddenCosts.ttftLabel}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-400">
+                  {hiddenCosts.ttftGrade === "slow"
+                    ? "首字超过 1.5s，对话或 IDE 补全可能感到等待延迟"
+                    : "基于平台同源探活或实测首字响应计算"}
+                </div>
+              </div>
+
+              {/* 3. Billing Transparency */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-semibold text-slate-500">账单与计费透明度</div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="text-[13.5px] font-bold text-amber-500">
+                    {"★".repeat(hiddenCosts.billingStars)}
+                    <span className="text-slate-300 dark:text-slate-700">
+                      {"★".repeat(Math.max(0, 5 - hiddenCosts.billingStars))}
+                    </span>
+                  </span>
+                  <span className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
+                    {hiddenCosts.billingStars}/5
+                  </span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {hiddenCosts.billingLabel}
+                </div>
+              </div>
+
+              {/* 4. Compliance & Invoicing */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[11px] font-semibold text-slate-500">企业合规与开票支持</div>
+                {hiddenCosts.complianceKnown ? (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {hiddenCosts.hasInvoice && (
+                      <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                        可开增值税发票
+                      </span>
+                    )}
+                    {hiddenCosts.hasContract && (
+                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        支持书面合同
+                      </span>
+                    )}
+                    {hiddenCosts.hasSla && (
+                      <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        含 SLA 文档
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mt-1 text-[13px] font-bold text-slate-600 dark:text-slate-300">
+                    暂未登记开票与对公支持
+                  </div>
+                )}
+                <div className="mt-1 text-[11px] text-slate-400">
+                  {hiddenCosts.missingCompliance.length > 0
+                    ? hiddenCosts.missingCompliance.join(" · ")
+                    : "已登记完整企业采购基础资料，细则以书面协议为准"}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>隐性成本模型对平台自营与所有第三方中转站采用完全一致的公开指标，零差异化豁免。</span>
+              <Link href="/governance" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                查看评分与透明治理规则 →
+              </Link>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Verified Self-Operated Commitment Card (strictly real verified facts + live metrics, zero fabricated SLA) */}
+      {isSelfOperated && selfProfile && (
+        <section className="rounded-2xl border border-blue-200/85 bg-gradient-to-br from-blue-50/60 via-white to-indigo-50/40 p-5 shadow-xs dark:border-blue-900/60 dark:from-blue-950/25 dark:via-slate-900 dark:to-indigo-950/20">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  <FileCheck2 className="h-3 w-3" />
+                  平台自营 · 履约承诺卡
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">{selfProfile.brand}</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">{selfProfile.tagline}</span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+                {selfProfile.pricingModelSummary}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs tnum">
+              <div className="rounded-xl border border-blue-200/75 bg-white/90 px-3 py-1.5 dark:border-blue-900/60 dark:bg-slate-900/80">
+                <span className="text-[10.5px] text-slate-400">同源 30 天实测在线</span>
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                  {station.uptime30d != null
+                    ? `${station.uptime30d >= 99.95 ? "100" : Number(station.uptime30d.toFixed(1))}%`
+                    : "监测中"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-blue-200/75 bg-white/90 px-3 py-1.5 dark:border-blue-900/60 dark:bg-slate-900/80">
+                <span className="text-[10.5px] text-slate-400">同源接口中位响应</span>
+                <div className="font-bold text-slate-900 dark:text-white">
+                  {station.medianMs != null && station.medianMs > 0 ? fmtSecZh(station.medianMs) : "监测中"}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {selfProfile.verifiedCommitments.map((item) => (
+              <div
+                key={item.title}
+                className="rounded-xl border border-blue-100/90 bg-white/90 p-3 dark:border-blue-900/50 dark:bg-slate-950/60"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                    {item.title}
+                  </span>
+                  {item.evidenceLink && (
+                    <Link
+                      href={item.evidenceLink}
+                      className="shrink-0 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      核验依据 →
+                    </Link>
+                  )}
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {item.detail}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100/80 pt-3 text-xs dark:border-blue-900/50">
+            <div className="flex flex-wrap items-center gap-3">
+              <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+                算法透明与零加权声明 →
+              </Link>
+              <Link href="/sla" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+                查看自营服务与企业开票说明 →
+              </Link>
+            </div>
+            <button
+              type="button"
+              onClick={() => appStore.openInquiryModal("enterprise", `site-self:${effectiveDomain}`)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              预约企业对公采购与开票对接
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Calm Non-Blocking Steady Alternatives Reference Card (1 Self-Operated + 1 Top Organic Third-Party) */}
+      {showSteadyAlternatives && (
+        <section className="rounded-2xl border border-amber-200/85 bg-gradient-to-br from-amber-50/50 via-white to-slate-50/60 p-5 shadow-xs dark:border-amber-900/60 dark:from-amber-950/20 dark:via-slate-900 dark:to-slate-900">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100/90 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">
+                  <Scale className="h-3 w-3" />
+                  稳健对照参考卡
+                </span>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  生产流量对照参考（1 家平台自营 + 1 家自然高稳第三方）
+                </h2>
+              </div>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                当前站点{steadyReasonParts.join("、")}。您仍可自由访问或小额测试该站；以下提供同源监控近 30 天高稳对照，供生产选型客观对比。
+              </p>
+            </div>
+            <Link
+              href="/?scene=production"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-700 dark:hover:text-emerald-300"
+            >
+              <span>查看生产稳态全榜 →</span>
+            </Link>
+          </div>
+
+          {steadyAlternatives.length > 0 && (
+            <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2 tnum">
+              {steadyAlternatives.slice(0, 2).map((alt) => {
+                const altHref = alt.siteToken
+                  ? `/s/${encodeURIComponent(alt.siteToken)}`
+                  : `/site/${encodeURIComponent(alt.domain)}`;
+                return (
+                  <div
+                    key={alt.siteToken || alt.domain}
+                    className="flex flex-col justify-between rounded-xl border border-slate-200/85 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <Link
+                            href={altHref}
+                            className="truncate text-sm font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                          >
+                            {alt.name}
+                          </Link>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                              alt.isSelfOperated
+                                ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
+                                : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                            }`}
+                          >
+                            {alt.isSelfOperated ? "平台自营" : "自然高稳第三方"}
+                          </span>
+                          {alt.supportsInvoice && (
+                            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-medium text-teal-700 ring-1 ring-teal-200/75 dark:bg-teal-950/60 dark:text-teal-300">
+                              可开票
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          综合分 {alt.score.toFixed(1)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 font-mono text-[11px] text-slate-400">{alt.domain}</div>
+
+                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-slate-50/85 px-2.5 py-2 text-[11.5px] dark:bg-slate-900/70">
+                        <div>
+                          <div className="text-[10.5px] text-slate-400">30 天在线</div>
+                          <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                            {alt.uptime30d != null
+                              ? `${alt.uptime30d >= 99.95 ? "100" : Number(alt.uptime30d.toFixed(1))}%`
+                              : "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10.5px] text-slate-400">中位延迟</div>
+                          <div className="font-bold text-slate-800 dark:text-slate-100">
+                            {alt.medianMs != null && alt.medianMs > 0 ? fmtSecZh(alt.medianMs) : "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10.5px] text-slate-400">参考月估</div>
+                          <div className="font-bold text-slate-900 dark:text-white">
+                            {alt.monthlyCny != null ? `${fmtMoney(alt.monthlyCny)}/月` : "按量公开价"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-400 truncate">
+                        {alt.modelSlug ? `参考模型：${alt.modelSlug}` : `核验级别：${alt.verifLevel}`}
+                      </span>
+                      <Link
+                        href={altHref}
+                        className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        查看完整档案 →
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* L2 Crowdsourced Community Telemetry + L0 Cross-Check */}
       <SiteCommunityTelemetryCard domainParam={siteId} />
@@ -1889,6 +2333,41 @@ export function SiteDetailPage() {
           )}
         </div>
       </details>
+
+      {/* Clean Bottom Strip when station does not support enterprise invoicing */}
+      {!supportsInvoice && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-gradient-to-r from-slate-50 via-white to-indigo-50/45 px-5 py-4 shadow-xs dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/20">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800">
+              <Building2 className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                需要企业对公签约与增值税专票？
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                当前站点暂未在平台登记增值税开票支持。可查看已登记支持开票的合规服务列表，或预约企业采购评估。
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => appStore.openInquiryModal("enterprise", `site-no-invoice:${effectiveDomain}`)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              预约企业采购与开票评估
+            </button>
+            <Link
+              href="/?scene=enterprise"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:text-indigo-300"
+            >
+              查看企业合规可开票榜 →
+            </Link>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

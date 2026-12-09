@@ -1,6 +1,15 @@
 import { Hono } from "hono";
+import { PRICE_ZONE_META, SELF_OPERATED_PROFILES } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
+import {
+  appendGovernanceLog,
+  deletePartnerEntry,
+  loadGovernanceLogs,
+  loadPartnerRegistry,
+  upsertPartnerEntry,
+  type GovernanceLogAction,
+} from "../lib/partners.js";
 import { getAdsFromSnapshot, isD1QuotaError, type SnapAdSlot } from "../lib/snapshot.js";
 import {
   computeShieldImpactSummary,
@@ -8,6 +17,7 @@ import {
   listActivationCodes,
   listBusinessInquiries,
   loadPriceShieldPolicy,
+  normalizeDomainToken,
   resolveShieldContext,
   savePriceShieldPolicy,
   submitBusinessInquiry,
@@ -23,6 +33,16 @@ const VALID_STATUSES = new Set(["active", "gateway", "hidden", "closed", "unreac
 const VALID_VERIF_LEVELS = new Set(["L0", "L2+", "L2!", "L4+"]);
 const VALID_AD_PLACEMENTS = new Set(["hero_spotlight", "inline_feed", "marquee_featured"]);
 const VALID_AD_ACCENTS = new Set(["blue", "emerald", "indigo", "amber", "slate"]);
+const VALID_GOVERNANCE_ACTIONS = new Set<GovernanceLogAction>([
+  "flag",
+  "unflag",
+  "blacklist",
+  "unblacklist",
+  "policy_change",
+  "partner_certified",
+  "affiliate_updated",
+  "appeal_resolved",
+]);
 
 interface AdSlotDbRow {
   id: number;
@@ -686,6 +706,24 @@ adminRoutes.patch("/admin/stations/:domain", async (c) => {
 
   await db.batch(stmts);
   await bumpDataVersion(db);
+  if (stFlagged !== st.is_flagged) {
+    try {
+      const action: GovernanceLogAction = stFlagged === 1 ? "flag" : "unflag";
+      const reason =
+        stFlagged === 1
+          ? stReason || nextNote || "管理员标记风险预警"
+          : nextNote || "管理员解除风险预警";
+      await appendGovernanceLog(c.env, {
+        action,
+        targetDomain: domain,
+        reason,
+        notifiedTarget: Boolean(body.notifiedTarget),
+        actor: "admin",
+      });
+    } catch {
+      // non-fatal: never break station governance write if KV is unavailable
+    }
+  }
   return c.json({ ok: true as const, domain });
 });
 
@@ -1121,6 +1159,25 @@ adminRoutes.put("/admin/price-shield", async (c) => {
     return c.json({ ok: false, error: "invalid_payload" }, 400);
   }
   const policy = await savePriceShieldPolicy(c.env, body);
+  try {
+    const customReason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const summaryParts = [
+      `enabled=${policy.enabled}`,
+      `mode=${policy.mode}`,
+      `benchmark=${policy.benchmarkEnabled}`,
+      `marketFloor=${policy.marketFloorEnabled}`,
+      `blacklist=${policy.blacklistDomains.length}`,
+    ];
+    await appendGovernanceLog(c.env, {
+      action: "policy_change",
+      targetDomain: "*",
+      reason: customReason || `更新价格保护策略（${summaryParts.join(", ")}）`,
+      notifiedTarget: Boolean(body.notifiedTarget),
+      actor: "admin",
+    });
+  } catch {
+    // non-fatal: never break policy update if KV write fails
+  }
   const impact = await computeShieldImpactSummary(c.env, policy);
   return c.json({ ok: true as const, policy, impact });
 });
@@ -1163,4 +1220,197 @@ adminRoutes.post("/admin/activation-codes", async (c) => {
     createdBy: "admin",
   });
   return c.json({ ok: true as const, created }, 201);
+});
+
+// --- Public Read-Only Governance Transparency Endpoint ---
+
+publicAdRoutes.get("/governance/public", async (c) => {
+  const [policy, partnerMap, rawLogs] = await Promise.all([
+    loadPriceShieldPolicy(c.env),
+    loadPartnerRegistry(c.env),
+    loadGovernanceLogs(c.env, 50),
+  ]);
+
+  let certifiedCount = 0;
+  let affiliateCount = 0;
+  const timestamps: string[] = [];
+
+  if (policy.updatedAt && /^\d{4}-\d{2}-\d{2}T/.test(policy.updatedAt)) {
+    timestamps.push(policy.updatedAt);
+  }
+  if (rawLogs[0]?.createdAt) {
+    timestamps.push(rawLogs[0].createdAt);
+  }
+  for (const entry of partnerMap.values()) {
+    if (entry.tier === "certified") certifiedCount++;
+    if (entry.affiliateEnabled || entry.tier === "affiliate") affiliateCount++;
+    if (entry.updatedAt) timestamps.push(entry.updatedAt);
+  }
+  timestamps.sort((a, b) => b.localeCompare(a));
+  const updatedAt = timestamps[0] ?? new Date().toISOString();
+
+  const logs = rawLogs.map((entry) => ({
+    id: entry.id,
+    action: entry.action,
+    targetDomain: entry.targetDomain,
+    reason: entry.reason,
+    notifiedTarget: Boolean(entry.notifiedTarget),
+    actor: "RelayPrice 治理团队",
+    createdAt: entry.createdAt,
+  }));
+
+  c.header("Cache-Control", "public, max-age=60");
+  return c.json({
+    ok: true as const,
+    updatedAt,
+    redlinesCount: 5,
+    algorithm: {
+      weights: {
+        stability: 0.35,
+        latency: 0.20,
+        price: 0.20,
+        trust: 0.15,
+        feature: 0.10,
+      },
+      extremeLowCapRatio: 0.15,
+      extremeLowRiskMultiplier: 0.90,
+      selfOperatedBoost: 0,
+    },
+    priceZones: PRICE_ZONE_META,
+    policySummary: {
+      enabled: policy.enabled,
+      mode: policy.mode,
+      benchmarkEnabled: policy.benchmarkEnabled,
+      marketFloorEnabled: policy.marketFloorEnabled,
+      blacklistCount: policy.blacklistDomains.length,
+    },
+    partnerStats: {
+      certifiedCount,
+      affiliateCount,
+      selfOperatedDomains: SELF_OPERATED_PROFILES.map((p) => p.canonicalDomain),
+    },
+    logs,
+  });
+});
+
+// --- Admin Partner Registry & Governance Audit Log ---
+
+adminRoutes.get("/admin/partners", async (c) => {
+  const map = await loadPartnerRegistry(c.env);
+  const items = Array.from(map.values()).sort(
+    (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.domain.localeCompare(b.domain),
+  );
+  return c.json({ ok: true as const, items });
+});
+
+adminRoutes.put("/admin/partners/:domain", async (c) => {
+  let rawDomain = "";
+  try {
+    rawDomain = decodeURIComponent(c.req.param("domain"));
+  } catch {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const domain = normalizeDomainToken(rawDomain);
+  if (!domain) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const entry = await upsertPartnerEntry(c.env, domain, body);
+  if (!entry) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+
+  try {
+    await appendGovernanceLog(c.env, {
+      action: entry.tier === "certified" ? "partner_certified" : "affiliate_updated",
+      targetDomain: entry.domain,
+      reason: entry.note || "更新合作/返佣配置",
+      notifiedTarget: Boolean(body.notifiedTarget),
+      actor: "admin",
+    });
+  } catch {
+    // non-fatal: keep partner upsert result intact if log append fails
+  }
+
+  return c.json({ ok: true as const, item: entry });
+});
+
+adminRoutes.delete("/admin/partners/:domain", async (c) => {
+  let rawDomain = "";
+  try {
+    rawDomain = decodeURIComponent(c.req.param("domain"));
+  } catch {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const domain = normalizeDomainToken(rawDomain);
+  if (!domain) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+
+  const deleted = await deletePartnerEntry(c.env, domain);
+  if (deleted) {
+    try {
+      await appendGovernanceLog(c.env, {
+        action: "affiliate_updated",
+        targetDomain: domain,
+        reason: "移除合作/返佣配置",
+        notifiedTarget: false,
+        actor: "admin",
+      });
+    } catch {
+      // non-fatal
+    }
+  }
+
+  return c.json({ ok: true as const, deleted });
+});
+
+adminRoutes.get("/admin/governance-log", async (c) => {
+  const rawLimit = Number(c.req.query("limit") || 100);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.max(1, Math.min(200, Math.trunc(rawLimit))) : 100;
+  const items = await loadGovernanceLogs(c.env, limit);
+  return c.json({ ok: true as const, items });
+});
+
+adminRoutes.post("/admin/governance-log", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const rawAction = typeof body.action === "string" ? body.action.trim() : "";
+  if (!VALID_GOVERNANCE_ACTIONS.has(rawAction as GovernanceLogAction)) {
+    return c.json({ ok: false, error: "invalid_action" }, 400);
+  }
+  const action = rawAction as GovernanceLogAction;
+
+  const rawTarget = typeof body.targetDomain === "string" ? body.targetDomain.trim() : "";
+  const targetDomain = rawTarget === "*" ? "*" : normalizeDomainToken(rawTarget);
+  if (!targetDomain) {
+    return c.json({ ok: false, error: "invalid_target_domain" }, 400);
+  }
+
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 400) : "";
+  if (!reason) {
+    return c.json({ ok: false, error: "invalid_reason" }, 400);
+  }
+
+  if ("notifiedTarget" in body && body.notifiedTarget !== undefined && typeof body.notifiedTarget !== "boolean") {
+    return c.json({ ok: false, error: "invalid_notified_target" }, 400);
+  }
+  const notifiedTarget = Boolean(body.notifiedTarget);
+
+  const item = await appendGovernanceLog(c.env, {
+    action,
+    targetDomain,
+    reason,
+    notifiedTarget,
+    actor: "admin",
+  });
+  return c.json({ ok: true as const, item }, 201);
 });

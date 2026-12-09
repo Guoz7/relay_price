@@ -423,6 +423,8 @@ async function createBaseEnv(opts?: {
   const expiredProHash = await sha256Hex(EXPIRED_PRO_TOKEN);
   const policy: PriceShieldPolicy = {
     ...DEFAULT_PRICE_SHIELD_POLICY,
+    marketFloorEnabled: true,
+    benchmarkEnabled: true,
     blacklistDomains: ["secret-partner.example"],
   };
 

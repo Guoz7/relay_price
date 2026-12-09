@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import app from "./index.js";
 import { resetDataVersionCacheForTests } from "./cache.js";
 import type { Env } from "./env.js";
-import { invalidatePriceShieldCache } from "./lib/price-shield.js";
+import {
+  DEFAULT_PRICE_SHIELD_POLICY,
+  PRICE_SHIELD_KV_KEY,
+  invalidatePriceShieldCache,
+} from "./lib/price-shield.js";
 import { encodeSiteToken } from "./lib/shield.js";
 import { resetSnapshotCacheForTests } from "./lib/snapshot.js";
 
@@ -463,6 +467,11 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     const future = new Date(Date.now() + 3600_000).toISOString();
 
     const kv = createMemoryKv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify({
+        ...DEFAULT_PRICE_SHIELD_POLICY,
+        marketFloorEnabled: true,
+        benchmarkEnabled: true,
+      }),
       [`u:free@example.com`]: JSON.stringify({
         username: "free@example.com",
         display_name: "Free User",

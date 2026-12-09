@@ -2,11 +2,19 @@ import { beforeEach, describe, expect, it } from "vitest";
 import app from "./index.js";
 import {
   DEFAULT_PRICE_SHIELD_POLICY,
+  PRICE_SHIELD_KV_KEY,
   computeModelFloor,
   evaluateQuoteShield,
   invalidatePriceShieldCache,
   type PriceShieldPolicy,
 } from "./lib/price-shield.js";
+
+const EXPLICIT_FLOOR_POLICY: PriceShieldPolicy = {
+  ...DEFAULT_PRICE_SHIELD_POLICY,
+  marketFloorEnabled: true,
+  benchmarkEnabled: true,
+  updatedAt: "test-explicit-floor-v1",
+};
 import { resetSnapshotCacheForTests } from "./lib/snapshot.js";
 import type { Env } from "./env.js";
 
@@ -261,6 +269,180 @@ describe("Price shield pure policy math", () => {
     // Free tier quote not shielded unless blacklisted
     expect(evaluateQuoteShield(policy, "free-trial.com", 0, true, floor).shielded).toBe(false);
   });
+
+  it("disables benchmarkEnabled and marketFloorEnabled in DEFAULT_PRICE_SHIELD_POLICY so competitors are not hidden by price floor, while blacklistDomains still shields", async () => {
+    resetSnapshotCacheForTests();
+    invalidatePriceShieldCache();
+
+    expect(DEFAULT_PRICE_SHIELD_POLICY.benchmarkEnabled).toBe(false);
+    expect(DEFAULT_PRICE_SHIELD_POLICY.marketFloorEnabled).toBe(false);
+
+    const floor = computeModelFloor(DEFAULT_PRICE_SHIELD_POLICY, 18.17, 14.49);
+    expect(floor.effectiveFloorCny).toBe(0);
+    expect(floor.basis).toBe("none");
+
+    // PackyAPI (¥10.22) and Aiberm (¥18.0) must NOT be shielded under default policy
+    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "packyapi.example", 10.22, false, floor).shielded).toBe(false);
+    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "aiberm.example", 18.0, false, floor).shielded).toBe(false);
+
+    // Build end-to-end snapshot with agentied.top, packyapi.example (¥10.22), aiberm.example (¥18.0), and bad-fraud.example
+    const makeTuple = (domain: string, name: string, claudeMon: number) => [
+      domain, name, "A", 90, 1, "active", 16, null, 99.6, 450, 800,
+      "oooooooooooooooooooooooooooooo", 30000, 400, 95, 50, 60, 1.0, "L2+", 60, 400, 0.85,
+      120, 3, 80, claudeMon, 2.0, 10.0, 10.0, 1.5, 7.5, 2.0, 0.3, 1.2,
+      "85,85,85,85,85,85,85", "2026-12-09T00:00:00Z", "2026-12-09T00:00:00Z",
+      null, 0, null, `https://${domain}`, null,
+    ];
+    const files: Record<string, unknown> = {
+      "/_internal_snap/core.json": {
+        schema: 1,
+        dataVersion: "test-p0-default-v1",
+        updatedAt: "2026-12-09T00:00:00Z",
+        corpus: {
+          totalIndexed: 4,
+          activeGateways: 4,
+          pricedStations: 4,
+          totalModels: 1,
+          verifiedStations: 4,
+          flaggedStations: 0,
+          freeStations: 0,
+        },
+        flagships: [
+          {
+            slug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude Sonnet 5.5",
+            family: "claude",
+            stationCount: 4,
+            officialInCny: 20,
+            officialOutCny: 100,
+            officialCacheCny: 2,
+            medianMonthlyCny: 16.0,
+          },
+        ],
+        families: [{ id: "claude", count: 1 }],
+        adSlots: [],
+        changes: [],
+        verifications: {},
+      },
+      "/_internal_snap/stations.json": {
+        schema: 1,
+        rows: [
+          makeTuple("agentied.top", "Agentied API", 14.49),
+          makeTuple("packyapi.example", "PackyAPI", 10.22),
+          makeTuple("aiberm.example", "Aiberm", 18.0),
+          makeTuple("bad-fraud.example", "BadFraud", 16.0),
+        ],
+      },
+      "/_internal_snap/models.json": {
+        schema: 1,
+        rows: [
+          ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 20, 100, 2, 4, 16.0, 10.22, "packyapi.example", "aiberm.example"],
+        ],
+      },
+      "/_internal_snap/market-claude-sonnet-5-5.json": {
+        schema: 1,
+        rows: [
+          [0, "default", 0.8, 0, 0, 2.24, 11.18, 0.2, null, 14.49, 89, 0],
+          [1, "default", 0.6, 0, 0, 1.6, 8.0, 0.16, null, 10.22, 92, 0],
+          [2, "default", 1.0, 0, 0, 2.8, 14.0, 0.28, null, 18.0, 86, 0],
+          [3, "default", 0.9, 0, 0, 2.5, 12.5, 0.25, null, 16.0, 88, 0],
+        ],
+      },
+    };
+    const assets = {
+      async fetch(input: RequestInfo | URL) {
+        const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        const doc = files[u.pathname];
+        if (!doc) return new Response("not found", { status: 404 });
+        return new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/json" } });
+      },
+    } as unknown as Fetcher;
+
+    const userToken = "9".repeat(64);
+    const userHash = await sha256Hex(userToken);
+    const future = new Date(Date.now() + 3600_000).toISOString();
+
+    const makeTestEnv = (kvExtra?: Record<string, string>): Env => ({
+      DB: makeDummyDb(),
+      AUTH_KV: createMemoryKv({
+        [`s:${userHash}`]: JSON.stringify({ username: "p0user@example.com", expires_at: future }),
+        ...(kvExtra ?? {}),
+      }),
+      ASSETS: assets,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+      ADMIN_SECRET: "p0-admin-secret",
+    });
+
+    // 1) Pure default policy (no KV override): PackyAPI (¥10.22) and Aiberm (¥18.0) are BOTH visible!
+    const defEnv = makeTestEnv();
+    const ping1 = await app.fetch(
+      new Request("https://agentied.work/api/v1/session/ping", {
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          Origin: "https://agentied.work",
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Client": "web-v2",
+        },
+      }),
+      defEnv,
+    );
+    const cookie1 = (ping1.headers.get("set-cookie") || "").split(";")[0]!;
+    const hdrs1 = {
+      "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+      Cookie: cookie1,
+      "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": userToken,
+    };
+
+    const mRes1 = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=claude-sonnet-5-5", { headers: hdrs1 }),
+      defEnv,
+    );
+    expect(mRes1.status).toBe(200);
+    const mJson1 = (await mRes1.json()) as {
+      rows: Array<{ name: string }>;
+      priceShield: { shieldedCount: number; floorBasis: string };
+    };
+    expect(mJson1.rows.map((r) => r.name)).toContain("PackyAPI");
+    expect(mJson1.rows.map((r) => r.name)).toContain("Aiberm");
+    expect(mJson1.rows.map((r) => r.name)).toContain("Agentied API");
+    expect(mJson1.priceShield.shieldedCount).toBe(0);
+    expect(mJson1.priceShield.floorBasis).toBe("none");
+
+    // 2) Explicit blacklistDomains still shields cleanly even with benchmarkEnabled=false & marketFloorEnabled=false
+    invalidatePriceShieldCache();
+    const blEnv = makeTestEnv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify({
+        ...DEFAULT_PRICE_SHIELD_POLICY,
+        blacklistDomains: ["bad-fraud.example"],
+        updatedAt: "p0-blacklist-only",
+      }),
+    });
+    const mRes2 = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=claude-sonnet-5-5", { headers: hdrs1 }),
+      blEnv,
+    );
+    expect(mRes2.status).toBe(200);
+    const mJson2 = (await mRes2.json()) as {
+      rows: Array<{ name: string }>;
+      priceShield: { shieldedCount: number };
+    };
+    expect(mJson2.rows.map((r) => r.name)).toContain("PackyAPI");
+    expect(mJson2.rows.map((r) => r.name)).toContain("Aiberm");
+    expect(mJson2.rows.map((r) => r.name)).not.toContain("BadFraud");
+    expect(mJson2.priceShield.shieldedCount).toBe(1);
+
+    const blSiteRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/bad-fraud.example", { headers: hdrs1 }),
+      blEnv,
+    );
+    expect(blSiteRes.status).toBe(403);
+    expect(await blSiteRes.json()).toMatchObject({ ok: false, code: "price_shielded" });
+  });
 });
 
 describe("Price shield end-to-end Worker enforcement & admin governance", () => {
@@ -277,6 +459,7 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     const future = new Date(Date.now() + 3600_000).toISOString();
 
     const kv = createMemoryKv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify(EXPLICIT_FLOOR_POLICY),
       [`u:user@example.com`]: JSON.stringify({
         username: "user@example.com",
         display_name: "Normal User",
@@ -977,6 +1160,7 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     const future = new Date(Date.now() + 3600_000).toISOString();
 
     const kv = createMemoryKv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify(EXPLICIT_FLOOR_POLICY),
       [`s:${normalHash}`]: JSON.stringify({ username: "regular@example.com", expires_at: future }),
       [`s:${proHash}`]: JSON.stringify({ username: "admin@agentied.work", expires_at: future }),
     });
@@ -1022,22 +1206,22 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
   }
 
   it("evaluateQuoteShield catches ultra-low per-call quotes (<0.05 CNY) while exempting free & whitelist", () => {
-    const floor = computeModelFloor(DEFAULT_PRICE_SHIELD_POLICY, 20.52, null);
+    const floor = computeModelFloor(EXPLICIT_FLOOR_POLICY, 20.52, null);
     expect(floor.effectiveFloorCny).toBeGreaterThan(0);
 
-    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "api.vsllm.cc", null, false, floor, 0.002)).toEqual({
+    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "api.vsllm.cc", null, false, floor, 0.002)).toEqual({
       shielded: true,
       reason: "below_market_floor",
     });
-    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "normal-call.example", null, false, floor, 0.08)).toEqual({
+    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "normal-call.example", null, false, floor, 0.08)).toEqual({
       shielded: false,
       reason: null,
     });
-    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "free-call.example", null, true, floor, 0.001)).toEqual({
+    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "free-call.example", null, true, floor, 0.001)).toEqual({
       shielded: false,
       reason: null,
     });
-    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "agentied.top", null, false, floor, 0.001)).toEqual({
+    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "agentied.top", null, false, floor, 0.001)).toEqual({
       shielded: false,
       reason: null,
     });
@@ -1470,7 +1654,7 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     const normalHash = await sha256Hex(normalToken);
     const future = new Date(Date.now() + 3600_000).toISOString();
     const policy: PriceShieldPolicy = {
-      ...DEFAULT_PRICE_SHIELD_POLICY,
+      ...EXPLICIT_FLOOR_POLICY,
       blacklistDomains: ["blacklisted-d1.example"],
       updatedAt: "d1-fallback-test",
     };

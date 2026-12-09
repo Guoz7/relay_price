@@ -302,6 +302,8 @@ function buildEnv(): Env {
   const policy = {
     ...DEFAULT_PRICE_SHIELD_POLICY,
     enabled: true,
+    marketFloorEnabled: true,
+    benchmarkEnabled: true,
     blacklistDomains: ["blacklisted-secret.example"],
   };
   return {
@@ -456,8 +458,13 @@ describe("Track 4: /model/:slug thick SSR SEO guides, dual JSON-LD, price-shield
       { slug: "gpt-6-astra", median: 35.64, bench: 25.0, forbiddenPrices: ["0.88"] },
     ];
 
+    const floorPolicy = {
+      ...DEFAULT_PRICE_SHIELD_POLICY,
+      marketFloorEnabled: true,
+      benchmarkEnabled: true,
+    };
     for (const item of checkModels) {
-      const floor = computeModelFloor(DEFAULT_PRICE_SHIELD_POLICY, item.median, item.bench);
+      const floor = computeModelFloor(floorPolicy, item.median, item.bench);
       const res = await app.fetch(
         new Request(`https://agentied.work/model/${item.slug}`, {
           headers: {

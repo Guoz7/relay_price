@@ -1,4 +1,12 @@
-import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
+import {
+  OFFICIAL_PLAN_CNY,
+  classifyPriceZone,
+  getSelfOperatedProfile,
+  isSelfOperatedDomain,
+  savingsPct,
+  type PartnerTier,
+  type PriceZone,
+} from "@relay/shared";
 import type { Env } from "../env.js";
 import { encodeSiteToken, maskDomain } from "./shield.js";
 import {
@@ -8,8 +16,11 @@ import {
   getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
   isDomainInShieldSet,
+  type PriceShieldPolicy,
   type ShieldRequestContext,
 } from "./price-shield.js";
+import { loadPartnerRegistry, lookupPartnerInMap, type PartnerEntry } from "./partners.js";
+import { computeValueScore } from "./value.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
 import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
 
@@ -455,6 +466,272 @@ function parseOptNum(v: string | undefined): number | null {
 
 const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup", "speed", "traffic"]);
 
+export type MarketScene = "personal" | "production" | "enterprise" | "geek" | "all";
+
+export interface PriceZoneCounts {
+  "extreme-low-risk": number;
+  "low-watch": number;
+  mainstream: number;
+  premium: number;
+  free: number;
+}
+
+export interface StationGovernanceMeta {
+  isSelfOperated: boolean;
+  isAffiliatePartner: boolean;
+  partnerTier: PartnerTier;
+  supportsInvoice: boolean;
+  supportsContract: boolean;
+  supportsSla: boolean;
+}
+
+export interface SteadyAlternativeItem {
+  domain: string;
+  siteToken: string;
+  name: string;
+  isSelfOperated: boolean;
+  uptime30d: number | null;
+  medianMs: number | null;
+  score: number;
+  verifLevel: string;
+  monthlyCny: number | null;
+  modelSlug: string | null;
+  supportsInvoice: boolean;
+}
+
+export function normalizeMarketScene(raw: string | undefined): MarketScene {
+  const s = (raw || "").trim().toLowerCase();
+  if (s === "personal" || s === "production" || s === "enterprise" || s === "geek") {
+    return s;
+  }
+  return "all";
+}
+
+/**
+ * Display & explicit compliance-filter helper ONLY.
+ * Governance redline #1: NEVER use `isSelfOperated` or `isAffiliatePartner` in ranking/sorting!
+ */
+export function resolveStationGovernanceMeta(
+  domain: string,
+  partnerMap: Map<string, PartnerEntry>,
+): StationGovernanceMeta {
+  const selfProfile = getSelfOperatedProfile(domain);
+  const partner = lookupPartnerInMap(partnerMap, domain);
+  const isSelfOperated = selfProfile !== null;
+  const isAffiliatePartner = Boolean(
+    !isSelfOperated &&
+      partner &&
+      (partner.affiliateEnabled || partner.tier === "certified" || partner.tier === "affiliate"),
+  );
+  const partnerTier: PartnerTier = isSelfOperated ? "self" : partner ? partner.tier : "standard";
+  const supportsInvoice = Boolean(
+    selfProfile?.supportsInvoice || (partner && partner.tier === "certified" && partner.supportsInvoice),
+  );
+  const supportsContract = Boolean(
+    selfProfile?.supportsContract || (partner && partner.tier === "certified" && partner.supportsContract),
+  );
+  const supportsSla = Boolean(
+    selfProfile?.supportsSlaDoc || (partner && partner.tier === "certified" && partner.supportsSla),
+  );
+  return {
+    isSelfOperated,
+    isAffiliatePartner,
+    partnerTier,
+    supportsInvoice,
+    supportsContract,
+    supportsSla,
+  };
+}
+
+export function matchesMarketScene(
+  scene: MarketScene,
+  input: {
+    uptime30d: number | null;
+    score: number;
+    priceZone: PriceZone;
+    isFlagged: boolean;
+    hasFree: boolean;
+    supportsInvoice: boolean;
+  },
+): boolean {
+  if (scene === "all") return true;
+  if (scene === "personal") {
+    const uptimeOk = input.uptime30d == null ? input.score >= 60 : input.uptime30d >= 95;
+    return uptimeOk && input.priceZone !== "extreme-low-risk" && input.priceZone !== "free" && !input.isFlagged;
+  }
+  if (scene === "production") {
+    return (
+      input.uptime30d != null &&
+      input.uptime30d >= 99 &&
+      (input.priceZone === "mainstream" || input.priceZone === "premium" || input.priceZone === "low-watch") &&
+      !input.isFlagged
+    );
+  }
+  if (scene === "enterprise") {
+    return input.supportsInvoice && !input.isFlagged;
+  }
+  if (scene === "geek") {
+    return (
+      input.priceZone === "free" ||
+      input.priceZone === "extreme-low-risk" ||
+      input.priceZone === "low-watch" ||
+      input.hasFree
+    );
+  }
+  return true;
+}
+
+export function deriveStationPriceZone(
+  flagshipQuotes: Array<{ modelSlug: string; monthlyCny: number | null; isFree?: boolean }>,
+  medianBySlug: Map<string, number | null>,
+  fallback?: { hasFree?: boolean; callCny?: number | null; callIsFree?: boolean },
+): PriceZone {
+  for (const q of flagshipQuotes) {
+    if (q.monthlyCny == null) continue;
+    const med = medianBySlug.get(q.modelSlug.toLowerCase()) ?? null;
+    if (q.isFree || q.monthlyCny === 0 || (med != null && med > 0)) {
+      return classifyPriceZone(q.monthlyCny, med, { isFree: q.isFree || q.monthlyCny === 0, kind: "token" });
+    }
+  }
+  for (const q of flagshipQuotes) {
+    if (q.monthlyCny != null) {
+      return classifyPriceZone(q.monthlyCny, null, { isFree: q.isFree || q.monthlyCny === 0, kind: "token" });
+    }
+  }
+  if (fallback?.callCny != null) {
+    return classifyPriceZone(null, null, {
+      kind: "call",
+      callCny: fallback.callCny,
+      isFree: fallback.callIsFree || fallback.callCny === 0,
+    });
+  }
+  if (fallback?.hasFree) {
+    return "free";
+  }
+  return "mainstream";
+}
+
+function resolvePolicyFloorBasis(
+  policy: PriceShieldPolicy,
+): "benchmark" | "market_median" | "mixed" | "none" {
+  if (policy.benchmarkEnabled && policy.marketFloorEnabled) return "mixed";
+  if (policy.benchmarkEnabled) return "benchmark";
+  if (policy.marketFloorEnabled) return "market_median";
+  return "none";
+}
+
+/**
+ * Builds strictly balanced steady alternatives for `GET /sites/:domain`:
+ * up to 1 top self-operated station + up to 1 top organic non-self-operated third-party station
+ * with real snapshot metrics (`uptime30d >= 99`, `!isFlagged`, `domain !== currentDomain`).
+ */
+export async function buildSteadyAlternatives(
+  env: Env,
+  currentDomain: string,
+  primaryModelSlug: string | null,
+  shieldCtx?: ShieldRequestContext,
+  partnerMapOverride?: Map<string, PartnerEntry>,
+): Promise<SteadyAlternativeItem[]> {
+  const [core, stations, partners, globalShield] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    partnerMapOverride ? Promise.resolve(partnerMapOverride) : loadPartnerRegistry(env),
+    shieldCtx?.active
+      ? getGlobalShieldedDomains(env, shieldCtx.policy)
+      : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+  ]);
+  if (!stations) return [];
+
+  const currentLower = currentDomain.trim().toLowerCase();
+  const currentSnap = stations.byDomain.get(currentLower) ?? null;
+
+  const medianBySlug = new Map<string, number | null>();
+  if (core) {
+    for (const f of core.flagships) {
+      medianBySlug.set(f.slug.toLowerCase(), f.medianMonthlyCny);
+    }
+  }
+  const gptSummarySlug = medianBySlug.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
+  const prefSlug = primaryModelSlug ? primaryModelSlug.trim().toLowerCase() : null;
+
+  const pickRealQuote = (st: SnapStation): { modelSlug: string | null; monthlyCny: number | null } => {
+    if (prefSlug) {
+      if (prefSlug === "claude-sonnet-5-5" && st.claudeMon != null) {
+        return { modelSlug: "claude-sonnet-5-5", monthlyCny: st.claudeMon };
+      }
+      if (prefSlug === "deepseek-v4.1-flash" && st.dsMon != null) {
+        return { modelSlug: "deepseek-v4.1-flash", monthlyCny: st.dsMon };
+      }
+      if ((prefSlug === "gpt-6.1-sol" || prefSlug === "gpt-6-astra") && st.gptMon != null) {
+        return { modelSlug: prefSlug, monthlyCny: st.gptMon };
+      }
+    }
+    if (st.claudeMon != null) return { modelSlug: "claude-sonnet-5-5", monthlyCny: st.claudeMon };
+    if (st.dsMon != null) return { modelSlug: "deepseek-v4.1-flash", monthlyCny: st.dsMon };
+    if (st.gptMon != null) return { modelSlug: gptSummarySlug, monthlyCny: st.gptMon };
+    return { modelSlug: null, monthlyCny: null };
+  };
+
+  const selfCandidates: SnapStation[] = [];
+  const organicCandidates: SnapStation[] = [];
+
+  for (const st of stations.list) {
+    if (st.status !== "active" || st.isFlagged) continue;
+    if (st.domainLower === currentLower) continue;
+    if (st.uptime30d == null || st.uptime30d < 99) continue;
+    if (st.verifLevel === "L2!") continue;
+    if (currentSnap?.brandKey.startsWith("b:") && st.brandKey === currentSnap.brandKey) continue;
+    if (shieldCtx?.active && isDomainInShieldSet(st.domainLower, shieldCtx.policy, globalShield)) {
+      continue;
+    }
+
+    if (isSelfOperatedDomain(st.domain)) {
+      selfCandidates.push(st);
+    } else {
+      const q = pickRealQuote(st);
+      if (q.modelSlug && q.monthlyCny != null) {
+        const med = medianBySlug.get(q.modelSlug) ?? null;
+        const zone = classifyPriceZone(q.monthlyCny, med, { isFree: q.monthlyCny === 0, kind: "token" });
+        if (zone === "extreme-low-risk") continue;
+      }
+      organicCandidates.push(st);
+    }
+  }
+
+  const cmpSteady = (a: SnapStation, b: SnapStation) =>
+    b.score - a.score ||
+    (b.uptime30d ?? 0) - (a.uptime30d ?? 0) ||
+    (a.medianMs ?? 999999) - (b.medianMs ?? 999999) ||
+    a.domain.localeCompare(b.domain);
+
+  selfCandidates.sort(cmpSteady);
+  organicCandidates.sort(cmpSteady);
+
+  const picked: SnapStation[] = [];
+  if (selfCandidates[0]) picked.push(selfCandidates[0]);
+  if (organicCandidates[0]) picked.push(organicCandidates[0]);
+
+  return Promise.all(
+    picked.map(async (st) => {
+      const gov = resolveStationGovernanceMeta(st.domain, partners);
+      const q = pickRealQuote(st);
+      return {
+        domain: maskDomain(st.domain),
+        siteToken: await encodeSiteToken(st.domain, env),
+        name: st.name,
+        isSelfOperated: gov.isSelfOperated,
+        uptime30d: st.uptime30d,
+        medianMs: st.medianMs,
+        score: st.score,
+        verifLevel: st.verifLevel,
+        monthlyCny: q.monthlyCny,
+        modelSlug: q.modelSlug,
+        supportsInvoice: gov.supportsInvoice,
+      };
+    }),
+  );
+}
+
 interface MarketCandidate {
   s: SnapStation;
   groupName: string;
@@ -468,6 +745,8 @@ interface MarketCandidate {
   monthlyCny: number | null;
   savingsPct: number | null;
   isFree: boolean;
+  priceZone: PriceZone;
+  valueScore: number;
   pickKey: number;
   mirrorCount: number;
 }
@@ -509,13 +788,7 @@ function compareMarketCandidates(a: MarketCandidate, b: MarketCandidate, sort: s
   }
   if (sort === "value") {
     if (wrDiff) return wrDiff;
-    const calcVal = (c: MarketCandidate) =>
-      c.s.score * 0.72 +
-      Math.max(0, (1.2 - Math.min(2.0, Math.max(0.08, (c.monthlyCny ?? 133) / 133))) * 32) -
-      (c.s.hasCaveatGroups ? 4 : 0);
-    const av = calcVal(a);
-    const bv = calcVal(b);
-    if (av !== bv) return dir === "ASC" ? av - bv : bv - av;
+    if (a.valueScore !== b.valueScore) return dir === "ASC" ? a.valueScore - b.valueScore : b.valueScore - a.valueScore;
     return scoreTie();
   }
   if (sort === "traffic") return cmpNumNullsLast(a.s.trafficRank, b.s.trafficRank, dir) || wrDiff || scoreTie();
@@ -548,19 +821,25 @@ export async function queryMarketFromSnapshot(
 
   if (!activeFlagship) return null;
 
-  const [stations, mSnap] = await Promise.all([
+  const [stations, mSnap, partnerMap] = await Promise.all([
     loadStationsSnapshot(env),
     loadMarketQuotesSnapshot(env, activeFlagship.slug),
+    loadPartnerRegistry(env),
   ]);
   if (!stations || !mSnap) return null;
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
   const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
+  const activeMedianCny = activeFlagship.medianMonthlyCny;
 
   const sort = (query.sort || "score").trim().toLowerCase();
   const rawDir = (query.dir || "").trim().toLowerCase();
   const dir: "ASC" | "DESC" =
     rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
+
+  const sceneApplied = normalizeMarketScene(query.scene);
+  const minUptime = parseOptNum(query.minUptime);
+  const requiresInvoice = query.requiresInvoice === "1" || query.requiresInvoice === "true";
 
   const budget = query.budget || "";
   const rawLane = (query.lane || "standard").trim().toLowerCase();
@@ -722,6 +1001,27 @@ export async function queryMarketFromSnapshot(
 
     const prev = perStationBest.get(sIdx);
     if (!prev || pickKey < prev.pickKey) {
+      const priceZone = classifyPriceZone(monCny, activeMedianCny, {
+        isFree,
+        kind: rKind,
+        callCny,
+      });
+      const valueScore = computeValueScore({
+        uptime30d: s.uptime30d,
+        verifTtftMs: s.verifTtftMs,
+        medianMs: s.medianMs,
+        monthlyCny: monCny,
+        medianMonthlyCny: activeMedianCny,
+        callCny,
+        kind: rKind,
+        isFree,
+        verifLevel: s.verifLevel,
+        domainAgeDays: s.domainAgeDays,
+        score: s.score,
+        isFlagged: s.isFlagged,
+        hasCaveatGroups: s.hasCaveatGroups,
+        priceZone,
+      });
       perStationBest.set(sIdx, {
         s,
         groupName: row[1],
@@ -735,13 +1035,15 @@ export async function queryMarketFromSnapshot(
         monthlyCny: monCny,
         savingsPct: savPct,
         isFree,
+        priceZone,
+        valueScore,
         pickKey,
         mirrorCount: 1,
       });
     }
   }
 
-  let ranked: MarketCandidate[];
+  let deduped: MarketCandidate[];
   if (dedup) {
     const byBrand = new Map<string, MarketCandidate[]>();
     for (const c of perStationBest.values()) {
@@ -749,18 +1051,48 @@ export async function queryMarketFromSnapshot(
       if (list) list.push(c);
       else byBrand.set(c.s.brandKey, [c]);
     }
-    ranked = [];
+    deduped = [];
     for (const grp of byBrand.values()) {
       if (grp.length > 1) {
         grp.sort((a, b) => compareMarketCandidates(a, b, sort, dir));
       }
       const winner = grp[0]!;
       winner.mirrorCount = grp.length;
-      ranked.push(winner);
+      deduped.push(winner);
     }
   } else {
-    ranked = Array.from(perStationBest.values());
+    deduped = Array.from(perStationBest.values());
   }
+
+  // Compute priceZoneCounts across deduped matched stations BEFORE applying scene filter
+  const priceZoneCounts: PriceZoneCounts = {
+    "extreme-low-risk": 0,
+    "low-watch": 0,
+    mainstream: 0,
+    premium: 0,
+    free: 0,
+  };
+  for (const c of deduped) {
+    priceZoneCounts[c.priceZone] += 1;
+  }
+
+  const ranked = deduped.filter((c) => {
+    const gov = resolveStationGovernanceMeta(c.s.domain, partnerMap);
+    if (minUptime !== null && minUptime > 0 && (c.s.uptime30d == null || c.s.uptime30d < minUptime)) {
+      return false;
+    }
+    if (requiresInvoice && !gov.supportsInvoice) {
+      return false;
+    }
+    return matchesMarketScene(sceneApplied, {
+      uptime30d: c.s.uptime30d,
+      score: c.s.score,
+      priceZone: c.priceZone,
+      isFlagged: c.s.isFlagged,
+      hasFree: c.s.hasFree,
+      supportsInvoice: gov.supportsInvoice,
+    });
+  });
 
   ranked.sort((a, b) => compareMarketCandidates(a, b, sort, dir));
 
@@ -852,6 +1184,7 @@ export async function queryMarketFromSnapshot(
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
         const siteToken = await encodeSiteToken(r.s.domain, env);
         const maskedDomain = maskDomain(r.s.domain);
+        const gov = resolveStationGovernanceMeta(r.s.domain, partnerMap);
         return {
           domain: maskedDomain,
           siteToken,
@@ -859,8 +1192,15 @@ export async function queryMarketFromSnapshot(
           name: r.s.name,
           grade: r.s.grade,
           score: r.s.score,
+          valueScore: r.valueScore,
           verifLevel: r.s.verifLevel,
           isFlagged: r.s.isFlagged,
+          isSelfOperated: gov.isSelfOperated,
+          isAffiliatePartner: gov.isAffiliatePartner,
+          partnerTier: gov.partnerTier,
+          supportsInvoice: gov.supportsInvoice,
+          supportsContract: gov.supportsContract,
+          supportsSla: gov.supportsSla,
           uptime30d: r.s.uptime30d,
           medianMs: r.s.medianMs,
           hbStrip: r.s.hbStrip,
@@ -888,6 +1228,7 @@ export async function queryMarketFromSnapshot(
             groupRatio: r.groupRatio,
             lane: r.lane,
             kind: r.kind,
+            priceZone: r.priceZone,
             inputCny: r.inputCny,
             outputCny: r.outputCny,
             cacheCny: r.cacheCny,
@@ -952,6 +1293,8 @@ export async function queryMarketFromSnapshot(
     marqueeStations,
     recentDeals,
     updatedAt: core.updatedAt || null,
+    sceneApplied,
+    priceZoneCounts,
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
@@ -1808,7 +2151,7 @@ export async function queryChangesFromSnapshot(
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
             shieldedCount,
-            floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+            floorBasis: resolvePolicyFloorBasis(shieldCtx.policy),
           }),
         }
       : {}),
@@ -1915,7 +2258,7 @@ export async function queryTrustFromSnapshot(
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
             shieldedCount,
-            floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+            floorBasis: resolvePolicyFloorBasis(shieldCtx.policy),
           }),
         }
       : {}),
@@ -2033,7 +2376,7 @@ export async function queryCompareFromSnapshot(
         ? {
             priceShield: buildPublicShieldMeta(shieldCtx, {
               shieldedCount,
-              floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+              floorBasis: resolvePolicyFloorBasis(shieldCtx.policy),
             }),
           }
         : {}),
@@ -2106,7 +2449,7 @@ export async function queryCompareFromSnapshot(
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
             shieldedCount,
-            floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+            floorBasis: resolvePolicyFloorBasis(shieldCtx.policy),
           }),
         }
       : {}),
@@ -2116,8 +2459,16 @@ export async function queryCompareFromSnapshot(
 /**
  * Fallback for `/api/v1/sites/:domain` when D1 is unavailable (0 D1 reads).
  */
-export async function querySiteDetailFromSnapshot(env: Env, domain: string): Promise<Record<string, unknown> | null> {
-  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+export async function querySiteDetailFromSnapshot(
+  env: Env,
+  domain: string,
+  shieldCtx?: ShieldRequestContext,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations, partnerMap] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadPartnerRegistry(env),
+  ]);
   if (!core || !stations) return null;
   const st = stations.byDomain.get(domain.toLowerCase());
   if (!st) return { ok: false, error: "station_not_found", domain: maskDomain(domain) };
@@ -2133,13 +2484,24 @@ export async function querySiteDetailFromSnapshot(env: Env, domain: string): Pro
     monthlyCny: number | null;
     savingsPct: number | null;
   }> = [];
+  const medianBySlug = new Map<string, number | null>();
+  let fallbackCallCny: number | null = null;
+  let fallbackCallIsFree = false;
 
   for (const f of core.flagships) {
+    medianBySlug.set(f.slug.toLowerCase(), f.medianMonthlyCny);
     const mq = await loadMarketQuotesSnapshot(env, f.slug);
     if (!mq) continue;
     let best: SnapQuoteTuple | null = null;
     for (const r of mq.rows) {
-      if (r[0] !== st.idx || r[3] !== 0 || r[4] !== 0) continue;
+      if (r[0] !== st.idx || r[3] !== 0) continue;
+      if (r[4] === 1) {
+        if (r[8] != null && (fallbackCallCny == null || r[8] < fallbackCallCny)) {
+          fallbackCallCny = r[8];
+          fallbackCallIsFree = r[11] === 1;
+        }
+        continue;
+      }
       if (!best || (r[9] ?? 999999) < (best[9] ?? 999999)) best = r;
     }
     if (best) {
@@ -2215,7 +2577,17 @@ export async function querySiteDetailFromSnapshot(env: Env, domain: string): Pro
     verifiedAt: v[12],
   }));
 
-  const siteToken = await encodeSiteToken(st.domain, env);
+  const gov = resolveStationGovernanceMeta(st.domain, partnerMap);
+  const priceZone = deriveStationPriceZone(flagshipQuotes, medianBySlug, {
+    hasFree: st.hasFree,
+    callCny: fallbackCallCny,
+    callIsFree: fallbackCallIsFree,
+  });
+  const primaryModelSlug = flagshipQuotes[0]?.modelSlug ?? null;
+  const [siteToken, steadyAlternatives] = await Promise.all([
+    encodeSiteToken(st.domain, env),
+    buildSteadyAlternatives(env, st.domain, primaryModelSlug, shieldCtx, partnerMap),
+  ]);
   const maskedDomain = maskDomain(st.domain);
 
   return {
@@ -2259,7 +2631,14 @@ export async function querySiteDetailFromSnapshot(env: Env, domain: string): Pro
       serverAddress: null,
       docsUrl: null,
       fetchedAt: st.fetchedAt,
+      isSelfOperated: gov.isSelfOperated,
+      isAffiliatePartner: gov.isAffiliatePartner,
+      supportsInvoice: gov.supportsInvoice,
+      supportsContract: gov.supportsContract,
+      supportsSla: gov.supportsSla,
+      priceZone,
     },
+    steadyAlternatives,
     flagshipQuotes,
     latestVerification: verifs[0] ?? null,
     verifications: verifs,

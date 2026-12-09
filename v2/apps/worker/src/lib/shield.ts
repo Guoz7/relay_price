@@ -728,8 +728,17 @@ export function isDefaultMarketPreviewQuery(c: Context<{ Bindings: Env }>): bool
   const model = (c.req.query("model") || "").trim().toLowerCase();
   if (model && model !== "deepseek-v4.1-flash") return false;
 
+  const scene = (c.req.query("scene") || "").trim().toLowerCase();
+  const allowedScenes = new Set(["", "personal", "production", "enterprise", "geek", "all"]);
+  if (!allowedScenes.has(scene)) return false;
+
   const sort = (c.req.query("sort") || "").trim().toLowerCase();
-  if (sort && sort !== "value" && sort !== "score") return false;
+  const sortAllowedForPreview =
+    !sort ||
+    sort === "value" ||
+    sort === "score" ||
+    (scene === "production" && sort === "uptime");
+  if (!sortAllowedForPreview) return false;
 
   const dir = (c.req.query("dir") || "").trim().toLowerCase();
   if (dir && dir !== "desc") return false;
@@ -756,6 +765,8 @@ export function isDefaultMarketPreviewQuery(c: Context<{ Bindings: Env }>): bool
     "onlyClean",
     "onlyCache",
     "onlyClaudeCode",
+    "minUptime",
+    "requiresInvoice",
   ];
   for (const key of blockedFilterParams) {
     const val = (c.req.query(key) || "").trim();

@@ -260,6 +260,22 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       canonical: `${origin}${path}`,
     };
   }
+  if (path === "/governance") {
+    return {
+      title: `编辑独立性与算法透明度宪章 · ${siteName}`,
+      description:
+        "RelayPrice 平台+自营身份强制披露、五类站点分级、四档价格区间带、稳定35%+价格封顶20%新算法公式、商业防火墙与公开治理审计日志。",
+      canonical: `${origin}/governance`,
+    };
+  }
+  if (path === "/sla") {
+    return {
+      title: `平台自营服务说明与企业合规采购开票指南 · ${siteName}`,
+      description:
+        "Agentied API（1:1 人民币透明计费）与 Odys API 同源公开探活数据、企业对公采购签约与增值税发票对接说明。",
+      canonical: `${origin}/sla`,
+    };
+  }
   if (path === "/submit") {
     return {
       title: `提交收录 / 纠错 / 广告合作 · ${siteName}`,
@@ -397,6 +413,8 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     { loc: "/submit", changefreq: "weekly", priority: "0.6" },
     { loc: "/advertise", changefreq: "weekly", priority: "0.7" },
     { loc: "/merchant", changefreq: "weekly", priority: "0.6" },
+    { loc: "/governance", changefreq: "weekly", priority: "0.8" },
+    { loc: "/sla", changefreq: "weekly", priority: "0.7" },
     { loc: "/about", changefreq: "monthly", priority: "0.6" },
   ];
 

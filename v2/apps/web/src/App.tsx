@@ -9,6 +9,7 @@ import { AboutPage } from "./pages/AboutPage";
 import { AdminDataPage } from "./pages/AdminDataPage";
 import { AdvertisePage } from "./pages/AdvertisePage";
 import { ComparePage } from "./pages/ComparePage";
+import { GovernancePage } from "./pages/GovernancePage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MarketPage } from "./pages/MarketPage";
 import { MerchantPage } from "./pages/MerchantPage";
@@ -16,6 +17,7 @@ import { ModelDetailPage } from "./pages/ModelDetailPage";
 import { ModelsCatalogPage } from "./pages/ModelsCatalogPage";
 import { SignalsPage } from "./pages/SignalsPage";
 import { SiteDetailPage } from "./pages/SiteDetailPage";
+import { SlaPage } from "./pages/SlaPage";
 import { SubmitPage } from "./pages/SubmitPage";
 import { VerifyVaultPage } from "./pages/VerifyVaultPage";
 
@@ -153,6 +155,10 @@ export function App() {
         <Route path="/merchant/" component={MerchantPage} />
         <Route path="/about" component={AboutPage} />
         <Route path="/about/" component={AboutPage} />
+        <Route path="/governance" component={GovernancePage} />
+        <Route path="/governance/" component={GovernancePage} />
+        <Route path="/sla" component={SlaPage} />
+        <Route path="/sla/" component={SlaPage} />
         <Route path="/advertise" component={AdvertisePage} />
         <Route path="/advertise/" component={AdvertisePage} />
         <Route path="/admin" component={AdminDataPage} />

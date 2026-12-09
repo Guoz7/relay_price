@@ -14,7 +14,10 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
+  FileText,
   GitFork,
+  Handshake,
+  Info,
   Link2,
   Lock,
   LogOut,
@@ -32,6 +35,11 @@ import {
 } from "lucide-react";
 import { fmtMoney, formatRelativeTime } from "@relay/shared";
 import {
+  adminCreateGovernanceLog,
+  adminDeletePartner,
+  adminListGovernanceLogs,
+  adminListPartners,
+  adminUpsertPartner,
   createAdminAd,
   deleteAdminAd,
   deleteAdminStationOverride,
@@ -47,13 +55,106 @@ import {
   type AdminAnomalyRow,
   type AdminClusterGroup,
   type AdminStationRow,
+  type GovernanceLogAction,
+  type GovernanceLogEntry,
+  type PartnerEntry,
+  type PartnerRegistryTier,
 } from "../lib/api";
 
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
 
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
-type AdminTab = "stations" | "clusters" | "anomalies" | "ads" | "shield";
+type AdminTab = "stations" | "clusters" | "anomalies" | "ads" | "partners" | "govlog" | "shield";
+
+interface PartnerDraftForm {
+  domain: string;
+  tier: PartnerRegistryTier;
+  affiliateEnabled: boolean;
+  affiliateParamName: string;
+  affiliateCode: string;
+  affiliateUrl: string;
+  supportsInvoice: boolean;
+  supportsContract: boolean;
+  supportsSla: boolean;
+  note: string;
+  notifiedTarget: boolean;
+}
+
+function createDefaultPartnerDraft(): PartnerDraftForm {
+  return {
+    domain: "",
+    tier: "affiliate",
+    affiliateEnabled: true,
+    affiliateParamName: "aff",
+    affiliateCode: "",
+    affiliateUrl: "",
+    supportsInvoice: false,
+    supportsContract: false,
+    supportsSla: false,
+    note: "",
+    notifiedTarget: false,
+  };
+}
+
+function partnerToDraft(p: PartnerEntry): PartnerDraftForm {
+  return {
+    domain: p.domain,
+    tier: p.tier,
+    affiliateEnabled: p.affiliateEnabled,
+    affiliateParamName: p.affiliateParamName || "aff",
+    affiliateCode: p.affiliateCode || "",
+    affiliateUrl: p.affiliateUrl || "",
+    supportsInvoice: p.supportsInvoice,
+    supportsContract: p.supportsContract,
+    supportsSla: p.supportsSla,
+    note: p.note || "",
+    notifiedTarget: false,
+  };
+}
+
+const GOVERNANCE_LOG_ACTIONS: Array<{ value: GovernanceLogAction; label: string; badgeCls: string }> = [
+  {
+    value: "flag",
+    label: "flag · 风险预警",
+    badgeCls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900",
+  },
+  {
+    value: "unflag",
+    label: "unflag · 解除预警",
+    badgeCls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+  },
+  {
+    value: "blacklist",
+    label: "blacklist · 加入黑名单",
+    badgeCls: "bg-rose-100 text-rose-800 ring-1 ring-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:ring-rose-800",
+  },
+  {
+    value: "unblacklist",
+    label: "unblacklist · 移出黑名单",
+    badgeCls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+  },
+  {
+    value: "policy_change",
+    label: "policy_change · 策略变更",
+    badgeCls: "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+  },
+  {
+    value: "partner_certified",
+    label: "partner_certified · 商务认证",
+    badgeCls: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-900",
+  },
+  {
+    value: "affiliate_updated",
+    label: "affiliate_updated · 返佣合作更新",
+    badgeCls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+  },
+  {
+    value: "appeal_resolved",
+    label: "appeal_resolved · 申诉处理完毕",
+    badgeCls: "bg-teal-50 text-teal-700 ring-1 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-900",
+  },
+];
 type AdPlacementId = "hero_spotlight" | "inline_feed" | "marquee_featured";
 type AdAccentId = "blue" | "emerald" | "indigo" | "amber" | "slate";
 
@@ -860,6 +961,17 @@ export function AdminDataPage() {
   const [editAdDraft, setEditAdDraft] = useState<AdDraftForm>(createDefaultAdDraft);
   const [confirmDeleteAdId, setConfirmDeleteAdId] = useState<number | null>(null);
 
+  // Tab 5: Affiliate & Certified Partner Registry State
+  const [partnerDraft, setPartnerDraft] = useState<PartnerDraftForm>(createDefaultPartnerDraft);
+  const [editingPartnerDomain, setEditingPartnerDomain] = useState<string | null>(null);
+  const [confirmDeletePartner, setConfirmDeletePartner] = useState<string | null>(null);
+
+  // Tab 6: Governance Audit Log State
+  const [govLogAction, setGovLogAction] = useState<GovernanceLogAction>("appeal_resolved");
+  const [govLogDomain, setGovLogDomain] = useState("");
+  const [govLogReason, setGovLogReason] = useState("");
+  const [govLogNotified, setGovLogNotified] = useState(true);
+
   useEffect(() => {
     const t = window.setTimeout(() => {
       const next = anomalyQInput.trim();
@@ -961,6 +1073,22 @@ export function AdminDataPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Tab 5 Query: Partner Registry
+  const partnersQ = useQuery({
+    queryKey: ["admin-partners", secret],
+    queryFn: () => adminListPartners(secret),
+    enabled: Boolean(secret) && overviewQ.isSuccess,
+    placeholderData: keepPreviousData,
+  });
+
+  // Tab 6 Query: Governance Audit Logs
+  const govLogsQ = useQuery({
+    queryKey: ["admin-governance-logs", secret],
+    queryFn: () => adminListGovernanceLogs(secret, 100),
+    enabled: Boolean(secret) && overviewQ.isSuccess && activeTab === "govlog",
+    placeholderData: keepPreviousData,
+  });
+
   const invalidateAdminAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-stations"] });
@@ -968,7 +1096,92 @@ export function AdminDataPage() {
     void queryClient.invalidateQueries({ queryKey: ["admin-anomalies"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-ads"] });
     void queryClient.invalidateQueries({ queryKey: ["public-ads"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-governance-logs"] });
+    void queryClient.invalidateQueries({ queryKey: ["public-governance"] });
   };
+
+  // Partner Registry Mutations
+  const upsertPartnerMut = useMutation({
+    mutationFn: (draft: PartnerDraftForm) => {
+      const cleanDomain = draft.domain
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .replace(/[/?#].*$/, "");
+      if (!cleanDomain || !cleanDomain.includes(".")) {
+        throw new Error("请填写有效的合作站点域名（如 example.com）");
+      }
+      return adminUpsertPartner(secret, cleanDomain, {
+        tier: draft.tier,
+        affiliateEnabled: draft.affiliateEnabled,
+        affiliateParamName: draft.affiliateParamName.trim() || "aff",
+        affiliateCode: draft.affiliateCode.trim(),
+        affiliateUrl: draft.affiliateUrl.trim(),
+        supportsInvoice: draft.supportsInvoice,
+        supportsContract: draft.supportsContract,
+        supportsSla: draft.supportsSla,
+        note: draft.note.trim(),
+        notifiedTarget: draft.notifiedTarget,
+      });
+    },
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-governance-logs"] });
+      void queryClient.invalidateQueries({ queryKey: ["public-governance"] });
+      setPartnerDraft(createDefaultPartnerDraft());
+      setEditingPartnerDomain(null);
+      notify("ok", `已保存合作伙伴配置 ${res.item.domain} 并自动写入治理审计日志`);
+    },
+    onError: (err) => {
+      notify("err", err instanceof Error ? err.message : "保存合作站点失败");
+    },
+  });
+
+  const deletePartnerMut = useMutation({
+    mutationFn: (domain: string) => adminDeletePartner(secret, domain),
+    onSuccess: (_res, domain) => {
+      void queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-governance-logs"] });
+      void queryClient.invalidateQueries({ queryKey: ["public-governance"] });
+      if (editingPartnerDomain === domain) {
+        setEditingPartnerDomain(null);
+        setPartnerDraft(createDefaultPartnerDraft());
+      }
+      setConfirmDeletePartner(null);
+      notify("ok", `已删除合作登记 ${domain}`);
+    },
+    onError: (err) => {
+      notify("err", err instanceof Error ? err.message : "删除合作站点失败");
+    },
+  });
+
+  // Governance Audit Log Mutation
+  const createGovLogMut = useMutation({
+    mutationFn: () => {
+      const dom = govLogDomain.trim() || "*";
+      const reason = govLogReason.trim();
+      if (!reason) {
+        throw new Error("请填写清晰的治理原因与核查依据");
+      }
+      return adminCreateGovernanceLog(secret, {
+        action: govLogAction,
+        targetDomain: dom,
+        reason,
+        notifiedTarget: govLogNotified,
+      });
+    },
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ["admin-governance-logs"] });
+      void queryClient.invalidateQueries({ queryKey: ["public-governance"] });
+      setGovLogDomain("");
+      setGovLogReason("");
+      notify("ok", `已写入治理审计日志 ${res.item.id}（公开治理页将实时同步）`);
+    },
+    onError: (err) => {
+      notify("err", err instanceof Error ? err.message : "提交治理日志失败");
+    },
+  });
 
   const refreshAdsQueries = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin-ads"] });
@@ -1429,6 +1642,8 @@ export function AdminDataPage() {
   const activeAdCount = adSlots.filter((s) => s.isActive).length;
   const filteredAdSlots =
     adPlacementFilter === "all" ? adSlots : adSlots.filter((s) => s.placement === adPlacementFilter);
+  const partnerItems: PartnerEntry[] = partnersQ.data?.items ?? [];
+  const govLogItems: GovernanceLogEntry[] = govLogsQ.data?.items ?? [];
 
   return (
     <div className="space-y-5">
@@ -1577,6 +1792,35 @@ export function AdminDataPage() {
 
         <button
           type="button"
+          onClick={() => setActiveTab("partners")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "partners"
+              ? "bg-indigo-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <Handshake className="h-4 w-4" />
+          返佣与认证合作管理
+          <span className="rounded-full bg-black/10 px-1.5 py-0.2 text-[11px] tnum dark:bg-white/15">
+            {partnersQ.data ? partnerItems.length : "…"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("govlog")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "govlog"
+              ? "bg-slate-900 text-white shadow-xs dark:bg-blue-600"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <FileText className="h-4 w-4" />
+          治理审计日志
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("shield")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "shield"
@@ -1585,7 +1829,7 @@ export function AdminDataPage() {
           }`}
         >
           <ShieldCheck className="h-4 w-4" />
-          市场保护 & 订阅商务
+          市场保护 &amp; 订阅商务
         </button>
       </div>
 
@@ -2234,8 +2478,527 @@ export function AdminDataPage() {
         </div>
       )}
 
-      {/* ================= TAB 5: MARKET PRICE SHIELD & SUBSCRIPTION / INQUIRIES ================= */}
-      {activeTab === "shield" && <AdminPriceShieldTab secret={secret} />}
+      {/* ================= TAB 5: AFFILIATE & CERTIFIED PARTNERS ================= */}
+      {activeTab === "partners" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 text-xs leading-relaxed text-indigo-950 dark:border-indigo-900/60 dark:bg-indigo-950/25 dark:text-indigo-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold">
+                <Handshake className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                返佣与认证合作登记表（partner:registry:v1）
+              </div>
+              <Link href="/governance" className="font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
+                查看公开披露规则 →
+              </Link>
+            </div>
+            <p className="mt-1 text-[11.5px] text-indigo-900/85 dark:text-indigo-200/85">
+              登记的合作伙伴在前台透明标注「合作」或「可开票」以进入企业合规场景，<strong>严禁影响自然排序算法分</strong>。每次新增、修改或删除将自动写入治理审计日志。
+            </p>
+          </div>
+
+          {/* Add / Edit Partner Form */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              upsertPartnerMut.mutate(partnerDraft);
+            }}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {editingPartnerDomain ? `编辑合作伙伴：${editingPartnerDomain}` : "新增 / 更新返佣或商务认证合作站"}
+              </h3>
+              {editingPartnerDomain && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPartnerDomain(null);
+                    setPartnerDraft(createDefaultPartnerDraft());
+                  }}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  取消编辑并新建
+                </button>
+              )}
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  站点域名 (domain) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={partnerDraft.domain}
+                  disabled={Boolean(editingPartnerDomain)}
+                  onChange={(e) => setPartnerDraft({ ...partnerDraft, domain: e.target.value })}
+                  placeholder="如 api.example.com"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">合作层级 (tier)</label>
+                <select
+                  value={partnerDraft.tier}
+                  onChange={(e) =>
+                    setPartnerDraft({ ...partnerDraft, tier: e.target.value as PartnerRegistryTier })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                >
+                  <option value="certified">certified · 商务认证合作站</option>
+                  <option value="affiliate">affiliate · 返佣合作站</option>
+                  <option value="standard">standard · 常规登记</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  返佣参数名 (affiliateParamName)
+                </label>
+                <input
+                  type="text"
+                  value={partnerDraft.affiliateParamName}
+                  onChange={(e) => setPartnerDraft({ ...partnerDraft, affiliateParamName: e.target.value })}
+                  placeholder="aff"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  返佣代码 (affiliateCode)
+                </label>
+                <input
+                  type="text"
+                  value={partnerDraft.affiliateCode}
+                  onChange={(e) => setPartnerDraft({ ...partnerDraft, affiliateCode: e.target.value })}
+                  placeholder="如 relayprice"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3.5 text-xs lg:grid-cols-2">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  自定义同域返佣链接 (affiliateUrl · 可选，仅允许目标站同域/子域)
+                </label>
+                <input
+                  type="text"
+                  value={partnerDraft.affiliateUrl}
+                  onChange={(e) => setPartnerDraft({ ...partnerDraft, affiliateUrl: e.target.value })}
+                  placeholder="https://api.example.com/register?aff=relayprice"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  治理备注 / 变更原因 (note · 同步写入治理日志)
+                </label>
+                <input
+                  type="text"
+                  value={partnerDraft.note}
+                  onChange={(e) => setPartnerDraft({ ...partnerDraft, note: e.target.value })}
+                  placeholder="例如：完成营业执照与专票资质核验 / 绑定返佣链接"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={partnerDraft.affiliateEnabled}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, affiliateEnabled: e.target.checked })}
+                    className="h-4 w-4 accent-indigo-600"
+                  />
+                  启用返佣外跳 (affiliateEnabled)
+                </label>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                  <input
+                    type="checkbox"
+                    checked={partnerDraft.supportsInvoice}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, supportsInvoice: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  支持开票 (supportsInvoice)
+                </label>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={partnerDraft.supportsContract}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, supportsContract: e.target.checked })}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  支持书面合同 (supportsContract)
+                </label>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={partnerDraft.supportsSla}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, supportsSla: e.target.checked })}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  书面 SLA 文档 (supportsSla)
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={partnerDraft.notifiedTarget}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, notifiedTarget: e.target.checked })}
+                    className="h-4 w-4 accent-slate-600"
+                  />
+                  日志标记已通知站方
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={upsertPartnerMut.isPending}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {upsertPartnerMut.isPending ? "保存中…" : editingPartnerDomain ? "更新合作配置" : "保存合作站"}
+              </button>
+            </div>
+          </form>
+
+          {/* Partners List Table */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            {partnersQ.isLoading ? (
+              <div className="py-12 text-center text-xs text-slate-400">正在加载合作站点名录…</div>
+            ) : partnersQ.isError ? (
+              <div className="py-12 text-center text-xs text-rose-600 dark:text-rose-400">
+                加载合作名录失败：{partnersQ.error instanceof Error ? partnersQ.error.message : "请求异常"}
+              </div>
+            ) : partnerItems.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500">
+                暂未登记返佣或商务认证合作站，可通过上方表单新增。
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-[11.5px] font-bold text-slate-500 dark:border-slate-800 dark:bg-slate-950/50">
+                      <th className="py-2.5 pl-4 pr-3 whitespace-nowrap">域名 / 层级</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">返佣配置</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">企业合规资质</th>
+                      <th className="px-3 py-2.5">备注</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">更新时间</th>
+                      <th className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {partnerItems.map((p) => (
+                      <tr key={p.domain} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                        <td className="py-3 pl-4 pr-3 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-900 dark:text-white">{p.domain}</div>
+                          <span
+                            className={`mt-1 inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                              p.tier === "certified"
+                                ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                : p.tier === "affiliate"
+                                  ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
+                          >
+                            {p.tier}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <div className="font-semibold text-slate-800 dark:text-slate-200">
+                            {p.affiliateEnabled ? "已启用" : "已关闭"}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-slate-500">
+                            {p.affiliateCode ? `?${p.affiliateParamName}=${p.affiliateCode}` : "无参数"}
+                          </div>
+                          {p.affiliateUrl && (
+                            <div className="max-w-[200px] truncate font-mono text-[10.5px] text-blue-600 dark:text-blue-400">
+                              {p.affiliateUrl}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <div className="flex flex-wrap gap-1">
+                            {p.supportsInvoice && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                可开票
+                              </span>
+                            )}
+                            {p.supportsContract && (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                                合同
+                              </span>
+                            )}
+                            {p.supportsSla && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                SLA
+                              </span>
+                            )}
+                            {!p.supportsInvoice && !p.supportsContract && !p.supportsSla && (
+                              <span className="text-slate-400">未登记</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-slate-600 dark:text-slate-300">{p.note || "—"}</td>
+                        <td className="px-3 py-3 font-mono text-[11px] whitespace-nowrap text-slate-400">
+                          {p.updatedAt ? p.updatedAt.slice(0, 16).replace("T", " ") : "—"}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPartnerDomain(p.domain);
+                                setPartnerDraft(partnerToDraft(p));
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300"
+                            >
+                              <Edit3 className="h-3 w-3" /> 编辑
+                            </button>
+                            {confirmDeletePartner === p.domain ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={deletePartnerMut.isPending}
+                                  onClick={() => deletePartnerMut.mutate(p.domain)}
+                                  className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                  确认删除
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePartner(null)}
+                                  className="rounded-lg border border-slate-200 px-2 py-1.5 text-[11.5px] text-slate-500 dark:border-slate-700"
+                                >
+                                  取消
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePartner(p.domain)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[11.5px] font-semibold text-rose-700 hover:bg-rose-600 hover:text-white dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                              >
+                                <Trash2 className="h-3 w-3" /> 删除
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 6: GOVERNANCE AUDIT LOGS ================= */}
+      {activeTab === "govlog" && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createGovLogMut.mutate();
+            }}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  手动登记治理审计记录（同步公开至 /governance）
+                </h3>
+                <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+                  站长申诉结案、手工黑名单变更或重大治理公告请在此留痕；切勿写入用户隐私或未脱敏密钥。
+                </p>
+              </div>
+              <Link
+                href="/governance"
+                className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                预览公开治理页 →
+              </Link>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">治理操作 (action)</label>
+                <select
+                  value={govLogAction}
+                  onChange={(e) => setGovLogAction(e.target.value as GovernanceLogAction)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                >
+                  {GOVERNANCE_LOG_ACTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  目标域名 (targetDomain，全站填 *)
+                </label>
+                <input
+                  type="text"
+                  value={govLogDomain}
+                  onChange={(e) => setGovLogDomain(e.target.value)}
+                  placeholder="如 example.com 或 *"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <label className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3 py-2 font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                  <span>已通知目标站方 (notifiedTarget)</span>
+                  <input
+                    type="checkbox"
+                    checked={govLogNotified}
+                    onChange={(e) => setGovLogNotified(e.target.checked)}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-3 text-xs">
+              <label className="block font-bold text-slate-700 dark:text-slate-200">
+                治理原因与复核结论 (reason) <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={2}
+                required
+                value={govLogReason}
+                onChange={(e) => setGovLogReason(e.target.value)}
+                placeholder="例如：收到站长邮件申诉并复测公开价格接口，确认原分组解析误差已修复并解除预警。"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+
+            <div className="mt-3 flex justify-end">
+              <button
+                type="submit"
+                disabled={createGovLogMut.isPending}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {createGovLogMut.isPending ? "写入中…" : "提交治理审计日志"}
+              </button>
+            </div>
+          </form>
+
+          {/* Governance Log List */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                最近治理审计日志（共 {govLogItems.length} 条）
+              </span>
+              <button
+                type="button"
+                onClick={() => void govLogsQ.refetch()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11.5px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+              >
+                <RefreshCw className={`h-3 w-3 ${govLogsQ.isFetching ? "animate-spin" : ""}`} />
+                刷新日志
+              </button>
+            </div>
+
+            {govLogsQ.isLoading ? (
+              <div className="py-12 text-center text-xs text-slate-400">正在加载治理审计日志…</div>
+            ) : govLogsQ.isError ? (
+              <div className="py-12 text-center text-xs text-rose-600 dark:text-rose-400">
+                加载治理日志失败：{govLogsQ.error instanceof Error ? govLogsQ.error.message : "请求异常"}
+              </div>
+            ) : govLogItems.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500">暂无治理审计日志。</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-[11.5px] font-bold text-slate-500 dark:border-slate-800 dark:bg-slate-950/50">
+                      <th className="py-2.5 pl-4 pr-3 whitespace-nowrap">时间</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">操作</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">目标域名</th>
+                      <th className="px-3 py-2.5">原因与依据</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">已通知</th>
+                      <th className="py-2.5 pl-3 pr-4 whitespace-nowrap">操作人</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {govLogItems.map((log) => {
+                      const actionMeta = GOVERNANCE_LOG_ACTIONS.find((a) => a.value === log.action);
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                          <td className="py-2.5 pl-4 pr-3 font-mono text-[11px] whitespace-nowrap text-slate-500">
+                            {log.createdAt.slice(0, 19).replace("T", " ")}
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${
+                                actionMeta?.badgeCls ?? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              }`}
+                            >
+                              {actionMeta?.label ?? log.action}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap text-slate-900 dark:text-white">
+                            {log.targetDomain}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">{log.reason}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            {log.notifiedTarget ? (
+                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">是</span>
+                            ) : (
+                              <span className="text-slate-400">否</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pl-3 pr-4 font-mono text-[11px] whitespace-nowrap text-slate-500">
+                            {log.actor}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 7: MARKET PRICE SHIELD & SUBSCRIPTION / INQUIRIES ================= */}
+      {activeTab === "shield" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-blue-200/85 bg-blue-50/60 p-4 text-xs leading-relaxed text-blue-950 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-blue-900 dark:text-blue-200">
+                <Info className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                治理宪章生效提示：默认仅对黑名单（blacklistDomains）执行硬屏蔽
+              </div>
+              <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+                查看 /governance 宪章 →
+              </Link>
+            </div>
+            <p className="mt-1.5 text-[12px]">
+              依据公开治理宪章「竞争性低价本身不构成屏蔽理由」，默认策略中{" "}
+              <code className="rounded bg-white/80 px-1 py-0.5 font-mono dark:bg-slate-900">benchmarkEnabled</code> 与{" "}
+              <code className="rounded bg-white/80 px-1 py-0.5 font-mono dark:bg-slate-900">marketFloorEnabled</code>{" "}
+              均为<strong>关闭状态</strong>；价格异常与极低价风险现通过公开透明的{" "}
+              <code className="rounded bg-white/80 px-1 py-0.5 font-mono dark:bg-slate-900">priceZone</code>{" "}
+              分区标签、场景预过滤与外跳风险确认页处理。任何策略修改将自动写入公开治理审计日志。
+            </p>
+          </div>
+          <AdminPriceShieldTab secret={secret} />
+        </div>
+      )}
 
       {/* ================= TAB 4: COMMERCIAL AD SLOTS MANAGEMENT ================= */}
       {activeTab === "ads" && (

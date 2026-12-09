@@ -1,7 +1,11 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "./env.js";
-import { invalidatePriceShieldCache } from "./lib/price-shield.js";
+import {
+  DEFAULT_PRICE_SHIELD_POLICY,
+  PRICE_SHIELD_KV_KEY,
+  invalidatePriceShieldCache,
+} from "./lib/price-shield.js";
 import { resetSnapshotCacheForTests } from "./lib/snapshot.js";
 import {
   TELEMETRY_SITE_KV_PREFIX,
@@ -568,7 +572,13 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
 
   it("6) accurately aggregates passRatePct, medianTtftMs, toolPassRatePct, cacheHitRatePct, deduplicates 15m spam, and enforces auth & price-shield", async () => {
     const app = buildTestApp();
-    const { kv, store } = createMemoryKv();
+    const { kv, store } = createMemoryKv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify({
+        ...DEFAULT_PRICE_SHIELD_POLICY,
+        marketFloorEnabled: true,
+        benchmarkEnabled: true,
+      }),
+    });
     const env = buildTestEnv(kv);
 
     const u1 = await seedUser(store, { username: "u1@example.com", tokenChar: "q", ageDays: 40 });

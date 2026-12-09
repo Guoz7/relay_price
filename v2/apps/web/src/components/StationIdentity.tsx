@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Link } from "wouter";
-import { stationMonogram } from "@relay/shared";
+import { isSelfOperatedDomain, stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
 import { appStore } from "../lib/store";
 
@@ -107,11 +107,17 @@ interface Props {
   groupCount?: number;
   hasCaveatGroups?: boolean;
   hasFree?: boolean;
+  isSelfOperated?: boolean;
+  isAffiliatePartner?: boolean;
+  supportsInvoice?: boolean;
   compact?: boolean;
   domainSuffix?: ReactNode;
 }
 
 const MASKED_SHIELD_TITLE = "域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址";
+const SELF_OPERATED_TITLE = "RelayPrice 平台自营服务 · 自然排序与第三方完全同权，零算法加权";
+const AFFILIATE_PARTNER_TITLE = "该站与平台存在返佣或认证合作，不影响基础排名算法";
+const SUPPORTS_INVOICE_TITLE = "已登记支持企业对公采购与增值税发票开具";
 
 export function StationIdentity({
   domain,
@@ -123,6 +129,9 @@ export function StationIdentity({
   groupCount,
   hasCaveatGroups,
   hasFree = false,
+  isSelfOperated = false,
+  isAffiliatePartner = false,
+  supportsInvoice = false,
   compact = false,
   domainSuffix,
 }: Props) {
@@ -131,9 +140,15 @@ export function StationIdentity({
     ? `/s/${encodeURIComponent(siteToken)}`
     : `/site/${encodeURIComponent(domain)}`;
   const masked = isMaskedDomain(domain);
+  const selfOperated = Boolean(isSelfOperated || isSelfOperatedDomain(domain));
+  const affiliate = !selfOperated && Boolean(isAffiliatePartner);
+  const invoice = Boolean(supportsInvoice);
 
   const metaTipParts = [domain];
   if (masked) metaTipParts.push(MASKED_SHIELD_TITLE);
+  if (selfOperated) metaTipParts.push(SELF_OPERATED_TITLE);
+  else if (affiliate) metaTipParts.push(AFFILIATE_PARTNER_TITLE);
+  if (invoice) metaTipParts.push(SUPPORTS_INVOICE_TITLE);
   if (groupCount != null && groupCount > 0) metaTipParts.push(`共 ${groupCount} 个渠道分组`);
   if (hasCaveatGroups) metaTipParts.push("含低价特惠或非常规渠道，下单前建议核对所选分组");
 
@@ -146,12 +161,12 @@ export function StationIdentity({
           {stationMonogram(name, domain)}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+          <div className="flex items-center gap-1 flex-nowrap min-w-0">
             {!siteToken && masked ? (
               <button
                 type="button"
                 onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
-                className="truncate text-left text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                className="min-w-0 truncate text-left text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
                 title={`${name || domain}（登录后查看完整档案）`}
               >
                 {name || domain}
@@ -159,11 +174,27 @@ export function StationIdentity({
             ) : (
               <Link
                 href={detailHref}
-                className="truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                className="min-w-0 truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
                 title={name || domain}
               >
                 {name || domain}
               </Link>
+            )}
+            {selfOperated && (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10px] font-semibold leading-none text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
+                title={SELF_OPERATED_TITLE}
+              >
+                平台自营
+              </span>
+            )}
+            {affiliate && (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50/90 px-1 py-[2px] text-[10px] font-medium leading-none text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+                title={AFFILIATE_PARTNER_TITLE}
+              >
+                合作
+              </span>
             )}
             <span
               className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-medium leading-none tnum ${RATING_BADGE_STYLE[rating.tone]}`}
@@ -175,7 +206,7 @@ export function StationIdentity({
                   ? `★${rating.stars.toFixed(1)} 实测`
                   : `★${rating.stars.toFixed(1)}`}
             </span>
-            {hasFree && (
+            {hasFree && !selfOperated && (
               <span
                 className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[2px] text-[10px] font-semibold leading-none text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
                 title="支持 0 元免费模型或注册体验金，建议先免费试跑"
@@ -196,6 +227,22 @@ export function StationIdentity({
                 aria-label={MASKED_SHIELD_TITLE}
               >
                 <ShieldCheck className="h-3 w-3" />
+              </span>
+            )}
+            {invoice && (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-teal-50 px-1 py-[1px] text-[9.5px] font-medium leading-tight text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
+                title={SUPPORTS_INVOICE_TITLE}
+              >
+                可开票
+              </span>
+            )}
+            {hasFree && selfOperated && (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[1px] text-[9.5px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
+                title="支持 0 元免费模型或注册体验金，建议先免费试跑"
+              >
+                免
               </span>
             )}
             {domainSuffix}
@@ -229,6 +276,30 @@ export function StationIdentity({
             >
               {name || domain}
             </Link>
+          )}
+          {selfOperated && (
+            <span
+              className="inline-flex items-center whitespace-nowrap rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
+              title={SELF_OPERATED_TITLE}
+            >
+              平台自营
+            </span>
+          )}
+          {affiliate && (
+            <span
+              className="inline-flex items-center whitespace-nowrap rounded-md bg-amber-50/90 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+              title={AFFILIATE_PARTNER_TITLE}
+            >
+              合作
+            </span>
+          )}
+          {invoice && (
+            <span
+              className="inline-flex items-center whitespace-nowrap rounded-md bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
+              title={SUPPORTS_INVOICE_TITLE}
+            >
+              可开票
+            </span>
           )}
           <span
             className={`inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11.5px] font-medium tnum ${RATING_BADGE_STYLE[rating.tone]}`}
