@@ -1,5 +1,5 @@
 {
- "station_count": 468,
+ "station_count": 470,
  "stations": {
   "051420.xyz": {
    "collected_at": "2026-12-04T10:43:47+00:00",
@@ -14350,6 +14350,97 @@
      "name": "Claude官Key",
      "platform": "anthropic",
      "ratio": 6.0
+    }
+   ],
+   "model_count": 0,
+   "models": [],
+   "source": "authenticated_sub2api_v1_models",
+   "system": "sub2api"
+  },
+  "confire.online": {
+   "collected_at": "2026-12-09T19:10:45+00:00",
+   "domain": "confire.online",
+   "families": [],
+   "groups": [
+    {
+     "name": "GPT PRO 50X ultra fast8倍速分组 0.45",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
+     "name": "GPT VIP分组 0.35x",
+     "platform": "openai",
+     "ratio": 0.35
+    },
+    {
+     "name": "GPT 满血正价PRO 0.26x",
+     "platform": "openai",
+     "ratio": 0.26
+    },
+    {
+     "name": "GPT混合分组 0.145x",
+     "platform": "openai",
+     "ratio": 0.145
+    },
+    {
+     "name": "GPT特惠分组0.095",
+     "platform": "openai",
+     "ratio": 0.095
+    },
+    {
+     "name": "图片与视频生成分组-只能接入画图工具与画布!!!",
+     "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "【国产之光】国产模型大全 0.45x",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
+     "name": "Anthropic  低价分组1M上下文  缓存高 0.16x",
+     "platform": "anthropic",
+     "ratio": 0.16
+    },
+    {
+     "name": "claude aws 分组缓存99% 0.3x",
+     "platform": "anthropic",
+     "ratio": 0.3
+    },
+    {
+     "name": "claude 毛子渠道 注意数据安全 1.1x",
+     "platform": "anthropic",
+     "ratio": 1.1
+    },
+    {
+     "name": "ccmax神秘渠道99缓0注入1.4x",
+     "platform": "anthropic",
+     "ratio": 1.4
+    },
+    {
+     "name": "CCMAX 满血版本（不限制客户端） 1.8X",
+     "platform": "anthropic",
+     "ratio": 1.8
+    },
+    {
+     "name": "claude-0注入分组2.6x",
+     "platform": "anthropic",
+     "ratio": 2.6
+    },
+    {
+     "name": "gemini按次AI STUDIO",
+     "platform": "gemini",
+     "ratio": 1.0
+    },
+    {
+     "name": "Gemini分组 【 缓存率90%，推荐使用】 1x",
+     "platform": "gemini",
+     "ratio": 1.0
+    },
+    {
+     "name": "grok heavy订阅号池 0.3x",
+     "platform": "grok",
+     "ratio": 0.3
     }
    ],
    "model_count": 0,
@@ -30270,6 +30361,97 @@
    "source": "authenticated_sub2api_v1_models",
    "system": "sub2api"
   },
+  "usegoodai.com": {
+   "collected_at": "2026-12-09T19:10:42+00:00",
+   "domain": "usegoodai.com",
+   "families": [],
+   "groups": [
+    {
+     "name": "GPT PRO 50X ultra fast8倍速分组 0.45",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
+     "name": "GPT VIP分组 0.35x",
+     "platform": "openai",
+     "ratio": 0.35
+    },
+    {
+     "name": "GPT 满血正价PRO 0.26x",
+     "platform": "openai",
+     "ratio": 0.26
+    },
+    {
+     "name": "GPT混合分组 0.145x",
+     "platform": "openai",
+     "ratio": 0.145
+    },
+    {
+     "name": "GPT特惠分组0.095",
+     "platform": "openai",
+     "ratio": 0.095
+    },
+    {
+     "name": "图片与视频生成分组-只能接入画图工具与画布!!!",
+     "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "【国产之光】国产模型大全 0.45x",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
+     "name": "Anthropic  低价分组1M上下文  缓存高 0.16x",
+     "platform": "anthropic",
+     "ratio": 0.16
+    },
+    {
+     "name": "claude aws 分组缓存99% 0.3x",
+     "platform": "anthropic",
+     "ratio": 0.3
+    },
+    {
+     "name": "claude 毛子渠道 注意数据安全 1.1x",
+     "platform": "anthropic",
+     "ratio": 1.1
+    },
+    {
+     "name": "ccmax神秘渠道99缓0注入1.4x",
+     "platform": "anthropic",
+     "ratio": 1.4
+    },
+    {
+     "name": "CCMAX 满血版本（不限制客户端） 1.8X",
+     "platform": "anthropic",
+     "ratio": 1.8
+    },
+    {
+     "name": "claude-0注入分组2.6x",
+     "platform": "anthropic",
+     "ratio": 2.6
+    },
+    {
+     "name": "gemini按次AI STUDIO",
+     "platform": "gemini",
+     "ratio": 1.0
+    },
+    {
+     "name": "Gemini分组 【 缓存率90%，推荐使用】 1x",
+     "platform": "gemini",
+     "ratio": 1.0
+    },
+    {
+     "name": "grok heavy订阅号池 0.3x",
+     "platform": "grok",
+     "ratio": 0.3
+    }
+   ],
+   "model_count": 0,
+   "models": [],
+   "source": "authenticated_sub2api_v1_models",
+   "system": "sub2api"
+  },
   "vai666.com": {
    "collected_at": "2026-12-04T08:30:03+00:00",
    "domain": "vai666.com",
@@ -34635,5 +34817,5 @@
    "system": "sub2api"
   }
  },
- "updated_at": "2026-12-04T20:45:10+00:00"
+ "updated_at": "2026-12-09T19:10:53+00:00"
 }
