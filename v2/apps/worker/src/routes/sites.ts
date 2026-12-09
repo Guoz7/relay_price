@@ -4,7 +4,11 @@ import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
 import { authRequiredJson, encodeSiteToken, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
 import {
+  type CoreSnapshot,
+  type SnapStation,
+  getSnapshotStationByDomain,
   isD1QuotaError,
+  loadCoreSnapshot,
   querySiteDetailFromSnapshot,
   querySiteHistoryFromSnapshot,
   querySiteQuotesFromSnapshot,
@@ -423,12 +427,200 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
   });
 });
 
+const FREE_PRICE_DAYS_LIMIT = 3;
+const PRO_PRICE_DAYS_LIMIT = 90;
+const FREE_HEALTH_DAYS_LIMIT = 1;
+const PRO_HEALTH_DAYS_LIMIT = 30;
+const FREE_VERIF_LIMIT = 1;
+const PRO_VERIF_LIMIT = 20;
+
+interface HistoryPricePoint {
+  day: string;
+  price: number;
+}
+
+interface HistoryPriceSeries {
+  modelSlug: string;
+  label: string;
+  points: HistoryPricePoint[];
+}
+
+interface HistoryHealthPoint {
+  day: string;
+  uptimePct: number | null;
+  p50Ms: number | null;
+  p90Ms: number | null;
+  checksOk: number;
+  checksTotal: number;
+}
+
+interface HistoryVerificationItem {
+  tier: string;
+  verdict: string;
+  modelSlug: string;
+  uptime24h: number | null;
+  ttftMs: number | null;
+  tps: number | null;
+  cacheHitRate: number | null;
+  iqPassed: number | null;
+  iqTotal: number | null;
+  sourceName: string | null;
+  summary: string | null;
+  verifiedAt: string;
+}
+
+interface HistoryEntitlement {
+  tier: "free" | "pro";
+  isSubscriber: boolean;
+  priceDaysLimit: number;
+  healthDaysLimit: number;
+  verifLimit: number;
+  hiddenPricePoints: number;
+  hiddenHealthDays: number;
+  hiddenVerifications: number;
+}
+
+function synthesizeHealthSeriesFromSnapshot(
+  st: SnapStation | null,
+  fallbackIso?: string,
+): HistoryHealthPoint[] {
+  if (!st) return [];
+  const tail = (st.hbStrip || "").trim().slice(-PRO_HEALTH_DAYS_LIMIT);
+  if (!tail) return [];
+
+  const parsedAnchor =
+    Date.parse(st.fetchedAt || "") ||
+    Date.parse(st.updatedAt || "") ||
+    Date.parse(fallbackIso || "");
+  const anchorDate = new Date(Number.isFinite(parsedAnchor) && parsedAnchor > 0 ? parsedAnchor : Date.now());
+  const anchorMidnightMs = Date.UTC(
+    anchorDate.getUTCFullYear(),
+    anchorDate.getUTCMonth(),
+    anchorDate.getUTCDate(),
+  );
+
+  const out: HistoryHealthPoint[] = [];
+  for (let i = 0; i < tail.length; i++) {
+    const ch = (tail[i] ?? "").toLowerCase();
+    if (!ch || ch === "." || !ch.trim()) continue;
+    const daysAgo = tail.length - 1 - i;
+    const day = new Date(anchorMidnightMs - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    if (ch === "o" || ch === "l" || ch === "1") {
+      out.push({
+        day,
+        uptimePct: 100,
+        p50Ms: st.medianMs ?? null,
+        p90Ms: st.p90Ms ?? null,
+        checksOk: 1,
+        checksTotal: 1,
+      });
+    } else if (ch === "s") {
+      out.push({
+        day,
+        uptimePct: 95,
+        p50Ms: st.p90Ms ?? (st.medianMs != null ? Math.round(st.medianMs * 1.5) : null),
+        p90Ms: st.p90Ms ?? null,
+        checksOk: 19,
+        checksTotal: 20,
+      });
+    } else {
+      out.push({
+        day,
+        uptimePct: 0,
+        p50Ms: null,
+        p90Ms: null,
+        checksOk: 0,
+        checksTotal: 1,
+      });
+    }
+  }
+  return out;
+}
+
+function extractSnapshotVerifications(core: CoreSnapshot | null, domain: string): HistoryVerificationItem[] {
+  if (!core?.verifications) return [];
+  const lower = domain.toLowerCase();
+  const tuples =
+    core.verifications[domain] ??
+    core.verifications[lower] ??
+    Object.entries(core.verifications).find(([k]) => k.toLowerCase() === lower)?.[1] ??
+    [];
+  return tuples.map((v) => ({
+    tier: v[0],
+    verdict: v[1],
+    modelSlug: v[2],
+    uptime24h: v[3] != null ? Number(v[3]) : null,
+    ttftMs: v[4] != null ? Number(v[4]) : null,
+    tps: v[5] != null ? Number(v[5]) : null,
+    cacheHitRate: v[6] != null ? Number(v[6]) : null,
+    iqPassed: v[7] != null ? Number(v[7]) : null,
+    iqTotal: v[8] != null ? Number(v[8]) : null,
+    sourceName: v[9] ?? null,
+    summary: v[10] ?? null,
+    verifiedAt: v[12],
+  }));
+}
+
+function applyHistoryEntitlement(
+  raw: {
+    priceSeries: HistoryPriceSeries[];
+    healthSeries: HistoryHealthPoint[];
+    verifications: HistoryVerificationItem[];
+  },
+  isSubscriber: boolean,
+): {
+  priceSeries: HistoryPriceSeries[];
+  healthSeries: HistoryHealthPoint[];
+  verifications: HistoryVerificationItem[];
+  entitlement: HistoryEntitlement;
+} {
+  const priceDaysLimit = isSubscriber ? PRO_PRICE_DAYS_LIMIT : FREE_PRICE_DAYS_LIMIT;
+  const healthDaysLimit = isSubscriber ? PRO_HEALTH_DAYS_LIMIT : FREE_HEALTH_DAYS_LIMIT;
+  const verifLimit = isSubscriber ? PRO_VERIF_LIMIT : FREE_VERIF_LIMIT;
+
+  let hiddenPricePoints = 0;
+  const priceSeries = raw.priceSeries.map((series) => {
+    const sorted = [...series.points].sort((a, b) => a.day.localeCompare(b.day));
+    const sliced = sorted.slice(-priceDaysLimit);
+    const proVisible = Math.min(sorted.length, PRO_PRICE_DAYS_LIMIT);
+    hiddenPricePoints += isSubscriber ? 0 : Math.max(0, proVisible - sliced.length);
+    return { ...series, points: sliced };
+  });
+
+  const sortedHealth = [...raw.healthSeries].sort((a, b) => a.day.localeCompare(b.day));
+  const healthSeries = sortedHealth.slice(-healthDaysLimit);
+  const proVisibleHealth = Math.min(sortedHealth.length, PRO_HEALTH_DAYS_LIMIT);
+  const hiddenHealthDays = isSubscriber ? 0 : Math.max(0, proVisibleHealth - healthSeries.length);
+
+  const sortedVerifs = [...raw.verifications].sort((a, b) => b.verifiedAt.localeCompare(a.verifiedAt));
+  const verifications = sortedVerifs.slice(0, verifLimit);
+  const proVisibleVerifs = Math.min(sortedVerifs.length, PRO_VERIF_LIMIT);
+  const hiddenVerifications = isSubscriber ? 0 : Math.max(0, proVisibleVerifs - verifications.length);
+
+  return {
+    priceSeries,
+    healthSeries,
+    verifications,
+    entitlement: {
+      tier: isSubscriber ? "pro" : "free",
+      isSubscriber,
+      priceDaysLimit,
+      healthDaysLimit,
+      verifLimit,
+      hiddenPricePoints,
+      hiddenHealthDays,
+      hiddenVerifications,
+    },
+  };
+}
+
 siteRoutes.get("/sites/:domain/history", async (c) => {
   if (!(await isAuthenticatedUser(c))) {
     return authRequiredJson(c, "查看站点历史走势与同行对比需先登录账号");
   }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
+    c.header("Cache-Control", "private, no-store");
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   const shieldCtx = await resolveShieldContext(c);
@@ -438,10 +630,10 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
       return priceShieldedJson(c, shieldCtx.policy);
     }
   }
-  return cachedJson(c, 300, 3600, async () => {
-    try {
-      const db = c.env.DB;
-    const [phRes, peersRes, changesRes] = await Promise.all([
+
+  try {
+    const db = c.env.DB;
+    const [phRes, peersRes, changesRes, healthRes, verifRes] = await Promise.all([
       db
         .prepare(
           `SELECT h.model_slug, m.display_name, h.day_utc, h.input_cny
@@ -472,16 +664,91 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
         )
         .bind(dom)
         .all(),
+      db
+        .prepare(
+          `SELECT day_utc, checks_ok, checks_total, p50_ms, p90_ms
+           FROM station_daily_health
+           WHERE station_domain = ?
+           ORDER BY day_utc DESC LIMIT 30`,
+        )
+        .bind(dom)
+        .all<{
+          day_utc: string;
+          checks_ok: number;
+          checks_total: number;
+          p50_ms: number | null;
+          p90_ms: number | null;
+        }>(),
+      db
+        .prepare(
+          `SELECT tier, verdict, model_slug, uptime_24h, ttft_ms, tps,
+                  cache_hit_rate, iq_passed, iq_total, source_name, summary, verified_at
+           FROM verifications
+           WHERE station_domain = ?
+           ORDER BY verified_at DESC LIMIT 20`,
+        )
+        .bind(dom)
+        .all<{
+          tier: string;
+          verdict: string;
+          model_slug: string;
+          uptime_24h: number | null;
+          ttft_ms: number | null;
+          tps: number | null;
+          cache_hit_rate: number | null;
+          iq_passed: number | null;
+          iq_total: number | null;
+          source_name: string | null;
+          summary: string | null;
+          verified_at: string;
+        }>(),
     ]);
 
     // Group price history by model
-    const byModel: Record<string, { modelSlug: string; label: string; points: Array<{ day: string; price: number }> }> = {};
+    const byModel: Record<string, HistoryPriceSeries> = {};
     for (const r of phRes.results ?? []) {
       if (!byModel[r.model_slug]) {
         byModel[r.model_slug] = { modelSlug: r.model_slug, label: r.display_name || r.model_slug, points: [] };
       }
       byModel[r.model_slug]!.points.push({ day: r.day_utc, price: r.input_cny });
     }
+
+    const rawHealth: HistoryHealthPoint[] = (healthRes.results ?? []).map((d) => {
+      const checksOk = Number(d.checks_ok ?? 0);
+      const checksTotal = Number(d.checks_total ?? 0);
+      return {
+        day: d.day_utc,
+        uptimePct: checksTotal > 0 ? Math.round((checksOk / checksTotal) * 1000) / 10 : null,
+        p50Ms: d.p50_ms != null ? Number(d.p50_ms) : null,
+        p90Ms: d.p90_ms != null ? Number(d.p90_ms) : null,
+        checksOk,
+        checksTotal,
+      };
+    });
+
+    const rawVerifs: HistoryVerificationItem[] = (verifRes.results ?? []).map((v) => ({
+      tier: v.tier,
+      verdict: v.verdict,
+      modelSlug: v.model_slug,
+      uptime24h: v.uptime_24h != null ? Number(v.uptime_24h) : null,
+      ttftMs: v.ttft_ms != null ? Number(v.ttft_ms) : null,
+      tps: v.tps != null ? Number(v.tps) : null,
+      cacheHitRate: v.cache_hit_rate != null ? Number(v.cache_hit_rate) : null,
+      iqPassed: v.iq_passed != null ? Number(v.iq_passed) : null,
+      iqTotal: v.iq_total != null ? Number(v.iq_total) : null,
+      sourceName: v.source_name ?? null,
+      summary: v.summary ?? null,
+      verifiedAt: v.verified_at,
+    }));
+
+    const entitled = applyHistoryEntitlement(
+      {
+        priceSeries: Object.values(byModel),
+        healthSeries: rawHealth,
+        verifications: rawVerifs,
+      },
+      shieldCtx.isSubscriber,
+    );
 
     const [siteToken, maskedPeers] = await Promise.all([
       encodeSiteToken(dom, c.env),
@@ -497,22 +764,51 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
       ),
     ]);
 
-    return {
+    c.header("Cache-Control", "private, no-store");
+    return c.json({
       ok: true as const,
       domain: maskDomain(dom),
       siteToken,
-      priceSeries: Object.values(byModel),
+      priceSeries: entitled.priceSeries,
+      healthSeries: entitled.healthSeries,
+      verifications: entitled.verifications,
+      entitlement: entitled.entitlement,
       peers: maskedPeers,
       recentChanges: changesRes.results ?? [],
-    };
-    } catch (err) {
-      if (isD1QuotaError(err)) {
-        const snapHist = await querySiteHistoryFromSnapshot(c.env, dom);
-        if (snapHist) return snapHist;
+    });
+  } catch (err) {
+    if (isD1QuotaError(err)) {
+      const [snapHist, snapStation, coreSnap] = await Promise.all([
+        querySiteHistoryFromSnapshot(c.env, dom),
+        getSnapshotStationByDomain(c.env, dom),
+        loadCoreSnapshot(c.env),
+      ]);
+      if (snapHist) {
+        const rawPriceSeries = Array.isArray(snapHist.priceSeries)
+          ? (snapHist.priceSeries as HistoryPriceSeries[])
+          : [];
+        const rawHealth = synthesizeHealthSeriesFromSnapshot(snapStation, coreSnap?.updatedAt);
+        const rawVerifs = extractSnapshotVerifications(coreSnap, dom);
+        const entitled = applyHistoryEntitlement(
+          {
+            priceSeries: rawPriceSeries,
+            healthSeries: rawHealth,
+            verifications: rawVerifs,
+          },
+          shieldCtx.isSubscriber,
+        );
+        c.header("Cache-Control", "private, no-store");
+        return c.json({
+          ...snapHist,
+          priceSeries: entitled.priceSeries,
+          healthSeries: entitled.healthSeries,
+          verifications: entitled.verifications,
+          entitlement: entitled.entitlement,
+        });
       }
-      throw err;
     }
-  });
+    throw err;
+  }
 });
 
 siteRoutes.get("/sites/:domain/reviews", async (c) => {

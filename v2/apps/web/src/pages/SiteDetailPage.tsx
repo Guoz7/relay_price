@@ -40,6 +40,9 @@ import {
   type RevealSiteResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { SiteCommunityTelemetryCard } from "../components/SiteCommunityTelemetryCard";
+import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
+import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
 
 const PAY_METHOD_ZH: Record<string, string> = {
   alipay: "支付宝",
@@ -891,6 +894,12 @@ export function SiteDetailPage() {
         </section>
       </div>
 
+      {/* L2 Crowdsourced Community Telemetry + L0 Cross-Check */}
+      <SiteCommunityTelemetryCard domainParam={siteId} />
+
+      {/* P0-2 Private R2 Authenticated Web Snapshot Archive (Pro Perk) */}
+      <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
+
       {/* Primary Beginner Onboarding Section (Default Expanded right below Hero Overview!) */}
       <section className="rounded-2xl border border-blue-200/80 bg-gradient-to-br from-blue-50/50 via-white to-white p-5 shadow-xs dark:border-blue-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1250,6 +1259,8 @@ export function SiteDetailPage() {
             {historyQ.isLoading && <div className="py-8 text-center text-xs text-slate-400">加载历史走势与同行对比…</div>}
             {historyQ.data && (
               <>
+                <SiteHistoryCharts history={historyQ.data} />
+
                 <div>
                   <h3 className="text-sm font-bold">同级别同行横向对比</h3>
                   <div className="mt-2 overflow-x-auto">
@@ -1297,31 +1308,6 @@ export function SiteDetailPage() {
                     </table>
                   </div>
                 </div>
-
-                {recentHealthDays.length > 0 && (
-                  <div>
-                    <h3 className="text-sm font-bold">近 30 天按日巡检明细</h3>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5 lg:grid-cols-6 tnum">
-                      {recentHealthDays.slice(-12).map((d) => {
-                        const rate = d.checksTotal > 0 ? Math.round((d.checksOk / d.checksTotal) * 100) : 0;
-                        return (
-                          <div
-                            key={d.dayUtc}
-                            className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/50"
-                          >
-                            <div className="font-mono text-[11px] text-slate-500">{d.dayUtc.slice(5)}</div>
-                            <div className={`mt-0.5 font-bold ${rate >= 95 ? "text-emerald-600" : "text-amber-600"}`}>
-                              {rate}% ({d.checksOk}/{d.checksTotal})
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              {d.p50Ms ? `响应 ${fmtSecZh(d.p50Ms)}` : "—"}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </>
             )}
           </div>

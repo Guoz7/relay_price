@@ -219,10 +219,49 @@ export function fetchSiteQuotes(domain: string, opts: { q?: string; group?: stri
   return fetchJson<SiteQuotesResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/quotes?${qs.toString()}`);
 }
 
+export interface SiteHealthPoint {
+  day: string;
+  uptimePct: number | null;
+  p50Ms: number | null;
+  p90Ms: number | null;
+  checksOk: number;
+  checksTotal: number;
+}
+
+export interface SiteHistoryVerificationItem {
+  tier: string;
+  verdict: string;
+  modelSlug: string;
+  uptime24h: number | null;
+  ttftMs: number | null;
+  tps: number | null;
+  cacheHitRate: number | null;
+  iqPassed: number | null;
+  iqTotal: number | null;
+  sourceName: string | null;
+  summary: string | null;
+  verifiedAt: string;
+}
+
+export interface SiteHistoryEntitlement {
+  tier: "free" | "pro";
+  isSubscriber: boolean;
+  priceDaysLimit: number;
+  healthDaysLimit: number;
+  verifLimit: number;
+  hiddenPricePoints: number;
+  hiddenHealthDays: number;
+  hiddenVerifications: number;
+}
+
 export interface SiteHistoryResponse {
   ok: true;
   domain: string;
+  siteToken?: string;
   priceSeries: Array<{ modelSlug: string; label: string; points: Array<{ day: string; price: number }> }>;
+  healthSeries?: SiteHealthPoint[];
+  verifications?: SiteHistoryVerificationItem[];
+  entitlement?: SiteHistoryEntitlement;
   peers: Array<{
     domain: string;
     name: string;
@@ -248,6 +287,79 @@ export interface SiteHistoryResponse {
 
 export function fetchSiteHistory(domain: string) {
   return fetchJson<SiteHistoryResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/history`);
+}
+
+export interface SiteShotItem {
+  id: string;
+  capturedAt: string;
+  kind: "home" | "pricing" | "status" | "archive";
+  hasPricingContent: boolean;
+  loginWallDetected: boolean;
+  signedUrl: string | null;
+  expiresInSec?: number;
+  sizeBytes?: number | null;
+  watermarkLabel: string;
+}
+
+export interface SiteShotsResponse {
+  ok: true;
+  domain: string;
+  isSubscriber: boolean;
+  r2Configured: boolean;
+  coverageDisclaimer: string;
+  totalAvailable: number;
+  lockedCount: number;
+  shots: SiteShotItem[];
+}
+
+export function fetchSiteShots(domain: string) {
+  return fetchJson<SiteShotsResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/shots`);
+}
+
+export interface SiteTelemetryResponse {
+  ok: true;
+  domain: string;
+  windowHours: number;
+  sampleCount: number;
+  trustedUsers: number;
+  passRatePct: number | null;
+  medianTtftMs: number | null;
+  toolPassRatePct: number | null;
+  cacheHitRatePct: number | null;
+  l0Status: string;
+  communityAlert: {
+    active: boolean;
+    pendingReview: boolean;
+    reason: string | null;
+    weightedFailScore: number;
+    distinctTrustedFailUsers: number;
+    oldestFailAgeMin: number | null;
+  };
+  antiPoisoningPolicy: string;
+  updatedAt: string;
+}
+
+export function fetchSiteTelemetry(domain: string) {
+  return fetchJson<SiteTelemetryResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/telemetry`);
+}
+
+export function reportSiteTelemetry(body: {
+  domain: string;
+  model: string;
+  ok: boolean;
+  httpStatus?: number;
+  ttftMs?: number | null;
+  toolOk?: boolean | null;
+  cacheHit?: boolean | null;
+}) {
+  return fetchJson<{ ok: true; accepted: boolean; weight: number; flaggedSuspicious?: boolean }>(
+    `${API_BASE}/telemetry/report`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 export interface SiteReviewItem {

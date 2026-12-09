@@ -18,6 +18,7 @@ import {
 import { fmtSecZh, type SiteDetailResponse } from "@relay/shared";
 import {
   deepVerifyApiKey,
+  reportSiteTelemetry,
   type DeepVerifyCheckId,
   type DeepVerifyCheckItem,
   type DeepVerifyResponse,
@@ -118,7 +119,7 @@ function pickReturnedModelFromDeep(out: DeepVerifyResponse): string | null {
 }
 
 export function KeyTesterDrawer() {
-  const { keyTester, vault } = useAppStore();
+  const { keyTester, vault, authToken } = useAppStore();
   const qc = useQueryClient();
 
   const [mode, setMode] = useState<VerifyMode>("quick");
@@ -128,6 +129,8 @@ export function KeyTesterDrawer() {
   const [model, setModel] = useState("claude-sonnet-5-5");
   const [protocol, setProtocol] = useState<"openai" | "anthropic">("openai");
   const [saveToVault, setSaveToVault] = useState(false);
+  const [shareTelemetry, setShareTelemetry] = useState(false);
+  const [telemetrySent, setTelemetrySent] = useState(false);
   const [savedConfirmed, setSavedConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<KeyVerifyResult | null>(null);
@@ -145,11 +148,13 @@ export function KeyTesterDrawer() {
     setProtocol(saved?.protocol || "openai");
     // Strictly default unchecked: never silently save keys without explicit user opt-in
     setSaveToVault(false);
+    setShareTelemetry(Boolean(authToken));
+    setTelemetrySent(false);
     setSavedConfirmed(false);
     setSelectedChecks([...ALL_DEEP_CHECKS]);
     setRes(null);
     setDeepRes(null);
-  }, [keyTester, qc]);
+  }, [keyTester, qc, authToken]);
 
   if (!keyTester) return null;
 
@@ -248,6 +253,51 @@ export function KeyTesterDrawer() {
     }
   };
 
+  const resolveTelemetryTarget = (): string | null => {
+    if (keyTester.siteToken && keyTester.siteToken.startsWith("rp_")) return keyTester.siteToken;
+    if (keyTester.domain && (keyTester.domain.startsWith("rp_") || !keyTester.domain.includes("*"))) {
+      return keyTester.domain;
+    }
+    try {
+      const h = new URL(baseUrl.trim()).hostname.toLowerCase();
+      return h && !h.includes("*") ? h : null;
+    } catch {
+      return null;
+    }
+  };
+
+  // Best-effort anonymous telemetry submission (strictly zero API keys / tokens / prompts)
+  const submitAnonymousTelemetry = (payload: {
+    model: string;
+    ok: boolean;
+    httpStatus?: number;
+    ttftMs?: number | null;
+    toolOk?: boolean | null;
+    cacheHit?: boolean | null;
+  }) => {
+    if (!authToken || !shareTelemetry) return;
+    const targetDomain = resolveTelemetryTarget();
+    if (!targetDomain) return;
+    void reportSiteTelemetry({
+      domain: targetDomain,
+      model: payload.model,
+      ok: payload.ok,
+      httpStatus: payload.httpStatus,
+      ttftMs: payload.ttftMs,
+      toolOk: payload.toolOk,
+      cacheHit: payload.cacheHit,
+    })
+      .then((r) => {
+        if (r?.ok) {
+          setTelemetrySent(true);
+          void qc.invalidateQueries({ queryKey: ["site-telemetry"] });
+        }
+      })
+      .catch(() => {
+        // Silently ignore telemetry failures; never disrupt key verification UX
+      });
+  };
+
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!baseUrl.trim() || !apiKey.trim() || !model.trim()) return;
@@ -257,6 +307,7 @@ export function KeyTesterDrawer() {
     setRes(null);
     setDeepRes(null);
     setSavedConfirmed(false);
+    setTelemetrySent(false);
 
     if (mode === "deep") {
       try {
@@ -272,6 +323,18 @@ export function KeyTesterDrawer() {
         if (out.ok && saveToVault) {
           persistWorkingDeepKey(out);
         }
+        const deepItems = ALL_DEEP_CHECKS.map((id) => out.checks[id]).filter(
+          (item): item is DeepVerifyCheckItem => Boolean(item),
+        );
+        const deepStatus = deepItems.find((item) => typeof item.httpStatus === "number" && item.httpStatus > 0)?.httpStatus;
+        submitAnonymousTelemetry({
+          model: model.trim(),
+          ok: out.ok,
+          httpStatus: deepStatus,
+          ttftMs: out.checks.ttft?.ttftMs ?? out.checks.ttft?.elapsedMs ?? null,
+          toolOk: out.checks.tool ? out.checks.tool.status === "pass" : null,
+          cacheHit: out.checks.cache ? (out.checks.cache.cacheReadTokens ?? 0) > 0 : null,
+        });
       } catch (err) {
         setDeepRes({
           ok: false,
@@ -306,6 +369,12 @@ export function KeyTesterDrawer() {
       if (out.ok && saveToVault) {
         persistWorkingKey(out);
       }
+      submitAnonymousTelemetry({
+        model: model.trim(),
+        ok: out.ok,
+        httpStatus: out.httpStatus > 0 ? out.httpStatus : undefined,
+        ttftMs: out.elapsedMs > 0 ? out.elapsedMs : null,
+      });
     } catch (err) {
       setRes({
         ok: false,
@@ -528,6 +597,28 @@ export function KeyTesterDrawer() {
               </p>
             </div>
           </label>
+
+          {authToken && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/40">
+              <input
+                type="checkbox"
+                checked={shareTelemetry}
+                onChange={(e) => setShareTelemetry(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <div className="leading-snug">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  匿名贡献脱敏耗时到社区实测探活
+                </span>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  仅回传站点状态码、TTFT/Tool/缓存结果（严禁且物理拒收任何 API Key 或明文内容）。
+                  {telemetrySent && (
+                    <span className="ml-1 font-semibold text-emerald-600 dark:text-emerald-400">✓ 本次已贡献</span>
+                  )}
+                </p>
+              </div>
+            </label>
+          )}
 
           <button
             type="submit"

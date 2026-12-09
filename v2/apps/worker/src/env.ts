@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   AUTH_KV?: KVNamespace;
+  SHOTS_BUCKET?: R2Bucket;
   ASSETS: Fetcher;
   SITE_NAME: string;
   SITE_ORIGIN: string;
