@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -26,6 +29,11 @@ MIGRATIONS_DIR = REPO_ROOT / "v2" / "apps" / "worker" / "migrations"
 DEFAULT_AD_SLOTS = REPO_ROOT / "data" / "ad_slots.json"
 DEFAULT_OUT_DIR = REPO_ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
 INGEST_SCRIPT = REPO_ROOT / "tools" / "ingest_d1.py"
+
+MAX_BUNDLE_SHOT_BYTES = 500 * 1024  # 500 KB per bundled screenshot
+_SAFE_DOMAIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,252}$")
+_SAFE_SHOT_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(?:webp|png|jpe?g)$", re.I)
+_VALID_SHOT_KINDS = {"home", "pricing", "status", "console", "archive"}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -233,6 +241,172 @@ def write_json(path: Path, data: object) -> int:
     path.write_bytes(raw)
     print(f"  -> {path.name}: {len(raw):,} bytes ({len(raw) / 1024:.1f} KB)")
     return len(raw)
+
+
+def _validate_image_magic(raw: bytes) -> str | None:
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    if len(raw) >= 4 and raw[:4] == b"\x89PNG":
+        return "image/png"
+    if len(raw) >= 3 and raw[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    return None
+
+
+def _infer_shot_kind(raw_kind: object, filename: str) -> str:
+    k = str(raw_kind or "").strip().lower()
+    if k in _VALID_SHOT_KINDS:
+        return k
+    low = filename.lower()
+    if any(tok in low for tok in ("pricing", "price", "models")):
+        return "pricing"
+    if any(tok in low for tok in ("console", "dashboard")):
+        return "console"
+    if "status" in low:
+        return "status"
+    if any(tok in low for tok in ("home", "entry", "login", "index")):
+        return "home"
+    return "archive"
+
+
+def bundle_internal_shots(
+    out_dir: Path,
+    shots_src_dir: Path = REPO_ROOT / "data" / "shots",
+) -> tuple[int, int]:
+    """Copy validated screenshots from data/shots/ into _internal_snap/shots/ with normalized manifest."""
+    shots_out_dir = out_dir / "shots"
+    if shots_out_dir.exists():
+        shutil.rmtree(shots_out_dir)
+
+    manifest_path = shots_src_dir / "manifest.json"
+    if not manifest_path.is_file():
+        print(f"  [shots] Notice: {manifest_path} not found; skipping internal shots bundle.")
+        return 0, 0
+
+    try:
+        src_doc = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        print(f"  [shots] Warning: failed to parse {manifest_path}: {exc}; skipping.")
+        return 0, 0
+
+    raw_stations = src_doc.get("stations") if isinstance(src_doc, dict) else None
+    if not isinstance(raw_stations, dict):
+        print(f"  [shots] Warning: invalid manifest structure in {manifest_path}; skipping.")
+        return 0, 0
+
+    shots_out_dir.mkdir(parents=True, exist_ok=True)
+    src_root = shots_src_dir.resolve()
+    out_root = shots_out_dir.resolve()
+
+    normalized_stations: dict[str, dict[str, Any]] = {}
+    bundled_files = 0
+    skipped_files = 0
+
+    for raw_dom, ent in raw_stations.items():
+        if not isinstance(ent, dict):
+            continue
+        dom = str(raw_dom or "").strip().lower()
+        if not dom or "." not in dom or ".." in dom or "/" in dom or "\\" in dom or not _SAFE_DOMAIN_RE.match(dom):
+            continue
+        raw_shots = ent.get("shots")
+        if not isinstance(raw_shots, list) or not raw_shots:
+            continue
+
+        station_captured_at = str(ent.get("captured_at") or ent.get("capturedAt") or "").strip()
+        norm_shots: list[dict[str, Any]] = []
+
+        for sh in raw_shots:
+            if not isinstance(sh, dict):
+                continue
+            raw_file = str(sh.get("file") or "").strip().replace("\\", "/")
+            if not raw_file or raw_file.startswith("/") or ".." in raw_file:
+                skipped_files += 1
+                continue
+
+            parts = [p for p in raw_file.split("/") if p]
+            if len(parts) == 1:
+                filename = parts[0]
+                candidate = shots_src_dir / dom / filename
+            elif len(parts) == 2 and parts[0].lower() == dom:
+                filename = parts[1]
+                candidate = shots_src_dir / parts[0] / filename
+            else:
+                skipped_files += 1
+                continue
+
+            if not _SAFE_SHOT_FILE_RE.match(filename):
+                skipped_files += 1
+                continue
+
+            try:
+                src_file = candidate.resolve()
+            except OSError:
+                skipped_files += 1
+                continue
+
+            if not src_file.is_relative_to(src_root) or not src_file.is_file():
+                skipped_files += 1
+                continue
+
+            raw_bytes = src_file.read_bytes()
+            if not raw_bytes or len(raw_bytes) > MAX_BUNDLE_SHOT_BYTES:
+                skipped_files += 1
+                continue
+            if _validate_image_magic(raw_bytes) is None:
+                skipped_files += 1
+                continue
+
+            safe_filename = filename.lower()
+            dst_dir = (shots_out_dir / dom).resolve()
+            dst_file = (dst_dir / safe_filename).resolve()
+            if not dst_file.is_relative_to(out_root):
+                skipped_files += 1
+                continue
+
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            dst_file.write_bytes(raw_bytes)
+
+            sha256_hex = hashlib.sha256(raw_bytes).hexdigest()
+            kind = _infer_shot_kind(sh.get("kind"), safe_filename)
+            captured_at = str(sh.get("captured_at") or sh.get("capturedAt") or station_captured_at or "").strip()
+            login_wall = bool(sh.get("login_wall") if "login_wall" in sh else sh.get("loginWallDetected", False))
+            if "has_pricing_content" in sh:
+                has_pricing = bool(sh["has_pricing_content"])
+            elif "hasPricingContent" in sh:
+                has_pricing = bool(sh["hasPricingContent"])
+            else:
+                has_pricing = (not login_wall) and kind in ("pricing", "console")
+
+            norm_shots.append(
+                {
+                    "kind": kind,
+                    "file": safe_filename,
+                    "bytes": len(raw_bytes),
+                    "sha256": sha256_hex,
+                    "captured_at": captured_at,
+                    "login_wall": login_wall,
+                    "has_pricing_content": has_pricing,
+                }
+            )
+            bundled_files += 1
+
+        if norm_shots:
+            normalized_stations[dom] = {
+                "captured_at": station_captured_at or norm_shots[0]["captured_at"],
+                "shots": norm_shots,
+            }
+
+    manifest_out = {
+        "schema": 1,
+        "updated_at": str(src_doc.get("updated_at") or datetime.now(timezone.utc).replace(microsecond=0).isoformat()),
+        "stations": normalized_stations,
+    }
+    write_json(shots_out_dir / "manifest.json", manifest_out)
+    print(
+        f"  [shots] bundled {bundled_files} file(s) across {len(normalized_stations)} station(s)"
+        + (f" (skipped {skipped_files})" if skipped_files else "")
+    )
+    return len(normalized_stations), bundled_files
 
 
 def validate_snapshots(
@@ -710,12 +884,16 @@ def build_snapshots(args: argparse.Namespace) -> None:
         max_file_mb=args.max_file_mb,
     )
 
+    print("\n5. Bundling internal station screenshots...")
+    shot_stations, shot_files = bundle_internal_shots(out_dir)
+
     print(f"\nDONE! Total snapshot bundle: {total_bytes:,} bytes ({total_bytes / (1024 * 1024):.2f} MB)")
     print("Corpus:", core_payload["corpus"])
     print("Flagships:", [f["slug"] for f in flagships])
     print("Stations indexed in snapshot:", len(stations_compact))
     print("Models indexed in snapshot:", len(models_compact))
     print("Ads in snapshot:", [(a["placement"], a["title"], a["targetUrl"]) for a in ad_slots])
+    print(f"Internal shots bundled: {shot_files} file(s) across {shot_stations} station(s)")
 
 
 def main() -> None:

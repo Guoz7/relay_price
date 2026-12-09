@@ -289,16 +289,19 @@ export function fetchSiteHistory(domain: string) {
   return fetchJson<SiteHistoryResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/history`);
 }
 
+export type SiteShotKind = "home" | "pricing" | "status" | "console" | "archive";
+
 export interface SiteShotItem {
   id: string;
   capturedAt: string;
-  kind: "home" | "pricing" | "status" | "archive";
+  kind: SiteShotKind;
   hasPricingContent: boolean;
   loginWallDetected: boolean;
   signedUrl: string | null;
   expiresInSec?: number;
   sizeBytes?: number | null;
   watermarkLabel: string;
+  source?: "r2" | "kv" | "assets";
 }
 
 export interface SiteShotsResponse {
@@ -306,6 +309,8 @@ export interface SiteShotsResponse {
   domain: string;
   isSubscriber: boolean;
   r2Configured: boolean;
+  storageReady?: boolean;
+  storageMode?: "r2" | "kv" | "assets" | "none";
   coverageDisclaimer: string;
   totalAvailable: number;
   lockedCount: number;
@@ -314,6 +319,45 @@ export interface SiteShotsResponse {
 
 export function fetchSiteShots(domain: string) {
   return fetchJson<SiteShotsResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/shots`);
+}
+
+export interface AdminShotUploadResponse {
+  ok: true;
+  id: string;
+  domain: string;
+  kind: SiteShotKind;
+  mime: "image/webp" | "image/png" | "image/jpeg";
+  sizeBytes: number;
+  capturedAt: string;
+  storage: "r2" | "kv";
+}
+
+export function uploadAdminShot(
+  adminSecret: string,
+  payload: {
+    domain: string;
+    kind: SiteShotKind;
+    image: string;
+    redacted: true;
+  },
+) {
+  return fetchJson<AdminShotUploadResponse>(`${API_BASE}/admin/shots/upload`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminSecret.trim()}`,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminShot(adminSecret: string, id: string) {
+  return fetchJson<{ ok: true; id: string }>(`${API_BASE}/admin/shots/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${adminSecret.trim()}`,
+    },
+  });
 }
 
 export interface SiteTelemetryResponse {

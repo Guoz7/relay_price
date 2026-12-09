@@ -129,6 +129,7 @@ app.get("/api/health", async (c) => {
 // Mount v1 REST APIs
 app.route("/api/v1", sessionAndRevealRoutes);
 app.route("/api/v1", publicAdRoutes);
+app.route("/api/v1", shotsRoutes);
 app.route("/api/v1", adminRoutes);
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", vaultAlertRoutes);
@@ -136,7 +137,6 @@ app.route("/api/v1", marketRoutes);
 app.route("/api/v1", merchantRoutes);
 app.route("/api/v1", leaderboardRoutes);
 app.route("/api/v1", siteRoutes);
-app.route("/api/v1", shotsRoutes);
 app.route("/api/v1", telemetryRoutes);
 app.route("/api/v1", intelRoutes);
 app.route("/api/v1", modelRoutes);

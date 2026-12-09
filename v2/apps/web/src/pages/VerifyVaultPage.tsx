@@ -57,6 +57,7 @@ import {
   type VaultKeyItem,
 } from "../lib/store";
 import { VaultAlertsPanel } from "../components/VaultAlertsPanel";
+import { VaultExportHelper } from "../components/VaultExportHelper";
 
 type PresetId = "recommend" | "free" | "claude" | "scale";
 
@@ -2734,6 +2735,9 @@ export function VerifyVaultPage() {
           </div>
         )}
       </section>
+
+      {/* SECTION 2.5: Zero-Knowledge Probe Targets Exporter (100% browser-local, zero network) */}
+      <VaultExportHelper />
 
       {/* SECTION 3: Local Browser Monitor Log (only shown when non-empty; explicitly labeled local-only) */}
       {monitorLog.length > 0 && (

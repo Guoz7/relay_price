@@ -27,7 +27,14 @@ const KIND_LABELS: Record<SiteShotItem["kind"], string> = {
   pricing: "公开价格页实拍",
   home: "公开入口页实拍",
   status: "状态监控页实拍",
+  console: "控制台实拍",
   archive: "历史归档实拍",
+};
+
+const SOURCE_LABELS: Record<NonNullable<SiteShotItem["source"]>, string> = {
+  r2: "私有 R2 存档",
+  kv: "管理员实时实拍",
+  assets: "定时巡检实拍",
 };
 
 function fmtShotDate(iso: string): string {
@@ -137,7 +144,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
   }
 
   const data = shotsQ.data;
-  if (!data || !data.r2Configured || data.totalAvailable === 0 || shots.length === 0) {
+  if (!data || data.totalAvailable === 0 || shots.length === 0) {
     return (
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400"
@@ -176,6 +183,11 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 共 {data.totalAvailable} 份存档
               </span>
+              {activeShot?.source && SOURCE_LABELS[activeShot.source] && (
+                <span className="rounded-full border border-slate-200/80 bg-slate-50 px-2 py-0.5 text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+                  {SOURCE_LABELS[activeShot.source]}
+                </span>
+              )}
               {data.isSubscriber ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   <ShieldCheck className="h-3 w-3" />
@@ -395,6 +407,11 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                 <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 tnum">
                   拍摄于 {fmtShotDate(activeShot.capturedAt)}
                 </span>
+                {activeShot.source && SOURCE_LABELS[activeShot.source] && (
+                  <span className="rounded bg-slate-800/90 px-2 py-0.5 text-[10.5px] font-medium text-slate-300">
+                    {SOURCE_LABELS[activeShot.source]}
+                  </span>
+                )}
                 {activeShot.loginWallDetected && (
                   <span className="rounded bg-amber-950/80 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
                     该站价格页需登录后查看，此图为公开入口页实拍

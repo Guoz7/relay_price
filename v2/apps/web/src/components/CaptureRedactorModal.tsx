@@ -1,7 +1,103 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Check, ClipboardPaste, Download, EyeOff, Plus, RotateCcw, ShieldAlert, Upload, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
+  Download,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Plus,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  Upload,
+  UploadCloud,
+  X,
+} from "lucide-react";
+import {
+  ApiError,
+  type AdminShotUploadResponse,
+  type SiteShotKind,
+  uploadAdminShot,
+} from "../lib/api";
 
 export type CaptureCategory = "pricing" | "console" | "speed" | "issue" | "other";
+
+const ADMIN_SECRET_SESSION_KEY = "rp_admin_secret";
+const PRO_SHOT_TARGET_MAX_BYTES = 430 * 1024; // 430 KB (comfortably under 450 KB / 460,800 B server cap)
+const PRO_SHOT_HARD_MAX_BYTES = 450 * 1024; // 460,800 bytes hard server cap
+
+const CATEGORY_TO_SHOT_KIND: Record<CaptureCategory, SiteShotKind> = {
+  pricing: "pricing",
+  console: "console",
+  speed: "status",
+  issue: "archive",
+  other: "home",
+};
+
+const SHOT_KIND_OPTIONS: Array<{ id: SiteShotKind; label: string }> = [
+  { id: "pricing", label: "价格页 · pricing" },
+  { id: "console", label: "控制台 · console" },
+  { id: "status", label: "状态页 · status" },
+  { id: "home", label: "入口页 · home" },
+  { id: "archive", label: "归档 · archive" },
+];
+
+function readStoredAdminSecret(): string {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(ADMIN_SECRET_SESSION_KEY) || "" : "";
+  } catch {
+    return "";
+  }
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx < 0) return dataUrl.length;
+  const b64 = dataUrl.slice(commaIdx + 1);
+  let padding = 0;
+  if (b64.endsWith("==")) padding = 2;
+  else if (b64.endsWith("=")) padding = 1;
+  return Math.max(0, Math.floor((b64.length * 3) / 4) - padding);
+}
+
+function formatAdminUploadError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 403 || err.code === "unauthorized") {
+      return "管理员口令校验失败或无权限（403），请核对口令后重试";
+    }
+    if (err.status === 413 || err.code === "image_too_large") {
+      return "截图体积超过 450 KB 上限（413），请裁剪画面或降低分辨率后重试";
+    }
+    if (err.status === 415 || err.code === "unsupported_format") {
+      return "图片格式校验未通过（415），仅支持真实 WebP / PNG / JPEG 图像";
+    }
+    if (err.status === 429 || err.code === "daily_write_quota_exceeded") {
+      return "今日快照库写入配额已达上限（429），请明日再试或启用 R2 存储";
+    }
+    if (err.status === 503 || err.code === "admin_secret_not_configured") {
+      return "服务端尚未配置管理员口令（503），请联系维护者设置 ADMIN_SECRET";
+    }
+    if (err.status === 400) {
+      if (err.code === "unknown_domain") {
+        return "当前站点域名尚未收录到主库（400），请先同步站点档案后再上传快照";
+      }
+      if (err.code === "invalid_kind") {
+        return "快照页面类型无效（400），请重新选择类型后重试";
+      }
+      if (err.code === "must_confirm_redaction") {
+        return "服务端要求必须完成脱敏核验确认（400）";
+      }
+      return `上传参数校验未通过（400）：${err.message}`;
+    }
+    return `上传失败（HTTP ${err.status}）：${err.message}`;
+  }
+  return "上传失败，请检查网络连接或稍后重试";
+}
 
 interface MaskRect {
   id: string;
@@ -34,6 +130,7 @@ interface CaptureRedactorModalProps {
 }
 
 export function CaptureRedactorModal({ domain, name, onClose, onComplete }: CaptureRedactorModalProps) {
+  const queryClient = useQueryClient();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -41,11 +138,27 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   const [imgSrc, setImgSrc] = useState<string | null>(null);
   const [masks, setMasks] = useState<MaskRect[]>(DEFAULT_WALLET_MASKS);
   const [category, setCategory] = useState<CaptureCategory>("pricing");
-  const [confirmedSafe, setConfirmedSafe] = useState(true);
+  const [walletChecked, setWalletChecked] = useState(false);
+  const [apiKeyChecked, setApiKeyChecked] = useState(false);
+  const [billingChecked, setBillingChecked] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragNow, setDragNow] = useState<{ x: number; y: number } | null>(null);
+
+  // Admin direct upload to Pro snapshot archive
+  const [adminSecret, setAdminSecret] = useState<string>(() => readStoredAdminSecret());
+  const [adminPanelOpen, setAdminPanelOpen] = useState<boolean>(() => readStoredAdminSecret().trim().length > 0);
+  const [kindOverride, setKindOverride] = useState<SiteShotKind | null>(null);
+  const [uploadingPro, setUploadingPro] = useState(false);
+  const [proSuccess, setProSuccess] = useState<AdminShotUploadResponse | null>(null);
+  const [proError, setProError] = useState<string | null>(null);
+
+  const effectiveShotKind: SiteShotKind = kindOverride ?? CATEGORY_TO_SHOT_KIND[category];
+  const redactionGatePassed = walletChecked && apiKeyChecked;
+  const canUploadPro = Boolean(
+    imgSrc && walletChecked && apiKeyChecked && adminSecret.trim().length > 0 && !uploadingPro,
+  );
 
   const drawPreview = useCallback(() => {
     const canvas = canvasRef.current;
@@ -107,10 +220,15 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   const loadImageUrl = useCallback(
     (url: string) => {
       setErr(null);
+      setProSuccess(null);
+      setProError(null);
       const img = new Image();
       img.onload = () => {
         imgRef.current = img;
         setImgSrc(url);
+        setWalletChecked(false);
+        setApiKeyChecked(false);
+        setBillingChecked(false);
         setTimeout(() => drawPreview(), 20);
       };
       img.onerror = () => setErr("图片读取失败，请重试或改用粘贴截图");
@@ -230,17 +348,17 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
           ...prev,
           { id: `custom-${Date.now()}`, label: `自定义遮罩 #${prev.length + 1}`, x, y, w, h },
         ]);
+        setProSuccess(null);
+        setProError(null);
       }
     }
     setDragStart(null);
     setDragNow(null);
   };
 
-  /** Permanently bake solid redaction masks onto a compressed WebP canvas (<= 220 KB) */
-  const exportRedactedWebp = (): string | null => {
+  const buildRedactedCanvas = (maxW: number): HTMLCanvasElement | null => {
     const img = imgRef.current;
     if (!img) return null;
-    const maxW = 1120;
     const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
     const cw = Math.max(1, Math.round(img.naturalWidth * scale));
     const ch = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -266,6 +384,13 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
         ctx.fillText("已遮挡钱包/隐私区", rx + rw / 2, ry + rh / 2);
       }
     }
+    return off;
+  };
+
+  /** Permanently bake solid redaction masks onto a compressed WebP canvas (<= 220 KB) */
+  const exportRedactedWebp = (): string | null => {
+    const off = buildRedactedCanvas(1120);
+    if (!off) return null;
 
     // Try WebP first, step down quality if needed to stay safely <= 220 KB
     for (const q of [0.76, 0.62, 0.48]) {
@@ -273,6 +398,102 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
       if (out.startsWith("data:image/webp") && out.length <= 230_000) return out;
     }
     return off.toDataURL("image/jpeg", 0.68);
+  };
+
+  /**
+   * Permanently bake solid redaction masks onto a Pro archive image.
+   * Steps WebP quality 0.82 -> 0.7 -> 0.55 -> 0.4 to stay comfortably <= 430 KB decoded
+   * (under the 450 KB / 460,800 B server hard cap), falling back to JPEG when WebP export is unsupported.
+   */
+  const exportProShotImage = (): { dataUrl: string; bytes: number; mime: "image/webp" | "image/jpeg" } | null => {
+    const qualitySteps = [0.82, 0.7, 0.55, 0.4];
+    const widthSteps = [1440, 1120, 880];
+    let best: { dataUrl: string; bytes: number; mime: "image/webp" | "image/jpeg" } | null = null;
+    let webpSupported: boolean | null = null;
+
+    for (const maxW of widthSteps) {
+      const off = buildRedactedCanvas(maxW);
+      if (!off) return null;
+
+      if (webpSupported !== false) {
+        for (const q of qualitySteps) {
+          const out = off.toDataURL("image/webp", q);
+          if (!out.startsWith("data:image/webp;")) {
+            webpSupported = false;
+            break;
+          }
+          webpSupported = true;
+          const bytes = estimateDataUrlBytes(out);
+          if (!best || bytes < best.bytes) {
+            best = { dataUrl: out, bytes, mime: "image/webp" };
+          }
+          if (bytes <= PRO_SHOT_TARGET_MAX_BYTES) {
+            return { dataUrl: out, bytes, mime: "image/webp" };
+          }
+        }
+      }
+
+      if (webpSupported === false) {
+        for (const q of qualitySteps) {
+          const out = off.toDataURL("image/jpeg", q);
+          const bytes = estimateDataUrlBytes(out);
+          if (!best || bytes < best.bytes) {
+            best = { dataUrl: out, bytes, mime: "image/jpeg" };
+          }
+          if (bytes <= PRO_SHOT_TARGET_MAX_BYTES) {
+            return { dataUrl: out, bytes, mime: "image/jpeg" };
+          }
+        }
+      }
+    }
+
+    return best;
+  };
+
+  const handleAdminSecretChange = (val: string) => {
+    setAdminSecret(val);
+    setProError(null);
+    try {
+      if (typeof sessionStorage !== "undefined" && val.trim().length > 0) {
+        sessionStorage.setItem(ADMIN_SECRET_SESSION_KEY, val);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleUploadProShot = async () => {
+    if (!canUploadPro) return;
+    setProError(null);
+    setProSuccess(null);
+
+    const encoded = exportProShotImage();
+    if (!encoded) {
+      setProError("请先截取、粘贴或上传一张图片");
+      return;
+    }
+    if (encoded.bytes > PRO_SHOT_HARD_MAX_BYTES) {
+      setProError(
+        `压缩后体积仍为 ${Math.round(encoded.bytes / 1024)} KB，超过 450 KB 服务端上限，请裁剪截图区域后重试`,
+      );
+      return;
+    }
+
+    setUploadingPro(true);
+    try {
+      const res = await uploadAdminShot(adminSecret, {
+        domain,
+        kind: effectiveShotKind,
+        image: encoded.dataUrl,
+        redacted: true,
+      });
+      setProSuccess(res);
+      void queryClient.invalidateQueries({ queryKey: ["site-shots"] });
+    } catch (e: unknown) {
+      setProError(formatAdminUploadError(e));
+    } finally {
+      setUploadingPro(false);
+    }
   };
 
   const handleDownload = () => {
@@ -285,8 +506,8 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   };
 
   const handleConfirm = (shareToD1: boolean) => {
-    if (!confirmedSafe) {
-      setErr("请先确认已遮挡钱包余额、个人邮箱与密钥等敏感区域");
+    if (!redactionGatePassed) {
+      setErr("请先完成上方脱敏核验必选项（钱包余额与 API Key 已遮挡）");
       return;
     }
     const dataUrl = exportRedactedWebp();
@@ -363,7 +584,10 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setCategory(c.id)}
+                  onClick={() => {
+                    setCategory(c.id);
+                    setKindOverride(null);
+                  }}
                   className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
                     category === c.id
                       ? "bg-slate-900 text-white dark:bg-blue-600"
@@ -404,7 +628,11 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                       {m.label}
                       <button
                         type="button"
-                        onClick={() => setMasks((prev) => prev.filter((x) => x.id !== m.id))}
+                        onClick={() => {
+                          setMasks((prev) => prev.filter((x) => x.id !== m.id));
+                          setProSuccess(null);
+                          setProError(null);
+                        }}
                         className="text-slate-400 hover:text-white"
                       >
                         <X className="h-3 w-3" />
@@ -414,7 +642,11 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                 </div>
                 <button
                   type="button"
-                  onClick={() => setMasks(DEFAULT_WALLET_MASKS)}
+                  onClick={() => {
+                    setMasks(DEFAULT_WALLET_MASKS);
+                    setProSuccess(null);
+                    setProError(null);
+                  }}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
                 >
                   <RotateCcw className="h-3 w-3" /> 恢复默认钱包遮罩
@@ -432,19 +664,222 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
               </div>
             </div>
           )}
+
+          {/* Mandatory RedactionGate Checklist (shown whenever an image is loaded) */}
+          {imgSrc && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 transition ${
+                redactionGatePassed
+                  ? "border-emerald-200/90 bg-emerald-50/55 dark:border-emerald-900/60 dark:bg-emerald-950/25"
+                  : "border-amber-200/90 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/25"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                  {redactionGatePassed ? (
+                    <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  )}
+                  <span>脱敏放行核验清单（RedactionGate）</span>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                    redactionGatePassed
+                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300"
+                      : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"
+                  }`}
+                >
+                  {redactionGatePassed ? "必选项已核验" : "请手动勾选 2 项必选确认"}
+                </span>
+              </div>
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200/80 bg-white/85 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/80 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={walletChecked}
+                    onChange={(e) => {
+                      setWalletChecked(e.target.checked);
+                      setErr(null);
+                    }}
+                    className="h-3.5 w-3.5 shrink-0 accent-emerald-600"
+                  />
+                  <span className="min-w-0 leading-snug">
+                    <span className="mr-1 font-bold text-rose-600 dark:text-rose-400">*</span>
+                    钱包余额 / 充值金额已遮挡
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200/80 bg-white/85 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/80 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={apiKeyChecked}
+                    onChange={(e) => {
+                      setApiKeyChecked(e.target.checked);
+                      setErr(null);
+                    }}
+                    className="h-3.5 w-3.5 shrink-0 accent-emerald-600"
+                  />
+                  <span className="min-w-0 leading-snug">
+                    <span className="mr-1 font-bold text-rose-600 dark:text-rose-400">*</span>
+                    API Key / 令牌完整字段已遮挡
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200/70 bg-white/70 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-white dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={billingChecked}
+                    onChange={(e) => setBillingChecked(e.target.checked)}
+                    className="h-3.5 w-3.5 shrink-0 accent-blue-600"
+                  />
+                  <span className="min-w-0 leading-snug">
+                    <span className="mr-1 text-[10px] font-medium text-slate-400">[可选]</span>
+                    账单地址 / 个人邮箱（如有）已遮挡
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Collapsible Admin Direct Upload to Pro Snapshot Archive */}
+          <div className="overflow-hidden rounded-xl border border-indigo-200/80 bg-indigo-50/40 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <button
+              type="button"
+              aria-expanded={adminPanelOpen}
+              onClick={() => setAdminPanelOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-indigo-50/80 dark:hover:bg-indigo-950/40"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <UploadCloud className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                <span className="text-xs font-extrabold text-indigo-950 dark:text-indigo-100">
+                  管理员直传 Pro 快照库
+                </span>
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-200">
+                  {adminSecret.trim().length > 0 ? "已载入管理口令" : "直写 R2 / KV 存档"}
+                </span>
+              </div>
+              {adminPanelOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-indigo-500" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-indigo-500" />
+              )}
+            </button>
+
+            {adminPanelOpen && (
+              <div className="space-y-2.5 border-t border-indigo-200/70 bg-white/75 px-3.5 py-3 dark:border-indigo-900/50 dark:bg-slate-900/65">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                  <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                    <span>目标站点：</span>
+                    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                      {domain}
+                    </code>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">快照类型：</span>
+                    {SHOT_KIND_OPTIONS.map((opt) => {
+                      const active = effectiveShotKind === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setKindOverride(opt.id);
+                            setProSuccess(null);
+                            setProError(null);
+                          }}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                            active
+                              ? "bg-indigo-600 text-white"
+                              : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[220px] flex-1">
+                    <KeyRound className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={adminSecret}
+                      onChange={(e) => handleAdminSecretChange(e.target.value)}
+                      placeholder="输入或粘贴管理员口令（自动复用 /admin 会话）"
+                      className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canUploadPro}
+                    onClick={() => void handleUploadProShot()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {uploadingPro ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        上传压缩中…
+                      </>
+                    ) : (
+                      <>
+                        <UploadCloud className="h-3.5 w-3.5" />
+                        上传到 Pro 快照库
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {!imgSrc
+                    ? "请先截取、粘贴或上传图片后再执行直传。"
+                    : !redactionGatePassed
+                      ? "请先勾选上方 RedactionGate 的两项必选脱敏核验后解锁上传按钮。"
+                      : !adminSecret.trim()
+                        ? "请输入管理员口令（或先在 /admin 页面认证，同会话自动生效）。"
+                        : "导出时自动将打码像素固化为 WebP（自动降质至 ≤ 430 KB），上传后立即刷新站点 Pro 快照存档。"}
+                </p>
+
+                {proSuccess && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-200">
+                    <span className="font-bold">
+                      ✓ 已同步发布到 Pro 官方快照库（ID: {proSuccess.id}）
+                    </span>
+                    <span className="text-[11px] opacity-85 tnum">
+                      {proSuccess.storage === "r2" ? "私有 R2" : "KV 实时库"} ·{" "}
+                      {Math.max(1, Math.round(proSuccess.sizeBytes / 1024))} KB · {proSuccess.kind}
+                    </span>
+                  </div>
+                )}
+
+                {proError && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/45 dark:text-rose-200">
+                    {proError}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-            <input
-              type="checkbox"
-              checked={confirmedSafe}
-              onChange={(e) => setConfirmedSafe(e.target.checked)}
-              className="accent-emerald-600"
-            />
-            已核对：图中已遮挡钱包余额、个人账号与明文密钥
-          </label>
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+            {!imgSrc ? (
+              <span>载入截图后请勾选 RedactionGate 完成脱敏核验</span>
+            ) : redactionGatePassed ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                <ShieldCheck className="h-4 w-4" />
+                脱敏必选项已核验，可保存或发布
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                <ShieldAlert className="h-4 w-4" />
+                请先勾选上方 2 项脱敏必选项
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {imgSrc && (
               <button
@@ -465,7 +900,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
             </button>
             <button
               type="button"
-              disabled={!imgSrc}
+              disabled={!imgSrc || !redactionGatePassed}
               onClick={() => handleConfirm(true)}
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
             >

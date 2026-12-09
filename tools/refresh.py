@@ -35,6 +35,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapters  # noqa: E402
+import l0_probe_policy  # noqa: E402
 
 DATA = ROOT / "data"
 RAW = DATA / "raw"
@@ -177,6 +178,57 @@ def _json(body: bytes) -> Any:
         return None
 
 
+def _classify_l0_outcome(
+    status_code: int | None,
+    body_bytes: bytes | None,
+    err_str: str | None,
+) -> tuple[str, bool]:
+    """Semantically classify an HTTP probe outcome via `l0_probe_policy.classify_http_probe`.
+
+    Returns `(probe_status, waf_blocked)` where `probe_status` is one of:
+      `"alive" | "waf_blocked" | "auth_required" | "down" | "timeout"`.
+    """
+    err_low = str(err_str or "").strip().lower()
+    if err_low == "waf_blocked":
+        return "waf_blocked", True
+
+    if isinstance(body_bytes, (bytes, bytearray)):
+        body_snippet = body_bytes[:4096].decode("utf-8", errors="replace")
+    else:
+        body_snippet = str(body_bytes or "")[:4096]
+
+    is_timeout = (
+        "timeout" in err_low
+        or "timed out" in err_low
+        or "超时" in err_low
+    )
+
+    cls = l0_probe_policy.classify_http_probe(
+        "GET",
+        int(status_code or 0),
+        body_snippet if body_snippet else str(err_str or ""),
+    )
+
+    if cls.category == "waf_blocked":
+        return "waf_blocked", True
+    if cls.category == "login_redirect":
+        return "auth_required", False
+    if cls.category == "alive_protocol":
+        if status_code in (401, 403):
+            return "auth_required", False
+        return "alive", False
+    if cls.category == "down_or_gateway_error":
+        return ("timeout", False) if is_timeout else ("down", False)
+
+    if is_timeout:
+        return "timeout", False
+    if status_code == 401:
+        return "auth_required", False
+    if status_code is not None and 200 <= status_code < 300:
+        return "alive", False
+    return "down", False
+
+
 def load_endpoints() -> dict[str, str]:
     return json.loads(ENDPOINTS.read_text(encoding="utf-8")) if ENDPOINTS.exists() else {}
 
@@ -283,20 +335,27 @@ def verify_gateway(
     pr_code = first_res.get("pricing_http")
     st_code = first_res.get("status_http")
     st_obj = first_res.get("status")
+    first_waf = bool(first_res.get("waf_blocked"))
     waf_fallback: dict[str, Any] | None = None
     if pr_code in (401, 403):
+        is_waf_pr = first_waf or (pr_code == 403 and first_res.get("pricing_error") == "waf_blocked")
         if isinstance(st_obj, dict) and any(k in st_obj for k in ("system_name", "version", "quota_per_unit", "price")):
             return {
                 "system": "new-api",
                 "gateway_url": f"https://{domain}",
                 "http_status": pr_code,
                 "site_name": str(st_obj.get("system_name") or "")[:40] or None,
+                "probe_status": "waf_blocked" if is_waf_pr else "auth_required",
+                "waf_blocked": is_waf_pr,
             }
+        fallback_waf = first_waf or pr_code == 403
         waf_fallback = {
             "system": "waf-or-closed",
             "gateway_url": f"https://{domain}",
             "http_status": pr_code,
             "site_name": None,
+            "probe_status": "waf_blocked" if fallback_waf else "auth_required",
+            "waf_blocked": fallback_waf,
         }
     if st_code == 200 and isinstance(st_obj, dict) and any(k in st_obj for k in ("system_name", "version", "quota_per_unit", "price")):
         return {
@@ -304,6 +363,8 @@ def verify_gateway(
             "gateway_url": f"https://{domain}",
             "http_status": pr_code or 404,
             "site_name": str(st_obj.get("system_name") or "")[:40] or None,
+            "probe_status": "waf_blocked" if first_waf else "alive",
+            "waf_blocked": first_waf,
         }
     dead: set[str] = {h.lower() for h in (dead_hosts or ()) if h}
     if st_code is None and pr_code is None and (first_res.get("status_error") or first_res.get("pricing_error")):
@@ -313,7 +374,7 @@ def verify_gateway(
     for h in hosts:
         if not h or h.lower() in dead:
             continue
-        sc, sb, _ = _get(f"https://{h}/api/v1/settings/public", ua, t_gw)
+        sc, sb, s_err = _get(f"https://{h}/api/v1/settings/public", ua, t_gw)
         if sc is None:
             dead.add(h.lower())
             continue
@@ -326,18 +387,29 @@ def verify_gateway(
                     "gateway_url": f"https://{h}",
                     "http_status": 404 if pr_code in (None, 404) else pr_code,
                     "site_name": sn if sn and sn.lower() not in _GENERIC_SITE_NAMES else None,
+                    "probe_status": "alive",
+                    "waf_blocked": False,
                 }
-        mc, mb, _ = _get(f"https://{h}/v1/models", ua, t_gw)
+        mc, mb, m_err = _get(f"https://{h}/v1/models", ua, t_gw)
         if mc in (200, 400, 401, 403) and mb:
             bs = mb[:1000].decode("utf-8", errors="replace")
             mj = _json(mb)
             if isinstance(mj, dict) and (_GATEWAY_ERR_RE.search(bs) or (mc == 200 and isinstance(mj.get("data"), list))):
+                m_status, m_waf = _classify_l0_outcome(mc, mb, m_err)
                 return {
                     "system": _detect_v1_system(bs),
                     "gateway_url": f"https://{h}",
                     "http_status": mc,
                     "site_name": None,
+                    "probe_status": m_status,
+                    "waf_blocked": m_waf,
                 }
+        if waf_fallback is not None and not waf_fallback.get("waf_blocked"):
+            _, sc_waf = _classify_l0_outcome(sc, sb, s_err)
+            _, mc_waf = _classify_l0_outcome(mc, mb, m_err)
+            if sc_waf or mc_waf:
+                waf_fallback["waf_blocked"] = True
+                waf_fallback["probe_status"] = "waf_blocked"
     return waf_fallback
 
 
@@ -507,13 +579,18 @@ def fetch_one(
     )
     t0 = time.time()
     st_code, st_body, st_err = _get(f"{origin}/api/status", ua, timeout)
+    st_probe_status, st_waf_blocked = _classify_l0_outcome(st_code, st_body, st_err)
     status = None
     sj = _json(st_body) if st_body else None
     if isinstance(sj, dict):
         status = sj.get("data") if isinstance(sj.get("data"), dict) else sj
-    if st_code is None and not auth and not prev_gateway_url and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
+    pricing_fetched = False
+    if st_waf_blocked and not auth and not prev_gateway_url:
+        pr_code, pr_body, pr_err = st_code, b"", "waf_blocked"
+    elif st_code is None and not auth and not prev_gateway_url and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
         pr_code, pr_body, pr_err = None, b"", st_err
     elif is_sub2_auth:
+        pricing_fetched = True
         if extra:
             pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra)
             if pr_code == 401 and has_sub2_login:
@@ -523,10 +600,12 @@ def fetch_one(
         else:
             pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout)
     elif not extra and has_login:
+        pricing_fetched = True
         pr_code, pr_body, pr_err = _session_fetch_pricing(
             origin, pricing_url, ua, timeout, str(auth["username"]), str(auth["password"])
         )
     else:
+        pricing_fetched = True
         pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout, extra) if extra else _get(pricing_url, ua, timeout)
         if pr_code == 401 and has_login:
             pr_code, pr_body, pr_err = _session_fetch_pricing(
@@ -536,7 +615,7 @@ def fetch_one(
     system = None
     pj = _json(pr_body) if pr_body else None
     ad = adapters.adapt(pj) if pj is not None else None
-    if ad is None and (
+    if ad is None and pricing_fetched and (
         is_sub2_auth
         or (
             pricing_url == default_url
@@ -584,6 +663,18 @@ def fetch_one(
             pr_err = "价格表为空"
         else:
             pr_err = "未支持的价格格式"
+    if pricing_fetched:
+        pr_probe_status, pr_waf_blocked = _classify_l0_outcome(pr_code, pr_body, pr_err)
+        if pr_waf_blocked:
+            probe_status, waf_blocked = "waf_blocked", True
+        elif pr_probe_status in ("alive", "auth_required", "timeout"):
+            probe_status, waf_blocked = pr_probe_status, False
+        elif st_probe_status == "alive" and pr_code in (404, 405):
+            probe_status, waf_blocked = "alive", False
+        else:
+            probe_status, waf_blocked = pr_probe_status, pr_waf_blocked
+    else:
+        probe_status, waf_blocked = st_probe_status, st_waf_blocked
     return {
         "domain": domain,
         "fetched_at": now_iso(),
@@ -598,6 +689,8 @@ def fetch_one(
         "pricing": pricing,
         "system": system,
         "pricing_url": pricing_url,
+        "probe_status": probe_status,
+        "waf_blocked": waf_blocked,
     }
 
 
