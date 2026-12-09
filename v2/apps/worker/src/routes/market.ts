@@ -17,6 +17,7 @@ import {
   queryMarketFromSnapshot,
   queryMarketRowDetailFromSnapshot,
 } from "../lib/snapshot.js";
+import { isDomainGloballyShielded, priceShieldedJson, resolveShieldContext } from "../lib/price-shield.js";
 
 const FAMILY_LABELS: Record<string, string> = {
   all: "全部品牌",
@@ -387,10 +388,10 @@ marketRoutes.get("/market", async (c) => {
 
   const maxPageSize = authed ? 50 : ANON_MARKET_PREVIEW_LIMIT;
   const pageSize = authed ? Math.min(maxPageSize, Math.max(10, rawPageSize)) : ANON_MARKET_PREVIEW_LIMIT;
-  const allowEdgeCache = !authed;
+  const shieldCtx = await resolveShieldContext(c);
 
-  return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
-    const snapResult = await queryMarketFromSnapshot(c.env, c.req.query(), page, pageSize);
+  return cachedOrDirectJson(c, false, 60, 300, async () => {
+    const snapResult = await queryMarketFromSnapshot(c.env, c.req.query(), page, pageSize, shieldCtx);
     if (snapResult) {
       return authed ? snapResult : applyAnonymousMarketPreview(snapResult);
     }
@@ -898,6 +899,14 @@ marketRoutes.get("/market/row-detail", async (c) => {
   const rawModel = (c.req.query("model") || "").trim();
   if (!domain || !rawModel) {
     return c.json({ ok: false, error: "missing_domain_or_model" }, 400);
+  }
+
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, domain);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
 
   const snapDetail = await queryMarketRowDetailFromSnapshot(c.env, domain, rawModel);

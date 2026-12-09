@@ -15,6 +15,7 @@ import {
   queryModelsFromSnapshot,
   querySearchFromSnapshot,
 } from "../lib/snapshot.js";
+import { resolveShieldContext } from "../lib/price-shield.js";
 
 function parseOptNum(v: string | undefined): number | null {
   if (v == null || v.trim() === "") return null;
@@ -135,8 +136,9 @@ modelRoutes.get("/models/:slug", async (c) => {
   const allowEdgeCache = !authed && page <= 5 && rawPageSize <= 40;
 
   const slug = decodeURIComponent(c.req.param("slug")).trim().toLowerCase();
-  return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
-    const snapFlagship = await queryModelDetailFromSnapshot(c.env, slug, c.req.query(), page, pageSize, false);
+  const shieldCtx = await resolveShieldContext(c);
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
+    const snapFlagship = await queryModelDetailFromSnapshot(c.env, slug, c.req.query(), page, pageSize, false, shieldCtx);
     if (snapFlagship) {
       return snapFlagship;
     }
@@ -263,7 +265,7 @@ modelRoutes.get("/models/:slug", async (c) => {
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
-        const metaFallback = await queryModelDetailFromSnapshot(c.env, slug, c.req.query(), page, pageSize, true);
+        const metaFallback = await queryModelDetailFromSnapshot(c.env, slug, c.req.query(), page, pageSize, true, shieldCtx);
         if (metaFallback) return metaFallback;
       }
       throw err;
@@ -288,9 +290,10 @@ modelRoutes.get("/search", async (c) => {
       }),
     );
 
+  const shieldCtx = await resolveShieldContext(c);
   if (!q) {
-    return cachedJson(c, 300, 3600, async () => {
-      const snapRes = await querySearchFromSnapshot(c.env, "");
+    return cachedOrDirectJson(c, false, 300, 3600, async () => {
+      const snapRes = await querySearchFromSnapshot(c.env, "", shieldCtx);
       if (snapRes) return snapRes;
       const [models, stations] = await Promise.all([
         c.env.DB.prepare(
@@ -311,8 +314,8 @@ modelRoutes.get("/search", async (c) => {
     });
   }
 
-  return cachedJson(c, 120, 600, async () => {
-    const snapRes = await querySearchFromSnapshot(c.env, q);
+  return cachedOrDirectJson(c, false, 120, 600, async () => {
+    const snapRes = await querySearchFromSnapshot(c.env, q, shieldCtx);
     if (snapRes) return snapRes;
     const like = `%${q}%`;
     const [models, stations] = await Promise.all([

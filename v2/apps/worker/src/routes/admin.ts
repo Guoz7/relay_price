@@ -2,6 +2,16 @@ import { Hono } from "hono";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
 import { getAdsFromSnapshot, isD1QuotaError, type SnapAdSlot } from "../lib/snapshot.js";
+import {
+  computeShieldImpactSummary,
+  listBusinessInquiries,
+  loadPriceShieldPolicy,
+  resolveShieldContext,
+  savePriceShieldPolicy,
+  submitBusinessInquiry,
+  updateBusinessInquiryStatus,
+} from "../lib/price-shield.js";
+import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
 import { buildBrandKeySql } from "./market.js";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
@@ -1044,4 +1054,87 @@ adminRoutes.delete("/admin/ads/:id", async (c) => {
 
   await Promise.all([bumpDataVersion(db), invalidateAdsKv(c.env)]);
   return c.json({ ok: true as const, id });
+});
+
+// --- Public Price Shield Metadata & Commercial/Subscription Inquiry Submission ---
+
+publicAdRoutes.get("/shield/policy/public", async (c) => {
+  const ctx = await resolveShieldContext(c);
+  c.header("Cache-Control", "private, max-age=30");
+  return c.json({
+    ok: true as const,
+    enabled: ctx.policy.enabled,
+    mode: ctx.policy.mode,
+    showShieldedCount: ctx.policy.showShieldedCount,
+    benchmarkEnabled: ctx.policy.benchmarkEnabled,
+    benchmarkDomain: ctx.policy.benchmarkEnabled ? ctx.policy.benchmarkDomain : null,
+    isSubscriber: ctx.isSubscriber,
+    subscriberBypassEnabled: ctx.policy.subscriberBypassEnabled,
+    businessContact: ctx.policy.businessContact,
+    updatedAt: ctx.policy.updatedAt,
+  });
+});
+
+publicAdRoutes.post("/inquiries", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "请求体格式无效" }, 400);
+  }
+  const rawKind = typeof body.kind === "string" ? body.kind.trim().toLowerCase() : "business";
+  const kind: "subscription" | "business" | "whitelist" =
+    rawKind === "subscription" || rawKind === "whitelist" ? rawKind : "business";
+
+  const contact = typeof body.contact === "string" ? body.contact : "";
+  const organization = typeof body.organization === "string" ? body.organization : "";
+  const domain = typeof body.domain === "string" ? body.domain : "";
+  const message = typeof body.message === "string" ? body.message : "";
+
+  const [ipHash, username] = await Promise.all([hashClientIp(c, c.env), getAuthenticatedUsername(c)]);
+  const res = await submitBusinessInquiry(
+    c.env,
+    { kind, contact, organization, domain, message, username },
+    ipHash,
+  );
+  if (!res.ok) {
+    return c.json({ ok: false, code: res.code, error: res.error }, res.status);
+  }
+  return c.json({ ok: true as const, id: res.record.id, createdAt: res.record.createdAt }, 201);
+});
+
+// --- Admin Price Shield & Business Inquiries Governance ---
+
+adminRoutes.get("/admin/price-shield", async (c) => {
+  const policy = await loadPriceShieldPolicy(c.env);
+  const impact = await computeShieldImpactSummary(c.env, policy);
+  return c.json({ ok: true as const, policy, impact });
+});
+
+adminRoutes.put("/admin/price-shield", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+  const policy = await savePriceShieldPolicy(c.env, body);
+  const impact = await computeShieldImpactSummary(c.env, policy);
+  return c.json({ ok: true as const, policy, impact });
+});
+
+adminRoutes.get("/admin/inquiries", async (c) => {
+  const items = await listBusinessInquiries(c.env);
+  return c.json({ ok: true as const, items });
+});
+
+adminRoutes.patch("/admin/inquiries/:id", async (c) => {
+  const id = decodeURIComponent(c.req.param("id")).trim();
+  const body = (await c.req.json().catch(() => null)) as { status?: unknown } | null;
+  const rawStatus = typeof body?.status === "string" ? body.status.trim() : "";
+  if (rawStatus !== "new" && rawStatus !== "contacted" && rawStatus !== "closed") {
+    return c.json({ ok: false, error: "invalid_status" }, 400);
+  }
+  const updated = await updateBusinessInquiryStatus(c.env, id, rawStatus);
+  if (!updated) {
+    return c.json({ ok: false, error: "inquiry_not_found" }, 404);
+  }
+  return c.json({ ok: true as const, record: updated });
 });

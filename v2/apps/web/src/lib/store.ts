@@ -155,6 +155,10 @@ interface AppLocalState {
   authModalOpen: boolean;
   authGateReason: string | null;
   authModalDefaultTab: "login" | "register";
+  unfilteredMode: boolean;
+  inquiryModalOpen: boolean;
+  inquiryModalTab: "subscription" | "business" | "whitelist";
+  inquiryModalContext: string | null;
   syncStatus: SyncStatus;
   syncError: string | null;
 }
@@ -309,6 +313,16 @@ let state: AppLocalState = {
   authModalOpen: false,
   authGateReason: null,
   authModalDefaultTab: "login",
+  unfilteredMode: (() => {
+    try {
+      return sessionStorage.getItem("rc_v2_unfiltered") === "1";
+    } catch {
+      return false;
+    }
+  })(),
+  inquiryModalOpen: false,
+  inquiryModalTab: "subscription",
+  inquiryModalContext: null,
   syncStatus: "idle",
   syncError: null,
 };
@@ -1734,7 +1748,39 @@ export const appStore = {
         // ignore network errors on logout
       }
     }
+    try {
+      sessionStorage.removeItem("rc_v2_unfiltered");
+    } catch {
+      // ignore
+    }
+    state = { ...state, unfilteredMode: false };
     resetAuthSessionState(clearLocal);
+  },
+
+  setUnfilteredMode(enabled: boolean) {
+    try {
+      if (enabled) sessionStorage.setItem("rc_v2_unfiltered", "1");
+      else sessionStorage.removeItem("rc_v2_unfiltered");
+    } catch {
+      // ignore
+    }
+    state = { ...state, unfilteredMode: enabled };
+    emit();
+  },
+
+  openInquiryModal(tab: "subscription" | "business" | "whitelist" = "subscription", context?: string | null) {
+    state = {
+      ...state,
+      inquiryModalOpen: true,
+      inquiryModalTab: tab,
+      inquiryModalContext: context || null,
+    };
+    emit();
+  },
+
+  closeInquiryModal() {
+    state = { ...state, inquiryModalOpen: false, inquiryModalContext: null };
+    emit();
   },
 };
 

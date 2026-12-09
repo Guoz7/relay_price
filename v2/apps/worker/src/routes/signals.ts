@@ -15,6 +15,7 @@ import {
   queryCompareFromSnapshot,
   queryTrustFromSnapshot,
 } from "../lib/snapshot.js";
+import { resolveShieldContext } from "../lib/price-shield.js";
 
 export interface PriceChangeRow {
   id: number;
@@ -129,11 +130,12 @@ signalRoutes.get("/changes", async (c) => {
     return paginationLimitJson(c);
   }
 
-  return cachedOrDirectJson(c, !authed && page <= 5, 180, 1800, async () => {
+  const shieldCtx = await resolveShieldContext(c);
+  return cachedOrDirectJson(c, false, 180, 1800, async () => {
     const type = (c.req.query("type") || "all").trim();
     const q = (c.req.query("q") || "").trim().toLowerCase();
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 30) || 30));
-    const snapChanges = await queryChangesFromSnapshot(c.env, type, q, page, pageSize);
+    const snapChanges = await queryChangesFromSnapshot(c.env, type, q, page, pageSize, shieldCtx);
     if (snapChanges) return snapChanges;
 
     const db = c.env.DB;
@@ -201,10 +203,11 @@ signalRoutes.get("/trust", async (c) => {
     return paginationLimitJson(c);
   }
 
-  return cachedOrDirectJson(c, !authed && page <= 5, 300, 3600, async () => {
+  const shieldCtx = await resolveShieldContext(c);
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const tab = (c.req.query("tab") || "verified").trim();
     const pageSize = Math.min(60, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
-    const snapTrust = await queryTrustFromSnapshot(c.env, tab, page, pageSize);
+    const snapTrust = await queryTrustFromSnapshot(c.env, tab, page, pageSize, shieldCtx);
     if (snapTrust) return snapTrust;
 
     const db = c.env.DB;
@@ -290,8 +293,9 @@ signalRoutes.get("/compare", async (c) => {
     if (doms.length >= 4) break;
   }
 
-  return cachedJson(c, 180, 1800, async () => {
-    const snapCompare = await queryCompareFromSnapshot(c.env, doms);
+  const shieldCtx = await resolveShieldContext(c);
+  return cachedOrDirectJson(c, false, 180, 1800, async () => {
+    const snapCompare = await queryCompareFromSnapshot(c.env, doms, shieldCtx);
     if (snapCompare) return snapCompare;
 
     const db = c.env.DB;

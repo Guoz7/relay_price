@@ -461,11 +461,12 @@ export async function verifySessionCookie(
   return verifySessionCookieFromRequest(c.req.raw, c.env);
 }
 
-const authSessionCache = new WeakMap<Request, boolean>();
+const authSessionCache = new WeakMap<Request, string | null>();
 
-export async function isAuthenticatedUser(c: Context<{ Bindings: Env }>): Promise<boolean> {
-  const cached = authSessionCache.get(c.req.raw);
-  if (cached !== undefined) return cached;
+export async function getAuthenticatedUsername(c: Context<{ Bindings: Env }>): Promise<string | null> {
+  if (authSessionCache.has(c.req.raw)) {
+    return authSessionCache.get(c.req.raw) ?? null;
+  }
 
   let token = (c.req.header("x-rp-auth") || "").trim();
   if (!token) {
@@ -475,14 +476,14 @@ export async function isAuthenticatedUser(c: Context<{ Bindings: Env }>): Promis
   }
 
   if (!token || token.length < 32 || token.length > 128) {
-    authSessionCache.set(c.req.raw, false);
-    return false;
+    authSessionCache.set(c.req.raw, null);
+    return null;
   }
 
   const adminSecret = (c.env.ADMIN_SECRET || c.env.INGEST_SECRET || "").trim();
   if (adminSecret && (await timingSafeEqual(token, adminSecret))) {
-    authSessionCache.set(c.req.raw, false);
-    return false;
+    authSessionCache.set(c.req.raw, null);
+    return null;
   }
 
   const tokenHash = await sha256Hex(token);
@@ -490,10 +491,11 @@ export async function isAuthenticatedUser(c: Context<{ Bindings: Env }>): Promis
 
   if (c.env.AUTH_KV) {
     try {
-      const sess = await c.env.AUTH_KV.get<{ expires_at?: string }>(`s:${tokenHash}`, "json");
+      const sess = await c.env.AUTH_KV.get<{ username?: string; expires_at?: string }>(`s:${tokenHash}`, "json");
       if (sess?.expires_at && sess.expires_at > nowIso) {
-        authSessionCache.set(c.req.raw, true);
-        return true;
+        const uname = (sess.username || "__authed__").trim().toLowerCase();
+        authSessionCache.set(c.req.raw, uname);
+        return uname;
       }
     } catch {
       // fall through to D1
@@ -502,17 +504,29 @@ export async function isAuthenticatedUser(c: Context<{ Bindings: Env }>): Promis
 
   try {
     const row = await c.env.DB.prepare(
-      `SELECT 1 FROM user_sessions WHERE token_hash = ? AND expires_at > ? LIMIT 1`,
+      `SELECT u.username AS username
+       FROM user_sessions s
+       LEFT JOIN user_accounts u ON u.id = s.user_id
+       WHERE s.token_hash = ? AND s.expires_at > ?
+       LIMIT 1`,
     )
       .bind(tokenHash, nowIso)
-      .first();
-    const ok = Boolean(row);
-    authSessionCache.set(c.req.raw, ok);
-    return ok;
+      .first<{ username?: string | null }>();
+    if (row) {
+      const uname = (row.username || "__authed__").trim().toLowerCase();
+      authSessionCache.set(c.req.raw, uname);
+      return uname;
+    }
+    authSessionCache.set(c.req.raw, null);
+    return null;
   } catch {
-    authSessionCache.set(c.req.raw, false);
-    return false;
+    authSessionCache.set(c.req.raw, null);
+    return null;
   }
+}
+
+export async function isAuthenticatedUser(c: Context<{ Bindings: Env }>): Promise<boolean> {
+  return Boolean(await getAuthenticatedUsername(c));
 }
 
 export function sanitizeGoPath(path: string | null | undefined): string {

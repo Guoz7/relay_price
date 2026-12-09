@@ -73,7 +73,7 @@ app.use(
   cors({
     origin: (origin, c) => (origin && isAllowedOrigin(origin, c.env) ? origin : ""),
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-RP-Client", "X-RP-Auth"],
+    allowHeaders: ["Content-Type", "Authorization", "X-RP-Client", "X-RP-Auth", "X-RP-Unfiltered"],
     credentials: true,
   }),
 );

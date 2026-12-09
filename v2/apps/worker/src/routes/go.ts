@@ -16,6 +16,7 @@ import {
   resolveDomainParam,
 } from "../lib/shield.js";
 import { getSnapshotStationByDomain, isD1QuotaError } from "../lib/snapshot.js";
+import { isDomainGloballyShielded, priceShieldedJson, resolveShieldContext } from "../lib/price-shield.js";
 
 const VALID_INTENTS = new Set(["visit", "register", "token", "copy_url", "open_window"]);
 
@@ -113,6 +114,14 @@ sessionAndRevealRoutes.post("/reveal", async (c) => {
   const domain = await resolveDomainParam(rawTarget, c.env);
   if (!domain || isPrivateHost(domain)) {
     return c.json({ ok: false, error: "invalid_site_token", message: "无效的站点标识" }, 400);
+  }
+
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, domain);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
 
   let row: { domain: string; server_address: string | null } | null = null;

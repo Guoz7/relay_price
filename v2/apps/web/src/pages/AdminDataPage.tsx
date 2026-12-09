@@ -49,9 +49,11 @@ import {
   type AdminStationRow,
 } from "../lib/api";
 
+import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
+
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
-type AdminTab = "stations" | "clusters" | "anomalies" | "ads";
+type AdminTab = "stations" | "clusters" | "anomalies" | "ads" | "shield";
 type AdPlacementId = "hero_spotlight" | "inline_feed" | "marquee_featured";
 type AdAccentId = "blue" | "emerald" | "indigo" | "amber" | "slate";
 
@@ -1572,6 +1574,19 @@ export function AdminDataPage() {
             {adsQ.data ? adSlots.length : "…"}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("shield")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "shield"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" />
+          市场保护 & 订阅商务
+        </button>
       </div>
 
       {/* ================= TAB 1: STATIONS GOVERNANCE ================= */}
@@ -2218,6 +2233,9 @@ export function AdminDataPage() {
           </div>
         </div>
       )}
+
+      {/* ================= TAB 5: MARKET PRICE SHIELD & SUBSCRIPTION / INQUIRIES ================= */}
+      {activeTab === "shield" && <AdminPriceShieldTab secret={secret} />}
 
       {/* ================= TAB 4: COMMERCIAL AD SLOTS MANAGEMENT ================= */}
       {activeTab === "ads" && (

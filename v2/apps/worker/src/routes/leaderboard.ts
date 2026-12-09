@@ -9,6 +9,7 @@ import {
   paginationLimitJson,
 } from "../lib/shield.js";
 import { queryLeaderboardFromSnapshot } from "../lib/snapshot.js";
+import { resolveShieldContext } from "../lib/price-shield.js";
 
 export interface LeaderboardFallbackQuoteRow {
   station_domain: string;
@@ -266,8 +267,9 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
   const pageSize = Math.min(maxPageSize, Math.max(15, rawPageSize));
   const allowEdgeCache = !authed && rawPageSize <= 25 && page <= (tier === "gateway" ? 2 : 5);
 
+  const shieldCtx = await resolveShieldContext(c);
   return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
-    const snapRes = await queryLeaderboardFromSnapshot(c.env, c.req.query(), tier, page, pageSize);
+    const snapRes = await queryLeaderboardFromSnapshot(c.env, c.req.query(), tier, page, pageSize, shieldCtx);
     if (snapRes) {
       return snapRes;
     }

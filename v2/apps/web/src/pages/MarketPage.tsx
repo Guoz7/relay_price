@@ -36,6 +36,7 @@ import {
 import { ApiError, fetchMarket, fetchPublicAds, type AdSlotItem } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { AuthGateWall } from "../components/AuthGateWall";
+import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceDisplay } from "../components/PriceDisplay";
 import { PriceDisclosurePanel } from "../components/PriceDisclosurePanel";
@@ -269,7 +270,7 @@ function PaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
 }
 
 export function MarketPage() {
-  const { compare, authToken, siteTokenMap } = useAppStore();
+  const { compare, authToken, siteTokenMap, unfilteredMode } = useAppStore();
   const [scene, setScene] = useState<QuickScene>("chat");
   const [model, setModel] = useState("deepseek-v4.1-flash");
   const [pmode, setPmode] = useState<"month" | "token">("month");
@@ -335,6 +336,7 @@ export function MarketPage() {
       dq,
       page,
       Boolean(authToken),
+      unfilteredMode,
     ],
     queryFn: () =>
       fetchMarket({
@@ -2270,6 +2272,17 @@ export function MarketPage() {
             </div>
           )}
         </div>
+
+        {/* Market Stability Price Shield Banner + Subscription / Business Guidance */}
+        {data?.priceShield && (
+          <div className="border-t border-slate-100 p-3.5 dark:border-slate-800">
+            <PriceShieldBanner
+              priceShield={data.priceShield}
+              maskedPreviewRows={data.maskedPreviewRows}
+              contextLabel={`market:${model}`}
+            />
+          </div>
+        )}
 
         {/* Clean Server-Side Pagination Footer OR Strict Auth Gate Wall */}
         {data && isAnonPreview ? (

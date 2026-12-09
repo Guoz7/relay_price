@@ -18,7 +18,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { fetchPublicAds, type AdSlotItem } from "../lib/api";
+import { fetchPublicAds, fetchPublicShieldPolicy, type AdSlotItem } from "../lib/api";
+import { appStore } from "../lib/store";
 import { getAdAccentTheme, normalizeAdHref } from "../components/HomeShowcaseDeck";
 
 const SUBMIT_EMAIL = "submit@agentied.work";
@@ -159,6 +160,17 @@ export function AdvertisePage() {
     mailtoHref: string;
     githubHref: string;
   } | null>(null);
+
+  const { data: shieldPolicy } = useQuery({
+    queryKey: ["public-shield-policy"],
+    queryFn: fetchPublicShieldPolicy,
+    staleTime: 60_000,
+  });
+
+  const liveEmail = shieldPolicy?.businessContact?.email || SUBMIT_EMAIL;
+  const liveQq = shieldPolicy?.businessContact?.qqGroup || QQ_GROUP;
+  const liveWechat = shieldPolicy?.businessContact?.wechat || "";
+  const liveTelegram = shieldPolicy?.businessContact?.telegram || "";
 
   const liveSlots = (adsData?.slots ?? []).filter((s) => s.placement === "hero_spotlight");
 
@@ -541,12 +553,12 @@ export function AdvertisePage() {
               <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
                 <div className="text-[11.5px] text-slate-500">商务合作邮箱</div>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <a href={`mailto:${SUBMIT_EMAIL}`} className="font-mono font-semibold text-blue-600 hover:underline dark:text-blue-400">
-                    {SUBMIT_EMAIL}
+                  <a href={`mailto:${liveEmail}`} className="font-mono font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                    {liveEmail}
                   </a>
                   <button
                     type="button"
-                    onClick={() => copyText("email", SUBMIT_EMAIL)}
+                    onClick={() => copyText("email", liveEmail)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                   >
                     {copiedId === "email" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -558,14 +570,73 @@ export function AdvertisePage() {
               <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
                 <div className="text-[11.5px] text-slate-500">官方交流 QQ 群</div>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{QQ_GROUP}</span>
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{liveQq}</span>
                   <button
                     type="button"
-                    onClick={() => copyText("qq", QQ_GROUP)}
+                    onClick={() => copyText("qq", liveQq)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                   >
                     {copiedId === "qq" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                     {copiedId === "qq" ? "已复制" : "复制"}
+                  </button>
+                </div>
+              </div>
+
+              {liveWechat && (
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                  <div className="text-[11.5px] text-emerald-700 dark:text-emerald-300">商务微信</div>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{liveWechat}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText("wechat", liveWechat)}
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px] text-emerald-700 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+                    >
+                      {copiedId === "wechat" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === "wechat" ? "已复制" : "复制"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {liveTelegram && (
+                <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3 dark:border-sky-900/50 dark:bg-sky-950/30">
+                  <div className="text-[11.5px] text-sky-700 dark:text-sky-300">商务 Telegram</div>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{liveTelegram}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText("tg", liveTelegram)}
+                      className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[11px] text-sky-700 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300"
+                    >
+                      {copiedId === "tg" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === "tg" ? "已复制" : "复制"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3 dark:border-blue-900/60 dark:bg-blue-950/30">
+                <div className="text-[12px] font-bold text-slate-900 dark:text-white">
+                  专业订阅 & 市场稳定白名单通道
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  如需解锁完整未遮蔽行情与低价异动预警，或申请贵站加入品牌白名单，可直接在线提交对接需求。
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => appStore.openInquiryModal("subscription", "advertise")}
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
+                  >
+                    开通专业订阅
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => appStore.openInquiryModal("whitelist", "advertise")}
+                    className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                  >
+                    申请品牌白名单
                   </button>
                 </div>
               </div>

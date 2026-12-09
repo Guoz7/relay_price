@@ -4,6 +4,7 @@ import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 import { authRequiredJson, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
 import { getSnapshotStationByDomain, isD1QuotaError } from "../lib/snapshot.js";
+import { isDomainGloballyShielded, priceShieldedJson, resolveShieldContext } from "../lib/price-shield.js";
 
 export const intelRoutes = new Hono<{ Bindings: Env }>();
 
@@ -30,6 +31,13 @@ intelRoutes.get("/probe-embed", async (c) => {
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dom)) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
   const snapSt = await getSnapshotStationByDomain(c.env, dom);
   if (!snapSt) {
@@ -134,6 +142,13 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
   const rawDom = decodeURIComponent(c.req.param("domain")).trim();
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom) return c.json({ ok: true, domain: maskDomain(rawDom), items: [] });
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
+  }
   try {
     const rows = await c.env.DB.prepare(
       `SELECT id, category, topup_actual, min_topup, payments_json, register_gate,

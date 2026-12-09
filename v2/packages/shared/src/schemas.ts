@@ -154,8 +154,45 @@ export const MarketResponseSchema = z.object({
       totalAvailable: z.number(),
     })
     .optional(),
+  priceShield: z
+    .object({
+      enabled: z.boolean(),
+      active: z.boolean(),
+      mode: z.enum(["aggregate", "masked_rows", "silent"]),
+      showShieldedCount: z.boolean(),
+      shieldedCount: z.number(),
+      floorBasis: z.enum(["benchmark", "market_median", "mixed", "none"]),
+      effectiveFloorCny: z.number().nullable(),
+      benchmarkDomain: z.string().nullable(),
+      isSubscriber: z.boolean(),
+      unfilteredActive: z.boolean(),
+      businessContact: z.object({
+        headline: z.string(),
+        subline: z.string(),
+        subscriptionLabel: z.string(),
+        businessLabel: z.string(),
+        email: z.string(),
+        qqGroup: z.string(),
+        wechat: z.string(),
+        telegram: z.string(),
+        subscriptionNote: z.string(),
+      }),
+    })
+    .optional(),
+  maskedPreviewRows: z
+    .array(
+      z.object({
+        label: z.string(),
+        grade: z.string(),
+        priceBand: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .optional(),
 });
 
+export type PriceShieldMeta = NonNullable<z.infer<typeof MarketResponseSchema>["priceShield"]>;
+export type MaskedPreviewRow = NonNullable<z.infer<typeof MarketResponseSchema>["maskedPreviewRows"]>[number];
 export type MarketResponse = z.infer<typeof MarketResponseSchema>;
 
 export const SiteDetailResponseSchema = z.object({

@@ -1,4 +1,4 @@
-import type { MarketResponse, SiteDetailResponse } from "@relay/shared";
+import type { MarketResponse, PriceShieldMeta, SiteDetailResponse } from "@relay/shared";
 
 const API_BASE = "/api/v1";
 
@@ -37,6 +37,11 @@ async function fetchJson<T>(url: string, init?: RequestInit, retried = false): P
   const authToken = typeof localStorage !== "undefined" ? localStorage.getItem("rc_v2_auth_token") : null;
   if (authToken && !headers.has("Authorization") && !url.includes("/admin/")) {
     headers.set("X-RP-Auth", authToken);
+  }
+  const wantsUnfiltered =
+    typeof sessionStorage !== "undefined" && sessionStorage.getItem("rc_v2_unfiltered") === "1";
+  if (wantsUnfiltered && authToken && !url.includes("/admin/")) {
+    headers.set("X-RP-Unfiltered", "1");
   }
   const res = await fetch(url, {
     ...init,
@@ -575,6 +580,7 @@ export interface LeaderboardResponse {
   tier?: string;
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];
+  priceShield?: PriceShieldMeta;
 }
 
 export function fetchLeaderboard(opts: {
@@ -995,6 +1001,125 @@ export function deleteAdminAd(secret: string, id: number) {
     method: "DELETE",
     headers: { Authorization: `Bearer ${secret.trim()}` },
   });
+}
+
+// ---------- Market Price Shield, Subscription & Business Inquiries ----------
+
+export type BusinessContactInfo = PriceShieldMeta["businessContact"];
+
+export interface PriceShieldPolicyConfig {
+  enabled: boolean;
+  mode: "aggregate" | "masked_rows" | "silent";
+  showShieldedCount: boolean;
+  marketFloorEnabled: boolean;
+  marketMedianRatio: number;
+  benchmarkEnabled: boolean;
+  benchmarkDomain: string;
+  benchmarkRatio: number;
+  whitelistDomains: string[];
+  blacklistDomains: string[];
+  subscriberBypassEnabled: boolean;
+  subscriberUsernames: string[];
+  businessContact: BusinessContactInfo;
+  updatedAt: string;
+}
+
+export interface PriceShieldImpactSummary {
+  globalShieldedCount: number;
+  models: Array<{
+    slug: string;
+    displayName: string;
+    medianMonthlyCny: number | null;
+    benchmarkMonthlyCny: number | null;
+    marketFloorCny: number;
+    benchmarkFloorCny: number;
+    effectiveFloorCny: number;
+    totalStations: number;
+    shieldedStations: number;
+  }>;
+}
+
+export interface PublicShieldPolicyResponse {
+  ok: true;
+  enabled: boolean;
+  mode: "aggregate" | "masked_rows" | "silent";
+  showShieldedCount: boolean;
+  benchmarkEnabled: boolean;
+  benchmarkDomain: string | null;
+  isSubscriber: boolean;
+  subscriberBypassEnabled: boolean;
+  businessContact: BusinessContactInfo;
+  updatedAt: string;
+}
+
+export interface BusinessInquiryItem {
+  id: string;
+  kind: "subscription" | "business" | "whitelist";
+  contact: string;
+  organization: string;
+  domain: string;
+  message: string;
+  username: string | null;
+  status: "new" | "contacted" | "closed";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function fetchPublicShieldPolicy() {
+  return fetchJson<PublicShieldPolicyResponse>(`${API_BASE}/shield/policy/public`);
+}
+
+export function submitBusinessInquiry(payload: {
+  kind: "subscription" | "business" | "whitelist";
+  contact: string;
+  organization?: string;
+  domain?: string;
+  message: string;
+}) {
+  return fetchJson<{ ok: true; id: string; createdAt: string }>(`${API_BASE}/inquiries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminPriceShield(secret: string) {
+  return fetchJson<{
+    ok: true;
+    policy: PriceShieldPolicyConfig;
+    impact: PriceShieldImpactSummary;
+  }>(`${API_BASE}/admin/price-shield`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function saveAdminPriceShield(secret: string, policy: Partial<PriceShieldPolicyConfig>) {
+  return fetchJson<{
+    ok: true;
+    policy: PriceShieldPolicyConfig;
+    impact: PriceShieldImpactSummary;
+  }>(`${API_BASE}/admin/price-shield`, {
+    method: "PUT",
+    headers: adminHeaders(secret),
+    body: JSON.stringify(policy),
+  });
+}
+
+export function fetchAdminInquiries(secret: string) {
+  return fetchJson<{ ok: true; items: BusinessInquiryItem[] }>(`${API_BASE}/admin/inquiries`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function patchAdminInquiryStatus(secret: string, id: string, status: "new" | "contacted" | "closed") {
+  return fetchJson<{ ok: true; record: BusinessInquiryItem }>(
+    `${API_BASE}/admin/inquiries/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: adminHeaders(secret),
+      body: JSON.stringify({ status }),
+    },
+  );
 }
 
 // ---------- Anti-Scraping Reveal & Signed Outbound Redirects ----------

@@ -1,6 +1,15 @@
 import { OFFICIAL_PLAN_CNY, savingsPct } from "@relay/shared";
 import type { Env } from "../env.js";
 import { encodeSiteToken, maskDomain } from "./shield.js";
+import {
+  buildPublicShieldMeta,
+  computeModelFloor,
+  evaluateQuoteShield,
+  getBenchmarkPricesByModel,
+  getGlobalShieldedDomains,
+  matchesDomainList,
+  type ShieldRequestContext,
+} from "./price-shield.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
 import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
 
@@ -527,6 +536,7 @@ export async function queryMarketFromSnapshot(
   query: Record<string, string | undefined>,
   page: number,
   pageSize: number,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const core = await loadCoreSnapshot(env);
   if (!core) return null;
@@ -586,6 +596,20 @@ export async function queryMarketFromSnapshot(
   const marqueeBest = new Map<number, { s: SnapStation; mon: number; sav: number | null; inCny: number | null; outCny: number | null }>();
   const perStationBest = new Map<number, MarketCandidate>();
 
+  const benchPrices = shieldCtx ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
+  const floor = shieldCtx
+    ? computeModelFloor(
+        shieldCtx.policy,
+        activeFlagship.medianMonthlyCny,
+        benchPrices?.get(activeFlagship.slug) ?? null,
+      )
+    : null;
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+  const shieldedStations = new Set<number>();
+  const maskedPreviewRows: Array<{ label: string; grade: string; priceBand: string; reason: string }> = [];
+
   for (let i = 0; i < mSnap.rows.length; i++) {
     const row = mSnap.rows[i]!;
     const sIdx = row[0];
@@ -601,6 +625,38 @@ export async function queryMarketFromSnapshot(
     const monCny = row[9];
     const savPct = row[10];
     const isFree = row[11] === 1;
+
+    const matchesKpiLane = lane === "all" || rLane === lane;
+    const matchesKpiKind =
+      kind === "token"
+        ? rKind === "token" && monCny != null
+        : kind === "call"
+          ? rKind === "call" && callCny != null
+          : (rKind === "token" && monCny != null) || (rKind === "call" && callCny != null);
+
+    if (shieldCtx?.active && floor) {
+      const verdict = evaluateQuoteShield(shieldCtx.policy, s.domainLower, monCny, isFree, floor);
+      const isBlacklisted = matchesDomainList(s.domainLower, shieldCtx.policy.blacklistDomains);
+      if (verdict.shielded || isBlacklisted) {
+        if (matchesKpiLane && matchesKpiKind && !shieldedStations.has(sIdx)) {
+          shieldedStations.add(sIdx);
+          if (shieldCtx.policy.mode === "masked_rows" && maskedPreviewRows.length < 3 && monCny != null) {
+            maskedPreviewRows.push({
+              label: `受保护低价渠道 #${maskedPreviewRows.length + 1}`,
+              grade: s.grade,
+              priceBand: monCny < 1 ? "< ¥1/月" : "低于市场稳定基准",
+              reason:
+                verdict.reason === "blacklist" || isBlacklisted
+                  ? "敏感渠道保护"
+                  : verdict.reason === "below_benchmark"
+                    ? "低于平台基准线"
+                    : "显著低于市场均价",
+            });
+          }
+        }
+        continue;
+      }
+    }
 
     // Top traffic standard station
     if (rLane === "standard" && s.trafficRank != null) {
@@ -618,14 +674,6 @@ export async function queryMarketFromSnapshot(
     }
 
     // KPI scope check
-    const matchesKpiLane = lane === "all" || rLane === lane;
-    const matchesKpiKind =
-      kind === "token"
-        ? rKind === "token" && monCny != null
-        : kind === "call"
-          ? rKind === "call" && callCny != null
-          : (rKind === "token" && monCny != null) || (rKind === "call" && callCny != null);
-
     if (matchesKpiLane && matchesKpiKind && !kpiSeen.has(sIdx)) {
       kpiSeen.add(sIdx);
       if (s.verifLevel === "L2+" || s.verifLevel === "L4+") kpiVerified++;
@@ -768,7 +816,18 @@ export async function queryMarketFromSnapshot(
     }));
 
   const rawDeals = core.changes
-    .filter((ch) => ch[5] === "down" && ch[6] != null && ch[7] != null && ch[8] != null && ch[6] > 0 && ch[7] > 0 && ch[7] < ch[6] && ch[8] < -5)
+    .filter((ch) => {
+      if (!(ch[5] === "down" && ch[6] != null && ch[7] != null && ch[8] != null && ch[6] > 0 && ch[7] > 0 && ch[7] < ch[6] && ch[8] < -5)) {
+        return false;
+      }
+      if (shieldCtx?.active) {
+        const dLower = ch[1].trim().toLowerCase();
+        if (globalShield.domains.has(dLower) || matchesDomainList(dLower, shieldCtx.policy.blacklistDomains)) {
+          return false;
+        }
+      }
+      return true;
+    })
     .slice(0, 120)
     .map((ch) => ({
       station_domain: ch[1],
@@ -888,6 +947,18 @@ export async function queryMarketFromSnapshot(
     marqueeStations,
     recentDeals,
     updatedAt: core.updatedAt || null,
+    ...(shieldCtx
+      ? {
+          priceShield: buildPublicShieldMeta(shieldCtx, {
+            shieldedCount: shieldedStations.size,
+            floorBasis: floor?.basis ?? "none",
+            effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
+          }),
+          ...(shieldCtx.active && shieldCtx.policy.mode === "masked_rows" && maskedPreviewRows.length > 0
+            ? { maskedPreviewRows }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -1087,9 +1158,15 @@ export async function queryLeaderboardFromSnapshot(
   tier: "priced" | "verified" | "gateway" | "flagged",
   page: number,
   pageSize: number,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
   if (!core || !stations) return null;
+
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+  let shieldedCount = 0;
 
   const sort = (query.sort || "recommend").trim().toLowerCase();
   const rawDir = (query.dir || "").trim().toLowerCase();
@@ -1114,6 +1191,10 @@ export async function queryLeaderboardFromSnapshot(
 
   const filtered: SnapStation[] = [];
   for (const s of stations.list) {
+    if (shieldCtx?.active && globalShield.domains.has(s.domainLower)) {
+      shieldedCount++;
+      continue;
+    }
     const isPricedActive =
       s.status === "active" && !s.isFlagged && (s.claudeMon != null || s.gptMon != null || s.dsMon != null);
     if (isPricedActive) {
@@ -1285,6 +1366,21 @@ export async function queryLeaderboardFromSnapshot(
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
+    ...(shieldCtx
+      ? {
+          priceShield: buildPublicShieldMeta(shieldCtx, {
+            shieldedCount,
+            floorBasis:
+              shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.marketFloorEnabled
+                ? "mixed"
+                : shieldCtx.policy.benchmarkEnabled
+                  ? "benchmark"
+                  : shieldCtx.policy.marketFloorEnabled
+                    ? "market_median"
+                    : "none",
+          }),
+        }
+      : {}),
   };
 }
 
@@ -1366,6 +1462,7 @@ export async function queryModelDetailFromSnapshot(
   page: number,
   pageSize: number,
   allowMetadataFallback = false,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [mCatalog, stations] = await Promise.all([loadModelsSnapshot(env), loadStationsSnapshot(env)]);
   if (!mCatalog || !stations) return null;
@@ -1430,9 +1527,26 @@ export async function queryModelDetailFromSnapshot(
     }
   >();
 
+  const benchPrices = shieldCtx ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
+  const floor = shieldCtx
+    ? computeModelFloor(
+        shieldCtx.policy,
+        model.medianMonthlyCny,
+        benchPrices?.get(model.slug) ?? null,
+      )
+    : null;
+  const shieldedStations = new Set<number>();
+
   for (const r of mQuotes.rows) {
     const s = stations.list[r[0]];
     if (!s || s.status !== "active" || s.isFlagged) continue;
+    if (shieldCtx?.active && floor) {
+      const verdict = evaluateQuoteShield(shieldCtx.policy, s.domainLower, r[9], r[11] === 1, floor);
+      if (verdict.shielded || matchesDomainList(s.domainLower, shieldCtx.policy.blacklistDomains)) {
+        shieldedStations.add(r[0]);
+        continue;
+      }
+    }
     const rLane = LANE_NAMES[r[3]] ?? "standard";
     const rKind = KIND_NAMES[r[4]] ?? "token";
     if (onlyClean && (rLane !== "standard" || s.hasCaveatGroups)) continue;
@@ -1527,6 +1641,15 @@ export async function queryModelDetailFromSnapshot(
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
+    ...(shieldCtx
+      ? {
+          priceShield: buildPublicShieldMeta(shieldCtx, {
+            shieldedCount: shieldedStations.size,
+            floorBasis: floor?.basis ?? "none",
+            effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
+          }),
+        }
+      : {}),
   };
 }
 
@@ -1539,22 +1662,35 @@ export async function queryChangesFromSnapshot(
   q: string,
   page: number,
   pageSize: number,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const core = await loadCoreSnapshot(env);
   if (!core) return null;
 
-  const rawRows: PriceChangeRow[] = core.changes.map((c) => ({
-    id: c[0],
-    station_domain: c[1],
-    station_name: c[2],
-    model_slug: c[3],
-    model_name: c[4],
-    change_type: c[5],
-    old_in_cny: c[6],
-    new_in_cny: c[7],
-    pct_delta: c[8],
-    occurred_at: c[9],
-  }));
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+
+  let shieldedCount = 0;
+  const rawRows: PriceChangeRow[] = [];
+  for (const c of core.changes) {
+    if (shieldCtx?.active && globalShield.domains.has(c[1].trim().toLowerCase())) {
+      shieldedCount++;
+      continue;
+    }
+    rawRows.push({
+      id: c[0],
+      station_domain: c[1],
+      station_name: c[2],
+      model_slug: c[3],
+      model_name: c[4],
+      change_type: c[5],
+      old_in_cny: c[6],
+      new_in_cny: c[7],
+      pct_delta: c[8],
+      occurred_at: c[9],
+    });
+  }
 
   const merged = dedupeAndFilterPriceChanges(rawRows);
   let down = 0;
@@ -1594,6 +1730,14 @@ export async function queryChangesFromSnapshot(
     counts: { down, up, new: nw },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
+    ...(shieldCtx
+      ? {
+          priceShield: buildPublicShieldMeta(shieldCtx, {
+            shieldedCount,
+            floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+          }),
+        }
+      : {}),
   };
 }
 
@@ -1605,11 +1749,21 @@ export async function queryTrustFromSnapshot(
   tab: string,
   page: number,
   pageSize: number,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
   if (!core || !stations) return null;
 
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+  let shieldedCount = 0;
+
   const list = stations.list.filter((s) => {
+    if (shieldCtx?.active && globalShield.domains.has(s.domainLower)) {
+      shieldedCount++;
+      return false;
+    }
     if (tab === "flagged") return s.isFlagged;
     if (tab === "free") return s.status === "active" && !s.isFlagged && s.hasFree;
     return s.status === "active" && !s.isFlagged && (s.verifLevel === "L2+" || s.verifLevel === "L4+");
@@ -1667,6 +1821,14 @@ export async function queryTrustFromSnapshot(
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
+    ...(shieldCtx
+      ? {
+          priceShield: buildPublicShieldMeta(shieldCtx, {
+            shieldedCount,
+            floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+          }),
+        }
+      : {}),
   };
 }
 
@@ -1676,6 +1838,7 @@ export async function queryTrustFromSnapshot(
 export async function querySearchFromSnapshot(
   env: Env,
   q: string,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [core, stations, models] = await Promise.all([
     loadCoreSnapshot(env),
@@ -1683,6 +1846,10 @@ export async function querySearchFromSnapshot(
     loadModelsSnapshot(env),
   ]);
   if (!core || !stations || !models) return null;
+
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
 
   const clean = q.trim().toLowerCase();
   const matchedModels = !clean
@@ -1708,10 +1875,15 @@ export async function querySearchFromSnapshot(
 
   const matchedStations = !clean
     ? stations.list
-        .filter((s) => s.status === "active" && !s.isFlagged)
+        .filter((s) => s.status === "active" && !s.isFlagged && !(shieldCtx?.active && globalShield.domains.has(s.domainLower)))
         .slice(0, 8)
     : stations.list
-        .filter((s) => s.status === "active" && (s.domainLower.includes(clean) || s.nameLower.includes(clean)))
+        .filter(
+          (s) =>
+            s.status === "active" &&
+            !(shieldCtx?.active && globalShield.domains.has(s.domainLower)) &&
+            (s.domainLower.includes(clean) || s.nameLower.includes(clean)),
+        )
         .sort((a, b) => (a.isFlagged ? 1 : 0) - (b.isFlagged ? 1 : 0) || b.score - a.score)
         .slice(0, 10);
 
@@ -1740,15 +1912,20 @@ export async function querySearchFromSnapshot(
 export async function queryCompareFromSnapshot(
   env: Env,
   doms: string[],
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
   if (!core || !stations) return null;
   if (!doms.length) return { ok: true as const, stations: [], models: [], matrix: {} };
 
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+
   const selected = doms
     .map((d) => stations.byDomain.get(d.toLowerCase()))
-    .filter((s): s is SnapStation => Boolean(s));
-  if (!selected.length) return null;
+    .filter((s): s is SnapStation => Boolean(s && !(shieldCtx?.active && globalShield.domains.has(s.domainLower))));
+  if (!selected.length) return { ok: true as const, stations: [], models: [], matrix: {} };
 
   const tokenByDom = new Map<string, string>();
   await Promise.all(

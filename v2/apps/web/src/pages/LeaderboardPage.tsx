@@ -33,6 +33,7 @@ import {
   type LeaderboardRow,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { ReviewDrawer } from "../components/ReviewDrawer";
 import { getUnifiedRating } from "../components/StationIdentity";
 
@@ -615,7 +616,7 @@ function LeaderboardPaginationLimitCard({ onResetPage }: { onResetPage: () => vo
 }
 
 export function LeaderboardPage() {
-  const { compare, workspaceTabs, authToken, siteTokenMap } = useAppStore();
+  const { compare, workspaceTabs, authToken, siteTokenMap, unfilteredMode } = useAppStore();
   const [, setLocation] = useLocation();
   const searchStr = useSearch();
 
@@ -685,6 +686,7 @@ export function LeaderboardPage() {
       dq,
       page,
       Boolean(authToken),
+      unfilteredMode,
     ],
     queryFn: () =>
       fetchLeaderboard({
@@ -1696,6 +1698,13 @@ export function LeaderboardPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Market Stability Price Shield Banner */}
+        {data?.priceShield && (
+          <div className="border-t border-slate-100 p-3.5 dark:border-slate-800">
+            <PriceShieldBanner priceShield={data.priceShield} compact contextLabel={`leaderboard:${tier}`} />
+          </div>
+        )}
 
         {/* Pagination */}
         {data && (

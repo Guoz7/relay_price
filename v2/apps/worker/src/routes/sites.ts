@@ -9,6 +9,7 @@ import {
   querySiteHistoryFromSnapshot,
   querySiteQuotesFromSnapshot,
 } from "../lib/snapshot.js";
+import { isDomainGloballyShielded, priceShieldedJson, resolveShieldContext } from "../lib/price-shield.js";
 
 function sanitizeDeepProfile(rawJson: string): Record<string, unknown> {
   const dp = safeJsonParse<Record<string, unknown>>(rawJson, {});
@@ -99,6 +100,13 @@ siteRoutes.get("/sites/:domain", async (c) => {
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
   return cachedJson(c, 300, 3600, async () => {
     try {
@@ -344,6 +352,13 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
+  }
   return cachedJson(c, 300, 3600, async () => {
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const pageSize = Math.min(100, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
@@ -415,6 +430,13 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
   return cachedJson(c, 300, 3600, async () => {
     try {
