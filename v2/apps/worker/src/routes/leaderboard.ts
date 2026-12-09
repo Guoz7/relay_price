@@ -9,7 +9,14 @@ import {
   paginationLimitJson,
 } from "../lib/shield.js";
 import { queryLeaderboardFromSnapshot } from "../lib/snapshot.js";
-import { resolveShieldContext } from "../lib/price-shield.js";
+import {
+  buildPublicShieldMeta,
+  computeModelFloor,
+  getGlobalShieldedDomains,
+  isDomainInShieldSet,
+  matchesDomainList,
+  resolveShieldContext,
+} from "../lib/price-shield.js";
 
 export interface LeaderboardFallbackQuoteRow {
   station_domain: string;
@@ -399,30 +406,65 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const wSql = where.join(" AND ");
-    const [cntRow, rowsRes, summaryRow, indexedRow, metaRow] = await Promise.all([
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
+
+    const fetchLimit = shieldCtx.active
+      ? tier === "gateway" && !q
+        ? Math.max(offset + pageSize + 200, 1000)
+        : 5000
+      : pageSize;
+
+    const rowsQuery = shieldCtx.active
+      ? db
+          .prepare(
+            `SELECT
+               s.domain, s.name, s.grade, s.score, s.verif_level, s.verif_tps, s.verif_ttft_ms,
+               s.verif_cache_rate, s.uptime_30d, s.median_ms, s.stability_score, s.traffic_rank,
+               s.topup_price, s.off_pct, s.model_count, s.group_count, s.has_free, s.has_web_chat,
+               s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
+               s.claude_mon, s.claude_in, s.claude_out, s.gpt_mon, s.gpt_in,
+               s.gpt_out, s.ds_mon, s.ds_in, s.ds_out, s.dims_compact,
+               COALESCE(rv.cnt, 0) AS review_count,
+               rv.avg_rating AS review_avg
+             FROM stations s
+             LEFT JOIN (
+               SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
+               FROM reviews GROUP BY station_domain
+             ) rv ON rv.station_domain = s.domain
+             WHERE ${wSql}
+             ORDER BY ${orderSql}
+             LIMIT ?`,
+          )
+          .bind(...params, fetchLimit)
+          .all<LbRow>()
+      : db
+          .prepare(
+            `SELECT
+               s.domain, s.name, s.grade, s.score, s.verif_level, s.verif_tps, s.verif_ttft_ms,
+               s.verif_cache_rate, s.uptime_30d, s.median_ms, s.stability_score, s.traffic_rank,
+               s.topup_price, s.off_pct, s.model_count, s.group_count, s.has_free, s.has_web_chat,
+               s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
+               s.claude_mon, s.claude_in, s.claude_out, s.gpt_mon, s.gpt_in,
+               s.gpt_out, s.ds_mon, s.ds_in, s.ds_out, s.dims_compact,
+               COALESCE(rv.cnt, 0) AS review_count,
+               rv.avg_rating AS review_avg
+             FROM stations s
+             LEFT JOIN (
+               SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
+               FROM reviews GROUP BY station_domain
+             ) rv ON rv.station_domain = s.domain
+             WHERE ${wSql}
+             ORDER BY ${orderSql}
+             LIMIT ? OFFSET ?`,
+          )
+          .bind(...params, pageSize, offset)
+          .all<LbRow>();
+
+    const [cntRow, rowsRes, summaryRow, indexedRow, metaRow, d1ShieldRef] = await Promise.all([
       db.prepare(`SELECT COUNT(*) AS cnt FROM stations s WHERE ${wSql}`).bind(...params).first<{ cnt: number }>(),
-      db
-        .prepare(
-          `SELECT
-             s.domain, s.name, s.grade, s.score, s.verif_level, s.verif_tps, s.verif_ttft_ms,
-             s.verif_cache_rate, s.uptime_30d, s.median_ms, s.stability_score, s.traffic_rank,
-             s.topup_price, s.off_pct, s.model_count, s.group_count, s.has_free, s.has_web_chat,
-             s.has_caveat_groups, s.has_anthropic, s.cache_coverage,
-             s.claude_mon, s.claude_in, s.claude_out, s.gpt_mon, s.gpt_in,
-             s.gpt_out, s.ds_mon, s.ds_in, s.ds_out, s.dims_compact,
-             COALESCE(rv.cnt, 0) AS review_count,
-             rv.avg_rating AS review_avg
-           FROM stations s
-           LEFT JOIN (
-             SELECT station_domain, COUNT(*) AS cnt, AVG(rating) AS avg_rating
-             FROM reviews GROUP BY station_domain
-           ) rv ON rv.station_domain = s.domain
-           WHERE ${wSql}
-           ORDER BY ${orderSql}
-           LIMIT ? OFFSET ?`,
-        )
-        .bind(...params, pageSize, offset)
-        .all<LbRow>(),
+      rowsQuery,
       db
         .prepare(
           `SELECT
@@ -458,9 +500,97 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           verified_all_cnt: number;
         }>(),
       db.prepare("SELECT value FROM meta WHERE key = 'last_ingest_at'").first<{ value: string }>(),
+      shieldCtx.active
+        ? Promise.all([
+            db
+              .prepare(
+                `SELECT slug, median_monthly_cny FROM models WHERE slug IN ('claude-sonnet-5-5','gpt-6.1-sol','gpt-6-astra','deepseek-v4.1-flash')`,
+              )
+              .all<{ slug: string; median_monthly_cny: number | null }>()
+              .catch(() => ({ results: [] as Array<{ slug: string; median_monthly_cny: number | null }> })),
+            shieldCtx.policy.benchmarkDomain
+              ? db
+                  .prepare(`SELECT claude_mon, gpt_mon, ds_mon, off_pct FROM stations WHERE domain = ? LIMIT 1`)
+                  .bind(shieldCtx.policy.benchmarkDomain.trim().toLowerCase())
+                  .first<{
+                    claude_mon: number | null;
+                    gpt_mon: number | null;
+                    ds_mon: number | null;
+                    off_pct: number | null;
+                  }>()
+                  .catch(() => null)
+              : Promise.resolve(null),
+          ])
+        : Promise.resolve(null),
     ]);
 
-    const lbRows = rowsRes.results ?? [];
+    let shieldedCount = 0;
+    let lbRows: LbRow[];
+    let total: number;
+
+    if (shieldCtx.active) {
+      const medMap = new Map<string, number | null>();
+      for (const m of d1ShieldRef?.[0]?.results ?? []) {
+        if (typeof m.slug === "string" && typeof m.median_monthly_cny === "number") {
+          medMap.set(m.slug, m.median_monthly_cny);
+        }
+      }
+      const benchSt = d1ShieldRef?.[1] ?? null;
+      const claudeFloor = computeModelFloor(
+        shieldCtx.policy,
+        medMap.get("claude-sonnet-5-5") ?? null,
+        typeof benchSt?.claude_mon === "number" ? benchSt.claude_mon : null,
+      );
+      const gptSlug = medMap.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
+      const gptFloor = computeModelFloor(
+        shieldCtx.policy,
+        medMap.get(gptSlug) ?? null,
+        typeof benchSt?.gpt_mon === "number" ? benchSt.gpt_mon : null,
+      );
+      const dsFloor = computeModelFloor(
+        shieldCtx.policy,
+        medMap.get("deepseek-v4.1-flash") ?? null,
+        typeof benchSt?.ds_mon === "number" ? benchSt.ds_mon : null,
+      );
+      const benchOffPct =
+        typeof benchSt?.off_pct === "number" && Number.isFinite(benchSt.off_pct) && benchSt.off_pct > 0
+          ? benchSt.off_pct
+          : 0;
+
+      const kept: LbRow[] = [];
+      for (const r of rowsRes.results ?? []) {
+        const dLow = r.domain.trim().toLowerCase();
+        if (matchesDomainList(dLow, shieldCtx.policy.whitelistDomains)) {
+          kept.push(r);
+          continue;
+        }
+        const hitGlobal = isDomainInShieldSet(dLow, shieldCtx.policy, globalShield);
+        const hitCols =
+          (r.claude_mon != null && r.claude_mon > 0 && claudeFloor.effectiveFloorCny > 0 && r.claude_mon < claudeFloor.effectiveFloorCny) ||
+          (r.gpt_mon != null && r.gpt_mon > 0 && gptFloor.effectiveFloorCny > 0 && r.gpt_mon < gptFloor.effectiveFloorCny) ||
+          (r.ds_mon != null && r.ds_mon > 0 && dsFloor.effectiveFloorCny > 0 && r.ds_mon < dsFloor.effectiveFloorCny);
+        const hitOff =
+          shieldCtx.policy.benchmarkEnabled &&
+          benchOffPct > 0 &&
+          r.off_pct != null &&
+          r.off_pct > 0 &&
+          r.off_pct < benchOffPct * shieldCtx.policy.benchmarkRatio;
+
+        if (hitGlobal || hitCols || hitOff) {
+          shieldedCount++;
+          continue;
+        }
+        kept.push(r);
+      }
+      total =
+        tier === "gateway" && !q
+          ? Math.max(kept.length, (cntRow?.cnt ?? 0) - shieldedCount)
+          : kept.length;
+      lbRows = kept.slice(offset, offset + pageSize);
+    } else {
+      lbRows = rowsRes.results ?? [];
+      total = cntRow?.cnt ?? 0;
+    }
     const missingDomSet = new Set<string>();
     let needClaude = false;
     let needGpt = false;
@@ -512,7 +642,6 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       }
     }
 
-    const total = cntRow?.cnt ?? 0;
     const maskedRows = await Promise.all(
       lbRows.map(async (r) => {
         const siteToken = await encodeSiteToken(r.domain, c.env);
@@ -577,6 +706,17 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
+      priceShield: buildPublicShieldMeta(shieldCtx, {
+        shieldedCount,
+        floorBasis:
+          shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.marketFloorEnabled
+            ? "mixed"
+            : shieldCtx.policy.benchmarkEnabled
+              ? "benchmark"
+              : shieldCtx.policy.marketFloorEnabled
+                ? "market_median"
+                : "none",
+      }),
     };
   });
 });

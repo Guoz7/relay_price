@@ -9,11 +9,18 @@ import {
   getSnapshotStationByDomain,
   isD1QuotaError,
   loadCoreSnapshot,
+  loadStationsSnapshot,
   querySiteDetailFromSnapshot,
   querySiteHistoryFromSnapshot,
   querySiteQuotesFromSnapshot,
 } from "../lib/snapshot.js";
-import { isDomainGloballyShielded, priceShieldedJson, resolveShieldContext } from "../lib/price-shield.js";
+import {
+  getGlobalShieldedDomains,
+  isDomainGloballyShielded,
+  isDomainInShieldSet,
+  priceShieldedJson,
+  resolveShieldContext,
+} from "../lib/price-shield.js";
 
 function sanitizeDeepProfile(rawJson: string): Record<string, unknown> {
   const dp = safeJsonParse<Record<string, unknown>>(rawJson, {});
@@ -633,7 +640,7 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
 
   try {
     const db = c.env.DB;
-    const [phRes, peersRes, changesRes, healthRes, verifRes] = await Promise.all([
+    const [phRes, peersRes, changesRes, healthRes, verifRes, globalShield, stationsSnap] = await Promise.all([
       db
         .prepare(
           `SELECT h.model_slug, m.display_name, h.day_utc, h.input_cny
@@ -646,14 +653,14 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
         .all<{ model_slug: string; display_name: string | null; day_utc: string; input_cny: number }>(),
       db
         .prepare(
-          `WITH me AS (SELECT score FROM stations WHERE domain = ?)
+          `WITH me AS (SELECT score, name FROM stations WHERE domain = ?)
            SELECT s.domain, s.name, s.grade, s.score, s.off_pct, s.uptime_30d, s.median_ms,
-                  s.domain_age_days, s.stability_score, s.traffic_rank
+                  s.domain_age_days, s.stability_score, s.traffic_rank, me.name AS _self_name
            FROM stations s, me
            WHERE s.status = 'active' AND s.is_flagged = 0 AND s.domain != ?
              AND s.score BETWEEN me.score - 10 AND me.score + 10
            ORDER BY ABS(s.score - me.score) ASC, COALESCE(s.traffic_rank, 99999999) ASC
-           LIMIT 5`,
+           LIMIT 30`,
         )
         .bind(dom, dom)
         .all(),
@@ -702,6 +709,10 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
           summary: string | null;
           verified_at: string;
         }>(),
+      shieldCtx.active
+        ? getGlobalShieldedDomains(c.env, shieldCtx.policy)
+        : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+      loadStationsSnapshot(c.env),
     ]);
 
     // Group price history by model
@@ -750,10 +761,49 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
       shieldCtx.isSubscriber,
     );
 
+    const rawPeerRows = (peersRes.results ?? []) as Array<Record<string, unknown>>;
+    const selfSnap = stationsSnap?.byDomain.get(dom.toLowerCase()) ?? null;
+    const rawSelfName =
+      typeof rawPeerRows[0]?._self_name === "string" && rawPeerRows[0]._self_name.trim()
+        ? rawPeerRows[0]._self_name.trim().toLowerCase()
+        : (selfSnap?.name.trim().toLowerCase() ?? "");
+
+    const seenPeerNames = new Set<string>();
+    const seenPeerClusters = new Set<string>();
+    const seenPeerBrands = new Set<string>();
+    if (rawSelfName) seenPeerNames.add(rawSelfName);
+    const selfCluster = (selfSnap?.brandCluster || "").trim().toLowerCase();
+    if (selfCluster && selfCluster !== "__unbound__") seenPeerClusters.add(selfCluster);
+    if (selfSnap?.brandKey.startsWith("b:")) seenPeerBrands.add(selfSnap.brandKey);
+
+    const filteredPeers: Array<Record<string, unknown>> = [];
+    for (const p of rawPeerRows) {
+      const realDom = String(p.domain || "").trim();
+      const realDomLower = realDom.toLowerCase();
+      if (!realDomLower || realDomLower === dom.toLowerCase()) continue;
+      if (shieldCtx.active && isDomainInShieldSet(realDomLower, shieldCtx.policy, globalShield)) {
+        continue;
+      }
+      const nameKey = String(p.name || "").trim().toLowerCase();
+      const peerSnap = stationsSnap?.byDomain.get(realDomLower);
+      const clusterKey = (peerSnap?.brandCluster || "").trim().toLowerCase();
+      if (nameKey && seenPeerNames.has(nameKey)) continue;
+      if (clusterKey && clusterKey !== "__unbound__" && seenPeerClusters.has(clusterKey)) continue;
+      if (peerSnap?.brandKey.startsWith("b:") && seenPeerBrands.has(peerSnap.brandKey)) continue;
+
+      if (nameKey) seenPeerNames.add(nameKey);
+      if (clusterKey && clusterKey !== "__unbound__") seenPeerClusters.add(clusterKey);
+      if (peerSnap?.brandKey.startsWith("b:")) seenPeerBrands.add(peerSnap.brandKey);
+
+      const { _self_name: _ignored, ...cleanPeer } = p;
+      filteredPeers.push(cleanPeer);
+      if (filteredPeers.length >= 5) break;
+    }
+
     const [siteToken, maskedPeers] = await Promise.all([
       encodeSiteToken(dom, c.env),
       Promise.all(
-        (peersRes.results ?? []).map(async (p: Record<string, unknown>) => {
+        filteredPeers.map(async (p) => {
           const realDom = String(p.domain || "");
           return {
             ...p,
@@ -779,7 +829,7 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
   } catch (err) {
     if (isD1QuotaError(err)) {
       const [snapHist, snapStation, coreSnap] = await Promise.all([
-        querySiteHistoryFromSnapshot(c.env, dom),
+        querySiteHistoryFromSnapshot(c.env, dom, shieldCtx),
         getSnapshotStationByDomain(c.env, dom),
         loadCoreSnapshot(c.env),
       ]);
@@ -818,6 +868,13 @@ siteRoutes.get("/sites/:domain/reviews", async (c) => {
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
   try {
     const rows = await c.env.DB.prepare(
@@ -860,6 +917,13 @@ siteRoutes.post("/sites/:domain/reviews", async (c) => {
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
   }
   const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
   if (!exists) return c.json({ ok: false, error: "station_not_found" }, 404);

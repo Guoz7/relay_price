@@ -76,6 +76,64 @@ const SCALE_PRESETS: Array<{ value: number; label: string; hint: string }> = [
   { value: 0.5, label: "50%", hint: "超大视口" },
 ];
 
+const MULTI_PART_TLDS = new Set([
+  "co.uk",
+  "org.uk",
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "com.hk",
+  "com.tw",
+  "co.jp",
+  "com.au",
+  "co.kr",
+  "com.sg",
+  "pages.dev",
+  "workers.dev",
+  "vercel.app",
+]);
+
+function isCompanionAtLeast110(version: string | null): boolean {
+  if (!version) return false;
+  const parts = version.trim().split(".").map((n) => Number.parseInt(n, 10));
+  const rawMajor = parts[0];
+  const rawMinor = parts[1];
+  const major = rawMajor !== undefined && Number.isFinite(rawMajor) ? rawMajor : 0;
+  const minor = rawMinor !== undefined && Number.isFinite(rawMinor) ? rawMinor : 0;
+  return major > 1 || (major === 1 && minor >= 1);
+}
+
+function toAbsolutePublicUrl(rawUrl: string, fallbackDomain: string, path = ""): string {
+  const fallback = `https://${fallbackDomain}${path}`;
+  if (!rawUrl) return fallback;
+  try {
+    const resolved = new URL(rawUrl, window.location.origin);
+    const host = resolved.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") {
+      return fallback;
+    }
+    if (resolved.protocol === "https:" || resolved.protocol === "http:") {
+      return resolved.href;
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function getBrandRootLabel(host: string): string {
+  const clean = host.trim().toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  const parts = clean.split(".").filter(Boolean);
+  if (parts.length < 2) return "";
+  const secondLast = parts[parts.length - 2] ?? "";
+  const last = parts[parts.length - 1] ?? "";
+  const lastTwo = `${secondLast}.${last}`;
+  if (MULTI_PART_TLDS.has(lastTwo) && parts.length >= 3) {
+    return parts[parts.length - 3] ?? "";
+  }
+  return secondLast;
+}
+
 interface SiteViewportProps {
   tab: OpenSiteTab;
   active: boolean;
@@ -129,9 +187,12 @@ function SiteViewport({
   const [slowHint, setSlowHint] = useState(false);
   const [copiedField, setCopiedField] = useState<"email" | "pwd" | null>(null);
   const [autofilledFlash, setAutofilledFlash] = useState(false);
+  const paneRef = useRef<HTMLDivElement | null>(null);
   const prevConnectedRef = useRef(Boolean(companionExtVersion));
 
   const companionConnected = Boolean(companionExtVersion);
+  const isLegacyCompanion = companionExtVersion === "1.0.0";
+  const hasManagedWindow = isCompanionAtLeast110(companionExtVersion);
   const isUnresolved = Boolean(tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain));
   const hasRevealErr = Boolean(tab.revealError && isUnresolved);
   const targetUrl = !isUnresolved ? `https://${tab.domain}` : "";
@@ -200,7 +261,59 @@ function SiteViewport({
     return path ? `${targetUrl}${path}` : targetUrl;
   };
 
+  const computePaneBounds = () => {
+    const el = paneRef.current;
+    const rect = el ? el.getBoundingClientRect() : null;
+    const winLeft = Number.isFinite(window.screenX) ? window.screenX : 0;
+    const winTop = Number.isFinite(window.screenY) ? window.screenY : 0;
+    const chromeTop = Math.min(140, Math.max(0, window.outerHeight - window.innerHeight));
+    const chromeLeft = Math.max(0, Math.round((window.outerWidth - window.innerWidth) / 2));
+    if (rect && rect.width >= 300 && rect.height >= 240) {
+      return {
+        left: Math.round(winLeft + chromeLeft + rect.left),
+        top: Math.round(winTop + chromeTop + rect.top),
+        width: Math.max(480, Math.round(rect.width)),
+        height: Math.max(420, Math.round(rect.height)),
+      };
+    }
+    return {
+      left: Math.round(winLeft + 48),
+      top: Math.round(winTop + 88),
+      width: 1080,
+      height: 760,
+    };
+  };
+
+  const dispatchManagedOrPopup = (
+    url: string,
+    domain: string,
+    path: string,
+    bounds: { left: number; top: number; width: number; height: number },
+  ) => {
+    if (hasManagedWindow) {
+      const finalUrl = toAbsolutePublicUrl(url, domain, path);
+      window.postMessage(
+        {
+          type: "RELAYPRICE_OPEN_MANAGED_WINDOW",
+          url: finalUrl,
+          domain,
+          left: bounds.left,
+          top: bounds.top,
+          width: bounds.width,
+          height: bounds.height,
+          forceNavigate: Boolean(path),
+        },
+        window.location.origin,
+      );
+      return;
+    }
+    const features = `popup,width=${bounds.width},height=${bounds.height},left=${bounds.left},top=${bounds.top},noopener`;
+    window.open(url, `rp_pop_${domain}${path ? "_sub" : ""}`, features);
+  };
+
   const openStandalone = (path = "") => {
+    const bounds = computePaneBounds();
+
     if (isUnresolved) {
       const lookup = tab.siteToken || tab.domain;
       const cached = getCachedReveal(lookup);
@@ -211,10 +324,31 @@ function SiteViewport({
             : path === "/token"
               ? cached.goTokenUrl || `${cached.baseUrl || `https://${cached.domain}`}/token`
               : cached.goUrl || cached.baseUrl || `https://${cached.domain}`;
-        window.open(directUrl, `rc_win_${cached.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
+        dispatchManagedOrPopup(directUrl, cached.domain, path, bounds);
         return;
       }
-      const win = window.open("about:blank", `rc_win_${lookup}${path ? "_sub" : ""}`, "width=1120,height=780");
+      if (hasManagedWindow) {
+        void revealSite(lookup, path === "/register" ? "register" : path === "/token" ? "token" : "visit")
+          .then((rev) => {
+            appStore.rememberSiteToken(lookup, rev.domain);
+            const url =
+              path === "/register"
+                ? rev.goRegisterUrl || rev.registerUrl
+                : path === "/token"
+                  ? rev.goTokenUrl || rev.tokenUrl
+                  : rev.goUrl || rev.baseUrl;
+            dispatchManagedOrPopup(url, rev.domain, path, bounds);
+          })
+          .catch(() => {
+            // ignore reveal errors
+          });
+        return;
+      }
+      const win = window.open(
+        "about:blank",
+        `rp_pop_${lookup}${path ? "_sub" : ""}`,
+        `popup,width=${bounds.width},height=${bounds.height},left=${bounds.left},top=${bounds.top}`,
+      );
       void revealSite(lookup, path === "/register" ? "register" : path === "/token" ? "token" : "visit")
         .then((rev) => {
           appStore.rememberSiteToken(lookup, rev.domain);
@@ -232,7 +366,7 @@ function SiteViewport({
             }
             win.location.replace(url);
           } else {
-            window.open(url, `rc_win_${rev.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
+            dispatchManagedOrPopup(url, rev.domain, path, bounds);
           }
         })
         .catch(() => {
@@ -242,14 +376,24 @@ function SiteViewport({
     }
 
     const url = resolveOutboundUrl(path);
-    window.open(url, `rc_win_${tab.domain}${path ? "_sub" : ""}`, "width=1120,height=780,noopener");
+    dispatchManagedOrPopup(url, tab.domain, path, bounds);
     appStore.logMonitor({
       domain: tab.domain,
       name: tab.name,
       kind: "browse",
       ok: true,
       ms: probe?.probeMs || loadMs || 0,
-      detail: path === "/register" ? "已打开独立注册页" : path === "/token" ? "已打开令牌管理页" : "已用独立流畅窗口打开官网",
+      detail: hasManagedWindow
+        ? path === "/register"
+          ? "已用伴侣真窗打开注册页"
+          : path === "/token"
+            ? "已用伴侣真窗打开令牌管理页"
+            : "已用伴侣真窗原生打开官网"
+        : path === "/register"
+          ? "已打开独立注册页"
+          : path === "/token"
+            ? "已打开令牌管理页"
+            : "已用独立弹窗打开官网",
     });
   };
 
@@ -264,6 +408,7 @@ function SiteViewport({
       {
         type: "RELAYPRICE_AUTOFILL_REQUEST",
         targetOrigin: `https://${tab.domain}`,
+        domain: tab.domain,
         email: resolvedEmail,
         username: resolvedUsername,
         password: resolvedPwd,
@@ -277,6 +422,7 @@ function SiteViewport({
 
   return (
     <div
+      ref={paneRef}
       onMouseDown={onFocus}
       className={`${hidden ? "hidden" : "flex"} ${
         compact ? "min-h-[220px] md:min-h-0" : "min-h-0"
@@ -440,11 +586,15 @@ function SiteViewport({
               e.stopPropagation();
               openStandalone();
             }}
-            title="独立窗口零卡顿打开"
+            title={
+              hasManagedWindow
+                ? "伴侣独立真窗原生打开：原生 Cookie / 畅过 Turnstile 人机盾 / 照样支持一键本地填表与回填 API Key"
+                : "独立弹出窗口原生打开（升级伴侣 v1.1.0 可在真窗内继续自动填表与回填 Key）"
+            }
             className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 px-1.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             <ExternalLink className="h-3 w-3" />
-            {!compact && <span>独窗</span>}
+            {!compact && <span>真窗</span>}
           </button>
           <button
             type="button"
@@ -598,7 +748,7 @@ function SiteViewport({
                 <span className="inline-flex items-center gap-2">
                   <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
                   {slowHint
-                    ? `${tab.name} 响应偏慢，可点右侧「极速独窗打开」或稍候加载`
+                    ? `${tab.name} 响应偏慢，可点右侧「${hasManagedWindow ? "伴侣真窗打开" : "真窗原生打开"}」或稍候加载`
                     : companionConnected
                       ? `⚡ 4 窗伴侣已解锁嵌框，正在直连 ${tab.domain}…`
                       : `正在直连 ${tab.domain}…${probing ? "（同步检测防嵌套）" : ""}`}
@@ -608,7 +758,7 @@ function SiteViewport({
                   onClick={() => openStandalone()}
                   className="pointer-events-auto shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
                 >
-                  极速独窗打开
+                  {hasManagedWindow ? "伴侣真窗打开" : "真窗原生打开"}
                 </button>
               </div>
             )}
@@ -634,6 +784,41 @@ function SiteViewport({
           </>
         )}
       </div>
+
+      {/* Compact non-intrusive bottom helper bar so user is never stranded on Chrome's sad-face error */}
+      {!tab.paused && !hasRevealErr && !isUnresolved && !blocked && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-2.5 py-1 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-300">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openStandalone("");
+            }}
+            title="遇「拒绝连接」/ Cloudflare Turnstile 人机盾 / 登录 Cookie 失效时，点击用伴侣真窗原生打开（支持自动填表与回填 Key）"
+            className="flex min-w-0 flex-1 items-center gap-1 text-left transition-colors hover:text-blue-700 dark:hover:text-blue-300"
+          >
+            <span className="truncate text-slate-500 dark:text-slate-400">
+              遇「拒绝连接」/ 盾验证 / 登录失效？ →
+            </span>
+            <span className="shrink-0 font-bold text-blue-600 underline decoration-blue-400/70 underline-offset-2 hover:text-blue-700 dark:text-blue-400">
+              点此「伴侣真窗」原生打开
+              <span className={compact ? "hidden xl:inline" : ""}>（支持自动填表与回填 Key）</span>
+            </span>
+          </button>
+          {isLegacyCompanion && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenExtModal();
+              }}
+              className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-200"
+            >
+              升级 v1.1.0
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -822,8 +1007,9 @@ export function MiniBrowserModal() {
         appStore.setCompanionExtVersion(ver);
       } else if (msg.type === "RELAYPRICE_KEY_CAPTURED") {
         const rawDom = typeof msg.domain === "string" ? msg.domain.trim() : "";
+        const rawSourceDom = typeof msg.sourceDomain === "string" ? msg.sourceDomain.trim().toLowerCase() : "";
         const apiKey = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
-        if (!rawDom || !apiKey) return;
+        if ((!rawDom && !rawSourceDom) || !apiKey) return;
 
         let host = rawDom.toLowerCase();
         try {
@@ -833,12 +1019,19 @@ export function MiniBrowserModal() {
           // fallback to rawDom
         }
 
+        const hostBrand = host ? getBrandRootLabel(host) : "";
         const snap = appStore.getSnapshot();
         const matchedTab =
-          snap.workspaceTabs.find((t) => t.domain === host) ||
-          snap.workspaceTabs.find((t) => host.endsWith(`.${t.domain}`) || t.domain.endsWith(`.${host}`));
-        const targetDom = matchedTab?.domain || host;
-        const targetName = matchedTab?.name || host;
+          (rawSourceDom ? snap.workspaceTabs.find((t) => t.domain.toLowerCase() === rawSourceDom) : undefined) ||
+          snap.workspaceTabs.find((t) => t.domain.toLowerCase() === host) ||
+          snap.workspaceTabs.find(
+            (t) => host.endsWith(`.${t.domain.toLowerCase()}`) || t.domain.toLowerCase().endsWith(`.${host}`),
+          ) ||
+          (hostBrand.length >= 3
+            ? snap.workspaceTabs.find((t) => getBrandRootLabel(t.domain) === hostBrand)
+            : undefined);
+        const targetDom = matchedTab?.domain || rawSourceDom || host;
+        const targetName = matchedTab?.name || rawSourceDom || host;
         const saved = snap.vault.find((v) => v.domain === targetDom);
 
         setKeyDrafts((prev) => ({
@@ -859,7 +1052,8 @@ export function MiniBrowserModal() {
         setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 6500);
       } else if (msg.type === "RELAYPRICE_AUTOFILL_RESULT") {
         const rawOrigin = typeof msg.targetOrigin === "string" ? msg.targetOrigin : "";
-        let host = rawOrigin;
+        const reqDomain = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
+        let host = reqDomain || rawOrigin;
         try {
           if (rawOrigin) host = new URL(rawOrigin).hostname.toLowerCase();
         } catch {
@@ -868,13 +1062,41 @@ export function MiniBrowserModal() {
         const ok = Boolean(msg.ok);
         const filledCount = typeof msg.filledCount === "number" ? msg.filledCount : 0;
         const fields = Array.isArray(msg.fields) ? msg.fields.filter((f): f is string => typeof f === "string") : [];
-        const matchedTab = appStore.getSnapshot().workspaceTabs.find((t) => t.domain === host);
-        const label = matchedTab?.name || host || "目标站点";
+        const tabs = appStore.getSnapshot().workspaceTabs;
+        const hostBrand = host ? getBrandRootLabel(host) : "";
+        const matchedTab =
+          (reqDomain ? tabs.find((t) => t.domain.toLowerCase() === reqDomain) : undefined) ||
+          tabs.find((t) => t.domain.toLowerCase() === host) ||
+          (hostBrand.length >= 3 ? tabs.find((t) => getBrandRootLabel(t.domain) === hostBrand) : undefined);
+        const label = matchedTab?.name || reqDomain || host || "目标站点";
         const notice = ok
           ? `⚡ 已为 ${label} 本地填入 ${filledCount} 项（${fields.join(" / ") || "账号/密码"}），请自行完成验证码并提交`
           : `未在 ${label} 当前页面检测到注册/登录输入框，请先切到注册或登录页后再点「⚡ 本地填表」`;
         setWorkspaceNotice(notice);
         setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5000);
+      } else if (msg.type === "RELAYPRICE_MANAGED_WINDOW_RESULT") {
+        const action = msg.action === "tile" ? "tile" : "open";
+        const ok = Boolean(msg.ok);
+        if (action === "tile") {
+          const count = typeof msg.openedCount === "number" ? msg.openedCount : 0;
+          const notice = ok
+            ? `⚡ 已用伴侣真窗平铺 ${count} 个原生窗口（原生 Cookie / 过 Turnstile 盾 / 支持一键本地填表与回填 Key）`
+            : "伴侣真窗平铺未完成，请确认已升级至伴侣 v1.1.0 并刷新本页后重试";
+          setWorkspaceNotice(notice);
+          setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5500);
+        } else {
+          const dom = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
+          const matched = appStore.getSnapshot().workspaceTabs.find((t) => t.domain.toLowerCase() === dom);
+          const label = matched?.name || dom || "目标站点";
+          const reused = Boolean(msg.reused);
+          const notice = ok
+            ? reused
+              ? `⚡ 已聚焦 ${label} 伴侣真窗（可直接一键填表或登录后回填 Key）`
+              : `⚡ 已在伴侣真窗中原生打开 ${label}（支持原生 Cookie、过人机盾、一键填表与回填 Key）`
+            : `未能通过伴侣真窗打开 ${label}，请刷新本页激活 v1.1.0 插件后重试`;
+          setWorkspaceNotice(notice);
+          setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5000);
+        }
       }
     };
 
@@ -991,6 +1213,8 @@ export function MiniBrowserModal() {
 
   const isMinimizedDock = workspaceTabs.length > 0 && !workspaceOpen;
   const isWorkspaceActive = Boolean(workspaceOpen && activeTab);
+  const isLegacyCompanion = companionExtVersion === "1.0.0";
+  const hasManagedWindow = isCompanionAtLeast110(companionExtVersion);
 
   // Determine visible panes according to chosen layout (single | split2 | grid4)
   const visibleTabs: OpenSiteTab[] = (() => {
@@ -1023,6 +1247,108 @@ export function MiniBrowserModal() {
     const winH = Math.max(360, Math.floor((usableH - gap * (rows - 1)) / rows));
 
     const now = Date.now();
+
+    if (hasManagedWindow) {
+      const managedItems: Array<{
+        url: string;
+        domain: string;
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+        forceNavigate: boolean;
+      }> = [];
+
+      targets.forEach((t, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const left = Math.round(availLeft + edgePad + col * (winW + gap));
+        const top = Math.round(availTop + edgePad + row * (winH + gap));
+        const unresolved = Boolean(t.revealing || t.domain.startsWith("rp_") || isMaskedDomain(t.domain));
+
+        if (!unresolved) {
+          const freshGo = t.revealedAt && now - t.revealedAt < 240_000;
+          const rawUrl = freshGo
+            ? path === "/register"
+              ? t.goRegisterUrl || `https://${t.domain}/register`
+              : path === "/token"
+                ? t.goTokenUrl || `https://${t.domain}/token`
+                : t.goUrl || `https://${t.domain}${path}`
+            : `https://${t.domain}${path}`;
+          managedItems.push({
+            url: toAbsolutePublicUrl(rawUrl, t.domain, path),
+            domain: t.domain,
+            left,
+            top,
+            width: winW,
+            height: winH,
+            forceNavigate: Boolean(path),
+          });
+          return;
+        }
+
+        const lookup = t.siteToken || t.domain;
+        const cached = getCachedReveal(lookup);
+        if (cached && cached.domain && !isMaskedDomain(cached.domain)) {
+          appStore.rememberSiteToken(lookup, cached.domain);
+          const rawUrl =
+            path === "/register"
+              ? cached.goRegisterUrl || cached.registerUrl
+              : path === "/token"
+                ? cached.goTokenUrl || cached.tokenUrl
+                : cached.goUrl || cached.baseUrl;
+          managedItems.push({
+            url: toAbsolutePublicUrl(rawUrl, cached.domain, path),
+            domain: cached.domain,
+            left,
+            top,
+            width: winW,
+            height: winH,
+            forceNavigate: Boolean(path),
+          });
+          return;
+        }
+
+        void revealSite(lookup, path === "/register" ? "register" : path === "/token" ? "token" : "open_window")
+          .then((rev) => {
+            appStore.rememberSiteToken(lookup, rev.domain);
+            const rawUrl =
+              path === "/register"
+                ? rev.goRegisterUrl || rev.registerUrl
+                : path === "/token"
+                  ? rev.goTokenUrl || rev.tokenUrl
+                  : rev.goUrl || rev.baseUrl;
+            window.postMessage(
+              {
+                type: "RELAYPRICE_OPEN_MANAGED_WINDOW",
+                url: toAbsolutePublicUrl(rawUrl, rev.domain, path),
+                domain: rev.domain,
+                left,
+                top,
+                width: winW,
+                height: winH,
+                forceNavigate: Boolean(path),
+              },
+              window.location.origin,
+            );
+          })
+          .catch(() => {
+            // ignore reveal error
+          });
+      });
+
+      if (managedItems.length > 0) {
+        window.postMessage(
+          {
+            type: "RELAYPRICE_TILE_MANAGED_WINDOWS",
+            items: managedItems,
+          },
+          window.location.origin,
+        );
+      }
+      return;
+    }
+
     targets.forEach((t, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
@@ -1235,6 +1561,29 @@ export function MiniBrowserModal() {
 
   // Compute dynamic smart sidebar advice from live D1 station telemetry
   const st = siteDetail?.station;
+  const dedupedPeers = useMemo(() => {
+    const rawPeers = siteHistory?.peers ?? [];
+    if (rawPeers.length === 0) return [];
+    const seenNames = new Set<string>();
+    const seenDomains = new Set<string>();
+    const activeStName = (st?.name || "").trim().toLowerCase();
+    const activeTabName = (activeTab?.name || "").trim().toLowerCase();
+    if (activeStName) seenNames.add(activeStName);
+    if (activeTabName) seenNames.add(activeTabName);
+    if (activeDomain) seenDomains.add(activeDomain.toLowerCase());
+    const out: typeof rawPeers = [];
+    for (const p of rawPeers) {
+      const normDom = (p.domain || "").trim().toLowerCase();
+      const normName = (p.name || "").trim().toLowerCase();
+      if (!normDom || seenDomains.has(normDom)) continue;
+      if (normName && seenNames.has(normName)) continue;
+      if (normName) seenNames.add(normName);
+      seenDomains.add(normDom);
+      out.push(p);
+      if (out.length >= 4) break;
+    }
+    return out;
+  }, [siteHistory?.peers, st?.name, activeTab?.name, activeDomain]);
   const advice = (() => {
     if (!st) {
       return {
@@ -1517,8 +1866,10 @@ export function MiniBrowserModal() {
                 onClick={() => appStore.setExtInstallModalOpen(true)}
                 title={
                   companionExtVersion
-                    ? `4 窗伴侣插件 v${companionExtVersion} 已连接：全站可直接站内打开并支持一键本地填表`
-                    : "安装 20KB 4 窗伴侣插件，全部中转站均可直接站内 4 窗打开不跳出"
+                    ? hasManagedWindow
+                      ? `4 窗伴侣插件 v${companionExtVersion} 已连接：按标签页动态防拒连 + 伴侣真窗 + 一键本地填表`
+                      : `4 窗伴侣插件 v${companionExtVersion} 已连接（建议升级 v1.1.0 修复跨域名跳转拒连并开启伴侣真窗）`
+                    : "安装 4 窗伴侣插件 v1.1.0，全站站内直开防拒连 + 伴侣真窗原生登录与一键填表"
                 }
                 className={
                   companionExtVersion
@@ -1528,6 +1879,30 @@ export function MiniBrowserModal() {
               >
                 {companionExtVersion ? `⚡ 伴侣已连 v${companionExtVersion}` : "⚡ 装4窗伴侣"}
               </button>
+
+              {isLegacyCompanion && (
+                <button
+                  type="button"
+                  onClick={() => appStore.setExtInstallModalOpen(true)}
+                  title="v1.0.0 在站点跨域名跳转（如 vsllm.com → vsllm.cc）时可能被 Chrome 拦截，点击升级 v1.1.0 彻底修复并解锁伴侣真窗"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 dark:hover:bg-amber-900/70"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>升级伴侣 v1.1.0（修跳转拒连）</span>
+                </button>
+              )}
+
+              {hasManagedWindow && workspaceTabs.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => handleTilePopups("")}
+                  title={`将当前 ${Math.min(4, workspaceTabs.length)} 个站点平铺为 Chrome 伴侣真窗（不重叠 / 原生 Cookie / 过 Turnstile 盾 / 支持一键填表与回填 Key）`}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                >
+                  <LayoutPanelLeft className="h-3.5 w-3.5" />
+                  <span>多窗真窗平铺</span>
+                </button>
+              )}
 
               <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
                 {(
@@ -2042,7 +2417,7 @@ export function MiniBrowserModal() {
                     </div>
 
                     {/* Peer Stations: 1-Click Add to Split-Screen Observation! */}
-                    {siteHistory && siteHistory.peers.length > 0 && (
+                    {dedupedPeers.length > 0 && (
                       <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
                         <div className="mb-2 flex items-center justify-between">
                           <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
@@ -2051,7 +2426,7 @@ export function MiniBrowserModal() {
                           <span className="text-[10.5px] text-slate-400">支持 2/4 分屏</span>
                         </div>
                         <div className="space-y-1.5">
-                          {siteHistory.peers.slice(0, 4).map((p) => {
+                          {dedupedPeers.map((p) => {
                             const alreadyOpen = workspaceTabs.some((x) => x.domain === p.domain);
                             return (
                               <div
@@ -2475,14 +2850,48 @@ export function MiniBrowserModal() {
                                   <>
                                     <button
                                       type="button"
-                                      onClick={() => window.open(`https://${t.domain}/register`, `rc_reg_${t.domain}`, "width=1080,height=760,noopener")}
+                                      onClick={() => {
+                                        const url = `https://${t.domain}/register`;
+                                        if (hasManagedWindow) {
+                                          window.postMessage(
+                                            {
+                                              type: "RELAYPRICE_OPEN_MANAGED_WINDOW",
+                                              url,
+                                              domain: t.domain,
+                                              width: 1080,
+                                              height: 760,
+                                              forceNavigate: true,
+                                            },
+                                            window.location.origin,
+                                          );
+                                        } else {
+                                          window.open(url, `rp_pop_${t.domain}_sub`, "popup,width=1080,height=760,noopener");
+                                        }
+                                      }}
                                       className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
                                     >
                                       注册↗
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => window.open(`https://${t.domain}/token`, `rc_tok_${t.domain}`, "width=1080,height=760,noopener")}
+                                      onClick={() => {
+                                        const url = `https://${t.domain}/token`;
+                                        if (hasManagedWindow) {
+                                          window.postMessage(
+                                            {
+                                              type: "RELAYPRICE_OPEN_MANAGED_WINDOW",
+                                              url,
+                                              domain: t.domain,
+                                              width: 1080,
+                                              height: 760,
+                                              forceNavigate: true,
+                                            },
+                                            window.location.origin,
+                                          );
+                                        } else {
+                                          window.open(url, `rp_pop_${t.domain}_sub`, "popup,width=1080,height=760,noopener");
+                                        }
+                                      }}
                                       className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                     >
                                       令牌↗

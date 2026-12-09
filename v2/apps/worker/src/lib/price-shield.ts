@@ -107,6 +107,7 @@ const INQUIRY_RATE_PREFIX = "inq_ip:";
 const REDEEM_RATE_PREFIX = "sub_redeem_ip:";
 const POLICY_CACHE_TTL_MS = 20_000;
 const MAX_INQUIRIES_STORED = 200;
+export const ULTRA_LOW_PER_CALL_FLOOR_CNY = 0.05;
 
 export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
   headline: "维护健康市场秩序 · 异常超低价渠道已保护性遮蔽",
@@ -140,9 +141,14 @@ export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
   updatedAt: "default-v1",
 };
 
-let cachedPolicy: { value: PriceShieldPolicy; fetchedAt: number } | null = null;
-let cachedGlobalShield: { key: string; domains: Set<string>; reasons: Map<string, string> } | null = null;
-let cachedBenchMap: { key: string; prices: Map<string, number> } | null = null;
+let cachedPolicy: { value: PriceShieldPolicy; fetchedAt: number; kvRef?: KVNamespace } | null = null;
+let cachedGlobalShield: {
+  key: string;
+  assetsRef?: Fetcher;
+  domains: Set<string>;
+  reasons: Map<string, string>;
+} | null = null;
+let cachedBenchMap: { key: string; assetsRef?: Fetcher; prices: Map<string, number> } | null = null;
 
 export function invalidatePriceShieldCache(): void {
   cachedPolicy = null;
@@ -271,7 +277,7 @@ export function normalizePriceShieldPolicy(raw: unknown, base: PriceShieldPolicy
 
 export async function loadPriceShieldPolicy(env: Env): Promise<PriceShieldPolicy> {
   const now = Date.now();
-  if (cachedPolicy && now - cachedPolicy.fetchedAt < POLICY_CACHE_TTL_MS) {
+  if (cachedPolicy && cachedPolicy.kvRef === env.AUTH_KV && now - cachedPolicy.fetchedAt < POLICY_CACHE_TTL_MS) {
     return cachedPolicy.value;
   }
 
@@ -286,7 +292,7 @@ export async function loadPriceShieldPolicy(env: Env): Promise<PriceShieldPolicy
       // fall back cleanly to defaults
     }
   }
-  cachedPolicy = { value: policy, fetchedAt: now };
+  cachedPolicy = { value: policy, fetchedAt: now, kvRef: env.AUTH_KV };
   return policy;
 }
 
@@ -298,7 +304,7 @@ export async function savePriceShieldPolicy(env: Env, patch: unknown): Promise<P
     await env.AUTH_KV.put(PRICE_SHIELD_KV_KEY, JSON.stringify(next));
   }
   invalidatePriceShieldCache();
-  cachedPolicy = { value: next, fetchedAt: Date.now() };
+  cachedPolicy = { value: next, fetchedAt: Date.now(), kvRef: env.AUTH_KV };
   return next;
 }
 
@@ -403,6 +409,7 @@ export function evaluateQuoteShield(
   monthlyCny: number | null,
   isFree: boolean,
   floor: ModelFloorResult,
+  callCny?: number | null,
 ): { shielded: boolean; reason: "blacklist" | "below_benchmark" | "below_market_floor" | null } {
   if (!policy.enabled) return { shielded: false, reason: null };
   if (matchesDomainList(domain, policy.whitelistDomains)) {
@@ -419,7 +426,29 @@ export function evaluateQuoteShield(
         : "below_market_floor";
     return { shielded: true, reason };
   }
+  if (
+    (monthlyCny == null || monthlyCny <= 0) &&
+    callCny != null &&
+    callCny > 0 &&
+    callCny < ULTRA_LOW_PER_CALL_FLOOR_CNY &&
+    floor.effectiveFloorCny > 0
+  ) {
+    return { shielded: true, reason: "below_market_floor" };
+  }
   return { shielded: false, reason: null };
+}
+
+export function isDomainInShieldSet(
+  domain: string | null | undefined,
+  policy: PriceShieldPolicy,
+  globalShield: { domains: Set<string>; reasons?: Map<string, string> },
+): boolean {
+  if (!policy.enabled || !domain) return false;
+  const clean = domain.trim().toLowerCase();
+  if (!clean) return false;
+  if (matchesDomainList(clean, policy.whitelistDomains)) return false;
+  if (matchesDomainList(clean, policy.blacklistDomains)) return true;
+  return globalShield.domains.has(clean);
 }
 
 /**
@@ -432,13 +461,13 @@ export async function getBenchmarkPricesByModel(
 ): Promise<Map<string, number>> {
   const core = await loadCoreSnapshot(env);
   const cacheKey = `${core?.dataVersion ?? "none"}|${policy.benchmarkDomain}`;
-  if (cachedBenchMap && cachedBenchMap.key === cacheKey) {
+  if (cachedBenchMap && cachedBenchMap.assetsRef === env.ASSETS && cachedBenchMap.key === cacheKey) {
     return cachedBenchMap.prices;
   }
 
   const prices = new Map<string, number>();
   if (!core || !policy.benchmarkDomain) {
-    cachedBenchMap = { key: cacheKey, prices };
+    cachedBenchMap = { key: cacheKey, assetsRef: env.ASSETS, prices };
     return prices;
   }
 
@@ -463,18 +492,25 @@ export async function getBenchmarkPricesByModel(
     }
   }
 
-  cachedBenchMap = { key: cacheKey, prices };
+  cachedBenchMap = { key: cacheKey, assetsRef: env.ASSETS, prices };
   return prices;
 }
 
+const SHIELD_REASON_PRIORITY: Record<string, number> = {
+  below_market_floor: 1,
+  below_benchmark: 2,
+  blacklist: 3,
+};
+
 /**
- * Computes the global domain shield set used by non-model-specific routes
- * (`/leaderboard`, `/search`, `/changes`, `/trust`, `/compare`, `/sites/*`, `/reveal`, `/probe-embed`).
+ * Computes the global domain shield set used across ALL public API routes
+ * (`/market`, `/leaderboard`, `/models`, `/search`, `/changes`, `/trust`, `/compare`, `/sites/*`, `/reveal`, `/probe-embed`).
  *
  * A non-whitelisted domain is globally shielded if:
  *  1. It matches `blacklistDomains`, OR
- *  2. Any of its flagship quotes is an extreme outlier below the market-median floor (`< marketMedian * ratio`), OR
- *  3. All of its available flagship prices are below their effective (market/benchmark) floors.
+ *  2. ANY paid flagship quote across ALL models in `core.flagships` (token or ultra-low per-call `< ¥0.05`) undercuts its effective floor, OR
+ *  3. ANY available 3-column summary flagship quote (`dsMon`, `claudeMon`, `gptMon`) undercuts its effective floor, OR
+ *  4. Its overall official-price percentage (`offPct`) undercuts the benchmark or market-median `offPct` floor.
  */
 export async function getGlobalShieldedDomains(
   env: Env,
@@ -497,41 +533,115 @@ export async function getGlobalShieldedDomains(
     policy.blacklistDomains.join(","),
   ].join("|");
 
-  if (cachedGlobalShield && cachedGlobalShield.key === cacheKey) {
+  if (cachedGlobalShield && cachedGlobalShield.assetsRef === env.ASSETS && cachedGlobalShield.key === cacheKey) {
     return { domains: cachedGlobalShield.domains, reasons: cachedGlobalShield.reasons };
   }
 
   const domains = new Set<string>();
   const reasons = new Map<string, string>();
+  const markShielded = (domLower: string, reason: "blacklist" | "below_benchmark" | "below_market_floor") => {
+    if (!domLower || matchesDomainList(domLower, policy.whitelistDomains)) return;
+    domains.add(domLower);
+    const prev = reasons.get(domLower);
+    if (!prev || (SHIELD_REASON_PRIORITY[reason] ?? 0) > (SHIELD_REASON_PRIORITY[prev] ?? 0)) {
+      reasons.set(domLower, reason);
+    }
+  };
+
+  for (const bl of policy.blacklistDomains) {
+    markShielded(bl.trim().toLowerCase(), "blacklist");
+  }
+
   const stationsSnap = await loadStationsSnapshot(env);
 
   if (core && stationsSnap) {
-    const benchPrices = await getBenchmarkPricesByModel(env, policy);
-    const flagshipMedians = new Map<string, number | null>(
-      core.flagships.map((f) => [f.slug, f.medianMonthlyCny]),
-    );
+    const [benchPrices, flagshipSnaps] = await Promise.all([
+      getBenchmarkPricesByModel(env, policy),
+      Promise.all(
+        core.flagships.map(async (flagship) => ({
+          flagship,
+          mSnap: await loadMarketQuotesSnapshot(env, flagship.slug),
+        })),
+      ),
+    ]);
 
-    const dsFloor = computeModelFloor(
-      policy,
-      flagshipMedians.get("deepseek-v4.1-flash") ?? null,
-      benchPrices.get("deepseek-v4.1-flash") ?? null,
-    );
-    const claudeFloor = computeModelFloor(
-      policy,
-      flagshipMedians.get("claude-sonnet-5-5") ?? null,
-      benchPrices.get("claude-sonnet-5-5") ?? null,
-    );
-    const gptFloor = computeModelFloor(
-      policy,
-      flagshipMedians.get("gpt-6-astra") ?? null,
-      benchPrices.get("gpt-6-astra") ?? null,
-    );
+    const floorsBySlug = new Map<string, ModelFloorResult>();
 
+    // 1) Scan EVERY flagship model's market quotes (covers all 6+ flagships & per-call ultra-low pricing)
+    for (const { flagship, mSnap } of flagshipSnaps) {
+      const floor = computeModelFloor(policy, flagship.medianMonthlyCny, benchPrices.get(flagship.slug) ?? null);
+      floorsBySlug.set(flagship.slug, floor);
+      if (!mSnap) continue;
+
+      for (const q of mSnap.rows) {
+        const st = stationsSnap.list[q[0]];
+        if (!st) continue;
+        if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
+        const isFree = q[11] === 1;
+        if (isFree) continue;
+
+        const kind = q[4]; // 0=token, 1=call
+        const callCny = q[8];
+        const monthlyCny = q[9];
+
+        if (monthlyCny != null && monthlyCny > 0 && floor.effectiveFloorCny > 0 && monthlyCny < floor.effectiveFloorCny) {
+          const reason =
+            floor.benchmarkFloorCny > 0 && monthlyCny < floor.benchmarkFloorCny
+              ? "below_benchmark"
+              : "below_market_floor";
+          markShielded(st.domainLower, reason);
+        } else if (
+          kind === 1 &&
+          callCny != null &&
+          callCny > 0 &&
+          callCny < ULTRA_LOW_PER_CALL_FLOOR_CNY &&
+          (floor.effectiveFloorCny > 0 || policy.marketFloorEnabled)
+        ) {
+          markShielded(st.domainLower, "below_market_floor");
+        }
+      }
+    }
+
+    // 2) Compute 3-column floors (st.gptMon tracks gpt-6.1-sol first when present, falling back to gpt-6-astra)
+    const dsFloor =
+      floorsBySlug.get("deepseek-v4.1-flash") ??
+      computeModelFloor(policy, null, benchPrices.get("deepseek-v4.1-flash") ?? null);
+    const claudeFloor =
+      floorsBySlug.get("claude-sonnet-5-5") ??
+      computeModelFloor(policy, null, benchPrices.get("claude-sonnet-5-5") ?? null);
+    const gptSummarySlug = floorsBySlug.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
+    const gptFloor =
+      floorsBySlug.get(gptSummarySlug) ??
+      computeModelFloor(policy, null, benchPrices.get(gptSummarySlug) ?? null);
+
+    // 3) Compute benchmark offPct & market median offPct across active non-flagged priced stations
+    const benchStation = policy.benchmarkDomain
+      ? stationsSnap.byDomain.get(policy.benchmarkDomain.trim().toLowerCase())
+      : undefined;
+    const benchOffPct =
+      benchStation?.offPct != null && Number.isFinite(benchStation.offPct) && benchStation.offPct > 0
+        ? benchStation.offPct
+        : 0;
+
+    const offPctValues: number[] = [];
+    for (const st of stationsSnap.list) {
+      if (st.status === "active" && !st.isFlagged && st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
+        offPctValues.push(st.offPct);
+      }
+    }
+    offPctValues.sort((a, b) => a - b);
+    const medianOffPct =
+      offPctValues.length > 0
+        ? offPctValues.length % 2 === 1
+          ? offPctValues[(offPctValues.length - 1) / 2]!
+          : (offPctValues[offPctValues.length / 2 - 1]! + offPctValues[offPctValues.length / 2]!) / 2
+        : 0;
+
+    // 4) Scan all stations for blacklist, ANY 3-column undercut, or overall offPct undercut
     for (const st of stationsSnap.list) {
       if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
       if (matchesDomainList(st.domainLower, policy.blacklistDomains)) {
-        domains.add(st.domainLower);
-        reasons.set(st.domainLower, "blacklist");
+        markShielded(st.domainLower, "blacklist");
         continue;
       }
 
@@ -541,33 +651,28 @@ export async function getGlobalShieldedDomains(
         { val: st.gptMon, floor: gptFloor },
       ];
 
-      let extremeLow = false;
-      let pricedCount = 0;
-      let belowEffectiveCount = 0;
-      let belowBenchHit = false;
-
       for (const item of checks) {
         if (item.val == null || item.val <= 0) continue;
-        pricedCount += 1;
-        if (item.floor.marketFloorCny > 0 && item.val < item.floor.marketFloorCny) {
-          extremeLow = true;
-        }
         if (item.floor.effectiveFloorCny > 0 && item.val < item.floor.effectiveFloorCny) {
-          belowEffectiveCount += 1;
-          if (item.floor.benchmarkFloorCny > 0 && item.val < item.floor.benchmarkFloorCny) {
-            belowBenchHit = true;
-          }
+          const reason =
+            item.floor.benchmarkFloorCny > 0 && item.val < item.floor.benchmarkFloorCny
+              ? "below_benchmark"
+              : "below_market_floor";
+          markShielded(st.domainLower, reason);
         }
       }
 
-      if (extremeLow || (pricedCount > 0 && belowEffectiveCount === pricedCount)) {
-        domains.add(st.domainLower);
-        reasons.set(st.domainLower, belowBenchHit && !extremeLow ? "below_benchmark" : "below_market_floor");
+      if (st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
+        if (policy.benchmarkEnabled && benchOffPct > 0 && st.offPct < benchOffPct * policy.benchmarkRatio) {
+          markShielded(st.domainLower, "below_benchmark");
+        } else if (policy.marketFloorEnabled && medianOffPct > 0 && st.offPct < medianOffPct * policy.marketMedianRatio) {
+          markShielded(st.domainLower, "below_market_floor");
+        }
       }
     }
   }
 
-  cachedGlobalShield = { key: cacheKey, domains, reasons };
+  cachedGlobalShield = { key: cacheKey, assetsRef: env.ASSETS, domains, reasons };
   return { domains, reasons };
 }
 
@@ -660,8 +765,8 @@ export async function computeShieldImpactSummary(env: Env, policy: PriceShieldPo
           if (!st || st.status !== "active" || st.isFlagged) continue;
           if (q[3] !== 0) continue; // standard lane only
           seenTotal.add(st.domainLower);
-          const verdict = evaluateQuoteShield(policy, st.domainLower, q[9], q[11] === 1, floor);
-          if (verdict.shielded) {
+          const verdict = evaluateQuoteShield(policy, st.domainLower, q[9], q[11] === 1, floor, q[8]);
+          if (verdict.shielded || isDomainInShieldSet(st.domainLower, policy, globalSet)) {
             seenShielded.add(st.domainLower);
           }
         }

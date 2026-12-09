@@ -15,7 +15,12 @@ import {
   queryCompareFromSnapshot,
   queryTrustFromSnapshot,
 } from "../lib/snapshot.js";
-import { resolveShieldContext } from "../lib/price-shield.js";
+import {
+  buildPublicShieldMeta,
+  getGlobalShieldedDomains,
+  isDomainInShieldSet,
+  resolveShieldContext,
+} from "../lib/price-shield.js";
 
 export interface PriceChangeRow {
   id: number;
@@ -140,6 +145,9 @@ signalRoutes.get("/changes", async (c) => {
 
     const db = c.env.DB;
     const offset = (page - 1) * pageSize;
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
 
     const rawRes = await db
       .prepare(
@@ -152,7 +160,17 @@ signalRoutes.get("/changes", async (c) => {
       )
       .all<PriceChangeRow>();
 
-    const merged = dedupeAndFilterPriceChanges(rawRes.results ?? []);
+    let shieldedCount = 0;
+    const unshieldedRaw: PriceChangeRow[] = [];
+    for (const r of rawRes.results ?? []) {
+      if (shieldCtx.active && isDomainInShieldSet(r.station_domain, shieldCtx.policy, globalShield)) {
+        shieldedCount++;
+        continue;
+      }
+      unshieldedRaw.push(r);
+    }
+
+    const merged = dedupeAndFilterPriceChanges(unshieldedRaw);
 
     let down = 0;
     let up = 0;
@@ -189,6 +207,10 @@ signalRoutes.get("/changes", async (c) => {
       counts: { down, up, new: nw },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
+      priceShield: buildPublicShieldMeta(shieldCtx, {
+        shieldedCount,
+        floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+      }),
     };
   });
 });
@@ -212,16 +234,9 @@ signalRoutes.get("/trust", async (c) => {
 
     const db = c.env.DB;
     const offset = (page - 1) * pageSize;
-
-    const counts = await db
-      .prepare(
-        `SELECT
-           SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND verif_level IN ('L2+','L4+') THEN 1 ELSE 0 END) AS verified_cnt,
-           SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_cnt,
-           SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND has_free = 1 THEN 1 ELSE 0 END) AS free_cnt
-         FROM stations`,
-      )
-      .first<{ verified_cnt: number; flagged_cnt: number; free_cnt: number }>();
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
 
     let where = "status = 'active' AND is_flagged = 0 AND verif_level IN ('L2+','L4+')";
     let order = "score DESC, COALESCE(traffic_rank, 99999999) ASC";
@@ -233,24 +248,89 @@ signalRoutes.get("/trust", async (c) => {
       order = "score DESC, COALESCE(traffic_rank, 99999999) ASC";
     }
 
-    const [cnt, rows] = await Promise.all([
-      db.prepare(`SELECT COUNT(*) AS cnt FROM stations WHERE ${where}`).first<{ cnt: number }>(),
-      db
-        .prepare(
-          `SELECT domain, name, grade, score, status, is_flagged, flag_reason, uptime_30d, median_ms,
-                  hb_strip, traffic_rank, domain_age_days, off_pct, verif_level, verif_tps, verif_ttft_ms,
-                  verif_cache_rate, has_free, has_web_chat, model_count, group_count
-           FROM stations WHERE ${where}
-           ORDER BY ${order}
-           LIMIT ? OFFSET ?`,
-        )
-        .bind(pageSize, offset)
-        .all(),
-    ]);
+    let total = 0;
+    let shieldedCount = 0;
+    let verifiedCount = 0;
+    let flaggedCount = 0;
+    let freeCount = 0;
+    let pageRows: Array<Record<string, unknown>> = [];
 
-    const total = cnt?.cnt ?? 0;
+    if (shieldCtx.active) {
+      const [allCountsRes, tabRowsRes] = await Promise.all([
+        db
+          .prepare(
+            `SELECT domain, status, is_flagged, verif_level, has_free
+             FROM stations
+             WHERE is_flagged = 1 OR (status = 'active' AND is_flagged = 0 AND (verif_level IN ('L2+','L4+') OR has_free = 1))`,
+          )
+          .all<{ domain: string; status: string; is_flagged: number; verif_level: string; has_free: number }>(),
+        db
+          .prepare(
+            `SELECT domain, name, grade, score, status, is_flagged, flag_reason, uptime_30d, median_ms,
+                    hb_strip, traffic_rank, domain_age_days, off_pct, verif_level, verif_tps, verif_ttft_ms,
+                    verif_cache_rate, has_free, has_web_chat, model_count, group_count
+             FROM stations WHERE ${where}
+             ORDER BY ${order}
+             LIMIT 5000`,
+          )
+          .all<Record<string, unknown>>(),
+      ]);
+
+      for (const s of allCountsRes.results ?? []) {
+        if (isDomainInShieldSet(s.domain, shieldCtx.policy, globalShield)) continue;
+        if (s.is_flagged === 1) flaggedCount++;
+        if (s.status === "active" && s.is_flagged === 0 && (s.verif_level === "L2+" || s.verif_level === "L4+")) {
+          verifiedCount++;
+        }
+        if (s.status === "active" && s.is_flagged === 0 && s.has_free === 1) {
+          freeCount++;
+        }
+      }
+
+      const kept: Array<Record<string, unknown>> = [];
+      for (const r of tabRowsRes.results ?? []) {
+        const realDom = String(r.domain || "");
+        if (isDomainInShieldSet(realDom, shieldCtx.policy, globalShield)) {
+          shieldedCount++;
+          continue;
+        }
+        kept.push(r);
+      }
+      total = kept.length;
+      pageRows = kept.slice(offset, offset + pageSize);
+    } else {
+      const [counts, cnt, rows] = await Promise.all([
+        db
+          .prepare(
+            `SELECT
+               SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND verif_level IN ('L2+','L4+') THEN 1 ELSE 0 END) AS verified_cnt,
+               SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_cnt,
+               SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND has_free = 1 THEN 1 ELSE 0 END) AS free_cnt
+             FROM stations`,
+          )
+          .first<{ verified_cnt: number; flagged_cnt: number; free_cnt: number }>(),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM stations WHERE ${where}`).first<{ cnt: number }>(),
+        db
+          .prepare(
+            `SELECT domain, name, grade, score, status, is_flagged, flag_reason, uptime_30d, median_ms,
+                    hb_strip, traffic_rank, domain_age_days, off_pct, verif_level, verif_tps, verif_ttft_ms,
+                    verif_cache_rate, has_free, has_web_chat, model_count, group_count
+             FROM stations WHERE ${where}
+             ORDER BY ${order}
+             LIMIT ? OFFSET ?`,
+          )
+          .bind(pageSize, offset)
+          .all<Record<string, unknown>>(),
+      ]);
+      verifiedCount = counts?.verified_cnt ?? 0;
+      flaggedCount = counts?.flagged_cnt ?? 0;
+      freeCount = counts?.free_cnt ?? 0;
+      total = cnt?.cnt ?? 0;
+      pageRows = rows.results ?? [];
+    }
+
     const maskedRows = await Promise.all(
-      (rows.results ?? []).map(async (r: Record<string, unknown>) => {
+      pageRows.map(async (r) => {
         const realDom = String(r.domain || "");
         return {
           ...r,
@@ -263,12 +343,16 @@ signalRoutes.get("/trust", async (c) => {
       ok: true as const,
       tab,
       counts: {
-        verified: counts?.verified_cnt ?? 0,
-        flagged: counts?.flagged_cnt ?? 0,
-        free: counts?.free_cnt ?? 0,
+        verified: verifiedCount,
+        flagged: flaggedCount,
+        free: freeCount,
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
+      priceShield: buildPublicShieldMeta(shieldCtx, {
+        shieldedCount,
+        floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+      }),
     };
   });
 });
@@ -299,10 +383,34 @@ signalRoutes.get("/compare", async (c) => {
     if (snapCompare) return snapCompare;
 
     const db = c.env.DB;
-    if (!doms.length) {
-      return { ok: true as const, stations: [], models: [], matrix: {} };
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
+
+    let shieldedCount = 0;
+    const allowedDoms = shieldCtx.active
+      ? doms.filter((d) => {
+          if (isDomainInShieldSet(d, shieldCtx.policy, globalShield)) {
+            shieldedCount++;
+            return false;
+          }
+          return true;
+        })
+      : doms;
+
+    if (!allowedDoms.length) {
+      return {
+        ok: true as const,
+        stations: [],
+        models: [],
+        matrix: {},
+        priceShield: buildPublicShieldMeta(shieldCtx, {
+          shieldedCount,
+          floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+        }),
+      };
     }
-    const ph = doms.map(() => "?").join(",");
+    const ph = allowedDoms.map(() => "?").join(",");
     const [stRes, mdlRes, qRes] = await Promise.all([
       db
         .prepare(
@@ -311,7 +419,7 @@ signalRoutes.get("/compare", async (c) => {
                   model_count, group_count
            FROM stations WHERE domain IN (${ph})`,
         )
-        .bind(...doms)
+        .bind(...allowedDoms)
         .all(),
       db
         .prepare(
@@ -327,7 +435,7 @@ signalRoutes.get("/compare", async (c) => {
            WHERE station_domain IN (${ph}) AND lane = 'standard' AND is_anomaly = 0
            GROUP BY station_domain, model_slug`,
         )
-        .bind(...doms)
+        .bind(...allowedDoms)
         .all<{
           station_domain: string;
           model_slug: string;
@@ -340,13 +448,13 @@ signalRoutes.get("/compare", async (c) => {
 
     const tokenByDom = new Map<string, string>();
     await Promise.all(
-      doms.map(async (d) => {
+      allowedDoms.map(async (d) => {
         tokenByDom.set(d, await encodeSiteToken(d, c.env));
       }),
     );
 
     const byDom = new Map((stRes.results ?? []).map((s: Record<string, unknown>) => [String(s.domain), s]));
-    const orderedStations = doms
+    const orderedStations = allowedDoms
       .map((d) => {
         const s = byDom.get(d);
         if (!s) return null;
@@ -361,8 +469,9 @@ signalRoutes.get("/compare", async (c) => {
 
     const matrix: Record<string, Record<string, unknown>> = {};
     for (const r of qRes.results ?? []) {
+      if (!tokenByDom.has(r.station_domain)) continue;
       if (!matrix[r.model_slug]) matrix[r.model_slug] = {};
-      const key = tokenByDom.get(r.station_domain) ?? maskDomain(r.station_domain);
+      const key = tokenByDom.get(r.station_domain)!;
       matrix[r.model_slug]![key] = {
         monthlyCny: r.monthly_cny,
         inputCny: r.input_cny,
@@ -376,6 +485,10 @@ signalRoutes.get("/compare", async (c) => {
       stations: orderedStations,
       models: mdlRes.results ?? [],
       matrix,
+      priceShield: buildPublicShieldMeta(shieldCtx, {
+        shieldedCount,
+        floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+      }),
     };
   });
 });

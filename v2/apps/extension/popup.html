@@ -149,7 +149,7 @@
 
       .caps {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(2, 1fr);
         gap: 6px;
       }
 
@@ -273,10 +273,10 @@
           <img src="icon48.png" alt="RelayPrice" />
           <div>
             <h1 class="brand-title">RelayPrice 4窗站内伴侣</h1>
-            <p class="brand-sub">站内多窗工作台 · 本地安全助手</p>
+            <p class="brand-sub">跳转防拒连 · 伴侣真窗 · 本地安全助手</p>
           </div>
         </div>
-        <span class="ver-pill" id="version-badge">v1.0.0</span>
+        <span class="ver-pill" id="version-badge">v1.1.0</span>
       </div>
 
       <div class="status-card" id="status-card">
@@ -284,21 +284,25 @@
           <span class="pulse-ring"></span>
           <span class="pulse-dot"></span>
         </span>
-        <span class="status-text" id="status-text">RelayPrice 4窗伴侣 v1.0.0 运行中</span>
+        <span class="status-text" id="status-text">RelayPrice 4窗伴侣 v1.1.0 运行中</span>
       </div>
 
       <div class="caps">
         <div class="cap-chip">
-          <div class="cap-title">站内 4 窗直开</div>
-          <div class="cap-desc">解除防嵌限制</div>
+          <div class="cap-title">跳转防拒连</div>
+          <div class="cap-desc">按标签页动态放行</div>
+        </div>
+        <div class="cap-chip">
+          <div class="cap-title">伴侣独立真窗</div>
+          <div class="cap-desc">原生登录过人机盾</div>
         </div>
         <div class="cap-chip">
           <div class="cap-title">本地一键填表</div>
-          <div class="cap-desc">点按钮才触发</div>
+          <div class="cap-desc">站内/真窗均可填</div>
         </div>
         <div class="cap-chip">
           <div class="cap-title">主动回填 Key</div>
-          <div class="cap-desc">确认后再送回</div>
+          <div class="cap-desc">确认后再送回工作台</div>
         </div>
       </div>
 
@@ -310,11 +314,11 @@
           </svg>
           <span>最小作用域与零上传承诺</span>
         </div>
-        <div class="security-summary">仅对 RelayPrice 站内窗口生效 · 零云端上传 · 不存任何密码</div>
+        <div class="security-summary">仅对 RelayPrice 标签页与伴侣真窗生效 · 零云端上传 · 不存密码</div>
         <ul class="security-list">
-          <li>响应头放行仅作用于 RelayPrice 站内子框架，绝不影响其他网站</li>
-          <li>本地填表绝不自动提交，绝不触碰任何验证码或人机校验</li>
-          <li>纯本地 MV3 规则与内存消息转发，无任何外网请求或统计上报</li>
+          <li>响应头放行严格限定在 RelayPrice 标签页子框架，跨域名跳转不拒连，绝不影响其他标签页</li>
+          <li>伴侣真窗与本地填表绝不自动提交，绝不触碰任何验证码或人机校验</li>
+          <li>纯本地 MV3 规则与内存会话协调，无任何外网请求或统计上报</li>
         </ul>
       </div>
 

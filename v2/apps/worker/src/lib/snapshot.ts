@@ -7,7 +7,7 @@ import {
   evaluateQuoteShield,
   getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
-  matchesDomainList,
+  isDomainInShieldSet,
   type ShieldRequestContext,
 } from "./price-shield.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
@@ -635,20 +635,26 @@ export async function queryMarketFromSnapshot(
           : (rKind === "token" && monCny != null) || (rKind === "call" && callCny != null);
 
     if (shieldCtx?.active && floor) {
-      const verdict = evaluateQuoteShield(shieldCtx.policy, s.domainLower, monCny, isFree, floor);
-      const isBlacklisted = matchesDomainList(s.domainLower, shieldCtx.policy.blacklistDomains);
-      if (verdict.shielded || isBlacklisted) {
+      const verdict = evaluateQuoteShield(shieldCtx.policy, s.domainLower, monCny, isFree, floor, callCny);
+      const isGloballyShielded = isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield);
+      if (verdict.shielded || isGloballyShielded) {
         if (matchesKpiLane && matchesKpiKind && !shieldedStations.has(sIdx)) {
           shieldedStations.add(sIdx);
-          if (shieldCtx.policy.mode === "masked_rows" && maskedPreviewRows.length < 3 && monCny != null) {
+          if (shieldCtx.policy.mode === "masked_rows" && maskedPreviewRows.length < 3 && (monCny != null || callCny != null)) {
+            const reasonCode = verdict.reason ?? globalShield.reasons.get(s.domainLower) ?? "below_market_floor";
             maskedPreviewRows.push({
               label: `受保护低价渠道 #${maskedPreviewRows.length + 1}`,
               grade: s.grade,
-              priceBand: monCny < 1 ? "< ¥1/月" : "低于市场稳定基准",
+              priceBand:
+                monCny != null
+                  ? monCny < 1
+                    ? "< ¥1/月"
+                    : "低于市场稳定基准"
+                  : "< ¥0.05/次",
               reason:
-                verdict.reason === "blacklist" || isBlacklisted
+                reasonCode === "blacklist"
                   ? "敏感渠道保护"
-                  : verdict.reason === "below_benchmark"
+                  : reasonCode === "below_benchmark"
                     ? "低于平台基准线"
                     : "显著低于市场均价",
             });
@@ -821,8 +827,7 @@ export async function queryMarketFromSnapshot(
         return false;
       }
       if (shieldCtx?.active) {
-        const dLower = ch[1].trim().toLowerCase();
-        if (globalShield.domains.has(dLower) || matchesDomainList(dLower, shieldCtx.policy.blacklistDomains)) {
+        if (isDomainInShieldSet(ch[1], shieldCtx.policy, globalShield)) {
           return false;
         }
       }
@@ -969,6 +974,7 @@ export async function queryMarketRowDetailFromSnapshot(
   env: Env,
   domain: string,
   rawModel: string,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
   if (!core || !stations) return null;
@@ -982,7 +988,12 @@ export async function queryMarketRowDetailFromSnapshot(
   );
   if (!flagship) return null;
 
-  const mSnap = await loadMarketQuotesSnapshot(env, flagship.slug);
+  const [mSnap, globalShield] = await Promise.all([
+    loadMarketQuotesSnapshot(env, flagship.slug),
+    shieldCtx?.active
+      ? getGlobalShieldedDomains(env, shieldCtx.policy)
+      : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+  ]);
   if (!mSnap) return null;
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
@@ -1015,11 +1026,17 @@ export async function queryMarketRowDetailFromSnapshot(
         (a.monthlyCny ?? a.callCny ?? a.inputCny ?? 999999) - (b.monthlyCny ?? b.callCny ?? b.inputCny ?? 999999),
     );
 
-  // Build mirror cluster siblings from stations snapshot
+  // Build mirror cluster siblings from stations snapshot (excluding shielded siblings)
   const isClustered = st.brandKey.startsWith("b:");
   const mirrorStations = isClustered
     ? stations.list
-        .filter((x) => x.status === "active" && !x.isFlagged && x.brandKey === st.brandKey)
+        .filter(
+          (x) =>
+            x.status === "active" &&
+            !x.isFlagged &&
+            x.brandKey === st.brandKey &&
+            !(shieldCtx?.active && x.domainLower !== st.domainLower && isDomainInShieldSet(x.domainLower, shieldCtx.policy, globalShield)),
+        )
         .sort((a, b) => (a.domain === st.domain ? -1 : b.domain === st.domain ? 1 : b.score - a.score))
         .slice(0, 20)
     : [st];
@@ -1191,7 +1208,7 @@ export async function queryLeaderboardFromSnapshot(
 
   const filtered: SnapStation[] = [];
   for (const s of stations.list) {
-    if (shieldCtx?.active && globalShield.domains.has(s.domainLower)) {
+    if (shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
       shieldedCount++;
       continue;
     }
@@ -1445,8 +1462,7 @@ export async function queryModelsFromSnapshot(
       );
       const cheapDomLower = (m.cheapestDomain || "").trim().toLowerCase();
       const cheapShielded =
-        (cheapDomLower &&
-          (globalShield.domains.has(cheapDomLower) || matchesDomainList(cheapDomLower, shieldCtx.policy.blacklistDomains))) ||
+        (cheapDomLower && isDomainInShieldSet(cheapDomLower, shieldCtx.policy, globalShield)) ||
         (floor.effectiveFloorCny > 0 && cheapestMonthly != null && cheapestMonthly < floor.effectiveFloorCny);
       if (cheapShielded) {
         cheapestDomain = null;
@@ -1456,10 +1472,7 @@ export async function queryModelsFromSnapshot(
             : null;
       }
       const recDomLower = (m.recommendedDomain || "").trim().toLowerCase();
-      if (
-        recDomLower &&
-        (globalShield.domains.has(recDomLower) || matchesDomainList(recDomLower, shieldCtx.policy.blacklistDomains))
-      ) {
+      if (recDomLower && isDomainInShieldSet(recDomLower, shieldCtx.policy, globalShield)) {
         recommendedDomain = null;
       }
     }
@@ -1515,6 +1528,10 @@ export async function queryModelDetailFromSnapshot(
   const mQuotes = await loadMarketQuotesSnapshot(env, model.slug);
   if (!mQuotes) {
     if (!allowMetadataFallback) return null;
+    const benchPrices = shieldCtx ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
+    const floor = shieldCtx
+      ? computeModelFloor(shieldCtx.policy, model.medianMonthlyCny, benchPrices?.get(model.slug) ?? null)
+      : null;
     return {
       ok: true as const,
       model: {
@@ -1528,11 +1545,23 @@ export async function queryModelDetailFromSnapshot(
         official_cache_cny: model.officialCacheCny,
         station_count: model.stationCount,
         median_monthly_cny: model.medianMonthlyCny,
-        cheapest_monthly_cny: model.cheapestMonthlyCny,
+        cheapest_monthly_cny:
+          shieldCtx?.active && floor && floor.effectiveFloorCny > 0 && model.cheapestMonthlyCny != null && model.cheapestMonthlyCny < floor.effectiveFloorCny
+            ? floor.effectiveFloorCny
+            : model.cheapestMonthlyCny,
       },
       pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
       rows: [],
       degradedMode: "snapshot_only",
+      ...(shieldCtx
+        ? {
+            priceShield: buildPublicShieldMeta(shieldCtx, {
+              shieldedCount: 0,
+              floorBasis: floor?.basis ?? "none",
+              effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
+            }),
+          }
+        : {}),
     };
   }
 
@@ -1574,14 +1603,17 @@ export async function queryModelDetailFromSnapshot(
         benchPrices?.get(model.slug) ?? null,
       )
     : null;
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
   const shieldedStations = new Set<number>();
 
   for (const r of mQuotes.rows) {
     const s = stations.list[r[0]];
     if (!s || s.status !== "active" || s.isFlagged) continue;
     if (shieldCtx?.active && floor) {
-      const verdict = evaluateQuoteShield(shieldCtx.policy, s.domainLower, r[9], r[11] === 1, floor);
-      if (verdict.shielded || matchesDomainList(s.domainLower, shieldCtx.policy.blacklistDomains)) {
+      const verdict = evaluateQuoteShield(shieldCtx.policy, s.domainLower, r[9], r[11] === 1, floor, r[8]);
+      if (verdict.shielded || isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
         shieldedStations.add(r[0]);
         continue;
       }
@@ -1716,7 +1748,7 @@ export async function queryChangesFromSnapshot(
   let shieldedCount = 0;
   const rawRows: PriceChangeRow[] = [];
   for (const c of core.changes) {
-    if (shieldCtx?.active && globalShield.domains.has(c[1].trim().toLowerCase())) {
+    if (shieldCtx?.active && isDomainInShieldSet(c[1], shieldCtx.policy, globalShield)) {
       shieldedCount++;
       continue;
     }
@@ -1800,16 +1832,26 @@ export async function queryTrustFromSnapshot(
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
     : { domains: new Set<string>(), reasons: new Map<string, string>() };
   let shieldedCount = 0;
+  let verifiedCnt = 0;
+  let flaggedCnt = 0;
+  let freeCnt = 0;
 
-  const list = stations.list.filter((s) => {
-    if (shieldCtx?.active && globalShield.domains.has(s.domainLower)) {
-      shieldedCount++;
-      return false;
+  const list: SnapStation[] = [];
+  for (const s of stations.list) {
+    const isVerified = s.status === "active" && !s.isFlagged && (s.verifLevel === "L2+" || s.verifLevel === "L4+");
+    const isFree = s.status === "active" && !s.isFlagged && s.hasFree;
+    const matchesTab = tab === "flagged" ? s.isFlagged : tab === "free" ? isFree : isVerified;
+
+    if (shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
+      if (matchesTab) shieldedCount++;
+      continue;
     }
-    if (tab === "flagged") return s.isFlagged;
-    if (tab === "free") return s.status === "active" && !s.isFlagged && s.hasFree;
-    return s.status === "active" && !s.isFlagged && (s.verifLevel === "L2+" || s.verifLevel === "L4+");
-  });
+
+    if (isVerified) verifiedCnt++;
+    if (s.isFlagged) flaggedCnt++;
+    if (isFree) freeCnt++;
+    if (matchesTab) list.push(s);
+  }
 
   if (tab === "flagged") {
     list.sort(
@@ -1856,11 +1898,17 @@ export async function queryTrustFromSnapshot(
   return {
     ok: true as const,
     tab,
-    counts: {
-      verified: core.corpus.verifiedStations,
-      flagged: core.corpus.flaggedStations,
-      free: core.corpus.freeStations,
-    },
+    counts: shieldCtx?.active
+      ? {
+          verified: verifiedCnt,
+          flagged: flaggedCnt,
+          free: freeCnt,
+        }
+      : {
+          verified: core.corpus.verifiedStations,
+          flagged: core.corpus.flaggedStations,
+          free: core.corpus.freeStations,
+        },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
     ...(shieldCtx
@@ -1917,13 +1965,13 @@ export async function querySearchFromSnapshot(
 
   const matchedStations = !clean
     ? stations.list
-        .filter((s) => s.status === "active" && !s.isFlagged && !(shieldCtx?.active && globalShield.domains.has(s.domainLower)))
+        .filter((s) => s.status === "active" && !s.isFlagged && !(shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)))
         .slice(0, 8)
     : stations.list
         .filter(
           (s) =>
             s.status === "active" &&
-            !(shieldCtx?.active && globalShield.domains.has(s.domainLower)) &&
+            !(shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) &&
             (s.domainLower.includes(clean) || s.nameLower.includes(clean)),
         )
         .sort((a, b) => (a.isFlagged ? 1 : 0) - (b.isFlagged ? 1 : 0) || b.score - a.score)
@@ -1964,10 +2012,33 @@ export async function queryCompareFromSnapshot(
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
     : { domains: new Set<string>(), reasons: new Map<string, string>() };
 
+  let shieldedCount = 0;
   const selected = doms
     .map((d) => stations.byDomain.get(d.toLowerCase()))
-    .filter((s): s is SnapStation => Boolean(s && !(shieldCtx?.active && globalShield.domains.has(s.domainLower))));
-  if (!selected.length) return { ok: true as const, stations: [], models: [], matrix: {} };
+    .filter((s): s is SnapStation => {
+      if (!s) return false;
+      if (shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
+        shieldedCount++;
+        return false;
+      }
+      return true;
+    });
+  if (!selected.length) {
+    return {
+      ok: true as const,
+      stations: [],
+      models: [],
+      matrix: {},
+      ...(shieldCtx
+        ? {
+            priceShield: buildPublicShieldMeta(shieldCtx, {
+              shieldedCount,
+              floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+            }),
+          }
+        : {}),
+    };
+  }
 
   const tokenByDom = new Map<string, string>();
   await Promise.all(
@@ -2031,6 +2102,14 @@ export async function queryCompareFromSnapshot(
       official_out_cny: f.officialOutCny,
     })),
     matrix,
+    ...(shieldCtx
+      ? {
+          priceShield: buildPublicShieldMeta(shieldCtx, {
+            shieldedCount,
+            floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+          }),
+        }
+      : {}),
   };
 }
 
@@ -2243,33 +2322,76 @@ export async function querySiteQuotesFromSnapshot(
 /**
  * Fallback for `/api/v1/sites/:domain/history` when D1 is unavailable (0 D1 reads).
  */
-export async function querySiteHistoryFromSnapshot(env: Env, domain: string): Promise<Record<string, unknown> | null> {
-  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+export async function querySiteHistoryFromSnapshot(
+  env: Env,
+  domain: string,
+  shieldCtx?: ShieldRequestContext,
+): Promise<Record<string, unknown> | null> {
+  const [core, stations, globalShield] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    shieldCtx?.active
+      ? getGlobalShieldedDomains(env, shieldCtx.policy)
+      : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+  ]);
   if (!core || !stations) return null;
   const st = stations.byDomain.get(domain.toLowerCase());
   const peers = st
     ? await Promise.all(
-        stations.list
-          .filter((s) => s.status === "active" && !s.isFlagged && s.domain !== st.domain && Math.abs(s.score - st.score) <= 10)
-          .sort(
-            (a, b) =>
-              Math.abs(a.score - st.score) - Math.abs(b.score - st.score) ||
-              (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999),
-          )
-          .slice(0, 5)
-          .map(async (p) => ({
-            domain: maskDomain(p.domain),
-            siteToken: await encodeSiteToken(p.domain, env),
-            name: p.name,
-            grade: p.grade,
-            score: p.score,
-            off_pct: p.offPct,
-            uptime_30d: p.uptime30d,
-            median_ms: p.medianMs,
-            domain_age_days: p.domainAgeDays,
-            stability_score: p.stabilityScore,
-            traffic_rank: p.trafficRank,
-          })),
+        (() => {
+          const seenNames = new Set<string>();
+          const seenClusters = new Set<string>();
+          const seenBrands = new Set<string>();
+          const selfName = st.name.trim().toLowerCase();
+          if (selfName) seenNames.add(selfName);
+          const selfCluster = (st.brandCluster || "").trim().toLowerCase();
+          if (selfCluster && selfCluster !== "__unbound__") seenClusters.add(selfCluster);
+          if (st.brandKey.startsWith("b:")) seenBrands.add(st.brandKey);
+
+          const candidates = stations.list
+            .filter((s) => {
+              if (s.status !== "active" || s.isFlagged) return false;
+              if (s.domainLower === st.domainLower) return false;
+              if (Math.abs(s.score - st.score) > 10) return false;
+              if (shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
+                return false;
+              }
+              return true;
+            })
+            .sort(
+              (a, b) =>
+                Math.abs(a.score - st.score) - Math.abs(b.score - st.score) ||
+                (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999) ||
+                a.domain.localeCompare(b.domain),
+            );
+
+          const picked: SnapStation[] = [];
+          for (const p of candidates) {
+            const nameKey = p.name.trim().toLowerCase();
+            const clusterKey = (p.brandCluster || "").trim().toLowerCase();
+            if (nameKey && seenNames.has(nameKey)) continue;
+            if (clusterKey && clusterKey !== "__unbound__" && seenClusters.has(clusterKey)) continue;
+            if (p.brandKey.startsWith("b:") && seenBrands.has(p.brandKey)) continue;
+            if (nameKey) seenNames.add(nameKey);
+            if (clusterKey && clusterKey !== "__unbound__") seenClusters.add(clusterKey);
+            if (p.brandKey.startsWith("b:")) seenBrands.add(p.brandKey);
+            picked.push(p);
+            if (picked.length >= 5) break;
+          }
+          return picked;
+        })().map(async (p) => ({
+          domain: maskDomain(p.domain),
+          siteToken: await encodeSiteToken(p.domain, env),
+          name: p.name,
+          grade: p.grade,
+          score: p.score,
+          off_pct: p.offPct,
+          uptime_30d: p.uptime30d,
+          median_ms: p.medianMs,
+          domain_age_days: p.domainAgeDays,
+          stability_score: p.stabilityScore,
+          traffic_rank: p.trafficRank,
+        })),
       )
     : [];
 

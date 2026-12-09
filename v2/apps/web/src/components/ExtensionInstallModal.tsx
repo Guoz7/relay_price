@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
   Download,
+  ExternalLink,
   FolderOpen,
   KeyRound,
   Layers,
+  LayoutPanelLeft,
   Loader2,
   Lock,
   Puzzle,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   X,
   Zap,
 } from "lucide-react";
@@ -21,6 +25,19 @@ import {
 const CHROME_EXT_URL = "chrome://extensions/";
 const EDGE_EXT_URL = "edge://extensions/";
 const EXT_DOWNLOAD_URL = "/downloads/relayprice-companion-ext.zip";
+const LATEST_COMPANION_VERSION = "1.1.0";
+
+function isVersionOlderThan(current: string, target: string): boolean {
+  const a = current.trim().split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const b = target.trim().split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i += 1) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av !== bv) return av < bv;
+  }
+  return false;
+}
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
@@ -66,6 +83,7 @@ export function ExtensionInstallModal({
 
   const activeVersion = connectedVersion || localVersion;
   const isConnected = Boolean(activeVersion);
+  const needsUpgrade = Boolean(activeVersion && isVersionOlderThan(activeVersion, LATEST_COMPANION_VERSION));
 
   const clearProbeTimers = () => {
     for (const id of probeTimersRef.current) {
@@ -121,12 +139,12 @@ export function ExtensionInstallModal({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (isConnected) {
+    if (isConnected && !needsUpgrade) {
       setProbing(false);
       setProbeNotFound(false);
       clearProbeTimers();
     }
-  }, [isConnected]);
+  }, [isConnected, needsUpgrade]);
 
   if (!open) return null;
 
@@ -161,7 +179,7 @@ export function ExtensionInstallModal({
     probeTimersRef.current = [retryId, doneId];
   };
 
-  const showInstallSteps = !isConnected || showGuideWhenConnected;
+  const showInstallSteps = !isConnected || needsUpgrade || showGuideWhenConnected;
 
   return (
     <div
@@ -171,7 +189,7 @@ export function ExtensionInstallModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="RelayPrice 4窗站内伴侣插件安装向导"
+        aria-label="RelayPrice 4窗站内伴侣插件 v1.1.0 安装向导"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
@@ -182,16 +200,16 @@ export function ExtensionInstallModal({
               RP
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="truncate text-sm font-extrabold text-slate-900 dark:text-white">
                   RelayPrice 4窗站内伴侣
                 </h3>
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300">
-                  Chrome / Edge MV3
+                  v{LATEST_COMPANION_VERSION} · MV3
                 </span>
               </div>
               <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                本机合法解除防嵌限制 · 全部中转站真·站内 4 窗直接打开 + 本地一键填表
+                按标签页动态防拒连（修跨域名跳转）· 伴侣独立真窗平铺 + 本地一键填表与回填 Key
               </p>
             </div>
           </div>
@@ -207,7 +225,7 @@ export function ExtensionInstallModal({
 
         <div className="space-y-4 p-5">
           {/* Live Connection Status Banner */}
-          {isConnected ? (
+          {isConnected && !needsUpgrade ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 p-3.5 dark:border-emerald-800/80 dark:bg-emerald-950/40">
                 <div className="flex items-start gap-2.5">
@@ -218,19 +236,23 @@ export function ExtensionInstallModal({
                     <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
                       <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                       <span>
-                        已连接 RelayPrice 4窗伴侣 v{activeVersion} · 全部中转站均可站内 4 窗直接打开！
+                        已连接 RelayPrice 4窗伴侣 v{activeVersion} · 跳转防拒连 + 伴侣真窗已就绪！
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-emerald-800/90 dark:text-emerald-300/90">
-                      已自动开启站内子框架防嵌放行、本地一键填表与被动发现 Key 回填，现在即可返回多窗工作台直接体验。
+                      已自动开启按标签页动态防嵌放行（跨域名跳转不拒连）、伴侣独立真窗平铺、本地一键填表与被动发现 Key 回填。
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-3 grid grid-cols-3 gap-2">
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 dark:border-emerald-900/70 dark:bg-slate-900/70 dark:text-emerald-200">
                     <Layers className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span>站内 4 窗直开</span>
+                    <span>跳转防拒连</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 dark:border-emerald-900/70 dark:bg-slate-900/70 dark:text-emerald-200">
+                    <LayoutPanelLeft className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>伴侣真窗平铺</span>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 dark:border-emerald-900/70 dark:bg-slate-900/70 dark:text-emerald-200">
                     <Zap className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -265,12 +287,32 @@ export function ExtensionInstallModal({
                 </button>
               </div>
             </div>
+          ) : isConnected && needsUpgrade ? (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 dark:border-amber-700/80 dark:bg-amber-950/45">
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-amber-950 dark:text-amber-100">
+                    <span>检测到旧版伴侣 v{activeVersion}，建议立即升级至 v{LATEST_COMPANION_VERSION}</span>
+                    <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-900/80 dark:text-amber-200">
+                      修复跳转拒连
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-amber-900/90 dark:text-amber-200/90">
+                    v1.0.0 在中转站发生跨域名跳转（如 <code className="font-mono">vsllm.com → vsllm.cc</code>
+                    ）后会被 Chrome 再次拦截。下载下方 v{LATEST_COMPANION_VERSION} 新包覆盖原解压文件夹，在扩展页点刷新（↻）再刷新本页即可完成升级。
+                  </p>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200/90 bg-amber-50/80 px-3.5 py-2.5 dark:border-amber-900/70 dark:bg-amber-950/35">
               <div className="flex items-center gap-2 min-w-0">
                 <Puzzle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                  尚未检测到伴侣插件 · 3 步本地安装（约 30 秒），永久站内直开全部站点
+                  尚未检测到伴侣插件 · 3 步安装 v{LATEST_COMPANION_VERSION}（约 30 秒），站内直开 + 真窗平铺
                 </div>
               </div>
               <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
@@ -278,6 +320,43 @@ export function ExtensionInstallModal({
               </span>
             </div>
           )}
+
+          {/* v1.1.0 Key Upgrades Highlight */}
+          <div className="rounded-xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/80 via-blue-50/60 to-white p-3.5 dark:border-indigo-900/70 dark:from-indigo-950/40 dark:via-blue-950/30 dark:to-slate-900">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-950 dark:text-indigo-200">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span>v{LATEST_COMPANION_VERSION} 两大核心升级</span>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="rounded-lg border border-indigo-100 bg-white/90 p-2.5 dark:border-indigo-900/60 dark:bg-slate-950/70">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-900 dark:text-white">
+                  <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-black text-white">
+                    1
+                  </span>
+                  <span>按标签页动态去头 · 彻底修跳转拒连</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  彻底解决 <code className="font-mono text-indigo-700 dark:text-indigo-300">vsllm.com → vsllm.cc</code>{" "}
+                  等跨域名 301/302 跳转与站内点击后的「拒绝连接」，且严格只对 RelayPrice 标签页生效。
+                </p>
+              </div>
+              <div className="rounded-lg border border-indigo-100 bg-white/90 p-2.5 dark:border-indigo-900/60 dark:bg-slate-950/70">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-900 dark:text-white">
+                  <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[10px] font-black text-white">
+                    2
+                  </span>
+                  <span>伴侣独立真窗 + 4 窗平铺</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  <span className="inline-flex items-center gap-0.5 font-semibold text-blue-700 dark:text-blue-300">
+                    <ExternalLink className="h-3 w-3" />
+                    原生 Cookie / 过 Turnstile 人机盾
+                  </span>
+                  ，在真窗里照样一键本地填表、自动发现并确认回填 API Key 到工作台。
+                </p>
+              </div>
+            </div>
+          </div>
 
           {/* 3-Step Visual Installation Wizard */}
           {showInstallSteps && (
@@ -291,7 +370,7 @@ export function ExtensionInstallModal({
                   <div className="min-w-0 flex-1 space-y-2">
                     <div>
                       <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        一键下载插件包（~20KB）
+                        一键下载 v{LATEST_COMPANION_VERSION} 插件包（~24KB）
                       </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                         完全开源、无编译混淆（纯 JSON/JS 可逐行审查）、零后台上传、无需登录应用商店。
@@ -303,7 +382,7 @@ export function ExtensionInstallModal({
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-blue-600/25 transition-colors hover:bg-blue-700"
                     >
                       <Download className="h-4 w-4 shrink-0" />
-                      <span>下载 RelayPrice 4窗伴侣插件包（~20KB .zip）</span>
+                      <span>下载 RelayPrice 4窗伴侣 v{LATEST_COMPANION_VERSION} 插件包（.zip）</span>
                     </a>
                   </div>
                 </div>
@@ -321,7 +400,7 @@ export function ExtensionInstallModal({
                         解压并打开浏览器扩展管理页
                       </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        先将下载的 ZIP 解压到一个常驻文件夹（加载后请勿删除），复制下方地址粘贴到新标签页地址栏，并打开右上角
+                        将下载的 v{LATEST_COMPANION_VERSION} ZIP 解压到常驻文件夹（升级老版本可直接覆盖原文件夹），复制下方地址粘贴到新标签页地址栏，并打开右上角
                         <span className="mx-1 rounded bg-slate-200/80 px-1.5 py-0.5 font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
                           开发者模式
                         </span>
@@ -399,16 +478,30 @@ export function ExtensionInstallModal({
                   <div className="min-w-0 flex-1 space-y-2.5">
                     <div>
                       <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        拖入或点击「加载已解压的扩展程序」
+                        {needsUpgrade
+                          ? "在扩展页刷新卡片（↻）或重新加载目录"
+                          : "拖入或点击「加载已解压的扩展程序」"}
                       </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        在扩展管理页点击左上角
-                        <span className="mx-1 inline-flex items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                          <FolderOpen className="h-3 w-3" />
-                          加载已解压的扩展程序
-                        </span>
-                        （或直接拖入解压后的文件夹），选中包含 <code className="font-mono">manifest.json</code>{" "}
-                        的目录，随后刷新页面或点击下方「重新检测连接」立刻亮绿灯！
+                        {needsUpgrade ? (
+                          <>
+                            覆盖原目录后在扩展管理页点击本扩展卡片右下角的{" "}
+                            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                              重新加载 ↻
+                            </span>
+                            （确认版本号变为 <code className="font-mono font-bold">1.1.0</code>），随后点击下方「刷新页面激活」即可生效！
+                          </>
+                        ) : (
+                          <>
+                            在扩展管理页点击左上角
+                            <span className="mx-1 inline-flex items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                              <FolderOpen className="h-3 w-3" />
+                              加载已解压的扩展程序
+                            </span>
+                            （或直接拖入解压后的文件夹），选中包含 <code className="font-mono">manifest.json</code>{" "}
+                            的目录，随后刷新页面或点击下方「重新检测连接」立刻亮绿灯！
+                          </>
+                        )}
                       </p>
                     </div>
 
@@ -436,11 +529,20 @@ export function ExtensionInstallModal({
                       </button>
                     </div>
 
-                    {probeNotFound && !isConnected && (
+                    {probeNotFound && (!isConnected || needsUpgrade) && (
                       <div className="rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
-                        暂未收到伴侣回执：Chrome 首次加载扩展后不会自动注入已打开的旧标签页，请点击右侧
-                        <strong className="mx-0.5">「刷新页面激活」</strong>
-                        ，刷新后顶栏会自动亮起绿灯。
+                        {needsUpgrade ? (
+                          <>
+                            当前标签页仍连着旧版 v{activeVersion}：Chrome 升级扩展后需刷新当前标签页才能注入新版脚本，请点击右侧
+                            <strong className="mx-0.5">「刷新页面激活」</strong>。
+                          </>
+                        ) : (
+                          <>
+                            暂未收到伴侣回执：Chrome 首次加载扩展后不会自动注入已打开的旧标签页，请点击右侧
+                            <strong className="mx-0.5">「刷新页面激活」</strong>
+                            ，刷新后顶栏会自动亮起绿灯。
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -459,24 +561,24 @@ export function ExtensionInstallModal({
               <li className="flex items-start gap-2">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
-                  <strong>仅限 RelayPrice 站内小窗解除防嵌头：</strong>
-                  通过最小作用域 <code className="font-mono">declarativeNetRequest</code>（严格限定{" "}
-                  <code className="font-mono">initiatorDomains</code> 与 <code className="font-mono">sub_frame</code>
-                  ）生效，绝不影响你访问其他任何普通网站的浏览器安全头。
+                  <strong>严格限定 RelayPrice 标签页与伴侣真窗：</strong>
+                  通过按标签页动态作用域的 <code className="font-mono">declarativeNetRequest</code>（仅对 RelayPrice
+                  所在标签页的 <code className="font-mono">tabIds</code> + <code className="font-mono">sub_frame</code>
+                  生效）解决跨域名跳转拒连，绝不影响你访问其他任何普通标签页的安全头。
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
                   <strong>本地填表绝不上传密码：</strong>
-                  仅在你主动点击「⚡ 本地填表」后于浏览器本机内存完成填写，扩展内部零外网请求、零云端上传、不持久化任何密码。
+                  仅在你主动点击「⚡ 本地填表」后于浏览器本机内存完成填写，扩展内部零外网请求、零云端上传、不持久化任何密码或密钥。
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
                   <strong>绝不触碰验证码与支付：</strong>
-                  绝不自动点击提交按钮，绝不触碰 Turnstile / reCAPTCHA 等人机校验或支付页面；发现 API Key 也仅在你主动点击「回填到 RelayPrice」后才传回工作台。
+                  无论站内小窗还是伴侣真窗，绝不自动点击提交按钮，绝不触碰 Turnstile / reCAPTCHA 等人机校验或支付页面；发现 API Key 也仅在你主动点击「回填到 RelayPrice」后才传回工作台。
                 </span>
               </li>
             </ul>

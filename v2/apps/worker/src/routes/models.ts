@@ -21,7 +21,7 @@ import {
   evaluateQuoteShield,
   getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
-  matchesDomainList,
+  isDomainInShieldSet,
   resolveShieldContext,
 } from "../lib/price-shield.js";
 
@@ -131,17 +131,13 @@ modelRoutes.get("/models", async (c) => {
       if (shieldCtx.active) {
         const floor = computeModelFloor(shieldCtx.policy, medVal, benchPrices?.get(slugVal) ?? null);
         const cheapShielded =
-          (rawCheapDom &&
-            (globalShield.domains.has(rawCheapDom) || matchesDomainList(rawCheapDom, shieldCtx.policy.blacklistDomains))) ||
+          (rawCheapDom && isDomainInShieldSet(rawCheapDom, shieldCtx.policy, globalShield)) ||
           (floor.effectiveFloorCny > 0 && cheapMon != null && cheapMon < floor.effectiveFloorCny);
         if (cheapShielded) {
           cheapDomOut = null;
           cheapMon = floor.effectiveFloorCny > 0 ? Math.max(floor.effectiveFloorCny, cheapMon ?? 0) : null;
         }
-        if (
-          rawRecDom &&
-          (globalShield.domains.has(rawRecDom) || matchesDomainList(rawRecDom, shieldCtx.policy.blacklistDomains))
-        ) {
+        if (rawRecDom && isDomainInShieldSet(rawRecDom, shieldCtx.policy, globalShield)) {
           recDomOut = null;
         }
       }
@@ -267,13 +263,36 @@ modelRoutes.get("/models/:slug", async (c) => {
     const modelObj = model as Record<string, unknown>;
     const modelMedian = typeof modelObj.median_monthly_cny === "number" ? modelObj.median_monthly_cny : null;
     const modelSlugStr = typeof modelObj.slug === "string" ? modelObj.slug : slug;
-    const benchPrices = shieldCtx.active ? await getBenchmarkPricesByModel(c.env, shieldCtx.policy) : null;
+    let benchPrices: Map<string, number> | null = null;
+    let globalShield: { domains: Set<string>; reasons: Map<string, string> } = {
+      domains: new Set<string>(),
+      reasons: new Map<string, string>(),
+    };
+    let d1BenchRow: { best_mon?: number | null } | null = null;
+    if (shieldCtx.active) {
+      [benchPrices, globalShield, d1BenchRow] = await Promise.all([
+        getBenchmarkPricesByModel(c.env, shieldCtx.policy),
+        getGlobalShieldedDomains(c.env, shieldCtx.policy),
+        shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.benchmarkDomain
+          ? db
+              .prepare(
+                `SELECT MIN(monthly_cny) AS best_mon
+                 FROM quotes
+                 WHERE station_domain = ? AND model_slug = ? AND is_free = 0 AND is_anomaly = 0 AND monthly_cny > 0`,
+              )
+              .bind(shieldCtx.policy.benchmarkDomain.trim().toLowerCase(), modelSlugStr)
+              .first<{ best_mon?: number | null }>()
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+    }
+    const benchMonFromD1 =
+      typeof d1BenchRow?.best_mon === "number" && Number.isFinite(d1BenchRow.best_mon) && d1BenchRow.best_mon > 0
+        ? d1BenchRow.best_mon
+        : null;
     const floor = shieldCtx.active
-      ? computeModelFloor(shieldCtx.policy, modelMedian, benchPrices?.get(modelSlugStr) ?? null)
+      ? computeModelFloor(shieldCtx.policy, modelMedian, benchPrices?.get(modelSlugStr) ?? benchMonFromD1)
       : null;
-    const globalShield = shieldCtx.active
-      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
-      : { domains: new Set<string>(), reasons: new Map<string, string>() };
 
     let total = 0;
     let shieldedCount = 0;
@@ -285,7 +304,7 @@ modelRoutes.get("/models/:slug", async (c) => {
           `SELECT s.domain, s.name, s.grade, s.score, s.uptime_30d, s.median_ms, s.hb_strip,
                   s.verif_level, s.traffic_rank, s.domain_age_days, s.has_caveat_groups,
                   q.group_name, q.lane, q.kind, q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
-                  MIN(${pickExpr}) AS _min_mon, q.monthly_cny, q.savings_pct
+                  MIN(${pickExpr}) AS _min_mon, q.monthly_cny, q.savings_pct, q.is_free
            FROM quotes q
            JOIN stations s ON s.domain = q.station_domain
            WHERE ${wSql}
@@ -300,11 +319,14 @@ modelRoutes.get("/models/:slug", async (c) => {
       for (const r of (allRes.results ?? []) as Array<Record<string, unknown>>) {
         const realDom = String(r.domain || "").trim().toLowerCase();
         const mon = typeof r.monthly_cny === "number" ? r.monthly_cny : null;
-        const isFreeRow = r.lane === "welfare" || (mon != null && mon <= 0);
-        const isGloballyShielded =
-          globalShield.domains.has(realDom) || matchesDomainList(realDom, shieldCtx.policy.blacklistDomains);
+        const callCny = typeof r.call_cny === "number" ? r.call_cny : null;
+        const isFreeRow =
+          r.is_free === 1 ||
+          r.lane === "welfare" ||
+          (mon != null && mon <= 0 && (callCny == null || callCny <= 0));
+        const isGloballyShielded = isDomainInShieldSet(realDom, shieldCtx.policy, globalShield);
         const quoteVerdict = floor
-          ? evaluateQuoteShield(shieldCtx.policy, realDom, mon, isFreeRow, floor)
+          ? evaluateQuoteShield(shieldCtx.policy, realDom, mon, isFreeRow, floor, callCny)
           : { shielded: false };
         if (isGloballyShielded || quoteVerdict.shielded) {
           shieldedCount++;
@@ -356,7 +378,7 @@ modelRoutes.get("/models/:slug", async (c) => {
       const rawCheap = typeof safeModel.cheapest_domain === "string" ? safeModel.cheapest_domain.trim().toLowerCase() : "";
       const rawCheapMon = typeof safeModel.cheapest_monthly_cny === "number" ? safeModel.cheapest_monthly_cny : null;
       if (
-        (rawCheap && (globalShield.domains.has(rawCheap) || matchesDomainList(rawCheap, shieldCtx.policy.blacklistDomains))) ||
+        (rawCheap && isDomainInShieldSet(rawCheap, shieldCtx.policy, globalShield)) ||
         (floor && floor.effectiveFloorCny > 0 && rawCheapMon != null && rawCheapMon < floor.effectiveFloorCny)
       ) {
         safeModel.cheapest_domain = null;
@@ -366,10 +388,9 @@ modelRoutes.get("/models/:slug", async (c) => {
       }
       if (typeof safeModel.recommended_domain === "string" && safeModel.recommended_domain) {
         const recLow = safeModel.recommended_domain.trim().toLowerCase();
-        safeModel.recommended_domain =
-          globalShield.domains.has(recLow) || matchesDomainList(recLow, shieldCtx.policy.blacklistDomains)
-            ? null
-            : maskDomain(recLow);
+        safeModel.recommended_domain = isDomainInShieldSet(recLow, shieldCtx.policy, globalShield)
+          ? null
+          : maskDomain(recLow);
       }
     }
 
@@ -399,13 +420,17 @@ modelRoutes.get("/search", async (c) => {
     return authRequiredJson(c, "使用全站模型与站点快速搜索需先登录账号");
   }
   const q = (c.req.query("q") || "").trim().toLowerCase();
-  const maskStations = async (items: Array<Record<string, unknown>>, blocked?: Set<string>) =>
+  const shieldCtx = await resolveShieldContext(c);
+  const maskStations = async (
+    items: Array<Record<string, unknown>>,
+    globalShield?: { domains: Set<string> },
+  ) =>
     Promise.all(
       items
         .filter((s) => {
           const dom = String(s.domain || "").trim().toLowerCase();
           if (!dom) return false;
-          if (blocked && blocked.has(dom)) return false;
+          if (globalShield && isDomainInShieldSet(dom, shieldCtx.policy, globalShield)) return false;
           return true;
         })
         .map(async (s) => {
@@ -418,7 +443,6 @@ modelRoutes.get("/search", async (c) => {
         }),
     );
 
-  const shieldCtx = await resolveShieldContext(c);
   if (!q) {
     return cachedOrDirectJson(c, false, 300, 3600, async () => {
       const snapRes = await querySearchFromSnapshot(c.env, "", shieldCtx);
@@ -443,7 +467,7 @@ modelRoutes.get("/search", async (c) => {
         stations: (
           await maskStations(
             (stations.results ?? []) as Array<Record<string, unknown>>,
-            shieldCtx.active ? globalShield.domains : undefined,
+            shieldCtx.active ? globalShield : undefined,
           )
         ).slice(0, 8),
       };
@@ -481,7 +505,7 @@ modelRoutes.get("/search", async (c) => {
       stations: (
         await maskStations(
           (stations.results ?? []) as Array<Record<string, unknown>>,
-          shieldCtx.active ? globalShield.domains : undefined,
+          shieldCtx.active ? globalShield : undefined,
         )
       ).slice(0, 10),
     };

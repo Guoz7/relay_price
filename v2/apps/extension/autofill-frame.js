@@ -1,19 +1,22 @@
 /**
- * RelayPrice 4窗站内伴侣 - Subframe Local Autofill & Passive Key Capture Script
+ * RelayPrice 4窗站内伴侣 - Subframe & Managed Popup Local Autofill & Passive Key Capture Script
  *
  * Security & Compliance Rules:
- * 1. ONLY runs inside child frames (window !== window.top) hosted by RelayPrice.
- * 2. Local autofill runs ONLY on explicit user click in RelayPrice AND strict
+ * 1. ONLY runs inside child frames hosted by RelayPrice OR top-level Chrome popup windows
+ *    explicitly created & verified by background.js ("伴侣真窗").
+ * 2. Normal browser tabs and unrelated iframes exit immediately with ZERO listeners & ZERO DOM work.
+ * 3. Local autofill runs ONLY on explicit user click in RelayPrice AND strict
  *    location.origin === msg.targetOrigin match.
- * 3. NEVER clicks submit buttons, NEVER submits forms, NEVER touches CAPTCHA /
+ * 4. NEVER clicks submit buttons, NEVER submits forms, NEVER touches CAPTCHA /
  *    Turnstile / reCAPTCHA / hCaptcha / OTP / verification-code elements.
- * 4. API key capture is strictly passive & opt-in: shows a non-blocking banner
+ * 5. API key capture is strictly passive & opt-in: shows a non-blocking banner
  *    and ONLY sends the key back when the user explicitly clicks "回填到 RelayPrice".
  */
 (() => {
-  if (window === window.top) return;
   if (window.__RELAYPRICE_COMPANION_FRAME_LOADED__) return;
   window.__RELAYPRICE_COMPANION_FRAME_LOADED__ = true;
+
+  const isTopWindow = window === window.top;
 
   const ALLOWED_EXACT_HOSTS = new Set([
     "relay-price-v2.pages.dev",
@@ -55,7 +58,7 @@
     return null;
   }
 
-  const syncContext = checkAncestorSync();
+  const syncContext = isTopWindow ? null : checkAncestorSync();
   if (syncContext === false) {
     // Normal website iframe unrelated to RelayPrice -> exit cleanly with zero listeners.
     return;
@@ -745,41 +748,52 @@
     }
   }
 
-  if (syncContext === true) {
+  // ---------------------------------------------------------------------------
+  // 4. Verified Context Activation & Autofill Command Listener
+  //    (strict location.origin === msg.targetOrigin; zero listeners on normal tabs)
+  // ---------------------------------------------------------------------------
+
+  let companionActivated = false;
+
+  function activateCompanion() {
+    if (companionActivated) return;
+    companionActivated = true;
+
     enablePassiveKeyCapture();
+
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (!msg || typeof msg !== "object") return false;
+
+      if (msg.type === "RELAYPRICE_DO_AUTOFILL") {
+        if (typeof msg.targetOrigin !== "string" || window.location.origin !== msg.targetOrigin) {
+          return false;
+        }
+        try {
+          const result = performLocalAutofill(msg);
+          sendResponse(result);
+        } catch {
+          sendResponse({ ok: false, filledCount: 0, fields: [] });
+        }
+        return false;
+      }
+
+      return false;
+    });
+  }
+
+  if (!isTopWindow && syncContext === true) {
+    activateCompanion();
   } else {
-    // Fallback context verification when ancestorOrigins is unavailable/opaque
+    // Top-level pages (only activate if background confirms managed popup window)
+    // and iframes with opaque ancestorOrigins verify via background.js before attaching any listeners.
     try {
       chrome.runtime.sendMessage({ type: "RELAYPRICE_CHECK_CONTEXT" }, (res) => {
         if (!chrome.runtime.lastError && res && res.inRelayPrice) {
-          enablePassiveKeyCapture();
+          activateCompanion();
         }
       });
     } catch {
       // Ignore context errors
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // 4. Autofill Command Listener (strict location.origin === msg.targetOrigin)
-  // ---------------------------------------------------------------------------
-
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (!msg || typeof msg !== "object") return false;
-
-    if (msg.type === "RELAYPRICE_DO_AUTOFILL") {
-      if (typeof msg.targetOrigin !== "string" || window.location.origin !== msg.targetOrigin) {
-        return false;
-      }
-      try {
-        const result = performLocalAutofill(msg);
-        sendResponse(result);
-      } catch {
-        sendResponse({ ok: false, filledCount: 0, fields: [] });
-      }
-      return false;
-    }
-
-    return false;
-  });
 })();

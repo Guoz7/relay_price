@@ -743,3 +743,803 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     expect(goodPrefRes.status).toBe(200);
   });
 });
+
+describe("Price shield leak sealing regressions (per-call, offPct, partial undercut, peers dedupe, D1 fallbacks)", () => {
+  beforeEach(() => {
+    resetSnapshotCacheForTests();
+    invalidatePriceShieldCache();
+  });
+
+  function makeLeakRegressionAssets(): Fetcher {
+    const makeRow = (opts: {
+      domain: string;
+      name: string;
+      score: number;
+      offPct: number | null;
+      dsMon: number | null;
+      claudeMon: number | null;
+      gptMon: number | null;
+      flags?: number;
+      verifLevel?: string;
+      brandCluster?: string | null;
+      trafficRank?: number;
+    }) => [
+      opts.domain, // 0
+      opts.name, // 1
+      "A", // 2 grade
+      opts.score, // 3 score
+      1, // 4 stage
+      "active", // 5 status
+      opts.flags ?? 18, // 6 flags (hasFree=2 + hasAnthropic=16, not flagged)
+      null, // 7 flagReason
+      99.7, // 8 uptime30d
+      450, // 9 medianMs
+      800, // 10 p90Ms
+      "oooooooooooooooooooooooooooooo", // 11 hbStrip
+      opts.trafficRank ?? 40000, // 12 trafficRank
+      365, // 13 domainAgeDays
+      95, // 14 stabilityScore
+      opts.offPct, // 15 offPct
+      60, // 16 cheaperPct
+      1.0, // 17 topupPrice
+      opts.verifLevel ?? "L2+", // 18 verifLevel
+      65, // 19 verifTps
+      380, // 20 verifTtftMs
+      0.85, // 21 verifCacheRate
+      100, // 22 modelCount
+      3, // 23 groupCount
+      80, // 24 cacheCoverage
+      opts.claudeMon, // 25 claudeMon
+      opts.claudeMon != null ? 2.5 : null, // 26 claudeIn
+      opts.claudeMon != null ? 12.5 : null, // 27 claudeOut
+      opts.gptMon, // 28 gptMon
+      opts.gptMon != null ? 1.5 : null, // 29 gptIn
+      opts.gptMon != null ? 7.5 : null, // 30 gptOut
+      opts.dsMon, // 31 dsMon
+      opts.dsMon != null ? 0.3 : null, // 32 dsIn
+      opts.dsMon != null ? 1.2 : null, // 33 dsOut
+      "85,85,85,85,85,85,85", // 34 dimsCompact
+      "2026-12-09T00:00:00Z", // 35 fetchedAt
+      "2026-12-09T00:00:00Z", // 36 updatedAt
+      opts.brandCluster ?? null, // 37 brandCluster
+      0, // 38 reviewCount
+      null, // 39 reviewAvg
+      `https://${opts.domain}`, // 40 serverAddress
+      null, // 41 topupNote
+    ];
+
+    // Stations:
+    // 0: agentied.top         (whitelisted benchmark, offPct=11.1, ds=0.60, claude=14.49, gpt61=2.92)
+    // 1: api.odys.work        (whitelisted, offPct=12.6, ds=0.87, claude=null, gpt61=2.56)
+    // 2: api.vsllm.cc         (Leak A: per-call gemini-4-carbon=0.002 & claude-sonnet-5-5=0.005, all 3 cols null, offPct=13.6)
+    // 3: itkk.cc              (Leak A: offPct=5.7 < 11.1*0.9=9.99, all 3 cols null)
+    // 4: packyapi.example     (Leak B: partial undercut claude=10.22 < 13.041, while gpt=3.83 & ds=3.10 are above floor!)
+    // 5: healthy-a.example    (Healthy station, score=90, offPct=35, ds=3.20, claude=18.0, gpt=5.0)
+    // 6: mirror-peer-1.example (Healthy peer named "TwinHub", score=89, trafficRank=10000)
+    // 7: mirror-peer-2.example (Healthy mirror peer ALSO named "TwinHub", score=89, trafficRank=20000)
+    // 8: mirror-peer-3.example (Healthy mirror peer ALSO named "  twinhub ", score=89, trafficRank=30000)
+    // 9: healthy-b.example    (Healthy station named "Healthy B", score=88, offPct=40, ds=3.50, claude=19.0, gpt=6.0)
+    const files: Record<string, unknown> = {
+      "/_internal_snap/core.json": {
+        schema: 1,
+        dataVersion: "test-leak-seal-v1",
+        updatedAt: "2026-12-09T00:00:00Z",
+        corpus: {
+          totalIndexed: 10,
+          activeGateways: 10,
+          pricedStations: 8,
+          totalModels: 4,
+          verifiedStations: 10,
+          flaggedStations: 0,
+          freeStations: 10,
+        },
+        flagships: [
+          {
+            slug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude Sonnet 5.5",
+            family: "claude",
+            stationCount: 8,
+            officialInCny: 20,
+            officialOutCny: 100,
+            officialCacheCny: 2,
+            medianMonthlyCny: 18.17,
+          },
+          {
+            slug: "gpt-6.1-sol",
+            canonical: "gpt-6.1-sol",
+            displayName: "GPT-6.1 Sol",
+            family: "gpt",
+            stationCount: 8,
+            officialInCny: 5,
+            officialOutCny: 20,
+            officialCacheCny: 0.5,
+            medianMonthlyCny: 6.39,
+          },
+          {
+            slug: "deepseek-v4.1-flash",
+            canonical: "deepseek-v4.1-flash",
+            displayName: "DeepSeek V4.1 Flash",
+            family: "deepseek",
+            stationCount: 8,
+            officialInCny: 2,
+            officialOutCny: 8,
+            officialCacheCny: 0.2,
+            medianMonthlyCny: 3.26,
+          },
+          {
+            slug: "gemini-4-carbon",
+            canonical: "gemini-4-carbon",
+            displayName: "Gemini 4 Carbon",
+            family: "gemini",
+            stationCount: 5,
+            officialInCny: 15,
+            officialOutCny: 75,
+            officialCacheCny: 1.5,
+            medianMonthlyCny: 20.52,
+          },
+        ],
+        families: [
+          { id: "claude", count: 1 },
+          { id: "gpt", count: 1 },
+          { id: "deepseek", count: 1 },
+          { id: "gemini", count: 1 },
+        ],
+        adSlots: [],
+        changes: [
+          [1, "api.vsllm.cc", "VSLLM", "gemini-4-carbon", "Gemini 4 Carbon", "down", 0.01, 0.002, -80, "2026-12-09T09:00:00Z"],
+          [2, "itkk.cc", "ITKK", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "down", 1.0, 0.2, -80, "2026-12-09T09:10:00Z"],
+          [3, "packyapi.example", "PackyPartial", "claude-sonnet-5-5", "Claude Sonnet 5.5", "down", 15.0, 10.22, -31.9, "2026-12-09T09:20:00Z"],
+          [4, "healthy-a.example", "Healthy Alpha", "claude-sonnet-5-5", "Claude Sonnet 5.5", "down", 22.0, 18.0, -18.2, "2026-12-09T09:30:00Z"],
+        ],
+        verifications: {},
+      },
+      "/_internal_snap/stations.json": {
+        schema: 1,
+        rows: [
+          makeRow({ domain: "agentied.top", name: "Agentied API", score: 93, offPct: 11.1, dsMon: 0.6, claudeMon: 14.49, gptMon: 2.92, trafficRank: 8000 }),
+          makeRow({ domain: "api.odys.work", name: "Odys API", score: 91, offPct: 12.6, dsMon: 0.87, claudeMon: null, gptMon: 2.56, trafficRank: 15000 }),
+          makeRow({ domain: "api.vsllm.cc", name: "VSLLM", score: 89, offPct: 13.6, dsMon: null, claudeMon: null, gptMon: null, trafficRank: 11000 }),
+          makeRow({ domain: "itkk.cc", name: "ITKK", score: 89, offPct: 5.7, dsMon: null, claudeMon: null, gptMon: null, trafficRank: 12000 }),
+          makeRow({ domain: "packyapi.example", name: "PackyPartial", score: 89, offPct: 30.8, dsMon: 3.1, claudeMon: 10.22, gptMon: 3.83, trafficRank: 13000 }),
+          makeRow({ domain: "healthy-a.example", name: "Healthy Alpha", score: 90, offPct: 35.0, dsMon: 3.2, claudeMon: 18.0, gptMon: 5.0, trafficRank: 14000 }),
+          makeRow({ domain: "mirror-peer-1.example", name: "TwinHub", score: 89, offPct: 36.0, dsMon: 3.3, claudeMon: 18.5, gptMon: 5.2, trafficRank: 16000 }),
+          makeRow({ domain: "mirror-peer-2.example", name: "TwinHub", score: 89, offPct: 36.0, dsMon: 3.3, claudeMon: 18.5, gptMon: 5.2, trafficRank: 17000 }),
+          makeRow({ domain: "mirror-peer-3.example", name: "  twinhub ", score: 89, offPct: 36.0, dsMon: 3.3, claudeMon: 18.5, gptMon: 5.2, trafficRank: 18000 }),
+          makeRow({ domain: "healthy-b.example", name: "Healthy Beta", score: 88, offPct: 40.0, dsMon: 3.5, claudeMon: 19.0, gptMon: 6.0, trafficRank: 19000 }),
+        ],
+      },
+      "/_internal_snap/models.json": {
+        schema: 1,
+        rows: [
+          ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 20, 100, 2, 8, 18.17, 10.22, "packyapi.example", "healthy-a.example"],
+          ["gpt-6.1-sol", "gpt-6.1-sol", "GPT-6.1 Sol", "gpt", 1, 5, 20, 0.5, 8, 6.39, 2.56, "api.odys.work", "healthy-a.example"],
+          ["deepseek-v4.1-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "deepseek", 1, 2, 8, 0.2, 8, 3.26, 0.6, "agentied.top", "healthy-a.example"],
+          ["gemini-4-carbon", "gemini-4-carbon", "Gemini 4 Carbon", "gemini", 1, 15, 75, 1.5, 5, 20.52, 18.0, "healthy-a.example", "healthy-a.example"],
+        ],
+      },
+      "/_internal_snap/market-claude-sonnet-5-5.json": {
+        schema: 1,
+        rows: [
+          [0, "Claude Max", 0.8, 0, 0, 2.24, 11.18, 0.2, null, 14.49, 89, 0],
+          [2, "default", 1.0, 0, 1, null, null, null, 0.005, null, null, 0], // per-call ultra-low!
+          [4, "default", 0.7, 0, 0, 1.6, 8.0, 0.16, null, 10.22, 92, 0], // undercuts 14.49*0.9=13.041!
+          [5, "default", 1.0, 0, 0, 2.8, 14.0, 0.28, null, 18.0, 86, 0],
+          [6, "default", 1.0, 0, 0, 2.9, 14.5, 0.29, null, 18.5, 86, 0],
+          [9, "default", 1.0, 0, 0, 3.0, 15.0, 0.3, null, 19.0, 85, 0],
+        ],
+      },
+      "/_internal_snap/market-gpt-6.1-sol.json": {
+        schema: 1,
+        rows: [
+          [0, "default", 0.15, 0, 0, 0.5, 2.0, 0.05, null, 2.92, 97, 0],
+          [1, "default", 0.14, 0, 0, 0.45, 1.8, 0.04, null, 2.56, 98, 0], // whitelisted api.odys.work!
+          [4, "default", 0.2, 0, 0, 0.6, 3.0, 0.06, null, 3.83, 97, 0], // ABOVE gpt floor, yet station undercut claude!
+          [5, "default", 0.3, 0, 0, 0.8, 4.0, 0.08, null, 5.0, 96, 0],
+          [9, "default", 0.35, 0, 0, 1.0, 5.0, 0.1, null, 6.0, 95, 0],
+        ],
+      },
+      "/_internal_snap/market-deepseek-v4.1-flash.json": {
+        schema: 1,
+        rows: [
+          [0, "DS 0.10", 0.1, 0, 0, 0.11, 0.44, 0.02, null, 0.6, 99, 0],
+          [1, "default", 0.15, 0, 0, 0.15, 0.6, 0.02, null, 0.87, 99, 0],
+          [4, "default", 0.5, 0, 0, 0.5, 2.0, 0.05, null, 3.1, 97, 0], // ABOVE ds floor, yet station undercut claude!
+          [5, "default", 0.52, 0, 0, 0.52, 2.1, 0.05, null, 3.2, 97, 0],
+          [9, "default", 0.58, 0, 0, 0.58, 2.3, 0.06, null, 3.5, 97, 0],
+        ],
+      },
+      "/_internal_snap/market-gemini-4-carbon.json": {
+        schema: 1,
+        rows: [
+          [2, "default", 1.0, 0, 1, null, null, null, 0.002, null, null, 0], // VSLLM ultra-low per-call!
+          [5, "default", 1.0, 0, 0, 2.8, 14.0, 0.28, null, 18.0, 86, 0],
+          [9, "default", 1.0, 0, 0, 3.0, 15.0, 0.3, null, 19.0, 85, 0],
+        ],
+      },
+    };
+
+    return {
+      async fetch(input: RequestInfo | URL) {
+        const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        const doc = files[u.pathname];
+        if (!doc) return new Response("not found", { status: 404 });
+        return new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/json" } });
+      },
+    } as unknown as Fetcher;
+  }
+
+  async function buildLeakEnv(dbOverride?: D1Database) {
+    const normalToken = "3".repeat(64);
+    const proToken = "4".repeat(64);
+    const normalHash = await sha256Hex(normalToken);
+    const proHash = await sha256Hex(proToken);
+    const future = new Date(Date.now() + 3600_000).toISOString();
+
+    const kv = createMemoryKv({
+      [`s:${normalHash}`]: JSON.stringify({ username: "regular@example.com", expires_at: future }),
+      [`s:${proHash}`]: JSON.stringify({ username: "admin@agentied.work", expires_at: future }),
+    });
+
+    const env: Env = {
+      DB: dbOverride ?? makeDummyDb(),
+      AUTH_KV: kv,
+      ASSETS: makeLeakRegressionAssets(),
+      SHIELD_SECRET: "leak-seal-test-secret",
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+      ADMIN_SECRET: "leak-admin-secret",
+    };
+
+    const ping = await app.fetch(
+      new Request("https://agentied.work/api/v1/session/ping", {
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          Origin: "https://agentied.work",
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Client": "web-v2",
+        },
+      }),
+      env,
+    );
+    const cookie = (ping.headers.get("set-cookie") || "").split(";")[0]!;
+    const userHeaders = {
+      "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+      Cookie: cookie,
+      "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": normalToken,
+    };
+    const proUnfilteredHeaders = {
+      "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+      Cookie: cookie,
+      "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": proToken,
+      "X-RP-Unfiltered": "1",
+    };
+    return { env, userHeaders, proUnfilteredHeaders };
+  }
+
+  it("evaluateQuoteShield catches ultra-low per-call quotes (<0.05 CNY) while exempting free & whitelist", () => {
+    const floor = computeModelFloor(DEFAULT_PRICE_SHIELD_POLICY, 20.52, null);
+    expect(floor.effectiveFloorCny).toBeGreaterThan(0);
+
+    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "api.vsllm.cc", null, false, floor, 0.002)).toEqual({
+      shielded: true,
+      reason: "below_market_floor",
+    });
+    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "normal-call.example", null, false, floor, 0.08)).toEqual({
+      shielded: false,
+      reason: null,
+    });
+    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "free-call.example", null, true, floor, 0.001)).toEqual({
+      shielded: false,
+      reason: null,
+    });
+    expect(evaluateQuoteShield(DEFAULT_PRICE_SHIELD_POLICY, "agentied.top", null, false, floor, 0.001)).toEqual({
+      shielded: false,
+      reason: null,
+    });
+  });
+
+  it("globally shields per-call ultra-low (VSLLM), low-offPct (ITKK), and partial-undercut (PackyPartial) across ALL routes, while keeping whitelisted & Pro unfiltered working", async () => {
+    const { env, userHeaders, proUnfilteredHeaders } = await buildLeakEnv();
+
+    // 1) /market?model=gemini-4-carbon&kind=all (per-call table) -> VSLLM hidden
+    const gemRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=gemini-4-carbon&kind=all", { headers: userHeaders }),
+      env,
+    );
+    expect(gemRes.status).toBe(200);
+    const gemJson = (await gemRes.json()) as {
+      rows: Array<{ name: string }>;
+      marqueeStations: Array<{ name: string }>;
+      recentDeals: Array<{ stationName: string }>;
+    };
+    expect(gemJson.rows.map((r) => r.name)).not.toContain("VSLLM");
+    expect(gemJson.rows.map((r) => r.name)).toContain("Healthy Alpha");
+    expect(gemJson.recentDeals.map((d) => d.stationName)).not.toContain("VSLLM");
+    expect(gemJson.recentDeals.map((d) => d.stationName)).not.toContain("ITKK");
+    expect(gemJson.recentDeals.map((d) => d.stationName)).not.toContain("PackyPartial");
+
+    // 2) /market?model=deepseek-v4.1-flash -> PackyPartial (above DS floor, but undercut Claude!) MUST NOT leak into rows OR marquee!
+    const dsRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", { headers: userHeaders }),
+      env,
+    );
+    expect(dsRes.status).toBe(200);
+    const dsJson = (await dsRes.json()) as {
+      rows: Array<{ name: string }>;
+      marqueeStations: Array<{ name: string }>;
+    };
+    expect(dsJson.rows.map((r) => r.name)).not.toContain("PackyPartial");
+    expect(dsJson.marqueeStations.map((m) => m.name)).not.toContain("PackyPartial");
+    // Whitelisted domains MUST stay visible!
+    expect(dsJson.rows.map((r) => r.name)).toContain("Agentied API");
+    expect(dsJson.rows.map((r) => r.name)).toContain("Odys API");
+
+    // 3) /models/gemini-4-carbon & /models/deepseek-v4.1-flash -> VSLLM and PackyPartial blocked
+    const mdlGemRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/models/gemini-4-carbon?kind=all", { headers: userHeaders }),
+      env,
+    );
+    expect(mdlGemRes.status).toBe(200);
+    const mdlGemJson = (await mdlGemRes.json()) as { rows: Array<{ name: string }> };
+    expect(mdlGemJson.rows.map((r) => r.name)).not.toContain("VSLLM");
+
+    const mdlDsRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/models/deepseek-v4.1-flash", { headers: userHeaders }),
+      env,
+    );
+    expect(mdlDsRes.status).toBe(200);
+    const mdlDsJson = (await mdlDsRes.json()) as { rows: Array<{ name: string }> };
+    expect(mdlDsJson.rows.map((r) => r.name)).not.toContain("PackyPartial");
+
+    // 4) /leaderboard (priced + gateway) -> VSLLM, ITKK, PackyPartial all hidden; whitelisted visible
+    for (const tier of ["priced", "gateway", "verified"]) {
+      const lbRes = await app.fetch(
+        new Request(`https://agentied.work/api/v1/leaderboard?tier=${tier}`, { headers: userHeaders }),
+        env,
+      );
+      expect(lbRes.status).toBe(200);
+      const lbJson = (await lbRes.json()) as { rows: Array<{ name: string }> };
+      const lbNames = lbJson.rows.map((r) => r.name);
+      expect(lbNames).not.toContain("VSLLM");
+      expect(lbNames).not.toContain("ITKK");
+      expect(lbNames).not.toContain("PackyPartial");
+      if (tier !== "gateway") {
+        expect(lbNames).toContain("Agentied API");
+        expect(lbNames).toContain("Odys API");
+      }
+    }
+
+    // 5) /changes -> VSLLM, ITKK, PackyPartial hidden; Healthy Alpha visible
+    const chRes = await app.fetch(new Request("https://agentied.work/api/v1/changes", { headers: userHeaders }), env);
+    expect(chRes.status).toBe(200);
+    const chJson = (await chRes.json()) as { rows: Array<{ station_name: string }> };
+    const chNames = chJson.rows.map((r) => r.station_name);
+    expect(chNames).toEqual(["Healthy Alpha"]);
+
+    // 6) /trust -> excludes shielded stations AND counts reflect shielded corpus (7, not raw 10!)
+    const trRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/trust?tab=verified", { headers: userHeaders }),
+      env,
+    );
+    expect(trRes.status).toBe(200);
+    const trJson = (await trRes.json()) as {
+      counts: { verified: number; free: number };
+      rows: Array<{ name: string }>;
+    };
+    const trNames = trJson.rows.map((r) => r.name);
+    expect(trNames).not.toContain("VSLLM");
+    expect(trNames).not.toContain("ITKK");
+    expect(trNames).not.toContain("PackyPartial");
+    expect(trJson.counts.verified).toBe(7);
+    expect(trJson.counts.free).toBe(7);
+
+    // 7) /search -> VSLLM, ITKK, PackyPartial hidden
+    for (const q of ["vsllm", "itkk", "packy"]) {
+      const sRes = await app.fetch(
+        new Request(`https://agentied.work/api/v1/search?q=${q}`, { headers: userHeaders }),
+        env,
+      );
+      expect(sRes.status).toBe(200);
+      const sJson = (await sRes.json()) as { stations: Array<{ name: string }> };
+      expect(sJson.stations).toHaveLength(0);
+    }
+
+    // 8) Direct /sites/:domain, /sites/:domain/history, /reveal -> 403 price_shielded for all 3
+    for (const dom of ["api.vsllm.cc", "itkk.cc", "packyapi.example"]) {
+      const siteRes = await app.fetch(
+        new Request(`https://agentied.work/api/v1/sites/${dom}`, { headers: userHeaders }),
+        env,
+      );
+      expect(siteRes.status).toBe(403);
+
+      const histRes = await app.fetch(
+        new Request(`https://agentied.work/api/v1/sites/${dom}/history`, { headers: userHeaders }),
+        env,
+      );
+      expect(histRes.status).toBe(403);
+
+      const revRes = await app.fetch(
+        new Request("https://agentied.work/api/v1/reveal", {
+          method: "POST",
+          headers: { ...userHeaders, Origin: "https://agentied.work", "Content-Type": "application/json" },
+          body: JSON.stringify({ domain: dom, intent: "visit" }),
+        }),
+        env,
+      );
+      expect(revRes.status).toBe(403);
+    }
+
+    // 9) /sites/healthy-a.example/history (snapshot fallback on D1 error) -> peers excludes VSLLM/ITKK/PackyPartial AND dedupes 3x TwinHub mirrors to 1!
+    const snapHistRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/healthy-a.example/history", { headers: userHeaders }),
+      env,
+    );
+    expect(snapHistRes.status).toBe(200);
+    const snapHistJson = (await snapHistRes.json()) as { peers: Array<{ name: string }> };
+    const snapPeerNames = snapHistJson.peers.map((p) => p.name.trim().toLowerCase());
+    expect(snapPeerNames).not.toContain("vsllm");
+    expect(snapPeerNames).not.toContain("itkk");
+    expect(snapPeerNames).not.toContain("packypartial");
+    expect(snapPeerNames).not.toContain("healthy alpha");
+    expect(snapPeerNames.filter((n) => n === "twinhub")).toHaveLength(1);
+    expect(snapPeerNames).toContain("healthy beta");
+
+    // 10) Pro subscriber with X-RP-Unfiltered: 1 bypasses shield and sees VSLLM / PackyPartial cleanly
+    const proGemRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=gemini-4-carbon&kind=all", {
+        headers: proUnfilteredHeaders,
+      }),
+      env,
+    );
+    expect(proGemRes.status).toBe(200);
+    const proGemJson = (await proGemRes.json()) as {
+      rows: Array<{ name: string }>;
+      priceShield: { unfilteredActive: boolean; active: boolean };
+    };
+    expect(proGemJson.priceShield.unfilteredActive).toBe(true);
+    expect(proGemJson.priceShield.active).toBe(false);
+    expect(proGemJson.rows.map((r) => r.name)).toContain("VSLLM");
+
+    const proSiteRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/itkk.cc/history", { headers: proUnfilteredHeaders }),
+      env,
+    );
+    expect(proSiteRes.status).toBe(200);
+  });
+
+  it("seals D1 fallback paths for /sites/:domain/history peers dedupe, /market non-flagship, and /models/:slug per-call", async () => {
+    const mockD1 = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return this;
+          },
+          async first<T>() {
+            if (sql.includes("FROM meta")) return { value: "2026-12-09T00:00:00Z" } as T;
+            if (sql.includes("FROM models WHERE slug = ? OR canonical = ?")) {
+              return {
+                slug: "claude-haiku-5-5",
+                canonical: "claude-haiku-5-5",
+                display_name: "Claude Haiku 5.5",
+                family: "claude",
+                station_count: 4,
+                official_in_cny: 4,
+                official_out_cny: 20,
+                official_cache_cny: 0.4,
+                median_monthly_cny: 8.0,
+              } as T;
+            }
+            if (sql.includes("FROM models WHERE slug = ? OR LOWER(canonical) = ?")) {
+              return {
+                slug: "claude-haiku-5-5",
+                canonical: "claude-haiku-5-5",
+                display_name: "Claude Haiku 5.5",
+                family: "claude",
+                station_count: 4,
+                median_monthly_cny: 8.0,
+                cheapest_monthly_cny: 0.002,
+                cheapest_domain: "api.vsllm.cc",
+                recommended_domain: "packyapi.example",
+              } as T;
+            }
+            if (sql.includes("SELECT MIN(monthly_cny) AS best_mon")) return { best_mon: 6.0 } as T;
+            if (sql.includes("COUNT(")) return { cnt: 4 } as T;
+            if (sql.includes("total_matched")) return { total_matched: 4, verified_cnt: 4, free_cnt: 4 } as T;
+            if (sql.includes("total_indexed")) {
+              return { total_indexed: 10, active_gateways: 10, priced_stations: 8, verified_stations: 10, flagged_stations: 0 } as T;
+            }
+            if (sql.includes("SELECT s.domain, s.name, s.traffic_rank")) {
+              return { domain: "api.vsllm.cc", name: "VSLLM", traffic_rank: 11000 } as T;
+            }
+            return null as T;
+          },
+          async all<T>() {
+            if (sql.includes("FROM stations s, me")) {
+              return {
+                results: [
+                  { domain: "api.vsllm.cc", name: "VSLLM", grade: "A", score: 89, off_pct: 13.6, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 11000, _self_name: "Healthy Alpha" },
+                  { domain: "itkk.cc", name: "ITKK", grade: "A", score: 89, off_pct: 5.7, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 12000, _self_name: "Healthy Alpha" },
+                  { domain: "self-mirror.example", name: "Healthy Alpha", grade: "A", score: 90, off_pct: 35, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 12500, _self_name: "Healthy Alpha" },
+                  { domain: "mirror-peer-1.example", name: "TwinHub", grade: "A", score: 89, off_pct: 36, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 16000, _self_name: "Healthy Alpha" },
+                  { domain: "mirror-peer-2.example", name: "TwinHub", grade: "A", score: 89, off_pct: 36, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 17000, _self_name: "Healthy Alpha" },
+                  { domain: "mirror-peer-3.example", name: "  twinhub ", grade: "A", score: 89, off_pct: 36, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 18000, _self_name: "Healthy Alpha" },
+                  { domain: "healthy-b.example", name: "Healthy Beta", grade: "A", score: 88, off_pct: 40, uptime_30d: 99, median_ms: 400, domain_age_days: 300, stability_score: 95, traffic_rank: 19000, _self_name: "Healthy Alpha" },
+                ] as T[],
+              };
+            }
+            if (sql.includes("FROM quotes q") && sql.includes("WITH base AS")) {
+              return {
+                results: [
+                  {
+                    domain: "packyapi.example", name: "PackyPartial", grade: "A", score: 89, verif_level: "L2+", is_flagged: 0,
+                    uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", traffic_rank: 13000, domain_age_days: 300,
+                    model_count: 100, group_count: 2, has_free: 0, has_web_chat: 0, has_caveat_groups: 0, has_anthropic: 1,
+                    topup_price: 1, cache_coverage: 80, verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8,
+                    dims_compact: "80,80,80,80,80,80,80", model_slug: "claude-haiku-5-5", group_name: "default", group_ratio: 1,
+                    lane: "standard", kind: "token", input_cny: 1.5, output_cny: 7.5, cache_cny: 0.15, call_cny: null,
+                    monthly_cny: 9.0, savings_pct: 80, is_free: 0, mirror_count: 1, all_domains: "packyapi.example", review_count: 0, review_avg: null,
+                  },
+                  {
+                    domain: "healthy-a.example", name: "Healthy Alpha", grade: "A", score: 90, verif_level: "L2+", is_flagged: 0,
+                    uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", traffic_rank: 14000, domain_age_days: 300,
+                    model_count: 100, group_count: 2, has_free: 0, has_web_chat: 0, has_caveat_groups: 0, has_anthropic: 1,
+                    topup_price: 1, cache_coverage: 80, verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8,
+                    dims_compact: "80,80,80,80,80,80,80", model_slug: "claude-haiku-5-5", group_name: "default", group_ratio: 1,
+                    lane: "standard", kind: "token", input_cny: 1.6, output_cny: 8.0, cache_cny: 0.16, call_cny: null,
+                    monthly_cny: 9.5, savings_pct: 80, is_free: 0, mirror_count: 1, all_domains: "healthy-a.example", review_count: 0, review_avg: null,
+                  },
+                ] as T[],
+              };
+            }
+            if (sql.includes("verif_level != 'L2!'")) {
+              return {
+                results: [
+                  { domain: "packyapi.example", name: "PackyPartial", score: 89, grade: "A", verif_level: "L2+", uptime_30d: 99, median_ms: 400, topup_price: 1, has_free: 0, model_count: 100, brand_cluster: null, monthly_cny: 9.0, savings_pct: 80, input_cny: 1.5, output_cny: 7.5 },
+                  { domain: "healthy-a.example", name: "Healthy Alpha", score: 90, grade: "A", verif_level: "L2+", uptime_30d: 99, median_ms: 400, topup_price: 1, has_free: 0, model_count: 100, brand_cluster: null, monthly_cny: 9.5, savings_pct: 80, input_cny: 1.6, output_cny: 8.0 },
+                ] as T[],
+              };
+            }
+            if (sql.includes("FROM price_changes") && sql.includes("change_type = 'down'")) {
+              return {
+                results: [
+                  { station_domain: "itkk.cc", station_name: "ITKK", model_slug: "claude-haiku-5-5", model_name: "Claude Haiku 5.5", old_in_cny: 4.0, new_in_cny: 1.0, pct_delta: -75, occurred_at: "2026-12-09T09:00:00Z" },
+                  { station_domain: "healthy-a.example", station_name: "Healthy Alpha", model_slug: "claude-haiku-5-5", model_name: "Claude Haiku 5.5", old_in_cny: 2.0, new_in_cny: 1.6, pct_delta: -20, occurred_at: "2026-12-09T09:00:00Z" },
+                ] as T[],
+              };
+            }
+            if (sql.includes("q.is_free") && sql.includes("FROM quotes q")) {
+              return {
+                results: [
+                  { domain: "cheap-call-only.example", name: "CheapCallOnly", grade: "A", score: 88, uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", verif_level: "L2+", traffic_rank: 20000, domain_age_days: 300, has_caveat_groups: 0, group_name: "default", lane: "standard", kind: "call", input_cny: null, output_cny: null, cache_cny: null, call_cny: 0.004, monthly_cny: null, savings_pct: null, is_free: 0 },
+                  { domain: "packyapi.example", name: "PackyPartial", grade: "A", score: 89, uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", verif_level: "L2+", traffic_rank: 13000, domain_age_days: 300, has_caveat_groups: 0, group_name: "default", lane: "standard", kind: "token", input_cny: 1.5, output_cny: 7.5, cache_cny: 0.15, call_cny: null, monthly_cny: 9.0, savings_pct: 80, is_free: 0 },
+                  { domain: "healthy-a.example", name: "Healthy Alpha", grade: "A", score: 90, uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", verif_level: "L2+", traffic_rank: 14000, domain_age_days: 300, has_caveat_groups: 0, group_name: "default", lane: "standard", kind: "token", input_cny: 1.6, output_cny: 8.0, cache_cny: 0.16, call_cny: null, monthly_cny: 9.5, savings_pct: 80, is_free: 0 },
+                ] as T[],
+              };
+            }
+            return { results: [] as T[] };
+          },
+          async run() {
+            return { success: true };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const { env, userHeaders } = await buildLeakEnv(mockD1);
+
+    // 1) D1 path of /sites/healthy-a.example/history filters VSLLM/ITKK, excludes self name, and dedupes 3x TwinHub to 1
+    const histRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/healthy-a.example/history", { headers: userHeaders }),
+      env,
+    );
+    expect(histRes.status).toBe(200);
+    const histJson = (await histRes.json()) as { peers: Array<{ name: string; _self_name?: string }> };
+    const peerNames = histJson.peers.map((p) => p.name.trim().toLowerCase());
+    expect(peerNames).toEqual(["twinhub", "healthy beta"]);
+    expect(histJson.peers.every((p) => !("_self_name" in p))).toBe(true);
+
+    // 2) D1 path of /market?model=claude-haiku-5-5 filters PackyPartial from rows + marquee, ITKK from recentDeals, and VSLLM from topTrafficName
+    const mktRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=claude-haiku-5-5", { headers: userHeaders }),
+      env,
+    );
+    expect(mktRes.status).toBe(200);
+    const mktJson = (await mktRes.json()) as {
+      rows: Array<{ name: string }>;
+      marqueeStations: Array<{ name: string }>;
+      recentDeals: Array<{ stationName: string }>;
+      kpis: { topTrafficName: string | null };
+      priceShield: { active: boolean; shieldedCount: number };
+    };
+    expect(mktJson.rows.map((r) => r.name)).toEqual(["Healthy Alpha"]);
+    expect(mktJson.marqueeStations.map((m) => m.name)).toEqual(["Healthy Alpha"]);
+    expect(mktJson.recentDeals.map((d) => d.stationName)).toEqual(["Healthy Alpha"]);
+    expect(mktJson.kpis.topTrafficName).toBe("Healthy Alpha");
+    expect(mktJson.priceShield.active).toBe(true);
+    expect(mktJson.priceShield.shieldedCount).toBe(1);
+
+    // 3) D1 path of /models/claude-haiku-5-5 blocks BOTH per-call ultra-low (call_cny=0.004) AND globally shielded PackyPartial
+    const mdlRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/models/claude-haiku-5-5?kind=all", { headers: userHeaders }),
+      env,
+    );
+    expect(mdlRes.status).toBe(200);
+    const mdlJson = (await mdlRes.json()) as {
+      model: { cheapest_domain: string | null; recommended_domain: string | null };
+      rows: Array<{ name: string }>;
+      priceShield: { shieldedCount: number };
+    };
+    expect(mdlJson.rows.map((r) => r.name)).toEqual(["Healthy Alpha"]);
+    expect(mdlJson.model.cheapest_domain).toBeNull();
+    expect(mdlJson.model.recommended_domain).toBeNull();
+    expect(mdlJson.priceShield.shieldedCount).toBe(2);
+  });
+
+  it("seals pure-D1 fallback paths for /changes, /trust, /compare, and /leaderboard when snapshots are absent", async () => {
+    const emptyAssets = {
+      async fetch() {
+        return new Response("not found", { status: 404 });
+      },
+    } as unknown as Fetcher;
+
+    const d1Only = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return this;
+          },
+          async first<T>() {
+            if (sql.includes("FROM meta")) return { value: "2026-12-09T00:00:00Z" } as T;
+            if (sql.includes("SELECT claude_mon, gpt_mon, ds_mon, off_pct FROM stations WHERE domain = ?")) {
+              return { claude_mon: 14.49, gpt_mon: 2.92, ds_mon: 0.6, off_pct: 11.1 } as T;
+            }
+            if (sql.includes("COUNT(*) AS cnt")) return { cnt: 3 } as T;
+            if (sql.includes("total_stations")) {
+              return { total_stations: 3, verified_cnt: 3, ranked_scale_cnt: 3, cache_ready_cnt: 3, stable_cnt: 3 } as T;
+            }
+            if (sql.includes("total_indexed")) {
+              return { total_indexed: 3, gateway_only_cnt: 0, flagged_cnt: 0, verified_all_cnt: 3 } as T;
+            }
+            return null as T;
+          },
+          async all<T>() {
+            if (sql.includes("FROM price_changes")) {
+              return {
+                results: [
+                  { id: 1, station_domain: "blacklisted-d1.example", station_name: "SecretD1", model_slug: "claude-sonnet-5-5", model_name: "Claude Sonnet 5.5", change_type: "down", old_in_cny: 20, new_in_cny: 10, pct_delta: -50, occurred_at: "2026-12-09T09:00:00Z" },
+                  { id: 2, station_domain: "healthy-d1.example", station_name: "HealthyD1", model_slug: "claude-sonnet-5-5", model_name: "Claude Sonnet 5.5", change_type: "down", old_in_cny: 22, new_in_cny: 18, pct_delta: -18.2, occurred_at: "2026-12-09T09:10:00Z" },
+                ] as T[],
+              };
+            }
+            if (sql.includes("SELECT domain, status, is_flagged, verif_level, has_free")) {
+              return {
+                results: [
+                  { domain: "blacklisted-d1.example", status: "active", is_flagged: 0, verif_level: "L2+", has_free: 1 },
+                  { domain: "healthy-d1.example", status: "active", is_flagged: 0, verif_level: "L2+", has_free: 1 },
+                ] as T[],
+              };
+            }
+            if (sql.includes("FROM stations WHERE status = 'active'")) {
+              return {
+                results: [
+                  { domain: "blacklisted-d1.example", name: "SecretD1", grade: "A", score: 90, status: "active", is_flagged: 0, flag_reason: null, uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", traffic_rank: 10000, domain_age_days: 300, off_pct: 30, verif_level: "L2+", verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8, has_free: 1, has_web_chat: 0, model_count: 100, group_count: 2 },
+                  { domain: "healthy-d1.example", name: "HealthyD1", grade: "A", score: 88, status: "active", is_flagged: 0, flag_reason: null, uptime_30d: 99, median_ms: 400, hb_strip: "oooooooooooo", traffic_rank: 12000, domain_age_days: 300, off_pct: 35, verif_level: "L2+", verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8, has_free: 1, has_web_chat: 0, model_count: 100, group_count: 2 },
+                ] as T[],
+              };
+            }
+            if (sql.includes("FROM stations WHERE domain IN")) {
+              return {
+                results: [
+                  { domain: "healthy-d1.example", name: "HealthyD1", grade: "A", score: 88, uptime_30d: 99, median_ms: 400, traffic_rank: 12000, domain_age_days: 300, stability_score: 95, off_pct: 35, verif_level: "L2+", has_free: 1, has_web_chat: 0, has_caveat_groups: 0, model_count: 100, group_count: 2 },
+                ] as T[],
+              };
+            }
+            if (sql.includes("SELECT slug, median_monthly_cny FROM models WHERE slug IN")) {
+              return {
+                results: [
+                  { slug: "claude-sonnet-5-5", median_monthly_cny: 18.17 },
+                  { slug: "gpt-6.1-sol", median_monthly_cny: 6.39 },
+                  { slug: "deepseek-v4.1-flash", median_monthly_cny: 3.26 },
+                ] as T[],
+              };
+            }
+            if (sql.includes("FROM stations s") && sql.includes("LEFT JOIN (")) {
+              return {
+                results: [
+                  { domain: "blacklisted-d1.example", name: "SecretD1", grade: "A", score: 90, verif_level: "L2+", verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8, uptime_30d: 99, median_ms: 400, stability_score: 95, traffic_rank: 10000, topup_price: 1, off_pct: 30, model_count: 100, group_count: 2, has_free: 1, has_web_chat: 0, has_caveat_groups: 0, has_anthropic: 1, cache_coverage: 80, claude_mon: 18, claude_in: 3, claude_out: 15, gpt_mon: 5, gpt_in: 1, gpt_out: 4, ds_mon: 3, ds_in: 0.5, ds_out: 2, dims_compact: "80,80,80,80,80,80,80", review_count: 0, review_avg: null },
+                  { domain: "low-off-d1.example", name: "LowOffD1", grade: "A", score: 89, verif_level: "L2+", verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8, uptime_30d: 99, median_ms: 400, stability_score: 95, traffic_rank: 11000, topup_price: 1, off_pct: 5.5, model_count: 100, group_count: 2, has_free: 1, has_web_chat: 0, has_caveat_groups: 0, has_anthropic: 1, cache_coverage: 80, claude_mon: 18, claude_in: 3, claude_out: 15, gpt_mon: 5, gpt_in: 1, gpt_out: 4, ds_mon: 3, ds_in: 0.5, ds_out: 2, dims_compact: "80,80,80,80,80,80,80", review_count: 0, review_avg: null },
+                  { domain: "healthy-d1.example", name: "HealthyD1", grade: "A", score: 88, verif_level: "L2+", verif_tps: 60, verif_ttft_ms: 400, verif_cache_rate: 0.8, uptime_30d: 99, median_ms: 400, stability_score: 95, traffic_rank: 12000, topup_price: 1, off_pct: 35, model_count: 100, group_count: 2, has_free: 1, has_web_chat: 0, has_caveat_groups: 0, has_anthropic: 1, cache_coverage: 80, claude_mon: 18, claude_in: 3, claude_out: 15, gpt_mon: 5, gpt_in: 1, gpt_out: 4, ds_mon: 3, ds_in: 0.5, ds_out: 2, dims_compact: "80,80,80,80,80,80,80", review_count: 0, review_avg: null },
+                ] as T[],
+              };
+            }
+            return { results: [] as T[] };
+          },
+          async run() {
+            return { success: true };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const normalToken = "5".repeat(64);
+    const normalHash = await sha256Hex(normalToken);
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    const policy: PriceShieldPolicy = {
+      ...DEFAULT_PRICE_SHIELD_POLICY,
+      blacklistDomains: ["blacklisted-d1.example"],
+      updatedAt: "d1-fallback-test",
+    };
+
+    const env: Env = {
+      DB: d1Only,
+      AUTH_KV: createMemoryKv({
+        [`s:${normalHash}`]: JSON.stringify({ username: "d1user@example.com", expires_at: future }),
+        "policy:price_shield:v1": JSON.stringify(policy),
+      }),
+      ASSETS: emptyAssets,
+      SHIELD_SECRET: "d1-fallback-secret",
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+      ADMIN_SECRET: "d1-admin-secret",
+    };
+
+    const ping = await app.fetch(
+      new Request("https://agentied.work/api/v1/session/ping", {
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          Origin: "https://agentied.work",
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Client": "web-v2",
+        },
+      }),
+      env,
+    );
+    const cookie = (ping.headers.get("set-cookie") || "").split(";")[0]!;
+    const headers = {
+      "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+      Cookie: cookie,
+      "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": normalToken,
+    };
+
+    const chRes = await app.fetch(new Request("https://agentied.work/api/v1/changes", { headers }), env);
+    expect(chRes.status).toBe(200);
+    const chJson = (await chRes.json()) as { rows: Array<{ station_name: string }>; priceShield: { shieldedCount: number } };
+    expect(chJson.rows.map((r) => r.station_name)).toEqual(["HealthyD1"]);
+    expect(chJson.priceShield.shieldedCount).toBe(1);
+
+    const trRes = await app.fetch(new Request("https://agentied.work/api/v1/trust?tab=verified", { headers }), env);
+    expect(trRes.status).toBe(200);
+    const trJson = (await trRes.json()) as {
+      counts: { verified: number; free: number };
+      rows: Array<{ name: string }>;
+      priceShield: { shieldedCount: number };
+    };
+    expect(trJson.rows.map((r) => r.name)).toEqual(["HealthyD1"]);
+    expect(trJson.counts.verified).toBe(1);
+    expect(trJson.counts.free).toBe(1);
+    expect(trJson.priceShield.shieldedCount).toBe(1);
+
+    const cmpRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/compare?s=blacklisted-d1.example,healthy-d1.example", { headers }),
+      env,
+    );
+    expect(cmpRes.status).toBe(200);
+    const cmpJson = (await cmpRes.json()) as { stations: Array<{ name: string }>; priceShield: { shieldedCount: number } };
+    expect(cmpJson.stations.map((s) => s.name)).toEqual(["HealthyD1"]);
+    expect(cmpJson.priceShield.shieldedCount).toBe(1);
+
+    const lbRes = await app.fetch(new Request("https://agentied.work/api/v1/leaderboard?tier=priced", { headers }), env);
+    expect(lbRes.status).toBe(200);
+    const lbJson = (await lbRes.json()) as { rows: Array<{ name: string }>; priceShield: { shieldedCount: number } };
+    expect(lbJson.rows.map((r) => r.name)).toEqual(["HealthyD1"]);
+    expect(lbJson.priceShield.shieldedCount).toBe(2);
+  });
+});

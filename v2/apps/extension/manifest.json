@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "RelayPrice 4窗站内伴侣",
   "short_name": "RelayPrice 伴侣",
-  "version": "1.0.0",
-  "description": "严格仅在 RelayPrice 站内 4 窗工作台子框架生效：解除防嵌套响应头、本地一键填表与主动回填 API Key（零云端上传、不存密码、不碰验证码）。",
+  "version": "1.1.0",
+  "description": "严格仅在 RelayPrice 标签页子框架与伴侣真窗生效：按标签页动态防拒连（支持跨域名跳转）、独立真窗平铺、本地一键填表与主动回填 API Key（零云端上传、不存密码、不碰验证码）。",
   "minimum_chrome_version": "101",
   "icons": {
     "16": "icon16.png",
@@ -21,7 +21,9 @@
   },
   "permissions": [
     "declarativeNetRequest",
-    "webNavigation"
+    "webNavigation",
+    "tabs",
+    "storage"
   ],
   "host_permissions": [
     "https://*/*",
