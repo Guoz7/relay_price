@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   Building2,
+  Calculator,
   Check,
   CheckCircle2,
   Copy,
@@ -27,17 +28,36 @@ import {
 import { appStore, useAppStore } from "../lib/store";
 
 const BUDGET_OPTIONS = [
-  "¥2千–1万/月（研发团队 / 工作室）",
-  "¥1万–5万/月（成长型企业）",
-  "¥5万–20万/月（中大型采购）",
-  "¥20万+/月（定制高并发专线）",
-  "暂不确定，先咨询方案与点位",
+  "¥1千–3千/月（1–5人工作室 / 创业团队）",
+  "¥3千–1万/月（6–15人研发团队 / 外包公司）",
+  "¥1万–3万/月（15–20人成长研发团队）",
+  "暂不确定，先领一份对账单与开票流程说明",
 ];
 
 const INVOICE_OPTIONS = [
-  "需要合作主体合规开票咨询（按方案核定类型）",
-  "需要采购合同 + 对公结算对接咨询",
-  "优先高稳多模型直采通道，暂不需开票",
+  "需要增值税专用发票（合作正规企业主体按方案核定）",
+  "需要增值税普通发票 + 月度 PDF/Excel 对账单",
+  "需要采购合同 + 对公银行转账结算",
+  "先试跑主备通道，暂不需开票",
+];
+
+const MEMBERSHIP_PERKS = [
+  {
+    t: "高毛利封顶批发价",
+    d: "平价 1:1 DeepSeek / 成本价 Claude 保持透明原价；高毛利主力年让利封顶 ¥240",
+  },
+  {
+    t: "高峰高稳低延迟专线",
+    d: "优先接入 Odys / Agentied 主力通道稳态池，Coding 高峰少抖动",
+  },
+  {
+    t: "自动盯梢 + 90 天存档",
+    d: "Vault 防暗涨/掉线告警、90 天走势与快照 + 一键导出客户端配置",
+  },
+  {
+    t: "优先人工排障与验真",
+    d: "报错与账单问题优先响应，疑似异常站点可提名优先实测验真",
+  },
 ];
 
 const TAB_META: Record<
@@ -52,34 +72,38 @@ const TAB_META: Record<
   }
 > = {
   enterprise: {
-    shortLabel: "企业采购对接",
-    title: "企业与团队 API 采购对接 · 合规对公咨询",
-    desc: "面向研发团队、AI 工作室与企业客户：对接高稳直采通道（Agentied / 合作资质主体），支持评估对公结算与合规开票方案，具体开票类型、主体与点位按实际采购方案与双方合同核定。",
-    placeholderMsg: "例如：主要使用 Claude Sonnet / DeepSeek / GPT，团队每月消耗约 ¥2 万，希望咨询高稳直采报价与对公合作方案…",
+    shortLabel: "团队账单 / 开票",
+    title: "1–20 人研发团队 · 统一充值账单与增值税开票对接",
+    desc: "不做大厂冗长招投标，专注服务 1–20 人研发工作室、外包公司与创业团队：统一对公账户充值、月度 PDF/Excel 对账单、合作正规企业主体合规开具增值税专票/普票与 Agentied + Odys 主备不断线。具体税点、对公服务费与书面 SLA 按采购方案与合同核定。",
+    placeholderMsg:
+      "例如：8 人研发团队，月耗约 ¥4,000（主要用 DeepSeek / Claude / GPT），希望统一账单管理程序员用量并开增值税专票…",
     showDomain: false,
     showEnterpriseFields: true,
   },
   subscription: {
-    shortLabel: "Pro 订阅 ¥29",
-    title: "RelayPrice Pro 专业版 · ¥29/月",
-    desc: "为真实高频 API 开发者打造：解锁全站完整未遮蔽行情（无每日次数限制）、Vault 收藏站点暗中涨价/掉线止损预警、一键客户端配置与月度价格异动报告。已有激活码可直接在下方核销秒生效。",
-    placeholderMsg: "例如：希望开通 Pro 专业版（月付 ¥29 / 年付 ¥268），请告知付款与激活码获取方式…",
+    shortLabel: "¥199/年 会员",
+    title: "RelayPrice 省心锁客会员 · ¥199/年（折合 ¥16.6/月）",
+    desc: "专为月耗 ¥300+ 重度 Coding Agent / 独立开发者设计：不收“看表格门票”、不搞亏本全场打折（平价引流款保持原价），只卖高毛利模型封顶批发价、高峰高稳专线、自动盯梢防暗涨与优先排障。月消费低于 ¥200 直接免费比价 + 透明按量充值更划算。",
+    placeholderMsg:
+      "例如：平时月耗约 ¥500（主要写代码用 GPT / Claude），希望开通 ¥199/年 省心会员，请告知付款与激活码获取方式…",
     showDomain: false,
     showEnterpriseFields: false,
   },
   business: {
-    shortLabel: "广告 / 商务",
-    title: "商务合作与首页黄金位排期",
-    desc: "支持首页顶部精选位、主表原生赞助条、滚动高亮卡及品牌联合评测，仅合作高稳合规站点。",
-    placeholderMsg: "例如：投放首页黄金位 / 品牌联合推广，预计排期与预算说明…",
+    shortLabel: "认证 / 合作",
+    title: "第三方站点免费认领、技术认证入驻与透明合作",
+    desc: "面向高稳合规的第三方中转站：支持免费认领、可开票/书面合同资质技术认证入驻（进入企业合规对比池），以及严格独立于自然排序的透明展示合作。",
+    placeholderMsg:
+      "例如：申请「可开票 / 企业合规」资质认证入驻，或咨询透明标注的展示与返佣合作说明…",
     showDomain: true,
     showEnterpriseFields: false,
   },
   whitelist: {
-    shortLabel: "品牌白名单",
-    title: "申请品牌白名单或解除低价遮蔽",
-    desc: "若贵站为正规高稳中转服务商，因特惠活动或体验套餐触发了市场稳定保护，可提交说明申请实测验真与白名单豁免。",
-    placeholderMsg: "例如：说明贵站主营模型、上游稳定性证明与活动定价说明，申请实测验真与白名单…",
+    shortLabel: "申诉 / 验真",
+    title: "站点申诉、实测验真与规则复核",
+    desc: "若贵站因计费分组口径差异被误标风险、已整改历史故障或希望申请中立实测验真，请提交域名与核验材料，我们将按治理宪章复核并公示审计记录。",
+    placeholderMsg:
+      "例如：说明贵站域名、计费口径或稳定性整改记录，申请重新抓价与中立实测复核…",
     showDomain: true,
     showEnterpriseFields: false,
   },
@@ -155,7 +179,7 @@ export function BusinessInquiryModal() {
       setDoneId(res.id);
       setMessage("");
     } catch (e2: unknown) {
-      setErr(e2 instanceof Error ? e2.message : "提交失败，请直接通过邮箱或 QQ 群联系商务");
+      setErr(e2 instanceof Error ? e2.message : "提交失败，请直接通过邮箱或 QQ 群联系对接");
     } finally {
       setBusy(false);
     }
@@ -163,7 +187,7 @@ export function BusinessInquiryModal() {
 
   const handleRedeemCode = async () => {
     if (!authUser) {
-      appStore.openAuthGate("请先登录账号后再兑换 Pro 激活码", "login");
+      appStore.openAuthGate("请先登录账号后再兑换年度省心会员激活码", "login");
       return;
     }
     const clean = redeemInput.trim().toUpperCase();
@@ -174,7 +198,9 @@ export function BusinessInquiryModal() {
     try {
       const res = await redeemProActivationCode(clean);
       const expDate = new Date(res.subscription.expiresAt).toLocaleDateString();
-      setRedeemOk(`激活成功！已为 ${res.subscription.username} 开通 Pro 专业版（+${res.durationDays} 天，有效期至 ${expDate}）`);
+      setRedeemOk(
+        `激活成功！已为 ${res.subscription.username} 开通年度省心会员（+${res.durationDays} 天，有效期至 ${expDate}）`,
+      );
       setRedeemInput("");
       void qc.invalidateQueries({ queryKey: ["public-shield-policy"] });
       void qc.invalidateQueries({ queryKey: ["vault-alerts"] });
@@ -191,7 +217,7 @@ export function BusinessInquiryModal() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="企业采购、专业订阅与商务合作"
+      aria-label="小团队统一开票、¥199/年 省心会员与中立认证对接"
       onClick={() => appStore.closeInquiryModal()}
     >
       <div
@@ -216,7 +242,7 @@ export function BusinessInquiryModal() {
             <div>
               <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">{meta.title}</h2>
               <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                合规采购对接 · 稳定市场秩序 · 一对一专属通道
+                1–20 人团队统一开票 · ¥199/年 省心会员 · 中立认证与申诉
               </p>
             </div>
           </div>
@@ -258,13 +284,29 @@ export function BusinessInquiryModal() {
             })}
           </div>
 
-          <p className="mt-3 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">{meta.desc}</p>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+            {meta.desc}
+          </p>
 
-          {/* Enterprise Value Proposition Pills */}
+          {/* Context carry-over notice */}
+          {inquiryModalContext && (
+            <div className="mt-2.5 rounded-lg border border-slate-200/85 bg-slate-50/90 px-3 py-1.5 text-[11.5px] text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+              <span className="font-semibold text-slate-800 dark:text-slate-100">已自动附带方案信息：</span>
+              <span className="font-mono text-[11px]">{inquiryModalContext}</span>
+            </div>
+          )}
+
+          {/* Enterprise Value Proposition Pills + Calculator Link */}
           {meta.showEnterpriseFields && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {["合作资质主体评估", "对公采购对接", "高稳多模型聚合", "团队 ¥2k/月起接", "独立合同核定细则"].map(
-                (tag) => (
+            <div className="mt-2.5 space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "1–20人敏捷团队专供",
+                  "统一账单告别分散报销",
+                  "增值税专票/普票对接",
+                  "Agentied+Odys主备",
+                  "合同书面核定细则",
+                ].map((tag) => (
                   <span
                     key={tag}
                     className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
@@ -272,26 +314,45 @@ export function BusinessInquiryModal() {
                     <FileText className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                     {tag}
                   </span>
-                ),
-              )}
+                ))}
+              </div>
+              <div>
+                <Link
+                  href="/sla"
+                  onClick={() => appStore.closeInquiryModal()}
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                >
+                  <Calculator className="h-3.5 w-3.5" />
+                  去小团队方案测算器并打印给财务审批 →
+                </Link>
+              </div>
             </div>
           )}
 
-          {/* Pro ¥29/mo Feature Highlights + Self-Serve One-Time Code Redemption */}
+          {/* Honest ¥199/yr Membership Highlights + Payback Link + Self-Serve Code Redemption */}
           {tab === "subscription" && (
             <div className="mt-3 space-y-2.5">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {[
-                  { t: "无限完整行情", d: "不限次解锁被遮蔽低价区，无抠门次数上限" },
-                  { t: "Vault 涨价止损预警", d: "收藏站暗中涨价/掉线自动雷达预警" },
-                  { t: "月度异动 + 配置工具", d: "优先享客户端一键配置与全网降价月报" },
-                ].map((f) => (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-[11.5px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+                <span>不确定月耗够不够回本？先算一笔诚实账，低于 ¥200/月直接劝退别买：</span>
+                <Link
+                  href="/membership"
+                  onClick={() => appStore.closeInquiryModal()}
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-blue-700 hover:underline dark:text-blue-300"
+                >
+                  先去 3 秒算一笔回本账 →
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {MEMBERSHIP_PERKS.map((f) => (
                   <div
                     key={f.t}
                     className="rounded-xl border border-blue-200/75 bg-blue-50/55 px-3 py-2 dark:border-blue-900/60 dark:bg-blue-950/25"
                   >
                     <div className="text-[12px] font-bold text-blue-900 dark:text-blue-200">{f.t}</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-blue-800/80 dark:text-blue-300/80">{f.d}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-blue-800/80 dark:text-blue-300/80">
+                      {f.d}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -300,11 +361,14 @@ export function BusinessInquiryModal() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-indigo-950 dark:text-indigo-200">
                     <KeyRound className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    已有 Pro 激活码？立即自助核销生效
+                    已有年度省心会员 / Pro 激活码？立即自助核销生效
                   </span>
                   {policyQ.data?.isSubscriber && (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
-                      当前已是 Pro{policyQ.data.subscriptionExpiresAt ? ` · 至 ${new Date(policyQ.data.subscriptionExpiresAt).toLocaleDateString()}` : ""}
+                      当前已是有效会员
+                      {policyQ.data.subscriptionExpiresAt
+                        ? ` · 至 ${new Date(policyQ.data.subscriptionExpiresAt).toLocaleDateString()}`
+                        : ""}
                     </span>
                   )}
                 </div>
@@ -322,12 +386,24 @@ export function BusinessInquiryModal() {
                     onClick={() => void handleRedeemCode()}
                     className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-55"
                   >
-                    {redeemBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crown className="h-3.5 w-3.5" />}
+                    {redeemBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Crown className="h-3.5 w-3.5" />
+                    )}
                     立即兑换
                   </button>
                 </div>
-                {redeemErr && <div className="mt-1.5 text-[11.5px] font-medium text-rose-600 dark:text-rose-400">{redeemErr}</div>}
-                {redeemOk && <div className="mt-1.5 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300">{redeemOk}</div>}
+                {redeemErr && (
+                  <div className="mt-1.5 text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                    {redeemErr}
+                  </div>
+                )}
+                {redeemOk && (
+                  <div className="mt-1.5 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    {redeemOk}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -339,11 +415,11 @@ export function BusinessInquiryModal() {
                 官方直连方式（点击复制）
               </span>
               <Link
-                href="/advertise"
+                href={tab === "whitelist" ? "/governance" : "/advertise"}
                 onClick={() => appStore.closeInquiryModal()}
                 className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
-                查看采购、订阅与广告说明 →
+                {tab === "whitelist" ? "查看平台治理与申诉宪章 →" : "查看团队开票与认证合作说明 →"}
               </Link>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -417,7 +493,8 @@ export function BusinessInquiryModal() {
                 提交成功！我们已收到你的对接请求
               </div>
               <p className="mt-1 text-[12px] text-emerald-700 dark:text-emerald-300">
-                工单编号：<span className="font-mono font-semibold">{doneId}</span> · 商务与采购对接专员将在 24 小时内通过你留下的方式联系报价与开票细则。
+                工单编号：<span className="font-mono font-semibold">{doneId}</span> · 对接专员将在 24
+                小时内通过你留下的联系方式核对细则并回复。
               </p>
               <button
                 type="button"
@@ -445,13 +522,15 @@ export function BusinessInquiryModal() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                    {meta.showEnterpriseFields ? "公司 / 团队名称" : "品牌 / 团队名称"}
+                    {meta.showEnterpriseFields ? "研发团队 / 工作室 / 公司名称" : "品牌 / 团队名称"}
                   </label>
                   <input
                     type="text"
                     value={organization}
                     onChange={(e) => setOrganization(e.target.value)}
-                    placeholder={meta.showEnterpriseFields ? "例如：XX 科技有限公司 / XX 工作室" : "选填（个人可留空）"}
+                    placeholder={
+                      meta.showEnterpriseFields ? "例如：XX 研发工作室 / XX 科技有限公司" : "选填（个人可留空）"
+                    }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                 </div>
@@ -461,7 +540,7 @@ export function BusinessInquiryModal() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                      预计月采购预算
+                      预计团队月消耗规模
                     </label>
                     <select
                       value={budget}
@@ -477,7 +556,7 @@ export function BusinessInquiryModal() {
                   </div>
                   <div>
                     <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                      开票与对公结算需求
+                      开票与统一账单需求
                     </label>
                     <select
                       value={invoiceType}
@@ -532,7 +611,7 @@ export function BusinessInquiryModal() {
               <div className="flex items-center justify-between gap-3 pt-1">
                 <span className="inline-flex items-center gap-1 text-[11.5px] text-slate-400">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  信息仅用于采购与商务对接，严格保密
+                  信息仅用于采购、会员或认证核验，严格保密
                 </span>
                 <button
                   type="submit"
@@ -542,7 +621,13 @@ export function BusinessInquiryModal() {
                   }`}
                 >
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  {tab === "enterprise" ? "提交采购对接咨询" : tab === "subscription" ? "咨询开通并获取激活码" : "提交意向"}
+                  {tab === "enterprise"
+                    ? "预约小团队开票对接"
+                    : tab === "subscription"
+                      ? "咨询开通 ¥199/年 会员"
+                      : tab === "whitelist"
+                        ? "提交申诉与复核"
+                        : "提交认证 / 合作咨询"}
                 </button>
               </div>
             </form>

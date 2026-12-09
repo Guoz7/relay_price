@@ -7,6 +7,8 @@ import {
   resetRegisterRateLimitForTests,
   validateRegistrationEmail,
 } from "./lib/email-guard.js";
+import { DEFAULT_BUSINESS_CONTACT, invalidatePriceShieldCache } from "./lib/price-shield.js";
+import { resetSnapshotCacheForTests } from "./lib/snapshot.js";
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -213,7 +215,7 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
     expect(reg3.status).toBe(429);
     expect(await reg3.json()).toMatchObject({ ok: false, code: "ip_register_limit" });
 
-    // 10. Unauthenticated requests to gated APIs return 401 auth_required
+    // 10. Unauthenticated requests to deep pagination (>5) and write/reveal/private endpoints return 401 auth_required
     const ping = await app.fetch(
       new Request("https://agentied.work/api/v1/session/ping", {
         headers: { "User-Agent": BROWSER_UA, Origin: "https://agentied.work", "Sec-Fetch-Site": "same-origin" },
@@ -221,24 +223,311 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
       env,
     );
     const cookie = (ping.headers.get("set-cookie") || "").split(";")[0]!;
-    for (const path of [
-      "/api/v1/leaderboard",
-      "/api/v1/models",
-      "/api/v1/search?q=gpt",
-      "/api/v1/trust",
-      "/api/v1/changes",
-      "/api/v1/market?model=claude-sonnet-5-5",
-      "/api/v1/market?q=odys",
-      "/api/v1/market/row-detail?domain=api.odys.work&model=deepseek-v4.1-flash",
-    ]) {
+    for (const [method, path, body] of [
+      ["GET", "/api/v1/market?page=6", undefined],
+      ["GET", "/api/v1/leaderboard?page=6", undefined],
+      ["GET", "/api/v1/models?page=6", undefined],
+      ["GET", "/api/v1/models/deepseek-v4.1-flash?page=6", undefined],
+      ["GET", "/api/v1/changes?page=6", undefined],
+      ["GET", "/api/v1/trust?page=6", undefined],
+      ["GET", "/api/v1/sites/api.odys.work/quotes?page=6", undefined],
+      ["GET", "/api/v1/sites/api.odys.work/live-price-check", undefined],
+      ["GET", "/api/v1/sites/api.odys.work/shots", undefined],
+      ["POST", "/api/v1/reveal", JSON.stringify({ domain: "api.odys.work", intent: "visit" })],
+      [
+        "POST",
+        "/api/v1/sites/api.odys.work/reviews",
+        JSON.stringify({ rating: 5, authorLabel: "anon", tags: [], comment: "great station" }),
+      ],
+      [
+        "POST",
+        "/api/v1/telemetry/report",
+        JSON.stringify({ domain: "api.odys.work", model: "deepseek-v4.1-flash", ok: true }),
+      ],
+    ] as const) {
       const r = await app.fetch(
         new Request(`https://agentied.work${path}`, {
-          headers: { "User-Agent": BROWSER_UA, Cookie: cookie, "Sec-Fetch-Site": "same-origin" },
+          method,
+          headers: {
+            "User-Agent": BROWSER_UA,
+            Cookie: cookie,
+            "Sec-Fetch-Site": "same-origin",
+            ...(body ? { "Content-Type": "application/json", Origin: "https://agentied.work" } : {}),
+          },
+          body,
         }),
         env,
       );
-      expect(r.status, `${path} must require auth`).toBe(401);
+      expect(r.status, `${method} ${path} must require auth`).toBe(401);
+      expect(await r.json()).toMatchObject({ ok: false, error: "auth_required" });
     }
+  });
+
+  it("Opus Experiment 1: opens read-only browsing (pages 1-5, masked + siteToken) to valid browsers while enforcing anti-scraping and write auth", async () => {
+    resetSnapshotCacheForTests();
+    invalidatePriceShieldCache();
+
+    const makeTuple = (idx: number) => {
+      const dom = `relay-open-${idx}.example`;
+      return [
+        dom,
+        `Open Station ${idx}`,
+        "A",
+        92 - idx,
+        1,
+        "active",
+        18,
+        null,
+        99.5,
+        420 + idx * 10,
+        780,
+        "oooooooooooooooooooooooooooooo",
+        20000 + idx * 1000,
+        365,
+        95,
+        45,
+        70,
+        1.0,
+        "L2+",
+        65,
+        390,
+        0.85,
+        100,
+        3,
+        85,
+        15 + idx,
+        2.5,
+        12.5,
+        12 + idx,
+        1.5,
+        7.5,
+        2.2 + idx * 0.2,
+        0.3,
+        1.2,
+        "88,88,88,88,88,88,88",
+        "2026-12-09T06:00:00Z",
+        "2026-12-09T06:00:00Z",
+        null,
+        2,
+        4.8,
+        `https://${dom}`,
+        null,
+      ];
+    };
+
+    const stationRows = Array.from({ length: 8 }, (_, idx) => makeTuple(idx + 1));
+    const snapFiles: Record<string, unknown> = {
+      "/_internal_snap/core.json": {
+        schema: 1,
+        dataVersion: "open-door-v1",
+        updatedAt: "2026-12-09T06:00:00Z",
+        corpus: {
+          totalIndexed: 8,
+          activeGateways: 8,
+          pricedStations: 8,
+          totalModels: 2,
+          verifiedStations: 8,
+          flaggedStations: 0,
+          freeStations: 8,
+        },
+        flagships: [
+          {
+            slug: "deepseek-v4.1-flash",
+            canonical: "deepseek-v4.1-flash",
+            displayName: "DeepSeek V4.1 Flash",
+            family: "deepseek",
+            stationCount: 8,
+            officialInCny: 2,
+            officialOutCny: 8,
+            officialCacheCny: 0.2,
+            medianMonthlyCny: 3.0,
+          },
+          {
+            slug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude Sonnet 5.5",
+            family: "claude",
+            stationCount: 8,
+            officialInCny: 20,
+            officialOutCny: 100,
+            officialCacheCny: 2,
+            medianMonthlyCny: 18.0,
+          },
+        ],
+        families: [
+          { id: "deepseek", count: 1 },
+          { id: "claude", count: 1 },
+        ],
+        adSlots: [],
+        changes: [
+          [1, "relay-open-1.example", "Open Station 1", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "down", 3.0, 2.4, -20, "2026-12-09T05:00:00Z"],
+        ],
+        verifications: {
+          "relay-open-1.example": [
+            ["L4", "authentic", "deepseek-v4.1-flash", 99.8, 350, 72, 0.85, 10, 10, "agentied", "ok", null, "2026-12-09T05:00:00Z"],
+            ["L2", "verified_live", "deepseek-v4.1-flash", 99.1, 410, 68, 0.8, 9, 10, "relaypulse", "ok", null, "2026-12-08T05:00:00Z"],
+          ],
+        },
+      },
+      "/_internal_snap/stations.json": { schema: 1, rows: stationRows },
+      "/_internal_snap/models.json": {
+        schema: 1,
+        rows: [
+          ["deepseek-v4.1-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "deepseek", 1, 2, 8, 0.2, 8, 3.0, 2.4, "relay-open-1.example", "relay-open-1.example"],
+          ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 20, 100, 2, 8, 18.0, 16.0, "relay-open-1.example", "relay-open-1.example"],
+        ],
+      },
+      "/_internal_snap/market-deepseek-v4.1-flash.json": {
+        schema: 1,
+        rows: stationRows.map((_, i) => [i, "default", 0.5, 0, 0, 0.3 + i * 0.05, 1.2 + i * 0.2, 0.03, null, 2.4 + i * 0.2, 95, 0]),
+      },
+      "/_internal_snap/market-claude-sonnet-5-5.json": {
+        schema: 1,
+        rows: stationRows.map((_, i) => [i, "default", 0.9, 0, 0, 2.5 + i * 0.2, 12.5 + i, 0.25, null, 16 + i, 87, 0]),
+      },
+    };
+
+    const quotaErr = () => Promise.reject(new Error("D1_ERROR: daily row read limit exceeded"));
+    const quotaDb = {
+      prepare: () => ({ bind: function () { return this; }, first: quotaErr, all: quotaErr, run: quotaErr }),
+    } as unknown as D1Database;
+
+    const env = {
+      DB: quotaDb,
+      AUTH_KV: createMemoryKv(),
+      ASSETS: {
+        fetch: async (input: RequestInfo | URL) => {
+          const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+          if (u.pathname === "/index.html") {
+            return new Response(
+              '<!doctype html><html><head><title>RelayPrice</title><meta name="description" content="default" /></head><body><div id="root"></div></body></html>',
+              { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+            );
+          }
+          const doc = snapFiles[u.pathname];
+          if (!doc) return new Response("not found", { status: 404 });
+          return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+        },
+      } as unknown as Fetcher,
+      SHIELD_SECRET: "open-door-test-secret",
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+    } as unknown as Env;
+
+    // 1. Anti-scraping middleware STILL blocks bots & missing rp_s cookie with 403
+    const botRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market", { headers: { "User-Agent": "python-requests/2.31.0" } }),
+      env,
+    );
+    expect(botRes.status).toBe(403);
+    expect(await botRes.json()).toMatchObject({ ok: false, error: "bot_blocked" });
+
+    const noCookieRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market", {
+        headers: { "User-Agent": BROWSER_UA, "Sec-Fetch-Site": "same-origin" },
+      }),
+      env,
+    );
+    expect(noCookieRes.status).toBe(403);
+    expect(await noCookieRes.json()).toMatchObject({ ok: false, error: "session_required" });
+
+    // 2. Mint valid rp_s browser session cookie (unauthenticated visitor)
+    const ping = await app.fetch(
+      new Request("https://agentied.work/api/v1/session/ping", {
+        headers: { "User-Agent": BROWSER_UA, Origin: "https://agentied.work", "Sec-Fetch-Site": "same-origin" },
+      }),
+      env,
+    );
+    expect(ping.status).toBe(200);
+    const cookie = (ping.headers.get("set-cookie") || "").split(";")[0]!;
+    const anonHeaders = { "User-Agent": BROWSER_UA, Cookie: cookie, "Sec-Fetch-Site": "same-origin" };
+
+    // 3. Full /market browsing (all 8 rows, NOT truncated to 5, masked domains + opaque siteToken, authGate.required=false)
+    const mktRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=claude-sonnet-5-5&scene=production&sort=uptime&page=1&pageSize=20", {
+        headers: anonHeaders,
+      }),
+      env,
+    );
+    expect(mktRes.status).toBe(200);
+    const mktJson = (await mktRes.json()) as {
+      ok: boolean;
+      authGate?: { required: boolean };
+      rows: Array<{ domain: string; domainMasked?: string; siteToken: string }>;
+      priceShield?: { businessContact: typeof DEFAULT_BUSINESS_CONTACT };
+    };
+    expect(mktJson.ok).toBe(true);
+    expect(mktJson.authGate?.required).toBe(false);
+    expect(mktJson.rows).toHaveLength(8);
+    expect(mktJson.rows[0]!.domain).toContain("*");
+    expect(mktJson.rows[0]!.domain).not.toContain("relay-open-");
+    expect(mktJson.rows[0]!.siteToken).toMatch(/^rp_/);
+    expect(mktJson.priceShield?.businessContact.subscriptionLabel).toBe("¥199/年 省心会员");
+    expect(mktJson.priceShield?.businessContact.enterpriseLabel).toBe("小团队统一账单 / 开票");
+    expect(mktJson.priceShield?.businessContact.businessLabel).toBe("认证入驻 / 商务合作");
+
+    const tok1 = mktJson.rows[0]!.siteToken;
+    const tok2 = mktJson.rows[1]!.siteToken;
+
+    // 4. All read-only public browsing routes work with valid rp_s cookie (masked domains + siteToken)
+    for (const path of [
+      `/api/v1/market?q=station&page=5`,
+      `/api/v1/market/row-detail?token=${encodeURIComponent(tok1)}&model=claude-sonnet-5-5`,
+      "/api/v1/models",
+      "/api/v1/models/claude-sonnet-5-5?page=5",
+      "/api/v1/leaderboard?page=5",
+      "/api/v1/trust?page=1",
+      "/api/v1/changes?page=1",
+      `/api/v1/compare?s=${encodeURIComponent(tok1)},${encodeURIComponent(tok2)}`,
+      "/api/v1/search?q=open",
+      `/api/v1/sites/${encodeURIComponent(tok1)}`,
+      `/api/v1/sites/${encodeURIComponent(tok1)}/quotes?page=1`,
+      `/api/v1/sites/${encodeURIComponent(tok1)}/reviews`,
+      `/api/v1/sites/${encodeURIComponent(tok1)}/telemetry`,
+    ]) {
+      const res = await app.fetch(new Request(`https://agentied.work${path}`, { headers: anonHeaders }), env);
+      expect(res.status, `GET ${path} should be 200 for valid browser`).toBe(200);
+      const bodyText = await res.text();
+      expect(bodyText, `GET ${path} must never leak raw domain`).not.toContain("relay-open-1.example");
+    }
+
+    // 5. /sites/:token/history returns 200 with 7d public anon window
+    const histRes = await app.fetch(
+      new Request(`https://agentied.work/api/v1/sites/${encodeURIComponent(tok1)}/history`, { headers: anonHeaders }),
+      env,
+    );
+    expect(histRes.status).toBe(200);
+    const histJson = (await histRes.json()) as {
+      ok: boolean;
+      domain: string;
+      healthSeries: unknown[];
+      entitlement: { tier: string; isSubscriber: boolean; priceDaysLimit: number; healthDaysLimit: number };
+    };
+    expect(histJson.ok).toBe(true);
+    expect(histJson.domain).toContain("*");
+    expect(histJson.healthSeries).toHaveLength(7);
+    expect(histJson.entitlement).toMatchObject({
+      tier: "anon",
+      isSubscriber: false,
+      priceDaysLimit: 7,
+      healthDaysLimit: 7,
+    });
+
+    // 6. SEO /membership metadata and /sitemap.xml entry
+    const memHtmlRes = await app.fetch(
+      new Request("https://agentied.work/membership", { headers: { "User-Agent": BROWSER_UA } }),
+      env,
+    );
+    expect(memHtmlRes.status).toBe(200);
+    const memHtml = await memHtmlRes.text();
+    expect(memHtml).toContain("¥199/年 省心会员");
+    expect(memHtml).toContain('<link rel="canonical" href="https://agentied.work/membership" />');
+
+    const smRes = await app.fetch(new Request("https://agentied.work/sitemap.xml"), env);
+    expect(smRes.status).toBe(200);
+    expect(await smRes.text()).toContain("<loc>https://agentied.work/membership</loc>");
   });
 
   it("verifies HMAC-authenticated /api/v1/auth/welfare-check and dispatches webhook on registration", async () => {

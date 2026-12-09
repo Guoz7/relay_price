@@ -12,7 +12,6 @@ import {
   authRequiredJson,
   getAuthenticatedUsername,
   getShieldSecret,
-  isAuthenticatedUser,
   maskDomain,
   resolveDomainParam,
 } from "../lib/shield.js";
@@ -350,10 +349,6 @@ telemetryRoutes.post("/telemetry/report", async (c) => {
  * community outage alert (weighted trust + L0 snapshot cross-check + 30-min public delay).
  */
 telemetryRoutes.get("/sites/:domain/telemetry", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "查看站点社区实测遥测需先登录账号");
-  }
-
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);

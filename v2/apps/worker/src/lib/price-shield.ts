@@ -113,15 +113,15 @@ export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
   headline: "公开透明比价治理 · 效率工具、企业采购与认证合作",
   subline:
     "RelayPrice 坚持公开中立比价，所有价格区间带（含极低价风险带）均透明标注并可通过场景筛选核查；仅对存在明确安全、欺诈或合规黑名单记录的站点实施屏蔽。个人开发者可选购 Pro 效率工具（含 Vault 涨价/掉线止损预警与历史走势），企业客户可对接对公合同与增值税开票采购，优质站点可申请透明认证合作。",
-  subscriptionLabel: "开通 Pro 效率版",
-  enterpriseLabel: "企业采购对接",
-  businessLabel: "商务合作 / 透明认证入驻",
+  subscriptionLabel: "¥199/年 省心会员",
+  enterpriseLabel: "小团队统一账单 / 开票",
+  businessLabel: "认证入驻 / 商务合作",
   email: "submit@agentied.work",
   qqGroup: "132871458",
   wechat: "",
   telegram: "",
-  subscriptionNote: "Pro 专业版 ¥29/月：解锁 90 天价格历史、30 天健康走势、Vault 暗中涨价/掉线止损预警与客户端一键配置",
-  enterpriseNote: "面向中小研发团队与企业客户：提供合规对公采购咨询、多模型高稳通道与合作资质主体开票对接（具体开票与点位按采购方案核定）",
+  subscriptionNote: "¥199/年（折合 ¥16.6/月）年度省心会员：高毛利模型封顶批发价、高峰高稳专线优先接入、Vault 自动盯梢防暗涨/掉线与 90 天快照存档、优先排障",
+  enterpriseNote: "专为 1–20 人研发团队、外包公司与创业工作室：统一充值对账单 + 合规增值税发票对接 + 主备不断线（按书面采购方案核定）",
 };
 
 export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {

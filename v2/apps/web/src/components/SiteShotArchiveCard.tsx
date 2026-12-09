@@ -13,7 +13,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { ApiError, fetchSiteShots, type SiteShotItem } from "../lib/api";
-import { appStore } from "../lib/store";
+import { appStore, useAppStore } from "../lib/store";
 
 export interface SiteShotArchiveCardProps {
   domainParam: string;
@@ -51,14 +51,15 @@ function fmtSizeKb(bytes: number | null | undefined): string | null {
 }
 
 export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiveCardProps) {
+  const { authToken } = useAppStore();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [imgErrorUrl, setImgErrorUrl] = useState<string | null>(null);
 
   const shotsQ = useQuery({
-    queryKey: ["site-shots", domainParam],
+    queryKey: ["site-shots", domainParam, Boolean(authToken)],
     queryFn: () => fetchSiteShots(domainParam),
-    enabled: Boolean(domainParam),
+    enabled: Boolean(domainParam && authToken),
     staleTime: 5 * 60_000,
     retry: (failureCount, err) => {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
@@ -93,6 +94,24 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
   }, [zoomOpen]);
 
   if (!domainParam) return null;
+
+  if (!authToken) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+        <span className="inline-flex items-center gap-1.5">
+          <Camera className="h-3.5 w-3.5 text-slate-400" />
+          网页实拍快照存档：免费登录后可查看快照覆盖状态，¥199/年 省心会员可查看历史实拍存档
+        </span>
+        <button
+          type="button"
+          onClick={() => appStore.openAuthGate("登录后查看站点网页实拍快照存档", "login")}
+          className="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+        >
+          登录查看
+        </button>
+      </div>
+    );
+  }
 
   if (shotsQ.isLoading) {
     return (

@@ -1,15 +1,13 @@
 import { Hono } from "hono";
 import { OFFICIAL_PLAN_CNY, classifyPriceZone, savingsPct, type PriceZone } from "@relay/shared";
-import { cachedJson } from "../cache.js";
 import { type Env, safeJsonParse } from "../env.js";
 import {
+  ANON_MAX_BROWSE_PAGE,
   authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
-  isDefaultMarketPreviewQuery,
   maskDomain,
-  paginationLimitJson,
   resolveDomainParam,
 } from "../lib/shield.js";
 import {
@@ -351,43 +349,19 @@ const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup
 
 export const marketRoutes = new Hono<{ Bindings: Env }>();
 
-const ANON_MARKET_PREVIEW_LIMIT = 5;
-
-function applyAnonymousMarketPreview(payload: Record<string, unknown>): Record<string, unknown> {
-  const rows = Array.isArray(payload.rows) ? (payload.rows as Array<Record<string, unknown>>) : [];
-  const marquee = Array.isArray(payload.marqueeStations)
-    ? (payload.marqueeStations as Array<Record<string, unknown>>)
-    : [];
-  const deals = Array.isArray(payload.recentDeals)
-    ? (payload.recentDeals as Array<Record<string, unknown>>)
-    : [];
+function withOpenAuthGate<T extends Record<string, unknown>>(
+  payload: T,
+  authed: boolean,
+  pageSize: number,
+): T {
+  if (authed) return payload;
   const pag = (payload.pagination || {}) as { total?: number };
-  const totalAvailable = Number(pag.total ?? rows.length);
-
   return {
     ...payload,
-    pagination: {
-      page: 1,
-      pageSize: ANON_MARKET_PREVIEW_LIMIT,
-      total: totalAvailable,
-      totalPages: 1,
-    },
-    rows: rows.slice(0, ANON_MARKET_PREVIEW_LIMIT).map((r) => ({
-      ...r,
-      siteToken: "",
-    })),
-    marqueeStations: marquee.slice(0, ANON_MARKET_PREVIEW_LIMIT).map((m) => ({
-      ...m,
-      siteToken: "",
-    })),
-    recentDeals: deals.slice(0, 3).map((d) => ({
-      ...d,
-      siteToken: "",
-    })),
     authGate: {
-      required: true,
-      previewLimit: ANON_MARKET_PREVIEW_LIMIT,
-      totalAvailable,
+      required: false,
+      previewLimit: pageSize,
+      totalAvailable: Number(pag.total ?? 0),
     },
   };
 }
@@ -398,20 +372,18 @@ marketRoutes.get("/market", async (c) => {
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   const rawPageSize = Number(c.req.query("pageSize") || 20) || 20;
 
-  if (!authed) {
-    if (!isDefaultMarketPreviewQuery(c)) {
-      return authRequiredJson(c, "切换模型、条件筛选、搜索或翻页需先登录账号（免费注册仅需 10 秒）");
-    }
+  if (!authed && page > ANON_MAX_BROWSE_PAGE) {
+    return authRequiredJson(c, "免费登录后可翻看更多页码与全库明细");
   }
 
-  const maxPageSize = authed ? 50 : ANON_MARKET_PREVIEW_LIMIT;
-  const pageSize = authed ? Math.min(maxPageSize, Math.max(10, rawPageSize)) : ANON_MARKET_PREVIEW_LIMIT;
+  const maxPageSize = authed ? 50 : 20;
+  const pageSize = Math.min(maxPageSize, Math.max(10, rawPageSize));
   const shieldCtx = await resolveShieldContext(c);
 
   return cachedOrDirectJson(c, false, 60, 300, async () => {
     const snapResult = await queryMarketFromSnapshot(c.env, c.req.query(), page, pageSize, shieldCtx);
     if (snapResult) {
-      return authed ? snapResult : applyAnonymousMarketPreview(snapResult);
+      return withOpenAuthGate(snapResult, authed, pageSize);
     }
 
     const db = c.env.DB;
@@ -1111,7 +1083,7 @@ marketRoutes.get("/market", async (c) => {
         ? { maskedPreviewRows }
         : {}),
     };
-    return authed ? resultPayload : applyAnonymousMarketPreview(resultPayload);
+    return withOpenAuthGate(resultPayload, authed, pageSize);
   });
 });
 
@@ -1132,9 +1104,6 @@ interface RowDetailStationDb {
 }
 
 marketRoutes.get("/market/row-detail", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "展开完整多分组计费明细与镜像域名需先登录账号");
-  }
   const rawTarget = (c.req.query("token") || c.req.query("domain") || "").trim();
   const domain = await resolveDomainParam(rawTarget, c.env);
   const rawModel = (c.req.query("model") || "").trim();
@@ -1152,7 +1121,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
 
   const snapDetail = await queryMarketRowDetailFromSnapshot(c.env, domain, rawModel, shieldCtx);
   if (snapDetail) {
-    return cachedJson(c, 300, 3600, async () => snapDetail);
+    return cachedOrDirectJson(c, false, 300, 3600, async () => snapDetail);
   }
 
   const db = c.env.DB;
@@ -1181,7 +1150,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
     return c.json({ ok: false, error: "station_not_found", domain: maskDomain(domain) }, 404);
   }
 
-  return cachedJson(c, 300, 3600, async () => {
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const planCny = Number(c.env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
     const modelRow = await db
       .prepare(

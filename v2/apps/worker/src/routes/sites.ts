@@ -1,8 +1,15 @@
 import { Hono } from "hono";
 import { ReviewCreateSchema } from "@relay/shared";
-import { cachedJson } from "../cache.js";
 import { type Env, isPrivateHost, safeJsonParse } from "../env.js";
-import { authRequiredJson, encodeSiteToken, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
+import {
+  ANON_MAX_BROWSE_PAGE,
+  authRequiredJson,
+  cachedOrDirectJson,
+  encodeSiteToken,
+  isAuthenticatedUser,
+  maskDomain,
+  resolveDomainParam,
+} from "../lib/shield.js";
 import {
   type CoreSnapshot,
   type SnapStation,
@@ -109,9 +116,6 @@ interface StationRow {
 }
 
 siteRoutes.get("/sites/:domain", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "查看站点完整档案、全模型报价与接入引导需先登录账号");
-  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
@@ -123,7 +127,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       return priceShieldedJson(c, shieldCtx.policy);
     }
   }
-  return cachedJson(c, 300, 3600, async () => {
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
     try {
       const db = c.env.DB;
       const st = await db
@@ -400,8 +404,10 @@ siteRoutes.get("/sites/:domain", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/quotes", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "查看站点全模型报价明细需先登录账号");
+  const authed = await isAuthenticatedUser(c);
+  const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+  if (!authed && page > ANON_MAX_BROWSE_PAGE) {
+    return authRequiredJson(c, "免费登录后可翻看更多页码与全库明细");
   }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
@@ -414,9 +420,8 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
       return priceShieldedJson(c, shieldCtx.policy);
     }
   }
-  return cachedJson(c, 300, 3600, async () => {
-    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-    const pageSize = Math.min(100, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
+    const pageSize = Math.min(authed ? 100 : 40, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
     try {
       const db = c.env.DB;
       const q = (c.req.query("q") || "").trim().toLowerCase();
@@ -478,12 +483,17 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
   });
 });
 
-const FREE_PRICE_DAYS_LIMIT = 3;
+const ANON_PRICE_DAYS_LIMIT = 7;
+const FREE_PRICE_DAYS_LIMIT = 30;
 const PRO_PRICE_DAYS_LIMIT = 90;
-const FREE_HEALTH_DAYS_LIMIT = 1;
+const ANON_HEALTH_DAYS_LIMIT = 7;
+const FREE_HEALTH_DAYS_LIMIT = 30;
 const PRO_HEALTH_DAYS_LIMIT = 30;
-const FREE_VERIF_LIMIT = 1;
+const ANON_VERIF_LIMIT = 1;
+const FREE_VERIF_LIMIT = 3;
 const PRO_VERIF_LIMIT = 20;
+
+type HistoryTier = "anon" | "free" | "pro";
 
 interface HistoryPricePoint {
   day: string;
@@ -521,7 +531,7 @@ interface HistoryVerificationItem {
 }
 
 interface HistoryEntitlement {
-  tier: "free" | "pro";
+  tier: HistoryTier;
   isSubscriber: boolean;
   priceDaysLimit: number;
   healthDaysLimit: number;
@@ -618,16 +628,20 @@ function applyHistoryEntitlement(
     healthSeries: HistoryHealthPoint[];
     verifications: HistoryVerificationItem[];
   },
-  isSubscriber: boolean,
+  tier: HistoryTier,
 ): {
   priceSeries: HistoryPriceSeries[];
   healthSeries: HistoryHealthPoint[];
   verifications: HistoryVerificationItem[];
   entitlement: HistoryEntitlement;
 } {
-  const priceDaysLimit = isSubscriber ? PRO_PRICE_DAYS_LIMIT : FREE_PRICE_DAYS_LIMIT;
-  const healthDaysLimit = isSubscriber ? PRO_HEALTH_DAYS_LIMIT : FREE_HEALTH_DAYS_LIMIT;
-  const verifLimit = isSubscriber ? PRO_VERIF_LIMIT : FREE_VERIF_LIMIT;
+  const isSubscriber = tier === "pro";
+  const priceDaysLimit =
+    tier === "pro" ? PRO_PRICE_DAYS_LIMIT : tier === "free" ? FREE_PRICE_DAYS_LIMIT : ANON_PRICE_DAYS_LIMIT;
+  const healthDaysLimit =
+    tier === "pro" ? PRO_HEALTH_DAYS_LIMIT : tier === "free" ? FREE_HEALTH_DAYS_LIMIT : ANON_HEALTH_DAYS_LIMIT;
+  const verifLimit =
+    tier === "pro" ? PRO_VERIF_LIMIT : tier === "free" ? FREE_VERIF_LIMIT : ANON_VERIF_LIMIT;
 
   let hiddenPricePoints = 0;
   const priceSeries = raw.priceSeries.map((series) => {
@@ -653,7 +667,7 @@ function applyHistoryEntitlement(
     healthSeries,
     verifications,
     entitlement: {
-      tier: isSubscriber ? "pro" : "free",
+      tier,
       isSubscriber,
       priceDaysLimit,
       healthDaysLimit,
@@ -666,15 +680,13 @@ function applyHistoryEntitlement(
 }
 
 siteRoutes.get("/sites/:domain/history", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "查看站点历史走势与同行对比需先登录账号");
-  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     c.header("Cache-Control", "private, no-store");
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   const shieldCtx = await resolveShieldContext(c);
+  const historyTier: HistoryTier = shieldCtx.isSubscriber ? "pro" : shieldCtx.username ? "free" : "anon";
   if (shieldCtx.active) {
     const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
     if (verdict.shielded) {
@@ -802,7 +814,7 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
         healthSeries: rawHealth,
         verifications: rawVerifs,
       },
-      shieldCtx.isSubscriber,
+      historyTier,
     );
 
     const rawPeerRows = (peersRes.results ?? []) as Array<Record<string, unknown>>;
@@ -889,7 +901,7 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
             healthSeries: rawHealth,
             verifications: rawVerifs,
           },
-          shieldCtx.isSubscriber,
+          historyTier,
         );
         c.header("Cache-Control", "private, no-store");
         return c.json({
@@ -906,9 +918,6 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
 });
 
 siteRoutes.get("/sites/:domain/reviews", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "查看站内用户真实评价需先登录账号");
-  }
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);

@@ -47,6 +47,7 @@ import {
 import { ApiError, fetchMarket, fetchPublicAds, type AdSlotItem } from "../lib/api";
 import { getScenePreset, parseSceneId, SCENE_PRESETS, type SceneId } from "../lib/scenePresets";
 import { appStore, useAppStore } from "../lib/store";
+import { buildSelfOpUrl } from "../lib/utm";
 import { AuthGateWall } from "../components/AuthGateWall";
 import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
@@ -408,7 +409,10 @@ function SortBtn({
 function InlineSponsorBanner({ slot }: { slot: AdSlotItem }) {
   const [copied, setCopied] = useState(false);
   const theme = getAdAccentTheme(slot.accent);
-  const { href, external } = normalizeAdHref(slot.targetUrl);
+  const { href: normalizedHref, external } = normalizeAdHref(slot.targetUrl);
+  const href = external
+    ? buildSelfOpUrl(normalizedHref, "inline_feed", { content: slot.stationDomain || undefined })
+    : normalizedHref;
 
   const handleCopy = async () => {
     if (!slot.promoCode) return;
@@ -551,7 +555,6 @@ export function MarketPage() {
   }, [urlSceneId]);
 
   const activePreset = useMemo(() => getScenePreset(scenePreset), [scenePreset]);
-  const effectiveQuerySort = !authToken && sort === "uptime" ? "score" : sort;
 
   // High-density defaults: compact table view
   const [density, setDensity] = useState<DensityMode>("compact");
@@ -592,7 +595,7 @@ export function MarketPage() {
       "market",
       scenePreset,
       model,
-      effectiveQuerySort,
+      sort,
       dir,
       budget,
       lane,
@@ -618,7 +621,7 @@ export function MarketPage() {
       fetchMarket({
         scene: scenePreset,
         model,
-        sort: effectiveQuerySort,
+        sort,
         dir,
         budget,
         lane,
@@ -651,13 +654,7 @@ export function MarketPage() {
   const isPaginationLimit = isError && error instanceof ApiError && error.code === "pagination_limit";
   const isAuthRequired =
     isError && error instanceof ApiError && (error.status === 401 || error.code === "auth_required");
-  const isAnonPreview = Boolean(data?.authGate?.required) || !authToken;
-
-  const requireAuth = (reason: string): boolean => {
-    if (authToken) return true;
-    appStore.openAuthGate(reason, "register");
-    return false;
-  };
+  const isAnonPreview = Boolean(data?.authGate?.required);
 
   const isRowInCompare = (row: MarketRow) => {
     const siteId = row.siteToken || row.domain;
@@ -727,7 +724,6 @@ export function MarketPage() {
   };
 
   const handleSort = (nextSort: string) => {
-    if (!requireAuth("登录后即可按性价比、月估价、输入/输出单价、缓存价与速度自由排序")) return;
     if (sort === nextSort) {
       setDir((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -739,7 +735,6 @@ export function MarketPage() {
   };
 
   const toggleExpand = (domain: string, focus: "overview" | "mirrors" = "overview") => {
-    if (!requireAuth("登录后即可展开完整多分组计费公式、镜像站与用量测算")) return;
     setExpandedRow((prev) => {
       if (prev && prev.domain === domain && (focus === "overview" || prev.focus === focus)) {
         return null;
@@ -790,7 +785,6 @@ export function MarketPage() {
   };
 
   const applyCodeScene = () => {
-    if (!requireAuth("登录后即可切换 Claude 写代码专场及全部 17,754 款模型比价")) return;
     const target =
       data?.flagships?.find((m) => m.family === "claude" || m.slug.includes("claude"))?.slug ||
       "claude-sonnet-5-5";
@@ -810,7 +804,6 @@ export function MarketPage() {
   };
 
   const applyFreeScene = () => {
-    if (!requireAuth("登录后即可筛选 0 元免费试用站点与免费福利组")) return;
     setQuickTask("free");
     if (scenePreset === "personal" || scenePreset === "production" || scenePreset === "enterprise") {
       lastUrlSceneRef.current = "geek";
@@ -1175,12 +1168,23 @@ export function MarketPage() {
               })}
             </div>
 
-            <Link
-              href="/governance"
-              className="rp-no-print inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-slate-500 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
-            >
-              <span>算法透明与中立声明 →</span>
-            </Link>
+            <div className="rp-no-print flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                href="/membership"
+                className="inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
+              >
+                <span>重度开发者 ¥199/年省心会员 →</span>
+              </Link>
+              <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
+                ·
+              </span>
+              <Link
+                href="/governance"
+                className="inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-slate-500 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+              >
+                <span>算法透明与中立声明 →</span>
+              </Link>
+            </div>
           </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
@@ -1234,7 +1238,7 @@ export function MarketPage() {
           </div>
         </div>
 
-        {/* Enterprise Compliance Procurement Evaluation Bar */}
+        {/* Enterprise / Small Dev Studio Unified Billing & VAT Invoice Bar */}
         {scenePreset === "enterprise" && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-indigo-200/80 bg-gradient-to-r from-indigo-50/70 via-white to-teal-50/55 px-3.5 py-2.5 dark:border-indigo-900/60 dark:from-indigo-950/35 dark:via-slate-900 dark:to-teal-950/25">
             <div className="flex items-start gap-2 min-w-0">
@@ -1243,28 +1247,28 @@ export function MarketPage() {
               </span>
               <div className="min-w-0">
                 <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
-                  企业合规采购评估 · 已登记支持增值税发票与对公签约服务
+                  1–20 人研发工作室 / 外包公司 / 创业小团队 · 统一账单与增值税开票
                 </div>
                 <p className="text-[11.5px] text-slate-600 dark:text-slate-300">
-                  含平台自营与认证合作站，自然排序完全同权零加权；具体开票类型与书面协议以双方合同核定。
+                  月耗 ¥1,000–¥30,000 刚需：一张增值税专票入账 · 一个统一账单 · 主备通道不断线（含平台自营与认证合作站，自然排序完全同权零加权）
                 </p>
               </div>
             </div>
             <div className="rp-no-print flex flex-wrap items-center gap-1.5 shrink-0">
+              <Link
+                href="/sla"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+              >
+                <span>测算团队账单与开票方案 →</span>
+              </Link>
               <button
                 type="button"
                 onClick={() => appStore.openInquiryModal("enterprise", `market:enterprise:${model}`)}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
               >
                 <Building2 className="h-3.5 w-3.5" />
-                <span>预约企业采购与开票评估</span>
+                <span>预约开票对接</span>
               </button>
-              <Link
-                href="/sla"
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
-              >
-                <span>查看自营与开票说明 →</span>
-              </Link>
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -1272,7 +1276,7 @@ export function MarketPage() {
                 title="打印或导出当前页面所有可见第三方与自营站点的客观对比表"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span>打印 / 导出客观对比表</span>
+                <span>打印客观对比表</span>
               </button>
             </div>
           </div>
@@ -1309,9 +1313,6 @@ export function MarketPage() {
               key={m.slug}
               type="button"
               onClick={() => {
-                if (m.slug !== model && !requireAuth(`登录后即可切换 ${m.displayName} 及全部 17,754 款模型实时比价`)) {
-                  return;
-                }
                 setModel(m.slug);
                 if (quickTask === "chat" && m.family !== "deepseek") setQuickTask(null);
                 if (quickTask === "code" && m.family !== "claude") setQuickTask(null);
@@ -1429,7 +1430,6 @@ export function MarketPage() {
             <select
               value={budget}
               onChange={(e) => {
-                if (!requireAuth("登录后即可按月预算、折扣幅度与价格上限精准筛选")) return;
                 setBudget(e.target.value);
                 resetPage();
               }}
@@ -1448,7 +1448,6 @@ export function MarketPage() {
             <button
               type="button"
               onClick={() => {
-                if (!requireAuth("登录后即可筛选通过人工真实对话实测的站点")) return;
                 setOnlyVerified((v) => !v);
                 setQuickTask(null);
                 resetPage();
@@ -1490,13 +1489,7 @@ export function MarketPage() {
               <input
                 type="text"
                 value={q}
-                onFocus={() => {
-                  if (!authToken) {
-                    appStore.openAuthGate("登录后即可搜索全库 22,320 家站点与域名", "register");
-                  }
-                }}
                 onChange={(e) => {
-                  if (!requireAuth("登录后即可搜索全库 22,320 家站点与域名")) return;
                   setQ(e.target.value);
                   resetPage();
                 }}
@@ -1509,7 +1502,6 @@ export function MarketPage() {
             <button
               type="button"
               onClick={() => {
-                if (!requireAuth("登录后即可使用输入/输出/缓存单价上限与分组渠道高级筛选")) return;
                 setShowAdvanced((v) => !v);
               }}
               aria-expanded={showAdvanced}
@@ -2191,7 +2183,24 @@ export function MarketPage() {
                         className={isPaginationLimit || isAuthRequired ? "p-4 sm:p-6" : "py-10 text-center text-sm text-rose-600"}
                       >
                         {isAuthRequired ? (
-                          <AuthGateWall compact title="登录后即可解锁筛选、搜索与全模型比价" />
+                          <div className="space-y-3">
+                            <AuthGateWall
+                              compact
+                              title={page > 5 ? "免费登录后继续翻看第 6 页及全库明细" : "登录后解锁更多全库明细"}
+                              subtitle="前 5 页（最多 100 家站点）已对所有访客免费开放场景切换、搜索与排序；为防止批量拖库，翻看第 6 页起需免费登录账号。"
+                            />
+                            {page > 1 && (
+                              <div className="text-center">
+                                <button
+                                  type="button"
+                                  onClick={resetPage}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" /> 返回第 1 页继续免费浏览
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         ) : isPaginationLimit ? (
                           <PaginationLimitCard onResetPage={resetPage} />
                         ) : (
@@ -2575,8 +2584,23 @@ export function MarketPage() {
                 </div>
               ) : isError ? (
                 isAuthRequired ? (
-                  <div className="py-3">
-                    <AuthGateWall compact title="登录后即可解锁筛选、搜索与全模型比价" />
+                  <div className="space-y-3 py-3">
+                    <AuthGateWall
+                      compact
+                      title={page > 5 ? "免费登录后继续翻看第 6 页及全库明细" : "登录后解锁更多全库明细"}
+                      subtitle="前 5 页（最多 100 家站点）已对所有访客免费开放场景切换、搜索与排序；为防止批量拖库，翻看第 6 页起需免费登录账号。"
+                    />
+                    {page > 1 && (
+                      <div className="text-center">
+                        <button
+                          type="button"
+                          onClick={resetPage}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> 返回第 1 页继续免费浏览
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : isPaginationLimit ? (
                   <div className="py-3">
@@ -2856,6 +2880,9 @@ export function MarketPage() {
               <span className="tnum">
                 第 {data.pagination.page} / {data.pagination.totalPages} 页 · 共{" "}
                 {data.pagination.total.toLocaleString()} 家站点
+                {!authToken && data.pagination.totalPages > 5 && (
+                  <span className="ml-1.5 text-slate-400">（未登录自由浏览前 5 页）</span>
+                )}
               </span>
               <div className="flex items-center gap-1.5">
                 <button

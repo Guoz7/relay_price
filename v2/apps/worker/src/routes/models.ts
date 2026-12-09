@@ -1,13 +1,12 @@
 import { Hono } from "hono";
-import { cachedJson } from "../cache.js";
 import type { Env } from "../env.js";
 import {
+  ANON_MAX_BROWSE_PAGE,
   authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
   maskDomain,
-  paginationLimitJson,
 } from "../lib/shield.js";
 import {
   isD1QuotaError,
@@ -35,18 +34,15 @@ export const modelRoutes = new Hono<{ Bindings: Env }>();
 
 modelRoutes.get("/models", async (c) => {
   const authed = await isAuthenticatedUser(c);
-  if (!authed) {
-    return authRequiredJson(c, "浏览全网 17,754 款大模型价格目录需先登录账号");
-  }
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-  if (!authed && !q && page > 5) {
-    return paginationLimitJson(c);
+  if (!authed && page > ANON_MAX_BROWSE_PAGE) {
+    return authRequiredJson(c, "免费登录后可翻看更多页码与全库明细");
   }
 
   const shieldCtx = await resolveShieldContext(c);
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
-    const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
+    const pageSize = Math.min(authed ? 80 : 40, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
     const snapModels = await queryModelsFromSnapshot(c.env, c.req.query(), page, pageSize, shieldCtx);
     if (snapModels) {
       return snapModels;
@@ -160,16 +156,12 @@ modelRoutes.get("/models", async (c) => {
 
 modelRoutes.get("/models/:slug", async (c) => {
   const authed = await isAuthenticatedUser(c);
-  if (!authed) {
-    return authRequiredJson(c, "查看单模型全网比价明细需先登录账号");
-  }
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   const rawPageSize = Number(c.req.query("pageSize") || 40) || 40;
-  if (!authed && page > 5) {
-    return paginationLimitJson(c);
+  if (!authed && page > ANON_MAX_BROWSE_PAGE) {
+    return authRequiredJson(c, "免费登录后可翻看更多页码与全库明细");
   }
   const pageSize = Math.min(authed ? 100 : 40, Math.max(15, rawPageSize));
-  const allowEdgeCache = !authed && page <= 5 && rawPageSize <= 40;
 
   const slug = decodeURIComponent(c.req.param("slug")).trim().toLowerCase();
   const shieldCtx = await resolveShieldContext(c);
@@ -374,9 +366,9 @@ modelRoutes.get("/models/:slug", async (c) => {
     );
 
     const safeModel: Record<string, unknown> = { ...modelObj };
+    const rawCheap = typeof safeModel.cheapest_domain === "string" ? safeModel.cheapest_domain.trim().toLowerCase() : "";
+    const rawCheapMon = typeof safeModel.cheapest_monthly_cny === "number" ? safeModel.cheapest_monthly_cny : null;
     if (shieldCtx.active) {
-      const rawCheap = typeof safeModel.cheapest_domain === "string" ? safeModel.cheapest_domain.trim().toLowerCase() : "";
-      const rawCheapMon = typeof safeModel.cheapest_monthly_cny === "number" ? safeModel.cheapest_monthly_cny : null;
       if (
         (rawCheap && isDomainInShieldSet(rawCheap, shieldCtx.policy, globalShield)) ||
         (floor && floor.effectiveFloorCny > 0 && rawCheapMon != null && rawCheapMon < floor.effectiveFloorCny)
@@ -391,6 +383,11 @@ modelRoutes.get("/models/:slug", async (c) => {
         safeModel.recommended_domain = isDomainInShieldSet(recLow, shieldCtx.policy, globalShield)
           ? null
           : maskDomain(recLow);
+      }
+    } else {
+      if (rawCheap) safeModel.cheapest_domain = maskDomain(rawCheap);
+      if (typeof safeModel.recommended_domain === "string" && safeModel.recommended_domain) {
+        safeModel.recommended_domain = maskDomain(safeModel.recommended_domain.trim().toLowerCase());
       }
     }
 
@@ -416,9 +413,6 @@ modelRoutes.get("/models/:slug", async (c) => {
 });
 
 modelRoutes.get("/search", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "使用全站模型与站点快速搜索需先登录账号");
-  }
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const shieldCtx = await resolveShieldContext(c);
   const maskStations = async (

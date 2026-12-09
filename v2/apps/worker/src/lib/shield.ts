@@ -6,6 +6,7 @@ const DEFAULT_SHIELD_SECRET = "rp-edge-shield-v2-default";
 const SESSION_COOKIE_NAME = "rp_s";
 const SESSION_TTL_SEC = 1800; // 30 minutes
 const GO_TICKET_TTL_SEC = 300; // 5 minutes
+export const ANON_MAX_BROWSE_PAGE = 5;
 
 const ALLOWED_EXACT_ORIGINS = new Set([
   "https://relay-price-v2.pages.dev",

@@ -520,11 +520,11 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     return (res.headers.get("set-cookie") || "").split(";")[0]!;
   }
 
-  it("1) returns 401 for unauthenticated users and 2) 403 for price-shielded sites", async () => {
+  it("1) serves 7d public window for unauthenticated browsers and 2) returns 403 for price-shielded sites", async () => {
     const { env, freeToken } = await buildEnv(makeRichHistoryDb());
     const cookie = await mintSessionCookie(env);
 
-    // Unauthenticated request -> 401
+    // Unauthenticated browser with valid rp_s cookie -> 200 OK with 7d public window (anon tier)
     const unauthRes = await app.fetch(
       new Request("https://agentied.work/api/v1/sites/healthy-relay.example/history", {
         headers: {
@@ -535,33 +535,79 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       }),
       env,
     );
-    expect(unauthRes.status).toBe(401);
-    const unauthJson = (await unauthRes.json()) as { ok: boolean; error: string };
-    expect(unauthJson.ok).toBe(false);
-    expect(unauthJson.error).toBe("auth_required");
+    expect(unauthRes.status).toBe(200);
+    expect(unauthRes.headers.get("cache-control")).toBe("private, no-store");
+    const unauthJson = (await unauthRes.json()) as {
+      ok: boolean;
+      domain: string;
+      siteToken: string;
+      priceSeries: Array<{ modelSlug: string; points: Array<{ day: string; price: number }> }>;
+      healthSeries: Array<{ day: string }>;
+      verifications: Array<{ verifiedAt: string }>;
+      entitlement: {
+        tier: string;
+        isSubscriber: boolean;
+        priceDaysLimit: number;
+        healthDaysLimit: number;
+        verifLimit: number;
+        hiddenPricePoints: number;
+        hiddenHealthDays: number;
+        hiddenVerifications: number;
+      };
+    };
+    expect(unauthJson.ok).toBe(true);
+    expect(unauthJson.domain).toContain("*");
+    expect(unauthJson.siteToken).toMatch(/^rp_/);
+    expect(unauthJson.priceSeries).toHaveLength(2);
+    expect(unauthJson.priceSeries[0]!.points.map((p) => p.day)).toEqual([
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+    ]);
+    expect(unauthJson.healthSeries).toHaveLength(7);
+    expect(unauthJson.healthSeries[0]!.day).toBe("2026-12-03");
+    expect(unauthJson.healthSeries[6]!.day).toBe("2026-12-09");
+    expect(unauthJson.verifications).toHaveLength(1);
+    expect(unauthJson.entitlement).toEqual({
+      tier: "anon",
+      isSubscriber: false,
+      priceDaysLimit: 7,
+      healthDaysLimit: 7,
+      verifLimit: 1,
+      hiddenPricePoints: 166,
+      hiddenHealthDays: 23,
+      hiddenVerifications: 4,
+    });
 
-    // Price-shielded ultra-low site -> 403 price_shielded (both domain & siteToken)
+    // Price-shielded ultra-low site -> 403 price_shielded (both anon & logged-in, domain & siteToken)
     const ultraToken = await encodeSiteToken("ultra-low.example", env);
+    const headerVariants: Array<Record<string, string>> = [{}, { "X-RP-Auth": freeToken }];
     for (const target of ["ultra-low.example", ultraToken]) {
-      const shieldedRes = await app.fetch(
-        new Request(`https://agentied.work/api/v1/sites/${encodeURIComponent(target)}/history`, {
-          headers: {
-            "User-Agent": BROWSER_UA,
-            Cookie: cookie,
-            "Sec-Fetch-Site": "same-origin",
-            "X-RP-Auth": freeToken,
-          },
-        }),
-        env,
-      );
-      expect(shieldedRes.status).toBe(403);
-      const shieldedJson = (await shieldedRes.json()) as { ok: boolean; code: string };
-      expect(shieldedJson.ok).toBe(false);
-      expect(shieldedJson.code).toBe("price_shielded");
+      for (const extraHeaders of headerVariants) {
+        const shieldedRes = await app.fetch(
+          new Request(`https://agentied.work/api/v1/sites/${encodeURIComponent(target)}/history`, {
+            headers: {
+              "User-Agent": BROWSER_UA,
+              Cookie: cookie,
+              "Sec-Fetch-Site": "same-origin",
+              ...extraHeaders,
+            },
+          }),
+          env,
+        );
+        expect(shieldedRes.status).toBe(403);
+        const shieldedJson = (await shieldedRes.json()) as { ok: boolean; code: string };
+        expect(shieldedJson.ok).toBe(false);
+        expect(shieldedJson.code).toBe("price_shielded");
+      }
     }
   });
 
-  it("3) enforces private no-store cache headers, 4) slices Free tier to 3d/1d/1 verif, and 5) grants Pro (whitelist + activation code) full 90d/30d/all verifs", async () => {
+  it("3) enforces private no-store cache headers, 4) slices logged-in Free tier to 30d/30d/3 verifs, and 5) grants Pro (whitelist + activation code) full 90d/30d/all verifs", async () => {
     const { env, freeToken, adminToken } = await buildEnv(makeRichHistoryDb());
     const cookie = await mintSessionCookie(env);
     const url = "https://agentied.work/api/v1/sites/healthy-relay.example/history";
@@ -636,32 +682,27 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     const freeJson = (await freeRes.json()) as typeof proWhiteJson;
     expect(freeJson.ok).toBe(true);
     expect(freeJson.priceSeries).toHaveLength(2);
-    expect(freeJson.priceSeries[0]!.points.map((p) => p.day)).toEqual([
-      "2026-12-07",
-      "2026-12-08",
-      "2026-12-09",
-    ]);
-    expect(freeJson.priceSeries[1]!.points.map((p) => p.day)).toEqual([
-      "2026-12-07",
-      "2026-12-08",
-      "2026-12-09",
-    ]);
-    expect(freeJson.healthSeries).toHaveLength(1);
-    expect(freeJson.healthSeries[0]!.day).toBe("2026-12-09");
-    expect(freeJson.verifications).toHaveLength(1);
+    expect(freeJson.priceSeries[0]!.points).toHaveLength(30);
+    expect(freeJson.priceSeries[0]!.points[0]!.day).toBe("2026-11-10");
+    expect(freeJson.priceSeries[0]!.points[29]!.day).toBe("2026-12-09");
+    expect(freeJson.priceSeries[1]!.points).toHaveLength(30);
+    expect(freeJson.healthSeries).toHaveLength(30);
+    expect(freeJson.healthSeries[0]!.day).toBe("2026-11-10");
+    expect(freeJson.healthSeries[29]!.day).toBe("2026-12-09");
+    expect(freeJson.verifications).toHaveLength(3);
     expect(freeJson.verifications[0]!.verifiedAt).toBe("2026-12-09T10:00:00Z");
+    expect(freeJson.verifications[2]!.verifiedAt).toBe("2026-12-07T10:00:00Z");
     expect(freeJson.entitlement).toEqual({
       tier: "free",
       isSubscriber: false,
-      priceDaysLimit: 3,
-      healthDaysLimit: 1,
-      verifLimit: 1,
-      hiddenPricePoints: 174,
-      hiddenHealthDays: 29,
-      hiddenVerifications: 4,
+      priceDaysLimit: 30,
+      healthDaysLimit: 30,
+      verifLimit: 3,
+      hiddenPricePoints: 120,
+      hiddenHealthDays: 0,
+      hiddenVerifications: 2,
     });
     expect(freeJson.entitlement.hiddenPricePoints).toBeGreaterThan(0);
-    expect(freeJson.entitlement.hiddenHealthDays).toBeGreaterThan(0);
     expect(freeJson.entitlement.hiddenVerifications).toBeGreaterThan(0);
 
     // Redeem Pro activation code for the former Free user -> immediately unlocks full 90d/30d/all verifs
@@ -718,12 +759,60 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     expect(proCodeJson.entitlement.hiddenVerifications).toBe(0);
   });
 
-  it("6) gracefully falls back to snapshot hbStrip + core.verifications on D1 quota errors with Free/Pro slicing", async () => {
+  it("6) gracefully falls back to snapshot hbStrip + core.verifications on D1 quota errors with 3-tier Anon/Free/Pro slicing", async () => {
     const { env, freeToken, adminToken } = await buildEnv(makeQuotaExceededDb());
     const cookie = await mintSessionCookie(env);
     const url = "https://agentied.work/api/v1/sites/healthy-relay.example/history";
 
-    // Free user on D1 quota fallback -> 1 health day + 1 verification
+    // Unauthenticated browser on D1 quota fallback -> 7 health days + 1 verification
+    const anonSnapRes = await app.fetch(
+      new Request(url, {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Cookie: cookie,
+          "Sec-Fetch-Site": "same-origin",
+        },
+      }),
+      env,
+    );
+    expect(anonSnapRes.status).toBe(200);
+    expect(anonSnapRes.headers.get("cache-control")).toBe("private, no-store");
+    const anonSnapJson = (await anonSnapRes.json()) as {
+      ok: boolean;
+      healthSeries: Array<{ day: string; uptimePct: number | null; p50Ms: number | null }>;
+      verifications: Array<{ verifiedAt: string; modelSlug: string; tps: number | null }>;
+      entitlement: {
+        tier: string;
+        isSubscriber: boolean;
+        priceDaysLimit: number;
+        healthDaysLimit: number;
+        verifLimit: number;
+        hiddenHealthDays: number;
+        hiddenVerifications: number;
+        hiddenPricePoints: number;
+      };
+    };
+    expect(anonSnapJson.ok).toBe(true);
+    expect(anonSnapJson.healthSeries).toHaveLength(7);
+    expect(anonSnapJson.healthSeries[6]).toMatchObject({
+      day: "2026-12-09",
+      uptimePct: 100,
+      p50Ms: 420,
+    });
+    expect(anonSnapJson.verifications).toHaveLength(1);
+    expect(anonSnapJson.verifications[0]!.verifiedAt).toBe("2026-12-09T08:00:00Z");
+    expect(anonSnapJson.entitlement).toMatchObject({
+      tier: "anon",
+      isSubscriber: false,
+      priceDaysLimit: 7,
+      healthDaysLimit: 7,
+      verifLimit: 1,
+      hiddenHealthDays: 23,
+      hiddenVerifications: 3,
+      hiddenPricePoints: 0,
+    });
+
+    // Logged-in Free user on D1 quota fallback -> 30 health days + 3 verifications
     const freeSnapRes = await app.fetch(
       new Request(url, {
         headers: {
@@ -738,32 +827,24 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     expect(freeSnapRes.status).toBe(200);
     expect(freeSnapRes.headers.get("cache-control")).toBe("private, no-store");
 
-    const freeSnapJson = (await freeSnapRes.json()) as {
-      ok: boolean;
-      healthSeries: Array<{ day: string; uptimePct: number | null; p50Ms: number | null }>;
-      verifications: Array<{ verifiedAt: string; modelSlug: string; tps: number | null }>;
-      entitlement: {
-        tier: string;
-        isSubscriber: boolean;
-        hiddenHealthDays: number;
-        hiddenVerifications: number;
-        hiddenPricePoints: number;
-      };
-    };
+    const freeSnapJson = (await freeSnapRes.json()) as typeof anonSnapJson;
     expect(freeSnapJson.ok).toBe(true);
-    expect(freeSnapJson.healthSeries).toHaveLength(1);
-    expect(freeSnapJson.healthSeries[0]).toMatchObject({
+    expect(freeSnapJson.healthSeries).toHaveLength(30);
+    expect(freeSnapJson.healthSeries[29]).toMatchObject({
       day: "2026-12-09",
       uptimePct: 100,
       p50Ms: 420,
     });
-    expect(freeSnapJson.verifications).toHaveLength(1);
+    expect(freeSnapJson.verifications).toHaveLength(3);
     expect(freeSnapJson.verifications[0]!.verifiedAt).toBe("2026-12-09T08:00:00Z");
     expect(freeSnapJson.entitlement).toMatchObject({
       tier: "free",
       isSubscriber: false,
-      hiddenHealthDays: 29,
-      hiddenVerifications: 3,
+      priceDaysLimit: 30,
+      healthDaysLimit: 30,
+      verifLimit: 3,
+      hiddenHealthDays: 0,
+      hiddenVerifications: 1,
       hiddenPricePoints: 0,
     });
 

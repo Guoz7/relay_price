@@ -276,6 +276,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       canonical: `${origin}/sla`,
     };
   }
+  if (path === "/membership") {
+    return {
+      title: `¥199/年 省心会员 · 高稳专线与重度开发者算账指南 · ${siteName}`,
+      description:
+        "¥199/年（折合 ¥16.6/月）年度省心会员：高毛利模型封顶批发价、高峰高稳专线优先接入、Vault 自动盯梢防暗涨/掉线与 90 天走势快照存档，3 秒算清重度开发者回本账。",
+      canonical: `${origin}/membership`,
+    };
+  }
   if (path === "/submit") {
     return {
       title: `提交收录 / 纠错 / 广告合作 · ${siteName}`,
@@ -387,6 +395,8 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,
     `- 商家入驻认领与活动中心: ${origin}/merchant`,
+    `- ¥199/年 省心会员与回本测算: ${origin}/membership`,
+    `- 小团队统一账单与开票说明: ${origin}/sla`,
     `- 评分方法、三档认证与利益披露: ${origin}/about`,
     "",
   ].join("\n");
@@ -414,6 +424,7 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     { loc: "/advertise", changefreq: "weekly", priority: "0.7" },
     { loc: "/merchant", changefreq: "weekly", priority: "0.6" },
     { loc: "/governance", changefreq: "weekly", priority: "0.8" },
+    { loc: "/membership", changefreq: "weekly", priority: "0.8" },
     { loc: "/sla", changefreq: "weekly", priority: "0.7" },
     { loc: "/about", changefreq: "monthly", priority: "0.6" },
   ];

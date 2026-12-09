@@ -1178,7 +1178,7 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       expect(crossSiteRes.status).toBe(403);
       expect(await crossSiteRes.json()).toEqual({ ok: false, error: "cross_site_blocked" });
 
-      // Default /market without login returns strict 5-row masked preview with stripped siteToken
+      // Open-Door Experiment 1: /market page 1-5 without login returns full masked rows with valid siteToken & authGate.required=false
       const mktAnon = await app.request(
         "https://agentied.work/api/v1/market?page=1",
         { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
@@ -1191,11 +1191,11 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
         rows: Array<{ domain: string; siteToken: string }>;
       };
       expect(mktAnonJson.ok).toBe(true);
-      expect(mktAnonJson.authGate?.required).toBe(true);
+      expect(mktAnonJson.authGate?.required).toBe(false);
       expect(mktAnonJson.rows[0]?.domain).toBe("api.tu-**.com");
-      expect(mktAnonJson.rows[0]?.siteToken).toBe("");
+      expect(mktAnonJson.rows[0]?.siteToken.startsWith("rp_")).toBe(true);
 
-      // Non-default /market, /sites, /compare, /leaderboard, /reveal require login (401 auth_required)
+      // Deep pagination (>5) on /market and /leaderboard requires login (401 auth_required) to stop bulk scraping
       const mktPage6Anon = await app.request(
         "https://agentied.work/api/v1/market?page=6",
         { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
@@ -1204,13 +1204,13 @@ describe("anti-scraping edge shield (lib/shield & routes)", () => {
       expect(mktPage6Anon.status).toBe(401);
       expect(await mktPage6Anon.json()).toMatchObject({ ok: false, error: "auth_required" });
 
-      const gwAnon = await app.request(
-        "https://agentied.work/api/v1/leaderboard?tier=gateway&page=3",
+      const lbPage6Anon = await app.request(
+        "https://agentied.work/api/v1/leaderboard?tier=gateway&page=6",
         { headers: { "user-agent": browserUa, "cf-connecting-ip": "203.0.113.5", cookie: cookiePair } },
         appEnv,
       );
-      expect(gwAnon.status).toBe(401);
-      expect(await gwAnon.json()).toMatchObject({ ok: false, error: "auth_required" });
+      expect(lbPage6Anon.status).toBe(401);
+      expect(await lbPage6Anon.json()).toMatchObject({ ok: false, error: "auth_required" });
 
       // Authenticated user via AUTH_KV session gets full siteToken, /sites/:token, /compare, and deep pages
       const authToken = "a".repeat(64);

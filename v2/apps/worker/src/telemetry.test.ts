@@ -607,22 +607,40 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
     await post(u3, { ok: true, ttftMs: 700, toolOk: false, cacheHit: true });
     await post(u4, { ok: false, httpStatus: 502, ttftMs: 1100, toolOk: false, cacheHit: null });
 
-    // Unauthenticated GET -> 401
-    const unauth = await app.request(
+    // Unauthenticated POST /telemetry/report -> strictly 401 auth_required
+    const unauthPost = await app.request(
+      "https://agentied.work/api/v1/telemetry/report",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain: "healthy-relay.example", model: "claude-sonnet-5-5", ok: true }),
+      },
+      env,
+    );
+    expect(unauthPost.status).toBe(401);
+    expect(await unauthPost.json()).toMatchObject({ ok: false, error: "auth_required" });
+
+    // Unauthenticated GET /sites/:domain/telemetry -> 200 OK (open-door read-only, masked domain)
+    const unauthGet = await app.request(
       "https://agentied.work/api/v1/sites/healthy-relay.example/telemetry",
       { method: "GET" },
       env,
     );
-    expect(unauth.status).toBe(401);
+    expect(unauthGet.status).toBe(200);
+    const unauthData = (await unauthGet.json()) as { ok: boolean; domain: string; sampleCount: number; passRatePct: number };
+    expect(unauthData).toMatchObject({ ok: true, sampleCount: 4, passRatePct: 75 });
+    expect(unauthData.domain).toContain("*");
 
-    // Shielded ultra-low site -> 403 price_shielded for non-subscriber
-    const shieldedRes = await app.request(
-      "https://agentied.work/api/v1/sites/shielded-low.example/telemetry",
-      { method: "GET", headers: { "X-RP-Auth": u1 } },
-      env,
-    );
-    expect(shieldedRes.status).toBe(403);
-    expect(await shieldedRes.json()).toMatchObject({ ok: false, code: "price_shielded" });
+    // Shielded ultra-low site -> 403 price_shielded for both unauthenticated & non-subscriber
+    for (const hdrs of [undefined, { "X-RP-Auth": u1 }]) {
+      const shieldedRes = await app.request(
+        "https://agentied.work/api/v1/sites/shielded-low.example/telemetry",
+        { method: "GET", headers: hdrs },
+        env,
+      );
+      expect(shieldedRes.status).toBe(403);
+      expect(await shieldedRes.json()).toMatchObject({ ok: false, code: "price_shielded" });
+    }
 
     // Authenticated GET on healthy-relay.example
     const res = await app.request(

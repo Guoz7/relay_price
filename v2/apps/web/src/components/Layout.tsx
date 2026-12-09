@@ -40,6 +40,16 @@ const NAV_ITEMS = [
     isActive: (loc: string) => loc.startsWith("/trust") || loc.startsWith("/changes"),
   },
   {
+    href: "/membership",
+    label: "省心会员",
+    isActive: (loc: string) => loc.startsWith("/membership"),
+  },
+  {
+    href: "/sla",
+    label: "团队开票",
+    isActive: (loc: string) => loc.startsWith("/sla"),
+  },
+  {
     href: "/verify",
     label: "我的账号与 Key",
     isActive: (loc: string) => loc.startsWith("/verify"),
@@ -76,7 +86,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-40 border-b border-slate-200/75 bg-white/92 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/92">
         <div className="mx-auto flex h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6">
-          <div className="flex items-center gap-3.5 lg:gap-4 xl:gap-6 min-w-0 shrink-0">
+          <div className="flex items-center gap-3 lg:gap-3.5 xl:gap-5 min-w-0 shrink-0">
             <Link href="/" className="flex items-center gap-2 whitespace-nowrap shrink-0">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-[12px] font-bold text-white shadow-xs">
                 RP
@@ -93,7 +103,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2.5 xl:px-3.5 py-1.5 text-[13.5px] font-medium transition-colors ${
+                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2 xl:px-3 py-1.5 text-[13px] xl:text-[13.5px] font-medium transition-colors ${
                       active
                         ? "bg-slate-100/90 text-blue-600 dark:bg-slate-800/90 dark:text-blue-400"
                         : "text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60"
@@ -118,7 +128,7 @@ export function Layout({ children }: { children: ReactNode }) {
               className="flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1.5 text-[12.5px] text-slate-500 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
             >
               <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="hidden sm:inline whitespace-nowrap">搜模型或站点...</span>
+              <span className="hidden sm:inline lg:hidden xl:inline whitespace-nowrap">搜模型或站点...</span>
               <kbd className="hidden sm:inline shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-slate-400 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
                 ⌘K
               </kbd>
@@ -225,20 +235,23 @@ export function Layout({ children }: { children: ReactNode }) {
             <Link href="/changes" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
               <TrendingDown className="h-4 w-4" /> 调价监控
             </Link>
+            <Link href="/membership" className="whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
+              ¥199/年 会员
+            </Link>
+            <Link href="/sla" className="whitespace-nowrap font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+              团队开票与自营
+            </Link>
+            <Link href="/governance" className="whitespace-nowrap hover:text-blue-600">
+              治理与透明度
+            </Link>
             <Link href="/submit" className="whitespace-nowrap hover:text-blue-600">
               提交收录 / 纠错
             </Link>
             <Link href="/merchant" className="whitespace-nowrap hover:text-blue-600">
               商家认领
             </Link>
-            <Link href="/advertise" className="whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
-              广告合作
-            </Link>
-            <Link href="/governance" className="whitespace-nowrap hover:text-blue-600">
-              治理与透明度
-            </Link>
-            <Link href="/sla" className="whitespace-nowrap hover:text-blue-600">
-              自营与开票说明
+            <Link href="/advertise" className="whitespace-nowrap hover:text-blue-600">
+              认证与合作
             </Link>
             <Link href="/about" className="whitespace-nowrap hover:text-blue-600">
               评分方法

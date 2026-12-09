@@ -19,8 +19,9 @@ import {
   type MarketResponse,
   type MarketRow,
 } from "@relay/shared";
-import { fetchPublicAds, type AdSlotItem } from "../lib/api";
-import { appStore, useAppStore } from "../lib/store";
+import { fetchPublicAds, isMaskedDomain, type AdSlotItem } from "../lib/api";
+import { appStore } from "../lib/store";
+import { buildSelfOpUrl } from "../lib/utm";
 import { getUnifiedRating } from "./StationIdentity";
 
 export interface AdAccentTheme {
@@ -163,7 +164,10 @@ function fmtCompactSec(ms: number | null | undefined): string {
 function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
   const [copied, setCopied] = useState(false);
   const theme = getAdAccentTheme(slot.accent);
-  const { href, external } = normalizeAdHref(slot.targetUrl);
+  const { href: normalizedHref, external } = normalizeAdHref(slot.targetUrl);
+  const href = external
+    ? buildSelfOpUrl(normalizedHref, "hero_spotlight", { content: slot.stationDomain || undefined })
+    : normalizedHref;
 
   const handleCopyPromo = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -367,7 +371,6 @@ export function HomeShowcaseDeck({
   isLoading,
 }: Props) {
   const [, setLocation] = useLocation();
-  const { authToken } = useAppStore();
   const [paused, setPaused] = useState(false);
 
   const adsQuery = useQuery({
@@ -458,7 +461,7 @@ export function HomeShowcaseDeck({
       : `/site/${encodeURIComponent(item.domain)}`;
 
     const openCardDetail = () => {
-      if (!authToken || !item.siteToken) {
+      if (!item.siteToken && isMaskedDomain(item.domain)) {
         appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register");
         return;
       }
@@ -586,12 +589,38 @@ export function HomeShowcaseDeck({
         }
       `}</style>
 
-      {/* Layer 1: 2 Commercial Spotlight Ad Slots + 1 Live Price-Drop Card */}
+      {/* Layer 1: 2 Spotlight Slots + 1 Live Price-Drop Card */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {heroAds.map((slot) => (
           <SpotlightAdCard key={slot.id} slot={slot} />
         ))}
         <LiveDealsCard deals={recentDeals ?? []} isLoading={isLoading} />
+      </div>
+
+      {/* Calm Value-Driven Navigation Strip (replaces aggressive ad-sales teasers) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/75 bg-slate-50/75 px-3 py-1.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
+        <span className="text-slate-500 dark:text-slate-400">
+          全站比价免登录自由浏览 · 自营与第三方同源监控、零算法加权
+        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/membership"
+            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
+          >
+            <span>¥199/年 省心会员（算回本账）</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
+          </Link>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+            ·
+          </span>
+          <Link
+            href="/sla"
+            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-indigo-600 transition-colors hover:underline dark:text-indigo-400"
+          >
+            <span>1–20 人研发团队统一开票</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
+          </Link>
+        </div>
       </div>
 
       {/* Layer 2: Smooth Infinite Rolling Multi-Station Marquee (~88px total) */}
@@ -622,14 +651,6 @@ export function HomeShowcaseDeck({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <Link
-              href="/advertise"
-              className="hidden sm:inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400 dark:hover:text-blue-400"
-            >
-              <span>广告位</span>
-              <ArrowUpRight className="h-2.5 w-2.5" />
-            </Link>
-
             <button
               type="button"
               onClick={() => setPaused((p) => !p)}

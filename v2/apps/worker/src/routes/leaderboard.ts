@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import type { Env } from "../env.js";
 import {
+  ANON_MAX_BROWSE_PAGE,
   authRequiredJson,
   cachedOrDirectJson,
   encodeSiteToken,
   isAuthenticatedUser,
   maskDomain,
-  paginationLimitJson,
 } from "../lib/shield.js";
 import { queryLeaderboardFromSnapshot } from "../lib/snapshot.js";
 import {
@@ -241,9 +241,6 @@ const LB_LOWER_BETTER = new Set(["scale", "claude", "gpt", "deepseek", "topup", 
 
 leaderboardRoutes.get("/leaderboard", async (c) => {
   const authed = await isAuthenticatedUser(c);
-  if (!authed) {
-    return authRequiredJson(c, "查看全库 22,320 家站点三旗舰横评与排行榜需先登录账号");
-  }
   const rawTier = (c.req.query("tier") || "priced").trim().toLowerCase();
   const tier =
     rawTier === "verified" || rawTier === "gateway" || rawTier === "flagged" ? rawTier : "priced";
@@ -251,31 +248,15 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
   const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
   const rawPageSize = Number(c.req.query("pageSize") || 25) || 25;
 
-  if (!authed) {
-    if (tier === "gateway") {
-      if (!q && page > 2) {
-        return paginationLimitJson(
-          c,
-          "存活网关全库匿名浏览最多查看前 2 页，请使用关键词检索精准定位，或登录账号解锁全库翻页",
-        );
-      }
-      if (q && page > 3) {
-        return paginationLimitJson(
-          c,
-          "存活网关检索匿名浏览最多查看前 3 页，请缩小搜索词范围，或登录账号解锁全库翻页",
-        );
-      }
-    } else if (!q && page > 5) {
-      return paginationLimitJson(c);
-    }
+  if (!authed && page > ANON_MAX_BROWSE_PAGE) {
+    return authRequiredJson(c, "免费登录后可翻看更多页码与全库明细");
   }
 
   const maxPageSize = authed ? 50 : 25;
   const pageSize = Math.min(maxPageSize, Math.max(15, rawPageSize));
-  const allowEdgeCache = !authed && rawPageSize <= 25 && page <= (tier === "gateway" ? 2 : 5);
 
   const shieldCtx = await resolveShieldContext(c);
-  return cachedOrDirectJson(c, allowEdgeCache, 300, 3600, async () => {
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const snapRes = await queryLeaderboardFromSnapshot(c.env, c.req.query(), tier, page, pageSize, shieldCtx);
     if (snapRes) {
       return snapRes;

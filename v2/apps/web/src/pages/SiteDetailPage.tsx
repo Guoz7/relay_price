@@ -35,6 +35,7 @@ import {
   getSelfOperatedProfile,
   isSelfOperatedDomain,
   PRICE_ZONE_META,
+  SELF_OPERATED_PROFILES,
   stationMonogram,
 } from "@relay/shared";
 import {
@@ -52,6 +53,7 @@ import {
   type SiteLivePriceCheckResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { buildSelfOpUrl } from "../lib/utm";
 import { SiteCommunityTelemetryCard } from "../components/SiteCommunityTelemetryCard";
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
@@ -137,11 +139,30 @@ function formatCnyQuotaAmount(rawVal: unknown, unitCnyRate: number): string | nu
   return txt.replace(/\$/g, "¥");
 }
 
+function resolveSelfOpProfile(
+  domain: string | null | undefined,
+  name: string | null | undefined,
+  isSelfFlag?: boolean,
+) {
+  const byDomain = getSelfOperatedProfile(domain);
+  if (byDomain) return byDomain;
+  if (!isSelfFlag) return null;
+  const n = (name || "").trim().toLowerCase();
+  const d = (domain || "").trim().toLowerCase();
+  if (n.includes("odys") || d.includes("odys") || d.endsWith(".work")) {
+    return SELF_OPERATED_PROFILES.find((p) => p.canonicalDomain === "api.odys.work") ?? null;
+  }
+  if (n.includes("agentied") || d.includes("agentied") || d.endsWith(".top")) {
+    return SELF_OPERATED_PROFILES.find((p) => p.canonicalDomain === "agentied.top") ?? null;
+  }
+  return null;
+}
+
 export function SiteDetailPage() {
   const params = useParams<{ domain: string }>();
   const decodedParam = decodeURIComponent(params.domain || "").trim();
   const rawParam = decodedParam.startsWith("rp_") ? decodedParam : decodedParam.toLowerCase();
-  const { compare, siteTokenMap } = useAppStore();
+  const { compare, siteTokenMap, authToken } = useAppStore();
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<"quotes" | "history" | "setup">("quotes");
@@ -168,7 +189,7 @@ export function SiteDetailPage() {
   const [comment, setComment] = useState("");
 
   const detailQ = useQuery({
-    queryKey: ["site-detail", rawParam],
+    queryKey: ["site-detail", rawParam, Boolean(authToken)],
     queryFn: () => fetchSiteDetail(rawParam),
     enabled: !!rawParam,
   });
@@ -195,7 +216,7 @@ export function SiteDetailPage() {
   });
 
   const historyQ = useQuery({
-    queryKey: ["site-history", rawParam],
+    queryKey: ["site-history", rawParam, Boolean(authToken)],
     queryFn: () => fetchSiteHistory(rawParam),
     enabled: !!rawParam && tab === "history",
   });
@@ -218,6 +239,11 @@ export function SiteDetailPage() {
       setComment("");
       qc.invalidateQueries({ queryKey: ["site-reviews", rawParam] });
       qc.invalidateQueries({ queryKey: ["site-detail", rawParam] });
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+        appStore.openAuthGate("免费登录后即可发布你的真实使用评价", "register");
+      }
     },
   });
 
@@ -249,7 +275,9 @@ export function SiteDetailPage() {
   const showMaskUnlock = isStationMasked && !revealed;
   const effectiveDomain = revealed?.domain || station.domain;
 
-  const selfProfile = getSelfOperatedProfile(effectiveDomain) || getSelfOperatedProfile(station.domain);
+  const selfProfile =
+    resolveSelfOpProfile(effectiveDomain, station.name, station.isSelfOperated) ||
+    resolveSelfOpProfile(station.domain, station.name, station.isSelfOperated);
   const isSelfOperated = Boolean(station.isSelfOperated || selfProfile || isSelfOperatedDomain(effectiveDomain));
   const isAffiliatePartner = !isSelfOperated && Boolean(station.isAffiliatePartner);
   const supportsInvoice = station.supportsInvoice ?? Boolean(selfProfile?.supportsInvoice);
@@ -318,6 +346,9 @@ export function SiteDetailPage() {
   const resolvedTesterBaseUrl = !showMaskUnlock && !isMaskedDomain(baseUrl) ? baseUrl : undefined;
 
   const formatRevealError = (err: unknown): string => {
+    if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+      return "查看完整真实地址需先免费登录账号";
+    }
     if (err instanceof ApiError && (err.status === 429 || err.code === "reveal_rate_limited")) {
       return "操作过于频繁，请稍等 1 分钟后再试（登录后可享更高解锁额度）";
     }
@@ -345,6 +376,10 @@ export function SiteDetailPage() {
 
   const handleUnlockDomain = async () => {
     if (revealing) return;
+    if (!authToken) {
+      appStore.openAuthGate("免费登录后即可解锁并查看站点完整地址", "register");
+      return;
+    }
     setRevealing(true);
     setRevealErr("");
     try {
@@ -352,6 +387,10 @@ export function SiteDetailPage() {
       setRevealed(res);
       appStore.rememberSiteToken(siteId, res.domain);
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+        appStore.openAuthGate("免费登录后即可解锁并查看站点完整地址", "register");
+        return;
+      }
       setRevealErr(formatRevealError(err));
     } finally {
       setRevealing(false);
@@ -360,6 +399,17 @@ export function SiteDetailPage() {
 
   const handleOutboundVisit = async (intent: "visit" | "register") => {
     setRevealErr("");
+    if (!authToken) {
+      if (isSelfOperated && selfProfile) {
+        const selfUrl = buildSelfOpUrl(`https://${selfProfile.canonicalDomain}/`, "site_detail_fulfillment", {
+          content: selfProfile.canonicalDomain,
+        });
+        window.open(selfUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      appStore.openAuthGate("免费登录后即可解锁站点真实地址并访问官网", "register");
+      return;
+    }
     const popup = window.open("", "_blank");
     if (popup) {
       popup.opener = null;
@@ -369,10 +419,13 @@ export function SiteDetailPage() {
       const res = await revealSite(siteId, intent);
       setRevealed(res);
       appStore.rememberSiteToken(siteId, res.domain);
-      const targetUrl =
+      const rawTargetUrl =
         intent === "register"
           ? res.goRegisterUrl || res.goUrl || res.registerUrl || `https://${res.domain}`
           : res.goUrl || res.baseUrl || `https://${res.domain}`;
+      const targetUrl = buildSelfOpUrl(rawTargetUrl, "site_detail_fulfillment", {
+        content: selfProfile?.canonicalDomain || res.domain,
+      });
       if (popup && !popup.closed) {
         popup.location.replace(targetUrl);
       } else {
@@ -381,6 +434,10 @@ export function SiteDetailPage() {
     } catch (err) {
       if (popup && !popup.closed) {
         popup.close();
+      }
+      if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+        appStore.openAuthGate("免费登录后即可解锁站点真实地址并访问官网", "register");
+        return;
       }
       setRevealErr(formatRevealError(err));
     } finally {
@@ -409,6 +466,10 @@ export function SiteDetailPage() {
     setRevealErr("");
     let targetBase = baseUrl;
     if (showMaskUnlock || isMaskedDomain(targetBase)) {
+      if (!authToken) {
+        appStore.openAuthGate("免费登录后即可解锁并一键复制站点完整接口地址", "register");
+        return;
+      }
       setRevealing(true);
       try {
         const res = await revealSite(siteId, "copy_url");
@@ -417,6 +478,10 @@ export function SiteDetailPage() {
         targetBase = (res.baseUrl || `https://${res.domain}`).trim().replace(/\/+$/, "");
       } catch (err) {
         setRevealing(false);
+        if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+          appStore.openAuthGate("免费登录后即可解锁并一键复制站点完整接口地址", "register");
+          return;
+        }
         setRevealErr(formatRevealError(err));
         return;
       }
@@ -429,12 +494,20 @@ export function SiteDetailPage() {
 
   const handleLivePriceCheck = async () => {
     if (liveChecking) return;
+    if (!authToken) {
+      appStore.openAuthGate("免费登录后即可实时直连官网核对最新报价", "register");
+      return;
+    }
     setLiveChecking(true);
     setLiveCheckErr("");
     try {
       const res = await fetchSiteLivePriceCheck(siteId);
       setLiveCheck(res);
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+        appStore.openAuthGate("免费登录后即可实时直连官网核对最新报价", "register");
+        return;
+      }
       setLiveCheckErr(err instanceof Error && err.message ? err.message : "实时核对失败，请稍后重试");
     } finally {
       setLiveChecking(false);
@@ -1256,17 +1329,30 @@ export function SiteDetailPage() {
                 算法透明与零加权声明 →
               </Link>
               <Link href="/sla" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
-                查看自营服务与企业开票说明 →
+                团队统一账单与开票说明 →
               </Link>
             </div>
-            <button
-              type="button"
-              onClick={() => appStore.openInquiryModal("enterprise", `site-self:${effectiveDomain}`)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              <Building2 className="h-3.5 w-3.5" />
-              预约企业对公采购与开票对接
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={buildSelfOpUrl(`https://${selfProfile.canonicalDomain}/`, "site_detail_fulfillment", {
+                  content: selfProfile.canonicalDomain,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <span>直达 {selfProfile.brand} 官网</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => appStore.openInquiryModal("enterprise", `site-self:${effectiveDomain}`)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
+              >
+                <Building2 className="h-3.5 w-3.5" />
+                预约团队开票对接
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -1303,6 +1389,12 @@ export function SiteDetailPage() {
                 const altHref = alt.siteToken
                   ? `/s/${encodeURIComponent(alt.siteToken)}`
                   : `/site/${encodeURIComponent(alt.domain)}`;
+                const altSelfProfile = resolveSelfOpProfile(alt.domain, alt.name, alt.isSelfOperated);
+                const altSelfUrl = altSelfProfile
+                  ? buildSelfOpUrl(`https://${altSelfProfile.canonicalDomain}/`, "steady_alt_card", {
+                      content: altSelfProfile.canonicalDomain,
+                    })
+                  : null;
                 return (
                   <div
                     key={alt.siteToken || alt.domain}
@@ -1362,16 +1454,29 @@ export function SiteDetailPage() {
                       </div>
                     </div>
 
-                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="text-slate-400 truncate">
                         {alt.modelSlug ? `参考模型：${alt.modelSlug}` : `核验级别：${alt.verifLevel}`}
                       </span>
-                      <Link
-                        href={altHref}
-                        className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        查看完整档案 →
-                      </Link>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {altSelfUrl && altSelfProfile && (
+                          <a
+                            href={altSelfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
+                          >
+                            <span>直达官网</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                        <Link
+                          href={altHref}
+                          className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          查看完整档案 →
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1384,8 +1489,23 @@ export function SiteDetailPage() {
       {/* L2 Crowdsourced Community Telemetry + L0 Cross-Check */}
       <SiteCommunityTelemetryCard domainParam={siteId} />
 
-      {/* P0-2 Private R2 Authenticated Web Snapshot Archive (Pro Perk) */}
-      <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
+      {/* P0-2 Private R2 Authenticated Web Snapshot Archive + Calm Membership Link */}
+      <div className="space-y-2">
+        <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
+        {!historyQ.data?.entitlement?.isSubscriber && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
+            <span className="text-slate-500 dark:text-slate-400">
+              重度开发者长期防暗涨/掉线：90 天历史走势、快照存档与 Vault 自动盯梢
+            </span>
+            <Link
+              href="/membership"
+              className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              ¥199/年 省心会员解锁 90 天走势与自动盯梢 →
+            </Link>
+          </div>
+        )}
+      </div>
 
       {/* Primary Beginner Onboarding Section (Default Expanded right below Hero Overview!) */}
       <section className="rounded-2xl border border-blue-200/80 bg-gradient-to-br from-blue-50/50 via-white to-white p-5 shadow-xs dark:border-blue-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
@@ -1533,7 +1653,7 @@ export function SiteDetailPage() {
                     <span className="truncate">{baseUrl}</span>
                     {showMaskUnlock && (
                       <span className="shrink-0 font-sans text-[10.5px] font-normal text-blue-600 dark:text-blue-400">
-                        （点复制自动解锁完整地址）
+                        {authToken ? "（点复制自动解锁完整地址）" : "（登录后点复制解锁完整地址）"}
                       </span>
                     )}
                   </div>
@@ -1841,6 +1961,19 @@ export function SiteDetailPage() {
             {historyQ.isLoading && <div className="py-8 text-center text-xs text-slate-400">加载历史走势与同行对比…</div>}
             {historyQ.data && (
               <>
+                {!historyQ.data.entitlement?.isSubscriber && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/55 px-4 py-2.5 text-xs dark:border-blue-900/60 dark:bg-blue-950/25">
+                    <span className="text-slate-700 dark:text-slate-200">
+                      需要追踪 90 天历史价格走势、长期防暗涨与 Vault 自动盯梢？（月耗 ¥200 以下轻量用户免费版即可）
+                    </span>
+                    <Link
+                      href="/membership"
+                      className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      ¥199/年 省心会员解锁 90 天走势与自动盯梢 →
+                    </Link>
+                  </div>
+                )}
                 <SiteHistoryCharts history={historyQ.data} />
 
                 <div>
@@ -1910,6 +2043,10 @@ export function SiteDetailPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (!authToken) {
+                    appStore.openAuthGate("免费登录后即可发布你的真实使用评价", "register");
+                    return;
+                  }
                   if (comment.trim().length >= 4) reviewMut.mutate();
                 }}
                 className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5 dark:border-slate-800 dark:bg-slate-950"
@@ -2343,28 +2480,28 @@ export function SiteDetailPage() {
             </span>
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                需要企业对公签约与增值税专票？
+                1–20 人研发团队 / 工作室需要统一账单与增值税专票？
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                当前站点暂未在平台登记增值税开票支持。可查看已登记支持开票的合规服务列表，或预约企业采购评估。
+                当前站点暂未登记增值税开票支持。月耗 ¥1,000–¥30,000 的外包与创业小团队可直接测算统一对公方案：一张专票入账 · 一个统一账单 · 主备通道不断线。
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/sla"
+              className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+            >
+              测算团队账单与开票方案 →
+            </Link>
             <button
               type="button"
               onClick={() => appStore.openInquiryModal("enterprise", `site-no-invoice:${effectiveDomain}`)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
             >
               <Building2 className="h-3.5 w-3.5" />
-              预约企业采购与开票评估
+              预约开票对接
             </button>
-            <Link
-              href="/?scene=enterprise"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:text-indigo-300"
-            >
-              查看企业合规可开票榜 →
-            </Link>
           </div>
         </section>
       )}
