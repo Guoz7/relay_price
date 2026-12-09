@@ -112,16 +112,10 @@ jobs:
           path: dist
           retention-days: 3
 
-      - name: Deploy dist/ to Cloudflare Pages (agentied.work)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Legacy V1 Pages deploy disabled (agentied.work runs v2)
         run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            npx --yes wrangler pages deploy dist --project-name=relay-price --branch=main --commit-dirty=true
-          else
-            echo "Cloudflare secrets not configured; skipping Pages deploy."
-          fi
+          echo "Skipping legacy V1 dist/ deploy to Cloudflare Pages project 'relay-price'."
+          echo "agentied.work is served by RelayPrice v2; keep data refresh only to avoid overwriting v2."
 
       - name: Push fresh URLs to IndexNow (Bing / cn.bing.com) & Baidu
         env:
