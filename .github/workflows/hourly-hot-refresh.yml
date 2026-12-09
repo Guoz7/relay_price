@@ -1,10 +1,8 @@
-name: Hourly Hot-Station Refresh (Legacy V1 - Paused)
+name: Hourly Hot-Station Refresh (RelayPrice V2)
 
 on:
-  # Legacy V1 static deploy disabled: agentied.work (Cloudflare Pages project `relay-price`)
-  # is now served by RelayPrice v2 (React + Hono Worker + Turnstile + strict auth gate).
-  # Re-enabling V1 `wrangler pages deploy dist --project-name=relay-price` would revert
-  # agentied.work back to V1 and break /api/v1/* + auth gate.
+  schedule:
+    - cron: "30 * * * *" # 每小时第 30 分钟刷新 Top 150 热门站价格并重建 V2 快照上线
   workflow_dispatch:
 
 permissions:
@@ -17,7 +15,7 @@ concurrency:
 jobs:
   hot-refresh-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -57,7 +55,52 @@ jobs:
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
         run: python tools/diff_gate.py --baseline-git-ref HEAD --strict
 
-      - name: Legacy V1 Pages deploy disabled (agentied.work runs v2)
+      - name: Setup Node.js for V2 build & Pages deploy
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "v2/package-lock.json"
+
+      - name: Install V2 workspace dependencies
+        working-directory: v2
+        run: npm ci
+
+      - name: Rebuild V2 SQLite replica & internal read-replica snapshots
         run: |
-          echo "Skipping legacy V1 dist/ deploy to Cloudflare Pages project 'relay-price'."
-          echo "agentied.work is served by RelayPrice v2; do not overwrite with V1 static dist/."
+          rm -f /tmp/v2_hourly.sqlite /tmp/v2_hourly.sqlite-wal /tmp/v2_hourly.sqlite-shm
+          python tools/ingest_d1.py --sqlite /tmp/v2_hourly.sqlite
+          python v2/scripts/build_snapshots.py \
+            --db-path /tmp/v2_hourly.sqlite \
+            --ad-slots data/ad_slots.json \
+            --out-dir v2/apps/web/public/_internal_snap
+
+      - name: Build V2 web bundle & Worker _worker.js
+        working-directory: v2
+        run: |
+          npm run build:web
+          ./node_modules/.bin/esbuild apps/worker/src/index.ts \
+            --bundle \
+            --format=esm \
+            --target=es2022 \
+            --platform=neutral \
+            --main-fields=module,main \
+            --conditions=workerd,worker,browser \
+            --external:node:* \
+            --external:cloudflare:* \
+            --outfile=apps/web/dist/_worker.js
+
+      - name: Deploy V2 bundle & fresh snapshots to Cloudflare Pages (dual projects)
+        working-directory: v2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not configured; skipping deploy."
+            exit 0
+          fi
+          cp wrangler.pages.jsonc wrangler.jsonc
+          trap 'rm -f wrangler.jsonc' EXIT
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price --branch=main --no-bundle --commit-dirty=true
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price-v2 --branch=main --no-bundle --commit-dirty=true

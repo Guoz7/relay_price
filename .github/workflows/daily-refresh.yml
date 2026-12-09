@@ -168,6 +168,16 @@ jobs:
           npx wrangler pages deploy apps/web/dist --project-name=relay-price --branch=main --no-bundle --commit-dirty=true
           npx wrangler pages deploy apps/web/dist --project-name=relay-price-v2 --branch=main --no-bundle --commit-dirty=true
 
+      - name: Sync changed station prices to remote D1 (delta only, non-fatal)
+        env:
+          INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+        run: |
+          if [ -z "$INGEST_SECRET" ]; then
+            echo "INGEST_SECRET not configured; skipping remote D1 delta sync (Pages _internal_snap is already live)."
+            exit 0
+          fi
+          python tools/ingest_d1.py --remote-url https://agentied.work --secret "$INGEST_SECRET" || true
+
       - name: Push fresh URLs to IndexNow (Bing / cn.bing.com) & Baidu
         env:
           BAIDU_PUSH_TOKEN: ${{ secrets.BAIDU_PUSH_TOKEN }}

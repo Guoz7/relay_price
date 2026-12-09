@@ -791,4 +791,135 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       hiddenPricePoints: 0,
     });
   });
+
+  it("4) /live-price-check enforces auth, blocks unknown/private hosts, reconciles untouched 7.3 + quota x100 display, and caches 60s", async () => {
+    const { env, freeToken } = await buildEnv(makeQuotaExceededDb());
+    const cookie = await mintSessionCookie(env);
+
+    // 401 unauthenticated
+    const unauthRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/healthy-relay.example/live-price-check", {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Cookie: cookie,
+          "Sec-Fetch-Site": "same-origin",
+        },
+      }),
+      env,
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // 400 private host SSRF guard
+    const ssrfRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/127.0.0.1/live-price-check", {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Cookie: cookie,
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Auth": freeToken,
+        },
+      }),
+      env,
+    );
+    expect(ssrfRes.status).toBe(400);
+
+    // Mock upstream VSLLM-like response (price=7.3 untouched default + CUSTOM ¥ + fx=1 + model_plaza_quota_display=true)
+    const origFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchCalls++;
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/status")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              price: 7.3,
+              usd_exchange_rate: 1,
+              quota_display_type: "CUSTOM",
+              custom_currency_symbol: "¥",
+              custom_currency_exchange_rate: 1,
+              model_plaza_quota_display: true,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          group_ratio: { default: 2 },
+          data: [
+            {
+              model_name: "gemini-4-carbon",
+              quota_type: 1,
+              model_price: 0.001,
+              enable_groups: ["default"],
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    try {
+      const liveRes = await app.fetch(
+        new Request("https://agentied.work/api/v1/sites/healthy-relay.example/live-price-check", {
+          headers: {
+            "User-Agent": BROWSER_UA,
+            Cookie: cookie,
+            "Sec-Fetch-Site": "same-origin",
+            "X-RP-Auth": freeToken,
+          },
+        }),
+        env,
+      );
+      expect(liveRes.status).toBe(200);
+      expect(liveRes.headers.get("cache-control")).toBe("private, no-store");
+      const json = (await liveRes.json()) as {
+        ok: boolean;
+        cached: boolean;
+        reachable: boolean;
+        wafBlocked: boolean;
+        live: {
+          declaredPrice: number | null;
+          effectiveTopupPrice: number | null;
+          topupAdjustedFrom73: boolean;
+          modelPlazaQuotaDisplay: boolean;
+          samples: Array<{ model: string; callCny: number | null; quotaDisplayText: string | null }>;
+        };
+      };
+      expect(json.ok).toBe(true);
+      expect(json.cached).toBe(false);
+      expect(json.reachable).toBe(true);
+      expect(json.wafBlocked).toBe(false);
+      expect(json.live.declaredPrice).toBe(7.3);
+      expect(json.live.effectiveTopupPrice).toBe(1);
+      expect(json.live.topupAdjustedFrom73).toBe(true);
+      expect(json.live.modelPlazaQuotaDisplay).toBe(true);
+      expect(json.live.samples[0]).toMatchObject({
+        model: "gemini-4-carbon",
+        callCny: 0.002,
+        quotaDisplayText: "0.2 配额/次",
+      });
+      expect(fetchCalls).toBe(2);
+
+      // Second call within 60s hits KV cache (zero extra upstream fetches!)
+      const cachedRes = await app.fetch(
+        new Request("https://agentied.work/api/v1/sites/healthy-relay.example/live-price-check", {
+          headers: {
+            "User-Agent": BROWSER_UA,
+            Cookie: cookie,
+            "Sec-Fetch-Site": "same-origin",
+            "X-RP-Auth": freeToken,
+          },
+        }),
+        env,
+      );
+      expect(cachedRes.status).toBe(200);
+      const cachedJson = (await cachedRes.json()) as { cached: boolean };
+      expect(cachedJson.cached).toBe(true);
+      expect(fetchCalls).toBe(2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

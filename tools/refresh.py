@@ -838,7 +838,8 @@ def _slim_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
     html_mod = __import__("html")
     keep = (
         "system_name", "price", "usd_exchange_rate", "quota_per_unit", "quota_display_type",
-        "display_in_currency", "custom_currency_symbol", "custom_currency_exchange_rate", "version",
+        "display_in_currency", "custom_currency_symbol", "custom_currency_exchange_rate",
+        "model_plaza_quota_display", "version",
         "linuxdo_oauth", "github_oauth", "telegram_oauth", "email_verification", "turnstile_check",
         "top_up_link", "server_address", "docs_link",
         # public site settings (read-only, never user/admin secrets)

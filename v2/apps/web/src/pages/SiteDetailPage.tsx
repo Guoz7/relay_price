@@ -7,7 +7,9 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  Info,
   MessageSquare,
+  RefreshCw,
   Scale,
   Search,
   ShieldAlert,
@@ -31,6 +33,7 @@ import {
   ApiError,
   fetchSiteDetail,
   fetchSiteHistory,
+  fetchSiteLivePriceCheck,
   fetchSiteQuotes,
   fetchSiteReviews,
   getCachedReveal,
@@ -38,6 +41,7 @@ import {
   postSiteReview,
   revealSite,
   type RevealSiteResponse,
+  type SiteLivePriceCheckResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { SiteCommunityTelemetryCard } from "../components/SiteCommunityTelemetryCard";
@@ -145,6 +149,9 @@ export function SiteDetailPage() {
   );
   const [revealing, setRevealing] = useState(false);
   const [revealErr, setRevealErr] = useState("");
+  const [liveCheck, setLiveCheck] = useState<SiteLivePriceCheckResponse | null>(null);
+  const [liveChecking, setLiveChecking] = useState(false);
+  const [liveCheckErr, setLiveCheckErr] = useState("");
 
   // Review form state
   const [rating, setRating] = useState(5);
@@ -163,6 +170,8 @@ export function SiteDetailPage() {
     setSelectedGroupName(null);
     setQPage(1);
     setRevealErr("");
+    setLiveCheck(null);
+    setLiveCheckErr("");
     setRevealed(
       (stationToken ? getCachedReveal(stationToken) : null) ||
         (rawParam ? getCachedReveal(rawParam) : null),
@@ -362,6 +371,26 @@ export function SiteDetailPage() {
     setTimeout(() => setCopiedIdx(null), 1600);
   };
 
+  const handleLivePriceCheck = async () => {
+    if (liveChecking) return;
+    setLiveChecking(true);
+    setLiveCheckErr("");
+    try {
+      const res = await fetchSiteLivePriceCheck(siteId);
+      setLiveCheck(res);
+    } catch (err) {
+      setLiveCheckErr(err instanceof Error && err.message ? err.message : "实时核对失败，请稍后重试");
+    } finally {
+      setLiveChecking(false);
+    }
+  };
+
+  const fetchedAgeHours = (() => {
+    const ts = Date.parse(station.fetchedAt || "");
+    return Number.isFinite(ts) ? (Date.now() - ts) / 3_600_000 : null;
+  })();
+  const isStaleSnapshot = fetchedAgeHours !== null && fetchedAgeHours > 48;
+
   const totalChecks = recentHealthDays.reduce((s, d) => s + d.checksTotal, 0);
   const okChecks = recentHealthDays.reduce((s, d) => s + d.checksOk, 0);
   const strip = (station.hbStrip || "............").slice(-12).padStart(12, ".");
@@ -485,8 +514,22 @@ export function SiteDetailPage() {
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>收录 {station.modelCount} 款模型</span>
               <span>· {station.groupCount} 个分组</span>
-              {station.topupPrice != null && <span>· 表内价格已按实付人民币折算（充值比例 ¥{station.topupPrice}）</span>}
-              <span>· {formatRelativeTime(station.fetchedAt)}</span>
+              {station.topupPrice != null && (
+                <span title={station.topupNote || undefined}>
+                  · 按实付人民币折算（比例 ¥{station.topupPrice}
+                  {station.topupNote && station.topupNote.includes("未改") ? " · 1:1 账面" : ""}）
+                </span>
+              )}
+              <span>· 快照更新 {formatRelativeTime(station.fetchedAt)}</span>
+              {isStaleSnapshot ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                  快照超 48h · 建议点下方实时核对
+                </span>
+              ) : fetchedAgeHours !== null && fetchedAgeHours <= 24 ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  24h 内已更新
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1139,6 +1182,27 @@ export function SiteDetailPage() {
         {/* Tab 1: Paginated Model Quote Table */}
         {tab === "quotes" && (
           <div className="p-4">
+            {(bil.modelPlazaQuotaDisplay ||
+              (station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote)) ||
+              isStaleSnapshot) && (
+              <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-0.5 leading-relaxed">
+                  {bil.modelPlazaQuotaDisplay && (
+                    <div className="font-semibold">
+                      原站已开启「配额 (×100)」显示模式（例如原站显示 0.2 配额/次 = 0.002 站内账面单位/次），下表已统一折算为人民币单价。
+                    </div>
+                  )}
+                  {station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote) && (
+                    <div>计价口径说明：{station.topupNote}</div>
+                  )}
+                  {isStaleSnapshot && (
+                    <div>当前快照距今已超 48 小时，点击右侧「实时核对官网最新价」可秒级直连该站公开接口复核最新价格。</div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
@@ -1167,12 +1231,86 @@ export function SiteDetailPage() {
                   <option value="caveat">低价 / 特惠分组</option>
                 </select>
               </div>
-              {quotesQ.data && (
-                <span className="text-xs text-slate-500 tnum">
-                  共 {quotesQ.data.pagination.total} 条报价 · 第 {quotesQ.data.pagination.page}/{quotesQ.data.pagination.totalPages} 页
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={liveChecking}
+                  onClick={() => void handleLivePriceCheck()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${liveChecking ? "animate-spin" : ""}`} />
+                  {liveChecking ? "直连官网核对中…" : "实时核对官网最新价"}
+                </button>
+                {quotesQ.data && (
+                  <span className="text-xs text-slate-500 tnum">
+                    共 {quotesQ.data.pagination.total} 条报价 · 第 {quotesQ.data.pagination.page}/{quotesQ.data.pagination.totalPages} 页
+                  </span>
+                )}
+              </div>
             </div>
+
+            {liveCheckErr && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                实时核对未完成：{liveCheckErr}
+              </div>
+            )}
+
+            {liveCheck && (
+              <div
+                className={`mb-3 rounded-xl border p-3.5 text-xs ${
+                  liveCheck.wafBlocked || !liveCheck.reachable
+                    ? "border-amber-200 bg-amber-50/75 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200"
+                    : liveCheck.hasDrift
+                      ? "border-rose-200 bg-rose-50/75 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
+                      : "border-emerald-200 bg-emerald-50/75 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                  <span>{liveCheck.summary}</span>
+                  <span className="font-mono text-[11px] font-normal opacity-80">
+                    核对时间 {formatRelativeTime(liveCheck.checkedAt)}
+                    {liveCheck.cached ? "（60s 内缓存）" : "（刚刚直连）"}
+                  </span>
+                </div>
+                {liveCheck.reachable && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] opacity-90 tnum">
+                    <span>实时公开模型：{liveCheck.live.modelCount ?? "—"} 款</span>
+                    <span>
+                      折算比例：¥{liveCheck.live.effectiveTopupPrice ?? "—"}
+                      {liveCheck.live.topupAdjustedFrom73 ? "（已修正未改默认 7.3 → 1:1 账面）" : ""}
+                    </span>
+                    {liveCheck.live.modelPlazaQuotaDisplay && (
+                      <span className="font-bold">原站开启「配额 (×100)」显示</span>
+                    )}
+                  </div>
+                )}
+                {liveCheck.live.samples.length > 0 && (
+                  <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3 tnum">
+                    {liveCheck.live.samples.map((s) => (
+                      <div
+                        key={`${s.model}-${s.group}`}
+                        className="rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-200"
+                      >
+                        <div className="truncate font-mono font-bold">{s.model}</div>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <span className="text-slate-500">
+                            {s.group} ×{s.groupRatio}
+                          </span>
+                          <span className="font-bold text-rose-700 dark:text-rose-400">
+                            {s.kind === "call"
+                              ? `${fmtMoney(s.callCny)}/次`
+                              : `${fmtMoney(s.inputCny)} / ${fmtMoney(s.outputCny)}`}
+                          </span>
+                        </div>
+                        {s.quotaDisplayText && (
+                          <div className="text-[10px] text-slate-400">原站显示：{s.quotaDisplayText}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs tnum">

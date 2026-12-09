@@ -528,6 +528,8 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 "quotaExpireDays": st.get("quota_expire_days"),
                 "refundPolicy": biz.get("refund_policy"),
                 "transferEnabled": bool(st.get("transfer_enabled")),
+                "modelPlazaQuotaDisplay": bool(st.get("model_plaza_quota_display") or raw_st.get("model_plaza_quota_display")),
+                "quotaDisplayType": st.get("quota_display_type") or raw_st.get("quota_display_type"),
                 "shopUrls": [str(u)[:160] for u in (st_contact.get("shop_urls") or [])[:3]],
             },
             "capabilities": {

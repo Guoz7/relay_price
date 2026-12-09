@@ -436,6 +436,31 @@ FAMILY_LABELS = {
 }
 
 
+def _is_untouched_default_73_on_cny_1to1(status: dict[str, Any], price_val: float) -> bool:
+    """Detect New API's factory-default Epay `price=7.3` left untouched on stations that
+    explicitly configured their own display currency to 1:1 RMB (`CNY` with `usd_exchange_rate=1`,
+    or `CUSTOM` `¥`/`￥` with `custom_currency_exchange_rate=1` and `usd_exchange_rate=1`).
+    Never overrides stations with a manually verified real-topup bill (`verified_topup_cny=True`)
+    or stations with active Epay online top-up (`enable_online_topup=True`).
+    """
+    if status.get("verified_topup_cny"):
+        return False
+    if abs(price_val - 7.3) > 1e-6:
+        return False
+    if status.get("enable_online_topup") is True:
+        return False
+    qdt = str(status.get("quota_display_type") or "").strip().upper()
+    fx = _num(status.get("usd_exchange_rate"))
+    if qdt == "CNY" and fx is not None and abs(fx - 1.0) < 1e-6:
+        return True
+    if qdt == "CUSTOM":
+        sym = str(status.get("custom_currency_symbol") or "").strip()
+        ccr = _num(status.get("custom_currency_exchange_rate"))
+        if sym in ("¥", "￥") and fx is not None and abs(fx - 1.0) < 1e-6 and ccr is not None and abs(ccr - 1.0) < 1e-6:
+            return True
+    return False
+
+
 def topup_price(status: dict[str, Any] | None) -> tuple[float | None, str]:
     """Return (CNY per USD quota, note)."""
     if not isinstance(status, dict):
@@ -451,6 +476,13 @@ def topup_price(status: dict[str, Any] | None) -> tuple[float | None, str]:
     p = float(p)
     if p < PRICE_MIN_PLAUSIBLE or p > PRICE_MAX_PLAUSIBLE:
         return None, f"充值比例异常（{p:g}），不换算"
+    quota_disp = bool(status.get("model_plaza_quota_display"))
+    if _is_untouched_default_73_on_cny_1to1(status, p):
+        if quota_disp:
+            return 1.0, "原站按配额(×100)·1:1 人民币账面显示（接口默认 7.3 未改，实付请以发卡/套餐页为准）"
+        return 1.0, "原站按 1:1 人民币标价（接口默认 7.3 未改，实付请以充值/发卡页为准）"
+    if quota_disp:
+        return p, f"¥{p:g} = $1 额度（原站模型广场按配额×100显示）"
     return p, f"¥{p:g} = $1 额度"
 
 
@@ -934,7 +966,7 @@ def station_billing_meta(domain: str, status: dict[str, Any] | None, price: floa
         "register_enabled", "self_use_mode_enabled", "demo_site_enabled",
         "quota_expire_enabled", "mainland_ip_block", "transfer_enabled",
         "unsubscribe_enabled", "token_fallback_enabled", "auto_groups_enabled",
-        "log_model_mapping_visible", "log_error_visible",
+        "log_model_mapping_visible", "log_error_visible", "model_plaza_quota_display",
     ):
         b = _opt_bool(st, k)
         if b is not None:

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { ReviewCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
-import { type Env, safeJsonParse } from "../env.js";
+import { type Env, isPrivateHost, safeJsonParse } from "../env.js";
 import { authRequiredJson, encodeSiteToken, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
 import {
   type CoreSnapshot,
@@ -887,4 +887,343 @@ siteRoutes.post("/sites/:domain/reviews", async (c) => {
     .run();
 
   return c.json({ ok: true, createdAt: nowIso }, 201);
+});
+
+interface LivePriceSample {
+  model: string;
+  kind: "token" | "call";
+  group: string;
+  groupRatio: number;
+  inputCny: number | null;
+  outputCny: number | null;
+  callCny: number | null;
+  quotaDisplayText: string | null;
+}
+
+interface LivePriceCheckResponse {
+  ok: true;
+  domain: string;
+  checkedAt: string;
+  cached: boolean;
+  reachable: boolean;
+  wafBlocked: boolean;
+  statusHttp: number | null;
+  pricingHttp: number | null;
+  live: {
+    declaredPrice: number | null;
+    effectiveTopupPrice: number | null;
+    topupAdjustedFrom73: boolean;
+    modelPlazaQuotaDisplay: boolean;
+    quotaDisplayType: string | null;
+    customCurrencySymbol: string | null;
+    usdExchangeRate: number | null;
+    modelCount: number | null;
+    samples: LivePriceSample[];
+  };
+  snapshot: {
+    fetchedAt: string | null;
+    topupPrice: number | null;
+    modelCount: number;
+  };
+  hasDrift: boolean;
+  summary: string;
+}
+
+function resolveLiveTopupPrice(st: Record<string, unknown>): {
+  declaredPrice: number | null;
+  effectiveTopupPrice: number | null;
+  topupAdjustedFrom73: boolean;
+  modelPlazaQuotaDisplay: boolean;
+  quotaDisplayType: string | null;
+  customCurrencySymbol: string | null;
+  usdExchangeRate: number | null;
+} {
+  const rawPrice = Number(st.price);
+  const declaredPrice = Number.isFinite(rawPrice) && rawPrice > 0 && rawPrice <= 100 ? rawPrice : null;
+  const rawFx = Number(st.usd_exchange_rate);
+  const usdExchangeRate = Number.isFinite(rawFx) && rawFx > 0 ? rawFx : null;
+  const qdt = typeof st.quota_display_type === "string" && st.quota_display_type.trim()
+    ? st.quota_display_type.trim().toUpperCase()
+    : null;
+  const sym = typeof st.custom_currency_symbol === "string" && st.custom_currency_symbol.trim()
+    ? st.custom_currency_symbol.trim().slice(0, 4)
+    : null;
+  const rawCcr = Number(st.custom_currency_exchange_rate);
+  const ccr = Number.isFinite(rawCcr) && rawCcr > 0 ? rawCcr : null;
+  const modelPlazaQuotaDisplay = Boolean(st.model_plaza_quota_display);
+  const enableOnlineTopup = st.enable_online_topup === true;
+
+  let effectiveTopupPrice = declaredPrice;
+  let topupAdjustedFrom73 = false;
+  if (declaredPrice !== null && Math.abs(declaredPrice - 7.3) < 1e-6 && !enableOnlineTopup) {
+    const isCny1to1 = qdt === "CNY" && usdExchangeRate !== null && Math.abs(usdExchangeRate - 1) < 1e-6;
+    const isCustomCny1to1 =
+      qdt === "CUSTOM" &&
+      (sym === "¥" || sym === "￥") &&
+      usdExchangeRate !== null &&
+      Math.abs(usdExchangeRate - 1) < 1e-6 &&
+      ccr !== null &&
+      Math.abs(ccr - 1) < 1e-6;
+    if (isCny1to1 || isCustomCny1to1) {
+      effectiveTopupPrice = 1;
+      topupAdjustedFrom73 = true;
+    }
+  }
+  return {
+    declaredPrice,
+    effectiveTopupPrice,
+    topupAdjustedFrom73,
+    modelPlazaQuotaDisplay,
+    quotaDisplayType: qdt,
+    customCurrencySymbol: sym,
+    usdExchangeRate,
+  };
+}
+
+function roundPrice(v: number | null): number | null {
+  if (v == null || !Number.isFinite(v)) return null;
+  return Math.round(v * 1_000_000) / 1_000_000;
+}
+
+function looksLikeWafHtml(status: number | null, text: string): boolean {
+  if (status !== 403 && status !== 503 && status !== 429) return false;
+  return /cloudflare|just a moment|cf-browser-verification|attention required|ddos-guard|captcha/i.test(text);
+}
+
+/**
+ * On-demand live pricing verification against an allowlisted station's public GET /api/status + /api/pricing.
+ * Strictly auth-gated, SSRF-protected (only indexed public stations), and KV-cached for 60s per domain.
+ */
+siteRoutes.get("/sites/:domain/live-price-check", async (c) => {
+  if (!(await isAuthenticatedUser(c))) {
+    return authRequiredJson(c, "实时核对官网最新价格需先登录账号");
+  }
+  const dom = await resolveDomainParam(c.req.param("domain"), c.env);
+  if (!dom || isPrivateHost(dom)) {
+    c.header("Cache-Control", "private, no-store");
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
+  }
+
+  const snapSt = await getSnapshotStationByDomain(c.env, dom);
+  let snapFetchedAt = snapSt?.fetchedAt ?? null;
+  let snapTopupPrice = snapSt?.topupPrice ?? null;
+  let snapModelCount = snapSt?.modelCount ?? 0;
+
+  if (!snapSt) {
+    try {
+      const row = await c.env.DB.prepare(
+        "SELECT fetched_at, topup_price, model_count FROM stations WHERE domain = ? LIMIT 1",
+      )
+        .bind(dom)
+        .first<{ fetched_at: string | null; topup_price: number | null; model_count: number }>();
+      if (!row) {
+        return c.json({ ok: false, error: "station_not_found" }, 404);
+      }
+      snapFetchedAt = row.fetched_at;
+      snapTopupPrice = row.topup_price;
+      snapModelCount = row.model_count || 0;
+    } catch (err) {
+      if (isD1QuotaError(err)) {
+        return c.json({ ok: false, error: "station_not_found" }, 404);
+      }
+      throw err;
+    }
+  }
+
+  c.header("Cache-Control", "private, no-store");
+  const cacheKey = `live:price:v1:${dom}`;
+  if (c.env.AUTH_KV) {
+    const hit = await c.env.AUTH_KV.get<LivePriceCheckResponse>(cacheKey, "json").catch(() => null);
+    if (hit && hit.ok) {
+      return c.json({ ...hit, domain: maskDomain(dom), cached: true });
+    }
+  }
+
+  const fetchWithTimeout = async (url: string, ms = 5500): Promise<{ status: number | null; text: string }> => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), ms);
+    try {
+      const resp = await fetch(url, {
+        method: "GET",
+        redirect: "follow",
+        signal: ac.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; RelayPrice-LiveCheck/2.0)",
+          Accept: "application/json, text/plain, */*",
+        },
+      });
+      const text = await resp.text();
+      return { status: resp.status, text: text.slice(0, 1_500_000) };
+    } catch {
+      return { status: null, text: "" };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const stResp = await fetchWithTimeout(`https://${dom}/api/status`);
+  let wafBlocked = looksLikeWafHtml(stResp.status, stResp.text);
+  let prResp: { status: number | null; text: string } = { status: null, text: "" };
+  if (!wafBlocked) {
+    prResp = await fetchWithTimeout(`https://${dom}/api/pricing`);
+    if (looksLikeWafHtml(prResp.status, prResp.text)) {
+      wafBlocked = true;
+    }
+  }
+
+  let stObj: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(stResp.text) as Record<string, unknown>;
+    if (parsed && typeof parsed.data === "object" && parsed.data && !Array.isArray(parsed.data)) {
+      stObj = parsed.data as Record<string, unknown>;
+    } else if (parsed && typeof parsed === "object") {
+      stObj = parsed;
+    }
+  } catch {
+    // non-json status
+  }
+
+  const topupInfo = resolveLiveTopupPrice(stObj);
+  let liveModelCount: number | null = null;
+  const samples: LivePriceSample[] = [];
+
+  try {
+    const prObj = JSON.parse(prResp.text) as Record<string, unknown>;
+    const list = Array.isArray(prObj?.data) ? (prObj.data as Array<Record<string, unknown>>) : [];
+    const groupRatio =
+      prObj?.group_ratio && typeof prObj.group_ratio === "object" && !Array.isArray(prObj.group_ratio)
+        ? (prObj.group_ratio as Record<string, unknown>)
+        : {};
+    if (list.length > 0) {
+      liveModelCount = list.length;
+      const priorityRe = /^(claude-sonnet|claude-opus|gpt-6|gpt-5|deepseek-v4|gemini-4|gemini-3)/i;
+      const sorted = [...list].sort((a, b) => {
+        const na = String(a.model_name || "");
+        const nb = String(b.model_name || "");
+        const pa = priorityRe.test(na) ? 0 : 1;
+        const pb = priorityRe.test(nb) ? 0 : 1;
+        return pa - pb || na.localeCompare(nb);
+      });
+      const rate = topupInfo.effectiveTopupPrice ?? 1;
+      const quotaScale =
+        topupInfo.quotaDisplayType === "CUSTOM"
+          ? (Number(stObj.custom_currency_exchange_rate) || 1) * 100
+          : topupInfo.quotaDisplayType === "CNY"
+            ? (topupInfo.usdExchangeRate || 1) * 100
+            : 100;
+
+      for (const m of sorted) {
+        if (samples.length >= 6) break;
+        const modelName = String(m.model_name || "").trim();
+        if (!modelName) continue;
+        const groups = Array.isArray(m.enable_groups) ? (m.enable_groups as string[]) : [];
+        const pickGroup = groups.includes("default") ? "default" : groups[0] || "default";
+        const grRaw = Number(groupRatio[pickGroup]);
+        const gr = Number.isFinite(grRaw) && grRaw >= 0 ? grRaw : 1;
+        const qt = Number(m.quota_type);
+        if (qt === 1) {
+          const mp = Number(m.model_price);
+          if (!Number.isFinite(mp)) continue;
+          const basePerCall = mp * gr;
+          const callCny = roundPrice(basePerCall * rate);
+          const qDisp = topupInfo.modelPlazaQuotaDisplay
+            ? `${Number((basePerCall * quotaScale).toFixed(4))} 配额/次`
+            : null;
+          samples.push({
+            model: modelName,
+            kind: "call",
+            group: pickGroup,
+            groupRatio: gr,
+            inputCny: null,
+            outputCny: null,
+            callCny,
+            quotaDisplayText: qDisp,
+          });
+        } else {
+          const mr = Number(m.model_ratio);
+          const cr = Number(m.completion_ratio);
+          if (!Number.isFinite(mr) || mr < 0) continue;
+          const inBase = mr * 2 * gr;
+          const outBase = inBase * (Number.isFinite(cr) && cr > 0 ? cr : 1);
+          const qDisp = topupInfo.modelPlazaQuotaDisplay
+            ? `${Number((inBase * quotaScale).toFixed(4))} 配额/1M`
+            : null;
+          samples.push({
+            model: modelName,
+            kind: "token",
+            group: pickGroup,
+            groupRatio: gr,
+            inputCny: roundPrice(inBase * rate),
+            outputCny: roundPrice(outBase * rate),
+            callCny: null,
+            quotaDisplayText: qDisp,
+          });
+        }
+      }
+    }
+  } catch {
+    // non-json pricing
+  }
+
+  const reachable = !wafBlocked && (stResp.status === 200 || prResp.status === 200);
+  const topupDrift =
+    topupInfo.effectiveTopupPrice !== null &&
+    snapTopupPrice !== null &&
+    Math.abs(topupInfo.effectiveTopupPrice - snapTopupPrice) > 0.05;
+  const modelCountDrift =
+    liveModelCount !== null && snapModelCount > 0 && Math.abs(liveModelCount - snapModelCount) >= Math.max(5, Math.round(snapModelCount * 0.15));
+  const hasDrift = reachable && (topupDrift || modelCountDrift);
+
+  let summary = "官网实时接口可访问，核心口径与本站快照一致";
+  if (wafBlocked) {
+    summary = "官网当前开启了人机校验/WAF 防护（403），无法免登录拉取，请点击「站内开窗登录」直接核对官网页面。";
+  } else if (!reachable) {
+    summary = `官网公开接口暂不可达（status=${stResp.status ?? "超时"}, pricing=${prResp.status ?? "超时"}），充值前建议先开窗实测。`;
+  } else if (hasDrift) {
+    const parts: string[] = [];
+    if (topupDrift) {
+      parts.push(`充值折算口径变动（快照 ¥${snapTopupPrice} → 实时 ¥${topupInfo.effectiveTopupPrice}）`);
+    }
+    if (modelCountDrift) {
+      parts.push(`公开模型数变动（快照 ${snapModelCount} → 实时 ${liveModelCount}）`);
+    }
+    summary = `检测到官网最新数据与快照存在差异：${parts.join("；")}，请以下方实时返回或官网为准。`;
+  } else if (topupInfo.modelPlazaQuotaDisplay) {
+    summary = "实时核对一致；该站模型广场已开启「配额 (×100)」显示模式，下表已换算为人民币单价。";
+  }
+
+  const result: LivePriceCheckResponse = {
+    ok: true,
+    domain: maskDomain(dom),
+    checkedAt: new Date().toISOString(),
+    cached: false,
+    reachable,
+    wafBlocked,
+    statusHttp: stResp.status,
+    pricingHttp: prResp.status,
+    live: {
+      ...topupInfo,
+      modelCount: liveModelCount,
+      samples,
+    },
+    snapshot: {
+      fetchedAt: snapFetchedAt,
+      topupPrice: snapTopupPrice,
+      modelCount: snapModelCount,
+    },
+    hasDrift,
+    summary,
+  };
+
+  if (c.env.AUTH_KV) {
+    await c.env.AUTH_KV.put(cacheKey, JSON.stringify(result), { expirationTtl: 60 }).catch(() => undefined);
+  }
+  return c.json(result);
 });

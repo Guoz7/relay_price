@@ -321,6 +321,52 @@ export function fetchSiteShots(domain: string) {
   return fetchJson<SiteShotsResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/shots`);
 }
 
+export interface SiteLivePriceSample {
+  model: string;
+  kind: "token" | "call";
+  group: string;
+  groupRatio: number;
+  inputCny: number | null;
+  outputCny: number | null;
+  callCny: number | null;
+  quotaDisplayText: string | null;
+}
+
+export interface SiteLivePriceCheckResponse {
+  ok: true;
+  domain: string;
+  checkedAt: string;
+  cached: boolean;
+  reachable: boolean;
+  wafBlocked: boolean;
+  statusHttp: number | null;
+  pricingHttp: number | null;
+  live: {
+    declaredPrice: number | null;
+    effectiveTopupPrice: number | null;
+    topupAdjustedFrom73: boolean;
+    modelPlazaQuotaDisplay: boolean;
+    quotaDisplayType: string | null;
+    customCurrencySymbol: string | null;
+    usdExchangeRate: number | null;
+    modelCount: number | null;
+    samples: SiteLivePriceSample[];
+  };
+  snapshot: {
+    fetchedAt: string | null;
+    topupPrice: number | null;
+    modelCount: number;
+  };
+  hasDrift: boolean;
+  summary: string;
+}
+
+export function fetchSiteLivePriceCheck(domain: string) {
+  return fetchJson<SiteLivePriceCheckResponse>(
+    `${API_BASE}/sites/${encodeURIComponent(domain)}/live-price-check`,
+  );
+}
+
 export interface AdminShotUploadResponse {
   ok: true;
   id: string;
