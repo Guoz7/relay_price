@@ -470,5 +470,35 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
       env,
     );
     expect(inqPatch.status).toBe(200);
+
+    // Enterprise B2B procurement & VAT invoice inquiry
+    const entPost = await app.fetch(
+      new Request("https://agentied.work/api/v1/inquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "1.2.3.5" },
+        body: JSON.stringify({
+          kind: "enterprise",
+          contact: "cfo@enterprise.cn",
+          organization: "某科技集团",
+          budget: "¥10万–50万/月",
+          invoiceType: "增值税专用发票（专票）",
+          message: "需要签署对公采购合同并开具专票，采购 Claude + DeepSeek 高并发通道",
+        }),
+      }),
+      env,
+    );
+    expect(entPost.status).toBe(201);
+    const entList = await app.fetch(
+      new Request("https://agentied.work/api/v1/admin/inquiries", {
+        headers: { Authorization: "Bearer test-admin-secret-999" },
+      }),
+      env,
+    );
+    const entJson = (await entList.json()) as {
+      items: Array<{ kind: string; budget?: string; invoiceType?: string }>;
+    };
+    const entItem = entJson.items.find((i) => i.kind === "enterprise");
+    expect(entItem?.budget).toBe("¥10万–50万/月");
+    expect(entItem?.invoiceType).toBe("增值税专用发票（专票）");
   });
 });

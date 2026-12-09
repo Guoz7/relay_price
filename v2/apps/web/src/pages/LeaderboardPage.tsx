@@ -1452,6 +1452,13 @@ export function LeaderboardPage() {
                   </td>
                 </tr>
               )}
+              {!isLoading && !isError && data?.priceShield && (
+                <tr className="bg-slate-50/40 dark:bg-slate-950/30">
+                  <td colSpan={7} className="px-4 py-2">
+                    <PriceShieldBanner priceShield={data.priceShield} compact contextLabel={`leaderboard:${tier}`} />
+                  </td>
+                </tr>
+              )}
               {!isError && data?.rows.map((row) => {
                 const siteId = row.siteToken || row.domain;
                 const displayDomain = row.domainMasked || row.domain;
@@ -1698,13 +1705,6 @@ export function LeaderboardPage() {
             </tbody>
           </table>
         </div>
-
-        {/* Market Stability Price Shield Banner */}
-        {data?.priceShield && (
-          <div className="border-t border-slate-100 p-3.5 dark:border-slate-800">
-            <PriceShieldBanner priceShield={data.priceShield} compact contextLabel={`leaderboard:${tier}`} />
-          </div>
-        )}
 
         {/* Pagination */}
         {data && (

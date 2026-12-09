@@ -616,6 +616,24 @@ export function AdvertisePage() {
                 </div>
               )}
 
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/65 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="text-[12.5px] font-bold text-emerald-950 dark:text-emerald-100">
+                  企业与团队采购对接 · 支持对公开票
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-emerald-900/80 dark:text-emerald-200/85">
+                  面向研发团队、AI 工作室与中小微企业：支持国内合规主体签约、对公转账及开具增值税普票/专票（月消耗 ¥2,000 起即可对接），兼顾高稳渠道性价比与企业财务入账需求。
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => appStore.openInquiryModal("enterprise", "advertise")}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-emerald-700"
+                  >
+                    提交企业采购 / 开票需求
+                  </button>
+                </div>
+              </div>
+
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div className="text-[12px] font-bold text-slate-900 dark:text-white">
                   专业订阅 & 市场稳定白名单通道

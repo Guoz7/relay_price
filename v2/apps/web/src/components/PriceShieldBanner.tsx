@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Crown, Eye, EyeOff, Handshake, Lock, ShieldCheck } from "lucide-react";
+import { Building2, Crown, Eye, EyeOff, Handshake, Lock, ShieldCheck } from "lucide-react";
 import type { MaskedPreviewRow, PriceShieldMeta } from "@relay/shared";
 import { appStore } from "../lib/store";
 
@@ -85,23 +85,23 @@ export function PriceShieldBanner({
         className={`relative overflow-hidden rounded-xl border ${
           priceShield.unfilteredActive
             ? "border-indigo-200/90 bg-indigo-50/70 dark:border-indigo-800/70 dark:bg-indigo-950/30"
-            : "border-emerald-200/80 bg-gradient-to-r from-emerald-50/75 via-white to-blue-50/60 dark:border-emerald-900/60 dark:from-emerald-950/25 dark:via-slate-900 dark:to-blue-950/20"
-        } ${compact ? "px-3.5 py-2.5" : "px-4 py-3"}`}
+            : "border-emerald-200/80 bg-gradient-to-r from-emerald-50/80 via-white to-blue-50/65 dark:border-emerald-900/60 dark:from-emerald-950/25 dark:via-slate-900 dark:to-blue-950/20"
+        } ${compact ? "px-3 py-2" : "px-3.5 py-2.5"}`}
       >
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-2.5 min-w-0">
             <span
-              className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+              className={`mt-0.5 inline-flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-lg ${
                 priceShield.unfilteredActive
                   ? "bg-indigo-600 text-white"
                   : "bg-emerald-600 text-white"
               }`}
             >
-              <ShieldCheck className="h-4 w-4" />
+              <ShieldCheck className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-bold text-slate-900 dark:text-white">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[12.5px] font-bold text-slate-900 dark:text-white">
                   {priceShield.unfilteredActive ? "专业订阅特权视图 · 已展示完整未遮蔽行情" : bc.headline}
                 </span>
                 {showCount && !priceShield.unfilteredActive && (
@@ -111,7 +111,7 @@ export function PriceShieldBanner({
                 )}
               </div>
               {!compact && (
-                <p className="mt-0.5 text-[12px] leading-relaxed text-slate-600 dark:text-slate-300">
+                <p className="mt-0.5 text-[11.5px] leading-snug text-slate-600 dark:text-slate-300">
                   {priceShield.unfilteredActive
                     ? "你当前以专业订阅/管理员身份查看完整原始行情（包含被市场稳定策略遮蔽的低价与敏感域名）。公开普通访客仍受保护策略隔离。"
                     : bc.subline}
@@ -120,7 +120,7 @@ export function PriceShieldBanner({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {canToggleUnfiltered && (
               <button
                 type="button"
@@ -147,6 +147,14 @@ export function PriceShieldBanner({
 
             {!priceShield.unfilteredActive && (
               <>
+                <button
+                  type="button"
+                  onClick={() => appStore.openInquiryModal("enterprise", contextLabel)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  {bc.enterpriseLabel || "企业采购 / 对公开票"}
+                </button>
                 <button
                   type="button"
                   onClick={() => appStore.openInquiryModal("subscription", contextLabel)}

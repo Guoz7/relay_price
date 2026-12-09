@@ -413,6 +413,40 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
+                    企业采购按钮文案
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.businessContact.enterpriseLabel || "企业采购 / 对公开票"}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        businessContact: { ...draft.businessContact, enterpriseLabel: e.target.value },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12.5px] dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
+                    专业订阅按钮文案
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.businessContact.subscriptionLabel}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        businessContact: { ...draft.businessContact, subscriptionLabel: e.target.value },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12.5px] dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="mb-1 block text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
@@ -479,11 +513,11 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
             <Inbox className="h-4.5 w-4.5 text-indigo-600" />
-            订阅开通 & 商务合作收件箱（{inquiries.length}）
+            企业采购 / 订阅开通 / 商务合作收件箱（{inquiries.length}）
           </h3>
         </div>
         {inquiries.length === 0 ? (
-          <p className="mt-3 text-[12.5px] text-slate-400">暂无访客提交的订阅或商务意向。</p>
+          <p className="mt-3 text-[12.5px] text-slate-400">暂无访客提交的企业采购、订阅或商务意向。</p>
         ) : (
           <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
             {inquiries.map((item) => (
@@ -492,23 +526,37 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        item.kind === "subscription"
-                          ? "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300"
-                          : item.kind === "whitelist"
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"
-                            : "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300"
+                        item.kind === "enterprise"
+                          ? "bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-200"
+                          : item.kind === "subscription"
+                            ? "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300"
+                            : item.kind === "whitelist"
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"
+                              : "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300"
                       }`}
                     >
-                      {item.kind === "subscription"
-                        ? "专业订阅"
-                        : item.kind === "whitelist"
-                          ? "白名单申请"
-                          : "商务合作"}
+                      {item.kind === "enterprise"
+                        ? "企业采购/开票"
+                        : item.kind === "subscription"
+                          ? "专业订阅"
+                          : item.kind === "whitelist"
+                            ? "白名单申请"
+                            : "商务合作"}
                     </span>
                     <span className="font-mono text-[12.5px] font-bold text-slate-900 dark:text-white">
                       {item.contact}
                     </span>
                     {item.organization && <span className="text-[12px] text-slate-500">· {item.organization}</span>}
+                    {item.budget && (
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        {item.budget}
+                      </span>
+                    )}
+                    {item.invoiceType && (
+                      <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[11px] font-semibold text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                        {item.invoiceType}
+                      </span>
+                    )}
                     {item.domain && (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         {item.domain}

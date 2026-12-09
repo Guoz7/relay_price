@@ -9,12 +9,14 @@ export interface BusinessContactConfig {
   headline: string;
   subline: string;
   subscriptionLabel: string;
+  enterpriseLabel: string;
   businessLabel: string;
   email: string;
   qqGroup: string;
   wechat: string;
   telegram: string;
   subscriptionNote: string;
+  enterpriseNote: string;
 }
 
 export interface PriceShieldPolicy {
@@ -56,12 +58,16 @@ export interface ShieldRequestContext {
   active: boolean;
 }
 
+export type InquiryKind = "subscription" | "enterprise" | "business" | "whitelist";
+
 export interface BusinessInquiryRecord {
   id: string;
-  kind: "subscription" | "business" | "whitelist";
+  kind: InquiryKind;
   contact: string;
   organization: string;
   domain: string;
+  budget?: string;
+  invoiceType?: string;
   message: string;
   username: string | null;
   status: "new" | "contacted" | "closed";
@@ -78,14 +84,16 @@ const MAX_INQUIRIES_STORED = 200;
 export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
   headline: "维护健康市场秩序 · 异常超低价渠道已保护性遮蔽",
   subline:
-    "为避免异常超低价扰乱正常市场价盘或暴露敏感私有渠道，显著低于市场合理区间与平台基准线的站点已自动隐匿域名与直达入口。如需完整原始行情与低价预警可开通专业订阅，品牌白名单与商业合作请联系我们。",
+    "为避免异常超低价扰乱正常市场价盘或暴露敏感私有渠道，显著低于市场合理区间与平台基准线的站点已自动隐匿域名与直达入口。个人与团队可开通专业订阅，企业客户支持合规主体采购与对公开票，渠道白名单与广告合作请联系商务。",
   subscriptionLabel: "开通专业订阅",
+  enterpriseLabel: "企业采购 / 对公开票",
   businessLabel: "商务合作 / 品牌白名单",
   email: "submit@agentied.work",
   qqGroup: "132871458",
   wechat: "",
   telegram: "",
   subscriptionNote: "专业订阅支持查看完整未遮蔽行情、超低价异动实时监控与企业级选站情报",
+  enterpriseNote: "支持国内合规主体签约、对公转账、开具增值税专票/普票，提供多模型高稳通道直采与专属账单对账",
 };
 
 export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
@@ -188,6 +196,9 @@ export function normalizePriceShieldPolicy(raw: unknown, base: PriceShieldPolicy
     subscriptionLabel:
       cleanText(bcRaw.subscriptionLabel, base.businessContact.subscriptionLabel, 40) ||
       DEFAULT_BUSINESS_CONTACT.subscriptionLabel,
+    enterpriseLabel:
+      cleanText(bcRaw.enterpriseLabel, base.businessContact.enterpriseLabel, 40) ||
+      DEFAULT_BUSINESS_CONTACT.enterpriseLabel,
     businessLabel:
       cleanText(bcRaw.businessLabel, base.businessContact.businessLabel, 40) || DEFAULT_BUSINESS_CONTACT.businessLabel,
     email: cleanText(bcRaw.email, base.businessContact.email, 120),
@@ -197,6 +208,9 @@ export function normalizePriceShieldPolicy(raw: unknown, base: PriceShieldPolicy
     subscriptionNote:
       cleanText(bcRaw.subscriptionNote, base.businessContact.subscriptionNote, 200) ||
       DEFAULT_BUSINESS_CONTACT.subscriptionNote,
+    enterpriseNote:
+      cleanText(bcRaw.enterpriseNote, base.businessContact.enterpriseNote, 240) ||
+      DEFAULT_BUSINESS_CONTACT.enterpriseNote,
   };
 
   return {
@@ -639,10 +653,12 @@ export async function listBusinessInquiries(env: Env): Promise<BusinessInquiryRe
 export async function submitBusinessInquiry(
   env: Env,
   input: {
-    kind: "subscription" | "business" | "whitelist";
+    kind: InquiryKind;
     contact: string;
     organization?: string;
     domain?: string;
+    budget?: string;
+    invoiceType?: string;
     message: string;
     username?: string | null;
   },
@@ -652,12 +668,14 @@ export async function submitBusinessInquiry(
   const message = input.message.trim().slice(0, 600);
   const organization = (input.organization || "").trim().slice(0, 80);
   const domain = (input.domain || "").trim().slice(0, 120);
+  const budget = (input.budget || "").trim().slice(0, 60);
+  const invoiceType = (input.invoiceType || "").trim().slice(0, 60);
 
   if (contact.length < 4) {
     return { ok: false, code: "invalid_contact", error: "请填写有效的联系方式（邮箱 / 微信 / QQ / Telegram）", status: 400 };
   }
   if (message.length < 4) {
-    return { ok: false, code: "invalid_message", error: "请简述您的订阅需求或商务合作意向", status: 400 };
+    return { ok: false, code: "invalid_message", error: "请简述您的采购、订阅或商务合作需求", status: 400 };
   }
   if (!env.AUTH_KV) {
     return { ok: false, code: "storage_unavailable", error: "提交服务暂不可用，请直接通过邮箱或 QQ 群联系我们", status: 503 };
@@ -678,6 +696,8 @@ export async function submitBusinessInquiry(
     contact,
     organization,
     domain,
+    ...(budget ? { budget } : {}),
+    ...(invoiceType ? { invoiceType } : {}),
     message,
     username: input.username ?? null,
     status: "new",

@@ -2,10 +2,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
+  Building2,
   Check,
   CheckCircle2,
   Copy,
   Crown,
+  FileText,
   Handshake,
   Loader2,
   Mail,
@@ -15,50 +17,77 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { fetchPublicShieldPolicy, submitBusinessInquiry } from "../lib/api";
+import { fetchPublicShieldPolicy, submitBusinessInquiry, type InquiryKind } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
-type InquiryTab = "subscription" | "business" | "whitelist";
+const BUDGET_OPTIONS = [
+  "¥2千–1万/月（研发团队 / 工作室）",
+  "¥1万–5万/月（成长型企业）",
+  "¥5万–20万/月（中大型采购）",
+  "¥20万+/月（定制高并发专线）",
+  "暂不确定，先咨询方案与点位",
+];
+
+const INVOICE_OPTIONS = [
+  "增值税专用发票（专票）",
+  "增值税普通发票（普票）",
+  "需要签署采购合同 + 对公转账 + 开票",
+  "暂不需开票，优先稳定低价通道",
+];
 
 const TAB_META: Record<
-  InquiryTab,
+  InquiryKind,
   {
-    label: string;
+    shortLabel: string;
     title: string;
     desc: string;
     placeholderMsg: string;
     showDomain: boolean;
+    showEnterpriseFields: boolean;
   }
 > = {
-  subscription: {
-    label: "开通专业订阅",
-    title: "开通 RelayPrice 专业版 / 企业行情订阅",
-    desc: "面向重度开发者、团队采购与量化比价需求：解锁完整未遮蔽行情、异常低价异动监控与定制数据支持。",
-    placeholderMsg: "例如：希望了解专业订阅方案，主要用于团队采购 Claude / DeepSeek 供应商比价与稳定性监控…",
+  enterprise: {
+    shortLabel: "企业采购 / 开票",
+    title: "企业与团队 API 采购对接 · 支持对公开票",
+    desc: "面向研发团队、AI 创业公司与中小微企业：兼顾中转站性价比与财务合规，支持国内主体签约、对公转账、开具增值税普票/专票与高稳多模型直采。",
+    placeholderMsg: "例如：主要使用 Claude Sonnet / DeepSeek / GPT，团队每月消耗约 ¥2 万，需要签署对公合同并开具专票…",
     showDomain: false,
+    showEnterpriseFields: true,
+  },
+  subscription: {
+    shortLabel: "专业订阅",
+    title: "开通 RelayPrice 专业版 / 情报订阅",
+    desc: "面向重度开发者、团队采购与量化比价需求：解锁完整未遮蔽行情、异常低价异动监控与定制数据支持。",
+    placeholderMsg: "例如：希望了解专业订阅方案，用于团队持续监控 Claude / DeepSeek 供应商价格与稳定性…",
+    showDomain: false,
+    showEnterpriseFields: false,
   },
   business: {
-    label: "商务合作 / 广告投放",
+    shortLabel: "广告 / 商务",
     title: "商务合作与首页黄金位排期",
     desc: "支持首页顶部精选位、主表原生赞助条、滚动高亮卡及品牌联合评测，仅合作高稳合规站点。",
     placeholderMsg: "例如：投放首页黄金位 / 品牌联合推广，预计排期与预算说明…",
     showDomain: true,
+    showEnterpriseFields: false,
   },
   whitelist: {
-    label: "品牌白名单 / 渠道收录",
+    shortLabel: "品牌白名单",
     title: "申请品牌白名单或解除低价遮蔽",
     desc: "若贵站为正规高稳中转服务商，因特惠活动触发了市场稳定保护，可提交核验信息申请加入合作白名单。",
     placeholderMsg: "例如：说明贵站主营模型、上游稳定性证明与活动定价说明，申请实测验真与白名单…",
     showDomain: true,
+    showEnterpriseFields: false,
   },
 };
 
 export function BusinessInquiryModal() {
   const { inquiryModalOpen, inquiryModalTab, inquiryModalContext, authUser } = useAppStore();
-  const [tab, setTab] = useState<InquiryTab>(inquiryModalTab);
+  const [tab, setTab] = useState<InquiryKind>(inquiryModalTab);
   const [contact, setContact] = useState("");
   const [organization, setOrganization] = useState("");
   const [domain, setDomain] = useState("");
+  const [budget, setBudget] = useState(BUDGET_OPTIONS[0]!);
+  const [invoiceType, setInvoiceType] = useState(INVOICE_OPTIONS[0]!);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -109,6 +138,8 @@ export function BusinessInquiryModal() {
         contact: contact.trim(),
         organization: organization.trim(),
         domain: domain.trim(),
+        budget: meta.showEnterpriseFields ? budget : undefined,
+        invoiceType: meta.showEnterpriseFields ? invoiceType : undefined,
         message: (inquiryModalContext ? `[来源: ${inquiryModalContext}] ` : "") + message.trim(),
       });
       setDoneId(res.id);
@@ -125,22 +156,32 @@ export function BusinessInquiryModal() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="专业订阅与商务合作"
+      aria-label="企业采购、专业订阅与商务合作"
       onClick={() => appStore.closeInquiryModal()}
     >
       <div
         className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 bg-gradient-to-r from-blue-50/80 via-white to-emerald-50/70 px-5 py-4 dark:border-slate-800 dark:from-blue-950/30 dark:via-slate-900 dark:to-emerald-950/20">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 bg-gradient-to-r from-emerald-50/75 via-white to-blue-50/75 px-5 py-4 dark:border-slate-800 dark:from-emerald-950/30 dark:via-slate-900 dark:to-blue-950/25">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-              {tab === "subscription" ? <Crown className="h-4.5 w-4.5" /> : <Handshake className="h-4.5 w-4.5" />}
+            <span
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                tab === "enterprise" ? "bg-emerald-600" : "bg-blue-600"
+              }`}
+            >
+              {tab === "enterprise" ? (
+                <Building2 className="h-4.5 w-4.5" />
+              ) : tab === "subscription" ? (
+                <Crown className="h-4.5 w-4.5" />
+              ) : (
+                <Handshake className="h-4.5 w-4.5" />
+              )}
             </span>
             <div>
               <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">{meta.title}</h2>
               <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                维护稳定透明的 AI 中转市场秩序 · 专属通道对接
+                合规采购对接 · 稳定市场秩序 · 一对一专属通道
               </p>
             </div>
           </div>
@@ -155,9 +196,9 @@ export function BusinessInquiryModal() {
         </div>
 
         <div className="max-h-[78vh] overflow-y-auto px-5 py-4">
-          {/* Mode Tabs */}
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
-            {(["subscription", "business", "whitelist"] as const).map((k) => {
+          {/* 4-Mode Tabs */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 sm:grid-cols-4 dark:bg-slate-800/80">
+            {(["enterprise", "subscription", "business", "whitelist"] as const).map((k) => {
               const active = tab === k;
               return (
                 <button
@@ -168,19 +209,38 @@ export function BusinessInquiryModal() {
                     setErr(null);
                     setDoneId(null);
                   }}
-                  className={`rounded-lg px-2.5 py-2 text-[12.5px] font-semibold transition-all ${
+                  className={`rounded-lg px-2 py-2 text-[12px] font-semibold transition-all ${
                     active
-                      ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
+                      ? k === "enterprise"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
                       : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                   }`}
                 >
-                  {TAB_META[k].label}
+                  {TAB_META[k].shortLabel}
                 </button>
               );
             })}
           </div>
 
           <p className="mt-3 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">{meta.desc}</p>
+
+          {/* Enterprise Value Proposition Pills */}
+          {meta.showEnterpriseFields && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {["国内主体签约", "支持对公转账", "增值税专票 / 普票", "中小团队 ¥2k/月起接", "高稳多模型聚合"].map(
+                (tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
+                  >
+                    <FileText className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    {tag}
+                  </span>
+                ),
+              )}
+            </div>
+          )}
 
           {/* Direct Business Contact Channels */}
           <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-800/40">
@@ -193,7 +253,7 @@ export function BusinessInquiryModal() {
                 onClick={() => appStore.closeInquiryModal()}
                 className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
-                查看广告位与合作介绍 →
+                查看采购、订阅与广告说明 →
               </Link>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -267,7 +327,7 @@ export function BusinessInquiryModal() {
                 提交成功！我们已收到你的对接请求
               </div>
               <p className="mt-1 text-[12px] text-emerald-700 dark:text-emerald-300">
-                工单编号：<span className="font-mono font-semibold">{doneId}</span> · 商务团队将在 24 小时内通过你留下的联系方式回复。
+                工单编号：<span className="font-mono font-semibold">{doneId}</span> · 商务与采购对接专员将在 24 小时内通过你留下的方式联系报价与开票细则。
               </p>
               <button
                 type="button"
@@ -289,23 +349,60 @@ export function BusinessInquiryModal() {
                     required
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
-                    placeholder="邮箱 / 微信 / QQ / Telegram"
+                    placeholder="微信 / 手机号 / 邮箱 / QQ"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                    品牌 / 团队名称
+                    {meta.showEnterpriseFields ? "公司 / 团队名称" : "品牌 / 团队名称"}
                   </label>
                   <input
                     type="text"
                     value={organization}
                     onChange={(e) => setOrganization(e.target.value)}
-                    placeholder="选填（个人可留空）"
+                    placeholder={meta.showEnterpriseFields ? "例如：XX 科技有限公司 / XX 工作室" : "选填（个人可留空）"}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                 </div>
               </div>
+
+              {meta.showEnterpriseFields && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                      预计月采购预算
+                    </label>
+                    <select
+                      value={budget}
+                      onChange={(e) => setBudget(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    >
+                      {BUDGET_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                      开票与对公结算需求
+                    </label>
+                    <select
+                      value={invoiceType}
+                      onChange={(e) => setInvoiceType(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    >
+                      {INVOICE_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
 
               {meta.showDomain && (
                 <div>
@@ -345,15 +442,17 @@ export function BusinessInquiryModal() {
               <div className="flex items-center justify-between gap-3 pt-1">
                 <span className="inline-flex items-center gap-1 text-[11.5px] text-slate-400">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  信息仅用于对接审核，绝不对外公开
+                  信息仅用于采购与商务对接，严格保密
                 </span>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60"
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition disabled:opacity-60 ${
+                    tab === "enterprise" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-blue-600 hover:bg-blue-700"
+                  }`}
                 >
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  提交意向
+                  {tab === "enterprise" ? "提交采购与开票需求" : "提交意向"}
                 </button>
               </div>
             </form>

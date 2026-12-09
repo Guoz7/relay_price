@@ -1082,18 +1082,20 @@ publicAdRoutes.post("/inquiries", async (c) => {
     return c.json({ ok: false, error: "请求体格式无效" }, 400);
   }
   const rawKind = typeof body.kind === "string" ? body.kind.trim().toLowerCase() : "business";
-  const kind: "subscription" | "business" | "whitelist" =
-    rawKind === "subscription" || rawKind === "whitelist" ? rawKind : "business";
+  const kind: "subscription" | "enterprise" | "business" | "whitelist" =
+    rawKind === "subscription" || rawKind === "enterprise" || rawKind === "whitelist" ? rawKind : "business";
 
   const contact = typeof body.contact === "string" ? body.contact : "";
   const organization = typeof body.organization === "string" ? body.organization : "";
   const domain = typeof body.domain === "string" ? body.domain : "";
+  const budget = typeof body.budget === "string" ? body.budget : "";
+  const invoiceType = typeof body.invoiceType === "string" ? body.invoiceType : "";
   const message = typeof body.message === "string" ? body.message : "";
 
   const [ipHash, username] = await Promise.all([hashClientIp(c, c.env), getAuthenticatedUsername(c)]);
   const res = await submitBusinessInquiry(
     c.env,
-    { kind, contact, organization, domain, message, username },
+    { kind, contact, organization, domain, budget, invoiceType, message, username },
     ipHash,
   );
   if (!res.ok) {

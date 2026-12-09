@@ -1710,6 +1710,18 @@ export function MarketPage() {
                     </tr>
                   )}
 
+                  {!isLoading && !isError && data?.priceShield && (
+                    <tr className="bg-slate-50/40 dark:bg-slate-950/30">
+                      <td colSpan={7} className="px-3 py-2">
+                        <PriceShieldBanner
+                          priceShield={data.priceShield}
+                          maskedPreviewRows={data.maskedPreviewRows}
+                          contextLabel={`market:${model}`}
+                        />
+                      </td>
+                    </tr>
+                  )}
+
                   {!isError && data?.rows.map((row, idx) => {
                     const rankNum = pageOffset + idx + 1;
                     const siteId = row.siteToken || row.domain;
@@ -2047,7 +2059,15 @@ export function MarketPage() {
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="space-y-3">
+                  {data?.priceShield && (
+                    <PriceShieldBanner
+                      priceShield={data.priceShield}
+                      maskedPreviewRows={data.maskedPreviewRows}
+                      contextLabel={`market:${model}`}
+                    />
+                  )}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {data?.rows.map((row, idx) => {
                     const rankNum = pageOffset + idx + 1;
                     const siteId = row.siteToken || row.domain;
@@ -2267,22 +2287,12 @@ export function MarketPage() {
                       </Fragment>
                     );
                   })}
+                  </div>
                 </div>
               )}
             </div>
           )}
         </div>
-
-        {/* Market Stability Price Shield Banner + Subscription / Business Guidance */}
-        {data?.priceShield && (
-          <div className="border-t border-slate-100 p-3.5 dark:border-slate-800">
-            <PriceShieldBanner
-              priceShield={data.priceShield}
-              maskedPreviewRows={data.maskedPreviewRows}
-              contextLabel={`market:${model}`}
-            />
-          </div>
-        )}
 
         {/* Clean Server-Side Pagination Footer OR Strict Auth Gate Wall */}
         {data && isAnonPreview ? (

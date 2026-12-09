@@ -1052,12 +1052,16 @@ export interface PublicShieldPolicyResponse {
   updatedAt: string;
 }
 
+export type InquiryKind = "subscription" | "enterprise" | "business" | "whitelist";
+
 export interface BusinessInquiryItem {
   id: string;
-  kind: "subscription" | "business" | "whitelist";
+  kind: InquiryKind;
   contact: string;
   organization: string;
   domain: string;
+  budget?: string;
+  invoiceType?: string;
   message: string;
   username: string | null;
   status: "new" | "contacted" | "closed";
@@ -1070,10 +1074,12 @@ export function fetchPublicShieldPolicy() {
 }
 
 export function submitBusinessInquiry(payload: {
-  kind: "subscription" | "business" | "whitelist";
+  kind: InquiryKind;
   contact: string;
   organization?: string;
   domain?: string;
+  budget?: string;
+  invoiceType?: string;
   message: string;
 }) {
   return fetchJson<{ ok: true; id: string; createdAt: string }>(`${API_BASE}/inquiries`, {
