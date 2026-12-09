@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { Env } from "./env.js";
 import { loadCoreSnapshot } from "./lib/snapshot.js";
 
-const API_SCHEMA_VERSION = "s8-priceshield";
+const API_SCHEMA_VERSION = "s9-opus-hardened";
 
 // Per-isolate cached data_version so hot requests never hit D1 just to compute cache keys.
 let memoVersion: { val: string; expiresAt: number } | null = null;

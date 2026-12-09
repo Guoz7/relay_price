@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Route, Switch } from "wouter";
 import { AuthGateWall } from "./components/AuthGateWall";
 import { BusinessInquiryModal } from "./components/BusinessInquiryModal";
+import { ClientConfigModal } from "./components/ClientConfigModal";
 import { Layout } from "./components/Layout";
 import { useAppStore } from "./lib/store";
 import { AboutPage } from "./pages/AboutPage";
@@ -158,6 +159,7 @@ export function App() {
         <Route>{() => <MarketPage />}</Route>
       </Switch>
       <BusinessInquiryModal />
+      <ClientConfigModal />
     </Layout>
   );
 }

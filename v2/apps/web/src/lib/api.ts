@@ -1047,6 +1047,7 @@ export interface PublicShieldPolicyResponse {
   benchmarkEnabled: boolean;
   benchmarkDomain: string | null;
   isSubscriber: boolean;
+  subscriptionExpiresAt?: string | null;
   subscriberBypassEnabled: boolean;
   businessContact: BusinessContactInfo;
   updatedAt: string;
@@ -1126,6 +1127,162 @@ export function patchAdminInquiryStatus(secret: string, id: string, status: "new
       body: JSON.stringify({ status }),
     },
   );
+}
+
+// ---------- Pro Activation Codes & User Subscription ----------
+
+export interface ActivationCodeItem {
+  code: string;
+  plan: "pro";
+  durationDays: number;
+  note: string;
+  createdAt: string;
+  createdBy: string;
+  redeemedBy: string | null;
+  redeemedAt: string | null;
+}
+
+export interface UserSubscriptionStatus {
+  ok: true;
+  isSubscriber: boolean;
+  plan: "pro" | "free";
+  expiresAt: string | null;
+  source: string | null;
+}
+
+export function fetchMySubscription() {
+  return fetchJson<UserSubscriptionStatus>(`${API_BASE}/auth/subscription`);
+}
+
+export function redeemProActivationCode(code: string) {
+  return fetchJson<{
+    ok: true;
+    durationDays: number;
+    subscription: {
+      username: string;
+      plan: "pro";
+      status: "active";
+      activatedAt: string;
+      expiresAt: string;
+    };
+  }>(`${API_BASE}/auth/redeem-code`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+}
+
+export function fetchAdminActivationCodes(secret: string) {
+  return fetchJson<{ ok: true; items: ActivationCodeItem[] }>(`${API_BASE}/admin/activation-codes`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function createAdminActivationCodes(
+  secret: string,
+  payload: { durationDays: number; count: number; note?: string },
+) {
+  return fetchJson<{ ok: true; created: ActivationCodeItem[] }>(`${API_BASE}/admin/activation-codes`, {
+    method: "POST",
+    headers: adminHeaders(secret),
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------- Vault Price-Hike & Outage Watchlist Alerts ----------
+
+export interface VaultAlertItem {
+  id: string;
+  kind: "price_hike" | "outage_risk" | "price_drop";
+  severity: "high" | "medium" | "info";
+  domain: string;
+  stationName: string;
+  title: string;
+  detail: string;
+  modelSlug?: string;
+  modelName?: string;
+  oldInCny?: number | null;
+  newInCny?: number | null;
+  pctDelta?: number | null;
+  uptime30d?: number | null;
+  occurredAt: string;
+}
+
+export interface VaultAlertCheckResponse {
+  ok: true;
+  checkedCount: number;
+  thresholdPct: number;
+  isSubscriber: boolean;
+  truncatedCount: number;
+  counts: {
+    total: number;
+    priceHikes: number;
+    outageRisks: number;
+    priceDrops: number;
+  };
+  alerts: VaultAlertItem[];
+  stationHealth: Record<
+    string,
+    {
+      domain: string;
+      name: string;
+      status: string;
+      isFlagged: boolean;
+      flagReason: string | null;
+      uptime30d: number | null;
+      medianMs: number | null;
+      hbStrip: string | null;
+      score: number;
+      grade: string;
+    }
+  >;
+  snapshotUpdatedAt: string | null;
+  marketSampleHikes: Array<{
+    stationName: string;
+    maskedDomain: string;
+    modelName: string;
+    pctDelta: number | null;
+    occurredAt: string;
+  }>;
+}
+
+export interface VaultAlertPrefs {
+  enabled: boolean;
+  email: string;
+  hikeThresholdPct: number;
+  notifyOutage: boolean;
+  notifyPriceDrop: boolean;
+  webhookUrl: string;
+  watchedDomains: string[];
+  updatedAt: string;
+}
+
+export function checkVaultAlerts(
+  items: Array<{ domain?: string; siteToken?: string; name?: string }>,
+  thresholdPct = 10,
+) {
+  return fetchJson<VaultAlertCheckResponse>(`${API_BASE}/vault/alerts/check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items, thresholdPct }),
+  });
+}
+
+export function fetchVaultAlertPrefs() {
+  return fetchJson<{
+    ok: true;
+    isSubscriber: boolean;
+    subscriptionExpiresAt: string | null;
+    prefs: VaultAlertPrefs;
+  }>(`${API_BASE}/vault/alerts/prefs`);
+}
+
+export function saveVaultAlertPrefs(prefs: Partial<VaultAlertPrefs>) {
+  return fetchJson<{ ok: true; prefs: VaultAlertPrefs }>(`${API_BASE}/vault/alerts/prefs`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(prefs),
+  });
 }
 
 // ---------- Anti-Scraping Reveal & Signed Outbound Redirects ----------

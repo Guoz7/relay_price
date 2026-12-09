@@ -4,6 +4,8 @@ import { type Env, timingSafeEqual } from "../env.js";
 import { getAdsFromSnapshot, isD1QuotaError, type SnapAdSlot } from "../lib/snapshot.js";
 import {
   computeShieldImpactSummary,
+  createActivationCodes,
+  listActivationCodes,
   listBusinessInquiries,
   loadPriceShieldPolicy,
   resolveShieldContext,
@@ -1069,6 +1071,7 @@ publicAdRoutes.get("/shield/policy/public", async (c) => {
     benchmarkEnabled: ctx.policy.benchmarkEnabled,
     benchmarkDomain: ctx.policy.benchmarkEnabled ? ctx.policy.benchmarkDomain : null,
     isSubscriber: ctx.isSubscriber,
+    subscriptionExpiresAt: ctx.subscriptionExpiresAt,
     subscriberBypassEnabled: ctx.policy.subscriberBypassEnabled,
     businessContact: ctx.policy.businessContact,
     updatedAt: ctx.policy.updatedAt,
@@ -1139,4 +1142,25 @@ adminRoutes.patch("/admin/inquiries/:id", async (c) => {
     return c.json({ ok: false, error: "inquiry_not_found" }, 404);
   }
   return c.json({ ok: true as const, record: updated });
+});
+
+// --- Admin One-Time Pro Activation Codes (Phase-1 Self-Hosted Redemption) ---
+
+adminRoutes.get("/admin/activation-codes", async (c) => {
+  const items = await listActivationCodes(c.env, 100);
+  return c.json({ ok: true as const, items });
+});
+
+adminRoutes.post("/admin/activation-codes", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const durationDays = Number(body?.durationDays) || 30;
+  const count = Number(body?.count) || 1;
+  const note = typeof body?.note === "string" ? body.note : "";
+  const created = await createActivationCodes(c.env, {
+    durationDays,
+    count,
+    note,
+    createdBy: "admin",
+  });
+  return c.json({ ok: true as const, created }, 201);
 });

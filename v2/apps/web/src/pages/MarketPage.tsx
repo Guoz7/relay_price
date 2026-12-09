@@ -24,6 +24,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   X,
+  Zap,
 } from "lucide-react";
 import {
   fmtAgeShort,
@@ -793,6 +794,16 @@ export function MarketPage() {
             >
               <Gift className="h-3 w-3 shrink-0" />
               <span>0 元免费试</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => appStore.openConfigGenerator()}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[12px] font-semibold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+              title="一键生成 Claude Code / Codex / Cursor / Cherry Studio 配置"
+            >
+              <Zap className="h-3 w-3 shrink-0" />
+              <span>一键配客户端</span>
             </button>
           </div>
 

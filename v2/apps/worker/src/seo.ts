@@ -8,6 +8,11 @@ import {
   resolveDomainParam,
 } from "./lib/shield.js";
 import {
+  getGlobalShieldedDomains,
+  loadPriceShieldPolicy,
+  matchesDomainList,
+} from "./lib/price-shield.js";
+import {
   getSitemapSlugsFromSnapshot,
   getSnapshotModelBySlug,
   getSnapshotStationByDomain,
@@ -21,7 +26,19 @@ interface SeoMeta {
   title: string;
   description: string;
   canonical: string;
+  noindex?: boolean;
   jsonLd?: Record<string, unknown>;
+}
+
+async function isDomainShieldedForSeo(env: Env, domain: string): Promise<boolean> {
+  const clean = domain.trim().toLowerCase();
+  if (!clean) return false;
+  const policy = await loadPriceShieldPolicy(env);
+  if (!policy.enabled) return false;
+  if (matchesDomainList(clean, policy.whitelistDomains)) return false;
+  if (matchesDomainList(clean, policy.blacklistDomains)) return true;
+  const globalSet = await getGlobalShieldedDomains(env, policy);
+  return globalSet.domains.has(clean);
 }
 
 async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
@@ -33,6 +50,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     const rawParam = path.slice(3).split("/")[0] || "";
     const realDom = await resolveDomainParam(rawParam, env);
     if (realDom) {
+      if (await isDomainShieldedForSeo(env, realDom)) {
+        return {
+          title: `受保护渠道档案 · ${siteName}`,
+          description: "该渠道已纳入市场稳定保护范围，请登录并按订阅权限查看合规比价与稳定性数据。",
+          canonical: `${origin}/`,
+          noindex: true,
+        };
+      }
       let st: { name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number } | null = null;
       const snap = await getSnapshotStationByDomain(env, realDom);
       if (snap) {
@@ -71,6 +96,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path.startsWith("/site/")) {
     const dom = decodeURIComponent(path.slice(6).split("/")[0] || "").toLowerCase();
     if (dom) {
+      if (await isDomainShieldedForSeo(env, dom)) {
+        return {
+          title: `受保护渠道档案 · ${siteName}`,
+          description: "该渠道已纳入市场稳定保护范围，请登录并按订阅权限查看合规比价与稳定性数据。",
+          canonical: `${origin}/`,
+          noindex: true,
+        };
+      }
       let st: { name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number } | null = null;
       const snap = await getSnapshotStationByDomain(env, dom);
       if (snap) {
@@ -94,19 +127,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
         }
       }
       if (st) {
+        const masked = maskDomain(dom);
         const up = st.uptime_30d != null ? `近30天在线 ${Math.round(st.uptime_30d)}%` : "自动巡检监测中";
         const disc = fmtDiscountZh(st.off_pct);
         return {
-          title: `${st.name} (${dom}) 稳不稳？价格与稳定性档案 · ${siteName}`,
+          title: `${st.name} (${masked}) 稳不稳？价格与稳定性档案 · ${siteName}`,
           description: `${st.name} 综合评分 ${st.grade} 级 ${st.score.toFixed(1)} 分，${up}，${disc}，收录 ${st.model_count} 款模型实时比价。`,
-          canonical: `${origin}/site/${encodeURIComponent(dom)}`,
-          jsonLd: {
-            "@context": "https://schema.org",
-            "@type": "WebApplication",
-            name: st.name,
-            url: `https://${dom}`,
-            description: `${up}，${disc}`,
-          },
+          canonical: `${origin}/`,
+          noindex: true,
         };
       }
     }
@@ -371,11 +399,12 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
   const html = await assetResp.text();
   const seo = await resolveSeoMeta(url, env);
   const ldTag = seo.jsonLd ? `<script type="application/ld+json">${JSON.stringify(seo.jsonLd)}</script>` : "";
+  const robotsTag = seo.noindex ? `<meta name="robots" content="noindex, nofollow" />` : "";
   const injected = html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escHtml(seo.title)}</title>`)
     .replace(
       /<meta name="description" content="[^"]*"\s*\/?>/i,
-      `<meta name="description" content="${escHtml(seo.description)}" /><link rel="canonical" href="${escHtml(seo.canonical)}" />${ldTag}`,
+      `<meta name="description" content="${escHtml(seo.description)}" />${robotsTag}<link rel="canonical" href="${escHtml(seo.canonical)}" />${ldTag}`,
     );
 
   const headers = new Headers({

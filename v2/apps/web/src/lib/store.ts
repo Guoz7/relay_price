@@ -159,6 +159,8 @@ interface AppLocalState {
   inquiryModalOpen: boolean;
   inquiryModalTab: "subscription" | "enterprise" | "business" | "whitelist";
   inquiryModalContext: string | null;
+  configModalOpen: boolean;
+  configModalSite: { name?: string; baseUrl?: string; apiKey?: string; model?: string } | null;
   syncStatus: SyncStatus;
   syncError: string | null;
 }
@@ -323,6 +325,8 @@ let state: AppLocalState = {
   inquiryModalOpen: false,
   inquiryModalTab: "subscription",
   inquiryModalContext: null,
+  configModalOpen: false,
+  configModalSite: null,
   syncStatus: "idle",
   syncError: null,
 };
@@ -1780,6 +1784,16 @@ export const appStore = {
 
   closeInquiryModal() {
     state = { ...state, inquiryModalOpen: false, inquiryModalContext: null };
+    emit();
+  },
+
+  openConfigGenerator(site?: { name?: string; baseUrl?: string; apiKey?: string; model?: string } | null) {
+    state = { ...state, configModalOpen: true, configModalSite: site || null };
+    emit();
+  },
+
+  closeConfigGenerator() {
+    state = { ...state, configModalOpen: false, configModalSite: null };
     emit();
   },
 };

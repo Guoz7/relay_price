@@ -15,7 +15,15 @@ import {
   queryModelsFromSnapshot,
   querySearchFromSnapshot,
 } from "../lib/snapshot.js";
-import { resolveShieldContext } from "../lib/price-shield.js";
+import {
+  buildPublicShieldMeta,
+  computeModelFloor,
+  evaluateQuoteShield,
+  getBenchmarkPricesByModel,
+  getGlobalShieldedDomains,
+  matchesDomainList,
+  resolveShieldContext,
+} from "../lib/price-shield.js";
 
 function parseOptNum(v: string | undefined): number | null {
   if (v == null || v.trim() === "") return null;
@@ -36,9 +44,10 @@ modelRoutes.get("/models", async (c) => {
     return paginationLimitJson(c);
   }
 
-  return cachedOrDirectJson(c, !authed && page <= 5, 300, 3600, async () => {
+  const shieldCtx = await resolveShieldContext(c);
+  return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const pageSize = Math.min(80, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
-    const snapModels = await queryModelsFromSnapshot(c.env, c.req.query(), page, pageSize);
+    const snapModels = await queryModelsFromSnapshot(c.env, c.req.query(), page, pageSize, shieldCtx);
     if (snapModels) {
       return snapModels;
     }
@@ -106,13 +115,44 @@ modelRoutes.get("/models", async (c) => {
     ];
 
     const total = cnt?.cnt ?? 0;
-    const maskedRows = (rows.results ?? []).map((r: Record<string, unknown>) => ({
-      ...r,
-      cheapest_domain:
-        typeof r.cheapest_domain === "string" && r.cheapest_domain ? maskDomain(r.cheapest_domain) : null,
-      recommended_domain:
-        typeof r.recommended_domain === "string" && r.recommended_domain ? maskDomain(r.recommended_domain) : null,
-    }));
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
+    const benchPrices = shieldCtx.active ? await getBenchmarkPricesByModel(c.env, shieldCtx.policy) : null;
+    const maskedRows = (rows.results ?? []).map((r: Record<string, unknown>) => {
+      const rawCheapDom = typeof r.cheapest_domain === "string" ? r.cheapest_domain.trim().toLowerCase() : "";
+      const rawRecDom = typeof r.recommended_domain === "string" ? r.recommended_domain.trim().toLowerCase() : "";
+      const slugVal = typeof r.slug === "string" ? r.slug : "";
+      const medVal = typeof r.median_monthly_cny === "number" ? r.median_monthly_cny : null;
+      let cheapMon = typeof r.cheapest_monthly_cny === "number" ? r.cheapest_monthly_cny : null;
+      let cheapDomOut: string | null = rawCheapDom ? maskDomain(rawCheapDom) : null;
+      let recDomOut: string | null = rawRecDom ? maskDomain(rawRecDom) : null;
+
+      if (shieldCtx.active) {
+        const floor = computeModelFloor(shieldCtx.policy, medVal, benchPrices?.get(slugVal) ?? null);
+        const cheapShielded =
+          (rawCheapDom &&
+            (globalShield.domains.has(rawCheapDom) || matchesDomainList(rawCheapDom, shieldCtx.policy.blacklistDomains))) ||
+          (floor.effectiveFloorCny > 0 && cheapMon != null && cheapMon < floor.effectiveFloorCny);
+        if (cheapShielded) {
+          cheapDomOut = null;
+          cheapMon = floor.effectiveFloorCny > 0 ? Math.max(floor.effectiveFloorCny, cheapMon ?? 0) : null;
+        }
+        if (
+          rawRecDom &&
+          (globalShield.domains.has(rawRecDom) || matchesDomainList(rawRecDom, shieldCtx.policy.blacklistDomains))
+        ) {
+          recDomOut = null;
+        }
+      }
+
+      return {
+        ...r,
+        cheapest_monthly_cny: cheapMon,
+        cheapest_domain: cheapDomOut,
+        recommended_domain: recDomOut,
+      };
+    });
     return {
       ok: true as const,
       families,
@@ -224,12 +264,23 @@ modelRoutes.get("/models/:slug", async (c) => {
     }
 
     const wSql = where.join(" AND ");
-    const [cnt, rows] = await Promise.all([
-      db
-        .prepare(`SELECT COUNT(DISTINCT q.station_domain) AS cnt FROM quotes q JOIN stations s ON s.domain = q.station_domain WHERE ${wSql}`)
-        .bind(...params)
-        .first<{ cnt: number }>(),
-      db
+    const modelObj = model as Record<string, unknown>;
+    const modelMedian = typeof modelObj.median_monthly_cny === "number" ? modelObj.median_monthly_cny : null;
+    const modelSlugStr = typeof modelObj.slug === "string" ? modelObj.slug : slug;
+    const benchPrices = shieldCtx.active ? await getBenchmarkPricesByModel(c.env, shieldCtx.policy) : null;
+    const floor = shieldCtx.active
+      ? computeModelFloor(shieldCtx.policy, modelMedian, benchPrices?.get(modelSlugStr) ?? null)
+      : null;
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
+
+    let total = 0;
+    let shieldedCount = 0;
+    let pageSlice: Array<Record<string, unknown>> = [];
+
+    if (shieldCtx.active) {
+      const allRes = await db
         .prepare(
           `SELECT s.domain, s.name, s.grade, s.score, s.uptime_30d, s.median_ms, s.hb_strip,
                   s.verif_level, s.traffic_rank, s.domain_age_days, s.has_caveat_groups,
@@ -240,15 +291,57 @@ modelRoutes.get("/models/:slug", async (c) => {
            WHERE ${wSql}
            GROUP BY q.station_domain
            ORDER BY ${orderSql}
-           LIMIT ? OFFSET ?`,
+           LIMIT 2000`,
         )
-        .bind(...params, pageSize, offset)
-        .all(),
-    ]);
+        .bind(...params)
+        .all();
 
-    const total = cnt?.cnt ?? 0;
+      const kept: Array<Record<string, unknown>> = [];
+      for (const r of (allRes.results ?? []) as Array<Record<string, unknown>>) {
+        const realDom = String(r.domain || "").trim().toLowerCase();
+        const mon = typeof r.monthly_cny === "number" ? r.monthly_cny : null;
+        const isFreeRow = r.lane === "welfare" || (mon != null && mon <= 0);
+        const isGloballyShielded =
+          globalShield.domains.has(realDom) || matchesDomainList(realDom, shieldCtx.policy.blacklistDomains);
+        const quoteVerdict = floor
+          ? evaluateQuoteShield(shieldCtx.policy, realDom, mon, isFreeRow, floor)
+          : { shielded: false };
+        if (isGloballyShielded || quoteVerdict.shielded) {
+          shieldedCount++;
+          continue;
+        }
+        kept.push(r);
+      }
+      total = kept.length;
+      pageSlice = kept.slice(offset, offset + pageSize);
+    } else {
+      const [cnt, rows] = await Promise.all([
+        db
+          .prepare(`SELECT COUNT(DISTINCT q.station_domain) AS cnt FROM quotes q JOIN stations s ON s.domain = q.station_domain WHERE ${wSql}`)
+          .bind(...params)
+          .first<{ cnt: number }>(),
+        db
+          .prepare(
+            `SELECT s.domain, s.name, s.grade, s.score, s.uptime_30d, s.median_ms, s.hb_strip,
+                    s.verif_level, s.traffic_rank, s.domain_age_days, s.has_caveat_groups,
+                    q.group_name, q.lane, q.kind, q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
+                    MIN(${pickExpr}) AS _min_mon, q.monthly_cny, q.savings_pct
+             FROM quotes q
+             JOIN stations s ON s.domain = q.station_domain
+             WHERE ${wSql}
+             GROUP BY q.station_domain
+             ORDER BY ${orderSql}
+             LIMIT ? OFFSET ?`,
+          )
+          .bind(...params, pageSize, offset)
+          .all(),
+      ]);
+      total = cnt?.cnt ?? 0;
+      pageSlice = (rows.results ?? []) as Array<Record<string, unknown>>;
+    }
+
     const maskedRows = await Promise.all(
-      (rows.results ?? []).map(async (r: Record<string, unknown>) => {
+      pageSlice.map(async (r: Record<string, unknown>) => {
         const realDom = String(r.domain || "");
         return {
           ...r,
@@ -257,11 +350,39 @@ modelRoutes.get("/models/:slug", async (c) => {
         };
       }),
     );
+
+    const safeModel: Record<string, unknown> = { ...modelObj };
+    if (shieldCtx.active) {
+      const rawCheap = typeof safeModel.cheapest_domain === "string" ? safeModel.cheapest_domain.trim().toLowerCase() : "";
+      const rawCheapMon = typeof safeModel.cheapest_monthly_cny === "number" ? safeModel.cheapest_monthly_cny : null;
+      if (
+        (rawCheap && (globalShield.domains.has(rawCheap) || matchesDomainList(rawCheap, shieldCtx.policy.blacklistDomains))) ||
+        (floor && floor.effectiveFloorCny > 0 && rawCheapMon != null && rawCheapMon < floor.effectiveFloorCny)
+      ) {
+        safeModel.cheapest_domain = null;
+        safeModel.cheapest_monthly_cny = floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null;
+      } else if (rawCheap) {
+        safeModel.cheapest_domain = maskDomain(rawCheap);
+      }
+      if (typeof safeModel.recommended_domain === "string" && safeModel.recommended_domain) {
+        const recLow = safeModel.recommended_domain.trim().toLowerCase();
+        safeModel.recommended_domain =
+          globalShield.domains.has(recLow) || matchesDomainList(recLow, shieldCtx.policy.blacklistDomains)
+            ? null
+            : maskDomain(recLow);
+      }
+    }
+
     return {
       ok: true as const,
-      model,
+      model: safeModel,
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
+      priceShield: buildPublicShieldMeta(shieldCtx, {
+        shieldedCount,
+        floorBasis: floor?.basis ?? "none",
+        effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
+      }),
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
@@ -278,16 +399,23 @@ modelRoutes.get("/search", async (c) => {
     return authRequiredJson(c, "使用全站模型与站点快速搜索需先登录账号");
   }
   const q = (c.req.query("q") || "").trim().toLowerCase();
-  const maskStations = async (items: Array<Record<string, unknown>>) =>
+  const maskStations = async (items: Array<Record<string, unknown>>, blocked?: Set<string>) =>
     Promise.all(
-      items.map(async (s) => {
-        const realDom = String(s.domain || "");
-        return {
-          ...s,
-          domain: maskDomain(realDom),
-          siteToken: await encodeSiteToken(realDom, c.env),
-        };
-      }),
+      items
+        .filter((s) => {
+          const dom = String(s.domain || "").trim().toLowerCase();
+          if (!dom) return false;
+          if (blocked && blocked.has(dom)) return false;
+          return true;
+        })
+        .map(async (s) => {
+          const realDom = String(s.domain || "");
+          return {
+            ...s,
+            domain: maskDomain(realDom),
+            siteToken: await encodeSiteToken(realDom, c.env),
+          };
+        }),
     );
 
   const shieldCtx = await resolveShieldContext(c);
@@ -295,6 +423,9 @@ modelRoutes.get("/search", async (c) => {
     return cachedOrDirectJson(c, false, 300, 3600, async () => {
       const snapRes = await querySearchFromSnapshot(c.env, "", shieldCtx);
       if (snapRes) return snapRes;
+      const globalShield = shieldCtx.active
+        ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+        : { domains: new Set<string>(), reasons: new Map<string, string>() };
       const [models, stations] = await Promise.all([
         c.env.DB.prepare(
           `SELECT slug, canonical, display_name, family, station_count, median_monthly_cny
@@ -303,13 +434,18 @@ modelRoutes.get("/search", async (c) => {
         c.env.DB.prepare(
           `SELECT domain, name, grade, score, uptime_30d, traffic_rank
            FROM stations WHERE status = 'active' AND is_flagged = 0
-           ORDER BY score DESC, COALESCE(traffic_rank, 99999999) ASC LIMIT 8`,
+           ORDER BY score DESC, COALESCE(traffic_rank, 99999999) ASC LIMIT 30`,
         ).all(),
       ]);
       return {
         ok: true as const,
         models: models.results ?? [],
-        stations: await maskStations((stations.results ?? []) as Array<Record<string, unknown>>),
+        stations: (
+          await maskStations(
+            (stations.results ?? []) as Array<Record<string, unknown>>,
+            shieldCtx.active ? globalShield.domains : undefined,
+          )
+        ).slice(0, 8),
       };
     });
   }
@@ -317,6 +453,9 @@ modelRoutes.get("/search", async (c) => {
   return cachedOrDirectJson(c, false, 120, 600, async () => {
     const snapRes = await querySearchFromSnapshot(c.env, q, shieldCtx);
     if (snapRes) return snapRes;
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
     const like = `%${q}%`;
     const [models, stations] = await Promise.all([
       c.env.DB.prepare(
@@ -331,7 +470,7 @@ modelRoutes.get("/search", async (c) => {
         `SELECT domain, name, grade, score, uptime_30d, traffic_rank
          FROM stations
          WHERE status = 'active' AND (LOWER(domain) LIKE ? OR LOWER(name) LIKE ?)
-         ORDER BY is_flagged ASC, score DESC LIMIT 10`,
+         ORDER BY is_flagged ASC, score DESC LIMIT 30`,
       )
         .bind(like, like)
         .all(),
@@ -339,7 +478,12 @@ modelRoutes.get("/search", async (c) => {
     return {
       ok: true as const,
       models: models.results ?? [],
-      stations: await maskStations((stations.results ?? []) as Array<Record<string, unknown>>),
+      stations: (
+        await maskStations(
+          (stations.results ?? []) as Array<Record<string, unknown>>,
+          shieldCtx.active ? globalShield.domains : undefined,
+        )
+      ).slice(0, 10),
     };
   });
 });

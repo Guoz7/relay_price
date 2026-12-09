@@ -8,6 +8,7 @@ import {
   verifyTurnstileToken,
 } from "../lib/email-guard.js";
 import { hashClientIp } from "../lib/shield.js";
+import { getUserSubscription, loadPriceShieldPolicy, redeemActivationCode } from "../lib/price-shield.js";
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
@@ -755,4 +756,53 @@ authRoutes.delete("/auth/account", async (c) => {
     console.error("auth_account_del_error:", err instanceof Error ? err.message : String(err));
     return c.json({ ok: false, error: friendlyStorageError(err) }, 500);
   }
+});
+
+/**
+ * GET /api/v1/auth/subscription
+ * Returns authenticated user's Pro subscription status & expiration.
+ */
+authRoutes.get("/auth/subscription", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
+  if (!authed) {
+    return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
+  }
+  const username = authed.user.username.toLowerCase();
+  const [policy, sub] = await Promise.all([
+    loadPriceShieldPolicy(c.env),
+    getUserSubscription(c.env, username),
+  ]);
+  const isWhitelist = policy.subscriberUsernames.some((u) => u === username);
+  return c.json({
+    ok: true as const,
+    isSubscriber: Boolean(sub || isWhitelist),
+    plan: sub || isWhitelist ? "pro" : "free",
+    expiresAt: sub?.expiresAt ?? null,
+    source: sub?.source ?? (isWhitelist ? "whitelist" : null),
+  });
+});
+
+/**
+ * POST /api/v1/auth/redeem-code
+ * Redeems a one-time UUID Pro activation code (`RP-PRO-XXXX-XXXX-XXXX`) atomically.
+ */
+authRoutes.post("/auth/redeem-code", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
+  if (!authed) {
+    return c.json({ ok: false, error: "请先登录账号后再兑换 Pro 激活码" }, 401);
+  }
+  const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
+  const rawCode = typeof body?.code === "string" ? body.code : "";
+  const ipHash = await hashClientIp(c, c.env);
+  const res = await redeemActivationCode(c.env, authed.user.username, rawCode, ipHash);
+  if (!res.ok) {
+    return c.json({ ok: false, code: res.code, error: res.error }, res.status);
+  }
+  return c.json({
+    ok: true as const,
+    durationDays: res.durationDays,
+    subscription: res.subscription,
+  });
 });

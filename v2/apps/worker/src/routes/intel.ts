@@ -222,6 +222,9 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
     if (!d.walletRedacted) {
       return c.json({ ok: false, error: "wallet_redaction_required" }, 400);
     }
+    if (shot.length > 500_000) {
+      return c.json({ ok: false, error: "screenshot_too_large" }, 400);
+    }
     if (!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(shot)) {
       return c.json({ ok: false, error: "invalid_screenshot_format" }, 400);
     }

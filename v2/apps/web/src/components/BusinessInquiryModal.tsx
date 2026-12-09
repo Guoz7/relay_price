@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   Building2,
@@ -9,6 +9,7 @@ import {
   Crown,
   FileText,
   Handshake,
+  KeyRound,
   Loader2,
   Mail,
   MessageCircle,
@@ -17,7 +18,12 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { fetchPublicShieldPolicy, submitBusinessInquiry, type InquiryKind } from "../lib/api";
+import {
+  fetchPublicShieldPolicy,
+  redeemProActivationCode,
+  submitBusinessInquiry,
+  type InquiryKind,
+} from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
 const BUDGET_OPTIONS = [
@@ -29,10 +35,9 @@ const BUDGET_OPTIONS = [
 ];
 
 const INVOICE_OPTIONS = [
-  "增值税专用发票（专票）",
-  "增值税普通发票（普票）",
-  "需要签署采购合同 + 对公转账 + 开票",
-  "暂不需开票，优先稳定低价通道",
+  "需要合作主体合规开票咨询（按方案核定类型）",
+  "需要采购合同 + 对公结算对接咨询",
+  "优先高稳多模型直采通道，暂不需开票",
 ];
 
 const TAB_META: Record<
@@ -47,18 +52,18 @@ const TAB_META: Record<
   }
 > = {
   enterprise: {
-    shortLabel: "企业采购 / 开票",
-    title: "企业与团队 API 采购对接 · 支持对公开票",
-    desc: "面向研发团队、AI 创业公司与中小微企业：兼顾中转站性价比与财务合规，支持国内主体签约、对公转账、开具增值税普票/专票与高稳多模型直采。",
-    placeholderMsg: "例如：主要使用 Claude Sonnet / DeepSeek / GPT，团队每月消耗约 ¥2 万，需要签署对公合同并开具专票…",
+    shortLabel: "企业采购对接",
+    title: "企业与团队 API 采购对接 · 合规对公咨询",
+    desc: "面向研发团队、AI 工作室与企业客户：对接高稳直采通道（Agentied / 合作资质主体），支持评估对公结算与合规开票方案，具体开票类型、主体与点位按实际采购方案与双方合同核定。",
+    placeholderMsg: "例如：主要使用 Claude Sonnet / DeepSeek / GPT，团队每月消耗约 ¥2 万，希望咨询高稳直采报价与对公合作方案…",
     showDomain: false,
     showEnterpriseFields: true,
   },
   subscription: {
-    shortLabel: "专业订阅",
-    title: "开通 RelayPrice 专业版 / 情报订阅",
-    desc: "面向重度开发者、团队采购与量化比价需求：解锁完整未遮蔽行情、异常低价异动监控与定制数据支持。",
-    placeholderMsg: "例如：希望了解专业订阅方案，用于团队持续监控 Claude / DeepSeek 供应商价格与稳定性…",
+    shortLabel: "Pro 订阅 ¥29",
+    title: "RelayPrice Pro 专业版 · ¥29/月",
+    desc: "为真实高频 API 开发者打造：解锁全站完整未遮蔽行情（无每日次数限制）、Vault 收藏站点暗中涨价/掉线止损预警、一键客户端配置与月度价格异动报告。已有激活码可直接在下方核销秒生效。",
+    placeholderMsg: "例如：希望开通 Pro 专业版（月付 ¥29 / 年付 ¥268），请告知付款与激活码获取方式…",
     showDomain: false,
     showEnterpriseFields: false,
   },
@@ -73,7 +78,7 @@ const TAB_META: Record<
   whitelist: {
     shortLabel: "品牌白名单",
     title: "申请品牌白名单或解除低价遮蔽",
-    desc: "若贵站为正规高稳中转服务商，因特惠活动触发了市场稳定保护，可提交核验信息申请加入合作白名单。",
+    desc: "若贵站为正规高稳中转服务商，因特惠活动或体验套餐触发了市场稳定保护，可提交说明申请实测验真与白名单豁免。",
     placeholderMsg: "例如：说明贵站主营模型、上游稳定性证明与活动定价说明，申请实测验真与白名单…",
     showDomain: true,
     showEnterpriseFields: false,
@@ -81,6 +86,7 @@ const TAB_META: Record<
 };
 
 export function BusinessInquiryModal() {
+  const qc = useQueryClient();
   const { inquiryModalOpen, inquiryModalTab, inquiryModalContext, authUser } = useAppStore();
   const [tab, setTab] = useState<InquiryKind>(inquiryModalTab);
   const [contact, setContact] = useState("");
@@ -93,6 +99,10 @@ export function BusinessInquiryModal() {
   const [err, setErr] = useState<string | null>(null);
   const [doneId, setDoneId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [redeemInput, setRedeemInput] = useState("");
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [redeemErr, setRedeemErr] = useState<string | null>(null);
+  const [redeemOk, setRedeemOk] = useState<string | null>(null);
 
   const policyQ = useQuery({
     queryKey: ["public-shield-policy"],
@@ -148,6 +158,31 @@ export function BusinessInquiryModal() {
       setErr(e2 instanceof Error ? e2.message : "提交失败，请直接通过邮箱或 QQ 群联系商务");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRedeemCode = async () => {
+    if (!authUser) {
+      appStore.openAuthGate("请先登录账号后再兑换 Pro 激活码", "login");
+      return;
+    }
+    const clean = redeemInput.trim().toUpperCase();
+    if (!clean) return;
+    setRedeemErr(null);
+    setRedeemOk(null);
+    setRedeemBusy(true);
+    try {
+      const res = await redeemProActivationCode(clean);
+      const expDate = new Date(res.subscription.expiresAt).toLocaleDateString();
+      setRedeemOk(`激活成功！已为 ${res.subscription.username} 开通 Pro 专业版（+${res.durationDays} 天，有效期至 ${expDate}）`);
+      setRedeemInput("");
+      void qc.invalidateQueries({ queryKey: ["public-shield-policy"] });
+      void qc.invalidateQueries({ queryKey: ["vault-alerts"] });
+      void qc.invalidateQueries({ queryKey: ["market"] });
+    } catch (e2: unknown) {
+      setRedeemErr(e2 instanceof Error ? e2.message : "兑换失败，请检查激活码");
+    } finally {
+      setRedeemBusy(false);
     }
   };
 
@@ -228,7 +263,7 @@ export function BusinessInquiryModal() {
           {/* Enterprise Value Proposition Pills */}
           {meta.showEnterpriseFields && (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {["国内主体签约", "支持对公转账", "增值税专票 / 普票", "中小团队 ¥2k/月起接", "高稳多模型聚合"].map(
+              {["合作资质主体评估", "对公采购对接", "高稳多模型聚合", "团队 ¥2k/月起接", "独立合同核定细则"].map(
                 (tag) => (
                   <span
                     key={tag}
@@ -239,6 +274,61 @@ export function BusinessInquiryModal() {
                   </span>
                 ),
               )}
+            </div>
+          )}
+
+          {/* Pro ¥29/mo Feature Highlights + Self-Serve One-Time Code Redemption */}
+          {tab === "subscription" && (
+            <div className="mt-3 space-y-2.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {[
+                  { t: "无限完整行情", d: "不限次解锁被遮蔽低价区，无抠门次数上限" },
+                  { t: "Vault 涨价止损预警", d: "收藏站暗中涨价/掉线自动雷达预警" },
+                  { t: "月度异动 + 配置工具", d: "优先享客户端一键配置与全网降价月报" },
+                ].map((f) => (
+                  <div
+                    key={f.t}
+                    className="rounded-xl border border-blue-200/75 bg-blue-50/55 px-3 py-2 dark:border-blue-900/60 dark:bg-blue-950/25"
+                  >
+                    <div className="text-[12px] font-bold text-blue-900 dark:text-blue-200">{f.t}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-blue-800/80 dark:text-blue-300/80">{f.d}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-indigo-950 dark:text-indigo-200">
+                    <KeyRound className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                    已有 Pro 激活码？立即自助核销生效
+                  </span>
+                  {policyQ.data?.isSubscriber && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                      当前已是 Pro{policyQ.data.subscriptionExpiresAt ? ` · 至 ${new Date(policyQ.data.subscriptionExpiresAt).toLocaleDateString()}` : ""}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={redeemInput}
+                    onChange={(e) => setRedeemInput(e.target.value)}
+                    placeholder="输入一次性激活码，如 RP-PRO-XXXX-XXXX-XXXX"
+                    className="flex-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 font-mono text-[12.5px] uppercase text-slate-900 outline-none focus:border-indigo-500 dark:border-indigo-800 dark:bg-slate-950 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={redeemBusy || !redeemInput.trim()}
+                    onClick={() => void handleRedeemCode()}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-55"
+                  >
+                    {redeemBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crown className="h-3.5 w-3.5" />}
+                    立即兑换
+                  </button>
+                </div>
+                {redeemErr && <div className="mt-1.5 text-[11.5px] font-medium text-rose-600 dark:text-rose-400">{redeemErr}</div>}
+                {redeemOk && <div className="mt-1.5 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300">{redeemOk}</div>}
+              </div>
             </div>
           )}
 
@@ -452,7 +542,7 @@ export function BusinessInquiryModal() {
                   }`}
                 >
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  {tab === "enterprise" ? "提交采购与开票需求" : "提交意向"}
+                  {tab === "enterprise" ? "提交采购对接咨询" : tab === "subscription" ? "咨询开通并获取激活码" : "提交意向"}
                 </button>
               </div>
             </form>

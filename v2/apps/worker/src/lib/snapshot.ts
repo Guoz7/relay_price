@@ -1392,9 +1392,15 @@ export async function queryModelsFromSnapshot(
   query: Record<string, string | undefined>,
   page: number,
   pageSize: number,
+  shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
   const [core, mSnap] = await Promise.all([loadCoreSnapshot(env), loadModelsSnapshot(env)]);
   if (!core || !mSnap) return null;
+
+  const globalShield = shieldCtx?.active
+    ? await getGlobalShieldedDomains(env, shieldCtx.policy)
+    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+  const benchPrices = shieldCtx?.active ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
 
   const family = (query.family || "all").trim().toLowerCase();
   const sort = (query.sort || "popular").trim().toLowerCase();
@@ -1426,21 +1432,54 @@ export async function queryModelsFromSnapshot(
 
   const total = filtered.length;
   const offset = (page - 1) * pageSize;
-  const rows = filtered.slice(offset, offset + pageSize).map((m) => ({
-    slug: m.slug,
-    canonical: m.canonical,
-    display_name: m.displayName,
-    family: m.family,
-    is_flagship: m.isFlagship,
-    official_in_cny: m.officialInCny,
-    official_out_cny: m.officialOutCny,
-    official_cache_cny: m.officialCacheCny,
-    station_count: m.stationCount,
-    median_monthly_cny: m.medianMonthlyCny,
-    cheapest_monthly_cny: m.cheapestMonthlyCny,
-    cheapest_domain: m.cheapestDomain ? maskDomain(m.cheapestDomain) : null,
-    recommended_domain: m.recommendedDomain ? maskDomain(m.recommendedDomain) : null,
-  }));
+  const rows = filtered.slice(offset, offset + pageSize).map((m) => {
+    let cheapestDomain: string | null = m.cheapestDomain ? maskDomain(m.cheapestDomain) : null;
+    let cheapestMonthly: number | null = m.cheapestMonthlyCny;
+    let recommendedDomain: string | null = m.recommendedDomain ? maskDomain(m.recommendedDomain) : null;
+
+    if (shieldCtx?.active) {
+      const floor = computeModelFloor(
+        shieldCtx.policy,
+        m.medianMonthlyCny,
+        benchPrices?.get(m.slug) ?? null,
+      );
+      const cheapDomLower = (m.cheapestDomain || "").trim().toLowerCase();
+      const cheapShielded =
+        (cheapDomLower &&
+          (globalShield.domains.has(cheapDomLower) || matchesDomainList(cheapDomLower, shieldCtx.policy.blacklistDomains))) ||
+        (floor.effectiveFloorCny > 0 && cheapestMonthly != null && cheapestMonthly < floor.effectiveFloorCny);
+      if (cheapShielded) {
+        cheapestDomain = null;
+        cheapestMonthly =
+          floor.effectiveFloorCny > 0
+            ? Math.max(floor.effectiveFloorCny, cheapestMonthly ?? 0)
+            : null;
+      }
+      const recDomLower = (m.recommendedDomain || "").trim().toLowerCase();
+      if (
+        recDomLower &&
+        (globalShield.domains.has(recDomLower) || matchesDomainList(recDomLower, shieldCtx.policy.blacklistDomains))
+      ) {
+        recommendedDomain = null;
+      }
+    }
+
+    return {
+      slug: m.slug,
+      canonical: m.canonical,
+      display_name: m.displayName,
+      family: m.family,
+      is_flagship: m.isFlagship,
+      official_in_cny: m.officialInCny,
+      official_out_cny: m.officialOutCny,
+      official_cache_cny: m.officialCacheCny,
+      station_count: m.stationCount,
+      median_monthly_cny: m.medianMonthlyCny,
+      cheapest_monthly_cny: cheapestMonthly,
+      cheapest_domain: cheapestDomain,
+      recommended_domain: recommendedDomain,
+    };
+  });
 
   const families = [{ id: "all", count: core.corpus.totalModels }, ...core.families];
   return {
@@ -1637,7 +1676,10 @@ export async function queryModelDetailFromSnapshot(
       official_cache_cny: model.officialCacheCny,
       station_count: model.stationCount,
       median_monthly_cny: model.medianMonthlyCny,
-      cheapest_monthly_cny: model.cheapestMonthlyCny,
+      cheapest_monthly_cny:
+        shieldCtx?.active && floor && floor.effectiveFloorCny > 0 && model.cheapestMonthlyCny != null && model.cheapestMonthlyCny < floor.effectiveFloorCny
+          ? floor.effectiveFloorCny
+          : model.cheapestMonthlyCny,
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,

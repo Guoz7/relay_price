@@ -618,10 +618,10 @@ export function AdvertisePage() {
 
               <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/65 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
                 <div className="text-[12.5px] font-bold text-emerald-950 dark:text-emerald-100">
-                  企业与团队采购对接 · 支持对公开票
+                  企业与团队采购对接 · 合规对公咨询
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-emerald-900/80 dark:text-emerald-200/85">
-                  面向研发团队、AI 工作室与中小微企业：支持国内合规主体签约、对公转账及开具增值税普票/专票（月消耗 ¥2,000 起即可对接），兼顾高稳渠道性价比与企业财务入账需求。
+                  面向研发团队、AI 工作室与企业客户：提供高稳多模型直采通道及合作资质主体对公采购咨询（月消耗 ¥2,000 起即可评估，具体开票类型与点位按采购方案与合同核定）。
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <button
@@ -629,17 +629,17 @@ export function AdvertisePage() {
                     onClick={() => appStore.openInquiryModal("enterprise", "advertise")}
                     className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-emerald-700"
                   >
-                    提交企业采购 / 开票需求
+                    提交企业采购对接咨询
                   </button>
                 </div>
               </div>
 
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div className="text-[12px] font-bold text-slate-900 dark:text-white">
-                  专业订阅 & 市场稳定白名单通道
+                  Pro 专业版（¥29/月） & 市场稳定白名单
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  如需解锁完整未遮蔽行情与低价异动预警，或申请贵站加入品牌白名单，可直接在线提交对接需求。
+                  无限解锁完整行情、Vault 收藏站点暗中涨价/掉线止损预警与激活码即时兑换；正规站点也可申请品牌白名单。
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <button
@@ -647,7 +647,7 @@ export function AdvertisePage() {
                     onClick={() => appStore.openInquiryModal("subscription", "advertise")}
                     className="rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
                   >
-                    开通专业订阅
+                    开通 Pro / 兑换激活码
                   </button>
                   <button
                     type="button"

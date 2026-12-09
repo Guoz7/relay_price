@@ -54,8 +54,31 @@ export interface ShieldRequestContext {
   policy: PriceShieldPolicy;
   username: string | null;
   isSubscriber: boolean;
+  subscriptionExpiresAt: string | null;
   unfilteredActive: boolean;
   active: boolean;
+}
+
+export interface UserSubscriptionRecord {
+  username: string;
+  plan: "pro";
+  status: "active" | "revoked";
+  activatedAt: string;
+  expiresAt: string;
+  source: "code" | "admin";
+  codeUsed?: string;
+  note?: string;
+}
+
+export interface ActivationCodeRecord {
+  code: string;
+  plan: "pro";
+  durationDays: number;
+  note: string;
+  createdAt: string;
+  createdBy: string;
+  redeemedBy: string | null;
+  redeemedAt: string | null;
 }
 
 export type InquiryKind = "subscription" | "enterprise" | "business" | "whitelist";
@@ -77,23 +100,27 @@ export interface BusinessInquiryRecord {
 
 export const PRICE_SHIELD_KV_KEY = "policy:price_shield:v1";
 export const INQUIRIES_KV_KEY = "inq:list:v1";
+export const INQUIRY_ITEM_PREFIX = "inq:item:v1:";
+export const SUBSCRIPTION_USER_PREFIX = "sub:user:v1:";
+export const ACTIVATION_CODE_PREFIX = "sub:code:v1:";
 const INQUIRY_RATE_PREFIX = "inq_ip:";
+const REDEEM_RATE_PREFIX = "sub_redeem_ip:";
 const POLICY_CACHE_TTL_MS = 20_000;
 const MAX_INQUIRIES_STORED = 200;
 
 export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
   headline: "维护健康市场秩序 · 异常超低价渠道已保护性遮蔽",
   subline:
-    "为避免异常超低价扰乱正常市场价盘或暴露敏感私有渠道，显著低于市场合理区间与平台基准线的站点已自动隐匿域名与直达入口。个人与团队可开通专业订阅，企业客户支持合规主体采购与对公开票，渠道白名单与广告合作请联系商务。",
-  subscriptionLabel: "开通专业订阅",
-  enterpriseLabel: "企业采购 / 对公开票",
+    "为避免异常超低价扰乱正常市场价盘或暴露敏感私有渠道，显著低于市场合理区间与平台基准线的站点已自动隐匿域名与直达入口。个人与团队可开通 Pro 专业版（含涨价掉线预警），企业客户可咨询合规对公采购对接，渠道白名单与商务合作请联系我们。",
+  subscriptionLabel: "开通 Pro 订阅",
+  enterpriseLabel: "企业采购对接",
   businessLabel: "商务合作 / 品牌白名单",
   email: "submit@agentied.work",
   qqGroup: "132871458",
   wechat: "",
   telegram: "",
-  subscriptionNote: "专业订阅支持查看完整未遮蔽行情、超低价异动实时监控与企业级选站情报",
-  enterpriseNote: "支持国内合规主体签约、对公转账、开具增值税专票/普票，提供多模型高稳通道直采与专属账单对账",
+  subscriptionNote: "Pro 专业版 ¥29/月：解锁完整未遮蔽行情、Vault 暗中涨价/掉线止损预警、客户端一键配置与月度价格异动报告",
+  enterpriseNote: "面向中小研发团队与企业客户：提供合规对公采购咨询、多模型高稳通道与合作资质主体开票对接（具体开票与点位按采购方案核定）",
 };
 
 export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
@@ -285,15 +312,35 @@ export function matchesDomainList(domain: string | null | undefined, list: strin
   return false;
 }
 
+export async function getUserSubscription(
+  env: Env,
+  username: string | null | undefined,
+): Promise<UserSubscriptionRecord | null> {
+  if (!env.AUTH_KV || !username) return null;
+  const clean = username.trim().toLowerCase();
+  if (!clean) return null;
+  try {
+    const rec = await env.AUTH_KV.get<UserSubscriptionRecord>(`${SUBSCRIPTION_USER_PREFIX}${clean}`, "json");
+    if (!rec || rec.status !== "active") return null;
+    const expMs = Date.parse(rec.expiresAt);
+    if (!Number.isFinite(expMs) || expMs <= Date.now()) return null;
+    return rec;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveShieldContext(
   c: Context<{ Bindings: Env }>,
   policyOverride?: PriceShieldPolicy,
 ): Promise<ShieldRequestContext> {
   const policy = policyOverride ?? (await loadPriceShieldPolicy(c.env));
   const username = await getAuthenticatedUsername(c);
-  const isSubscriber = Boolean(
+  const inWhitelist = Boolean(
     username && policy.subscriberUsernames.some((u) => u === username.toLowerCase()),
   );
+  const subRec = username ? await getUserSubscription(c.env, username) : null;
+  const isSubscriber = Boolean(inWhitelist || subRec);
   const wantsUnfiltered =
     c.req.query("unfiltered") === "1" || c.req.header("x-rp-unfiltered") === "1";
   const unfilteredActive = Boolean(policy.subscriberBypassEnabled && isSubscriber && wantsUnfiltered);
@@ -301,6 +348,7 @@ export async function resolveShieldContext(
     policy,
     username,
     isSubscriber,
+    subscriptionExpiresAt: subRec?.expiresAt ?? null,
     unfilteredActive,
     active: Boolean(policy.enabled && !unfilteredActive),
   };
@@ -638,16 +686,46 @@ export async function computeShieldImpactSummary(env: Env, policy: PriceShieldPo
   };
 }
 
-// --- Business & Subscription Inquiries (KV-backed, 0 D1 writes) ---
+// --- Business & Subscription Inquiries (Per-item UUID KV keys, race-free, 0 D1 writes) ---
 
 export async function listBusinessInquiries(env: Env): Promise<BusinessInquiryRecord[]> {
   if (!env.AUTH_KV) return [];
+  const byId = new Map<string, BusinessInquiryRecord>();
+
+  // 1) Read legacy list key for backward compatibility with inquiries written before per-item keys
   try {
-    const list = await env.AUTH_KV.get<BusinessInquiryRecord[]>(INQUIRIES_KV_KEY, "json");
-    return Array.isArray(list) ? list : [];
+    const legacy = await env.AUTH_KV.get<BusinessInquiryRecord[]>(INQUIRIES_KV_KEY, "json");
+    if (Array.isArray(legacy)) {
+      for (const item of legacy) {
+        if (item && typeof item.id === "string") {
+          byId.set(item.id, item);
+        }
+      }
+    }
   } catch {
-    return [];
+    // ignore legacy read failure
   }
+
+  // 2) Read atomic per-item KV records (takes precedence over legacy list on same id)
+  try {
+    if (typeof env.AUTH_KV.list === "function") {
+      const listed = await env.AUTH_KV.list({ prefix: INQUIRY_ITEM_PREFIX, limit: MAX_INQUIRIES_STORED });
+      const fetched = await Promise.all(
+        listed.keys.map((k) => env.AUTH_KV!.get<BusinessInquiryRecord>(k.name, "json").catch(() => null)),
+      );
+      for (const rec of fetched) {
+        if (rec && typeof rec.id === "string") {
+          byId.set(rec.id, rec);
+        }
+      }
+    }
+  } catch {
+    // ignore list errors
+  }
+
+  return Array.from(byId.values())
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, MAX_INQUIRIES_STORED);
 }
 
 export async function submitBusinessInquiry(
@@ -689,7 +767,7 @@ export async function submitBusinessInquiry(
   }
 
   const nowIso = new Date().toISOString();
-  const rand = crypto.randomUUID().slice(0, 8);
+  const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const record: BusinessInquiryRecord = {
     id: `inq_${Date.now().toString(36)}_${rand}`,
     kind: input.kind,
@@ -705,9 +783,8 @@ export async function submitBusinessInquiry(
     updatedAt: nowIso,
   };
 
-  const existing = await listBusinessInquiries(env);
-  const next = [record, ...existing].slice(0, MAX_INQUIRIES_STORED);
-  await env.AUTH_KV.put(INQUIRIES_KV_KEY, JSON.stringify(next));
+  // Write to a dedicated per-inquiry KV key (zero read-modify-write race across concurrent submissions)
+  await env.AUTH_KV.put(`${INQUIRY_ITEM_PREFIX}${record.id}`, JSON.stringify(record));
   await env.AUTH_KV.put(rlKey, String(used + 1), { expirationTtl: 7200 });
 
   return { ok: true, record };
@@ -718,17 +795,149 @@ export async function updateBusinessInquiryStatus(
   id: string,
   status: "new" | "contacted" | "closed",
 ): Promise<BusinessInquiryRecord | null> {
-  if (!env.AUTH_KV) return null;
-  const list = await listBusinessInquiries(env);
-  const idx = list.findIndex((item) => item.id === id);
-  if (idx < 0) return null;
-  const target = list[idx]!;
+  if (!env.AUTH_KV || !id) return null;
+  const itemKey = `${INQUIRY_ITEM_PREFIX}${id}`;
+  let target = await env.AUTH_KV.get<BusinessInquiryRecord>(itemKey, "json").catch(() => null);
+
+  if (!target) {
+    // Fallback lookup in legacy list key and promote updated record to per-item key
+    const legacy = await env.AUTH_KV.get<BusinessInquiryRecord[]>(INQUIRIES_KV_KEY, "json").catch(() => null);
+    if (Array.isArray(legacy)) {
+      target = legacy.find((item) => item && item.id === id) ?? null;
+    }
+  }
+  if (!target) return null;
+
   const updated: BusinessInquiryRecord = {
     ...target,
     status,
     updatedAt: new Date().toISOString(),
   };
-  list[idx] = updated;
-  await env.AUTH_KV.put(INQUIRIES_KV_KEY, JSON.stringify(list));
+  await env.AUTH_KV.put(itemKey, JSON.stringify(updated));
   return updated;
+}
+
+// --- Phase-1 One-Time UUID Pro Activation Codes (Zero 3rd-party card fees, atomic per-code KV keys) ---
+
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateRandomActivationCode(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  let chars = "";
+  for (let i = 0; i < bytes.length; i++) {
+    chars += CODE_ALPHABET[bytes[i]! % CODE_ALPHABET.length];
+  }
+  return `RP-PRO-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+export async function createActivationCodes(
+  env: Env,
+  opts: { durationDays?: number; count?: number; note?: string; createdBy?: string },
+): Promise<ActivationCodeRecord[]> {
+  if (!env.AUTH_KV) return [];
+  const durationDays = Math.min(730, Math.max(1, Math.floor(Number(opts.durationDays) || 30)));
+  const count = Math.min(20, Math.max(1, Math.floor(Number(opts.count) || 1)));
+  const note = (opts.note || "").trim().slice(0, 120);
+  const createdBy = (opts.createdBy || "admin").trim().slice(0, 60);
+  const nowIso = new Date().toISOString();
+
+  const created: ActivationCodeRecord[] = [];
+  for (let i = 0; i < count; i++) {
+    const code = generateRandomActivationCode();
+    const rec: ActivationCodeRecord = {
+      code,
+      plan: "pro",
+      durationDays,
+      note,
+      createdAt: nowIso,
+      createdBy,
+      redeemedBy: null,
+      redeemedAt: null,
+    };
+    await env.AUTH_KV.put(`${ACTIVATION_CODE_PREFIX}${code}`, JSON.stringify(rec));
+    created.push(rec);
+  }
+  return created;
+}
+
+export async function listActivationCodes(env: Env, limit = 100): Promise<ActivationCodeRecord[]> {
+  if (!env.AUTH_KV || typeof env.AUTH_KV.list !== "function") return [];
+  try {
+    const listed = await env.AUTH_KV.list({ prefix: ACTIVATION_CODE_PREFIX, limit });
+    const rows = await Promise.all(
+      listed.keys.map((k) => env.AUTH_KV!.get<ActivationCodeRecord>(k.name, "json").catch(() => null)),
+    );
+    return rows
+      .filter((r): r is ActivationCodeRecord => Boolean(r && r.code))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function redeemActivationCode(
+  env: Env,
+  username: string,
+  rawCode: string,
+  ipHash: string,
+): Promise<
+  | { ok: true; subscription: UserSubscriptionRecord; durationDays: number }
+  | { ok: false; code: string; error: string; status: 400 | 404 | 409 | 429 | 503 }
+> {
+  if (!env.AUTH_KV) {
+    return { ok: false, code: "storage_unavailable", error: "激活服务暂不可用", status: 503 };
+  }
+  const cleanUser = username.trim().toLowerCase();
+  const cleanCode = rawCode.trim().toUpperCase();
+  if (!/^RP-PRO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(cleanCode)) {
+    return { ok: false, code: "invalid_code_format", error: "激活码格式不正确（应为 RP-PRO-XXXX-XXXX-XXXX）", status: 400 };
+  }
+
+  const hourBucket = new Date().toISOString().slice(0, 13);
+  const rlKey = `${REDEEM_RATE_PREFIX}${ipHash}:${hourBucket}`;
+  const attempts = Number((await env.AUTH_KV.get(rlKey)) || "0") || 0;
+  if (attempts >= 10) {
+    return { ok: false, code: "rate_limited", error: "尝试次数过多，请 1 小时后再试", status: 429 };
+  }
+
+  const kvKey = `${ACTIVATION_CODE_PREFIX}${cleanCode}`;
+  const rec = await env.AUTH_KV.get<ActivationCodeRecord>(kvKey, "json").catch(() => null);
+  if (!rec) {
+    await env.AUTH_KV.put(rlKey, String(attempts + 1), { expirationTtl: 3600 });
+    return { ok: false, code: "code_not_found", error: "激活码无效或不存在", status: 404 };
+  }
+  if (rec.redeemedBy) {
+    await env.AUTH_KV.put(rlKey, String(attempts + 1), { expirationTtl: 3600 });
+    return { ok: false, code: "code_already_used", error: "该激活码已被使用，每个激活码仅限核销一次", status: 409 };
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const existingSub = await getUserSubscription(env, cleanUser);
+  const baseMs = existingSub ? Math.max(nowMs, Date.parse(existingSub.expiresAt)) : nowMs;
+  const expiresIso = new Date(baseMs + rec.durationDays * 86_400_000).toISOString();
+
+  const updatedCode: ActivationCodeRecord = {
+    ...rec,
+    redeemedBy: cleanUser,
+    redeemedAt: nowIso,
+  };
+  const nextSub: UserSubscriptionRecord = {
+    username: cleanUser,
+    plan: "pro",
+    status: "active",
+    activatedAt: existingSub?.activatedAt ?? nowIso,
+    expiresAt: expiresIso,
+    source: "code",
+    codeUsed: cleanCode,
+    note: rec.note || undefined,
+  };
+
+  await Promise.all([
+    env.AUTH_KV.put(kvKey, JSON.stringify(updatedCode)),
+    env.AUTH_KV.put(`${SUBSCRIPTION_USER_PREFIX}${cleanUser}`, JSON.stringify(nextSub)),
+  ]);
+
+  return { ok: true, subscription: nextSub, durationDays: rec.durationDays };
 }

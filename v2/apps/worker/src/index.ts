@@ -14,6 +14,7 @@ import { merchantRoutes } from "./routes/merchant.js";
 import { modelRoutes } from "./routes/models.js";
 import { signalRoutes } from "./routes/signals.js";
 import { siteRoutes } from "./routes/sites.js";
+import { vaultAlertRoutes } from "./routes/vault-alerts.js";
 import { handleVerifyPost, verifyRoutes } from "./routes/verify.js";
 import {
   INDEXNOW_KEY,
@@ -116,23 +117,11 @@ app.use("/api/v1/*", async (c, next) => {
   }
 });
 
-// Health & metadata check
+// Health check (0 D1 reads, no internal metadata exposure)
 app.get("/api/health", async (c) => {
+  c.header("Cache-Control", "no-store");
   const core = await loadCoreSnapshot(c.env);
-  try {
-    const meta = await c.env.DB.prepare("SELECT key, value FROM meta").all<{ key: string; value: string }>();
-    const map: Record<string, string> = {};
-    for (const r of meta.results ?? []) map[r.key] = r.value;
-    return c.json({ ok: true, service: "relay-price-v2", snapshotReady: Boolean(core), meta: map });
-  } catch {
-    return c.json({
-      ok: true,
-      service: "relay-price-v2",
-      mode: "snapshot_fallback",
-      snapshotReady: Boolean(core),
-      meta: core ? { data_version: core.dataVersion, last_ingest_at: core.updatedAt } : {},
-    });
-  }
+  return c.json({ ok: true, service: "relay-price-v2", snapshotReady: Boolean(core) });
 });
 
 // Mount v1 REST APIs
@@ -140,6 +129,7 @@ app.route("/api/v1", sessionAndRevealRoutes);
 app.route("/api/v1", publicAdRoutes);
 app.route("/api/v1", adminRoutes);
 app.route("/api/v1", authRoutes);
+app.route("/api/v1", vaultAlertRoutes);
 app.route("/api/v1", marketRoutes);
 app.route("/api/v1", merchantRoutes);
 app.route("/api/v1", leaderboardRoutes);

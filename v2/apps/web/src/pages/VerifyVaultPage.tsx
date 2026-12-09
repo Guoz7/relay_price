@@ -56,6 +56,7 @@ import {
   type VaultEntry,
   type VaultKeyItem,
 } from "../lib/store";
+import { VaultAlertsPanel } from "../components/VaultAlertsPanel";
 
 type PresetId = "recommend" | "free" | "claude" | "scale";
 
@@ -1004,6 +1005,9 @@ export function VerifyVaultPage() {
           )}
         </div>
       )}
+
+      {/* Vault Price-Hike & Outage Watchlist Radar + One-Click Client Config */}
+      <VaultAlertsPanel />
 
       {/* Cloud Sync Account Status Strip */}
       <div

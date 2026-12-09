@@ -25,8 +25,14 @@ function createMemoryKv(initial?: Record<string, string>): KVNamespace {
     async delete(key: string) {
       store.delete(key);
     },
-    async list() {
-      return { keys: Array.from(store.keys()).map((name) => ({ name })), list_complete: true, cacheStatus: null };
+    async list(opts?: { prefix?: string; limit?: number }) {
+      const prefix = opts?.prefix ?? "";
+      const limit = opts?.limit ?? 1000;
+      const keys = Array.from(store.keys())
+        .filter((k) => k.startsWith(prefix))
+        .slice(0, limit)
+        .map((name) => ({ name }));
+      return { keys, list_complete: true, cacheStatus: null };
     },
     async getWithMetadata() {
       return { value: null, metadata: null, cacheStatus: null };
@@ -142,7 +148,10 @@ function makeSnapshotAssets(): Fetcher {
         { id: "claude", count: 1 },
       ],
       adSlots: [],
-      changes: [],
+      changes: [
+        [101, "healthy-relay.example", "Healthy Relay", "claude-sonnet-5-5", "Claude Sonnet 5.5", "up", 10.0, 14.5, 45, "2026-12-09T09:00:00Z"],
+        [102, "agentied.top", "Agentied API", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "down", 1.2, 0.6, -50, "2026-12-09T09:30:00Z"],
+      ],
       verifications: {},
     },
     "/_internal_snap/stations.json": {
@@ -184,6 +193,12 @@ function makeSnapshotAssets(): Fetcher {
   return {
     async fetch(input: RequestInfo | URL) {
       const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+      if (u.pathname === "/index.html") {
+        return new Response(
+          '<!doctype html><html><head><title>RelayPrice</title><meta name="description" content="default" /></head><body></body></html>',
+          { headers: { "Content-Type": "text/html; charset=utf-8" } },
+        );
+      }
       const doc = files[u.pathname];
       if (!doc) return new Response("not found", { status: 404 });
       return new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/json" } });
@@ -262,6 +277,19 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     const future = new Date(Date.now() + 3600_000).toISOString();
 
     const kv = createMemoryKv({
+      [`u:user@example.com`]: JSON.stringify({
+        username: "user@example.com",
+        display_name: "Normal User",
+        auth_salt: "a",
+        auth_hash: "b",
+        vault_salt: "c",
+        vault_cipher: null,
+        vault_iv: null,
+        vault_version: 1,
+        site_count: 0,
+        created_at: "2026-12-09T00:00:00Z",
+        updated_at: "2026-12-09T00:00:00Z",
+      }),
       [`s:${normalHash}`]: JSON.stringify({ username: "user@example.com", expires_at: future }),
       [`s:${adminHash}`]: JSON.stringify({ username: "admin@agentied.work", expires_at: future }),
       ...(extraKv ?? {}),
@@ -500,5 +528,218 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     const entItem = entJson.items.find((i) => i.kind === "enterprise");
     expect(entItem?.budget).toBe("¥10万–50万/月");
     expect(entItem?.invoiceType).toBe("增值税专用发票（专票）");
+  });
+
+  it("hardens /api/health, blocks shielded SEO /site/:domain, sanitizes /models, and handles concurrent inquiries without loss", async () => {
+    const { env, normalToken } = await buildEnv();
+    const cookie = await mintSessionCookie(env);
+
+    // 1) /api/health returns no-store and no internal meta map (0 D1 reads)
+    const healthRes = await app.fetch(new Request("https://agentied.work/api/health"), env);
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get("cache-control")).toBe("no-store");
+    const healthJson = (await healthRes.json()) as Record<string, unknown>;
+    expect(healthJson).toEqual({ ok: true, service: "relay-price-v2", snapshotReady: true });
+    expect("meta" in healthJson).toBe(false);
+
+    // 2) SEO /site/ultra-low.example must not leak plaintext domain, name, or stats
+    const seoRes = await app.fetch(
+      new Request("https://agentied.work/site/ultra-low.example", {
+        headers: { "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0" },
+      }),
+      env,
+    );
+    expect(seoRes.status).toBe(200);
+    const seoHtml = await seoRes.text();
+    expect(seoHtml).toContain("noindex, nofollow");
+    expect(seoHtml).not.toContain("ultra-low.example");
+    expect(seoHtml).not.toContain("UltraLow Station");
+
+    // 3) /api/v1/models must sanitize shielded cheapest_domain and floor cheapest_monthly_cny
+    const modelsRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/models", {
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          Cookie: cookie,
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Auth": normalToken,
+        },
+      }),
+      env,
+    );
+    expect(modelsRes.status).toBe(200);
+    const modelsJson = (await modelsRes.json()) as {
+      rows: Array<{ slug: string; cheapest_domain: string | null; cheapest_monthly_cny: number | null }>;
+    };
+    const dsRow = modelsJson.rows.find((r) => r.slug === "deepseek-v4.1-flash");
+    expect(dsRow?.cheapest_domain).toBeNull();
+    expect((dsRow?.cheapest_monthly_cny ?? 0)).toBeGreaterThanOrEqual(1.0);
+
+    // 4) Concurrent inquiry submissions write independent UUID keys without race overwrites
+    const [r1, r2, r3] = await Promise.all([
+      app.fetch(
+        new Request("https://agentied.work/api/v1/inquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.1" },
+          body: JSON.stringify({ kind: "enterprise", contact: "a@corp.cn", message: "并发测试单 1" }),
+        }),
+        env,
+      ),
+      app.fetch(
+        new Request("https://agentied.work/api/v1/inquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.2" },
+          body: JSON.stringify({ kind: "subscription", contact: "b@corp.cn", message: "并发测试单 2" }),
+        }),
+        env,
+      ),
+      app.fetch(
+        new Request("https://agentied.work/api/v1/inquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.3" },
+          body: JSON.stringify({ kind: "business", contact: "c@corp.cn", message: "并发测试单 3" }),
+        }),
+        env,
+      ),
+    ]);
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+    expect(r3.status).toBe(201);
+
+    const listRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/admin/inquiries", {
+        headers: { Authorization: "Bearer test-admin-secret-999" },
+      }),
+      env,
+    );
+    const listJson = (await listRes.json()) as { items: Array<{ contact: string }> };
+    const contacts = listJson.items.map((x) => x.contact);
+    expect(contacts).toContain("a@corp.cn");
+    expect(contacts).toContain("b@corp.cn");
+    expect(contacts).toContain("c@corp.cn");
+  });
+
+  it("mints one-time Pro activation codes, redeems atomically to unlock subscriber privileges, and runs Vault hike alerts", async () => {
+    const { env, normalToken } = await buildEnv();
+    const cookie = await mintSessionCookie(env);
+
+    // Admin mints 1 single-use 30-day Pro code
+    const mintRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/admin/activation-codes", {
+        method: "POST",
+        headers: { Authorization: "Bearer test-admin-secret-999", "Content-Type": "application/json" },
+        body: JSON.stringify({ durationDays: 30, count: 1, note: "微信 ¥29" }),
+      }),
+      env,
+    );
+    expect(mintRes.status).toBe(201);
+    const mintJson = (await mintRes.json()) as { created: Array<{ code: string; durationDays: number }> };
+    const proCode = mintJson.created[0]!.code;
+    expect(proCode).toMatch(/^RP-PRO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // Normal user redeems the code via /api/v1/auth/redeem-code
+    const redeemRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/auth/redeem-code", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${normalToken}`, "Content-Type": "application/json", "CF-Connecting-IP": "5.5.5.5" },
+        body: JSON.stringify({ code: proCode }),
+      }),
+      env,
+    );
+    expect(redeemRes.status).toBe(200);
+    const redeemJson = (await redeemRes.json()) as { ok: true; subscription: { plan: string; status: string } };
+    expect(redeemJson.subscription.plan).toBe("pro");
+    expect(redeemJson.subscription.status).toBe("active");
+
+    // Reusing the same code must be rejected with 409
+    const reuseRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/auth/redeem-code", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${normalToken}`, "Content-Type": "application/json", "CF-Connecting-IP": "5.5.5.5" },
+        body: JSON.stringify({ code: proCode }),
+      }),
+      env,
+    );
+    expect(reuseRes.status).toBe(409);
+
+    // Redeemed user now unlocks unfiltered view with X-RP-Unfiltered: 1
+    const unfiltRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", {
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          Cookie: cookie,
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Auth": normalToken,
+          "X-RP-Unfiltered": "1",
+        },
+      }),
+      env,
+    );
+    expect(unfiltRes.status).toBe(200);
+    const unfiltJson = (await unfiltRes.json()) as { rows: Array<{ name: string }>; priceShield: { isSubscriber: boolean; unfilteredActive: boolean } };
+    expect(unfiltJson.priceShield.isSubscriber).toBe(true);
+    expect(unfiltJson.priceShield.unfilteredActive).toBe(true);
+    expect(unfiltJson.rows.map((r) => r.name)).toContain("UltraLow Station");
+
+    // Vault alerts check detects healthy-relay.example +45% hike and agentied.top -50% drop
+    const alertRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/vault/alerts/check", {
+        method: "POST",
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          Cookie: cookie,
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Auth": normalToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          items: [
+            { domain: "healthy-relay.example", name: "Healthy Relay" },
+            { domain: "agentied.top", name: "Agentied API" },
+          ],
+          thresholdPct: 10,
+        }),
+      }),
+      env,
+    );
+    expect(alertRes.status).toBe(200);
+    const alertJson = (await alertRes.json()) as {
+      counts: { priceHikes: number; priceDrops: number };
+      isSubscriber: boolean;
+      alerts: Array<{ kind: string; domain: string }>;
+    };
+    expect(alertJson.isSubscriber).toBe(true);
+    expect(alertJson.counts.priceHikes).toBe(1);
+    expect(alertJson.counts.priceDrops).toBe(1);
+    expect(alertJson.alerts.some((a) => a.kind === "price_hike" && a.domain === "healthy-relay.example")).toBe(true);
+
+    // Save & read alert prefs (rejecting private SSRF webhook)
+    const badPrefRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/vault/alerts/prefs", {
+        method: "PUT",
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          "X-RP-Auth": normalToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ enabled: true, email: "user@example.com", webhookUrl: "https://127.0.0.1/hook" }),
+      }),
+      env,
+    );
+    expect(badPrefRes.status).toBe(400);
+
+    const goodPrefRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/vault/alerts/prefs", {
+        method: "PUT",
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          "X-RP-Auth": normalToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ enabled: true, email: "user@example.com", hikeThresholdPct: 15 }),
+      }),
+      env,
+    );
+    expect(goodPrefRes.status).toBe(200);
   });
 });
