@@ -44,7 +44,9 @@ import {
   fmtTenBudget,
   formatRelativeTime,
   getSelfOperatedProfile,
+  parseChannelTagCsv,
   PRICE_ZONE_META,
+  type ChannelTagId,
   type MarketRow,
   type PriceZone,
 } from "@relay/shared";
@@ -61,6 +63,7 @@ import { getScenePreset, parseSceneId, SCENE_PRESETS, type SceneId } from "../li
 import { appStore, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 import { AuthGateWall } from "../components/AuthGateWall";
+import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
 import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceDisplay } from "../components/PriceDisplay";
@@ -68,6 +71,7 @@ import { PriceDisclosurePanel } from "../components/PriceDisclosurePanel";
 import { SevenGateStrip, SmartGateActionButton } from "../components/SevenGateStrip";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
+import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
 const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口碑", "响应速度", "防暗涨", "分组干净"];
 
@@ -1108,6 +1112,22 @@ export function MarketPage({
     () => parseTierParam(new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("tier")),
     [searchStr],
   );
+  const urlIncludeChannels = useMemo(
+    () =>
+      parseChannelTagCsv(
+        new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("channel"),
+      ),
+    [searchStr],
+  );
+  const urlExcludeChannels = useMemo(
+    () =>
+      parseChannelTagCsv(
+        new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("excludeChannel"),
+      ),
+    [searchStr],
+  );
+  const urlIncludeChannelsKey = urlIncludeChannels.join(",");
+  const urlExcludeChannelsKey = urlExcludeChannels.join(",");
   const urlModel = useMemo(() => {
     const raw = new URLSearchParams(
       searchStr || (typeof window !== "undefined" ? window.location.search : ""),
@@ -1140,6 +1160,8 @@ export function MarketPage({
   const lastUrlSceneRef = useRef<SceneId>(urlSceneId);
   const lastUrlTierRef = useRef<CurationTierFilter>(urlTier);
   const lastUrlModelRef = useRef<string | null>(effectiveUrlModel);
+  const lastUrlIncludeChannelsRef = useRef<string>(urlIncludeChannelsKey);
+  const lastUrlExcludeChannelsRef = useRef<string>(urlExcludeChannelsKey);
 
   useEffect(() => {
     if (urlSceneId !== lastUrlSceneRef.current) {
@@ -1164,6 +1186,24 @@ export function MarketPage({
       setExpandedRow(null);
     }
   }, [urlTier]);
+
+  useEffect(() => {
+    if (urlIncludeChannelsKey !== lastUrlIncludeChannelsRef.current) {
+      lastUrlIncludeChannelsRef.current = urlIncludeChannelsKey;
+      setIncludeChannels(urlIncludeChannels);
+      setPage(1);
+      setExpandedRow(null);
+    }
+  }, [urlIncludeChannelsKey, urlIncludeChannels]);
+
+  useEffect(() => {
+    if (urlExcludeChannelsKey !== lastUrlExcludeChannelsRef.current) {
+      lastUrlExcludeChannelsRef.current = urlExcludeChannelsKey;
+      setExcludeChannels(urlExcludeChannels);
+      setPage(1);
+      setExpandedRow(null);
+    }
+  }, [urlExcludeChannelsKey, urlExcludeChannels]);
 
   useEffect(() => {
     if (effectiveUrlModel && effectiveUrlModel !== lastUrlModelRef.current) {
@@ -1201,6 +1241,10 @@ export function MarketPage({
   const [onlyHasSupport, setOnlyHasSupport] = useState(false);
   const [onlyLowTrial, setOnlyLowTrial] = useState(false);
   const [onlyModelVerified, setOnlyModelVerified] = useState(false);
+  const [includeChannels, setIncludeChannels] = useState<ChannelTagId[]>(urlIncludeChannels);
+  const [excludeChannels, setExcludeChannels] = useState<ChannelTagId[]>(urlExcludeChannels);
+  const [onlyCheckin, setOnlyCheckin] = useState(false);
+  const [onlyOauth, setOnlyOauth] = useState(false);
   const [dedup, setDedup] = useState(true);
 
   const [q, setQ] = useState("");
@@ -1242,6 +1286,10 @@ export function MarketPage({
       onlyHasSupport,
       onlyLowTrial,
       onlyModelVerified,
+      includeChannels,
+      excludeChannels,
+      onlyCheckin,
+      onlyOauth,
       dedup,
       dq,
       page,
@@ -1273,6 +1321,10 @@ export function MarketPage({
         onlyHasSupport,
         onlyLowTrial,
         onlyModelVerified,
+        channel: includeChannels.length > 0 ? includeChannels : undefined,
+        excludeChannel: excludeChannels.length > 0 ? excludeChannels : undefined,
+        onlyCheckin,
+        onlyOauth,
         dedup,
         q: dq,
         page,
@@ -1473,10 +1525,22 @@ export function MarketPage({
     setOnlyHasSupport(false);
     setOnlyLowTrial(false);
     setOnlyModelVerified(false);
+    setIncludeChannels([]);
+    setExcludeChannels([]);
+    setOnlyCheckin(false);
+    setOnlyOauth(false);
     setDedup(true);
     setQ("");
     setQuickTask(null);
     setHighlightZone(null);
+    resetPage();
+  };
+
+  const handleQuickChannelClick = (tag: ChannelTagId) => {
+    setIncludeChannels((prev) =>
+      prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag],
+    );
+    setExcludeChannels((prev) => (prev.includes(tag) ? prev.filter((x) => x !== tag) : prev));
     resetPage();
   };
 
@@ -1702,6 +1766,8 @@ export function MarketPage({
     (onlyHasSupport ? 1 : 0) +
     (onlyLowTrial ? 1 : 0) +
     (onlyModelVerified ? 1 : 0);
+  const activeChannelFilterCount =
+    includeChannels.length + excludeChannels.length + (onlyCheckin ? 1 : 0) + (onlyOauth ? 1 : 0);
 
   const activeModelMeta = useMemo(() => {
     const modelLower = model.toLowerCase();
@@ -3061,6 +3127,34 @@ export function MarketPage({
           );
         })()}
 
+        {/* Channel Source Filter Bar (Include / Exclude / 1-Click Presets + Checkin / OAuth) */}
+        <div className="rp-no-print">
+          <ChannelFilterBar
+            includeTags={includeChannels}
+            excludeTags={excludeChannels}
+            counts={data?.channelTagCounts}
+            onChangeInclude={(next) => {
+              setIncludeChannels(next);
+              resetPage();
+            }}
+            onChangeExclude={(next) => {
+              setExcludeChannels(next);
+              resetPage();
+            }}
+            onlyCheckin={onlyCheckin}
+            onlyOauth={onlyOauth}
+            onToggleCheckin={() => {
+              setOnlyCheckin((v) => !v);
+              resetPage();
+            }}
+            onToggleOauth={() => {
+              setOnlyOauth((v) => !v);
+              resetPage();
+            }}
+            scopeLabel="渠道来源"
+          />
+        </div>
+
         {/* Flowing Blue Progress Bar (zero silent freeze on model/filter switch) */}
         <div className="relative h-[2px] w-full overflow-hidden bg-transparent">
           {isFetching && (
@@ -3340,7 +3434,7 @@ export function MarketPage({
                               切回「全部公开报价」
                             </button>
                           )}
-                          {(activeAdvancedCount > 0 || activeVetoCount > 0) && (
+                          {(activeAdvancedCount > 0 || activeVetoCount > 0 || activeChannelFilterCount > 0) && (
                             <button
                               type="button"
                               onClick={resetAllFilters}
@@ -3453,10 +3547,10 @@ export function MarketPage({
                             {rankNum}
                           </td>
 
-                          {/* Col 2: Station / Rating + Field-Tested Trust Badges */}
+                          {/* Col 2: Station / Rating + Field-Tested Trust Badges + Channel Tags + Zero-Open Strip */}
                           <td
                             className={`${cellPy} px-2.5 align-middle ${
-                              showHiddenCosts ? "max-w-[245px] xl:max-w-[275px]" : "max-w-[300px] xl:max-w-[345px]"
+                              showHiddenCosts ? "max-w-[265px] xl:max-w-[300px]" : "max-w-[310px] xl:max-w-[360px]"
                             }`}
                           >
                             <StationIdentity
@@ -3476,11 +3570,19 @@ export function MarketPage({
                               domainSuffix={mirrorBtn}
                             />
                             {(row.passport ||
+                              (row.channelTags && row.channelTags.length > 0) ||
                               row.quote.rawModelName ||
                               row.quote.defaultGroupAvailable === false ||
                               (row.trialBadge && row.trialBadge !== "unknown")) && (
                               <div className="mt-1 flex flex-wrap items-center gap-1">
                                 {row.passport && <SevenGateStrip passport={row.passport} compact />}
+                                <ChannelTagBadges
+                                  tags={row.channelTags}
+                                  max={3}
+                                  compact
+                                  activeTags={includeChannels}
+                                  onTagClick={handleQuickChannelClick}
+                                />
                                 {row.quote.rawModelName && (
                                   <RawModelCopyChip
                                     rawModelName={row.quote.rawModelName}
@@ -3499,6 +3601,12 @@ export function MarketPage({
                                 <TrialBadgeChip row={row} />
                               </div>
                             )}
+                            <StationZeroOpenDossier
+                              dossier={row.dossier}
+                              modelGroups={row.modelGroups}
+                              channelTags={row.channelTags}
+                              mode="inline-strip"
+                            />
                           </td>
 
                           {/* Col 3: Monthly Estimate / Topup (Option A Rate Grade Enforcement) */}
@@ -3746,10 +3854,26 @@ export function MarketPage({
                           </td>
                         </tr>
 
-                        {/* L2 Inline Progressive Disclosure Panel */}
+                        {/* L2 Inline Progressive Disclosure Panel + Zero-Open Station Dossier */}
                         {isExpanded && data && (
                           <tr className="bg-slate-50/75 dark:bg-slate-900/60">
                             <td colSpan={tableColSpan} className="p-0">
+                              {(row.dossier ||
+                                (row.modelGroups && row.modelGroups.length > 0) ||
+                                (row.channelTags && row.channelTags.length > 0)) && (
+                                <div className="border-t border-blue-200/70 bg-slate-50/85 px-4 pt-3.5 sm:px-5 dark:border-blue-900/50 dark:bg-slate-900/70">
+                                  <StationZeroOpenDossier
+                                    dossier={row.dossier}
+                                    modelGroups={row.modelGroups}
+                                    channelTags={row.channelTags}
+                                    mode="expanded-panel"
+                                    onTagClick={handleQuickChannelClick}
+                                    onOpenShots={() =>
+                                      appStore.openMiniBrowser(row.siteToken || row.domain, row.name, row.siteToken)
+                                    }
+                                  />
+                                </div>
+                              )}
                               <PriceDisclosurePanel
                                 domain={displayDomain}
                                 siteToken={row.siteToken}
@@ -3836,7 +3960,7 @@ export function MarketPage({
                         切回「全部公开报价」
                       </button>
                     )}
-                    {(activeAdvancedCount > 0 || activeVetoCount > 0) && (
+                    {(activeAdvancedCount > 0 || activeVetoCount > 0 || activeChannelFilterCount > 0) && (
                       <button
                         type="button"
                         onClick={resetAllFilters}
@@ -3930,6 +4054,25 @@ export function MarketPage({
                                 />
                               </div>
                             </div>
+
+                            {row.channelTags && row.channelTags.length > 0 && (
+                              <div className="mt-1.5">
+                                <ChannelTagBadges
+                                  tags={row.channelTags}
+                                  max={3}
+                                  compact
+                                  activeTags={includeChannels}
+                                  onTagClick={handleQuickChannelClick}
+                                />
+                              </div>
+                            )}
+
+                            <StationZeroOpenDossier
+                              dossier={row.dossier}
+                              modelGroups={row.modelGroups}
+                              channelTags={row.channelTags}
+                              mode="inline-strip"
+                            />
 
                             {/* Price & Direct Token Rate Box (Option A Rate Grade Enforcement) */}
                             <div className="mt-2.5 rounded-lg bg-slate-50/85 px-2.5 py-2 tnum dark:bg-slate-950/60">
@@ -4102,9 +4245,25 @@ export function MarketPage({
                           </div>
                         </div>
 
-                        {/* Full-width L2 Disclosure Panel inside Card Grid */}
+                        {/* Full-width L2 Disclosure Panel + Zero-Open Dossier inside Card Grid */}
                         {isExpanded && data && (
                           <div className="col-span-full overflow-hidden rounded-xl border border-blue-200/80 dark:border-blue-900/60">
+                            {(row.dossier ||
+                              (row.modelGroups && row.modelGroups.length > 0) ||
+                              (row.channelTags && row.channelTags.length > 0)) && (
+                              <div className="bg-slate-50/85 px-4 pt-3.5 sm:px-5 dark:bg-slate-900/70">
+                                <StationZeroOpenDossier
+                                  dossier={row.dossier}
+                                  modelGroups={row.modelGroups}
+                                  channelTags={row.channelTags}
+                                  mode="expanded-panel"
+                                  onTagClick={handleQuickChannelClick}
+                                  onOpenShots={() =>
+                                    appStore.openMiniBrowser(row.siteToken || row.domain, row.name, row.siteToken)
+                                  }
+                                />
+                              </div>
+                            )}
                             <PriceDisclosurePanel
                               domain={displayDomain}
                               siteToken={row.siteToken}

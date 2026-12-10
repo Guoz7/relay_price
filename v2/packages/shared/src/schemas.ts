@@ -6,6 +6,57 @@ export const StationGroupSchema = z.object({
   selectable: z.boolean().default(true),
   caveats: z.array(z.string()).default([]),
   desc: z.string().default(""),
+  channelTags: z.array(z.string()).optional(),
+});
+
+export const ChannelTagIdSchema = z.enum([
+  "official_direct",
+  "cloud_enterprise",
+  "aistudio",
+  "ccmax_pool",
+  "codex_pool",
+  "kiro",
+  "ide_proxy",
+  "antigravity",
+  "cli_channel",
+  "official_reverse",
+  "promo_mix",
+  "welfare_free",
+  "high_cache",
+  "anti_trunc",
+  "no_distill",
+]);
+
+export const ModelGroupOfferSchema = z.object({
+  group: z.string(),
+  ratio: z.number().nullable(),
+  channelTags: z.array(ChannelTagIdSchema),
+  desc: z.string().nullable(),
+});
+
+export const StationDossierSchema = z.object({
+  systemLabel: z.string().nullable(),
+  registrationEnabled: z.boolean().nullable(),
+  emailVerify: z.boolean().nullable(),
+  turnstile: z.boolean().nullable(),
+  oauthProviders: z.array(z.string()),
+  checkinEnabled: z.boolean(),
+  webPlayground: z.boolean(),
+  drawingEnabled: z.boolean(),
+  videoTaskEnabled: z.boolean(),
+  subscriptionEnabled: z.boolean(),
+  selfUseMode: z.boolean(),
+  hasShot: z.boolean(),
+  payMethods: z.array(z.string()),
+  minTopupCny: z.number().nullable(),
+  supportGrade: z.enum(["FULL", "BASIC", "DOCS_ONLY", "NONE"]).nullable(),
+  supportSummary: z.string().nullable(),
+  contactBadges: z.array(z.string()),
+  statusPageUrl: z.string().nullable(),
+  noticeExcerpt: z.string().nullable(),
+  lastAnnouncementAt: z.string().nullable(),
+  channelTags: z.array(ChannelTagIdSchema),
+  groupSummary: z.array(ModelGroupOfferSchema),
 });
 
 export const StationDimSchema = z.object({
@@ -163,6 +214,9 @@ export const MarketRowSchema = z.object({
   curationTier: CurationTierSchema.optional(),
   curationReasons: z.array(z.string()).optional(),
   passport: SevenGatePassportSchema.optional(),
+  channelTags: z.array(ChannelTagIdSchema).optional(),
+  modelGroups: z.array(ModelGroupOfferSchema).optional(),
+  dossier: StationDossierSchema.nullable().optional(),
   cacheCoverage: z.number().nullable().optional(),
   mirrorCount: z.number().optional(),
   mirrorDomains: z.array(z.string()).optional(),
@@ -343,6 +397,7 @@ export const MarketResponseSchema = z.object({
       free: z.number(),
     })
     .optional(),
+  channelTagCounts: z.record(z.number()).optional(),
 });
 
 export type PriceShieldMeta = NonNullable<z.infer<typeof MarketResponseSchema>["priceShield"]>;
@@ -396,6 +451,8 @@ export const SiteDetailResponseSchema = z.object({
     supportsContract: z.boolean().optional(),
     supportsSla: z.boolean().optional(),
     priceZone: PriceZoneSchema.optional(),
+    channelTags: z.array(ChannelTagIdSchema).optional(),
+    dossier: StationDossierSchema.nullable().optional(),
   }),
   steadyAlternatives: z
     .array(
@@ -425,6 +482,7 @@ export const SiteDetailResponseSchema = z.object({
       cacheCny: z.number().nullable(),
       monthlyCny: z.number().nullable(),
       savingsPct: z.number().nullable(),
+      channelTags: z.array(ChannelTagIdSchema).optional(),
     }),
   ),
   latestVerification: z

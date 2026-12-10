@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { ExternalLink, Globe, Scale, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
-import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, fmtSecZh } from "@relay/shared";
+import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, fmtSecZh, type Gate1Policy } from "@relay/shared";
 import {
   ApiError,
   type CompareResponse,
@@ -13,6 +13,8 @@ import {
   revealSite,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { ChannelTagBadges } from "../components/ChannelTagBadges";
+import { formatPayMethods } from "../components/StationZeroOpenDossier";
 
 type CompareStationExt = CompareResponse["stations"][number] & {
   verif_ttft_ms?: number | null;
@@ -45,6 +47,65 @@ function formatFlagHintZh(raw: string | null | undefined): string {
 function normalizeCompareId(raw: string): string {
   const trimmed = raw.trim();
   return trimmed.startsWith("rp_") ? trimmed : trimmed.toLowerCase();
+}
+
+function getGate1OpenabilityBadge(policy?: Gate1Policy | null): { label: string; cls: string; tip: string } {
+  switch (policy) {
+    case "OPEN":
+      return {
+        label: "可开窗",
+        cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80",
+        tip: "Gate 1 预探通过，允许站内直接嵌框预览",
+      };
+    case "COMPANION":
+      return {
+        label: "需伴侣",
+        cls: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800/80",
+        tip: "支持伴侣侧窗协同打开",
+      };
+    case "BLOCKED":
+    case "CF_SHIELD":
+    case "REDIRECT":
+    case "TIMEOUT":
+      return {
+        label: "建议真窗",
+        cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80",
+        tip: `站方限制 iframe 或存在盾/跳转（${policy}），建议直接新开真窗访问`,
+      };
+    case "UNKNOWN":
+    default:
+      return {
+        label: "待探",
+        cls: "bg-slate-100 text-slate-500 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700",
+        tip: "Gate 1 开窗策略尚未探测完成",
+      };
+  }
+}
+
+function getSupportGradeMeta(grade?: "FULL" | "BASIC" | "DOCS_ONLY" | "NONE" | null): { label: string; cls: string } | null {
+  if (!grade) return null;
+  if (grade === "FULL") {
+    return {
+      label: "售后完备",
+      cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300",
+    };
+  }
+  if (grade === "BASIC") {
+    return {
+      label: "有客服",
+      cls: "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300",
+    };
+  }
+  if (grade === "DOCS_ONLY") {
+    return {
+      label: "仅文档",
+      cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300",
+    };
+  }
+  return {
+    label: "三无风险",
+    cls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300",
+  };
 }
 
 export function ComparePage() {
@@ -84,12 +145,19 @@ export function ComparePage() {
   });
 
   const detailByKey = new Map<string, NonNullable<(typeof detailQueries)[number]["data"]>["station"]>();
+  const passportByKey = new Map<string, NonNullable<NonNullable<(typeof detailQueries)[number]["data"]>["passport"]>>();
   for (const q of detailQueries) {
     if (q.data?.ok) {
       const st = q.data.station;
       detailByKey.set(st.domain.toLowerCase(), st);
       if (st.siteToken) {
         detailByKey.set(st.siteToken, st);
+      }
+      if (q.data.passport) {
+        passportByKey.set(st.domain.toLowerCase(), q.data.passport);
+        if (st.siteToken) {
+          passportByKey.set(st.siteToken, q.data.passport);
+        }
       }
     }
   }
@@ -176,11 +244,21 @@ export function ComparePage() {
 
   const stations = (data?.stations ?? []) as CompareStationExt[];
 
-  // Precompute unified latency (verif_ttft_ms ?? median_ms) and warning state per station
+  // Precompute unified latency (verif_ttft_ms ?? median_ms), warning state, and Zero-Open dossier per station
   const stationMeta = new Map(
     stations.map((s) => {
       const sKey = s.siteToken || s.domain;
       const det = (s.siteToken ? detailByKey.get(s.siteToken) : undefined) ?? detailByKey.get(s.domain.toLowerCase());
+      const detPassport =
+        (s.siteToken ? passportByKey.get(s.siteToken) : undefined) ?? passportByKey.get(s.domain.toLowerCase());
+      const dossier = s.dossier ?? det?.dossier ?? null;
+      const channelTags =
+        s.channelTags && s.channelTags.length > 0
+          ? s.channelTags
+          : det?.channelTags && det.channelTags.length > 0
+            ? det.channelTags
+            : dossier?.channelTags ?? [];
+      const passport = s.passport ?? detPassport ?? null;
       const rawTtft = s.verif_ttft_ms ?? det?.verifTtftMs ?? null;
       const ttftMs = rawTtft != null && Number.isFinite(rawTtft) && rawTtft > 0 ? rawTtft : null;
       const medMs = s.median_ms != null && Number.isFinite(s.median_ms) && s.median_ms > 0 ? s.median_ms : null;
@@ -192,6 +270,9 @@ export function ComparePage() {
       return [
         sKey,
         {
+          dossier,
+          channelTags,
+          passport,
           ttftMs,
           medMs,
           effectiveMs,
@@ -227,7 +308,7 @@ export function ComparePage() {
         <div>
           <h1 className="text-xl font-extrabold">站点并排对比 PK</h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            横向对比避坑状态、实测响应速度、免费试用与 6 大主力模型真实月费（绿标代表该项更优）
+            免开站横向对比渠道来源、7-Gate 核验、起充支付、注册门槛、客服公告、实测速度与主力模型月费（绿标代表该项更优）
           </p>
         </div>
         <button
@@ -430,6 +511,221 @@ export function ComparePage() {
                     {fmtAgeShort(s.domain_age_days)}
                   </td>
                 ))}
+              </tr>
+
+              {/* Zero-Open Row 1: Channel Source Composition */}
+              <tr>
+                <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">渠道来源构成</td>
+                {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
+                  const tags = stationMeta.get(sKey)?.channelTags ?? [];
+                  return (
+                    <td key={sKey} className="px-4 py-2.5 align-top">
+                      {tags.length > 0 ? (
+                        <ChannelTagBadges tags={tags} max={5} compact />
+                      ) : (
+                        <span className="text-[11px] text-slate-400">站方未标明细分渠道</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+
+              {/* Zero-Open Row 2: Gate 1 Openability & 7-Gate Verification */}
+              <tr>
+                <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">开窗与 7-Gate 核验</td>
+                {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
+                  const passport = stationMeta.get(sKey)?.passport ?? null;
+                  const g1 = getGate1OpenabilityBadge(passport?.gate1Policy);
+                  return (
+                    <td key={sKey} className="px-4 py-2.5 align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {passport ? (
+                          <span
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
+                              passport.strictVerified
+                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : passport.failCount > 0
+                                  ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300"
+                                  : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                            title={
+                              passport.failCount > 0
+                                ? `7 关体检：${passport.passCount}/7 通过，${passport.failCount} 项预警`
+                                : `7 关体检：${passport.passCount}/7 通过`
+                            }
+                          >
+                            {passport.passCount}/7
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">待核验</span>
+                        )}
+                        <span
+                          title={passport?.gate1Detail ? `${g1.tip}（${passport.gate1Detail}）` : g1.tip}
+                          className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${g1.cls}`}
+                        >
+                          {g1.label}
+                        </span>
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+
+              {/* Zero-Open Row 3: Min Topup & Payment Methods */}
+              <tr>
+                <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">起充与支付方式</td>
+                {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
+                  const dossier = stationMeta.get(sKey)?.dossier ?? null;
+                  const passport = stationMeta.get(sKey)?.passport ?? null;
+                  const payStr = formatPayMethods(
+                    dossier?.payMethods && dossier.payMethods.length > 0 ? dossier.payMethods : passport?.payMethods,
+                    5,
+                  );
+                  const minTop = dossier?.minTopupCny;
+                  return (
+                    <td key={sKey} className="px-4 py-2.5 align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {minTop != null && minTop > 0 ? (
+                          <span
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-bold ${
+                              minTop <= 10
+                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                          >
+                            ¥{minTop} 起充
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">未标明</span>
+                        )}
+                        {payStr && (
+                          <span className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200">{payStr}</span>
+                        )}
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+
+              {/* Zero-Open Row 4: Registration Friction, OAuth & Checkin */}
+              <tr>
+                <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">注册门槛与快捷登录</td>
+                {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
+                  const dossier = stationMeta.get(sKey)?.dossier ?? null;
+                  const passport = stationMeta.get(sKey)?.passport ?? null;
+                  const regEnabled = dossier?.registrationEnabled ?? passport?.registrationEnabled ?? null;
+                  const emailVerify = dossier?.emailVerify ?? passport?.emailVerify ?? null;
+                  const turnstile = dossier?.turnstile ?? passport?.turnstile ?? null;
+                  const oauthList = (dossier?.oauthProviders ?? []).map((p) =>
+                    p.toLowerCase() === "telegram" ? "TG" : p,
+                  );
+                  const hasAny =
+                    regEnabled !== null ||
+                    emailVerify !== null ||
+                    turnstile === true ||
+                    oauthList.length > 0 ||
+                    Boolean(dossier?.checkinEnabled);
+                  return (
+                    <td key={sKey} className="px-4 py-2.5 align-top">
+                      {hasAny ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {regEnabled === true && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                开放注册
+                              </span>
+                            )}
+                            {regEnabled === false && (
+                              <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                                关闭注册
+                              </span>
+                            )}
+                            {emailVerify === true && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                需邮箱
+                              </span>
+                            )}
+                            {emailVerify === false && (
+                              <span className="rounded bg-emerald-50/70 px-1.5 py-0.5 text-[10.5px] text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                免邮箱
+                              </span>
+                            )}
+                            {turnstile === true && (
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                                人机验证
+                              </span>
+                            )}
+                            {dossier?.checkinEnabled && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                可每日签到
+                              </span>
+                            )}
+                          </div>
+                          {oauthList.length > 0 && (
+                            <div className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                              快捷登录：{oauthList.join(" / ")}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">未探测到注册与登录配置</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+
+              {/* Zero-Open Row 5: Support & Latest Announcement */}
+              <tr>
+                <td className="py-2.5 pl-4 pr-3 font-semibold text-slate-600 dark:text-slate-300">售后客服与最新公告</td>
+                {stations.map((s) => {
+                  const sKey = s.siteToken || s.domain;
+                  const dossier = stationMeta.get(sKey)?.dossier ?? null;
+                  const passport = stationMeta.get(sKey)?.passport ?? null;
+                  const supMeta = getSupportGradeMeta(dossier?.supportGrade ?? passport?.supportGrade ?? null);
+                  const contacts = dossier?.contactBadges ?? [];
+                  const summary = dossier?.supportSummary ?? passport?.supportSummary ?? null;
+                  const notice = dossier?.noticeExcerpt ?? null;
+                  return (
+                    <td key={sKey} className="px-4 py-2.5 align-top max-w-[260px]">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {supMeta && (
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${supMeta.cls}`}>
+                              {supMeta.label}
+                            </span>
+                          )}
+                          {contacts.length > 0 ? (
+                            contacts.slice(0, 3).map((badge, i) => (
+                              <span
+                                key={`${badge}-${i}`}
+                                className="rounded border border-slate-200/80 bg-slate-50 px-1.5 py-0.2 font-mono text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              >
+                                {badge}
+                              </span>
+                            ))
+                          ) : summary ? (
+                            <span className="text-[11px] text-slate-600 dark:text-slate-300">{summary}</span>
+                          ) : !supMeta ? (
+                            <span className="text-[11px] text-slate-400">未探测到客服入口</span>
+                          ) : null}
+                        </div>
+                        {notice && (
+                          <p
+                            title={notice}
+                            className="line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400"
+                          >
+                            {notice}
+                          </p>
+                        )}
+                      </div>
+                    </td>
+                  );
+                })}
               </tr>
 
               {data.models.map((m) => {

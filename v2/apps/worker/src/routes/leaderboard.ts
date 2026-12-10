@@ -8,7 +8,18 @@ import {
   isAuthenticatedUser,
   maskDomain,
 } from "../lib/shield.js";
-import { queryLeaderboardFromSnapshot } from "../lib/snapshot.js";
+import { queryLeaderboardFromSnapshot, sanitizePassportForPublic } from "../lib/snapshot.js";
+import {
+  buildStationDossier,
+  countChannelTags,
+  evaluateStationPassport,
+  hasAnyChannelFilter,
+  loadEvidenceStations,
+  matchesChannelFilters,
+  parseChannelFilters,
+  resolveCorrectedTopupScale,
+  sanitizeDossierForPublic,
+} from "../lib/curation.js";
 import {
   buildPublicShieldMeta,
   computeModelFloor,
@@ -278,6 +289,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     const onlyFree = c.req.query("onlyFree") === "1";
     const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
     const onlyCache = c.req.query("onlyCache") === "1";
+    const channelFilters = parseChannelFilters(c.req.query());
     const offset = (page - 1) * pageSize;
 
     const where: string[] = [];
@@ -387,17 +399,21 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const wSql = where.join(" AND ");
-    const globalShield = shieldCtx.active
-      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
-      : { domains: new Set<string>(), reasons: new Map<string, string>() };
+    const [globalShield, evidenceStations] = await Promise.all([
+      shieldCtx.active
+        ? getGlobalShieldedDomains(c.env, shieldCtx.policy)
+        : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+      loadEvidenceStations(c.env),
+    ]);
 
-    const fetchLimit = shieldCtx.active
-      ? tier === "gateway" && !q
+    const needFullScan = shieldCtx.active || hasAnyChannelFilter(channelFilters);
+    const fetchLimit = needFullScan
+      ? tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters)
         ? Math.max(offset + pageSize + 200, 1000)
         : 5000
       : pageSize;
 
-    const rowsQuery = shieldCtx.active
+    const rowsQuery = needFullScan
       ? db
           .prepare(
             `SELECT
@@ -506,8 +522,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     ]);
 
     let shieldedCount = 0;
-    let lbRows: LbRow[];
-    let total: number;
+    let unshieldedRows: LbRow[];
 
     if (shieldCtx.active) {
       const medMap = new Map<string, number | null>();
@@ -563,15 +578,37 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         }
         kept.push(r);
       }
-      total =
-        tier === "gateway" && !q
-          ? Math.max(kept.length, (cntRow?.cnt ?? 0) - shieldedCount)
-          : kept.length;
-      lbRows = kept.slice(offset, offset + pageSize);
+      unshieldedRows = kept;
     } else {
-      lbRows = rowsRes.results ?? [];
+      unshieldedRows = rowsRes.results ?? [];
+    }
+
+    const enrichedD1Lb = unshieldedRows.map((r) => {
+      const evSt = evidenceStations.byDomain.get(r.domain.trim().toLowerCase()) ?? null;
+      const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), r.domain);
+      const channelTags = dossier?.channelTags ?? [];
+      return { r, evSt, dossier, channelTags };
+    });
+
+    const channelTagCounts = countChannelTags(enrichedD1Lb.map((x) => x.channelTags));
+
+    const channelFilteredD1Lb = hasAnyChannelFilter(channelFilters)
+      ? enrichedD1Lb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+      : enrichedD1Lb;
+
+    let lbSlice: typeof enrichedD1Lb;
+    let total: number;
+    if (needFullScan) {
+      total =
+        tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters)
+          ? Math.max(channelFilteredD1Lb.length, (cntRow?.cnt ?? 0) - shieldedCount)
+          : channelFilteredD1Lb.length;
+      lbSlice = channelFilteredD1Lb.slice(offset, offset + pageSize);
+    } else {
+      lbSlice = channelFilteredD1Lb;
       total = cntRow?.cnt ?? 0;
     }
+    const lbRows = lbSlice.map((x) => x.r);
     const missingDomSet = new Set<string>();
     let needClaude = false;
     let needGpt = false;
@@ -624,9 +661,23 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const maskedRows = await Promise.all(
-      lbRows.map(async (r) => {
+      lbSlice.map(async ({ r, evSt, dossier, channelTags }) => {
         const siteToken = await encodeSiteToken(r.domain, c.env);
         const masked = maskDomain(r.domain);
+        const effectiveTopup = resolveCorrectedTopupScale(r.topup_price, evSt).effectiveTopupPrice;
+        const passport = sanitizePassportForPublic(
+          evaluateStationPassport({
+            verifLevel: r.verif_level,
+            hasModelListing: r.model_count > 0 || r.claude_mon != null || r.gpt_mon != null || r.ds_mon != null,
+            uptime30d: r.uptime_30d,
+            medianMs: r.median_ms,
+            hbStrip: "............",
+            hasFree: r.has_free === 1,
+            topupPrice: effectiveTopup,
+            verifCacheRate: r.verif_cache_rate,
+            evidenceStation: evSt,
+          }),
+        );
         return {
           domain: masked,
           siteToken,
@@ -644,7 +695,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           medianMs: r.median_ms,
           stabilityScore: r.stability_score,
           trafficRank: r.traffic_rank,
-          topupPrice: r.topup_price,
+          topupPrice: effectiveTopup,
           offPct: r.off_pct,
           modelCount: r.model_count,
           groupCount: r.group_count,
@@ -667,6 +718,9 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
             r.ds_mon != null
               ? { mon: r.ds_mon, inCny: r.ds_in, outCny: r.ds_out }
               : (fallbacks.deepseek.get(r.domain) ?? null),
+          channelTags,
+          dossier,
+          passport,
         };
       }),
     );
@@ -687,6 +741,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       },
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
+      channelTagCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         floorBasis:

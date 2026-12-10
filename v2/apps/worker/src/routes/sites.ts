@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ReviewCreateSchema } from "@relay/shared";
+import { ReviewCreateSchema, extractChannelTagsFromText } from "@relay/shared";
 import { type Env, isPrivateHost, safeJsonParse } from "../env.js";
 import {
   ANON_MAX_BROWSE_PAGE,
@@ -27,9 +27,12 @@ import {
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
 import {
+  buildStationDossier,
   evaluateStationPassport,
+  findGroupDescInSummary,
   loadEvidenceStations,
   resolveCorrectedTopupScale,
+  sanitizeDossierForPublic,
   scaleOptCny,
   type CurationVerifRecord,
 } from "../lib/curation.js";
@@ -218,10 +221,31 @@ siteRoutes.get("/sites/:domain", async (c) => {
     ]);
 
     const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
+    const stationChannelTags = dossier?.channelTags ?? [];
     const { effectiveTopupPrice: siteEffectiveTopup, scale: siteFxScale } = resolveCorrectedTopupScale(
       st.topup_price,
       evSt,
     );
+    const rawGroups = safeJsonParse<
+      Array<{ name: string; ratio: number; selectable?: boolean; caveats?: string[]; desc?: string }>
+    >(st.groups_json, []);
+    const groupMetaMap = new Map(rawGroups.map((g) => [String(g.name || "").trim().toLowerCase(), g]));
+    const enrichedGroups = rawGroups.map((g) => {
+      const caveatsStr = Array.isArray(g.caveats) ? g.caveats.join(" ") : "";
+      const gDesc = g.desc || findGroupDescInSummary(evSt?.groupSummary, g.name) || "";
+      return {
+        ...g,
+        channelTags: extractChannelTagsFromText([g.name, gDesc, caveatsStr].filter(Boolean).join(" ")),
+      };
+    });
+
+    const quoteChannelTags = (groupName: string, modelName: string) => {
+      const gm = groupMetaMap.get(String(groupName || "").trim().toLowerCase());
+      const gDesc = gm?.desc || findGroupDescInSummary(evSt?.groupSummary, groupName);
+      const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";
+      return extractChannelTagsFromText([groupName, gDesc, caveatsStr, modelName].filter(Boolean).join(" "));
+    };
 
     const resolvedFlagshipQuotes = (() => {
       const direct = (flagshipQuotes.results ?? []).map((q) => ({
@@ -234,6 +258,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         cacheCny: scaleOptCny(q.cache_cny, siteFxScale, 4),
         monthlyCny: scaleOptCny(q.monthly_cny, siteFxScale, 2),
         savingsPct: q.savings_pct,
+        channelTags: quoteChannelTags(q.group_name, q.canonical),
       }));
       if (direct.length > 0) return direct;
       const synth: typeof direct = [];
@@ -248,6 +273,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
           cacheCny: null,
           monthlyCny: scaleOptCny(st.claude_mon, siteFxScale, 2),
           savingsPct: null,
+          channelTags: quoteChannelTags("default", "claude-sonnet-5-5"),
         });
       }
       if (st.gpt_mon != null) {
@@ -261,6 +287,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
           cacheCny: null,
           monthlyCny: scaleOptCny(st.gpt_mon, siteFxScale, 2),
           savingsPct: null,
+          channelTags: quoteChannelTags("default", "gpt-6-astra"),
         });
       }
       if (st.ds_mon != null) {
@@ -274,6 +301,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
           cacheCny: null,
           monthlyCny: scaleOptCny(st.ds_mon, siteFxScale, 2),
           savingsPct: null,
+          channelTags: quoteChannelTags("default", "deepseek-v4.1-flash"),
         });
       }
       return synth;
@@ -373,7 +401,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         hasCaveatGroups: st.has_caveat_groups === 1,
         endpoints: [] as string[],
         tags: safeJsonParse<string[]>(st.tags_json, []),
-        groups: safeJsonParse(st.groups_json, []),
+        groups: enrichedGroups,
         dims: safeJsonParse(st.dims_json, []),
         deepProfile: sanitizeDeepProfile(st.contacts_json),
         serverAddress: null,
@@ -385,6 +413,8 @@ siteRoutes.get("/sites/:domain", async (c) => {
         supportsContract: gov.supportsContract,
         supportsSla: gov.supportsSla,
         priceZone,
+        channelTags: stationChannelTags,
+        dossier,
       },
       steadyAlternatives,
       flagshipQuotes: resolvedFlagshipQuotes,
@@ -490,7 +520,7 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
     }
     const wSql = where.join(" AND ");
 
-    const [cnt, rows, stTopupRow, evSts] = await Promise.all([
+    const [cnt, rows, stTopupRow, stGroupsRow, evSts] = await Promise.all([
       db
         .prepare(`SELECT COUNT(*) AS cnt FROM quotes q JOIN models m ON m.slug = q.model_slug WHERE ${wSql}`)
         .bind(...params)
@@ -513,22 +543,46 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
         .bind(dom)
         .first<{ topup_price: number | null }>()
         .catch(() => null),
+      db
+        .prepare("SELECT groups_json FROM station_details WHERE domain = ?")
+        .bind(dom)
+        .first<{ groups_json: string | null }>()
+        .catch(() => null),
       loadEvidenceStations(c.env),
     ]);
 
     const qEvSt = evSts.byDomain.get(dom.trim().toLowerCase()) ?? null;
     const { scale: qFxScale } = resolveCorrectedTopupScale(stTopupRow?.topup_price ?? null, qEvSt);
-    const scaledRows =
-      qFxScale !== 1
-        ? (rows.results ?? []).map((r) => ({
-            ...r,
-            input_cny: scaleOptCny(typeof r.input_cny === "number" ? r.input_cny : null, qFxScale, 4),
-            output_cny: scaleOptCny(typeof r.output_cny === "number" ? r.output_cny : null, qFxScale, 4),
-            cache_cny: scaleOptCny(typeof r.cache_cny === "number" ? r.cache_cny : null, qFxScale, 4),
-            call_cny: scaleOptCny(typeof r.call_cny === "number" ? r.call_cny : null, qFxScale, 4),
-            monthly_cny: scaleOptCny(typeof r.monthly_cny === "number" ? r.monthly_cny : null, qFxScale, 2),
-          }))
-        : (rows.results ?? []);
+    const parsedGroupsForQuotes = safeJsonParse<Array<{ name: string; desc?: string; caveats?: string[] }>>(
+      stGroupsRow?.groups_json || "[]",
+      [],
+    );
+    const quoteGroupMeta = new Map(
+      parsedGroupsForQuotes.map((g) => [String(g.name || "").trim().toLowerCase(), g]),
+    );
+    const scaledRows = (rows.results ?? []).map((r) => {
+      const gName = typeof r.group_name === "string" ? r.group_name : "";
+      const gm = quoteGroupMeta.get(gName.trim().toLowerCase());
+      const gDesc = gm?.desc || findGroupDescInSummary(qEvSt?.groupSummary, gName) || "";
+      const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";
+      const modelName = typeof r.canonical === "string" ? r.canonical : typeof r.model_slug === "string" ? r.model_slug : "";
+      const channelTags = extractChannelTagsFromText([gName, gDesc, caveatsStr, modelName].filter(Boolean).join(" "));
+      if (qFxScale !== 1) {
+        return {
+          ...r,
+          input_cny: scaleOptCny(typeof r.input_cny === "number" ? r.input_cny : null, qFxScale, 4),
+          output_cny: scaleOptCny(typeof r.output_cny === "number" ? r.output_cny : null, qFxScale, 4),
+          cache_cny: scaleOptCny(typeof r.cache_cny === "number" ? r.cache_cny : null, qFxScale, 4),
+          call_cny: scaleOptCny(typeof r.call_cny === "number" ? r.call_cny : null, qFxScale, 4),
+          monthly_cny: scaleOptCny(typeof r.monthly_cny === "number" ? r.monthly_cny : null, qFxScale, 2),
+          channelTags,
+        };
+      }
+      return {
+        ...r,
+        channelTags,
+      };
+    });
 
     const total = cnt?.cnt ?? 0;
     return {

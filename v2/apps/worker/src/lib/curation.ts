@@ -1,18 +1,28 @@
-import type {
-  Activity24h,
-  CurationTier,
-  EvidenceGrade,
-  Gate1Policy,
-  GateStatusItem,
-  ModelVerifSummary,
-  PriceZone,
-  RateFlag,
-  SevenGatePassport,
-  SupportGrade,
-  TrialBadge,
-  TrialGrade,
+import {
+  CHANNEL_TAG_CATALOG,
+  FEATURE_FLAGS,
+  decodeChannelMask,
+  extractChannelMaskFromText,
+  extractChannelTagsFromText,
+  parseChannelTagCsv,
+  type Activity24h,
+  type ChannelTagId,
+  type CurationTier,
+  type EvidenceGrade,
+  type Gate1Policy,
+  type GateStatusItem,
+  type ModelGroupOffer,
+  type ModelVerifSummary,
+  type PriceZone,
+  type RateFlag,
+  type SevenGatePassport,
+  type StationDossier,
+  type SupportGrade,
+  type TrialBadge,
+  type TrialGrade,
 } from "@relay/shared";
 import type { Env } from "../env.js";
+import { maskDomain } from "./shield.js";
 
 const INTERNAL_ORIGIN = "https://internal.local";
 const MAX_MODEL_EVIDENCE_CACHE = 128;
@@ -71,7 +81,7 @@ export interface EvidenceStationsRaw {
 
 /**
  * Decoded per-station evidence record from `_internal_snap/evidence-stations.json`.
- * Supports both schema 2 (14-element tuple) and legacy schema 1 (2-element tuple).
+ * Supports schema 3 (22-element tuple), schema 2 (14/15-element tuple), and legacy schema 1 (2-element tuple).
  */
 export interface EvidenceStationRecord {
   minTopupCny: number | null;
@@ -93,6 +103,15 @@ export interface EvidenceStationRecord {
   enrichedAt: string | null;
   correctedTopupCny?: number | null;
   hasSchema2: boolean;
+  // Schema 3 zero-open dossier extensions (indices 15..21)
+  channelMask?: number;
+  featureFlags?: number;
+  systemLabel?: string | null;
+  noticeExcerpt?: string | null;
+  lastAnnouncementAt?: string | null;
+  contactBadges?: string[];
+  groupSummary?: ModelGroupOffer[];
+  hasSchema3?: boolean;
 }
 
 export interface EvidenceStationsLoaded {
@@ -101,7 +120,13 @@ export interface EvidenceStationsLoaded {
   byDomain: Map<string, EvidenceStationRecord>;
 }
 
-export type EvidenceModelTuple = [string | null, 1 | 0 | null, string[]];
+export type EvidenceModelTuple = [
+  string | null, // 0: rawModelName
+  1 | 0 | null, // 1: defaultGroupAvailable
+  string[], // 2: protocols
+  number?, // 3: modelChannelMask (Schema 3)
+  ModelGroupOffer[]?, // 4: modelGroups (Schema 3)
+];
 export type EvidenceModelLoaded = Map<string, EvidenceModelTuple>;
 
 export interface CurationVerifRecord {
@@ -311,13 +336,37 @@ function pickFreshestTimestamp(...candidates: Array<string | null | undefined>):
   return bestStr;
 }
 
+export function decodeModelGroupOffers(raw: unknown): ModelGroupOffer[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ModelGroupOffer[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!Array.isArray(item)) continue;
+    const group = cleanString(item[0]);
+    if (!group) continue;
+    const key = group.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const ratio = typeof item[1] === "number" && Number.isFinite(item[1]) ? item[1] : null;
+    const rawMask =
+      typeof item[2] === "number" && Number.isFinite(item[2]) && item[2] >= 0 ? Math.floor(item[2]) : null;
+    const desc = cleanString(item[3]);
+    const channelTags =
+      rawMask !== null ? decodeChannelMask(rawMask) : extractChannelTagsFromText(`${group} ${desc ?? ""}`);
+    out.push({ group, ratio, channelTags, desc });
+  }
+  return out;
+}
+
 /**
- * Decodes a 14-element schema 2 or 2-element schema 1 tuple from `evidence-stations.json`.
+ * Decodes a schema 3 (22-element), schema 2 (14/15-element), or legacy schema 1 (2-element)
+ * tuple from `evidence-stations.json`.
  */
 export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): EvidenceStationRecord {
   const minTopupCny = sanitizeNonNegNumber(val[0]);
   const fetchedAt = cleanString(val[1]);
   const hasSchema2 = val.length >= 11;
+  const hasSchema3 = val.length >= 16;
 
   const rawG1 = cleanString(val[2]);
   const gate1Policy: Gate1Policy =
@@ -362,6 +411,27 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
   const enrichedAt = cleanString(val[13]);
   const correctedTopupCny = sanitizePositiveNumber(val[14]);
 
+  // Schema 3 indices 15..21
+  const channelMask =
+    typeof val[15] === "number" && Number.isFinite(val[15]) && val[15] >= 0 ? Math.floor(val[15]) : 0;
+  const featureFlags =
+    typeof val[16] === "number" && Number.isFinite(val[16]) && val[16] >= 0 ? Math.floor(val[16]) : 0;
+  const systemLabel = cleanString(val[17]);
+  const noticeExcerpt = cleanString(val[18]);
+  const lastAnnouncementAt = cleanString(val[19]);
+  const contactBadges: string[] = [];
+  if (Array.isArray(val[20])) {
+    const seenBadge = new Set<string>();
+    for (const b of val[20]) {
+      const s = cleanString(b);
+      if (s && !seenBadge.has(s)) {
+        seenBadge.add(s);
+        contactBadges.push(s);
+      }
+    }
+  }
+  const groupSummary = decodeModelGroupOffers(val[21]);
+
   return {
     minTopupCny,
     fetchedAt,
@@ -382,7 +452,221 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     enrichedAt,
     correctedTopupCny,
     hasSchema2,
+    channelMask,
+    featureFlags,
+    systemLabel,
+    noticeExcerpt,
+    lastAnnouncementAt,
+    contactBadges,
+    groupSummary,
+    hasSchema3,
   };
+}
+
+/**
+ * Builds a zero-open StationDossier from a decoded EvidenceStationRecord.
+ * Returns `null` when no station evidence record is available.
+ */
+export function buildStationDossier(ev: EvidenceStationRecord | null | undefined): StationDossier | null {
+  if (!ev) return null;
+  const flags =
+    typeof ev.featureFlags === "number" && Number.isFinite(ev.featureFlags) && ev.featureFlags >= 0
+      ? Math.floor(ev.featureFlags)
+      : 0;
+  const oauthProviders: string[] = [];
+  if ((flags & FEATURE_FLAGS.githubOauth) !== 0) oauthProviders.push("GitHub");
+  if ((flags & FEATURE_FLAGS.linuxdoOauth) !== 0) oauthProviders.push("LinuxDO");
+  if ((flags & FEATURE_FLAGS.telegramOauth) !== 0) oauthProviders.push("Telegram");
+  if ((flags & FEATURE_FLAGS.wechatLogin) !== 0) oauthProviders.push("微信");
+
+  return {
+    systemLabel: ev.systemLabel ?? null,
+    registrationEnabled: ev.registrationEnabled ?? null,
+    emailVerify: ev.emailVerify ?? null,
+    turnstile: ev.turnstile ?? null,
+    oauthProviders,
+    checkinEnabled: (flags & FEATURE_FLAGS.checkinEnabled) !== 0,
+    webPlayground: (flags & FEATURE_FLAGS.webPlayground) !== 0,
+    drawingEnabled: (flags & FEATURE_FLAGS.drawingEnabled) !== 0,
+    videoTaskEnabled: (flags & FEATURE_FLAGS.videoTaskEnabled) !== 0,
+    subscriptionEnabled: (flags & FEATURE_FLAGS.subscriptionEnabled) !== 0,
+    selfUseMode: (flags & FEATURE_FLAGS.selfUseMode) !== 0,
+    hasShot: (flags & FEATURE_FLAGS.hasShot) !== 0,
+    payMethods: Array.isArray(ev.payMethods) ? [...ev.payMethods] : [],
+    minTopupCny: ev.minTopupCny ?? null,
+    supportGrade: ev.supportGrade ?? null,
+    supportSummary: ev.supportSummary ?? null,
+    contactBadges: Array.isArray(ev.contactBadges) ? [...ev.contactBadges] : [],
+    statusPageUrl: ev.statusPageUrl ?? null,
+    noticeExcerpt: ev.noticeExcerpt ?? null,
+    lastAnnouncementAt: ev.lastAnnouncementAt ?? null,
+    channelTags: decodeChannelMask(ev.channelMask ?? 0),
+    groupSummary: Array.isArray(ev.groupSummary) ? ev.groupSummary.map((g) => ({ ...g, channelTags: [...g.channelTags] })) : [],
+  };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function scrubTextForMaskedDomain(text: string | null | undefined, realDomain?: string | null): string | null {
+  if (!text) return null;
+  let out = text.replace(/https?:\/\/([^\s/]+)([^\s]*)/gi, (_m, host: string) => `https://${maskDomain(host)}`);
+  const dom = (realDomain || "").trim().toLowerCase();
+  if (dom && dom.includes(".")) {
+    const masked = maskDomain(dom);
+    out = out.replace(new RegExp(escapeRegExp(dom), "gi"), masked);
+    const bare = dom.replace(/^(?:api|www|ai|open|chat)\./, "");
+    if (bare !== dom && bare.includes(".") && bare.length >= 5) {
+      out = out.replace(new RegExp(escapeRegExp(bare), "gi"), maskDomain(bare));
+    }
+  }
+  const trimmed = out.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Scrubs unmasked URLs / real domain strings from a StationDossier before public API emission.
+ * Always blanks `statusPageUrl` when the station domain is masked, while preserving generic `"状态页"` badge.
+ */
+export function sanitizeDossierForPublic(
+  dossier: StationDossier | null | undefined,
+  realDomain?: string | null,
+  opts?: { domainMasked?: boolean },
+): StationDossier | null {
+  if (!dossier) return null;
+  const domainMasked = opts?.domainMasked !== false;
+  const badges = dossier.contactBadges
+    .map((b) => (domainMasked ? scrubTextForMaskedDomain(b, realDomain) : b))
+    .filter((b): b is string => Boolean(b));
+  if (dossier.statusPageUrl && !badges.some((b) => b.includes("状态页"))) {
+    badges.push("状态页");
+  }
+  return {
+    ...dossier,
+    statusPageUrl: domainMasked ? null : dossier.statusPageUrl,
+    noticeExcerpt: domainMasked ? scrubTextForMaskedDomain(dossier.noticeExcerpt, realDomain) : dossier.noticeExcerpt,
+    contactBadges: badges,
+    groupSummary: dossier.groupSummary.map((g) => ({
+      ...g,
+      desc: domainMasked ? scrubTextForMaskedDomain(g.desc, realDomain) : g.desc,
+    })),
+  };
+}
+
+export interface ResolveRowChannelTagsInput {
+  modelChannelMask?: number | null;
+  rowGroup?: string | null;
+  rowGroupDesc?: string | null;
+  rowCaveats?: readonly string[] | string | null;
+  rawModelName?: string | null;
+  stationChannelMask?: number | null;
+}
+
+/**
+ * Resolves strictly model-specific channel tags for a market/model row by combining:
+ * 1) Precomputed `modelChannelMask` from `evidence-m-<slug>.json` (when available), plus
+ * 2) Live regex extraction over `rowGroup`, `rowGroupDesc`, `rowCaveats`, and `rawModelName`
+ *    (covering all 18,000+ models even outside split evidence files).
+ * Station-wide tags remain isolated in `dossier.channelTags` so model-level filtering never
+ * cross-contaminates across unrelated models on the same station.
+ */
+export function resolveRowChannelTags(input: ResolveRowChannelTagsInput): ChannelTagId[] {
+  const baseMask =
+    typeof input.modelChannelMask === "number" && Number.isFinite(input.modelChannelMask) && input.modelChannelMask > 0
+      ? Math.floor(input.modelChannelMask)
+      : 0;
+  const caveatsStr = Array.isArray(input.rowCaveats)
+    ? input.rowCaveats.join(" ")
+    : typeof input.rowCaveats === "string"
+      ? input.rowCaveats
+      : "";
+  const liveParts = [input.rowGroup, input.rowGroupDesc, caveatsStr, input.rawModelName].filter(
+    (x): x is string => typeof x === "string" && x.trim().length > 0,
+  );
+  const liveMask = liveParts.length > 0 ? extractChannelMaskFromText(liveParts.join(" ")) : 0;
+  return decodeChannelMask(baseMask | liveMask);
+}
+
+export interface ChannelFilterParams {
+  includeChannels: ChannelTagId[];
+  excludeChannels: ChannelTagId[];
+  onlyCheckin: boolean;
+  onlyOauth: boolean;
+}
+
+export function parseChannelFilters(query: Record<string, string | undefined>): ChannelFilterParams {
+  const isOn = (v: string | undefined) => v === "1" || v === "true";
+  return {
+    includeChannels: parseChannelTagCsv(query.channel),
+    excludeChannels: parseChannelTagCsv(query.excludeChannel),
+    onlyCheckin: isOn(query.onlyCheckin),
+    onlyOauth: isOn(query.onlyOauth),
+  };
+}
+
+export function hasAnyChannelFilter(filters: ChannelFilterParams): boolean {
+  return (
+    filters.includeChannels.length > 0 ||
+    filters.excludeChannels.length > 0 ||
+    filters.onlyCheckin ||
+    filters.onlyOauth
+  );
+}
+
+export function matchesChannelFilters(
+  tags: readonly ChannelTagId[],
+  dossier: StationDossier | null | undefined,
+  filters: ChannelFilterParams,
+): boolean {
+  if (filters.includeChannels.length > 0) {
+    if (tags.length === 0) return false;
+    const tagSet = new Set(tags);
+    if (!filters.includeChannels.some((t) => tagSet.has(t))) return false;
+  }
+  if (filters.excludeChannels.length > 0 && tags.length > 0) {
+    const tagSet = new Set(tags);
+    if (filters.excludeChannels.some((t) => tagSet.has(t))) return false;
+  }
+  if (filters.onlyCheckin && dossier?.checkinEnabled !== true) {
+    return false;
+  }
+  if (filters.onlyOauth && (dossier?.oauthProviders?.length ?? 0) === 0) {
+    return false;
+  }
+  return true;
+}
+
+export function countChannelTags(tagLists: Iterable<readonly ChannelTagId[]>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const meta of CHANNEL_TAG_CATALOG) {
+    counts[meta.id] = 0;
+  }
+  for (const tags of tagLists) {
+    const seen = new Set<ChannelTagId>();
+    for (const tag of tags) {
+      if (!seen.has(tag) && Object.prototype.hasOwnProperty.call(counts, tag)) {
+        seen.add(tag);
+        counts[tag] = (counts[tag] ?? 0) + 1;
+      }
+    }
+  }
+  return counts;
+}
+
+export function findGroupDescInSummary(
+  groupSummary: readonly ModelGroupOffer[] | undefined,
+  groupName: string | null | undefined,
+): string | null {
+  if (!groupSummary || groupSummary.length === 0 || !groupName) return null;
+  const target = groupName.trim().toLowerCase();
+  if (!target) return null;
+  for (const item of groupSummary) {
+    if (item.group.trim().toLowerCase() === target) {
+      return item.desc;
+    }
+  }
+  return null;
 }
 
 /**
@@ -498,7 +782,10 @@ export async function loadEvidenceModel(env: Env, slug: string): Promise<Evidenc
           .map((p) => (typeof p === "string" ? p.trim() : ""))
           .filter(Boolean)
       : [];
-    map.set(dLow, [rawName, defAvail, protos]);
+    const modelChannelMask =
+      typeof val[3] === "number" && Number.isFinite(val[3]) && val[3] >= 0 ? Math.floor(val[3]) : 0;
+    const modelGroups = decodeModelGroupOffers(val[4]);
+    map.set(dLow, [rawName, defAvail, protos, modelChannelMask, modelGroups]);
   }
 
   if (cachedEvidenceModels.size >= MAX_MODEL_EVIDENCE_CACHE) {

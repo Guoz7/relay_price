@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  CHANNEL_TAG_MAP,
   computeHiddenCosts,
   fmtAgeShort,
   fmtDiscountZh,
@@ -38,6 +39,7 @@ import {
   PRICE_ZONE_META,
   SELF_OPERATED_PROFILES,
   stationMonogram,
+  type ChannelTagId,
 } from "@relay/shared";
 import {
   ApiError,
@@ -55,10 +57,12 @@ import {
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
+import { ChannelTagBadges } from "../components/ChannelTagBadges";
 import { SevenGateDetailCard, SmartGateActionButton } from "../components/SevenGateStrip";
 import { SiteCommunityTelemetryCard } from "../components/SiteCommunityTelemetryCard";
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
+import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
 const PAY_METHOD_ZH: Record<string, string> = {
   alipay: "支付宝",
@@ -236,6 +240,7 @@ export function SiteDetailPage() {
   const [selectedGroupName, setSelectedGroupName] = useState<string | null>(null);
   const [qSearch, setQSearch] = useState("");
   const [qLane, setQLane] = useState("all");
+  const [quoteChannels, setQuoteChannels] = useState<ChannelTagId[]>([]);
   const [qPage, setQPage] = useState(1);
   const [copiedIdx, setCopiedIdx] = useState<string | null>(null);
 
@@ -264,6 +269,7 @@ export function SiteDetailPage() {
 
   useEffect(() => {
     setSelectedGroupName(null);
+    setQuoteChannels([]);
     setQPage(1);
     setRevealErr("");
     setLiveCheck(null);
@@ -275,9 +281,20 @@ export function SiteDetailPage() {
     );
   }, [rawParam, stationToken]);
 
+  const toggleQuoteChannel = (tag: ChannelTagId) => {
+    setQuoteChannels((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+    setQPage(1);
+  };
+
   const quotesQ = useQuery({
-    queryKey: ["site-quotes", rawParam, qSearch.trim(), qLane, qPage],
-    queryFn: () => fetchSiteQuotes(rawParam, { q: qSearch.trim(), lane: qLane, page: qPage }),
+    queryKey: ["site-quotes", rawParam, qSearch.trim(), qLane, quoteChannels.join(","), qPage],
+    queryFn: () =>
+      fetchSiteQuotes(rawParam, {
+        q: qSearch.trim(),
+        lane: qLane,
+        channel: quoteChannels.length > 0 ? quoteChannels : undefined,
+        page: qPage,
+      }),
     enabled: !!rawParam && tab === "quotes",
   });
 
@@ -668,6 +685,14 @@ export function SiteDetailPage() {
   const reputationDim = station.dims.find((d) => d.key === "reputation" || d.label.includes("口碑"));
   const reputationScore = reputationDim ? Math.round(reputationDim.score) : null;
 
+  const availableQuoteChannels: ChannelTagId[] = Array.from(
+    new Set<ChannelTagId>([
+      ...(station.channelTags ?? []),
+      ...(station.dossier?.channelTags ?? []),
+      ...quoteChannels,
+    ]),
+  );
+
   const cluster = inf.ownerCluster as
     | { id?: string; count?: number; siblings?: string[]; signals?: string[] }
     | null
@@ -969,6 +994,23 @@ export function SiteDetailPage() {
           </div>
         </div>
       )}
+
+      {/* First-Screen Zero-Open Full Station Dossier */}
+      <StationZeroOpenDossier
+        dossier={station.dossier}
+        channelTags={station.channelTags}
+        mode="full-card"
+        onTagClick={(tag) => {
+          toggleQuoteChannel(tag);
+          setTab("quotes");
+          const el = document.getElementById("site-quotes-section");
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        onOpenShots={() => {
+          const el = document.getElementById("site-shots-section");
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+      />
 
       {/* Prominent 7-Gate Deterministic Passport Card */}
       {passport && <SevenGateDetailCard passport={passport} />}
@@ -1791,7 +1833,7 @@ export function SiteDetailPage() {
       <SiteCommunityTelemetryCard domainParam={siteId} />
 
       {/* P0-2 Private R2 Authenticated Web Snapshot Archive + Calm Membership Link */}
-      <div className="space-y-2">
+      <div id="site-shots-section" className="space-y-2">
         <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
         {!historyQ.data?.entitlement?.isSubscriber && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
@@ -2033,7 +2075,7 @@ export function SiteDetailPage() {
       </section>
 
       {/* 3 Clean Main Data Tabs */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div id="site-quotes-section" className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 px-4 pt-2 dark:border-slate-800">
           {[
             ["quotes", `全部模型价目表 (${station.modelCount})`],
@@ -2124,6 +2166,57 @@ export function SiteDetailPage() {
                 )}
               </div>
             </div>
+
+            {availableQuoteChannels.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40">
+                <span className="font-semibold text-slate-500 dark:text-slate-400">渠道来源筛选：</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteChannels([]);
+                    setQPage(1);
+                  }}
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    quoteChannels.length === 0
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  全部渠道
+                </button>
+                {availableQuoteChannels.map((tagId) => {
+                  const meta = CHANNEL_TAG_MAP[tagId];
+                  const active = quoteChannels.includes(tagId);
+                  return (
+                    <button
+                      key={tagId}
+                      type="button"
+                      onClick={() => toggleQuoteChannel(tagId)}
+                      title={meta ? `${meta.label}（点击切换该渠道模型筛选）` : tagId}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        active
+                          ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
+                          : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      }`}
+                    >
+                      {meta?.shortLabel || tagId}
+                    </button>
+                  );
+                })}
+                {quoteChannels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuoteChannels([]);
+                      setQPage(1);
+                    }}
+                    className="ml-auto inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  >
+                    <X className="h-3 w-3" /> 清空
+                  </button>
+                )}
+              </div>
+            )}
 
             {liveCheckErr && (
               <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
@@ -2313,6 +2406,13 @@ export function SiteDetailPage() {
                                 非默认组
                               </span>
                             )}
+                            <ChannelTagBadges
+                              tags={r.channelTags}
+                              max={2}
+                              compact
+                              activeTags={quoteChannels}
+                              onTagClick={toggleQuoteChannel}
+                            />
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-right font-extrabold whitespace-nowrap text-rose-700 dark:text-rose-400">
@@ -2349,6 +2449,25 @@ export function SiteDetailPage() {
                       </tr>
                     );
                   })}
+                  {!quotesQ.isLoading && quotesQ.data && quotesQ.data.rows.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        <div>当前筛选条件下暂无匹配模型报价</div>
+                        {quoteChannels.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuoteChannels([]);
+                              setQPage(1);
+                            }}
+                            className="mt-2 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                          >
+                            清空渠道来源筛选
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

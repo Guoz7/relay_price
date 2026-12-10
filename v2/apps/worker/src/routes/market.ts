@@ -1,5 +1,14 @@
 import { Hono } from "hono";
-import { OFFICIAL_PLAN_CNY, classifyPriceZone, savingsPct, type PriceZone } from "@relay/shared";
+import {
+  OFFICIAL_PLAN_CNY,
+  classifyPriceZone,
+  extractChannelTagsFromText,
+  savingsPct,
+  type ChannelTagId,
+  type ModelGroupOffer,
+  type PriceZone,
+  type StationDossier,
+} from "@relay/shared";
 import { type Env, safeJsonParse } from "../env.js";
 import {
   ANON_MAX_BROWSE_PAGE,
@@ -25,15 +34,23 @@ import { loadPartnerRegistry } from "../lib/partners.js";
 import { computeValueScore } from "../lib/value.js";
 import {
   buildCurationSummary,
+  buildStationDossier,
+  countChannelTags,
   evaluateRowCuration,
+  findGroupDescInSummary,
+  hasAnyChannelFilter,
   hasAnyVetoFilter,
   loadEvidenceModel,
   loadEvidenceStations,
+  matchesChannelFilters,
   matchesCurationTierFilter,
   matchesVetoFilters,
   normalizeCurationTierParam,
+  parseChannelFilters,
   parseVetoFilters,
   resolveCorrectedTopupScale,
+  resolveRowChannelTags,
+  sanitizeDossierForPublic,
   scaleOptCny,
   type CurationVerifRecord,
   type RowCurationResult,
@@ -472,6 +489,7 @@ marketRoutes.get("/market", async (c) => {
     const sceneApplied = normalizeMarketScene(c.req.query("scene"));
     const activeTier = normalizeCurationTierParam(c.req.query("tier"));
     const vetoFilters = parseVetoFilters(c.req.query());
+    const channelFilters = parseChannelFilters(c.req.query());
     const minUptime = parseOptNum(c.req.query("minUptime"));
     const requiresInvoice = c.req.query("requiresInvoice") === "1" || c.req.query("requiresInvoice") === "true";
 
@@ -994,7 +1012,14 @@ marketRoutes.get("/market", async (c) => {
       });
     });
 
-    const curatedAll: Array<EnrichedD1Row & { curation: RowCurationResult }> = sceneFiltered.map((item) => {
+    const curatedAll: Array<
+      EnrichedD1Row & {
+        curation: RowCurationResult;
+        channelTags: ChannelTagId[];
+        modelGroups: ModelGroupOffer[];
+        dossier: StationDossier | null;
+      }
+    > = sceneFiltered.map((item) => {
       const dLow = (item.r.domain || "").trim().toLowerCase();
       const evSt = evidenceStations.byDomain.get(dLow) ?? null;
       const evMod = evidenceModel.get(dLow);
@@ -1017,7 +1042,17 @@ marketRoutes.get("/market", async (c) => {
         verifCacheRate: item.r.verif_cache_rate,
         evidenceStation: evSt,
       });
-      return { ...item, curation };
+      const rowGroupDesc = findGroupDescInSummary(evSt?.groupSummary, item.r.group_name);
+      const channelTags = resolveRowChannelTags({
+        modelChannelMask: evMod?.[3] ?? 0,
+        rowGroup: item.r.group_name,
+        rowGroupDesc,
+        rawModelName: evMod?.[0] ?? activeModel.canonical ?? item.r.model_slug,
+        stationChannelMask: evSt?.channelMask ?? 0,
+      });
+      const modelGroups = evMod?.[4] ?? [];
+      const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), item.r.domain);
+      return { ...item, curation, channelTags, modelGroups, dossier };
     });
 
     const vetoFiltered = hasAnyVetoFilter(vetoFilters)
@@ -1033,12 +1068,18 @@ marketRoutes.get("/market", async (c) => {
         )
       : curatedAll;
 
+    const channelTagCounts = countChannelTags(vetoFiltered.map((x) => x.channelTags));
+
+    const channelFiltered = hasAnyChannelFilter(channelFilters)
+      ? vetoFiltered.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+      : vetoFiltered;
+
     const curationSummary = buildCurationSummary(
-      vetoFiltered.map((x) => x.curation),
+      channelFiltered.map((x) => x.curation),
       activeTier,
     );
 
-    const tierFiltered = vetoFiltered.filter((x) =>
+    const tierFiltered = channelFiltered.filter((x) =>
       matchesCurationTierFilter(x.curation.curationTier, activeTier),
     );
 
@@ -1088,6 +1129,7 @@ marketRoutes.get("/market", async (c) => {
       sceneApplied === "all" &&
       activeTier === "all" &&
       !hasAnyVetoFilter(vetoFilters) &&
+      !hasAnyChannelFilter(channelFilters) &&
       minUptime === null &&
       !requiresInvoice &&
       (rowsRes.results ?? []).length >= 2000
@@ -1107,7 +1149,7 @@ marketRoutes.get("/market", async (c) => {
     );
 
     const rows = await Promise.all(
-      pageSliceRows.map(async ({ r, priceZone, valueScore, gov, curation }) => {
+      pageSliceRows.map(async ({ r, priceZone, valueScore, gov, curation, channelTags, modelGroups, dossier }) => {
         const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
         const [siteToken, maskedDomain] = [
@@ -1149,6 +1191,9 @@ marketRoutes.get("/market", async (c) => {
           curationTier: curation.curationTier,
           curationReasons: curation.curationReasons,
           passport: sanitizePassportForPublic(curation.passport),
+          channelTags,
+          modelGroups,
+          dossier,
           cacheCoverage: r.cache_coverage,
           mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
           mirrorDomains: [] as string[],
@@ -1259,6 +1304,7 @@ marketRoutes.get("/market", async (c) => {
       curationSummary,
       sceneApplied,
       priceZoneCounts,
+      channelTagCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         floorBasis: floor?.basis ?? "none",
@@ -1355,7 +1401,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
     const isClusteredBrand = brandKey.startsWith("b:");
     const brandKeySql = buildBrandKeySql("s", "g");
 
-    const [quotesRes, historyRes, mirrorsRes] = await Promise.all([
+    const [quotesRes, historyRes, mirrorsRes, evidenceStations] = await Promise.all([
       db
         .prepare(
           `SELECT group_name, group_ratio, lane, kind, input_cny, output_cny, cache_cny,
@@ -1414,10 +1460,21 @@ marketRoutes.get("/market/row-detail", async (c) => {
               monthly_cny: number | null;
             }>()
         : Promise.resolve({ results: null }),
+      loadEvidenceStations(c.env),
     ]);
+
+    const parsedGroups = safeJsonParse<
+      Array<{ name: string; ratio: number; selectable?: boolean; caveats?: string[]; desc?: string }>
+    >(st.groups_json, []);
+    const groupMetaMap = new Map(parsedGroups.map((g) => [String(g.name || "").trim().toLowerCase(), g]));
+    const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
 
     const quotes = (quotesRes.results ?? []).map((q) => {
       const safeSav = clampPaidSavingsPct(q.savings_pct, q.monthly_cny, planCny);
+      const gm = groupMetaMap.get(String(q.group_name || "").trim().toLowerCase());
+      const gDesc = gm?.desc || findGroupDescInSummary(evSt?.groupSummary, q.group_name);
+      const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";
       return {
         groupName: q.group_name,
         groupRatio: q.group_ratio ?? 1,
@@ -1431,6 +1488,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
         savingsPct: safeSav,
         isFree: q.is_free === 1,
         isAnomaly: q.is_anomaly === 1,
+        channelTags: extractChannelTagsFromText([q.group_name, gDesc, caveatsStr, modelSlug].filter(Boolean).join(" ")),
       };
     });
 
@@ -1497,6 +1555,8 @@ marketRoutes.get("/market/row-detail", async (c) => {
         hasAnthropic: st.has_anthropic === 1,
         cacheCoverage: st.cache_coverage,
         verifCacheRate: st.verif_cache_rate,
+        channelTags: dossier?.channelTags ?? [],
+        dossier,
       },
       official: {
         inCny: modelRow?.official_in_cny ?? null,
@@ -1504,10 +1564,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
         cacheCny: modelRow?.official_cache_cny ?? null,
       },
       quotes,
-      groups: safeJsonParse<Array<{ name: string; ratio: number; selectable?: boolean; caveats?: string[]; desc?: string }>>(
-        st.groups_json,
-        [],
-      ),
+      groups: parsedGroups,
       mirrors,
       priceHistory: [...(historyRes.results ?? [])].reverse(),
     };

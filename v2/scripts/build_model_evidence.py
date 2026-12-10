@@ -3,13 +3,13 @@
 into split files under v2/apps/web/public/_internal_snap/:
 
 - evidence-stations.json:
-  { schema: 2, updatedAt, trackedModels, s: { domain: [
+  { schema: 3, updatedAt, trackedModels, s: { domain: [
       0: minTopupCny (float|null),
       1: fetchedAt (str|null),
       2: gate1Policy ("OPEN"|"COMPANION"|"BLOCKED"|"CF_SHIELD"|"REDIRECT"|"TIMEOUT"|"UNKNOWN"),
       3: gate1Detail (str|null),
       4: gate1ProbedAt (str|null),
-      5: rateFlag ("VERIFIED"|"MULTI_SOURCE"|"CLAIMED"|"SUSPECTED_DEFAULT_73"|"AMBIGUOUS_73"|"LIKELY_TRUE_USD"|"NULL_RATE"),
+      5: rateFlag ("VERIFIED"|"MULTI_SOURCE"|"CLAIMED"|"SUSPECTED_DEFAULT_73"|"AMBIGUOUS_73"|"LIKELY_TRUE_USD"|"USD_FX_CONFLICT"|"NULL_RATE"),
       6: rateExtracted (float|null),
       7: trialGrade ("FREE"|"CARD_KEY"|"LOW_ENTRY"|"MID_ENTRY"|"HIGH_ENTRY"|"UNKNOWN"),
       8: regFlags (int bitmask: 1=regKnown, 2=regEnabled, 4=emailVerify, 8=turnstile),
@@ -18,9 +18,17 @@ into split files under v2/apps/web/public/_internal_snap/:
      11: supportSummary (str|null),
      12: statusPageUrl (str|null),
      13: enrichedAt (str|null),
+     14: correctedTopupCny (float|null),
+     15: channelMask (int 15-bit channel-source taxonomy bitmask),
+     16: featureFlags (int 11-bit station feature bitmask),
+     17: systemLabel (str|null, <=24 chars),
+     18: noticeExcerpt (str|null, <=120 chars),
+     19: lastAnnouncementAt (str|null, YYYY-MM-DD),
+     20: contactBadges (list[str], <=5 items, each <=22 chars),
+     21: groupSummary (list[[groupName, ratio, mask, shortDesc]], <=6 items),
   ] } }
 - evidence-m-<slug>.json:
-  { domain: [rawModelName, defaultGroupAvailable(1|0|null), protocols] }
+  { domain: [rawModelName, defaultGroupAvailable(1|0|null), protocols, modelChannelMask, modelGroups] }
 - Also promotes `deepseek-v3.2` into `core.json` flagships and builds `market-deepseek-v3.2.json`
   if not yet present so `/?model=deepseek-v3.2` opens natively on the homepage!
 
@@ -30,7 +38,9 @@ from __future__ import annotations
 
 import glob
 import gzip
+import html as html_mod
 import json
+import math
 import re
 import sys
 from datetime import datetime, timezone
@@ -42,6 +52,7 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import channel_tags as CT  # noqa: E402
 import pricing as P  # noqa: E402
 
 DATA_DIR = ROOT / "data"
@@ -324,6 +335,424 @@ def load_json_dict(path: Path, inner_key: str | None = None) -> dict[str, Any]:
         return {}
 
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_URL_RE = re.compile(r"https?://\S+", re.I)
+_SECRET_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,})\b"
+)
+_MD_NOISE_RE = re.compile(r"[#>*`~]+")
+_BOILERPLATE_STRIP_RE = re.compile(r"[\s!！。.,，~～\-—·:：\"'“”‘’()（）\[\]【】]+")
+_BOILERPLATE_NOTICES = frozenset({
+    "",
+    "欢迎使用",
+    "欢迎",
+    "welcome",
+    "暂无公告",
+    "无公告",
+    "暂无",
+    "公告",
+    "test",
+    "测试",
+    "hello",
+})
+_SEMVER_RE = re.compile(r"(v?\d+\.\d+(?:\.\d+)?(?:-rc\.\d+)?)", re.I)
+_ISO_DATE_RE = re.compile(r"(?<!\d)(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")
+_QQ_DIGITS_RE = re.compile(r"\b([1-9]\d{4,11})\b")
+_TG_HANDLE_RE = re.compile(r"(?:https?://)?(?:t\.me|telegram\.me)/([A-Za-z0-9_+][A-Za-z0-9_-]{1,63})", re.I)
+_PROMO_WELFARE_BITS = CT.CHANNEL_TAG_BITS["promo_mix"] | CT.CHANNEL_TAG_BITS["welfare_free"]
+
+
+def _truncate(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    if max_len <= 1:
+        return text[:max_len]
+    return text[: max_len - 1].rstrip() + "…"
+
+
+def clean_single_line_text(raw: Any, max_len: int) -> str | None:
+    if raw is None:
+        return None
+    s = str(raw)
+    if not s.strip():
+        return None
+    s = html_mod.unescape(s)
+    s = _MD_LINK_RE.sub(r"\1", s)
+    s = _HTML_TAG_RE.sub(" ", s)
+    s = _SECRET_RE.sub("", s)
+    s = _URL_RE.sub("", s)
+    s = _MD_NOISE_RE.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if not s:
+        return None
+    return _truncate(s, max_len)
+
+
+def clean_notice_excerpt(candidates: list[Any], max_len: int = 120) -> str | None:
+    for cand in candidates:
+        cleaned = clean_single_line_text(cand, max_len=max_len)
+        if not cleaned:
+            continue
+        bare = _BOILERPLATE_STRIP_RE.sub("", cleaned).lower()
+        if bare in _BOILERPLATE_NOTICES:
+            continue
+        return cleaned
+    return None
+
+
+def _parse_date_value(val: Any) -> str | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        ts = float(val)
+        if ts > 1e12:
+            ts /= 1000.0
+        if 1_500_000_000 <= ts <= 2_500_000_000:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    m = _ISO_DATE_RE.search(s)
+    if not m:
+        return None
+    year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if 2015 <= year <= 2035 and 1 <= month <= 12 and 1 <= day <= 31:
+        return f"{year:04d}-{month:02d}-{day:02d}"
+    return None
+
+
+def parse_last_announcement_at(
+    status: dict[str, Any] | None,
+    shots_entry: dict[str, Any] | None = None,
+) -> str | None:
+    st = status if isinstance(status, dict) else {}
+    direct = _parse_date_value(st.get("last_announcement_at"))
+    if direct:
+        return direct
+
+    for source in (st.get("announcements"), (shots_entry or {}).get("announcements") if isinstance(shots_entry, dict) else None):
+        if not isinstance(source, list):
+            continue
+        dates: list[str] = []
+        for item in source[:10]:
+            if not isinstance(item, dict):
+                continue
+            for key in ("publishDate", "publish_date", "date", "created_at", "createdAt", "updated_at"):
+                parsed = _parse_date_value(item.get(key))
+                if parsed:
+                    dates.append(parsed)
+                    break
+        if dates:
+            return max(dates)
+    return None
+
+
+def extract_announcement_texts(
+    status: dict[str, Any] | None,
+    shots_entry: dict[str, Any] | None = None,
+) -> list[str]:
+    out: list[str] = []
+    for source in (
+        (status or {}).get("announcements") if isinstance(status, dict) else None,
+        (shots_entry or {}).get("announcements") if isinstance(shots_entry, dict) else None,
+    ):
+        if not isinstance(source, list):
+            continue
+        for item in source[:3]:
+            if not isinstance(item, dict):
+                continue
+            for key in ("excerpt", "title", "content"):
+                val = item.get(key)
+                if isinstance(val, str) and val.strip():
+                    out.append(val)
+    return out
+
+
+def build_system_label(
+    raw_system: Any,
+    enrichment: dict[str, Any] | None,
+    status: dict[str, Any] | None,
+) -> str | None:
+    st = status if isinstance(status, dict) else {}
+    enr = enrichment if isinstance(enrichment, dict) else {}
+    sys_raw = str(raw_system or enr.get("system") or "").strip().lower()
+    ver = str(st.get("version") or "").strip()
+    ver_low = ver.lower()
+    sname_low = str(st.get("system_name") or "").strip().lower()
+
+    engine: str | None = None
+    if "rix" in ver_low or "rix" in sys_raw or "rixapi" in sname_low or "rix api" in sname_low:
+        engine = "RixAPI"
+    elif sys_raw == "sub2api" or "sub2api" in ver_low:
+        engine = "Sub2API"
+    elif sys_raw == "voapi" or "voapi" in ver_low:
+        engine = "VoAPI"
+    elif sys_raw in ("one-api", "oneapi") or "one-api" in ver_low:
+        engine = "One API"
+    elif sys_raw in ("new-api", "newapi"):
+        engine = "New API"
+    elif sys_raw == "api-gateway":
+        engine = "API Gateway"
+    elif _SEMVER_RE.search(ver):
+        engine = "New API"
+
+    if not engine:
+        return None
+
+    short_ver: str | None = None
+    if ver and ver_low not in ("v0.0.0", "0.0.0", "dev", "unknown", "latest"):
+        m = _SEMVER_RE.search(ver)
+        if m:
+            sv = m.group(1)
+            if not sv.lower().startswith("v"):
+                sv = f"v{sv}"
+            if sv.lower() not in ("v0.0.0", "v0.0"):
+                short_ver = sv
+
+    if short_ver:
+        candidate = f"{engine} {short_ver}"
+        if len(candidate) <= 24:
+            return candidate
+    return _truncate(engine, 24)
+
+
+def build_contact_badges(
+    contacts: dict[str, Any] | None,
+    enrichment: dict[str, Any] | None,
+    status_page: dict[str, Any] | None,
+) -> list[str]:
+    cts = contacts if isinstance(contacts, dict) else {}
+    enr = enrichment if isinstance(enrichment, dict) else {}
+    badges: list[str] = []
+    seen: set[str] = set()
+
+    def add(label: str) -> None:
+        item = _truncate(label.strip(), 22)
+        if item and item not in seen:
+            seen.add(item)
+            badges.append(item)
+
+    # 1. QQ group
+    qq_val: str | None = None
+    for src in (cts.get("qq_groups"), enr.get("qq_groups")):
+        if isinstance(src, list):
+            for entry in src:
+                m = _QQ_DIGITS_RE.search(str(entry or ""))
+                if m:
+                    qq_val = m.group(1)
+                    break
+        elif isinstance(src, str):
+            m = _QQ_DIGITS_RE.search(src)
+            if m:
+                qq_val = m.group(1)
+        if qq_val:
+            break
+    if qq_val:
+        add(f"QQ群:{qq_val}")
+
+    # 2. Telegram
+    tg_badge: str | None = None
+    for src in (cts.get("telegram"), enr.get("telegram")):
+        items = src if isinstance(src, list) else ([src] if isinstance(src, str) else [])
+        for entry in items:
+            s = str(entry or "").strip()
+            if not s:
+                continue
+            m = _TG_HANDLE_RE.search(s)
+            if m:
+                handle = m.group(1).strip("/")
+                if handle.startswith("+") or handle.lower() == "joinchat":
+                    tg_badge = tg_badge or "TG群"
+                else:
+                    tg_badge = f"TG:@{handle}"
+                    break
+            elif s.startswith("@") and len(s) > 2:
+                tg_badge = f"TG:{s}"
+                break
+            else:
+                tg_badge = tg_badge or "TG群"
+        if tg_badge and tg_badge.startswith("TG:@"):
+            break
+    if tg_badge:
+        add(tg_badge)
+
+    # 3. WeChat
+    if cts.get("wechat"):
+        add("微信客服")
+
+    # 4. Discord
+    if cts.get("discord"):
+        add("Discord")
+
+    # 5. Email
+    if cts.get("emails"):
+        add("邮箱客服")
+
+    # 6. Fallback generic human contact
+    if not badges and (cts.get("qq_accounts") or cts.get("support_urls") or enr.get("contact_info")):
+        add("在线客服")
+
+    # 7. Docs / Card shop / Status page
+    if cts.get("docs_urls") or enr.get("doc_url"):
+        add("文档")
+    if cts.get("shop_urls"):
+        add("发卡网")
+    if isinstance(status_page, dict) and status_page.get("url"):
+        add("状态页")
+
+    return badges[:5]
+
+
+def _parse_ratio(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+        if math.isfinite(val) and 0 <= val <= 10000:
+            return round(val, 4)
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def _clean_group_desc(group_name: str, raw_desc: Any, max_len: int = 36) -> str | None:
+    desc = clean_single_line_text(raw_desc, max_len=max_len)
+    if not desc:
+        return None
+    if desc.lower() == group_name.strip().lower():
+        return None
+    return desc
+
+
+def _group_sort_key(
+    group_name: str,
+    ratio: float | None,
+    mask: int,
+    short_desc: str | None,
+    prioritize_default: bool = False,
+) -> tuple[Any, ...]:
+    is_default = group_name.strip().lower() == "default"
+    has_specific_mask = bool(mask & ~_PROMO_WELFARE_BITS)
+    if prioritize_default:
+        if has_specific_mask:
+            tier = 0
+        elif is_default:
+            tier = 1
+        elif mask != 0:
+            tier = 2
+        else:
+            tier = 3
+    else:
+        if has_specific_mask:
+            tier = 0
+        elif mask != 0:
+            tier = 1
+        elif is_default:
+            tier = 2
+        else:
+            tier = 3
+    return (
+        tier,
+        -mask.bit_count(),
+        0 if short_desc else 1,
+        ratio if ratio is not None else 9999.0,
+        group_name.lower(),
+    )
+
+
+def build_group_summary(
+    usable_group: dict[str, Any] | None,
+    group_ratio: dict[str, Any] | None,
+    limit: int = 6,
+) -> tuple[int, list[list[Any]]]:
+    """Return (union_channel_mask_across_all_groups, top_group_summary_tuples)."""
+    ug = usable_group if isinstance(usable_group, dict) else {}
+    gr = group_ratio if isinstance(group_ratio, dict) else {}
+
+    all_names: list[str] = []
+    seen_raw: set[str] = set()
+    for src in (ug, gr):
+        for k in src.keys():
+            g = str(k or "").strip()
+            if g and g not in seen_raw:
+                seen_raw.add(g)
+                all_names.append(g)
+
+    total_mask = 0
+    rows: list[tuple[tuple[Any, ...], list[Any], str]] = []
+    for raw_g in all_names:
+        raw_desc = ug.get(raw_g)
+        mask = CT.extract_channel_mask(f"{raw_g} {raw_desc or ''}")
+        total_mask |= mask
+        ratio = _parse_ratio(gr.get(raw_g))
+        short_desc = _clean_group_desc(raw_g, raw_desc, max_len=36)
+        g_label = _truncate(raw_g, 28)
+        sort_k = _group_sort_key(raw_g, ratio, mask, short_desc, prioritize_default=False)
+        rows.append((sort_k, [g_label, ratio, mask, short_desc], g_label.lower()))
+
+    rows.sort(key=lambda x: x[0])
+    out: list[list[Any]] = []
+    seen_out: set[str] = set()
+    for _, entry, key_low in rows:
+        if key_low in seen_out:
+            continue
+        seen_out.add(key_low)
+        out.append(entry)
+        if len(out) >= limit:
+            break
+    return total_mask, out
+
+
+def build_model_groups(
+    enable_groups: Any,
+    usable_group: dict[str, Any] | None,
+    group_ratio: dict[str, Any] | None,
+    limit: int = 5,
+) -> tuple[int, list[list[Any]]]:
+    """Return (union_channel_mask_across_enable_groups, top_model_group_tuples)."""
+    if not isinstance(enable_groups, list) or not enable_groups:
+        return 0, []
+    ug = usable_group if isinstance(usable_group, dict) else {}
+    gr = group_ratio if isinstance(group_ratio, dict) else {}
+    ug_ci = {str(k).strip().lower(): v for k, v in ug.items() if k is not None}
+    gr_ci = {str(k).strip().lower(): v for k, v in gr.items() if k is not None}
+
+    groups_mask = 0
+    rows: list[tuple[tuple[Any, ...], list[Any], str]] = []
+    seen_raw: set[str] = set()
+    for item in enable_groups:
+        raw_g = str(item or "").strip()
+        if not raw_g:
+            continue
+        low = raw_g.lower()
+        if low in seen_raw:
+            continue
+        seen_raw.add(low)
+        raw_desc = ug.get(raw_g) if raw_g in ug else ug_ci.get(low)
+        raw_ratio = gr.get(raw_g) if raw_g in gr else gr_ci.get(low)
+        mask = CT.extract_channel_mask(f"{raw_g} {raw_desc or ''}")
+        groups_mask |= mask
+        ratio = _parse_ratio(raw_ratio)
+        short_desc = _clean_group_desc(raw_g, raw_desc, max_len=36)
+        g_label = _truncate(raw_g, 28)
+        sort_k = _group_sort_key(raw_g, ratio, mask, short_desc, prioritize_default=True)
+        rows.append((sort_k, [g_label, ratio, mask, short_desc], g_label.lower()))
+
+    rows.sort(key=lambda x: x[0])
+    out: list[list[Any]] = []
+    seen_out: set[str] = set()
+    for _, entry, key_low in rows:
+        if key_low in seen_out:
+            continue
+        seen_out.add(key_low)
+        out.append(entry)
+        if len(out) >= limit:
+            break
+    return groups_mask, out
+
+
 def main() -> None:
     tracked_slugs = set(EXTRA_TRACKED_SLUGS)
     core_path = SNAP_DIR / "core.json"
@@ -339,6 +768,17 @@ def main() -> None:
     contacts_map = load_json_dict(DATA_DIR / "station-contacts.json", "stations")
     status_pages_map = load_json_dict(DATA_DIR / "status-pages.json", "stations")
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
+    shots_manifest_raw = load_json_dict(DATA_DIR / "shots" / "manifest.json", "stations")
+    shots_map: dict[str, dict[str, Any]] = {
+        str(k).strip().lower(): v
+        for k, v in shots_manifest_raw.items()
+        if isinstance(v, dict)
+    }
+    shots_with_images: set[str] = {
+        dom
+        for dom, ent in shots_map.items()
+        if isinstance(ent.get("shots"), list) and len(ent["shots"]) > 0
+    }
 
     # Station metadata from stations.json (for topup_price, has_free, ds_in, topup_note)
     station_meta: dict[str, dict[str, Any]] = {}
@@ -357,11 +797,16 @@ def main() -> None:
                     "topup_note": str(row[41]) if len(row) > 41 and row[41] else "",
                 }
 
-    # Pre-scan raw files for per-model evidence + status.min_topup + verified_topup_cny + slim raw status
+    # Pre-scan raw files for per-model evidence + status.min_topup + verified_topup_cny + Schema 3 fields
     raw_min_topup: dict[str, float] = {}
     raw_fetched_at: dict[str, str] = {}
     raw_verified_topup: dict[str, bool] = {}
     raw_status_slim: dict[str, dict[str, Any]] = {}
+    raw_system_map: dict[str, str] = {}
+    raw_channel_mask: dict[str, int] = {}
+    raw_group_summary: dict[str, list[list[Any]]] = {}
+    raw_ann_texts: dict[str, list[str]] = {}
+    raw_last_ann: dict[str, str] = {}
     models_ev: dict[str, dict[str, list]] = {slug: {} for slug in sorted(tracked_slugs)}
 
     raw_files = sorted(glob.glob(str(RAW_DIR / "*.json.gz")))
@@ -383,6 +828,8 @@ def main() -> None:
         fetched_at = doc.get("fetched_at") or doc.get("fetchedAt") or None
         if fetched_at:
             raw_fetched_at[dom] = str(fetched_at)[:19]
+        if doc.get("system"):
+            raw_system_map[dom] = str(doc.get("system"))
         if isinstance(status, dict) and status.get("verified_topup_cny"):
             raw_verified_topup[dom] = True
         if isinstance(status, dict):
@@ -395,7 +842,25 @@ def main() -> None:
                 "payment_methods": status.get("payment_methods"),
                 "system_name": status.get("system_name"),
                 "verified_topup_cny": status.get("verified_topup_cny"),
+                "github_oauth": status.get("github_oauth"),
+                "linuxdo_oauth": status.get("linuxdo_oauth"),
+                "linuxdo_oauth_enabled": status.get("linuxdo_oauth_enabled"),
+                "telegram_oauth": status.get("telegram_oauth"),
+                "wechat_login": status.get("wechat_login"),
+                "checkin_enabled": status.get("checkin_enabled"),
+                "web_playground": status.get("web_playground"),
+                "enable_drawing": status.get("enable_drawing"),
+                "enable_task": status.get("enable_task"),
+                "purchase_subscription_enabled": status.get("purchase_subscription_enabled"),
+                "subscription_enabled": status.get("subscription_enabled"),
+                "self_use_mode_enabled": status.get("self_use_mode_enabled"),
             }
+            ann_texts = extract_announcement_texts(status, shots_map.get(dom))
+            if ann_texts:
+                raw_ann_texts[dom] = ann_texts
+            last_ann = parse_last_announcement_at(status, shots_map.get(dom))
+            if last_ann:
+                raw_last_ann[dom] = last_ann
 
         enr = enrichment_map.get(dom) or {}
         topup_note = (station_meta.get(dom) or {}).get("topup_note") or ""
@@ -404,6 +869,12 @@ def main() -> None:
             raw_min_topup[dom] = mt
 
         pricing = doc.get("pricing") if isinstance(doc.get("pricing"), dict) else {}
+        usable_group = pricing.get("usable_group") if isinstance(pricing.get("usable_group"), dict) else {}
+        group_ratio = pricing.get("group_ratio") if isinstance(pricing.get("group_ratio"), dict) else {}
+
+        station_mask, group_summary = build_group_summary(usable_group, group_ratio, limit=6)
+        raw_group_summary[dom] = group_summary
+
         items = pricing.get("data") if isinstance(pricing.get("data"), list) else []
         for item in items:
             if not isinstance(item, dict):
@@ -415,25 +886,53 @@ def main() -> None:
             slug = P.slugify(canon)
             if slug not in models_ev:
                 continue
+            name_mask = CT.extract_channel_mask(raw_name)
+            station_mask |= name_mask
+
             groups = item.get("enable_groups")
             def_avail: int | None = None
             if isinstance(groups, list) and len(groups) > 0:
                 lowered = {str(g).strip().lower() for g in groups if g is not None}
                 def_avail = 1 if ("default" in lowered or "auto" in lowered) else 0
             protos = norm_proto(item.get("supported_endpoint_types"))
+            groups_mask, model_groups = build_model_groups(groups, usable_group, group_ratio, limit=5)
+            model_mask = name_mask | groups_mask
+
             prev = models_ev[slug].get(dom)
             if prev is None:
-                models_ev[slug][dom] = [raw_name, def_avail, protos]
+                models_ev[slug][dom] = [raw_name, def_avail, protos, model_mask, model_groups]
                 matched_models += 1
             else:
                 prev_exact = prev[0].lower() == canon.lower()
                 curr_exact = raw_name.lower() == canon.lower()
-                if (curr_exact and not prev_exact) or (
+                if raw_name.lower() == prev[0].lower():
+                    # Same model name casing duplicate: union protocols, masks & groups
+                    merged_protos = list(prev[2])
+                    for pr in protos:
+                        if pr not in merged_protos:
+                            merged_protos.append(pr)
+                    merged_def = 1 if (prev[1] == 1 or def_avail == 1) else (prev[1] if prev[1] is not None else def_avail)
+                    merged_mask = int(prev[3]) | model_mask
+                    by_g: dict[str, list[Any]] = {}
+                    for entry in list(prev[4]) + list(model_groups):
+                        gk = str(entry[0]).lower()
+                        if gk not in by_g:
+                            by_g[gk] = entry
+                    merged_groups = sorted(
+                        by_g.values(),
+                        key=lambda e: _group_sort_key(
+                            str(e[0]), e[1], int(e[2]), e[3], prioritize_default=True
+                        ),
+                    )[:5]
+                    models_ev[slug][dom] = [prev[0], merged_def, merged_protos, merged_mask, merged_groups]
+                elif (curr_exact and not prev_exact) or (
                     curr_exact == prev_exact and def_avail == 1 and prev[1] != 1
                 ):
-                    models_ev[slug][dom] = [raw_name, def_avail, protos]
+                    models_ev[slug][dom] = [raw_name, def_avail, protos, model_mask, model_groups]
 
-    # Build unified per-station 7-Gate evidence tuples for ALL stations in stations.json
+        raw_channel_mask[dom] = station_mask
+
+    # Build unified per-station 7-Gate + Schema 3 dossier tuples for ALL stations in stations.json
     stations_ev: dict[str, list] = {}
     stats = {
         "gate1_probed": 0,
@@ -445,6 +944,8 @@ def main() -> None:
         "support_basic": 0,
         "support_none": 0,
     }
+    channel_tag_hits: dict[str, int] = {tag: 0 for tag in CT.CHANNEL_TAG_ORDER}
+    feature_flag_hits: dict[str, int] = {flag: 0 for flag in CT.FEATURE_FLAG_ORDER}
 
     all_doms = set(station_meta.keys()) | set(raw_fetched_at.keys())
     for dom in sorted(all_doms):
@@ -453,6 +954,8 @@ def main() -> None:
         cts = contacts_map.get(dom) or {}
         sp = status_pages_map.get(dom)
         g1 = iframe_map.get(dom) or {}
+        shot_ent = shots_map.get(dom)
+        st_slim = raw_status_slim.get(dom)
 
         biz = cts.get("business") if isinstance(cts.get("business"), dict) else {}
         pay_raw = biz.get("pay_methods") if isinstance(biz.get("pay_methods"), list) else []
@@ -480,7 +983,7 @@ def main() -> None:
             pay_methods,
             topup_note,
             sm.get("ds_in"),
-            raw_status_slim.get(dom),
+            st_slim,
             str(enr.get("site_name") or ""),
         )
         if corrected_topup_cny is not None:
@@ -516,29 +1019,55 @@ def main() -> None:
         enriched_at = str(enr.get("enriched_at") or cts.get("last_seen") or "")[:19] or None
         fetched_at = raw_fetched_at.get(dom) or (str(sm.get("fetched_at") or "")[:19] or None)
 
+        # Schema 3 fields (indices 15..21)
+        channel_mask = raw_channel_mask.get(dom, 0)
+        feature_flags = CT.compute_feature_flags(st_slim, enr, has_shot=(dom in shots_with_images))
+        system_label = build_system_label(raw_system_map.get(dom), enr, st_slim)
+        notice_candidates: list[Any] = [enr.get("notice_excerpt")]
+        notice_candidates.extend(raw_ann_texts.get(dom) or [])
+        notice_candidates.append(cts.get("notice_excerpt"))
+        if isinstance(shot_ent, dict):
+            notice_candidates.append(shot_ent.get("notice_excerpt"))
+        notice_excerpt = clean_notice_excerpt(notice_candidates, max_len=120)
+        last_announcement_at = raw_last_ann.get(dom) or parse_last_announcement_at(None, shot_ent)
+        contact_badges = build_contact_badges(cts, enr, sp if isinstance(sp, dict) else None)
+        group_summary = raw_group_summary.get(dom) or []
+
+        for tag in CT.mask_to_tags(channel_mask):
+            channel_tag_hits[tag] += 1
+        for flag in CT.decode_feature_flags(feature_flags):
+            feature_flag_hits[flag] += 1
+
         stations_ev[dom] = [
-            min_topup,          # 0
-            fetched_at,         # 1
-            g1_policy,          # 2
-            g1_detail,          # 3
-            g1_probed_at,       # 4
-            rate_flag,          # 5
-            rate_extracted,     # 6
-            trial_grade,        # 7
-            reg_flags,          # 8
-            pay_methods,        # 9
-            support_grade,      # 10
-            support_summary,    # 11
-            status_page_url,    # 12
-            enriched_at,        # 13
-            corrected_topup_cny,# 14 (non-null for RixAPI/USD-FX stations misstored as 1.0)
+            min_topup,             # 0
+            fetched_at,            # 1
+            g1_policy,             # 2
+            g1_detail,             # 3
+            g1_probed_at,          # 4
+            rate_flag,             # 5
+            rate_extracted,        # 6
+            trial_grade,           # 7
+            reg_flags,             # 8
+            pay_methods,           # 9
+            support_grade,         # 10
+            support_summary,       # 11
+            status_page_url,       # 12
+            enriched_at,           # 13
+            corrected_topup_cny,   # 14 (non-null for RixAPI/USD-FX stations misstored as 1.0)
+            channel_mask,          # 15 (15-bit channel-source taxonomy mask)
+            feature_flags,         # 16 (11-bit station feature flags)
+            system_label,          # 17 (concise engine + version, <=24 chars)
+            notice_excerpt,        # 18 (cleaned single-line announcement excerpt, <=120 chars)
+            last_announcement_at,  # 19 (YYYY-MM-DD or null)
+            contact_badges,        # 20 (up to 5 concise verified contact/resource badges)
+            group_summary,         # 21 (up to 6 [groupName, ratio, mask, shortDesc])
         ]
 
     # Write stations evidence file
     SNAP_DIR.mkdir(parents=True, exist_ok=True)
     st_text = json.dumps(
         {
-            "schema": 2,
+            "schema": 3,
             "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "trackedModels": sorted(k for k, v in models_ev.items() if v),
             "s": stations_ev,
@@ -549,11 +1078,13 @@ def main() -> None:
     (SNAP_DIR / "evidence-stations.json").write_text(st_text, encoding="utf-8")
 
     written_models = 0
+    total_model_bytes = 0
     for slug, mapping in models_ev.items():
         if not mapping:
             continue
         m_text = json.dumps(mapping, ensure_ascii=False, separators=(",", ":"))
         (SNAP_DIR / f"evidence-m-{slug}.json").write_text(m_text, encoding="utf-8")
+        total_model_bytes += len(m_text.encode("utf-8"))
         written_models += 1
 
     # Promote deepseek-v3.2 into core.json flagships (so homepage /?model=deepseek-v3.2 works natively!)
@@ -601,10 +1132,13 @@ def main() -> None:
             print(f"Promoted deepseek-v3.2 into core.json flagships at index {idx}")
 
     print(
-        f"7-Gate evidence written: scanned_raw={scanned} stations={len(stations_ev)} "
-        f"models={written_models} pairs={matched_models} stations_bytes={len(st_text.encode('utf-8'))} "
+        f"7-Gate evidence (schema=3) written: scanned_raw={scanned} stations={len(stations_ev)} "
+        f"models={written_models} pairs={matched_models} "
+        f"stations_bytes={len(st_text.encode('utf-8'))} models_bytes={total_model_bytes} "
         f"stats={stats}"
     )
+    print(f"Channel tag station hits: {channel_tag_hits}")
+    print(f"Feature flag station hits: {feature_flag_hits}")
 
 
 if __name__ == "__main__":

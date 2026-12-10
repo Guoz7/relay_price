@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
@@ -23,7 +23,14 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { fmtMoney, fmtRank, fmtSecZh, formatRelativeTime, stationMonogram } from "@relay/shared";
+import {
+  fmtMoney,
+  fmtRank,
+  fmtSecZh,
+  formatRelativeTime,
+  stationMonogram,
+  type ChannelTagId,
+} from "@relay/shared";
 import {
   ApiError,
   fetchLeaderboard,
@@ -33,9 +40,11 @@ import {
   type LeaderboardRow,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
 import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { ReviewDrawer } from "../components/ReviewDrawer";
 import { getUnifiedRating } from "../components/StationIdentity";
+import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
 const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口碑", "响应速度", "防暗涨", "分组干净"];
 
@@ -638,6 +647,11 @@ export function LeaderboardPage() {
   const [onlyFree, setOnlyFree] = useState(false);
   const [onlyClaudeCode, setOnlyClaudeCode] = useState(false);
   const [onlyCache, setOnlyCache] = useState(false);
+  const [includeChannels, setIncludeChannels] = useState<ChannelTagId[]>([]);
+  const [excludeChannels, setExcludeChannels] = useState<ChannelTagId[]>([]);
+  const [onlyCheckin, setOnlyCheckin] = useState(false);
+  const [onlyOauth, setOnlyOauth] = useState(false);
+  const [expandedDomain, setExpandedDomain] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
 
@@ -683,6 +697,10 @@ export function LeaderboardPage() {
       isPriceTier ? onlyFree : false,
       isPriceTier ? onlyClaudeCode : false,
       isPriceTier ? onlyCache : false,
+      includeChannels.join(","),
+      excludeChannels.join(","),
+      onlyCheckin,
+      onlyOauth,
       dq,
       page,
       Boolean(authToken),
@@ -702,6 +720,10 @@ export function LeaderboardPage() {
         onlyFree: isPriceTier ? onlyFree : false,
         onlyClaudeCode: isPriceTier ? onlyClaudeCode : false,
         onlyCache: isPriceTier ? onlyCache : false,
+        channel: includeChannels.length > 0 ? includeChannels : undefined,
+        excludeChannel: excludeChannels.length > 0 ? excludeChannels : undefined,
+        onlyCheckin: onlyCheckin || undefined,
+        onlyOauth: onlyOauth || undefined,
         q: dq,
         page,
       }),
@@ -746,11 +768,36 @@ export function LeaderboardPage() {
   };
 
   const hasCeilingFilters = Boolean(maxClaude.trim() || maxGpt.trim() || maxDs.trim() || maxTopup.trim());
+  const hasChannelFilters =
+    includeChannels.length > 0 || excludeChannels.length > 0 || onlyCheckin || onlyOauth;
   const clearCeilingFilters = () => {
     setMaxClaude("");
     setMaxGpt("");
     setMaxDs("");
     setMaxTopup("");
+    reset();
+  };
+  const resetAllFilters = () => {
+    setMaxClaude("");
+    setMaxGpt("");
+    setMaxDs("");
+    setMaxTopup("");
+    setOnlyVerified(false);
+    setOnlyClean(false);
+    setOnlyFree(false);
+    setOnlyClaudeCode(false);
+    setOnlyCache(false);
+    setIncludeChannels([]);
+    setExcludeChannels([]);
+    setOnlyCheckin(false);
+    setOnlyOauth(false);
+    setQ("");
+    setExpandedDomain(null);
+    reset();
+  };
+  const toggleIncludeChannel = (tag: ChannelTagId) => {
+    setIncludeChannels((prev) => (prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]));
+    setExcludeChannels((prev) => prev.filter((x) => x !== tag));
     reset();
   };
 
@@ -1276,6 +1323,32 @@ export function LeaderboardPage() {
           </div>
         </div>
 
+        {/* 15-Tag Channel Source & Zero-Open Feature Filter Bar */}
+        <ChannelFilterBar
+          includeTags={includeChannels}
+          excludeTags={excludeChannels}
+          counts={data?.channelTagCounts}
+          onChangeInclude={(next) => {
+            setIncludeChannels(next);
+            reset();
+          }}
+          onChangeExclude={(next) => {
+            setExcludeChannels(next);
+            reset();
+          }}
+          onlyCheckin={onlyCheckin}
+          onlyOauth={onlyOauth}
+          onToggleCheckin={() => {
+            setOnlyCheckin((v) => !v);
+            reset();
+          }}
+          onToggleOauth={() => {
+            setOnlyOauth((v) => !v);
+            reset();
+          }}
+          scopeLabel="站点渠道来源"
+        />
+
         {/* Flowing Blue Progress Bar */}
         <div className="relative h-[3px] w-full overflow-hidden bg-transparent">
           {isFetching && (
@@ -1439,14 +1512,14 @@ export function LeaderboardPage() {
               {!isLoading && !isError && data?.rows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-slate-400">
-                    <div>当前筛选条件下暂无匹配站点，试试放宽价格上限或筛选条件。</div>
-                    {hasCeilingFilters && (
+                    <div>当前筛选条件下暂无匹配站点，试试放宽价格上限或渠道来源筛选条件。</div>
+                    {(hasCeilingFilters || hasChannelFilters || Boolean(q.trim())) && (
                       <button
                         type="button"
-                        onClick={clearCeilingFilters}
+                        onClick={resetAllFilters}
                         className="mt-2.5 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" /> 清空价格上限
+                        <RotateCcw className="h-3.5 w-3.5" /> 重置全部筛选
                       </button>
                     )}
                   </td>
@@ -1487,219 +1560,303 @@ export function LeaderboardPage() {
                         (((row.reviewAvg ?? 0) * row.reviewCount + (delta?.sumAdd ?? 0)) / rvCnt) * 10,
                       ) / 10
                     : null;
+                const isExpanded = expandedDomain === siteId;
+                const hasDossierData = Boolean(
+                  row.dossier ||
+                    (row.channelTags && row.channelTags.length > 0) ||
+                    (row.modelGroups && row.modelGroups.length > 0),
+                );
                 return (
-                  <tr key={siteId} className="transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35">
-                    {/* Col 1: Station + Model Count + Inline Reviews */}
-                    <td className={isCompact ? "py-2 pl-4 pr-2.5 max-w-[265px]" : "py-4 pl-5 pr-3 max-w-[270px]"}>
-                      <div className={`flex min-w-0 ${isCompact ? "items-center gap-2.5" : "items-start gap-3"}`}>
-                        <span
-                          className={`flex shrink-0 items-center justify-center font-semibold ring-1 ${
-                            isCompact ? "h-7 w-7 rounded-lg text-[11.5px]" : "mt-0.5 h-9 w-9 rounded-xl text-[13px]"
-                          } ${
-                            tier === "flagged"
-                              ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
-                              : tier === "gateway"
-                                ? "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
-                                : "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
-                          }`}
-                        >
-                          {stationMonogram(row.name, displayDomain)}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <Link
-                              href={detailHref}
-                              className={`truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400 ${
-                                isCompact ? "text-[13.5px] leading-tight" : "text-[15px] leading-snug"
-                              }`}
-                            >
-                              {row.name || displayDomain}
-                            </Link>
-                            {tier === "gateway" && (
-                              <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                待验价
-                              </span>
-                            )}
-                            {tier === "flagged" && (
-                              <span className="whitespace-nowrap rounded bg-rose-50 px-1 py-0.2 text-[10px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                                已隔离
-                              </span>
-                            )}
-                            {tier !== "gateway" && row.hasAnthropic && (
-                              <span
-                                className={`whitespace-nowrap rounded bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 ${
-                                  isCompact ? "px-1 py-0.2 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
-                                }`}
-                                title="支持 Claude Code / Cursor 等写代码客户端直连"
-                              >
-                                {isCompact ? "CC" : "写代码可用"}
-                              </span>
-                            )}
-                            {tier !== "gateway" && row.hasFree && (
-                              <span
-                                className={`whitespace-nowrap rounded bg-emerald-50 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ${
-                                  isCompact ? "px-1 py-0.2 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
-                                }`}
-                              >
-                                {isCompact ? "免" : "可免费试"}
-                              </span>
-                            )}
-                          </div>
-                          <div
-                            className={`flex flex-wrap items-center gap-x-1 gap-y-0 text-slate-500 ${
-                              isCompact ? "mt-0.5 text-[11.5px] leading-tight" : "mt-1 text-[12px]"
+                  <Fragment key={siteId}>
+                    <tr
+                      className={`transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35 ${
+                        isExpanded ? "bg-blue-50/25 dark:bg-blue-950/15" : ""
+                      }`}
+                    >
+                      {/* Col 1: Station + Model Count + Inline Reviews + Channel Tags + Zero-Open Strip */}
+                      <td className={isCompact ? "py-2 pl-4 pr-2.5 max-w-[310px]" : "py-4 pl-5 pr-3 max-w-[320px]"}>
+                        <div className={`flex min-w-0 ${isCompact ? "items-start gap-2.5" : "items-start gap-3"}`}>
+                          <span
+                            className={`flex shrink-0 items-center justify-center font-semibold ring-1 ${
+                              isCompact ? "mt-0.5 h-7 w-7 rounded-lg text-[11.5px]" : "mt-0.5 h-9 w-9 rounded-xl text-[13px]"
+                            } ${
+                              tier === "flagged"
+                                ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
+                                : tier === "gateway"
+                                  ? "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+                                  : "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
                             }`}
                           >
-                            <span className="font-mono truncate max-w-[122px]">{displayDomain}</span>
-                            {masked && (
-                              <span
-                                className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
-                                title="域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址"
-                                aria-label="域名已防搬运脱敏"
+                            {stationMonogram(row.name, displayDomain)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Link
+                                href={detailHref}
+                                className={`truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400 ${
+                                  isCompact ? "text-[13.5px] leading-tight" : "text-[15px] leading-snug"
+                                }`}
                               >
-                                <ShieldCheck className="h-3 w-3" />
-                              </span>
-                            )}
-                            {row.modelCount > 0 && (
-                              <>
-                                <span className="text-slate-300">·</span>
-                                <span className="shrink-0 text-slate-600 dark:text-slate-300 tnum">
-                                  {row.modelCount} 款
+                                {row.name || displayDomain}
+                              </Link>
+                              {tier === "gateway" && (
+                                <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                  待验价
                                 </span>
-                              </>
+                              )}
+                              {tier === "flagged" && (
+                                <span className="whitespace-nowrap rounded bg-rose-50 px-1 py-0.2 text-[10px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                                  已隔离
+                                </span>
+                              )}
+                              {tier !== "gateway" && row.hasAnthropic && (
+                                <span
+                                  className={`whitespace-nowrap rounded bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 ${
+                                    isCompact ? "px-1 py-0.2 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
+                                  }`}
+                                  title="支持 Claude Code / Cursor 等写代码客户端直连"
+                                >
+                                  {isCompact ? "CC" : "写代码可用"}
+                                </span>
+                              )}
+                              {tier !== "gateway" && row.hasFree && (
+                                <span
+                                  className={`whitespace-nowrap rounded bg-emerald-50 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ${
+                                    isCompact ? "px-1 py-0.2 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
+                                  }`}
+                                >
+                                  {isCompact ? "免" : "可免费试"}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={`flex flex-wrap items-center gap-x-1 gap-y-0 text-slate-500 ${
+                                isCompact ? "mt-0.5 text-[11.5px] leading-tight" : "mt-1 text-[12px]"
+                              }`}
+                            >
+                              <span className="font-mono truncate max-w-[122px]">{displayDomain}</span>
+                              {masked && (
+                                <span
+                                  className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
+                                  title="域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址"
+                                  aria-label="域名已防搬运脱敏"
+                                >
+                                  <ShieldCheck className="h-3 w-3" />
+                                </span>
+                              )}
+                              {row.modelCount > 0 && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="shrink-0 text-slate-600 dark:text-slate-300 tnum">
+                                    {row.modelCount} 款
+                                  </span>
+                                </>
+                              )}
+                              <span className="text-slate-300">·</span>
+                              <button
+                                type="button"
+                                onClick={() => setReviewTarget({ domain: siteId, name: row.name || displayDomain })}
+                                className={`inline-flex items-center gap-0.5 transition-colors ${
+                                  rvCnt > 0
+                                    ? "font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                                    : "text-slate-400 hover:text-blue-600"
+                                }`}
+                              >
+                                <MessageSquare className="h-3 w-3" />
+                                {rvCnt > 0 && rvAvg != null ? `★${rvAvg.toFixed(1)} (${rvCnt})` : "评价"}
+                              </button>
+                            </div>
+                            {row.channelTags && row.channelTags.length > 0 && (
+                              <div className="mt-1">
+                                <ChannelTagBadges
+                                  tags={row.channelTags}
+                                  max={3}
+                                  compact
+                                  activeTags={includeChannels}
+                                  onTagClick={toggleIncludeChannel}
+                                />
+                              </div>
                             )}
-                            <span className="text-slate-300">·</span>
+                            <StationZeroOpenDossier
+                              dossier={row.dossier}
+                              channelTags={row.channelTags}
+                              mode="inline-strip"
+                            />
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Col 2: Unified 5-Star Recommendation / Tier Status */}
+                      <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                        <UnifiedRatingCell row={row} tier={tier} onInspect={setInspectRow} compact={isCompact} />
+                      </td>
+
+                      {/* Col 3: Flagship CNY Price Stack / Gateway Status */}
+                      <td
+                        className={
+                          isCompact ? "px-2.5 py-2 min-w-[238px] max-w-[280px]" : "px-3 py-4 min-w-[215px] max-w-[260px]"
+                        }
+                      >
+                        <FlagshipPriceStack row={row} mode={pmode} tier={tier} compact={isCompact} />
+                      </td>
+
+                      {/* Col 4: Stability */}
+                      <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                        <StabilityCell row={row} compact={isCompact} />
+                      </td>
+
+                      {/* Col 5: Cache Savings */}
+                      <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                        <CacheRateCell row={row} tier={tier} compact={isCompact} />
+                      </td>
+
+                      {/* Col 6: Scale / Popularity */}
+                      <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
+                        <ScaleRankCell row={row} compact={isCompact} />
+                      </td>
+
+                      {/* Col 7: Direct Actions */}
+                      <td className={`${isCompact ? "py-2 pl-2.5 pr-4" : "py-4 pl-3 pr-5"} text-right whitespace-nowrap`}>
+                        {tier === "gateway" ? (
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setReviewTarget({ domain: siteId, name: row.name || displayDomain })}
-                              className={`inline-flex items-center gap-0.5 transition-colors ${
-                                rvCnt > 0
-                                  ? "font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400"
-                                  : "text-slate-400 hover:text-blue-600"
+                              onClick={() => setExpandedDomain(isExpanded ? null : siteId)}
+                              aria-expanded={isExpanded}
+                              title="免开站展开该站分组、注册/登录/签到、支付、客服与公告全量档案"
+                              className={`whitespace-nowrap rounded-lg border font-medium transition-colors ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                              } ${
+                                isExpanded
+                                  ? "border-blue-600 bg-blue-600 text-white"
+                                  : "border-slate-200/90 bg-slate-50/90 text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
                               }`}
                             >
-                              <MessageSquare className="h-3 w-3" />
-                              {rvCnt > 0 && rvAvg != null ? `★${rvAvg.toFixed(1)} (${rvCnt})` : "评价"}
+                              {isExpanded ? "收起 ▴" : "档案 ▾"}
                             </button>
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Col 2: Unified 5-Star Recommendation / Tier Status */}
-                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
-                      <UnifiedRatingCell row={row} tier={tier} onInspect={setInspectRow} compact={isCompact} />
-                    </td>
-
-                    {/* Col 3: Flagship CNY Price Stack / Gateway Status */}
-                    <td
-                      className={
-                        isCompact ? "px-2.5 py-2 min-w-[238px] max-w-[280px]" : "px-3 py-4 min-w-[215px] max-w-[260px]"
-                      }
-                    >
-                      <FlagshipPriceStack row={row} mode={pmode} tier={tier} compact={isCompact} />
-                    </td>
-
-                    {/* Col 4: Stability */}
-                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
-                      <StabilityCell row={row} compact={isCompact} />
-                    </td>
-
-                    {/* Col 5: Cache Savings */}
-                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
-                      <CacheRateCell row={row} tier={tier} compact={isCompact} />
-                    </td>
-
-                    {/* Col 6: Scale / Popularity */}
-                    <td className={`${isCompact ? "px-2.5 py-2" : "px-3 py-4"} whitespace-nowrap`}>
-                      <ScaleRankCell row={row} compact={isCompact} />
-                    </td>
-
-                    {/* Col 7: Direct Actions */}
-                    <td className={`${isCompact ? "py-2 pl-2.5 pr-4" : "py-4 pl-3 pr-5"} text-right whitespace-nowrap`}>
-                      {tier === "gateway" ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
-                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 ${
-                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
-                            }`}
-                            title="小窗打开官网控制台查看实时价格"
-                          >
-                            <ExternalLink className="h-3 w-3" /> 开窗查价
-                          </button>
-                          <Link
-                            href={detailHref}
-                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-indigo-50/50 font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300 ${
-                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
-                            }`}
-                            title="提交实测充值汇率或控制台价格情报"
-                          >
-                            <MessageSquarePlus className="h-3 w-3" /> 贡献情报
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
-                            className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
-                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
-                            }`}
-                          >
-                            测 Key
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
-                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg font-medium transition-colors ${
-                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
-                            } ${
-                              isObserving
-                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
-                            }`}
-                          >
-                            <ExternalLink className="h-3 w-3" /> {isObserving ? "观察中" : "开窗"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
-                            className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
-                              isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
-                            }`}
-                          >
-                            测 Key
-                          </button>
-                          {tier === "flagged" ? (
+                            <button
+                              type="button"
+                              onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                              }`}
+                              title="小窗打开官网控制台查看实时价格"
+                            >
+                              <ExternalLink className="h-3 w-3" /> 开窗查价
+                            </button>
                             <Link
                               href={detailHref}
-                              className={`whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50/70 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300 ${
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-indigo-50/50 font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300 ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                              }`}
+                              title="提交实测充值汇率或控制台价格情报"
+                            >
+                              <MessageSquarePlus className="h-3 w-3" /> 贡献情报
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
+                              className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
                                 isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                               }`}
                             >
-                              查档案
-                            </Link>
-                          ) : (
+                              测 Key
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => toggleRowCompare(row)}
+                              onClick={() => setExpandedDomain(isExpanded ? null : siteId)}
+                              aria-expanded={isExpanded}
+                              title="免开站展开该站分组、注册/登录/签到、支付、客服与公告全量档案"
                               className={`whitespace-nowrap rounded-lg border font-medium transition-colors ${
-                                isCompact ? "px-2 py-1 text-[12px]" : "px-2 py-1.5 text-[12.5px]"
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
                               } ${
-                                isCmp
+                                isExpanded
                                   ? "border-blue-600 bg-blue-600 text-white"
-                                  : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                  : "border-slate-200/90 bg-slate-50/90 text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
                               }`}
                             >
-                              {isCmp ? <Check className="h-3.5 w-3.5" /> : "+ 对比"}
+                              {isExpanded ? "收起 ▴" : "档案 ▾"}
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg font-medium transition-colors ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                              } ${
+                                isObserving
+                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                              }`}
+                            >
+                              <ExternalLink className="h-3 w-3" /> {isObserving ? "观察中" : "开窗"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
+                              className={`whitespace-nowrap rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${
+                                isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                              }`}
+                            >
+                              测 Key
+                            </button>
+                            {tier === "flagged" ? (
+                              <Link
+                                href={detailHref}
+                                className={`whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50/70 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300 ${
+                                  isCompact ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[12.5px]"
+                                }`}
+                              >
+                                查档案
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => toggleRowCompare(row)}
+                                className={`whitespace-nowrap rounded-lg border font-medium transition-colors ${
+                                  isCompact ? "px-2 py-1 text-[12px]" : "px-2 py-1.5 text-[12.5px]"
+                                } ${
+                                  isCmp
+                                    ? "border-blue-600 bg-blue-600 text-white"
+                                    : "border-slate-200/90 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                }`}
+                              >
+                                {isCmp ? <Check className="h-3.5 w-3.5" /> : "+ 对比"}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="bg-slate-50/55 dark:bg-slate-950/40">
+                        <td colSpan={7} className="px-4 py-3">
+                          {hasDossierData ? (
+                            <StationZeroOpenDossier
+                              dossier={row.dossier}
+                              modelGroups={row.modelGroups}
+                              channelTags={row.channelTags}
+                              mode="expanded-panel"
+                              onTagClick={toggleIncludeChannel}
+                              onOpenShots={() => setLocation(detailHref)}
+                            />
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                              <span>暂未探测到该站的详细分组与公告档案，可前往站点详情页查看完整巡检记录。</span>
+                              <Link
+                                href={detailHref}
+                                className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                              >
+                                打开站点完整详情 →
+                              </Link>
+                            </div>
                           )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>

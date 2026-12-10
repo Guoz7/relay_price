@@ -23,6 +23,18 @@ import {
   isDomainInShieldSet,
   resolveShieldContext,
 } from "../lib/price-shield.js";
+import {
+  buildStationDossier,
+  countChannelTags,
+  findGroupDescInSummary,
+  hasAnyChannelFilter,
+  loadEvidenceModel,
+  loadEvidenceStations,
+  matchesChannelFilters,
+  parseChannelFilters,
+  resolveRowChannelTags,
+  sanitizeDossierForPublic,
+} from "../lib/curation.js";
 
 function parseOptNum(v: string | undefined): number | null {
   if (v == null || v.trim() === "") return null;
@@ -191,6 +203,7 @@ modelRoutes.get("/models/:slug", async (c) => {
     const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const onlyClean = c.req.query("onlyClean") === "1";
     const onlyVerified = c.req.query("onlyVerified") === "1";
+    const channelFilters = parseChannelFilters(c.req.query());
     const offset = (page - 1) * pageSize;
 
     const where = ["q.model_slug = ?", "s.status = 'active'", "s.is_flagged = 0", "q.is_anomaly = 0"];
@@ -255,6 +268,11 @@ modelRoutes.get("/models/:slug", async (c) => {
     const modelObj = model as Record<string, unknown>;
     const modelMedian = typeof modelObj.median_monthly_cny === "number" ? modelObj.median_monthly_cny : null;
     const modelSlugStr = typeof modelObj.slug === "string" ? modelObj.slug : slug;
+    const modelCanonicalStr = typeof modelObj.canonical === "string" ? modelObj.canonical : modelSlugStr;
+    const [evidenceStations, evidenceModel] = await Promise.all([
+      loadEvidenceStations(c.env),
+      loadEvidenceModel(c.env, modelSlugStr),
+    ]);
     let benchPrices: Map<string, number> | null = null;
     let globalShield: { domains: Set<string>; reasons: Map<string, string> } = {
       domains: new Set<string>(),
@@ -288,9 +306,11 @@ modelRoutes.get("/models/:slug", async (c) => {
 
     let total = 0;
     let shieldedCount = 0;
-    let pageSlice: Array<Record<string, unknown>> = [];
+    const needFullScan = shieldCtx.active || hasAnyChannelFilter(channelFilters);
+    let rawRows: Array<Record<string, unknown>> = [];
+    let sqlTotalCnt = 0;
 
-    if (shieldCtx.active) {
+    if (needFullScan) {
       const allRes = await db
         .prepare(
           `SELECT s.domain, s.name, s.grade, s.score, s.uptime_30d, s.median_ms, s.hb_strip,
@@ -309,25 +329,26 @@ modelRoutes.get("/models/:slug", async (c) => {
 
       const kept: Array<Record<string, unknown>> = [];
       for (const r of (allRes.results ?? []) as Array<Record<string, unknown>>) {
-        const realDom = String(r.domain || "").trim().toLowerCase();
-        const mon = typeof r.monthly_cny === "number" ? r.monthly_cny : null;
-        const callCny = typeof r.call_cny === "number" ? r.call_cny : null;
-        const isFreeRow =
-          r.is_free === 1 ||
-          r.lane === "welfare" ||
-          (mon != null && mon <= 0 && (callCny == null || callCny <= 0));
-        const isGloballyShielded = isDomainInShieldSet(realDom, shieldCtx.policy, globalShield);
-        const quoteVerdict = floor
-          ? evaluateQuoteShield(shieldCtx.policy, realDom, mon, isFreeRow, floor, callCny)
-          : { shielded: false };
-        if (isGloballyShielded || quoteVerdict.shielded) {
-          shieldedCount++;
-          continue;
+        if (shieldCtx.active) {
+          const realDom = String(r.domain || "").trim().toLowerCase();
+          const mon = typeof r.monthly_cny === "number" ? r.monthly_cny : null;
+          const callCny = typeof r.call_cny === "number" ? r.call_cny : null;
+          const isFreeRow =
+            r.is_free === 1 ||
+            r.lane === "welfare" ||
+            (mon != null && mon <= 0 && (callCny == null || callCny <= 0));
+          const isGloballyShielded = isDomainInShieldSet(realDom, shieldCtx.policy, globalShield);
+          const quoteVerdict = floor
+            ? evaluateQuoteShield(shieldCtx.policy, realDom, mon, isFreeRow, floor, callCny)
+            : { shielded: false };
+          if (isGloballyShielded || quoteVerdict.shielded) {
+            shieldedCount++;
+            continue;
+          }
         }
         kept.push(r);
       }
-      total = kept.length;
-      pageSlice = kept.slice(offset, offset + pageSize);
+      rawRows = kept;
     } else {
       const [cnt, rows] = await Promise.all([
         db
@@ -350,17 +371,47 @@ modelRoutes.get("/models/:slug", async (c) => {
           .bind(...params, pageSize, offset)
           .all(),
       ]);
-      total = cnt?.cnt ?? 0;
-      pageSlice = (rows.results ?? []) as Array<Record<string, unknown>>;
+      sqlTotalCnt = cnt?.cnt ?? 0;
+      rawRows = (rows.results ?? []) as Array<Record<string, unknown>>;
     }
 
+    const enrichedRows = rawRows.map((r) => {
+      const realDom = String(r.domain || "");
+      const dLow = realDom.trim().toLowerCase();
+      const evSt = evidenceStations.byDomain.get(dLow) ?? null;
+      const evMod = evidenceModel.get(dLow);
+      const groupName = typeof r.group_name === "string" ? r.group_name : "";
+      const rowGroupDesc = findGroupDescInSummary(evSt?.groupSummary, groupName);
+      const channelTags = resolveRowChannelTags({
+        modelChannelMask: evMod?.[3] ?? 0,
+        rowGroup: groupName,
+        rowGroupDesc,
+        rawModelName: evMod?.[0] ?? modelCanonicalStr,
+        stationChannelMask: evSt?.channelMask ?? 0,
+      });
+      const modelGroups = evMod?.[4] ?? [];
+      const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), realDom);
+      return { r, channelTags, modelGroups, dossier };
+    });
+
+    const channelTagCounts = countChannelTags(enrichedRows.map((x) => x.channelTags));
+    const filteredEnriched = hasAnyChannelFilter(channelFilters)
+      ? enrichedRows.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+      : enrichedRows;
+
+    const finalSlice = needFullScan ? filteredEnriched.slice(offset, offset + pageSize) : filteredEnriched;
+    total = needFullScan ? filteredEnriched.length : sqlTotalCnt;
+
     const maskedRows = await Promise.all(
-      pageSlice.map(async (r: Record<string, unknown>) => {
+      finalSlice.map(async ({ r, channelTags, modelGroups, dossier }) => {
         const realDom = String(r.domain || "");
         return {
           ...r,
           domain: maskDomain(realDom),
           siteToken: await encodeSiteToken(realDom, c.env),
+          channelTags,
+          modelGroups,
+          dossier,
         };
       }),
     );
@@ -396,6 +447,7 @@ modelRoutes.get("/models/:slug", async (c) => {
       model: safeModel,
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
+      channelTagCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         floorBasis: floor?.basis ?? "none",

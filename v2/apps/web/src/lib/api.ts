@@ -1,4 +1,14 @@
-import type { MarketResponse, PriceShieldMeta, PriceZone, PriceZoneMeta, SiteDetailResponse } from "@relay/shared";
+import type {
+  ChannelTagId,
+  MarketResponse,
+  ModelGroupOffer,
+  PriceShieldMeta,
+  PriceZone,
+  PriceZoneMeta,
+  SevenGatePassport,
+  SiteDetailResponse,
+  StationDossier,
+} from "@relay/shared";
 
 const API_BASE = "/api/v1";
 
@@ -112,6 +122,10 @@ export interface MarketQueryParams {
   onlyHasSupport?: boolean;
   onlyLowTrial?: boolean;
   onlyModelVerified?: boolean;
+  channel?: ChannelTagId[];
+  excludeChannel?: ChannelTagId[];
+  onlyCheckin?: boolean;
+  onlyOauth?: boolean;
   dedup?: boolean;
   q?: string;
   page?: number;
@@ -146,6 +160,10 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
   if (p.onlyHasSupport) qs.set("onlyHasSupport", "1");
   if (p.onlyLowTrial) qs.set("onlyLowTrial", "1");
   if (p.onlyModelVerified) qs.set("onlyModelVerified", "1");
+  if (p.channel && p.channel.length > 0) qs.set("channel", p.channel.join(","));
+  if (p.excludeChannel && p.excludeChannel.length > 0) qs.set("excludeChannel", p.excludeChannel.join(","));
+  if (p.onlyCheckin) qs.set("onlyCheckin", "1");
+  if (p.onlyOauth) qs.set("onlyOauth", "1");
   if (p.dedup === false) qs.set("dedup", "0");
   if (p.q) qs.set("q", p.q);
   qs.set("page", String(p.page || 1));
@@ -242,14 +260,19 @@ export interface SiteQuotesResponse {
     savings_pct: number | null;
     is_free: number;
     is_anomaly: number;
+    channelTags?: ChannelTagId[];
   }>;
 }
 
-export function fetchSiteQuotes(domain: string, opts: { q?: string; group?: string; lane?: string; page?: number }) {
+export function fetchSiteQuotes(
+  domain: string,
+  opts: { q?: string; group?: string; lane?: string; channel?: ChannelTagId[]; page?: number },
+) {
   const qs = new URLSearchParams();
   if (opts.q) qs.set("q", opts.q);
   if (opts.group && opts.group !== "all") qs.set("group", opts.group);
   if (opts.lane && opts.lane !== "all") qs.set("lane", opts.lane);
+  if (opts.channel && opts.channel.length > 0) qs.set("channel", opts.channel.join(","));
   qs.set("page", String(opts.page || 1));
   return fetchJson<SiteQuotesResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}/quotes?${qs.toString()}`);
 }
@@ -685,6 +708,9 @@ export interface TrustResponse {
     has_web_chat: number;
     model_count: number;
     group_count: number;
+    channelTags?: ChannelTagId[];
+    dossier?: StationDossier | null;
+    passport?: SevenGatePassport | null;
   }>;
 }
 
@@ -712,6 +738,9 @@ export interface CompareResponse {
     has_caveat_groups: number;
     model_count: number;
     group_count: number;
+    channelTags?: ChannelTagId[];
+    dossier?: StationDossier | null;
+    passport?: SevenGatePassport | null;
   }>;
   models: Array<{ slug: string; canonical: string; display_name: string; official_in_cny: number | null; official_out_cny: number | null }>;
   matrix: Record<string, Record<string, { monthlyCny: number | null; inputCny: number | null; outputCny: number | null; savingsPct: number | null }>>;
@@ -846,6 +875,10 @@ export interface LeaderboardRow {
   claude: LeaderboardQuote | null;
   gpt: LeaderboardQuote | null;
   deepseek: LeaderboardQuote | null;
+  channelTags?: ChannelTagId[];
+  modelGroups?: ModelGroupOffer[];
+  dossier?: StationDossier | null;
+  passport?: SevenGatePassport | null;
 }
 
 export interface LeaderboardResponse {
@@ -862,6 +895,7 @@ export interface LeaderboardResponse {
     stableCount?: number;
   };
   tier?: string;
+  channelTagCounts?: Record<string, number>;
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];
   priceShield?: PriceShieldMeta;
@@ -880,6 +914,10 @@ export function fetchLeaderboard(opts: {
   onlyFree?: boolean;
   onlyClaudeCode?: boolean;
   onlyCache?: boolean;
+  channel?: ChannelTagId[];
+  excludeChannel?: ChannelTagId[];
+  onlyCheckin?: boolean;
+  onlyOauth?: boolean;
   q?: string;
   page?: number;
 }) {
@@ -896,6 +934,10 @@ export function fetchLeaderboard(opts: {
   if (opts.onlyFree) qs.set("onlyFree", "1");
   if (opts.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
   if (opts.onlyCache) qs.set("onlyCache", "1");
+  if (opts.channel && opts.channel.length > 0) qs.set("channel", opts.channel.join(","));
+  if (opts.excludeChannel && opts.excludeChannel.length > 0) qs.set("excludeChannel", opts.excludeChannel.join(","));
+  if (opts.onlyCheckin) qs.set("onlyCheckin", "1");
+  if (opts.onlyOauth) qs.set("onlyOauth", "1");
   if (opts.q) qs.set("q", opts.q);
   qs.set("page", String(opts.page || 1));
   return fetchJson<LeaderboardResponse>(`${API_BASE}/leaderboard?${qs.toString()}`);

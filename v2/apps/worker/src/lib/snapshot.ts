@@ -1,12 +1,16 @@
 import {
   OFFICIAL_PLAN_CNY,
   classifyPriceZone,
+  extractChannelTagsFromText,
   getSelfOperatedProfile,
   isSelfOperatedDomain,
   savingsPct,
+  type ChannelTagId,
+  type ModelGroupOffer,
   type PartnerTier,
   type PriceZone,
   type SevenGatePassport,
+  type StationDossier,
 } from "@relay/shared";
 import type { Env } from "../env.js";
 import { encodeSiteToken, maskDomain } from "./shield.js";
@@ -24,17 +28,25 @@ import { loadPartnerRegistry, lookupPartnerInMap, type PartnerEntry } from "./pa
 import { computeValueScore } from "./value.js";
 import {
   buildCurationSummary,
+  buildStationDossier,
+  countChannelTags,
   evaluateRowCuration,
   evaluateStationPassport,
+  findGroupDescInSummary,
+  hasAnyChannelFilter,
   hasAnyVetoFilter,
   loadEvidenceModel,
   loadEvidenceStations,
+  matchesChannelFilters,
   matchesCurationTierFilter,
   matchesVetoFilters,
   normalizeCurationTierParam,
+  parseChannelFilters,
   parseVetoFilters,
   resetCurationCacheForTests,
   resolveCorrectedTopupScale,
+  resolveRowChannelTags,
+  sanitizeDossierForPublic,
   scaleOptCny,
   verifTuplesToRecords,
   type RowCurationResult,
@@ -901,6 +913,7 @@ export async function queryMarketFromSnapshot(
   const sceneApplied = normalizeMarketScene(query.scene);
   const activeTier = normalizeCurationTierParam(query.tier);
   const vetoFilters = parseVetoFilters(query);
+  const channelFilters = parseChannelFilters(query);
   const minUptime = parseOptNum(query.minUptime);
   const requiresInvoice = query.requiresInvoice === "1" || query.requiresInvoice === "true";
 
@@ -1170,7 +1183,13 @@ export async function queryMarketFromSnapshot(
     });
   });
 
-  const curatedAll: Array<{ cand: MarketCandidate; curation: RowCurationResult }> = sceneMatched.map((c) => {
+  const curatedAll: Array<{
+    cand: MarketCandidate;
+    curation: RowCurationResult;
+    channelTags: ChannelTagId[];
+    modelGroups: ModelGroupOffer[];
+    dossier: StationDossier | null;
+  }> = sceneMatched.map((c) => {
     const evSt = evidenceStations.byDomain.get(c.s.domainLower) ?? null;
     const evMod = evidenceModel.get(c.s.domainLower);
     const rawVerifs = core.verifications?.[c.s.domain] ?? core.verifications?.[c.s.domainLower];
@@ -1193,7 +1212,17 @@ export async function queryMarketFromSnapshot(
       verifCacheRate: c.s.verifCacheRate,
       evidenceStation: evSt,
     });
-    return { cand: c, curation };
+    const rowGroupDesc = findGroupDescInSummary(evSt?.groupSummary, c.groupName);
+    const channelTags = resolveRowChannelTags({
+      modelChannelMask: evMod?.[3] ?? 0,
+      rowGroup: c.groupName,
+      rowGroupDesc,
+      rawModelName: evMod?.[0] ?? activeFlagship.canonical,
+      stationChannelMask: evSt?.channelMask ?? 0,
+    });
+    const modelGroups = evMod?.[4] ?? [];
+    const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), c.s.domain);
+    return { cand: c, curation, channelTags, modelGroups, dossier };
   });
 
   const vetoMatched = hasAnyVetoFilter(vetoFilters)
@@ -1209,12 +1238,19 @@ export async function queryMarketFromSnapshot(
       )
     : curatedAll;
 
+  // Compute channelTagCounts across scene rows BEFORE applying channel/excludeChannel filters
+  const channelTagCounts = countChannelTags(vetoMatched.map((x) => x.channelTags));
+
+  const channelMatched = hasAnyChannelFilter(channelFilters)
+    ? vetoMatched.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+    : vetoMatched;
+
   const curationSummary = buildCurationSummary(
-    vetoMatched.map((x) => x.curation),
+    channelMatched.map((x) => x.curation),
     activeTier,
   );
 
-  const ranked = vetoMatched.filter((x) => matchesCurationTierFilter(x.curation.curationTier, activeTier));
+  const ranked = channelMatched.filter((x) => matchesCurationTierFilter(x.curation.curationTier, activeTier));
   const isPriceAsc =
     (sort === "price" || sort === "input" || sort === "output" || sort === "cache") && dir === "ASC";
   ranked.sort((a, b) => {
@@ -1309,7 +1345,7 @@ export async function queryMarketFromSnapshot(
 
   const [rows, marqueeStations, recentDeals] = await Promise.all([
     Promise.all(
-      pageSlice.map(async ({ cand: r, curation }) => {
+      pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier }) => {
         const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
         const siteToken = await encodeSiteToken(r.s.domain, env);
@@ -1350,6 +1386,9 @@ export async function queryMarketFromSnapshot(
           curationTier: curation.curationTier,
           curationReasons: curation.curationReasons,
           passport: sanitizePassportForPublic(curation.passport),
+          channelTags,
+          modelGroups,
+          dossier,
           cacheCoverage: r.s.cacheCoverage,
           mirrorCount: dedup ? r.mirrorCount : 1,
           mirrorDomains: [] as string[],
@@ -1438,6 +1477,7 @@ export async function queryMarketFromSnapshot(
     curationSummary,
     sceneApplied,
     priceZoneCounts,
+    channelTagCounts,
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
@@ -1474,13 +1514,17 @@ export async function queryMarketRowDetailFromSnapshot(
   );
   if (!flagship) return null;
 
-  const [mSnap, globalShield] = await Promise.all([
+  const [mSnap, globalShield, evidenceStations] = await Promise.all([
     loadMarketQuotesSnapshot(env, flagship.slug),
     shieldCtx?.active
       ? getGlobalShieldedDomains(env, shieldCtx.policy)
       : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+    loadEvidenceStations(env),
   ]);
   if (!mSnap) return null;
+
+  const evSt = evidenceStations.byDomain.get(st.domainLower) ?? null;
+  const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
   const laneOrder: Record<string, number> = { standard: 0, caveat: 1, welfare: 2 };
@@ -1491,6 +1535,7 @@ export async function queryMarketRowDetailFromSnapshot(
       const lane = LANE_NAMES[r[3]] ?? "standard";
       const kind = KIND_NAMES[r[4]] ?? "token";
       const mon = r[9];
+      const gDesc = findGroupDescInSummary(evSt?.groupSummary, r[1]);
       return {
         groupName: r[1],
         groupRatio: r[2] ?? 1,
@@ -1504,6 +1549,7 @@ export async function queryMarketRowDetailFromSnapshot(
         savingsPct: clampPaidSavingsPct(r[10], mon, planCny),
         isFree: r[11] === 1,
         isAnomaly: false,
+        channelTags: extractChannelTagsFromText([r[1], gDesc, flagship.canonical].filter(Boolean).join(" ")),
       };
     })
     .sort(
@@ -1566,6 +1612,8 @@ export async function queryMarketRowDetailFromSnapshot(
       hasAnthropic: st.hasAnthropic,
       cacheCoverage: st.cacheCoverage,
       verifCacheRate: st.verifCacheRate,
+      channelTags: dossier?.channelTags ?? [],
+      dossier,
     },
     official: {
       inCny: flagship.officialInCny,
@@ -1663,7 +1711,11 @@ export async function queryLeaderboardFromSnapshot(
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  const [core, stations, evidenceStations] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadEvidenceStations(env),
+  ]);
   if (!core || !stations) return null;
 
   const globalShield = shieldCtx?.active
@@ -1675,6 +1727,8 @@ export async function queryLeaderboardFromSnapshot(
   const rawDir = (query.dir || "").trim().toLowerCase();
   const dir: "ASC" | "DESC" =
     rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : LB_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
+
+  const channelFilters = parseChannelFilters(query);
 
   const maxClaude = parseOptNum(query.maxClaude);
   const maxGpt = parseOptNum(query.maxGpt);
@@ -1806,18 +1860,56 @@ export async function queryLeaderboardFromSnapshot(
     );
   });
 
+  const enrichedLb = filtered.map((s) => {
+    const evSt = evidenceStations.byDomain.get(s.domainLower) ?? null;
+    const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), s.domain);
+    const channelTags = dossier?.channelTags ?? [];
+    return { s, evSt, dossier, channelTags };
+  });
+
+  // Compute channelTagCounts across matched tier stations BEFORE applying channel/excludeChannel filters
+  const channelTagCounts = countChannelTags(enrichedLb.map((x) => x.channelTags));
+
+  const channelFilteredLb = hasAnyChannelFilter(channelFilters)
+    ? enrichedLb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+    : enrichedLb;
+
   const gatewayOnlyCount = Math.max(0, core.corpus.activeGateways - core.corpus.pricedStations);
   const total =
-    tier === "gateway" && !q && !onlyVerified && !onlyClean && !onlyFree && !onlyClaudeCode && !onlyCache
-      ? Math.max(filtered.length, gatewayOnlyCount)
-      : filtered.length;
+    tier === "gateway" &&
+    !q &&
+    !onlyVerified &&
+    !onlyClean &&
+    !onlyFree &&
+    !onlyClaudeCode &&
+    !onlyCache &&
+    !hasAnyChannelFilter(channelFilters)
+      ? Math.max(channelFilteredLb.length, gatewayOnlyCount)
+      : channelFilteredLb.length;
   const offset = (page - 1) * pageSize;
-  const pageSlice = filtered.slice(offset, offset + pageSize);
+  const pageSlice = channelFilteredLb.slice(offset, offset + pageSize);
 
   const maskedRows = await Promise.all(
-    pageSlice.map(async (r) => {
+    pageSlice.map(async ({ s: r, evSt, dossier, channelTags }) => {
       const siteToken = await encodeSiteToken(r.domain, env);
       const masked = maskDomain(r.domain);
+      const effectiveTopup = resolveCorrectedTopupScale(r.topupPrice, evSt).effectiveTopupPrice;
+      const rawVerifs = core.verifications?.[r.domain] ?? core.verifications?.[r.domainLower];
+      const passport = sanitizePassportForPublic(
+        evaluateStationPassport({
+          verifLevel: r.verifLevel,
+          verifications: verifTuplesToRecords(rawVerifs),
+          hasModelListing: r.modelCount > 0 || r.claudeMon != null || r.gptMon != null || r.dsMon != null,
+          uptime30d: r.uptime30d,
+          medianMs: r.medianMs,
+          hbStrip: r.hbStrip,
+          hasFree: r.hasFree,
+          topupPrice: effectiveTopup,
+          verifCacheRate: r.verifCacheRate,
+          fetchedAt: r.fetchedAt || null,
+          evidenceStation: evSt,
+        }),
+      );
       return {
         domain: masked,
         siteToken,
@@ -1835,7 +1927,7 @@ export async function queryLeaderboardFromSnapshot(
         medianMs: r.medianMs,
         stabilityScore: r.stabilityScore,
         trafficRank: r.trafficRank,
-        topupPrice: r.topupPrice,
+        topupPrice: effectiveTopup,
         offPct: r.offPct,
         modelCount: r.modelCount,
         groupCount: r.groupCount,
@@ -1849,6 +1941,9 @@ export async function queryLeaderboardFromSnapshot(
         claude: r.claudeMon != null ? { mon: r.claudeMon, inCny: r.claudeIn, outCny: r.claudeOut } : null,
         gpt: r.gptMon != null ? { mon: r.gptMon, inCny: r.gptIn, outCny: r.gptOut } : null,
         deepseek: r.dsMon != null ? { mon: r.dsMon, inCny: r.dsIn, outCny: r.dsOut } : null,
+        channelTags,
+        dossier,
+        passport,
       };
     }),
   );
@@ -1869,6 +1964,7 @@ export async function queryLeaderboardFromSnapshot(
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
+    channelTagCounts,
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
@@ -2038,6 +2134,7 @@ export async function queryModelDetailFromSnapshot(
       },
       pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
       rows: [],
+      channelTagCounts: countChannelTags([]),
       degradedMode: "snapshot_only",
       ...(shieldCtx
         ? {
@@ -2142,6 +2239,12 @@ export async function queryModelDetailFromSnapshot(
     }
   }
 
+  const [evidenceStations, evidenceModel] = await Promise.all([
+    loadEvidenceStations(env),
+    loadEvidenceModel(env, model.slug),
+  ]);
+  const channelFilters = parseChannelFilters(query);
+
   const list = Array.from(bestPerStation.values());
   list.sort((a, b) => {
     const tie = () => b.s.score - a.s.score || a.s.domain.localeCompare(b.s.domain);
@@ -2153,10 +2256,31 @@ export async function queryModelDetailFromSnapshot(
     return cmpNumNullsLast(a.monthly_cny ?? a.call_cny, b.monthly_cny ?? b.call_cny, dir) || tie();
   });
 
-  const total = list.length;
+  const enrichedList = list.map((item) => {
+    const evSt = evidenceStations.byDomain.get(item.s.domainLower) ?? null;
+    const evMod = evidenceModel.get(item.s.domainLower);
+    const rowGroupDesc = findGroupDescInSummary(evSt?.groupSummary, item.group_name);
+    const channelTags = resolveRowChannelTags({
+      modelChannelMask: evMod?.[3] ?? 0,
+      rowGroup: item.group_name,
+      rowGroupDesc,
+      rawModelName: evMod?.[0] ?? model.canonical,
+      stationChannelMask: evSt?.channelMask ?? 0,
+    });
+    const modelGroups = evMod?.[4] ?? [];
+    const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), item.s.domain);
+    return { item, channelTags, modelGroups, dossier };
+  });
+
+  const channelTagCounts = countChannelTags(enrichedList.map((x) => x.channelTags));
+  const filteredList = hasAnyChannelFilter(channelFilters)
+    ? enrichedList.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+    : enrichedList;
+
+  const total = filteredList.length;
   const offset = (page - 1) * pageSize;
   const maskedRows = await Promise.all(
-    list.slice(offset, offset + pageSize).map(async (item) => ({
+    filteredList.slice(offset, offset + pageSize).map(async ({ item, channelTags, modelGroups, dossier }) => ({
       domain: maskDomain(item.s.domain),
       siteToken: await encodeSiteToken(item.s.domain, env),
       name: item.s.name,
@@ -2178,6 +2302,9 @@ export async function queryModelDetailFromSnapshot(
       call_cny: item.call_cny,
       monthly_cny: item.monthly_cny,
       savings_pct: item.savings_pct,
+      channelTags,
+      modelGroups,
+      dossier,
     })),
   );
 
@@ -2201,6 +2328,7 @@ export async function queryModelDetailFromSnapshot(
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
+    channelTagCounts,
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
@@ -2490,7 +2618,11 @@ export async function queryCompareFromSnapshot(
   doms: string[],
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  const [core, stations, evidenceStations] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadEvidenceStations(env),
+  ]);
   if (!core || !stations) return null;
   if (!doms.length) return { ok: true as const, stations: [], models: [], matrix: {} };
 
@@ -2561,25 +2693,48 @@ export async function queryCompareFromSnapshot(
 
   return {
     ok: true as const,
-    stations: selected.map((s) => ({
-      domain: maskDomain(s.domain),
-      siteToken: tokenByDom.get(s.domain)!,
-      name: s.name,
-      grade: s.grade,
-      score: s.score,
-      uptime_30d: s.uptime30d,
-      median_ms: s.medianMs,
-      traffic_rank: s.trafficRank,
-      domain_age_days: s.domainAgeDays,
-      stability_score: s.stabilityScore,
-      off_pct: s.offPct,
-      verif_level: s.verifLevel,
-      has_free: s.hasFree ? 1 : 0,
-      has_web_chat: s.hasWebChat ? 1 : 0,
-      has_caveat_groups: s.hasCaveatGroups ? 1 : 0,
-      model_count: s.modelCount,
-      group_count: s.groupCount,
-    })),
+    stations: selected.map((s) => {
+      const evSt = evidenceStations.byDomain.get(s.domainLower) ?? null;
+      const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), s.domain);
+      const rawVerifs = core.verifications?.[s.domain] ?? core.verifications?.[s.domainLower];
+      const passport = sanitizePassportForPublic(
+        evaluateStationPassport({
+          verifLevel: s.verifLevel,
+          verifications: verifTuplesToRecords(rawVerifs),
+          hasModelListing: s.modelCount > 0 || s.claudeMon != null || s.gptMon != null || s.dsMon != null,
+          uptime30d: s.uptime30d,
+          medianMs: s.medianMs,
+          hbStrip: s.hbStrip,
+          hasFree: s.hasFree,
+          topupPrice: resolveCorrectedTopupScale(s.topupPrice, evSt).effectiveTopupPrice,
+          verifCacheRate: s.verifCacheRate,
+          fetchedAt: s.fetchedAt || null,
+          evidenceStation: evSt,
+        }),
+      );
+      return {
+        domain: maskDomain(s.domain),
+        siteToken: tokenByDom.get(s.domain)!,
+        name: s.name,
+        grade: s.grade,
+        score: s.score,
+        uptime_30d: s.uptime30d,
+        median_ms: s.medianMs,
+        traffic_rank: s.trafficRank,
+        domain_age_days: s.domainAgeDays,
+        stability_score: s.stabilityScore,
+        off_pct: s.offPct,
+        verif_level: s.verifLevel,
+        has_free: s.hasFree ? 1 : 0,
+        has_web_chat: s.hasWebChat ? 1 : 0,
+        has_caveat_groups: s.hasCaveatGroups ? 1 : 0,
+        model_count: s.modelCount,
+        group_count: s.groupCount,
+        channelTags: dossier?.channelTags ?? [],
+        dossier,
+        passport,
+      };
+    }),
     models: flagships.map((f) => ({
       slug: f.slug,
       canonical: f.canonical,
@@ -2730,6 +2885,8 @@ export async function querySiteDetailFromSnapshot(
   });
   const primaryModelSlug = flagshipQuotes[0]?.modelSlug ?? null;
   const evSt = evidenceStations.byDomain.get(st.domainLower) ?? null;
+  const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
+  const stationChannelTags = dossier?.channelTags ?? [];
   const passport = sanitizePassportForPublic(
     evaluateStationPassport({
       verifLevel: st.verifLevel,
@@ -2746,6 +2903,12 @@ export async function querySiteDetailFromSnapshot(
       evidenceStation: evSt,
     }),
   );
+  const enrichedFlagshipQuotes = flagshipQuotes.map((fq) => ({
+    ...fq,
+    channelTags: extractChannelTagsFromText(
+      [fq.groupName, findGroupDescInSummary(evSt?.groupSummary, fq.groupName), fq.canonical].filter(Boolean).join(" "),
+    ),
+  }));
   const [siteToken, steadyAlternatives] = await Promise.all([
     encodeSiteToken(st.domain, env),
     buildSteadyAlternatives(env, st.domain, primaryModelSlug, shieldCtx, partnerMap),
@@ -2799,9 +2962,11 @@ export async function querySiteDetailFromSnapshot(
       supportsContract: gov.supportsContract,
       supportsSla: gov.supportsSla,
       priceZone,
+      channelTags: stationChannelTags,
+      dossier,
     },
     steadyAlternatives,
-    flagshipQuotes,
+    flagshipQuotes: enrichedFlagshipQuotes,
     latestVerification: verifs[0] ?? null,
     verifications: verifs,
     recentHealthDays: [],
@@ -2819,9 +2984,14 @@ export async function querySiteQuotesFromSnapshot(
   page: number,
   pageSize: number,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  const [core, stations, evidenceStations] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadEvidenceStations(env),
+  ]);
   if (!core || !stations) return null;
   const st = stations.byDomain.get(domain.toLowerCase());
+  const evSt = st ? evidenceStations.byDomain.get(st.domainLower) ?? null : null;
   const rows: Array<Record<string, unknown>> = [];
   if (st) {
     for (const f of core.flagships) {
@@ -2829,6 +2999,7 @@ export async function querySiteQuotesFromSnapshot(
       if (!mq) continue;
       for (const r of mq.rows) {
         if (r[0] !== st.idx) continue;
+        const gDesc = findGroupDescInSummary(evSt?.groupSummary, r[1]);
         rows.push({
           model_slug: f.slug,
           canonical: f.canonical,
@@ -2846,6 +3017,7 @@ export async function querySiteQuotesFromSnapshot(
           savings_pct: r[10],
           is_free: r[11],
           is_anomaly: 0,
+          channelTags: extractChannelTagsFromText([r[1], gDesc, f.canonical].filter(Boolean).join(" ")),
         });
       }
     }

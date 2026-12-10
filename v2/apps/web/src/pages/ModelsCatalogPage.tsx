@@ -5,9 +5,12 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Filter,
   Layers,
   RotateCcw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
@@ -80,6 +83,38 @@ const MIN_STATIONS_OPTIONS = [
   { value: "5", label: "≥5 家" },
   { value: "20", label: "≥20 家" },
   { value: "100", label: "≥100 家" },
+];
+
+const CHANNEL_QUICK_ROUTES: ReadonlyArray<{
+  label: string;
+  href: string;
+  tone: "blue" | "rose" | "emerald";
+  title: string;
+}> = [
+  {
+    label: "Claude 自称官转/云端",
+    href: "/model/claude-sonnet-5-5?channel=official_direct,cloud_enterprise",
+    tone: "blue",
+    title: "直达 Claude Sonnet 5.5 统一比价榜，仅看自称官转/直连或 AWS/Vertex/Azure 云端企业渠道",
+  },
+  {
+    label: "Claude 排除反代/Kiro",
+    href: "/model/claude-sonnet-5-5?excludeChannel=kiro,ide_proxy,antigravity,cli_channel,official_reverse",
+    tone: "rose",
+    title: "直达 Claude Sonnet 5.5 统一比价榜，一键排除 Kiro/IDE反代/反重力/CLI/官逆渠道",
+  },
+  {
+    label: "GPT-6 官转/Azure",
+    href: "/model/gpt-6-astra?channel=official_direct,cloud_enterprise",
+    tone: "blue",
+    title: "直达 GPT-6 统一比价榜，仅看自称官转/直连与 Azure/云端企业渠道",
+  },
+  {
+    label: "DeepSeek 主力直连",
+    href: "/model/deepseek-v4.1-flash?excludeChannel=promo_mix,official_reverse",
+    tone: "emerald",
+    title: "直达 DeepSeek V4.1 Flash 统一比价榜，排除特惠混池与官逆渠道",
+  },
 ];
 
 const SORT_OPTIONS: Array<{ value: CatalogSort; label: string }> = [
@@ -225,7 +260,7 @@ export function ModelsCatalogPage() {
               {corpusTotal.toLocaleString("zh-CN")} 款模型实时比价
             </h1>
             <p className="mt-1 text-[13.5px] leading-relaxed text-slate-500 dark:text-slate-400">
-              汇总全网公开中转站在售模型，横跨官方参考价、全网最低月估与中位月估；点进任意模型即可对比各站每百万 Token 单价与稳健度。
+              汇总全网公开中转站在售模型，横跨官方参考价、全网最低月估与中位月估；点进任意模型即进入统一比价榜，支持 15 项渠道来源筛选与免开站全量档案。
             </p>
           </div>
 
@@ -243,6 +278,37 @@ export function ModelsCatalogPage() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Compact 1-Line Channel-Preference Quick Bar */}
+        <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3 py-2 text-[12px] dark:border-slate-800 dark:bg-slate-950/50">
+          <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+            <Filter className="h-3.5 w-3.5 text-blue-500" />
+            <span>按渠道偏好直达旗舰比价：</span>
+          </span>
+          {CHANNEL_QUICK_ROUTES.map((item) => {
+            const cls =
+              item.tone === "rose"
+                ? "border-rose-200/85 bg-rose-50/75 text-rose-700 hover:bg-rose-100/90 dark:border-rose-900/70 dark:bg-rose-950/45 dark:text-rose-300"
+                : item.tone === "emerald"
+                  ? "border-emerald-200/85 bg-emerald-50/75 text-emerald-700 hover:bg-emerald-100/90 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300"
+                  : "border-blue-200/85 bg-blue-50/75 text-blue-700 hover:bg-blue-100/90 dark:border-blue-900/70 dark:bg-blue-950/45 dark:text-blue-300";
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={item.title}
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors ${cls}`}
+              >
+                {item.tone === "rose" ? (
+                  <ShieldAlert className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                )}
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
         </div>
 
         {/* Brand Family Capsules */}
@@ -459,6 +525,7 @@ export function ModelsCatalogPage() {
                   return (
                     <tr
                       key={r.slug}
+                      title="点击进入该模型统一比价榜：支持 15 项渠道来源筛选（官转/云端/号池/排除反代）与免开站全量档案"
                       onClick={(e) => {
                         const target = e.target as HTMLElement;
                         if (target.closest("a,button")) return;
@@ -563,12 +630,18 @@ export function ModelsCatalogPage() {
                       </td>
 
                       <td className="py-3.5 pl-3 pr-4 text-right whitespace-nowrap">
-                        <Link
-                          href={modelHref}
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-[12.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
-                        >
-                          全网比价 <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
+                        <div className="inline-flex flex-col items-end gap-0.5">
+                          <Link
+                            href={modelHref}
+                            title="打开统一模型比价榜：支持 15 项渠道来源筛选与免开站站点档案"
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-[12.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
+                          >
+                            全网比价 <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                            含15标签筛选 · 免开站档案
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   );

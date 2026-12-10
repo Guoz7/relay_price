@@ -13,7 +13,15 @@ import {
   queryChangesFromSnapshot,
   queryCompareFromSnapshot,
   queryTrustFromSnapshot,
+  sanitizePassportForPublic,
 } from "../lib/snapshot.js";
+import {
+  buildStationDossier,
+  evaluateStationPassport,
+  loadEvidenceStations,
+  resolveCorrectedTopupScale,
+  sanitizeDossierForPublic,
+} from "../lib/curation.js";
 import {
   buildPublicShieldMeta,
   getGlobalShieldedDomains,
@@ -401,7 +409,7 @@ signalRoutes.get("/compare", async (c) => {
       };
     }
     const ph = allowedDoms.map(() => "?").join(",");
-    const [stRes, mdlRes, qRes] = await Promise.all([
+    const [stRes, mdlRes, qRes, evidenceStations] = await Promise.all([
       db
         .prepare(
           `SELECT domain, name, grade, score, uptime_30d, median_ms, traffic_rank, domain_age_days,
@@ -434,6 +442,7 @@ signalRoutes.get("/compare", async (c) => {
           output_cny: number | null;
           savings_pct: number | null;
         }>(),
+      loadEvidenceStations(c.env),
     ]);
 
     const tokenByDom = new Map<string, string>();
@@ -449,10 +458,28 @@ signalRoutes.get("/compare", async (c) => {
         const s = byDom.get(d);
         if (!s) return null;
         const siteToken = tokenByDom.get(d)!;
+        const evSt = evidenceStations.byDomain.get(d.trim().toLowerCase()) ?? null;
+        const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), d);
+        const topupRaw = typeof s.topup_price === "number" ? s.topup_price : null;
+        const passport = sanitizePassportForPublic(
+          evaluateStationPassport({
+            verifLevel: String(s.verif_level || "L0"),
+            hasModelListing: Number(s.model_count || 0) > 0,
+            uptime30d: typeof s.uptime_30d === "number" ? s.uptime_30d : null,
+            medianMs: typeof s.median_ms === "number" ? s.median_ms : null,
+            hbStrip: typeof s.hb_strip === "string" ? s.hb_strip : "............",
+            hasFree: Number(s.has_free || 0) === 1,
+            topupPrice: resolveCorrectedTopupScale(topupRaw, evSt).effectiveTopupPrice,
+            evidenceStation: evSt,
+          }),
+        );
         return {
           ...s,
           domain: maskDomain(d),
           siteToken,
+          channelTags: dossier?.channelTags ?? [],
+          dossier,
+          passport,
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
