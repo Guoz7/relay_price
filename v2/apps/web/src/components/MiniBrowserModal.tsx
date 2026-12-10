@@ -766,7 +766,7 @@ function SiteViewport({
               key={frameKey}
               src={targetUrl}
               title={tab.name}
-              referrerPolicy="no-referrer"
+              referrerPolicy="strict-origin-when-cross-origin"
               onLoad={handleLoad}
               className="absolute left-0 top-0 border-0 bg-white"
               style={
@@ -779,7 +779,7 @@ function SiteViewport({
                     }
                   : { width: "100%", height: "100%" }
               }
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-storage-access-by-user-activation allow-downloads allow-presentation"
             />
           </>
         )}
@@ -798,11 +798,11 @@ function SiteViewport({
             className="flex min-w-0 flex-1 items-center gap-1 text-left transition-colors hover:text-blue-700 dark:hover:text-blue-300"
           >
             <span className="truncate text-slate-500 dark:text-slate-400">
-              遇「拒绝连接」/ 盾验证 / 登录失效？ →
+              遇黑屏 / 提示「登录已过期」/ 拒绝连接？ →
             </span>
             <span className="shrink-0 font-bold text-blue-600 underline decoration-blue-400/70 underline-offset-2 hover:text-blue-700 dark:text-blue-400">
-              点此「伴侣真窗」原生打开
-              <span className={compact ? "hidden xl:inline" : ""}>（支持自动填表与回填 Key）</span>
+              点此「伴侣真窗」原生登录
+              <span className={compact ? "hidden xl:inline" : ""}>（Cookie 不掉线 · 支持自动填表与回填 Key）</span>
             </span>
           </button>
           {isLegacyCompanion && (
@@ -814,7 +814,7 @@ function SiteViewport({
               }}
               className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-200"
             >
-              升级 v1.1.0
+              升级 v1.2.0
             </button>
           )}
         </div>
@@ -1868,8 +1868,8 @@ export function MiniBrowserModal() {
                   companionExtVersion
                     ? hasManagedWindow
                       ? `4 窗伴侣插件 v${companionExtVersion} 已连接：按标签页动态防拒连 + 伴侣真窗 + 一键本地填表`
-                      : `4 窗伴侣插件 v${companionExtVersion} 已连接（建议升级 v1.1.0 修复跨域名跳转拒连并开启伴侣真窗）`
-                    : "安装 4 窗伴侣插件 v1.1.0，全站站内直开防拒连 + 伴侣真窗原生登录与一键填表"
+                      : `4 窗伴侣插件 v${companionExtVersion} 已连接（建议升级 v1.2.0 修复跨域名跳转拒连、开启伴侣真窗与内置更新检测）`
+                    : "安装 4 窗伴侣插件 v1.2.0，全站站内直开防拒连 + 伴侣真窗原生登录与一键填表"
                 }
                 className={
                   companionExtVersion
@@ -1888,19 +1888,23 @@ export function MiniBrowserModal() {
                   className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 dark:hover:bg-amber-900/70"
                 >
                   <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>升级伴侣 v1.1.0（修跳转拒连）</span>
+                  <span>升级伴侣 v1.2.0（修跳转与防掉登录）</span>
                 </button>
               )}
 
-              {hasManagedWindow && workspaceTabs.length >= 2 && (
+              {hasManagedWindow && workspaceTabs.length >= 1 && (
                 <button
                   type="button"
                   onClick={() => handleTilePopups("")}
-                  title={`将当前 ${Math.min(4, workspaceTabs.length)} 个站点平铺为 Chrome 伴侣真窗（不重叠 / 原生 Cookie / 过 Turnstile 盾 / 支持一键填表与回填 Key）`}
+                  title={
+                    workspaceTabs.length >= 2
+                      ? `将当前 ${Math.min(4, workspaceTabs.length)} 个站点平铺为 Chrome 伴侣真窗（不重叠 / 原生 Cookie / 过 Turnstile 盾 / 支持一键填表与回填 Key）`
+                      : "用 Chrome 伴侣真窗原生打开当前站点登录（彻底避免跨站 iframe 黑屏或提示「登录已过期」，照样支持一键填表与回填 Key）"
+                  }
                   className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
                 >
                   <LayoutPanelLeft className="h-3.5 w-3.5" />
-                  <span>多窗真窗平铺</span>
+                  <span>{workspaceTabs.length >= 2 ? "多窗真窗平铺" : "真窗登录（防掉线）"}</span>
                 </button>
               )}
 

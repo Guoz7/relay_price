@@ -242,6 +242,59 @@
         transform: translateY(1px);
       }
 
+      .update-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        font-size: 11px;
+        color: #475569;
+      }
+
+      .update-card.has-update {
+        background: #fffbeb;
+        border-color: #fde68a;
+        color: #92400e;
+      }
+
+      .update-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .mini-btn {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #1e293b;
+        border-radius: 7px;
+        padding: 3px 7px;
+        font-size: 10.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .mini-btn:hover {
+        background: #eff6ff;
+        border-color: #93c5fd;
+        color: #1d4ed8;
+      }
+
+      .mini-btn.primary {
+        border-color: #2563eb;
+        background: #2563eb;
+        color: #ffffff;
+      }
+
+      .mini-btn.primary:hover {
+        background: #1d4ed8;
+      }
+
       .footer-links {
         display: flex;
         align-items: center;
@@ -276,7 +329,7 @@
             <p class="brand-sub">跳转防拒连 · 伴侣真窗 · 本地安全助手</p>
           </div>
         </div>
-        <span class="ver-pill" id="version-badge">v1.1.0</span>
+        <span class="ver-pill" id="version-badge">v1.2.0</span>
       </div>
 
       <div class="status-card" id="status-card">
@@ -284,7 +337,15 @@
           <span class="pulse-ring"></span>
           <span class="pulse-dot"></span>
         </span>
-        <span class="status-text" id="status-text">RelayPrice 4窗伴侣 v1.1.0 运行中</span>
+        <span class="status-text" id="status-text">RelayPrice 4窗伴侣 v1.2.0 运行中</span>
+      </div>
+
+      <div class="update-card" id="update-card">
+        <span id="update-text">正在检查线上最新版本…</span>
+        <div class="update-actions">
+          <button type="button" class="mini-btn" id="check-update-btn" title="检查 agentied.work 最新版本">检查</button>
+          <button type="button" class="mini-btn" id="reload-ext-btn" title="若从本地源码目录加载，点击立即重载生效">↻ 重载</button>
+        </div>
       </div>
 
       <div class="caps">
@@ -318,7 +379,7 @@
         <ul class="security-list">
           <li>响应头放行严格限定在 RelayPrice 标签页子框架，跨域名跳转不拒连，绝不影响其他标签页</li>
           <li>伴侣真窗与本地填表绝不自动提交，绝不触碰任何验证码或人机校验</li>
-          <li>纯本地 MV3 规则与内存会话协调，无任何外网请求或统计上报</li>
+          <li>仅在打开本弹窗时按需检查版本号，后台静默零上报、绝不上传任何账号或 API Key</li>
         </ul>
       </div>
 

@@ -43,11 +43,25 @@ async function fetchJson<T>(url: string, init?: RequestInit, retried = false): P
   if (wantsUnfiltered && authToken && !url.includes("/admin/")) {
     headers.set("X-RP-Unfiltered", "1");
   }
-  const res = await fetch(url, {
-    ...init,
-    credentials: "same-origin",
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      credentials: "same-origin",
+      headers,
+    });
+  } catch (networkErr) {
+    if (!retried) {
+      await new Promise((r) => setTimeout(r, 300));
+      return fetchJson<T>(url, init, true);
+    }
+    const rawMsg = networkErr instanceof Error ? networkErr.message : String(networkErr || "");
+    const friendly =
+      /failed to fetch|load failed|networkerror|network request failed/i.test(rawMsg)
+        ? "网络连接暂时中断（可能是代理通道重置或切换），请点击重试"
+        : rawMsg || "网络请求失败，请稍后重试";
+    throw new ApiError(friendly, 0, "network_error");
+  }
   const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; error?: string; message?: string }) | null;
   if (
     !retried &&

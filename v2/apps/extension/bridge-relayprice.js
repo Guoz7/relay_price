@@ -9,7 +9,7 @@
   if (window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__) return;
   window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__ = true;
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
   const CAPABILITIES = [
     "iframe_unblock",
     "redirect_unblock",

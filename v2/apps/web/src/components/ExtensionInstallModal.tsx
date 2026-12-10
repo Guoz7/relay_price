@@ -25,7 +25,7 @@ import {
 const CHROME_EXT_URL = "chrome://extensions/";
 const EDGE_EXT_URL = "edge://extensions/";
 const EXT_DOWNLOAD_URL = "/downloads/relayprice-companion-ext.zip";
-const LATEST_COMPANION_VERSION = "1.1.0";
+const LATEST_COMPANION_VERSION = "1.2.0";
 
 function isVersionOlderThan(current: string, target: string): boolean {
   const a = current.trim().split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -189,7 +189,7 @@ export function ExtensionInstallModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="RelayPrice 4窗站内伴侣插件 v1.1.0 安装向导"
+        aria-label="RelayPrice 4窗站内伴侣插件 v1.2.0 安装向导"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
@@ -489,7 +489,7 @@ export function ExtensionInstallModal({
                             <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
                               重新加载 ↻
                             </span>
-                            （确认版本号变为 <code className="font-mono font-bold">1.1.0</code>），随后点击下方「刷新页面激活」即可生效！
+                            （确认版本号变为 <code className="font-mono font-bold">{LATEST_COMPANION_VERSION}</code>），随后点击下方「刷新页面激活」即可生效！
                           </>
                         ) : (
                           <>

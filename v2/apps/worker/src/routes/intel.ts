@@ -135,10 +135,47 @@ CREATE TABLE IF NOT EXISTS station_intel_submissions (
   created_at TEXT NOT NULL
 )`;
 
-intelRoutes.get("/sites/:domain/intel", async (c) => {
-  if (!(await isAuthenticatedUser(c))) {
-    return authRequiredJson(c, "查看站点实测情报需先登录账号");
+const KV_INTEL_PREFIX = "intel:kv:v1:";
+const MAX_KV_INTEL_PER_SITE = 20;
+
+interface StoredIntelItem {
+  id: number;
+  category: string;
+  topupActual: string;
+  minTopup: string;
+  payments: string[];
+  registerGate: string;
+  trialBonus: string;
+  lineTags: string[];
+  notes: string;
+  screenshotWebp: string | null;
+  walletRedacted: boolean;
+  createdAt: string;
+}
+
+async function readKvIntel(env: Env, domain: string): Promise<StoredIntelItem[]> {
+  if (!env.AUTH_KV) return [];
+  try {
+    const raw = await env.AUTH_KV.get<unknown>(`${KV_INTEL_PREFIX}${domain}`, "json");
+    return Array.isArray(raw) ? (raw as StoredIntelItem[]) : [];
+  } catch {
+    return [];
   }
+}
+
+async function writeKvIntel(env: Env, domain: string, item: StoredIntelItem): Promise<boolean> {
+  if (!env.AUTH_KV) return false;
+  try {
+    const current = await readKvIntel(env, domain);
+    const next = [item, ...current].slice(0, MAX_KV_INTEL_PER_SITE);
+    await env.AUTH_KV.put(`${KV_INTEL_PREFIX}${domain}`, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+intelRoutes.get("/sites/:domain/intel", async (c) => {
   const rawDom = decodeURIComponent(c.req.param("domain")).trim();
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom) return c.json({ ok: true, domain: maskDomain(rawDom), items: [] });
@@ -149,6 +186,7 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
       return priceShieldedJson(c, shieldCtx.policy);
     }
   }
+  const kvItems = await readKvIntel(c.env, dom);
   try {
     const rows = await c.env.DB.prepare(
       `SELECT id, category, topup_actual, min_topup, payments_json, register_gate,
@@ -174,28 +212,46 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
         created_at: string;
       }>();
 
+    const dbItems: StoredIntelItem[] = (rows.results ?? []).map((r) => ({
+      id: r.id,
+      category: r.category,
+      topupActual: r.topup_actual || "",
+      minTopup: r.min_topup || "",
+      payments: safeJsonArray(r.payments_json),
+      registerGate: r.register_gate || "",
+      trialBonus: r.trial_bonus || "",
+      lineTags: safeJsonArray(r.line_tags_json),
+      notes: r.notes || "",
+      screenshotWebp: r.screenshot_webp || null,
+      walletRedacted: r.wallet_redacted === 1,
+      createdAt: r.created_at,
+    }));
+
+    const seenTs = new Set(dbItems.map((i) => `${i.createdAt}:${i.topupActual}:${i.notes}`));
+    const merged = [...dbItems];
+    for (const k of kvItems) {
+      const sig = `${k.createdAt}:${k.topupActual}:${k.notes}`;
+      if (!seenTs.has(sig)) merged.push(k);
+    }
+    merged.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+
     return c.json({
       ok: true,
       domain: maskDomain(dom),
-      items: (rows.results ?? []).map((r) => ({
-        id: r.id,
-        category: r.category,
-        topupActual: r.topup_actual || "",
-        minTopup: r.min_topup || "",
-        payments: safeJsonArray(r.payments_json),
-        registerGate: r.register_gate || "",
-        trialBonus: r.trial_bonus || "",
-        lineTags: safeJsonArray(r.line_tags_json),
-        notes: r.notes || "",
-        screenshotWebp: r.screenshot_webp || null,
-        walletRedacted: r.wallet_redacted === 1,
-        createdAt: r.created_at,
-      })),
+      items: merged.slice(0, 15),
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "";
     if (msg.includes("no such table") || isD1QuotaError(e)) {
-      return c.json({ ok: true, domain: maskDomain(dom), items: [], tablePending: msg.includes("no such table") });
+      return c.json({
+        ok: true,
+        domain: maskDomain(dom),
+        items: kvItems.slice(0, 15),
+        tablePending: msg.includes("no such table"),
+      });
+    }
+    if (kvItems.length > 0) {
+      return c.json({ ok: true, domain: maskDomain(dom), items: kvItems.slice(0, 15) });
     }
     throw e;
   }
@@ -207,9 +263,18 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
   }
   const rawDom = decodeURIComponent(c.req.param("domain")).trim();
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
-  if (!dom) return c.json({ ok: false, error: "station_not_found" }, 404);
-  const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
-  if (!exists) return c.json({ ok: false, error: "station_not_found" }, 404);
+  if (!dom) return c.json({ ok: false, error: "station_not_found", message: "未找到对应站点" }, 404);
+
+  // Check snapshot first (0 D1 reads) before touching D1
+  const snapExists = await getSnapshotStationByDomain(c.env, dom);
+  if (!snapExists) {
+    try {
+      const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
+      if (!exists) return c.json({ ok: false, error: "station_not_found", message: "未找到对应站点" }, 404);
+    } catch (e: unknown) {
+      if (!isD1QuotaError(e)) throw e;
+    }
+  }
 
   const raw = await c.req.json().catch(() => null);
   const parsed = IntelSubmissionCreateSchema.safeParse(raw);
@@ -276,6 +341,21 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
       )
       .run();
 
+  const kvFallbackItem: StoredIntelItem = {
+    id: Date.now(),
+    category: d.category,
+    topupActual: d.topupActual || "",
+    minTopup: d.minTopup || "",
+    payments: d.payments,
+    registerGate: d.registerGate || "",
+    trialBonus: d.trialBonus || "",
+    lineTags: d.lineTags,
+    notes: d.notes || "",
+    screenshotWebp: shot,
+    walletRedacted: Boolean(d.walletRedacted),
+    createdAt: nowIso,
+  };
+
   try {
     await doInsert();
   } catch (e: unknown) {
@@ -284,20 +364,17 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
       try {
         await c.env.DB.prepare(ENSURE_INTEL_TABLE_SQL).run();
         await doInsert();
-      } catch (e2: unknown) {
-        const msg2 = e2 instanceof Error ? e2.message : String(e2);
-        if (msg2.includes("7500") || msg2.toLowerCase().includes("write limit")) {
-          return c.json(
-            {
-              ok: false,
-              error: "免费版云端 D1 今日写入额度已达上限（明日 UTC 00:00 自动恢复），资料已自动保存在本机浏览器中。",
-            },
-            503,
-          );
-        }
-        throw e2;
+        return c.json({ ok: true, createdAt: nowIso }, 201);
+      } catch {
+        // Fall through to KV fallback below
       }
-    } else if (msg.includes("7500") || msg.toLowerCase().includes("write limit")) {
+    }
+    // Always attempt AUTH_KV fallback on D1 quota or transient write failure so user submission never fails
+    const savedKv = await writeKvIntel(c.env, dom, kvFallbackItem);
+    if (savedKv) {
+      return c.json({ ok: true, createdAt: nowIso, storage: "kv_fallback" }, 201);
+    }
+    if (isD1QuotaError(e) || msg.includes("7500") || msg.toLowerCase().includes("write limit")) {
       return c.json(
         {
           ok: false,
@@ -305,9 +382,8 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
         },
         503,
       );
-    } else {
-      throw e;
     }
+    throw e;
   }
 
   return c.json({ ok: true, createdAt: nowIso }, 201);

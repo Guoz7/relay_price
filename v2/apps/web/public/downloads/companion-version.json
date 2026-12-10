@@ -1,0 +1,6 @@
+{
+  "version": "1.2.0",
+  "downloadUrl": "https://agentied.work/downloads/relayprice-companion-ext.zip",
+  "changelog": "新增弹窗内自动检查更新与本机目录一键重载扩展、优化伴侣真窗原生登录（彻底解决跨站嵌框黑屏与登录过期）",
+  "updatedAt": "2026-12-10"
+}
