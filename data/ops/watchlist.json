@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T11:15:16+00:00",
+  "generated_at": "2026-12-10T14:28:32+00:00",
   "passed": true,
   "resnap_domains": [
     "1xm.ai",
@@ -145,7 +145,7 @@
       "domain": "api.cheapdirectapi.asia",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 3 次） · 24h 可用率 78.3% · 首字 4.0s · 56 tok/s · 7d 智商 6/6 · 真缓存命中 96%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 首字 10.4s · 49 tok/s · 7d 智商 6/6 · 真缓存命中 96%"
     },
     {
       "domain": "api.dev88.tech",
@@ -187,7 +187,7 @@
       "domain": "api.skyapi.asia",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 3.5s · 187 tok/s · 真缓存命中 48%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 60.0% · 首字 3.3s · 168 tok/s · 7d 智商 0/1 · 真缓存命中 94%"
     },
     {
       "domain": "api.tmlab.store",
@@ -481,7 +481,7 @@
       "domain": "neonfluxai.com",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 90.0% · 首字 3.7s · 198 tok/s · 7d 智商 2/8 · 真缓存命中 0%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 4.2s · 162 tok/s · 7d 智商 2/7 · 真缓存命中 0%"
     },
     {
       "domain": "nodexi.dev",
