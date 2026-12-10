@@ -8,6 +8,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileText,
   FlaskConical,
@@ -126,6 +127,119 @@ const CURATION_TIER_RULES: Array<{
     signals: "醒目标注「非默认组」「改名/前缀」「¥50起充·无免试」「24h零调用」与「极低风险」",
     treatment:
       "保留在「全部公开报价」与「高门槛/需核实」标签下透明可查，绝不暗箱删除，帮助开发者避开幽灵模型、隐藏改名与盲充踩坑。",
+  },
+];
+
+const EVIDENCE_GRADE_CONSTITUTION: Array<{
+  grade: "L-A" | "L-B" | "L-C" | "L-D";
+  name: string;
+  badgeCls: string;
+  dotCls: string;
+  priceFormat: string;
+  criteria: string;
+  guarantee: string;
+}> = [
+  {
+    grade: "L-A",
+    name: "实测铁证",
+    badgeCls:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800",
+    dotCls: "bg-emerald-500",
+    priceFormat: "绿色 ¥X.XX/月（已核实实付）",
+    criteria:
+      "使用真实 API Key 完成端到端模型路由拨测、同前缀双轮真缓存命中验证，并通过 /api/user/self 扣费前后差分反算核实真实人民币汇率。",
+    guarantee: "可进入 Tier 1 严选池与「7 关严验」，超过保鲜期 TTL 后自动降级，绝不永久沿用过期实测。",
+  },
+  {
+    grade: "L-B",
+    name: "多源交叉印证",
+    badgeCls:
+      "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800",
+    dotCls: "bg-blue-500",
+    priceFormat: "蓝色 ≈¥X.XX/月（交叉确认）",
+    criteria:
+      "综合官方公告、充值页原文、公开状态页、真实 HTTP 响应头（X-Frame-Options / CSP / SameSite）及多方探针交叉确认。",
+    guarantee: "汇率与售后等维度达到 L-B 即视作可靠基线，支持一票否决筛选「汇率已核实 (L-A/B)」。",
+  },
+  {
+    grade: "L-C",
+    name: "接口自报未核实",
+    badgeCls:
+      "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800",
+    dotCls: "border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/60",
+    priceFormat: "灰色 ~¥X.XX/月（未实扣）",
+    criteria:
+      "仅来自站点 /api/pricing 或 /api/status 等公开接口自报字段，尚未完成真 Key 实调、真缓存或扣费差分核验。",
+    guarantee: "保留全市场透明收录，但明确标注波浪号 ~ 与「站点自报汇率，未实扣核实」，提醒先小额试跑。",
+  },
+  {
+    grade: "L-D",
+    name: "未知或过期降级",
+    badgeCls:
+      "bg-slate-100 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+    dotCls: "bg-slate-300 dark:bg-slate-600",
+    priceFormat: "灰色 — + 汇率未核实",
+    criteria:
+      "缺乏有效核验证据、命中「疑似出厂默认 7.3（1:1 站忘改）」或「系数未知」风控，或原有证据超出保鲜期 TTL 自动过期。",
+    guarantee: "强制降级显示灰色 —（拒绝误导折算人民币），不得进入 Tier 1 严选池，且在最便宜排序中后置。",
+  },
+];
+
+const TTL_EXPIRATION_ROWS: Array<{
+  gate: string;
+  dimension: string;
+  ttl: string;
+  onExpire: string;
+  displayRule: string;
+}> = [
+  {
+    gate: "① 开窗",
+    dimension: "嵌框 / SameSite / CF 防护预探",
+    ttl: "7 天 (168h)",
+    onExpire: "降级为 L-D · UNKNOWN，标记「已过保鲜期·待复验」",
+    displayRule: "Gate 1 铁律：仅 OPEN 展示「站内预览」；过期或非 OPEN 严禁渲染误导性开窗按钮",
+  },
+  {
+    gate: "② 模型",
+    dimension: "公开价目表与单模型路由实测",
+    ttl: "价目表 24h / 实测 48h",
+    onExpire: "撤销 L-A 单模型实测通过态，提示价目表或实测待复验",
+    displayRule: "非 default 默认组标红预警；改名/加前缀显式暴露原站精确调用名",
+  },
+  {
+    gate: "③ 汇率",
+    dimension: "充值折算系数与扣费差分核验",
+    ttl: "实测 72h / 交叉 48h",
+    onExpire: "自动降级为 L-D（汇率未核实）",
+    displayRule: "L-D 在比价表强制显示灰色 — 并附「汇率未核实」徽章，绝不拿疑似 7.3 误导折算",
+  },
+  {
+    gate: "④ 活跃",
+    dimension: "24h 调用活跃度与公开状态页",
+    ttl: "48h",
+    onExpire: "降级为 L-D（未知），绝不伪造 24h 活跃",
+    displayRule: "第三方 401 隔离站诚实标注无公开调用量；确认 24h 零调用标红预警",
+  },
+  {
+    gate: "⑤ 性能/缓存",
+    dimension: "单模型 TTFT、TPS 与双轮真缓存命中",
+    ttl: "48h",
+    onExpire: "撤回 L-A 实测速度/真缓存通过态，等待下一轮双轮探针复测",
+    displayRule: "声称支持缓存但双轮同前缀命中为 0 时识别假缓存并预警",
+  },
+  {
+    gate: "⑥ 注册/起充",
+    dimension: "注册开关、邮箱/人机摩擦、起充门槛与支付方式",
+    ttl: "7 天 (168h)",
+    onExpire: "降级为 L-D（起充与注册状态待复验）",
+    displayRule: "暂停注册站点标红落入 Tier 3；支持「可免试/低起充 ≤¥10」一票否决筛选",
+  },
+  {
+    gate: "⑦ 售后",
+    dimension: "客服群、工单系统、文档与公开状态页",
+    ttl: "14 天 (336h)",
+    onExpire: "降级为 L-D（售后渠道待复验）",
+    displayRule: "三无风险站（NONE）强制展示红色预警条并自动落入 Tier 3 需核实区",
   },
 ];
 
@@ -566,6 +680,88 @@ export function GovernancePage() {
               <KeyRound className="h-3.5 w-3.5" /> 了解 One-Key 透明底座
             </Link>
           </div>
+        </div>
+      </section>
+
+      {/* 4-Level Evidence Constitution (L-A/B/C/D) & TTL Auto-Degradation Table */}
+      <section
+        id="evidence-constitution"
+        className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              四级证据宪法（L-A / L-B / L-C / L-D）与保鲜期 TTL 过期降级表
+            </h2>
+          </div>
+          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+            开窗 7d · 价目表 24h · 汇率 72h · 性能缓存 48h · 注册起充 7d · 售后 14d
+          </span>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          中转站报价、汇率、开窗策略与缓存命中随时可能变化。RelayPrice 用<strong>四级证据等级</strong>严格区分「真 Key 实测」「多源交叉」「接口自报」与「未知/过期」，并为 7 关分别设定硬性<strong>保鲜期 TTL</strong>——到期未复验自动降级，绝不用过期数据或疑似出厂默认 7.3 误导开发者：
+        </p>
+
+        {/* 4 Evidence Grades */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {EVIDENCE_GRADE_CONSTITUTION.map((ev) => (
+            <div
+              key={ev.grade}
+              className="flex flex-col justify-between rounded-xl border border-slate-200/85 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${ev.badgeCls}`}>
+                    <span className={`h-2 w-2 rounded-full ${ev.dotCls}`} aria-hidden="true" />
+                    {ev.grade} · {ev.name}
+                  </span>
+                </div>
+                <div className="mt-2 rounded-md bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200/75 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-800">
+                  {ev.priceFormat}
+                </div>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {ev.criteria}
+                </p>
+              </div>
+              <p className="mt-2.5 border-t border-slate-200/70 pt-2 text-[11px] leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                {ev.guarantee}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {/* 7-Gate TTL Auto-Expiration Table */}
+        <h3 className="mt-5 text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
+          7 关保鲜期 TTL 窗口与自动过期降级规则
+        </h3>
+        <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <tr>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">关卡</th>
+                <th className="px-3.5 py-2.5 font-semibold">核验对象</th>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">保鲜期 TTL</th>
+                <th className="px-3.5 py-2.5 font-semibold">过期自动降级</th>
+                <th className="px-3.5 py-2.5 font-semibold">前端硬性展示约束</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+              {TTL_EXPIRATION_ROWS.map((row) => (
+                <tr key={row.gate} className="align-top">
+                  <td className="px-3.5 py-2.5 font-bold whitespace-nowrap text-slate-900 dark:text-white">
+                    {row.gate}
+                  </td>
+                  <td className="px-3.5 py-2.5">{row.dimension}</td>
+                  <td className="px-3.5 py-2.5 font-mono text-[11.5px] font-semibold whitespace-nowrap text-blue-700 dark:text-blue-300 tnum">
+                    {row.ttl}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-amber-800 dark:text-amber-300">{row.onExpire}</td>
+                  <td className="px-3.5 py-2.5">{row.displayRule}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 

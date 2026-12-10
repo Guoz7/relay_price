@@ -24,6 +24,80 @@ export const PriceZoneSchema = z.enum([
   "free",
 ]);
 
+export const EvidenceGradeSchema = z.enum(["L-A", "L-B", "L-C", "L-D"]);
+export type EvidenceGrade = z.infer<typeof EvidenceGradeSchema>;
+
+export const Gate1PolicySchema = z.enum([
+  "OPEN",
+  "COMPANION",
+  "BLOCKED",
+  "CF_SHIELD",
+  "REDIRECT",
+  "TIMEOUT",
+  "UNKNOWN",
+]);
+export type Gate1Policy = z.infer<typeof Gate1PolicySchema>;
+
+export const RateFlagSchema = z.enum([
+  "VERIFIED",
+  "MULTI_SOURCE",
+  "CLAIMED",
+  "SUSPECTED_DEFAULT_73",
+  "AMBIGUOUS_73",
+  "LIKELY_TRUE_USD",
+  "NULL_RATE",
+]);
+export type RateFlag = z.infer<typeof RateFlagSchema>;
+
+export const SupportGradeSchema = z.enum(["FULL", "BASIC", "DOCS_ONLY", "NONE"]);
+export type SupportGrade = z.infer<typeof SupportGradeSchema>;
+
+export const TrialGradeSchema = z.enum([
+  "FREE",
+  "CARD_KEY",
+  "LOW_ENTRY",
+  "MID_ENTRY",
+  "HIGH_ENTRY",
+  "UNKNOWN",
+]);
+export type TrialGrade = z.infer<typeof TrialGradeSchema>;
+
+export const GateStatusItemSchema = z.object({
+  gate: z.number().int().min(1).max(7),
+  key: z.enum(["window", "model", "rate", "activity", "perf", "trial", "support"]),
+  label: z.string(),
+  grade: EvidenceGradeSchema,
+  status: z.enum(["pass", "warn", "fail", "unknown"]),
+  summary: z.string(),
+  detail: z.string().nullable().optional(),
+  probedAt: z.string().nullable().optional(),
+  ttlHours: z.number(),
+  expired: z.boolean().default(false),
+});
+export type GateStatusItem = z.infer<typeof GateStatusItemSchema>;
+
+export const SevenGatePassportSchema = z.object({
+  gate1Policy: Gate1PolicySchema,
+  gate1Detail: z.string().nullable().optional(),
+  rateGrade: EvidenceGradeSchema,
+  rateFlag: RateFlagSchema,
+  rateExtracted: z.number().nullable().optional(),
+  supportGrade: SupportGradeSchema,
+  supportSummary: z.string().nullable().optional(),
+  trialGrade: TrialGradeSchema,
+  registrationEnabled: z.boolean().nullable().optional(),
+  emailVerify: z.boolean().nullable().optional(),
+  turnstile: z.boolean().nullable().optional(),
+  payMethods: z.array(z.string()).default([]),
+  hasStatusPage: z.boolean().default(false),
+  statusPageUrl: z.string().nullable().optional(),
+  strictVerified: z.boolean().default(false),
+  passCount: z.number().int().min(0).max(7),
+  failCount: z.number().int().min(0).max(7),
+  gates: z.array(GateStatusItemSchema),
+});
+export type SevenGatePassport = z.infer<typeof SevenGatePassportSchema>;
+
 export const TrialBadgeSchema = z.enum([
   "free_trial",
   "low_min_topup",
@@ -87,6 +161,7 @@ export const MarketRowSchema = z.object({
   activity24h: Activity24hSchema.optional(),
   curationTier: CurationTierSchema.optional(),
   curationReasons: z.array(z.string()).optional(),
+  passport: SevenGatePassportSchema.optional(),
   cacheCoverage: z.number().nullable().optional(),
   mirrorCount: z.number().optional(),
   mirrorDomains: z.array(z.string()).optional(),
@@ -400,6 +475,7 @@ export const SiteDetailResponseSchema = z.object({
     count: z.number(),
     avg: z.number().nullable(),
   }),
+  passport: SevenGatePassportSchema.optional(),
 });
 
 export type SiteDetailResponse = z.infer<typeof SiteDetailResponseSchema>;

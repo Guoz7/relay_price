@@ -15,7 +15,6 @@ import {
   Code2,
   Copy,
   Database,
-  ExternalLink,
   Eye,
   FlaskConical,
   Gift,
@@ -44,6 +43,7 @@ import {
   fmtRank,
   fmtTenBudget,
   formatRelativeTime,
+  getSelfOperatedProfile,
   PRICE_ZONE_META,
   type MarketRow,
   type PriceZone,
@@ -53,6 +53,7 @@ import {
   fetchMarket,
   fetchPublicAds,
   isMaskedDomain,
+  revealSite,
   type AdSlotItem,
   type CurationTierFilter,
 } from "../lib/api";
@@ -64,6 +65,7 @@ import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceDisplay } from "../components/PriceDisplay";
 import { PriceDisclosurePanel } from "../components/PriceDisclosurePanel";
+import { SevenGateStrip, SmartGateActionButton } from "../components/SevenGateStrip";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
 
@@ -112,6 +114,254 @@ async function copyTextSafe(text: string): Promise<boolean> {
 function formatMinTopupShort(val: number | null | undefined): string {
   if (val == null || !Number.isFinite(val)) return "";
   return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+}
+
+const RATE_LD_TOOLTIP = "充值系数未知或疑似出厂默认 7.3，拒绝误导折算人民币";
+const RATE_LC_TOOLTIP = "站点自报汇率，未实扣核实";
+const RATE_LB_TOOLTIP = "公告/多源交叉确认汇率";
+const RATE_LA_TOOLTIP = "已核实实付汇率";
+
+function isRowFreeQuote(row: MarketRow, mode: "month" | "token"): boolean {
+  const isPerCall =
+    row.quote.kind === "call" ||
+    (row.quote.callCny != null && row.quote.monthlyCny == null && row.quote.inputCny == null);
+  return (
+    row.quote.priceZone === "free" ||
+    Boolean(row.quote.isFree) ||
+    (isPerCall
+      ? row.quote.callCny === 0
+      : mode === "month"
+        ? row.quote.monthlyCny === 0
+        : row.quote.inputCny === 0 && (row.quote.outputCny == null || row.quote.outputCny === 0))
+  );
+}
+
+/**
+ * Opus Gate 3D (Option A) Price Column Enforcement:
+ * - L-D (SUSPECTED_DEFAULT_73 / NULL_RATE / AMBIGUOUS_73): gray "—" + amber "汇率未核实"
+ * - L-C: muted "~¥X.XX/月" ("站点自报汇率，未实扣核实")
+ * - L-B: blue "≈¥X.XX/月" ("公告/多源交叉确认汇率")
+ * - L-A: emerald "¥X.XX/月" ("已核实实付汇率")
+ */
+function PassportAwarePriceCell({
+  row,
+  mode,
+  expanded = false,
+  onToggleDetail,
+  compact = false,
+}: {
+  row: MarketRow;
+  mode: "month" | "token";
+  expanded?: boolean;
+  onToggleDetail?: () => void;
+  compact?: boolean;
+}) {
+  const passport = row.passport;
+  const isFree = isRowFreeQuote(row, mode);
+
+  if (!passport || isFree) {
+    return (
+      <PriceDisplay
+        mode={mode}
+        monthlyCny={row.quote.monthlyCny}
+        inputCny={row.quote.inputCny}
+        outputCny={row.quote.outputCny}
+        savingsPct={row.quote.savingsPct}
+        priceZone={row.quote.priceZone}
+        groupName={row.quote.groupName}
+        topupPrice={row.topupPrice}
+        cacheCny={row.quote.cacheCny}
+        kind={row.quote.kind}
+        callCny={row.quote.callCny}
+        groupCount={row.groupCount}
+        expanded={expanded}
+        onToggleDetail={onToggleDetail}
+        compact={compact}
+      />
+    );
+  }
+
+  const rateGrade = passport.rateGrade;
+  const isPerCall =
+    row.quote.kind === "call" ||
+    (row.quote.callCny != null && row.quote.monthlyCny == null && row.quote.inputCny == null);
+
+  const detailBtn = onToggleDetail ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggleDetail();
+      }}
+      aria-expanded={expanded}
+      title={
+        row.groupCount && row.groupCount > 1
+          ? `展开单价拆解、全部 ${row.groupCount} 个分组报价与个人用量计算器`
+          : "展开单价拆解、官网对照与个人用量计算器"
+      }
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10.5px] font-medium leading-tight transition-colors ${
+        expanded
+          ? "bg-blue-600 text-white hover:bg-blue-700"
+          : "bg-slate-100/90 text-slate-600 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
+      }`}
+    >
+      {expanded ? "收起▴" : "明细▾"}
+    </button>
+  ) : null;
+
+  if (rateGrade === "L-D") {
+    return (
+      <div className="tnum" title={RATE_LD_TOOLTIP}>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span
+            className={`${compact ? "text-[14px] leading-[18px]" : "text-[16px] leading-tight"} font-semibold text-slate-400 dark:text-slate-500`}
+          >
+            —
+          </span>
+          <span
+            className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[2px] text-[10px] font-semibold leading-none text-amber-800 ring-1 ring-amber-300/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+            title={RATE_LD_TOOLTIP}
+          >
+            汇率未核实
+          </span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-[16px] text-slate-400 dark:text-slate-500">
+          <span>
+            {passport.rateFlag === "SUSPECTED_DEFAULT_73"
+              ? "疑似默认 7.3"
+              : passport.rateFlag === "AMBIGUOUS_73"
+                ? "7.3 存疑待验"
+                : "系数未知"}
+          </span>
+          {detailBtn}
+        </div>
+      </div>
+    );
+  }
+
+  const gradeStyle =
+    rateGrade === "L-A"
+      ? {
+          prefix: "",
+          priceCls: "text-emerald-700 dark:text-emerald-400",
+          tip: RATE_LA_TOOLTIP,
+          topupCls: "bg-emerald-50/90 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/70",
+        }
+      : rateGrade === "L-B"
+        ? {
+            prefix: "≈",
+            priceCls: "text-blue-700 dark:text-blue-400",
+            tip: RATE_LB_TOOLTIP,
+            topupCls: "bg-blue-50/90 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70",
+          }
+        : {
+            prefix: "~",
+            priceCls: "text-slate-500 dark:text-slate-400",
+            tip: RATE_LC_TOOLTIP,
+            topupCls: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
+          };
+
+  const hasTopup = row.topupPrice != null && Number.isFinite(row.topupPrice) && row.topupPrice > 0;
+  const effectiveZone = row.quote.priceZone;
+  const savingsPct = row.quote.savingsPct;
+  const callsForTen =
+    isPerCall && row.quote.callCny != null && row.quote.callCny > 0
+      ? Math.floor(10 / row.quote.callCny)
+      : null;
+  const compactTen = fmtTenBudget(row.quote.monthlyCny)
+    .replace("¥10约用", "¥10约")
+    .replace("个月", "月");
+  const subText = isPerCall
+    ? callsForTen != null && callsForTen > 0
+      ? `¥10约${callsForTen.toLocaleString()}次`
+      : "按次扣费"
+    : compactTen || (mode === "token" ? "每百万Token" : "按量扣费");
+
+  const zonePill = (() => {
+    const base =
+      "inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-[2px] text-[10px] font-medium leading-none";
+    if (effectiveZone === "extreme-low-risk") {
+      return (
+        <span
+          className={`${base} bg-amber-50 text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80`}
+          title={PRICE_ZONE_META["extreme-low-risk"].description}
+        >
+          <AlertTriangle className="h-2.5 w-2.5 text-rose-600 dark:text-rose-400" />
+          极低风险
+        </span>
+      );
+    }
+    if (effectiveZone === "low-watch") {
+      return (
+        <span
+          className={`${base} bg-amber-50/85 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70`}
+          title={PRICE_ZONE_META["low-watch"].description}
+        >
+          低价观察
+        </span>
+      );
+    }
+    if (effectiveZone === "premium") {
+      return (
+        <span
+          className={`${base} bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/75 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800/70`}
+          title={PRICE_ZONE_META.premium.description}
+        >
+          溢价服务
+        </span>
+      );
+    }
+    if (savingsPct != null && savingsPct > 0) {
+      const capped = Math.min(99, Math.round(savingsPct));
+      return (
+        <span
+          className={`${base} bg-emerald-50/80 text-emerald-700 ring-1 ring-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900/60`}
+          title={`相对官网约省 ${capped}%`}
+        >
+          省{capped}%
+        </span>
+      );
+    }
+    return null;
+  })();
+
+  const mainPriceText = isPerCall ? (
+    <span className={`${compact ? "text-[14px] leading-[18px]" : "text-[16px] leading-tight"} font-semibold ${gradeStyle.priceCls}`}>
+      {row.quote.callCny != null ? `${gradeStyle.prefix}${fmtMoney(row.quote.callCny)}` : "—"}
+      <span className="text-[11px] font-normal text-slate-400">/次</span>
+    </span>
+  ) : mode === "token" ? (
+    <span className={`${compact ? "text-[13.5px] leading-[18px]" : "text-[15.5px] leading-tight"} font-semibold ${gradeStyle.priceCls}`}>
+      {row.quote.inputCny != null ? `${gradeStyle.prefix}${fmtMoney(row.quote.inputCny)}` : "—"}
+      <span className="text-[11px] font-normal text-slate-400">/{fmtMoney(row.quote.outputCny)}</span>
+    </span>
+  ) : (
+    <span className={`${compact ? "text-[14px] leading-[18px]" : "text-[16px] leading-tight"} font-semibold ${gradeStyle.priceCls}`}>
+      {row.quote.monthlyCny != null ? `${gradeStyle.prefix}${fmtMoney(row.quote.monthlyCny)}` : "—"}
+      <span className="text-[11px] font-normal text-slate-400">/月</span>
+    </span>
+  );
+
+  return (
+    <div className="tnum" title={gradeStyle.tip}>
+      <div className="flex items-center gap-1.5 whitespace-nowrap">
+        {mainPriceText}
+        {zonePill}
+      </div>
+      <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-[16px] text-slate-500 dark:text-slate-400">
+        <span className="font-medium text-slate-600 dark:text-slate-300">{subText}</span>
+        {hasTopup && (
+          <span
+            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-[1px] text-[10px] font-medium leading-tight ${gradeStyle.topupCls}`}
+            title={`${gradeStyle.tip}（¥${Number(row.topupPrice!.toFixed(2))}=$1）`}
+          >
+            ¥{Number(row.topupPrice!.toFixed(2))}=$1
+          </span>
+        )}
+        {detailBtn}
+      </div>
+    </div>
+  );
 }
 
 function normalizeProtocolChip(proto: string): { key: string; label: string; cls: string; tip: string } {
@@ -848,12 +1098,25 @@ export function MarketPage() {
     () => parseTierParam(new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("tier")),
     [searchStr],
   );
+  const urlModel = useMemo(() => {
+    const raw = new URLSearchParams(
+      searchStr || (typeof window !== "undefined" ? window.location.search : ""),
+    ).get("model");
+    const clean = raw?.trim();
+    return clean ? clean : null;
+  }, [searchStr]);
   const initialPreset = getScenePreset(urlSceneId);
 
   const [scenePreset, setScenePreset] = useState<SceneId>(urlSceneId);
   const [tier, setTier] = useState<CurationTierFilter>(urlTier);
-  const [quickTask, setQuickTask] = useState<QuickTask>("chat");
-  const [model, setModel] = useState("deepseek-v4.1-flash");
+  const [quickTask, setQuickTask] = useState<QuickTask>(() => {
+    if (!urlModel) return "chat";
+    const low = urlModel.toLowerCase();
+    if (low.includes("deepseek")) return "chat";
+    if (low.includes("claude")) return "code";
+    return null;
+  });
+  const [model, setModel] = useState<string>(urlModel || "deepseek-v4.1-flash");
   const [pmode, setPmode] = useState<"month" | "token">("month");
   const [sort, setSort] = useState<string>(initialPreset.defaultSort);
   const [dir, setDir] = useState<SortDir>(initialPreset.defaultDir);
@@ -862,6 +1125,7 @@ export function MarketPage() {
   const [highlightZone, setHighlightZone] = useState<PriceZone | null>(null);
   const lastUrlSceneRef = useRef<SceneId>(urlSceneId);
   const lastUrlTierRef = useRef<CurationTierFilter>(urlTier);
+  const lastUrlModelRef = useRef<string | null>(urlModel);
 
   useEffect(() => {
     if (urlSceneId !== lastUrlSceneRef.current) {
@@ -887,6 +1151,17 @@ export function MarketPage() {
     }
   }, [urlTier]);
 
+  useEffect(() => {
+    if (urlModel && urlModel !== lastUrlModelRef.current) {
+      lastUrlModelRef.current = urlModel;
+      setModel(urlModel);
+      const low = urlModel.toLowerCase();
+      setQuickTask(low.includes("deepseek") ? "chat" : low.includes("claude") ? "code" : null);
+      setPage(1);
+      setExpandedRow(null);
+    }
+  }, [urlModel]);
+
   const activePreset = useMemo(() => getScenePreset(scenePreset), [scenePreset]);
 
   // High-density defaults: compact table view
@@ -908,6 +1183,10 @@ export function MarketPage() {
   const [onlyClean, setOnlyClean] = useState(false);
   const [onlyCache, setOnlyCache] = useState(false);
   const [onlyClaudeCode, setOnlyClaudeCode] = useState(false);
+  const [onlyVerifiedRate, setOnlyVerifiedRate] = useState(false);
+  const [onlyHasSupport, setOnlyHasSupport] = useState(false);
+  const [onlyLowTrial, setOnlyLowTrial] = useState(false);
+  const [onlyModelVerified, setOnlyModelVerified] = useState(false);
   const [dedup, setDedup] = useState(true);
 
   const [q, setQ] = useState("");
@@ -945,6 +1224,10 @@ export function MarketPage() {
       onlyClean,
       onlyCache,
       onlyClaudeCode,
+      onlyVerifiedRate,
+      onlyHasSupport,
+      onlyLowTrial,
+      onlyModelVerified,
       dedup,
       dq,
       page,
@@ -972,6 +1255,10 @@ export function MarketPage() {
         onlyClean,
         onlyCache,
         onlyClaudeCode,
+        onlyVerifiedRate,
+        onlyHasSupport,
+        onlyLowTrial,
+        onlyModelVerified,
         dedup,
         q: dq,
         page,
@@ -1030,6 +1317,64 @@ export function MarketPage() {
   const resetPage = () => {
     setPage(1);
     setExpandedRow(null);
+  };
+
+  const selectModelSlug = (nextSlug: string) => {
+    lastUrlModelRef.current = nextSlug;
+    setModel(nextSlug);
+    const sp = new URLSearchParams(
+      searchStr || (typeof window !== "undefined" ? window.location.search : ""),
+    );
+    if (sp.has("model")) {
+      sp.set("model", nextSlug);
+      setLocation(`/?${sp.toString()}`, { replace: true });
+    }
+  };
+
+  const handleRowOutbound = async (row: MarketRow) => {
+    const siteId = row.siteToken || row.domain;
+    if (!authToken) {
+      if (row.isSelfOperated) {
+        const selfProfile = getSelfOperatedProfile(row.domain);
+        if (selfProfile) {
+          const selfUrl = buildSelfOpUrl(
+            `https://${selfProfile.canonicalDomain}/`,
+            "market_outbound",
+            { content: selfProfile.canonicalDomain },
+          );
+          window.open(selfUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+      }
+      appStore.openAuthGate("免费登录后即可解锁站点真实地址并直达官网", "register");
+      return;
+    }
+    const popup = window.open("", "_blank");
+    if (popup) {
+      popup.opener = null;
+    }
+    try {
+      const res = await revealSite(siteId, "visit");
+      appStore.rememberSiteToken(siteId, res.domain);
+      const rawTargetUrl = res.goUrl || res.baseUrl || `https://${res.domain}`;
+      const targetUrl = buildSelfOpUrl(rawTargetUrl, "market_outbound", {
+        content: res.domain,
+      });
+      if (popup && !popup.closed) {
+        popup.location.replace(targetUrl);
+      } else {
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+        appStore.openAuthGate("免费登录后即可解锁站点真实地址并直达官网", "register");
+        return;
+      }
+      appStore.openMiniBrowser(siteId, row.name, row.siteToken);
+    }
   };
 
   const selectScenePreset = (nextId: SceneId, nextHighlightZone: PriceZone | null = null) => {
@@ -1094,6 +1439,10 @@ export function MarketPage() {
     setOnlyClean(false);
     setOnlyCache(false);
     setOnlyClaudeCode(false);
+    setOnlyVerifiedRate(false);
+    setOnlyHasSupport(false);
+    setOnlyLowTrial(false);
+    setOnlyModelVerified(false);
     setDedup(true);
     setQ("");
     setQuickTask(null);
@@ -1111,7 +1460,7 @@ export function MarketPage() {
       data?.flagships?.find((m) => m.family === "deepseek" || m.slug.includes("deepseek"))?.slug ||
       "deepseek-v4.1-flash";
     setQuickTask("chat");
-    setModel(target);
+    selectModelSlug(target);
     setSort("value");
     setDir("desc");
     setLane("standard");
@@ -1130,7 +1479,7 @@ export function MarketPage() {
       data?.flagships?.find((m) => m.family === "claude" || m.slug.includes("claude"))?.slug ||
       "claude-sonnet-5-5";
     setQuickTask("code");
-    setModel(target);
+    selectModelSlug(target);
     setSort("score");
     setDir("desc");
     setLane("standard");
@@ -1311,14 +1660,38 @@ export function MarketPage() {
   ]);
 
   const activeAdvancedCount = activeAdvancedChips.length;
+  const activeVetoCount =
+    (onlyVerifiedRate ? 1 : 0) +
+    (onlyHasSupport ? 1 : 0) +
+    (onlyLowTrial ? 1 : 0) +
+    (onlyModelVerified ? 1 : 0);
 
   const visibleFlagships = useMemo(() => {
-    const top6 = (data?.flagships || []).slice(0, 6);
-    if (data?.model && !top6.some((m) => m.slug === data.model.slug)) {
-      return [...top6, data.model];
+    const allFlagships = data?.flagships || [];
+    const list = allFlagships.slice(0, 7);
+    if (data?.model && data.model.slug === model && !list.some((m) => m.slug === data.model.slug)) {
+      return [...list, data.model];
     }
-    return top6;
-  }, [data?.flagships, data?.model]);
+    if (model && !list.some((m) => m.slug === model)) {
+      const fromAll = allFlagships.find((m) => m.slug === model);
+      if (fromAll) return [...list, fromAll];
+      return [
+        ...list,
+        {
+          slug: model,
+          canonical: model,
+          displayName: model,
+          family: "",
+          stationCount: 0,
+          officialInCny: null,
+          officialOutCny: null,
+          officialCacheCny: null,
+          medianMonthlyCny: null,
+        },
+      ];
+    }
+    return list;
+  }, [data?.flagships, data?.model, model]);
 
   const inspectRating = inspectRow
     ? getUnifiedRating(inspectRow.score, inspectRow.verifLevel, inspectRow.grade)
@@ -1682,15 +2055,16 @@ export function MarketPage() {
           </div>
         )}
 
-        {/* Toolbar Row 1: 6 Flagships + All Models + ⌘K */}
-        <div className="rp-no-print flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 px-3.5 py-2 dark:border-slate-800">
-          <span className="mr-0.5 shrink-0 text-[12px] font-medium text-slate-400">选模型</span>
+        {/* Toolbar Row 1: Flagships (horizontally scrollable) + Pinned All Models & ⌘K */}
+        <div className="rp-no-print flex items-center gap-2 border-b border-slate-100 px-3.5 py-2 dark:border-slate-800">
+          <span className="shrink-0 text-[12px] font-medium text-slate-400">选模型</span>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           {visibleFlagships.map((m) => (
             <button
               key={m.slug}
               type="button"
               onClick={() => {
-                setModel(m.slug);
+                selectModelSlug(m.slug);
                 if (quickTask === "chat" && m.family !== "deepseek") setQuickTask(null);
                 if (quickTask === "code" && m.family !== "claude") setQuickTask(null);
                 resetPage();
@@ -1701,18 +2075,21 @@ export function MarketPage() {
                   : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               }`}
             >
-              <span>{m.displayName}</span>
-              <span
-                className={`text-[11px] tnum ${
-                  model === m.slug ? "text-blue-500 dark:text-blue-400" : "text-slate-400"
-                }`}
-              >
-                {m.stationCount}
-              </span>
+              <span>{m.slug === "deepseek-v3.2" ? "DeepSeek V3.2" : m.displayName}</span>
+              {m.stationCount > 0 && (
+                <span
+                  className={`text-[11px] tnum ${
+                    model === m.slug ? "text-blue-500 dark:text-blue-400" : "text-slate-400"
+                  }`}
+                >
+                  {m.stationCount}
+                </span>
+              )}
             </button>
           ))}
+          </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          <div className="flex shrink-0 items-center gap-1.5 pl-1">
             <Link
               href="/models"
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1 text-[12px] font-semibold text-blue-700 ring-1 ring-blue-200/80 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800 dark:hover:bg-blue-900/60"
@@ -2436,6 +2813,101 @@ export function MarketPage() {
                   严选准入准则 →
                 </Link>
               </div>
+
+              {/* 4 One-Click Veto Filter Switches */}
+              <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800/80">
+                <span className="mr-0.5 shrink-0 text-[11px] font-semibold text-slate-400">
+                  一票否决
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={onlyVerifiedRate}
+                  onClick={() => {
+                    setOnlyVerifiedRate((v) => !v);
+                    resetPage();
+                  }}
+                  title="仅保留充值汇率已实测（L-A）或公告/多源交叉确认（L-B）的站点，剔除疑似默认 7.3 与未知汇率"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    onlyVerifiedRate
+                      ? "border-emerald-500 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-slate-50/70 text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-emerald-700 dark:hover:text-emerald-300"
+                  }`}
+                >
+                  {onlyVerifiedRate && <Check className="h-2.5 w-2.5 shrink-0" />}
+                  <span>汇率已核实 (L-A/B)</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={onlyHasSupport}
+                  onClick={() => {
+                    setOnlyHasSupport((v) => !v);
+                    resetPage();
+                  }}
+                  title="仅保留检测到客服群、工单或明确售后支持渠道的站点，一键剔除三无风险站"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    onlyHasSupport
+                      ? "border-blue-500 bg-blue-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-slate-50/70 text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-blue-700 dark:hover:text-blue-300"
+                  }`}
+                >
+                  {onlyHasSupport && <Check className="h-2.5 w-2.5 shrink-0" />}
+                  <span>确认有售后</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={onlyLowTrial}
+                  onClick={() => {
+                    setOnlyLowTrial((v) => !v);
+                    resetPage();
+                  }}
+                  title="仅保留支持 0 元免试、卡密兑换或最低起充 ≤ ¥10 的低门槛站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    onlyLowTrial
+                      ? "border-teal-500 bg-teal-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-slate-50/70 text-slate-600 hover:border-teal-300 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-teal-700 dark:hover:text-teal-300"
+                  }`}
+                >
+                  {onlyLowTrial && <Check className="h-2.5 w-2.5 shrink-0" />}
+                  <span>可免试/低起充 ≤¥10</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={onlyModelVerified}
+                  onClick={() => {
+                    setOnlyModelVerified((v) => !v);
+                    resetPage();
+                  }}
+                  title="仅保留当前选中模型已通过独立真调用实测回执的站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    onlyModelVerified
+                      ? "border-indigo-500 bg-indigo-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-slate-50/70 text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-indigo-700 dark:hover:text-indigo-300"
+                  }`}
+                >
+                  {onlyModelVerified && <Check className="h-2.5 w-2.5 shrink-0" />}
+                  <span>单模型已实测</span>
+                </button>
+
+                {activeVetoCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnlyVerifiedRate(false);
+                      setOnlyHasSupport(false);
+                      setOnlyLowTrial(false);
+                      setOnlyModelVerified(false);
+                      resetPage();
+                    }}
+                    className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-rose-400"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>清空 ({activeVetoCount})</span>
+                  </button>
+                )}
+              </div>
             </div>
           );
         })()}
@@ -2719,7 +3191,7 @@ export function MarketPage() {
                               切回「全部公开报价」
                             </button>
                           )}
-                          {activeAdvancedCount > 0 && (
+                          {(activeAdvancedCount > 0 || activeVetoCount > 0) && (
                             <button
                               type="button"
                               onClick={resetAllFilters}
@@ -2854,10 +3326,12 @@ export function MarketPage() {
                               compact={isCompact}
                               domainSuffix={mirrorBtn}
                             />
-                            {(row.quote.rawModelName ||
+                            {(row.passport ||
+                              row.quote.rawModelName ||
                               row.quote.defaultGroupAvailable === false ||
                               (row.trialBadge && row.trialBadge !== "unknown")) && (
                               <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {row.passport && <SevenGateStrip passport={row.passport} compact />}
                                 {row.quote.rawModelName && (
                                   <RawModelCopyChip
                                     rawModelName={row.quote.rawModelName}
@@ -2878,21 +3352,11 @@ export function MarketPage() {
                             )}
                           </td>
 
-                          {/* Col 3: Monthly Estimate / Topup */}
+                          {/* Col 3: Monthly Estimate / Topup (Option A Rate Grade Enforcement) */}
                           <td className={`${cellPy} px-2.5 whitespace-nowrap align-middle`}>
-                            <PriceDisplay
+                            <PassportAwarePriceCell
+                              row={row}
                               mode={pmode}
-                              monthlyCny={row.quote.monthlyCny}
-                              inputCny={row.quote.inputCny}
-                              outputCny={row.quote.outputCny}
-                              savingsPct={row.quote.savingsPct}
-                              priceZone={row.quote.priceZone}
-                              groupName={row.quote.groupName}
-                              topupPrice={row.topupPrice}
-                              cacheCny={row.quote.cacheCny}
-                              kind={row.quote.kind}
-                              callCny={row.quote.callCny}
-                              groupCount={row.groupCount}
                               expanded={isExpanded}
                               onToggleDetail={() => toggleExpand(siteId, "overview")}
                               compact={isCompact}
@@ -2901,7 +3365,19 @@ export function MarketPage() {
 
                           {/* Col 4: Direct Input / Output / Cache (¥/1M tokens) */}
                           <td className={`hidden lg:table-cell ${cellPy} px-2.5 whitespace-nowrap align-middle tnum`}>
-                            {isPerCall ? (
+                            {row.passport?.rateGrade === "L-D" && !isRowFreeQuote(row, pmode) ? (
+                              <div title={RATE_LD_TOOLTIP}>
+                                <div className="flex items-center gap-1.5 font-mono text-[12px] leading-[17px] text-slate-400 dark:text-slate-500">
+                                  <span>—</span>
+                                  <span className="inline-flex items-center rounded bg-amber-50 px-1 py-[1px] font-sans text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80">
+                                    汇率未核实
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[10.5px] leading-[15px] text-slate-400 dark:text-slate-500">
+                                  {showGroupChip ? cleanGroup : "拒绝误导折算人民币"}
+                                </div>
+                              </div>
+                            ) : isPerCall ? (
                               <div>
                                 <div className="font-mono text-[12px] font-semibold leading-[17px] text-indigo-700 dark:text-indigo-300">
                                   <span className="mr-1 font-sans text-[11px] font-normal text-slate-400">按次</span>
@@ -2912,15 +3388,50 @@ export function MarketPage() {
                                 </div>
                               </div>
                             ) : (
-                              <div>
+                              <div
+                                title={
+                                  row.passport?.rateGrade === "L-A"
+                                    ? RATE_LA_TOOLTIP
+                                    : row.passport?.rateGrade === "L-B"
+                                      ? RATE_LB_TOOLTIP
+                                      : row.passport?.rateGrade === "L-C"
+                                        ? RATE_LC_TOOLTIP
+                                        : undefined
+                                }
+                              >
                                 <div className="flex items-baseline gap-1 font-mono text-[12px] leading-[17px]">
                                   <span className="font-sans text-[10.5px] text-slate-400">入</span>
-                                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                  <span
+                                    className={`font-semibold ${
+                                      row.passport?.rateGrade === "L-C"
+                                        ? "text-slate-500 dark:text-slate-400"
+                                        : row.passport?.rateGrade === "L-A"
+                                          ? "text-emerald-700 dark:text-emerald-400"
+                                          : row.passport?.rateGrade === "L-B"
+                                            ? "text-blue-700 dark:text-blue-400"
+                                            : "text-slate-800 dark:text-slate-100"
+                                    }`}
+                                  >
+                                    {row.passport?.rateGrade === "L-C"
+                                      ? "~"
+                                      : row.passport?.rateGrade === "L-B"
+                                        ? "≈"
+                                        : ""}
                                     {fmtMoney(row.quote.inputCny)}
                                   </span>
                                   <span className="text-slate-300 dark:text-slate-700">·</span>
                                   <span className="font-sans text-[10.5px] text-slate-400">出</span>
-                                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                  <span
+                                    className={`font-semibold ${
+                                      row.passport?.rateGrade === "L-C"
+                                        ? "text-slate-500 dark:text-slate-400"
+                                        : row.passport?.rateGrade === "L-A"
+                                          ? "text-emerald-700 dark:text-emerald-400"
+                                          : row.passport?.rateGrade === "L-B"
+                                            ? "text-blue-700 dark:text-blue-400"
+                                            : "text-slate-800 dark:text-slate-100"
+                                    }`}
+                                  >
                                     {fmtMoney(row.quote.outputCny)}
                                   </span>
                                 </div>
@@ -3023,16 +3534,16 @@ export function MarketPage() {
                           <td className={`rp-no-print ${cellPy} pl-2 pr-3.5 text-right whitespace-nowrap align-middle`}>
                             <div className="inline-flex flex-col items-end gap-1">
                               <div className="inline-flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => appStore.openMiniBrowser(siteId, row.name)}
-                                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white ${
-                                    isCompact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"
-                                  }`}
-                                  title="站内小窗打开官网登录并自动记录监控速度（第三方与自营权重完全对等）"
-                                >
-                                  <ExternalLink className="h-3 w-3" /> 开窗
-                                </button>
+                                <SmartGateActionButton
+                                  passport={row.passport}
+                                  domain={displayDomain}
+                                  siteToken={row.siteToken}
+                                  name={row.name}
+                                  compact={isCompact}
+                                  onOpenPreview={() => appStore.openMiniBrowser(siteId, row.name, row.siteToken)}
+                                  onOpenCompanion={() => appStore.openMiniBrowser(siteId, row.name, row.siteToken)}
+                                  onOpenOutbound={() => void handleRowOutbound(row)}
+                                />
                                 <Link
                                   href={buildMarketSetupHref(row, data?.model.slug || model)}
                                   className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-emerald-200/90 bg-emerald-50/75 font-medium text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white ${
@@ -3176,7 +3687,7 @@ export function MarketPage() {
                         切回「全部公开报价」
                       </button>
                     )}
-                    {activeAdvancedCount > 0 && (
+                    {(activeAdvancedCount > 0 || activeVetoCount > 0) && (
                       <button
                         type="button"
                         onClick={resetAllFilters}
@@ -3271,43 +3782,52 @@ export function MarketPage() {
                               </div>
                             </div>
 
-                            {/* Price & Direct Token Rate Box */}
+                            {/* Price & Direct Token Rate Box (Option A Rate Grade Enforcement) */}
                             <div className="mt-2.5 rounded-lg bg-slate-50/85 px-2.5 py-2 tnum dark:bg-slate-950/60">
-                              <PriceDisplay
-                                mode={pmode}
-                                monthlyCny={row.quote.monthlyCny}
-                                inputCny={row.quote.inputCny}
-                                outputCny={row.quote.outputCny}
-                                savingsPct={row.quote.savingsPct}
-                                priceZone={row.quote.priceZone}
-                                groupName={row.quote.groupName}
-                                topupPrice={row.topupPrice}
-                                cacheCny={row.quote.cacheCny}
-                                kind={row.quote.kind}
-                                callCny={row.quote.callCny}
-                                groupCount={row.groupCount}
-                                compact
-                              />
+                              <PassportAwarePriceCell row={row} mode={pmode} compact />
 
                               {!isPerCall && (
                                 <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 border-t border-slate-200/60 pt-1 font-mono text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                                  <span>
-                                    <span className="font-sans text-slate-400">入</span>
-                                    {fmtMoney(row.quote.inputCny)} ·{" "}
-                                    <span className="font-sans text-slate-400">出</span>
-                                    {fmtMoney(row.quote.outputCny)}
-                                  </span>
-                                  {row.quote.cacheCny != null ? (
-                                    <span className="text-blue-600 dark:text-blue-400">
-                                      <span className="font-sans">缓</span>
-                                      {fmtMoney(row.quote.cacheCny)}
+                                  {row.passport?.rateGrade === "L-D" && !isRowFreeQuote(row, pmode) ? (
+                                    <span
+                                      className="font-sans text-[10.5px] text-slate-400 dark:text-slate-500"
+                                      title={RATE_LD_TOOLTIP}
+                                    >
+                                      入 — · 出 —（汇率未核实）
                                     </span>
                                   ) : (
-                                    tenShort && <span className="font-sans text-slate-400">{tenShort}</span>
+                                    <>
+                                      <span>
+                                        <span className="font-sans text-slate-400">入</span>
+                                        {row.passport?.rateGrade === "L-C"
+                                          ? "~"
+                                          : row.passport?.rateGrade === "L-B"
+                                            ? "≈"
+                                            : ""}
+                                        {fmtMoney(row.quote.inputCny)} ·{" "}
+                                        <span className="font-sans text-slate-400">出</span>
+                                        {fmtMoney(row.quote.outputCny)}
+                                      </span>
+                                      {row.quote.cacheCny != null ? (
+                                        <span className="text-blue-600 dark:text-blue-400">
+                                          <span className="font-sans">缓</span>
+                                          {fmtMoney(row.quote.cacheCny)}
+                                        </span>
+                                      ) : (
+                                        tenShort && <span className="font-sans text-slate-400">{tenShort}</span>
+                                      )}
+                                    </>
                                   )}
                                 </div>
                               )}
                             </div>
+
+                            {row.passport && (
+                              <div className="mt-2 flex items-center justify-between gap-1.5">
+                                <span className="text-[10.5px] font-medium text-slate-400">7关体检</span>
+                                <SevenGateStrip passport={row.passport} compact />
+                              </div>
+                            )}
 
                             {/* Stability + Capabilities + Field-Tested Trust Badges */}
                             <div className="mt-2 flex items-center justify-between gap-2">
@@ -3394,13 +3914,16 @@ export function MarketPage() {
                             </div>
 
                             <div className="flex flex-wrap items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => appStore.openMiniBrowser(siteId, row.name)}
-                                className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300"
-                              >
-                                <ExternalLink className="h-3 w-3" /> 开窗
-                              </button>
+                              <SmartGateActionButton
+                                passport={row.passport}
+                                domain={displayDomain}
+                                siteToken={row.siteToken}
+                                name={row.name}
+                                compact
+                                onOpenPreview={() => appStore.openMiniBrowser(siteId, row.name, row.siteToken)}
+                                onOpenCompanion={() => appStore.openMiniBrowser(siteId, row.name, row.siteToken)}
+                                onOpenOutbound={() => void handleRowOutbound(row)}
+                              />
                               <Link
                                 href={buildMarketSetupHref(row, data?.model.slug || model)}
                                 className="inline-flex items-center gap-0.5 rounded border border-emerald-200 bg-emerald-50/75 px-1.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"

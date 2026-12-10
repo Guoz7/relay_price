@@ -1,27 +1,102 @@
 import type {
   Activity24h,
   CurationTier,
+  EvidenceGrade,
+  Gate1Policy,
+  GateStatusItem,
   ModelVerifSummary,
   PriceZone,
+  RateFlag,
+  SevenGatePassport,
+  SupportGrade,
   TrialBadge,
+  TrialGrade,
 } from "@relay/shared";
 import type { Env } from "../env.js";
 
 const INTERNAL_ORIGIN = "https://internal.local";
 const MAX_MODEL_EVIDENCE_CACHE = 128;
 
+export const GATE1_TTL_HOURS = 168; // 7d
+export const GATE2_MODEL_VERIFIED_TTL_HOURS = 48; // 48h (L-A)
+export const GATE2_LISTING_TTL_HOURS = 24; // 24h (L-C)
+export const GATE3_VERIFIED_TTL_HOURS = 72; // 72h (L-A)
+export const GATE3_MULTI_SOURCE_TTL_HOURS = 48; // 48h (L-B)
+export const GATE4_ACTIVITY_TTL_HOURS = 48; // 48h
+export const GATE5_PERF_TTL_HOURS = 48; // 48h
+export const GATE6_TRIAL_TTL_HOURS = 168; // 7d
+export const GATE7_SUPPORT_TTL_HOURS = 336; // 14d
+
+const VALID_GATE1_POLICIES = new Set<Gate1Policy>([
+  "OPEN",
+  "COMPANION",
+  "BLOCKED",
+  "CF_SHIELD",
+  "REDIRECT",
+  "TIMEOUT",
+  "UNKNOWN",
+]);
+
+const VALID_RATE_FLAGS = new Set<RateFlag>([
+  "VERIFIED",
+  "MULTI_SOURCE",
+  "CLAIMED",
+  "SUSPECTED_DEFAULT_73",
+  "AMBIGUOUS_73",
+  "LIKELY_TRUE_USD",
+  "NULL_RATE",
+]);
+
+const VALID_TRIAL_GRADES = new Set<TrialGrade>([
+  "FREE",
+  "CARD_KEY",
+  "LOW_ENTRY",
+  "MID_ENTRY",
+  "HIGH_ENTRY",
+  "UNKNOWN",
+]);
+
+const VALID_SUPPORT_GRADES = new Set<SupportGrade>(["FULL", "BASIC", "DOCS_ONLY", "NONE"]);
+
 export type ActiveCurationTierParam = "all" | "tier1" | "tier2" | "tier3";
+
+export type EvidenceStationRawTuple = readonly unknown[];
 
 export interface EvidenceStationsRaw {
   schema?: number;
   trackedModels?: string[];
-  s?: Record<string, [number | null, string | null]>;
+  s?: Record<string, EvidenceStationRawTuple>;
+}
+
+/**
+ * Decoded per-station evidence record from `_internal_snap/evidence-stations.json`.
+ * Supports both schema 2 (14-element tuple) and legacy schema 1 (2-element tuple).
+ */
+export interface EvidenceStationRecord {
+  minTopupCny: number | null;
+  fetchedAt: string | null;
+  gate1Policy: Gate1Policy;
+  gate1Detail: string | null;
+  gate1ProbedAt: string | null;
+  rateFlag: RateFlag | null;
+  rateExtracted: number | null;
+  trialGrade: TrialGrade | null;
+  regFlags: number;
+  registrationEnabled: boolean | null;
+  emailVerify: boolean | null;
+  turnstile: boolean | null;
+  payMethods: string[];
+  supportGrade: SupportGrade | null;
+  supportSummary: string | null;
+  statusPageUrl: string | null;
+  enrichedAt: string | null;
+  hasSchema2: boolean;
 }
 
 export interface EvidenceStationsLoaded {
   schema: number;
   trackedModels: Set<string>;
-  byDomain: Map<string, [number | null, string | null]>;
+  byDomain: Map<string, EvidenceStationRecord>;
 }
 
 export type EvidenceModelTuple = [string | null, 1 | 0 | null, string[]];
@@ -55,12 +130,51 @@ export type VerifTupleLike = readonly [
 ];
 
 /**
+ * Strictly neutral, identity-agnostic input for computing a 7-Gate Passport.
+ * NEVER accepts site identity, self-operated flags, or partner tier.
+ */
+export interface SevenGatePassportInput {
+  modelSlug?: string | null;
+  canonical?: string | null;
+  verifLevel?: string | null;
+  verifications?: readonly CurationVerifRecord[] | null;
+  modelVerif?: ModelVerifSummary | null;
+  rawModelName?: string | null;
+  defaultGroupAvailable?: boolean | null;
+  hasModelListing?: boolean;
+  uptime30d?: number | null;
+  medianMs?: number | null;
+  hbStrip?: string | null;
+  activity24h?: Activity24h | null;
+  verifCacheRate?: number | null;
+  topupPrice?: number | null;
+  minTopupCny?: number | null;
+  hasFree?: boolean;
+  fetchedAt?: string | null;
+  evidenceStation?: EvidenceStationRecord | null;
+  nowMs?: number;
+}
+
+export interface VetoFilters {
+  onlyVerifiedRate?: boolean;
+  onlyHasSupport?: boolean;
+  onlyLowTrial?: boolean;
+  onlyModelVerified?: boolean;
+}
+
+export interface VetoFilterableRow {
+  passport?: SevenGatePassport | null;
+  hasFree?: boolean;
+  modelVerif?: Pick<ModelVerifSummary, "level"> | null;
+}
+
+/**
  * Strictly domain-agnostic & identity-agnostic curation input.
  *
  * GOVERNANCE REDLINE #1:
  * NEVER accept or read domain, self-operated identity, or partner tier in evaluation.
  * Identical technical, verification, and evidence metrics MUST ALWAYS yield identical
- * `curationTier`, `curationReasons`, `modelVerif`, `trialBadge`, and `activity24h`.
+ * `curationTier`, `curationReasons`, `modelVerif`, `trialBadge`, `activity24h`, and `passport`.
  */
 export interface RowCurationInput {
   modelSlug: string;
@@ -72,11 +186,15 @@ export interface RowCurationInput {
   hbStrip: string;
   hasFree: boolean;
   priceZone: PriceZone;
+  topupPrice?: number | null;
   minTopupCny?: number | null;
   fetchedAt?: string | null;
   rawModelName?: string | null;
   defaultGroupAvail?: 1 | 0 | boolean | null;
   protocols?: readonly string[] | null;
+  verifCacheRate?: number | null;
+  evidenceStation?: EvidenceStationRecord | null;
+  nowMs?: number;
 }
 
 export interface RowCurationResult {
@@ -91,6 +209,7 @@ export interface RowCurationResult {
   defaultGroupAvailable: boolean | null;
   protocols: string[];
   fetchedAt: string | null;
+  passport: SevenGatePassport;
 }
 
 export interface CurationSummary {
@@ -105,7 +224,7 @@ export interface CurationSummary {
 const EMPTY_EVIDENCE_STATIONS: EvidenceStationsLoaded = {
   schema: 1,
   trackedModels: new Set<string>(),
-  byDomain: new Map<string, [number | null, string | null]>(),
+  byDomain: new Map<string, EvidenceStationRecord>(),
 };
 
 const EMPTY_EVIDENCE_MODEL: EvidenceModelLoaded = new Map<string, EvidenceModelTuple>();
@@ -128,6 +247,138 @@ export function resetCurationCacheForTests(): void {
   cachedEvidenceStations = null;
   cachedEvidenceModels.clear();
   cachedAssetsRef = null;
+}
+
+function cleanString(val: unknown): string | null {
+  if (typeof val !== "string") return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function sanitizeNonNegNumber(val: unknown): number | null {
+  return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : null;
+}
+
+function sanitizePositiveNumber(val: unknown): number | null {
+  return typeof val === "number" && Number.isFinite(val) && val > 0 ? val : null;
+}
+
+function sanitizeFiniteNumber(val: number | null | undefined): number | null {
+  return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+/**
+ * Parses ISO-8601 or SQLite UTC timestamps consistently across all host timezones.
+ * Naive timestamps without an explicit offset (as produced by Python `utcnow().isoformat()`)
+ * are normalized as UTC (`Z`) so TTL math never drifts by local TZ offset.
+ */
+export function parseTimestampUtcMs(raw: string | null | undefined): number | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let iso = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
+  if (!/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(iso)) {
+    iso += "Z";
+  }
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function isTimestampExpired(probedAt: string | null | undefined, ttlHours: number, nowMs: number): boolean {
+  const ts = parseTimestampUtcMs(probedAt);
+  if (ts == null) return false;
+  return (nowMs - ts) / 3_600_000 > ttlHours;
+}
+
+function pickFreshestTimestamp(...candidates: Array<string | null | undefined>): string | null {
+  let bestStr: string | null = null;
+  let bestMs = -Infinity;
+  for (const c of candidates) {
+    const clean = cleanString(c);
+    if (!clean) continue;
+    const ms = parseTimestampUtcMs(clean);
+    if (ms != null) {
+      if (ms > bestMs) {
+        bestMs = ms;
+        bestStr = clean;
+      }
+    } else if (bestStr === null) {
+      bestStr = clean;
+    }
+  }
+  return bestStr;
+}
+
+/**
+ * Decodes a 14-element schema 2 or 2-element schema 1 tuple from `evidence-stations.json`.
+ */
+export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): EvidenceStationRecord {
+  const minTopupCny = sanitizeNonNegNumber(val[0]);
+  const fetchedAt = cleanString(val[1]);
+  const hasSchema2 = val.length >= 11;
+
+  const rawG1 = cleanString(val[2]);
+  const gate1Policy: Gate1Policy =
+    rawG1 && VALID_GATE1_POLICIES.has(rawG1 as Gate1Policy) ? (rawG1 as Gate1Policy) : "UNKNOWN";
+  const gate1Detail = cleanString(val[3]);
+  const gate1ProbedAt = cleanString(val[4]);
+
+  const rawRateFlag = cleanString(val[5]);
+  const rateFlag: RateFlag | null =
+    rawRateFlag && VALID_RATE_FLAGS.has(rawRateFlag as RateFlag) ? (rawRateFlag as RateFlag) : null;
+  const rateExtracted = sanitizePositiveNumber(val[6]);
+
+  const rawTrialGrade = cleanString(val[7]);
+  const trialGrade: TrialGrade | null =
+    rawTrialGrade && VALID_TRIAL_GRADES.has(rawTrialGrade as TrialGrade) ? (rawTrialGrade as TrialGrade) : null;
+
+  const rawRegFlags = typeof val[8] === "number" && Number.isFinite(val[8]) && val[8] >= 0 ? Math.floor(val[8]) : 0;
+  const regKnown = (rawRegFlags & 1) !== 0;
+  const registrationEnabled = regKnown ? (rawRegFlags & 2) !== 0 : null;
+  const emailVerify = regKnown ? (rawRegFlags & 4) !== 0 : (rawRegFlags & 4) !== 0 ? true : null;
+  const turnstile = regKnown ? (rawRegFlags & 8) !== 0 : (rawRegFlags & 8) !== 0 ? true : null;
+
+  const payMethods: string[] = [];
+  if (Array.isArray(val[9])) {
+    const seenPay = new Set<string>();
+    for (const p of val[9]) {
+      const s = cleanString(p);
+      if (s && !seenPay.has(s)) {
+        seenPay.add(s);
+        payMethods.push(s);
+      }
+    }
+  }
+
+  const rawSupportGrade = cleanString(val[10]);
+  const supportGrade: SupportGrade | null =
+    rawSupportGrade && VALID_SUPPORT_GRADES.has(rawSupportGrade as SupportGrade)
+      ? (rawSupportGrade as SupportGrade)
+      : null;
+  const supportSummary = cleanString(val[11]);
+  const statusPageUrl = cleanString(val[12]);
+  const enrichedAt = cleanString(val[13]);
+
+  return {
+    minTopupCny,
+    fetchedAt,
+    gate1Policy,
+    gate1Detail,
+    gate1ProbedAt,
+    rateFlag,
+    rateExtracted,
+    trialGrade,
+    regFlags: rawRegFlags,
+    registrationEnabled,
+    emailVerify,
+    turnstile,
+    payMethods,
+    supportGrade,
+    supportSummary,
+    statusPageUrl,
+    enrichedAt,
+    hasSchema2,
+  };
 }
 
 async function fetchEvidenceJson<T>(env: Env, filename: string): Promise<T | null> {
@@ -164,17 +415,12 @@ export async function loadEvidenceStations(env: Env): Promise<EvidenceStationsLo
     }
   }
 
-  const byDomain = new Map<string, [number | null, string | null]>();
+  const byDomain = new Map<string, EvidenceStationRecord>();
   for (const [key, val] of Object.entries(parsed.s)) {
     if (!Array.isArray(val)) continue;
     const dLow = key.trim().toLowerCase();
     if (!dLow) continue;
-    const rawMin = val[0];
-    const minTopup =
-      typeof rawMin === "number" && Number.isFinite(rawMin) && rawMin >= 0 ? rawMin : null;
-    const rawFetched = val[1];
-    const fetchedAt = typeof rawFetched === "string" && rawFetched.trim() ? rawFetched.trim() : null;
-    byDomain.set(dLow, [minTopup, fetchedAt]);
+    byDomain.set(dLow, decodeEvidenceStationTuple(val));
   }
 
   cachedEvidenceStations = {
@@ -257,6 +503,48 @@ export function matchesCurationTierFilter(tier: CurationTier, activeTier: Active
   return true;
 }
 
+export function parseVetoFilters(query: Record<string, string | undefined>): VetoFilters {
+  const isOn = (v: string | undefined) => v === "1" || v === "true";
+  return {
+    onlyVerifiedRate: isOn(query.onlyVerifiedRate),
+    onlyHasSupport: isOn(query.onlyHasSupport),
+    onlyLowTrial: isOn(query.onlyLowTrial),
+    onlyModelVerified: isOn(query.onlyModelVerified),
+  };
+}
+
+export function hasAnyVetoFilter(filters: VetoFilters): boolean {
+  return Boolean(
+    filters.onlyVerifiedRate ||
+      filters.onlyHasSupport ||
+      filters.onlyLowTrial ||
+      filters.onlyModelVerified,
+  );
+}
+
+/**
+ * Evaluates the 4 One-Click Veto Filters against a curated row.
+ */
+export function matchesVetoFilters(row: VetoFilterableRow, filters: VetoFilters): boolean {
+  if (filters.onlyVerifiedRate) {
+    const rg = row.passport?.rateGrade;
+    if (rg !== "L-A" && rg !== "L-B") return false;
+  }
+  if (filters.onlyHasSupport) {
+    const sg = row.passport?.supportGrade;
+    if (sg !== "FULL" && sg !== "BASIC") return false;
+  }
+  if (filters.onlyLowTrial) {
+    const tg = row.passport?.trialGrade;
+    const isLow = tg === "FREE" || tg === "LOW_ENTRY" || tg === "CARD_KEY" || Boolean(row.hasFree);
+    if (!isLow) return false;
+  }
+  if (filters.onlyModelVerified) {
+    if (row.modelVerif?.level !== "model_verified") return false;
+  }
+  return true;
+}
+
 export function buildCurationSummary(
   items: ReadonlyArray<Pick<RowCurationResult, "curationTier" | "modelVerif" | "rawModelAliasMismatch">>,
   activeTier: ActiveCurationTierParam,
@@ -315,10 +603,6 @@ function hasRecentAliveTick(hbStrip: string | null | undefined): boolean {
   return /[1+olOL]/.test(recentWindow);
 }
 
-function sanitizeFiniteNumber(val: number | null | undefined): number | null {
-  return typeof val === "number" && Number.isFinite(val) ? val : null;
-}
-
 function evaluateModelVerif(
   modelSlug: string,
   canonical: string,
@@ -338,6 +622,7 @@ function evaluateModelVerif(
   const matchesTargetModel = (rec: CurationVerifRecord): boolean => {
     const recModel = normalizeModelId(rec.modelSlug);
     if (!recModel || recModel === "unknown") return false;
+    if (!normSlug && !normCanon) return true;
     if (recModel === normSlug || recModel === normCanon) return true;
     const recKey = normalizeModelCanonicalKey(rec.modelSlug);
     return recKey === canonKeySlug || recKey === canonKeyCanon;
@@ -390,10 +675,898 @@ function evaluateModelVerif(
   };
 }
 
+function evaluateActivity24h(
+  modelVerif: ModelVerifSummary,
+  uptime30d: number | null,
+  hbStrip: string | null | undefined,
+  verifLevel: string,
+): Activity24h {
+  if (modelVerif.uptime24h === 0) {
+    return "idle_24h";
+  }
+  const vl = (verifLevel || "L0").trim();
+  if (
+    (modelVerif.level === "model_verified" && (modelVerif.uptime24h == null || modelVerif.uptime24h > 0)) ||
+    (uptime30d != null && uptime30d >= 95 && hasRecentAliveTick(hbStrip) && vl !== "L0" && vl !== "L2!")
+  ) {
+    return "active";
+  }
+  return "unknown";
+}
+
+function buildTrialDetail(
+  regEnabled: boolean | null,
+  emailVerify: boolean | null,
+  turnstile: boolean | null,
+  payMethods: readonly string[],
+): string | null {
+  const parts: string[] = [];
+  if (regEnabled === true) parts.push("开放注册");
+  else if (regEnabled === false) parts.push("暂停注册");
+  if (emailVerify === true) parts.push("需邮箱验证");
+  if (turnstile === true) parts.push("含人机验证");
+  if (payMethods.length > 0) parts.push(`支付: ${payMethods.slice(0, 4).join("/")}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * Pure, strictly neutral 7-Gate Passport evaluator with 4-level Evidence Grades (L-A/L-B/L-C/L-D)
+ * and automatic TTL expiration degradation.
+ *
+ * GOVERNANCE REDLINE #1: 0% self-operated or domain bias — uses only technical and evidence signals.
+ */
+export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGatePassport {
+  const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
+  const ev = input.evidenceStation ?? null;
+  const vl = (input.verifLevel || "L0").trim();
+  const uptime30d = sanitizeFiniteNumber(input.uptime30d);
+  const medianMs = sanitizeFiniteNumber(input.medianMs);
+  const topupPrice = sanitizeFiniteNumber(input.topupPrice);
+  const minTopupCny =
+    sanitizeNonNegNumber(input.minTopupCny) ?? sanitizeNonNegNumber(ev?.minTopupCny);
+  const fetchedAt = cleanString(input.fetchedAt) ?? cleanString(ev?.fetchedAt);
+  const rawModelName = cleanString(input.rawModelName);
+  const defaultGroupAvailable = input.defaultGroupAvailable ?? null;
+  const hasFree = Boolean(input.hasFree);
+  const verifCacheRate = sanitizeFiniteNumber(input.verifCacheRate);
+
+  const modelVerif: ModelVerifSummary =
+    input.modelVerif ??
+    evaluateModelVerif(
+      (input.modelSlug || "").trim(),
+      (input.canonical || input.modelSlug || "").trim(),
+      vl,
+      input.verifications,
+    );
+
+  const activity24h: Activity24h =
+    input.activity24h ?? evaluateActivity24h(modelVerif, uptime30d, input.hbStrip, vl);
+
+  // -------------------------------------------------------------------------
+  // Gate 1: Window / Iframe Pre-flight Policy (TTL 168h / 7d)
+  // -------------------------------------------------------------------------
+  const rawG1Policy: Gate1Policy = ev?.gate1Policy ?? "UNKNOWN";
+  const rawG1Detail = ev?.gate1Detail ?? null;
+  const g1ProbedAt = ev?.gate1ProbedAt ?? null;
+  const g1Expired = rawG1Policy !== "UNKNOWN" && isTimestampExpired(g1ProbedAt, GATE1_TTL_HOURS, nowMs);
+
+  let gate1Policy: Gate1Policy = g1Expired ? "UNKNOWN" : rawG1Policy;
+  let gate1: GateStatusItem;
+  if (g1Expired) {
+    gate1 = {
+      gate: 1,
+      key: "window",
+      label: "开窗",
+      grade: "L-D",
+      status: "unknown",
+      summary: "嵌框策略预探已过7天保鲜期，待复探",
+      detail: rawG1Detail,
+      probedAt: g1ProbedAt,
+      ttlHours: GATE1_TTL_HOURS,
+      expired: true,
+    };
+  } else {
+    switch (gate1Policy) {
+      case "OPEN":
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-B",
+          status: "pass",
+          summary: "允许站内预览（无 XFO/CSP 拦截）",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+      case "COMPANION":
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-B",
+          status: "pass",
+          summary: "推荐伴侣真窗（含 SameSite 登录 Cookie）",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+      case "BLOCKED":
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-B",
+          status: "warn",
+          summary: "站点禁止嵌框，已切换直达官网",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+      case "CF_SHIELD":
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-B",
+          status: "warn",
+          summary: "存在人机验证盾，已切换直达官网",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+      case "REDIRECT":
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-B",
+          status: "warn",
+          summary: "入口跳转至其他域名，已切换直达官网",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+      case "TIMEOUT":
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-C",
+          status: "fail",
+          summary: "入口探测超时，可达性未确认",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+      default:
+        gate1Policy = "UNKNOWN";
+        gate1 = {
+          gate: 1,
+          key: "window",
+          label: "开窗",
+          grade: "L-D",
+          status: "unknown",
+          summary: "未预探嵌框策略，推荐伴侣真窗/直达",
+          detail: rawG1Detail,
+          probedAt: g1ProbedAt,
+          ttlHours: GATE1_TTL_HOURS,
+          expired: false,
+        };
+        break;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Gate 2: Model Availability & Real Call Verification (TTL 48h L-A / 24h L-C)
+  // -------------------------------------------------------------------------
+  const modelDetail = rawModelName ? `原始模型 ID: ${rawModelName}` : null;
+  let gate2: GateStatusItem;
+  if (modelVerif.level === "model_verified") {
+    const g2ProbedAt = modelVerif.verifiedAt;
+    const g2Expired = isTimestampExpired(g2ProbedAt, GATE2_MODEL_VERIFIED_TTL_HOURS, nowMs);
+    if (!g2Expired) {
+      gate2 = {
+        gate: 2,
+        key: "model",
+        label: "模型",
+        grade: "L-A",
+        status: "pass",
+        summary: "单模型真实调用通过（含真伪核验）",
+        detail: modelDetail,
+        probedAt: g2ProbedAt,
+        ttlHours: GATE2_MODEL_VERIFIED_TTL_HOURS,
+        expired: false,
+      };
+    } else {
+      gate2 = {
+        gate: 2,
+        key: "model",
+        label: "模型",
+        grade: "L-D",
+        status: defaultGroupAvailable === false ? "fail" : "warn",
+        summary:
+          defaultGroupAvailable === false
+            ? "实测已过48h保鲜期，且非默认组普通 Key 不可用"
+            : "单模型实测已过48h保鲜期，待复验",
+        detail: modelDetail,
+        probedAt: g2ProbedAt,
+        ttlHours: GATE2_MODEL_VERIFIED_TTL_HOURS,
+        expired: true,
+      };
+    }
+  } else if (defaultGroupAvailable === false) {
+    const g2Expired = isTimestampExpired(fetchedAt, GATE2_LISTING_TTL_HOURS, nowMs);
+    gate2 = {
+      gate: 2,
+      key: "model",
+      label: "模型",
+      grade: g2Expired ? "L-D" : "L-C",
+      status: "fail",
+      summary: g2Expired ? "非默认组，普通 Key 不可用（价目表已过24h）" : "非默认组，普通 Key 不可用",
+      detail: modelDetail,
+      probedAt: fetchedAt,
+      ttlHours: GATE2_LISTING_TTL_HOURS,
+      expired: g2Expired,
+    };
+  } else if (rawModelName || input.hasModelListing) {
+    const g2Expired = isTimestampExpired(fetchedAt, GATE2_LISTING_TTL_HOURS, nowMs);
+    gate2 = {
+      gate: 2,
+      key: "model",
+      label: "模型",
+      grade: g2Expired ? "L-D" : "L-C",
+      status: "warn",
+      summary: g2Expired ? "价目表采集已过24h保鲜期，未实调" : "价目表声称有，未实调",
+      detail: modelDetail,
+      probedAt: fetchedAt,
+      ttlHours: GATE2_LISTING_TTL_HOURS,
+      expired: g2Expired,
+    };
+  } else {
+    gate2 = {
+      gate: 2,
+      key: "model",
+      label: "模型",
+      grade: "L-D",
+      status: "unknown",
+      summary: "暂无目标模型价目与实调记录",
+      detail: null,
+      probedAt: fetchedAt,
+      ttlHours: GATE2_LISTING_TTL_HOURS,
+      expired: false,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Gate 3: Exchange Rate & Top-up Multiplier Truth (TTL 72h L-A / 48h L-B)
+  // -------------------------------------------------------------------------
+  let rateFlag: RateFlag;
+  let rateExtracted: number | null;
+  if (ev?.rateFlag != null) {
+    rateFlag = ev.rateFlag;
+    rateExtracted = ev.rateExtracted ?? (topupPrice != null && topupPrice > 0 ? topupPrice : null);
+  } else {
+    if (topupPrice == null) {
+      rateFlag = "NULL_RATE";
+      rateExtracted = null;
+    } else if (Math.abs(topupPrice - 7.3) < 0.05) {
+      rateFlag = "AMBIGUOUS_73";
+      rateExtracted = topupPrice;
+    } else {
+      rateFlag = "CLAIMED";
+      rateExtracted = topupPrice;
+    }
+  }
+
+  const rateProbedAt = ev?.enrichedAt ?? fetchedAt;
+  const rateDetail = rateExtracted != null ? `标称充值系数: ${rateExtracted}` : null;
+  let rateGrade: EvidenceGrade;
+  let gate3: GateStatusItem;
+
+  if (rateFlag === "VERIFIED") {
+    const g3Expired = isTimestampExpired(rateProbedAt, GATE3_VERIFIED_TTL_HOURS, nowMs);
+    rateGrade = g3Expired ? "L-D" : "L-A";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: rateGrade,
+      status: g3Expired ? "warn" : "pass",
+      summary: g3Expired ? "充值系数核实已过72h保鲜期，待复验" : "充值系数已核实",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_VERIFIED_TTL_HOURS,
+      expired: g3Expired,
+    };
+  } else if (rateFlag === "MULTI_SOURCE") {
+    const g3Expired = isTimestampExpired(rateProbedAt, GATE3_MULTI_SOURCE_TTL_HOURS, nowMs);
+    rateGrade = g3Expired ? "L-D" : "L-B";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: rateGrade,
+      status: g3Expired ? "warn" : "pass",
+      summary: g3Expired ? "多源汇率确认已过48h保鲜期，待复验" : "公告/页面交叉确认汇率",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: g3Expired,
+    };
+  } else if (rateFlag === "SUSPECTED_DEFAULT_73") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "fail",
+      summary: "疑似出厂默认 7.3（1:1站忘改），拒绝误导折算",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else if (rateFlag === "NULL_RATE") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "fail",
+      summary: "充值系数未知，无法折算人民币",
+      detail: null,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else if (rateFlag === "AMBIGUOUS_73") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "warn",
+      summary: "7.3 汇率存疑，待差分核实",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else {
+    // CLAIMED or LIKELY_TRUE_USD
+    rateGrade = "L-C";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-C",
+      status: "warn",
+      summary: "接口自报汇率，未实扣核实",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Gate 4: 24h Activity & Status Page Observability (TTL 48h)
+  // -------------------------------------------------------------------------
+  const statusPageUrl = ev?.statusPageUrl ?? null;
+  const hasStatusPage = Boolean(statusPageUrl);
+  let gate4: GateStatusItem;
+
+  if (hasStatusPage && (uptime30d ?? 0) >= 95) {
+    const g4ProbedAt = pickFreshestTimestamp(ev?.enrichedAt, modelVerif.verifiedAt, fetchedAt);
+    const g4Expired = isTimestampExpired(g4ProbedAt, GATE4_ACTIVITY_TTL_HOURS, nowMs);
+    gate4 = g4Expired
+      ? {
+          gate: 4,
+          key: "activity",
+          label: "活跃",
+          grade: "L-D",
+          status: "unknown",
+          summary: "状态页与活跃证据已过48h保鲜期，待复检",
+          detail: "公开状态页可观测",
+          probedAt: g4ProbedAt,
+          ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+          expired: true,
+        }
+      : {
+          gate: 4,
+          key: "activity",
+          label: "活跃",
+          grade: "L-B",
+          status: "pass",
+          summary: `具备公开状态页且近30天在线率 ${Math.round((uptime30d ?? 0) * 10) / 10}%`,
+          detail: "公开状态页可观测",
+          probedAt: g4ProbedAt,
+          ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+          expired: false,
+        };
+  } else if (activity24h === "active") {
+    const g4ProbedAt = pickFreshestTimestamp(modelVerif.verifiedAt, fetchedAt);
+    const g4Expired = isTimestampExpired(g4ProbedAt, GATE4_ACTIVITY_TTL_HOURS, nowMs);
+    gate4 = g4Expired
+      ? {
+          gate: 4,
+          key: "activity",
+          label: "活跃",
+          grade: "L-D",
+          status: "unknown",
+          summary: "近24h活跃证据已过48h保鲜期，待复检",
+          detail: null,
+          probedAt: g4ProbedAt,
+          ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+          expired: true,
+        }
+      : {
+          gate: 4,
+          key: "activity",
+          label: "活跃",
+          grade: "L-B",
+          status: "pass",
+          summary: "近期实测或认证巡检保持活跃",
+          detail: uptime30d != null ? `近30天在线率 ${Math.round(uptime30d * 10) / 10}%` : null,
+          probedAt: g4ProbedAt,
+          ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+          expired: false,
+        };
+  } else if (activity24h === "idle_24h") {
+    const g4ProbedAt = modelVerif.verifiedAt ?? fetchedAt;
+    const g4Expired = isTimestampExpired(g4ProbedAt, GATE4_ACTIVITY_TTL_HOURS, nowMs);
+    gate4 = g4Expired
+      ? {
+          gate: 4,
+          key: "activity",
+          label: "活跃",
+          grade: "L-D",
+          status: "unknown",
+          summary: "活跃度检测已过48h保鲜期，待复检",
+          detail: null,
+          probedAt: g4ProbedAt,
+          ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+          expired: true,
+        }
+      : {
+          gate: 4,
+          key: "activity",
+          label: "活跃",
+          grade: "L-A",
+          status: "fail",
+          summary: "近24h无调用",
+          detail: "24h 实测可用率为 0%",
+          probedAt: g4ProbedAt,
+          ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+          expired: false,
+        };
+  } else {
+    gate4 = {
+      gate: 4,
+      key: "activity",
+      label: "活跃",
+      grade: "L-D",
+      status: "unknown",
+      summary: "无公开调用量（第三方401隔离）",
+      detail: null,
+      probedAt: fetchedAt,
+      ttlHours: GATE4_ACTIVITY_TTL_HOURS,
+      expired: false,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Gate 5: Latency & True Prompt Caching Performance (TTL 48h)
+  // -------------------------------------------------------------------------
+  let gate5: GateStatusItem;
+  if (modelVerif.level === "model_verified" && (modelVerif.ttftMs != null || modelVerif.tps != null)) {
+    const g5ProbedAt = modelVerif.verifiedAt;
+    const g5Expired = isTimestampExpired(g5ProbedAt, GATE5_PERF_TTL_HOURS, nowMs);
+    const perfParts: string[] = [];
+    if (modelVerif.ttftMs != null) perfParts.push(`TTFT ${Math.round(modelVerif.ttftMs)}ms`);
+    if (modelVerif.tps != null) perfParts.push(`${Math.round(modelVerif.tps * 10) / 10} tok/s`);
+    if (verifCacheRate != null) perfParts.push(`缓存命中 ${Math.round(verifCacheRate * 100)}%`);
+    const perfDetail = perfParts.length > 0 ? perfParts.join(" · ") : null;
+
+    gate5 = g5Expired
+      ? {
+          gate: 5,
+          key: "perf",
+          label: "速度/缓存",
+          grade: "L-D",
+          status: "warn",
+          summary: "单模型延迟与缓存实测已过48h保鲜期，待复测",
+          detail: perfDetail,
+          probedAt: g5ProbedAt,
+          ttlHours: GATE5_PERF_TTL_HOURS,
+          expired: true,
+        }
+      : {
+          gate: 5,
+          key: "perf",
+          label: "速度/缓存",
+          grade: "L-A",
+          status: "pass",
+          summary: "单模型延迟/吞吐已实测",
+          detail: perfDetail,
+          probedAt: g5ProbedAt,
+          ttlHours: GATE5_PERF_TTL_HOURS,
+          expired: false,
+        };
+  } else if (medianMs != null && (uptime30d ?? 0) >= 95) {
+    gate5 = {
+      gate: 5,
+      key: "perf",
+      label: "速度/缓存",
+      grade: "L-B",
+      status: "warn",
+      summary: "仅站级探活，单模型延迟/真缓存未实测",
+      detail: `站级中位延迟 ${Math.round(medianMs)}ms · 30日在线率 ${Math.round((uptime30d ?? 0) * 10) / 10}%`,
+      probedAt: fetchedAt,
+      ttlHours: GATE5_PERF_TTL_HOURS,
+      expired: false,
+    };
+  } else {
+    gate5 = {
+      gate: 5,
+      key: "perf",
+      label: "速度/缓存",
+      grade: "L-D",
+      status: "unknown",
+      summary: "单模型延迟与真缓存未实测",
+      detail: null,
+      probedAt: fetchedAt,
+      ttlHours: GATE5_PERF_TTL_HOURS,
+      expired: false,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Gate 6: Registration Friction & Trial Entry Threshold (TTL 168h / 7d)
+  // -------------------------------------------------------------------------
+  const registrationEnabled = ev?.registrationEnabled ?? null;
+  const emailVerify = ev?.emailVerify ?? null;
+  const turnstile = ev?.turnstile ?? null;
+  const payMethods = ev?.payMethods ? [...ev.payMethods] : [];
+
+  let trialGrade: TrialGrade = ev?.trialGrade ?? "UNKNOWN";
+  if (trialGrade === "UNKNOWN") {
+    if (hasFree) {
+      trialGrade = "FREE";
+    } else if (minTopupCny != null) {
+      if (minTopupCny <= 10) trialGrade = "LOW_ENTRY";
+      else if (minTopupCny <= 50) trialGrade = "MID_ENTRY";
+      else trialGrade = "HIGH_ENTRY";
+    }
+  }
+
+  const trialProbedAt = ev?.enrichedAt ?? fetchedAt;
+  const trialDetail = buildTrialDetail(registrationEnabled, emailVerify, turnstile, payMethods);
+  let gate6: GateStatusItem;
+
+  if (registrationEnabled === false) {
+    const g6Expired = isTimestampExpired(trialProbedAt, GATE6_TRIAL_TTL_HOURS, nowMs);
+    gate6 = {
+      gate: 6,
+      key: "trial",
+      label: "试用",
+      grade: g6Expired ? "L-D" : "L-B",
+      status: "fail",
+      summary: g6Expired ? "站点已暂停注册（检测已过7天保鲜期）" : "站点已暂停注册",
+      detail: trialDetail,
+      probedAt: trialProbedAt,
+      ttlHours: GATE6_TRIAL_TTL_HOURS,
+      expired: g6Expired,
+    };
+  } else if (trialGrade === "UNKNOWN") {
+    gate6 = {
+      gate: 6,
+      key: "trial",
+      label: "试用",
+      grade: "L-D",
+      status: "unknown",
+      summary: "起充门槛与注册条件未明",
+      detail: trialDetail,
+      probedAt: trialProbedAt,
+      ttlHours: GATE6_TRIAL_TTL_HOURS,
+      expired: false,
+    };
+  } else {
+    const g6Expired = isTimestampExpired(trialProbedAt, GATE6_TRIAL_TTL_HOURS, nowMs);
+    if (g6Expired) {
+      gate6 = {
+        gate: 6,
+        key: "trial",
+        label: "试用",
+        grade: "L-D",
+        status: "unknown",
+        summary: "起充门槛信息已过7天保鲜期，待复检",
+        detail: trialDetail,
+        probedAt: trialProbedAt,
+        ttlHours: GATE6_TRIAL_TTL_HOURS,
+        expired: true,
+      };
+    } else {
+      switch (trialGrade) {
+        case "FREE":
+          gate6 = {
+            gate: 6,
+            key: "trial",
+            label: "试用",
+            grade: "L-B",
+            status: "pass",
+            summary: "支持免费试用/赠送体验额度",
+            detail: trialDetail,
+            probedAt: trialProbedAt,
+            ttlHours: GATE6_TRIAL_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "LOW_ENTRY":
+          gate6 = {
+            gate: 6,
+            key: "trial",
+            label: "试用",
+            grade: "L-B",
+            status: "pass",
+            summary: minTopupCny != null ? `低起充门槛（¥${minTopupCny} ≤ ¥10）` : "低起充门槛（≤¥10）",
+            detail: trialDetail,
+            probedAt: trialProbedAt,
+            ttlHours: GATE6_TRIAL_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "CARD_KEY":
+          gate6 = {
+            gate: 6,
+            key: "trial",
+            label: "试用",
+            grade: "L-B",
+            status: "warn",
+            summary: "支持发卡/兑换码小额试水",
+            detail: trialDetail,
+            probedAt: trialProbedAt,
+            ttlHours: GATE6_TRIAL_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "MID_ENTRY":
+          gate6 = {
+            gate: 6,
+            key: "trial",
+            label: "试用",
+            grade: "L-B",
+            status: "warn",
+            summary: minTopupCny != null ? `中等起充门槛（¥${minTopupCny}）` : "中等起充门槛（¥10–¥50）",
+            detail: trialDetail,
+            probedAt: trialProbedAt,
+            ttlHours: GATE6_TRIAL_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "HIGH_ENTRY":
+          gate6 = {
+            gate: 6,
+            key: "trial",
+            label: "试用",
+            grade: "L-B",
+            status: "fail",
+            summary: minTopupCny != null ? `高起充门槛（¥${minTopupCny}）` : "高起充门槛（>¥50）",
+            detail: trialDetail,
+            probedAt: trialProbedAt,
+            ttlHours: GATE6_TRIAL_TTL_HOURS,
+            expired: false,
+          };
+          break;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Gate 7: Customer Support & Community Observability (TTL 336h / 14d)
+  // -------------------------------------------------------------------------
+  const supportProbedAt = ev?.enrichedAt ?? fetchedAt;
+  const supportSummary = ev?.supportSummary ?? null;
+  let supportGrade: SupportGrade;
+  let gate7: GateStatusItem;
+
+  if (ev?.supportGrade != null) {
+    supportGrade = ev.supportGrade;
+    const g7Expired = isTimestampExpired(supportProbedAt, GATE7_SUPPORT_TTL_HOURS, nowMs);
+    if (g7Expired) {
+      gate7 = {
+        gate: 7,
+        key: "support",
+        label: "售后",
+        grade: "L-D",
+        status: supportGrade === "NONE" ? "fail" : "warn",
+        summary: "售后/社群信息已过14天保鲜期，待复核",
+        detail: supportSummary,
+        probedAt: supportProbedAt,
+        ttlHours: GATE7_SUPPORT_TTL_HOURS,
+        expired: true,
+      };
+    } else {
+      switch (supportGrade) {
+        case "FULL":
+          gate7 = {
+            gate: 7,
+            key: "support",
+            label: "售后",
+            grade: "L-B",
+            status: "pass",
+            summary: supportSummary || "客服群 · 文档 · 状态页齐全",
+            detail: supportSummary,
+            probedAt: supportProbedAt,
+            ttlHours: GATE7_SUPPORT_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "BASIC":
+          gate7 = {
+            gate: 7,
+            key: "support",
+            label: "售后",
+            grade: "L-B",
+            status: "pass",
+            summary: supportSummary || "已检测到人工客服/交流群",
+            detail: supportSummary,
+            probedAt: supportProbedAt,
+            ttlHours: GATE7_SUPPORT_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "DOCS_ONLY":
+          gate7 = {
+            gate: 7,
+            key: "support",
+            label: "售后",
+            grade: "L-C",
+            status: "warn",
+            summary: supportSummary || "仅公开文档/公告（无人工客服）",
+            detail: supportSummary,
+            probedAt: supportProbedAt,
+            ttlHours: GATE7_SUPPORT_TTL_HOURS,
+            expired: false,
+          };
+          break;
+        case "NONE":
+          gate7 = {
+            gate: 7,
+            key: "support",
+            label: "售后",
+            grade: "L-B",
+            status: "fail",
+            summary: "三无站点（无群无客服无文档）",
+            detail: supportSummary,
+            probedAt: supportProbedAt,
+            ttlHours: GATE7_SUPPORT_TTL_HOURS,
+            expired: false,
+          };
+          break;
+      }
+    }
+  } else {
+    // Legacy schema-1 tuple or missing station enrichment record
+    supportGrade = "NONE";
+    gate7 = {
+      gate: 7,
+      key: "support",
+      label: "售后",
+      grade: "L-D",
+      status: "unknown",
+      summary: "售后/社群信息暂未采集",
+      detail: null,
+      probedAt: supportProbedAt,
+      ttlHours: GATE7_SUPPORT_TTL_HOURS,
+      expired: false,
+    };
+  }
+
+  const gates: GateStatusItem[] = [gate1, gate2, gate3, gate4, gate5, gate6, gate7];
+  const passCount = gates.filter((g) => g.status === "pass").length;
+  const failCount = gates.filter((g) => g.status === "fail").length;
+  const anyExpired = gates.some((g) => g.expired);
+
+  const strictVerified =
+    !anyExpired &&
+    (gate1.grade === "L-A" || gate1.grade === "L-B") &&
+    gate1.status !== "fail" &&
+    gate2.grade === "L-A" &&
+    (gate3.grade === "L-A" || gate3.grade === "L-B") &&
+    gate5.grade === "L-A" &&
+    (supportGrade === "FULL" || supportGrade === "BASIC");
+
+  return {
+    gate1Policy,
+    gate1Detail: rawG1Detail,
+    rateGrade,
+    rateFlag,
+    rateExtracted,
+    supportGrade,
+    supportSummary,
+    trialGrade,
+    registrationEnabled,
+    emailVerify,
+    turnstile,
+    payMethods,
+    hasStatusPage,
+    statusPageUrl,
+    strictVerified,
+    passCount,
+    failCount,
+    gates,
+  };
+}
+
+/**
+ * Computes a station-level 7-Gate Passport for `GET /api/v1/sites/:domain`.
+ * Uses the freshest passing verification (if any) for Gates 2 & 5, otherwise falls back
+ * to flagship model listings and station health telemetry. Strictly neutral.
+ */
+export function evaluateStationPassport(input: {
+  verifLevel: string;
+  verifications?: readonly CurationVerifRecord[] | null;
+  primaryModelSlug?: string | null;
+  hasModelListing?: boolean;
+  uptime30d: number | null;
+  medianMs: number | null;
+  hbStrip: string;
+  hasFree: boolean;
+  topupPrice: number | null;
+  verifCacheRate?: number | null;
+  fetchedAt?: string | null;
+  evidenceStation?: EvidenceStationRecord | null;
+  nowMs?: number;
+}): SevenGatePassport {
+  const sortedVerifs =
+    input.verifications && input.verifications.length > 0
+      ? [...input.verifications].sort((a, b) => (b.verifiedAt || "").localeCompare(a.verifiedAt || ""))
+      : [];
+  const bestPassing = sortedVerifs.find((v) => !isDisqualifiedVerdict(v.verdict) && normalizeModelId(v.modelSlug));
+  const targetModelSlug = bestPassing?.modelSlug ?? input.primaryModelSlug ?? "";
+
+  return computeSevenGatePassport({
+    modelSlug: targetModelSlug,
+    canonical: targetModelSlug,
+    verifLevel: input.verifLevel,
+    verifications: sortedVerifs,
+    rawModelName: bestPassing?.modelSlug ?? null,
+    hasModelListing: Boolean(input.hasModelListing),
+    uptime30d: input.uptime30d,
+    medianMs: input.medianMs,
+    hbStrip: input.hbStrip,
+    verifCacheRate: input.verifCacheRate ?? null,
+    topupPrice: input.topupPrice,
+    minTopupCny: input.evidenceStation?.minTopupCny ?? null,
+    hasFree: input.hasFree,
+    fetchedAt: input.evidenceStation?.fetchedAt ?? input.fetchedAt ?? null,
+    evidenceStation: input.evidenceStation ?? null,
+    nowMs: input.nowMs,
+  });
+}
+
 /**
  * Pure, strictly neutral row curation evaluator.
  * Produces `(site x model)` verification status, trial threshold badge,
- * honest 24h activity state, raw model alias mismatch check, and 3-tier curation with Chinese reasons.
+ * honest 24h activity state, raw model alias mismatch check, 7-Gate Passport,
+ * and 3-tier curation with transparent Chinese reasons.
  */
 export function evaluateRowCuration(input: RowCurationInput): RowCurationResult {
   const modelSlug = (input.modelSlug || "").trim();
@@ -406,10 +1579,9 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   const modelVerif = evaluateModelVerif(modelSlug, canonical, vl, input.verifications);
 
   // 2. Min top-up threshold & trial badge
-  const minTopupCny =
-    typeof input.minTopupCny === "number" && Number.isFinite(input.minTopupCny) && input.minTopupCny >= 0
-      ? input.minTopupCny
-      : null;
+  const rawMinTopup =
+    input.minTopupCny !== undefined ? input.minTopupCny : (input.evidenceStation?.minTopupCny ?? null);
+  const minTopupCny = sanitizeNonNegNumber(rawMinTopup);
 
   let trialBadge: TrialBadge = "unknown";
   if (input.hasFree) {
@@ -421,19 +1593,10 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   }
 
   // 3. Honest 24h activity status (never fabricate "active" for L0 scrape-only rows)
-  let activity24h: Activity24h = "unknown";
-  if (modelVerif.uptime24h === 0) {
-    activity24h = "idle_24h";
-  } else if (
-    (modelVerif.level === "model_verified" && (modelVerif.uptime24h == null || modelVerif.uptime24h > 0)) ||
-    (uptime30d != null && uptime30d >= 95 && hasRecentAliveTick(input.hbStrip) && vl !== "L0" && vl !== "L2!")
-  ) {
-    activity24h = "active";
-  }
+  const activity24h = evaluateActivity24h(modelVerif, uptime30d, input.hbStrip, vl);
 
   // 4. Raw model name, alias mismatch, default group availability, protocols, fetchedAt
-  const rawModelName =
-    typeof input.rawModelName === "string" && input.rawModelName.trim() ? input.rawModelName.trim() : null;
+  const rawModelName = cleanString(input.rawModelName);
   const rawModelAliasMismatch = Boolean(
     rawModelName &&
       rawModelName.toLowerCase() !== modelSlug.toLowerCase() &&
@@ -450,10 +1613,35 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   const protocols = Array.isArray(input.protocols)
     ? input.protocols.map((p) => String(p || "").trim()).filter(Boolean)
     : [];
-  const fetchedAt =
-    typeof input.fetchedAt === "string" && input.fetchedAt.trim() ? input.fetchedAt.trim() : null;
+  const fetchedAt = cleanString(input.fetchedAt) ?? cleanString(input.evidenceStation?.fetchedAt);
 
-  // 5. Three-tier curation & transparent Chinese reasons
+  // 5. 7-Gate Deterministic Passport
+  const passport = computeSevenGatePassport({
+    modelSlug,
+    canonical,
+    verifLevel: vl,
+    modelVerif,
+    rawModelName,
+    defaultGroupAvailable,
+    hasModelListing: true,
+    uptime30d,
+    medianMs,
+    hbStrip: input.hbStrip,
+    activity24h,
+    verifCacheRate: input.verifCacheRate ?? null,
+    topupPrice: input.topupPrice ?? null,
+    minTopupCny,
+    hasFree: input.hasFree,
+    fetchedAt,
+    evidenceStation: input.evidenceStation ?? null,
+    nowMs: input.nowMs,
+  });
+
+  const gate7 = passport.gates[6];
+  const isAuditedNoSupport = passport.supportGrade === "NONE" && gate7?.status === "fail";
+  const hasRateInput = input.evidenceStation?.rateFlag != null || input.topupPrice !== undefined;
+
+  // 6. Three-tier curation & transparent Chinese reasons (Opus 7-Gate Tier Rules)
   const cautionReasons: string[] = [];
   if (input.priceZone === "extreme-low-risk") {
     cautionReasons.push("报价处于极低价风险带（低于中位价 15%），建议先小额实测");
@@ -466,6 +1654,15 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   }
   if (activity24h === "idle_24h") {
     cautionReasons.push("近 24h 实测可用率为 0%，疑似近期无响应");
+  }
+  if (isAuditedNoSupport) {
+    cautionReasons.push("三无站点（无群/无客服/无文档），售后缺失风险高");
+  }
+  if (passport.rateFlag === "SUSPECTED_DEFAULT_73") {
+    cautionReasons.push("充值系数疑似出厂默认 7.3（1:1 站忘改），拒绝误导折算人民币");
+  }
+  if (passport.registrationEnabled === false) {
+    cautionReasons.push("站点当前已暂停新用户注册");
   }
 
   if (cautionReasons.length > 0) {
@@ -484,6 +1681,7 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
       defaultGroupAvailable,
       protocols,
       fetchedAt,
+      passport,
     };
   }
 
@@ -493,8 +1691,9 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   const passesUptimeGate = (uptime30d ?? 0) >= 95;
   const passesTopupGate = minTopupCny == null || minTopupCny <= 10 || input.hasFree;
   const passesNonFreeGate = input.priceZone !== "free";
+  const passesRateGate = !hasRateInput || passport.rateGrade !== "L-D";
 
-  if (passesVerificationGate && passesUptimeGate && passesTopupGate && passesNonFreeGate) {
+  if (passesVerificationGate && passesUptimeGate && passesTopupGate && passesNonFreeGate && passesRateGate) {
     const verifiedReasons: string[] = [];
     if (modelVerif.level === "model_verified") {
       verifiedReasons.push("该模型已通过独立真伪与可用性实测");
@@ -525,6 +1724,7 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
       defaultGroupAvailable,
       protocols,
       fetchedAt,
+      passport,
     };
   }
 
@@ -536,6 +1736,9 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
     } else {
       indexedReasons.push("仅爬取报价，该模型尚未单独实测");
     }
+  }
+  if (!passesRateGate) {
+    indexedReasons.push("充值汇率未核实（L-D），暂不纳入严选池");
   }
   if (activity24h === "unknown") {
     indexedReasons.push("近 24h 调用活跃度未验证");
@@ -568,5 +1771,6 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
     defaultGroupAvailable,
     protocols,
     fetchedAt,
+    passport,
   };
 }

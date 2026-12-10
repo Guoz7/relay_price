@@ -108,6 +108,10 @@ export interface MarketQueryParams {
   onlyClean?: boolean;
   onlyCache?: boolean;
   onlyClaudeCode?: boolean;
+  onlyVerifiedRate?: boolean;
+  onlyHasSupport?: boolean;
+  onlyLowTrial?: boolean;
+  onlyModelVerified?: boolean;
   dedup?: boolean;
   q?: string;
   page?: number;
@@ -138,6 +142,10 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
   if (p.onlyClean) qs.set("onlyClean", "1");
   if (p.onlyCache) qs.set("onlyCache", "1");
   if (p.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
+  if (p.onlyVerifiedRate) qs.set("onlyVerifiedRate", "1");
+  if (p.onlyHasSupport) qs.set("onlyHasSupport", "1");
+  if (p.onlyLowTrial) qs.set("onlyLowTrial", "1");
+  if (p.onlyModelVerified) qs.set("onlyModelVerified", "1");
   if (p.dedup === false) qs.set("dedup", "0");
   if (p.q) qs.set("q", p.q);
   qs.set("page", String(p.page || 1));

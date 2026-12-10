@@ -6,6 +6,7 @@ import {
   savingsPct,
   type PartnerTier,
   type PriceZone,
+  type SevenGatePassport,
 } from "@relay/shared";
 import type { Env } from "../env.js";
 import { encodeSiteToken, maskDomain } from "./shield.js";
@@ -24,10 +25,14 @@ import { computeValueScore } from "./value.js";
 import {
   buildCurationSummary,
   evaluateRowCuration,
+  evaluateStationPassport,
+  hasAnyVetoFilter,
   loadEvidenceModel,
   loadEvidenceStations,
   matchesCurationTierFilter,
+  matchesVetoFilters,
   normalizeCurationTierParam,
+  parseVetoFilters,
   resetCurationCacheForTests,
   verifTuplesToRecords,
   type RowCurationResult,
@@ -476,7 +481,43 @@ function parseOptNum(v: string | undefined): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup", "speed", "traffic"]);
+const MARKET_LOWER_BETTER = new Set(["price", "cheapest", "input", "output", "cache", "topup", "speed", "traffic"]);
+
+function sanitizeGate1DetailForPublic(detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  const trimmed = detail.trim();
+  if (!trimmed) return null;
+  const redirMatch = /^重定向至\s+([^\s/]+)(.*)$/.exec(trimmed);
+  if (redirMatch && redirMatch[1]) {
+    const host = redirMatch[1].replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+    return `重定向至 ${maskDomain(host)}`;
+  }
+  if (/https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/https?:\/\/([^\s/]+)/gi, (_m, host: string) => `https://${maskDomain(host)}`);
+  }
+  return trimmed;
+}
+
+/**
+ * Scrubs raw URLs / redirect hostnames from a 7-Gate Passport before public API emission
+ * while preserving `hasStatusPage` and every grade/status/summary field.
+ */
+export function sanitizePassportForPublic(passport: SevenGatePassport): SevenGatePassport {
+  const safeGate1Detail = sanitizeGate1DetailForPublic(passport.gate1Detail);
+  return {
+    ...passport,
+    gate1Detail: safeGate1Detail,
+    statusPageUrl: null,
+    gates: passport.gates.map((g) =>
+      g.gate === 1
+        ? {
+            ...g,
+            detail: sanitizeGate1DetailForPublic(g.detail),
+          }
+        : g,
+    ),
+  };
+}
 
 export type MarketScene = "personal" | "production" | "enterprise" | "geek" | "all";
 
@@ -833,26 +874,31 @@ export async function queryMarketFromSnapshot(
 
   if (!activeFlagship) return null;
 
-  const [stations, mSnap, partnerMap, evidenceStations, evidenceModel] = await Promise.all([
+  const [stations, mSnap] = await Promise.all([
     loadStationsSnapshot(env),
     loadMarketQuotesSnapshot(env, activeFlagship.slug),
+  ]);
+  if (!stations || !mSnap) return null;
+
+  const [partnerMap, evidenceStations, evidenceModel] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
   ]);
-  if (!stations || !mSnap) return null;
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
   const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
   const activeMedianCny = activeFlagship.medianMonthlyCny;
 
-  const sort = (query.sort || "score").trim().toLowerCase();
+  const rawSort = (query.sort || "score").trim().toLowerCase();
+  const sort = rawSort === "cheapest" ? "price" : rawSort;
   const rawDir = (query.dir || "").trim().toLowerCase();
   const dir: "ASC" | "DESC" =
     rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
 
   const sceneApplied = normalizeMarketScene(query.scene);
   const activeTier = normalizeCurationTierParam(query.tier);
+  const vetoFilters = parseVetoFilters(query);
   const minUptime = parseOptNum(query.minUptime);
   const requiresInvoice = query.requiresInvoice === "1" || query.requiresInvoice === "true";
 
@@ -1110,7 +1156,7 @@ export async function queryMarketFromSnapshot(
   });
 
   const curatedAll: Array<{ cand: MarketCandidate; curation: RowCurationResult }> = sceneMatched.map((c) => {
-    const evSt = evidenceStations.byDomain.get(c.s.domainLower);
+    const evSt = evidenceStations.byDomain.get(c.s.domainLower) ?? null;
     const evMod = evidenceModel.get(c.s.domainLower);
     const rawVerifs = core.verifications?.[c.s.domain] ?? core.verifications?.[c.s.domainLower];
     const curation = evaluateRowCuration({
@@ -1123,22 +1169,47 @@ export async function queryMarketFromSnapshot(
       hbStrip: c.s.hbStrip,
       hasFree: c.s.hasFree,
       priceZone: c.priceZone,
-      minTopupCny: evSt?.[0] ?? null,
-      fetchedAt: evSt?.[1] ?? (c.s.fetchedAt || null),
+      topupPrice: c.s.topupPrice,
+      minTopupCny: evSt?.minTopupCny ?? null,
+      fetchedAt: evSt?.fetchedAt ?? (c.s.fetchedAt || null),
       rawModelName: evMod?.[0] ?? null,
       defaultGroupAvail: evMod?.[1] ?? null,
       protocols: evMod?.[2] ?? [],
+      verifCacheRate: c.s.verifCacheRate,
+      evidenceStation: evSt,
     });
     return { cand: c, curation };
   });
 
+  const vetoMatched = hasAnyVetoFilter(vetoFilters)
+    ? curatedAll.filter((x) =>
+        matchesVetoFilters(
+          {
+            passport: x.curation.passport,
+            hasFree: x.cand.s.hasFree,
+            modelVerif: x.curation.modelVerif,
+          },
+          vetoFilters,
+        ),
+      )
+    : curatedAll;
+
   const curationSummary = buildCurationSummary(
-    curatedAll.map((x) => x.curation),
+    vetoMatched.map((x) => x.curation),
     activeTier,
   );
 
-  const ranked = curatedAll.filter((x) => matchesCurationTierFilter(x.curation.curationTier, activeTier));
-  ranked.sort((a, b) => compareMarketCandidates(a.cand, b.cand, sort, dir));
+  const ranked = vetoMatched.filter((x) => matchesCurationTierFilter(x.curation.curationTier, activeTier));
+  const isPriceAsc =
+    (sort === "price" || sort === "input" || sort === "output" || sort === "cache") && dir === "ASC";
+  ranked.sort((a, b) => {
+    if (isPriceAsc) {
+      const aLd = a.curation.passport.rateGrade === "L-D" ? 1 : 0;
+      const bLd = b.curation.passport.rateGrade === "L-D" ? 1 : 0;
+      if (aLd !== bLd) return aLd - bLd;
+    }
+    return compareMarketCandidates(a.cand, b.cand, sort, dir);
+  });
 
   const total = ranked.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -1263,6 +1334,7 @@ export async function queryMarketFromSnapshot(
           activity24h: curation.activity24h,
           curationTier: curation.curationTier,
           curationReasons: curation.curationReasons,
+          passport: sanitizePassportForPublic(curation.passport),
           cacheCoverage: r.s.cacheCoverage,
           mirrorCount: dedup ? r.mirrorCount : 1,
           mirrorDomains: [] as string[],
@@ -2520,10 +2592,11 @@ export async function querySiteDetailFromSnapshot(
   domain: string,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, partnerMap] = await Promise.all([
+  const [core, stations, partnerMap, evidenceStations] = await Promise.all([
     loadCoreSnapshot(env),
     loadStationsSnapshot(env),
     loadPartnerRegistry(env),
+    loadEvidenceStations(env),
   ]);
   if (!core || !stations) return null;
   const st = stations.byDomain.get(domain.toLowerCase());
@@ -2617,7 +2690,8 @@ export async function querySiteDetailFromSnapshot(
     }
   }
 
-  const verifs = (core.verifications[st.domain] ?? []).map((v) => ({
+  const rawVerifTuples = core.verifications?.[st.domain] ?? core.verifications?.[st.domainLower] ?? [];
+  const verifs = rawVerifTuples.map((v) => ({
     tier: v[0],
     verdict: v[1],
     modelSlug: v[2],
@@ -2640,6 +2714,23 @@ export async function querySiteDetailFromSnapshot(
     callIsFree: fallbackCallIsFree,
   });
   const primaryModelSlug = flagshipQuotes[0]?.modelSlug ?? null;
+  const evSt = evidenceStations.byDomain.get(st.domainLower) ?? null;
+  const passport = sanitizePassportForPublic(
+    evaluateStationPassport({
+      verifLevel: st.verifLevel,
+      verifications: verifTuplesToRecords(rawVerifTuples),
+      primaryModelSlug,
+      hasModelListing: flagshipQuotes.length > 0 || st.modelCount > 0,
+      uptime30d: st.uptime30d,
+      medianMs: st.medianMs,
+      hbStrip: st.hbStrip,
+      hasFree: st.hasFree,
+      topupPrice: st.topupPrice,
+      verifCacheRate: st.verifCacheRate,
+      fetchedAt: st.fetchedAt,
+      evidenceStation: evSt,
+    }),
+  );
   const [siteToken, steadyAlternatives] = await Promise.all([
     encodeSiteToken(st.domain, env),
     buildSteadyAlternatives(env, st.domain, primaryModelSlug, shieldCtx, partnerMap),
@@ -2700,6 +2791,7 @@ export async function querySiteDetailFromSnapshot(
     verifications: verifs,
     recentHealthDays: [],
     reviewSummary: { count: st.reviewCount, avg: st.reviewAvg },
+    passport,
   };
 }
 

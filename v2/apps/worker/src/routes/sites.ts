@@ -23,8 +23,14 @@ import {
   querySiteHistoryFromSnapshot,
   querySiteQuotesFromSnapshot,
   resolveStationGovernanceMeta,
+  sanitizePassportForPublic,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
+import {
+  evaluateStationPassport,
+  loadEvidenceStations,
+  type CurationVerifRecord,
+} from "../lib/curation.js";
 import {
   getGlobalShieldedDomains,
   isDomainGloballyShielded,
@@ -143,7 +149,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
       }
 
-    const [flagshipQuotes, verifsRes, healthDays, reviewAgg, partnerMap, coreSnap] = await Promise.all([
+    const [flagshipQuotes, verifsRes, healthDays, reviewAgg, partnerMap, coreSnap, evidenceStations] = await Promise.all([
       db
         .prepare(
           `SELECT q.model_slug, m.canonical, m.display_name, m.median_monthly_cny, q.group_name,
@@ -206,6 +212,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .first<{ cnt: number; avg_rating: number | null }>(),
       loadPartnerRegistry(c.env),
       loadCoreSnapshot(c.env),
+      loadEvidenceStations(c.env),
     ]);
 
     const resolvedFlagshipQuotes = (() => {
@@ -287,6 +294,33 @@ siteRoutes.get("/sites/:domain", async (c) => {
       { hasFree: st.has_free === 1 },
     );
     const primaryModelSlug = resolvedFlagshipQuotes[0]?.modelSlug ?? null;
+    const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    const verifRecords: CurationVerifRecord[] = (verifsRes.results ?? []).map((v) => ({
+      modelSlug: v.model_slug,
+      tier: v.tier,
+      verdict: v.verdict,
+      verifiedAt: v.verified_at,
+      ttftMs: v.ttft_ms,
+      tps: v.tps,
+      uptime24h: v.uptime_24h,
+      sourceName: v.source_name,
+    }));
+    const passport = sanitizePassportForPublic(
+      evaluateStationPassport({
+        verifLevel: st.verif_level,
+        verifications: verifRecords,
+        primaryModelSlug,
+        hasModelListing: resolvedFlagshipQuotes.length > 0 || st.model_count > 0,
+        uptime30d: st.uptime_30d,
+        medianMs: st.median_ms,
+        hbStrip: st.hb_strip || "............",
+        hasFree: st.has_free === 1,
+        topupPrice: st.topup_price,
+        verifCacheRate: st.verif_cache_rate,
+        fetchedAt: st.fetched_at,
+        evidenceStation: evSt,
+      }),
+    );
 
     const [siteToken, steadyAlternatives] = await Promise.all([
       encodeSiteToken(st.domain, c.env),
@@ -392,6 +426,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         count: reviewAgg?.cnt ?? 0,
         avg: reviewAgg?.avg_rating != null ? Math.round(reviewAgg.avg_rating * 10) / 10 : null,
       },
+      passport,
     };
     } catch (err) {
       if (isD1QuotaError(err)) {

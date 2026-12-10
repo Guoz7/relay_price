@@ -11,7 +11,6 @@ import {
   ExternalLink,
   FileCheck2,
   FlaskConical,
-  Globe,
   Info,
   MessageSquare,
   RefreshCw,
@@ -56,6 +55,7 @@ import {
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
+import { SevenGateDetailCard, SmartGateActionButton } from "../components/SevenGateStrip";
 import { SiteCommunityTelemetryCard } from "../components/SiteCommunityTelemetryCard";
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
@@ -335,6 +335,7 @@ export function SiteDetailPage() {
     verifications,
     recentHealthDays,
     reviewSummary,
+    passport,
   } = detailQ.data;
   const siteId = station.siteToken || rawParam;
   const isStationMasked = Boolean(station.isDomainMasked || isMaskedDomain(station.domain));
@@ -804,6 +805,14 @@ export function SiteDetailPage() {
                   {station.topupNote && station.topupNote.includes("未改") ? " · 1:1 账面" : ""}）
                 </span>
               )}
+              {passport?.rateGrade === "L-D" && (
+                <span
+                  className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+                  title="充值系数未知或疑似出厂默认 7.3，拒绝误导折算人民币"
+                >
+                  汇率未核实
+                </span>
+              )}
               <span>· 快照更新 {formatRelativeTime(station.fetchedAt)}</span>
               {isStaleSnapshot ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
@@ -886,13 +895,15 @@ export function SiteDetailPage() {
 
         {/* Crisp Action Group (Equal-Weight Outbound + 10s Setup + Playground) */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => appStore.openMiniBrowser(siteId, station.name)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
-          >
-            <Globe className="h-3.5 w-3.5" /> 站内开窗登录
-          </button>
+          <SmartGateActionButton
+            passport={passport}
+            domain={effectiveDomain}
+            siteToken={station.siteToken}
+            name={station.name}
+            onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+            onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+            onOpenOutbound={() => void handleOutboundVisit("visit")}
+          />
           <Link
             href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/85 px-3 py-2 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white"
@@ -958,6 +969,9 @@ export function SiteDetailPage() {
           </div>
         </div>
       )}
+
+      {/* Prominent 7-Gate Deterministic Passport Card */}
+      {passport && <SevenGateDetailCard passport={passport} />}
 
       {/* Executive 2-Card Bento Row: Left = "稳不稳", Right = "便不便宜 & 怎么买" */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -1271,15 +1285,45 @@ export function SiteDetailPage() {
                         </td>
                         <td
                           className={`py-2 px-2 text-right font-extrabold whitespace-nowrap ${
-                            station.priceZone === "extreme-low-risk"
-                              ? "text-amber-700 dark:text-amber-400"
-                              : "text-slate-900 dark:text-slate-100"
+                            passport?.rateGrade === "L-D" && mon !== 0
+                              ? "text-slate-400 dark:text-slate-500"
+                              : passport?.rateGrade === "L-A" && mon !== 0
+                                ? "text-emerald-700 dark:text-emerald-400"
+                                : passport?.rateGrade === "L-B" && mon !== 0
+                                  ? "text-blue-700 dark:text-blue-400"
+                                  : passport?.rateGrade === "L-C" && mon !== 0
+                                    ? "text-slate-500 dark:text-slate-400"
+                                    : station.priceZone === "extreme-low-risk"
+                                      ? "text-amber-700 dark:text-amber-400"
+                                      : "text-slate-900 dark:text-slate-100"
                           }`}
+                          title={
+                            passport?.rateGrade === "L-D" && mon !== 0
+                              ? "充值系数未知或疑似出厂默认 7.3，拒绝误导折算人民币"
+                              : passport?.rateGrade === "L-A"
+                                ? "已核实实付汇率"
+                                : passport?.rateGrade === "L-B"
+                                  ? "公告/多源交叉确认汇率"
+                                  : passport?.rateGrade === "L-C"
+                                    ? "站点自报汇率，未实扣核实"
+                                    : undefined
+                          }
                         >
-                          {mon != null ? `≈${fmtMoney(mon)}/月` : "—"}
+                          {passport?.rateGrade === "L-D" && mon !== 0
+                            ? "—"
+                            : mon != null
+                              ? `${passport?.rateGrade === "L-A" ? "" : passport?.rateGrade === "L-C" ? "~" : "≈"}${fmtMoney(mon)}/月`
+                              : "—"}
                         </td>
-                        <td className="py-2 px-2 text-right text-slate-500 whitespace-nowrap">
-                          {fmtMoney(pi)} / {fmtMoney(po)}
+                        <td
+                          className="py-2 px-2 text-right text-slate-500 whitespace-nowrap"
+                          title={
+                            passport?.rateGrade === "L-D" && mon !== 0
+                              ? "充值系数未知或疑似出厂默认 7.3，拒绝误导折算人民币"
+                              : undefined
+                          }
+                        >
+                          {passport?.rateGrade === "L-D" && mon !== 0 ? "— / —" : `${fmtMoney(pi)} / ${fmtMoney(po)}`}
                         </td>
                         <td className="py-2 pl-2 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1">
@@ -1838,13 +1882,16 @@ export function SiteDetailPage() {
                 >
                   打开官网拿 Key <ExternalLink className="h-3 w-3" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => appStore.openMiniBrowser(siteId, station.name)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  站内开窗
-                </button>
+                <SmartGateActionButton
+                  passport={passport}
+                  domain={effectiveDomain}
+                  siteToken={station.siteToken}
+                  name={station.name}
+                  compact
+                  onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+                  onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+                  onOpenOutbound={() => void handleOutboundVisit("register")}
+                />
               </div>
             </div>
 

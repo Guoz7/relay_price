@@ -17,6 +17,7 @@ import {
   queryMarketFromSnapshot,
   queryMarketRowDetailFromSnapshot,
   resolveStationGovernanceMeta,
+  sanitizePassportForPublic,
   type PriceZoneCounts,
   type StationGovernanceMeta,
 } from "../lib/snapshot.js";
@@ -25,10 +26,13 @@ import { computeValueScore } from "../lib/value.js";
 import {
   buildCurationSummary,
   evaluateRowCuration,
+  hasAnyVetoFilter,
   loadEvidenceModel,
   loadEvidenceStations,
   matchesCurationTierFilter,
+  matchesVetoFilters,
   normalizeCurationTierParam,
+  parseVetoFilters,
   type CurationVerifRecord,
   type RowCurationResult,
 } from "../lib/curation.js";
@@ -320,7 +324,7 @@ export function dedupeRecentDeals(rows: RecentDealDbRow[]) {
 export function buildMarketOrderSql(sort: string, dir: "ASC" | "DESC", stAlias: string, qAlias: string): string {
   const warnRank = `CASE WHEN ${stAlias}.verif_level = 'L2!' THEN 2 WHEN COALESCE(${stAlias}.uptime_30d, 100) < 85 OR ${stAlias}.stability_score < 60 OR ${stAlias}.grade = 'D' THEN 1 ELSE 0 END`;
 
-  if (sort === "price") {
+  if (sort === "price" || sort === "cheapest") {
     const priceExpr = `COALESCE(${qAlias}.monthly_cny, ${qAlias}.call_cny)`;
     return `CASE WHEN ${priceExpr} IS NULL THEN 1 ELSE 0 END ASC, CASE WHEN ${qAlias}.monthly_cny IS NOT NULL THEN 0 ELSE 1 END ASC, ${priceExpr} ${dir}, ${warnRank} ASC, ${stAlias}.score DESC, ${stAlias}.domain ASC`;
   }
@@ -356,7 +360,7 @@ export function buildMarketOrderSql(sort: string, dir: "ASC" | "DESC", stAlias: 
   return `${warnRank} ASC, ${stAlias}.score ${dir}, COALESCE(${stAlias}.traffic_rank, 99999999) ASC, ${stAlias}.domain ASC`;
 }
 
-const MARKET_LOWER_BETTER = new Set(["price", "input", "output", "cache", "topup", "speed", "traffic"]);
+const MARKET_LOWER_BETTER = new Set(["price", "cheapest", "input", "output", "cache", "topup", "speed", "traffic"]);
 
 export const marketRoutes = new Hono<{ Bindings: Env }>();
 
@@ -457,13 +461,15 @@ marketRoutes.get("/market", async (c) => {
           medianMonthlyCny: null,
         };
 
-    const sort = (c.req.query("sort") || "score").trim().toLowerCase();
+    const rawSort = (c.req.query("sort") || "score").trim().toLowerCase();
+    const sort = rawSort === "cheapest" ? "price" : rawSort;
     const rawDir = (c.req.query("dir") || "").trim().toLowerCase();
     const dir: "ASC" | "DESC" =
       rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
 
     const sceneApplied = normalizeMarketScene(c.req.query("scene"));
     const activeTier = normalizeCurationTierParam(c.req.query("tier"));
+    const vetoFilters = parseVetoFilters(c.req.query());
     const minUptime = parseOptNum(c.req.query("minUptime"));
     const requiresInvoice = c.req.query("requiresInvoice") === "1" || c.req.query("requiresInvoice") === "true";
 
@@ -969,7 +975,7 @@ marketRoutes.get("/market", async (c) => {
 
     const curatedAll: Array<EnrichedD1Row & { curation: RowCurationResult }> = sceneFiltered.map((item) => {
       const dLow = (item.r.domain || "").trim().toLowerCase();
-      const evSt = evidenceStations.byDomain.get(dLow);
+      const evSt = evidenceStations.byDomain.get(dLow) ?? null;
       const evMod = evidenceModel.get(dLow);
       const curation = evaluateRowCuration({
         modelSlug: activeModel.slug || item.r.model_slug || "",
@@ -981,21 +987,37 @@ marketRoutes.get("/market", async (c) => {
         hbStrip: item.r.hb_strip || "............",
         hasFree: item.r.has_free === 1,
         priceZone: item.priceZone,
-        minTopupCny: evSt?.[0] ?? null,
-        fetchedAt: evSt?.[1] ?? item.r.fetched_at ?? null,
+        topupPrice: item.r.topup_price,
+        minTopupCny: evSt?.minTopupCny ?? null,
+        fetchedAt: evSt?.fetchedAt ?? item.r.fetched_at ?? null,
         rawModelName: evMod?.[0] ?? null,
         defaultGroupAvail: evMod?.[1] ?? null,
         protocols: evMod?.[2] ?? [],
+        verifCacheRate: item.r.verif_cache_rate,
+        evidenceStation: evSt,
       });
       return { ...item, curation };
     });
 
+    const vetoFiltered = hasAnyVetoFilter(vetoFilters)
+      ? curatedAll.filter((x) =>
+          matchesVetoFilters(
+            {
+              passport: x.curation.passport,
+              hasFree: x.r.has_free === 1,
+              modelVerif: x.curation.modelVerif,
+            },
+            vetoFilters,
+          ),
+        )
+      : curatedAll;
+
     const curationSummary = buildCurationSummary(
-      curatedAll.map((x) => x.curation),
+      vetoFiltered.map((x) => x.curation),
       activeTier,
     );
 
-    const tierFiltered = curatedAll.filter((x) =>
+    const tierFiltered = vetoFiltered.filter((x) =>
       matchesCurationTierFilter(x.curation.curationTier, activeTier),
     );
 
@@ -1014,12 +1036,37 @@ marketRoutes.get("/market", async (c) => {
         }
         return b.r.score - a.r.score || a.r.domain.localeCompare(b.r.domain);
       });
+    } else if (
+      (sort === "price" || sort === "input" || sort === "output" || sort === "cache") &&
+      dir === "ASC"
+    ) {
+      // Push L-D rate rows (suspected default 7.3 / null rate / expired rate) after verified/claimed rows
+      const pickPrice = (r: MarketJoinRow): number | null => {
+        if (sort === "input") return r.input_cny;
+        if (sort === "output") return r.output_cny;
+        if (sort === "cache") return r.cache_cny;
+        return r.monthly_cny ?? r.call_cny;
+      };
+      tierFiltered.sort((a, b) => {
+        const aLd = a.curation.passport.rateGrade === "L-D" ? 1 : 0;
+        const bLd = b.curation.passport.rateGrade === "L-D" ? 1 : 0;
+        if (aLd !== bLd) return aLd - bLd;
+        const ap = pickPrice(a.r);
+        const bp = pickPrice(b.r);
+        if ((ap == null) !== (bp == null)) return ap == null ? 1 : -1;
+        if (sort === "price" && (a.r.monthly_cny != null) !== (b.r.monthly_cny != null)) {
+          return a.r.monthly_cny != null ? -1 : 1;
+        }
+        if (ap != null && bp != null && ap !== bp) return ap - bp;
+        return 0;
+      });
     }
 
     const total =
       !shieldCtx.active &&
       sceneApplied === "all" &&
       activeTier === "all" &&
+      !hasAnyVetoFilter(vetoFilters) &&
       minUptime === null &&
       !requiresInvoice &&
       (rowsRes.results ?? []).length >= 2000
@@ -1080,6 +1127,7 @@ marketRoutes.get("/market", async (c) => {
           activity24h: curation.activity24h,
           curationTier: curation.curationTier,
           curationReasons: curation.curationReasons,
+          passport: sanitizePassportForPublic(curation.passport),
           cacheCoverage: r.cache_coverage,
           mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
           mirrorDomains: [] as string[],
