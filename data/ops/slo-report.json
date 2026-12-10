@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-10T12:12:27Z",
+  "generated_at": "2026-12-10T16:29:36Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -9,14 +9,14 @@
   },
   "slos": {
     "gate1_iframe_coverage_t01": {
-      "value": 8.7,
+      "value": 100.0,
       "unit": "%",
       "target": ">= 90%",
-      "status": "breach",
-      "numerator": 87,
+      "status": "pass",
+      "numerator": 1000,
       "denominator": 1000,
-      "t0_pct": 27.33,
-      "t0_hit": 41
+      "t0_pct": 100.0,
+      "t0_hit": 150
     },
     "gate3_rate_verified_coverage_t01": {
       "value": 26.4,
