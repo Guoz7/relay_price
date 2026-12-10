@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T10:24:03+00:00",
+  "generated_at": "2026-12-10T11:15:16+00:00",
   "passed": true,
   "resnap_domains": [
     "1xm.ai",
@@ -91,7 +91,7 @@
       "domain": "aicod.uk",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：疑似降智/缩水 · 24h 可用率 60.9% · 首字 4.8s · 56 tok/s · 7d 智商 0/6 · 真缓存命中 93%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：疑似降智/缩水 · 24h 可用率 94.7% · 首字 4.2s · 47 tok/s · 7d 智商 0/7 · 真缓存命中 0%"
     },
     {
       "domain": "aicodemirror.com",
@@ -247,7 +247,7 @@
       "domain": "buddycode.cloud",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 10.9s · 96 tok/s · 7d 智商 0/7 · 真缓存命中 93%"
+      "summary": "AIAPIPK 盲测（DeepSeek-V4.1-Flash-1017）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 6.1s · 266 tok/s · 7d 智商 0/7 · 真缓存命中 91%"
     },
     {
       "domain": "cheapai.info",
@@ -325,7 +325,7 @@
       "domain": "directapi.cn",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 5.0s · 47 tok/s · 7d 智商 2/4 · 真缓存命中 97%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 16.0s · 50 tok/s · 7d 智商 2/4 · 真缓存命中 97%"
     },
     {
       "domain": "duckcoding.com",
@@ -451,7 +451,7 @@
       "domain": "lingqu.io",
       "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 2.9s · 92 tok/s · 7d 智商 2/5 · 真缓存命中 94%"
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.4s · 109 tok/s · 7d 智商 2/6 · 真缓存命中 94%"
     },
     {
       "domain": "menghuan.si",
@@ -511,7 +511,7 @@
       "domain": "openqiao.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 90.0% · 首字 5.8s · 49 tok/s · 7d 智商 5/7 · 真缓存命中 42%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 94.7% · 首字 16.8s · 75 tok/s · 7d 智商 5/7 · 真缓存命中 42%"
     },
     {
       "domain": "packyapi.com",
@@ -565,7 +565,7 @@
       "domain": "tokendos.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 18.4s · 86 tok/s · 7d 智商 1/1 · 真缓存命中 81%"
+      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 6.6s · 89 tok/s · 7d 智商 2/2 · 真缓存命中 27%"
     },
     {
       "domain": "tokenshop.dev",
