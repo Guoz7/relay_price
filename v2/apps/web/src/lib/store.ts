@@ -951,12 +951,12 @@ export const appStore = {
     emit();
   },
   openKeyTester(domain: string, name: string, baseUrl?: string) {
-    if (!state.authToken) {
+    const resolved = resolveSiteTargetSync(domain);
+    const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
+    if (!state.authToken && (resolved.needsReveal || !cleanBase)) {
       appStore.openAuthGate("登录后即可解锁站点地址并一键测 Key 验真", "register");
       return;
     }
-    const resolved = resolveSiteTargetSync(domain);
-    const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
     const nextMap =
       !resolved.needsReveal && resolved.siteToken && !isOpaqueOrMaskedSiteId(resolved.domain)
         ? { ...state.siteTokenMap, [resolved.siteToken]: resolved.domain }
