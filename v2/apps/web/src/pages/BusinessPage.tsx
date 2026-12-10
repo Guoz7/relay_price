@@ -105,8 +105,8 @@ const CORE_NEEDS = [
   },
   {
     icon: Activity,
-    title: "主备通道不断线，赶工期不卡壳",
-    desc: "agentied.top 与 api.odys.work 两个自营端点可互为主备，并支持在站内与第三方认证站横向对照，减少单通道抖动对研发进度的拖累。",
+    title: "官方试运行通道透明可核对",
+    desc: "当前仅保留已实际跑通的官方试运行通道 agentied.top（DeepSeek 1:1 人民币按量），在本站有同源公开报价档案，可与第三方站点横向对照。",
   },
   {
     icon: Headset,
@@ -207,7 +207,7 @@ export function BusinessPage() {
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
               按月采购量分三档洽谈，解决 4 个刚需：
               <strong className="font-semibold text-slate-900 dark:text-white">
-                对公签约开票入账、一个统一账单管理全队用量、主备端点不断线、工作日内专人响应
+                对公签约开票入账、一个统一账单管理全队用量、公开价表透明可核对、工作日内专人响应
               </strong>
               。规范对公签约，收款与开票三流一致，具体开票主体与含税报价表以正式书面协议为准，不虚构固定赔付承诺。
             </p>
@@ -547,9 +547,9 @@ export function BusinessPage() {
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span>
                       <strong className="font-semibold text-slate-900 dark:text-white">
-                        两个自营端点互为主备：
+                        官方试运行通道与第三方横向对照：
                       </strong>
-                      可同时配置 agentied.top 与 api.odys.work（并可搭配站内其他认证站），降低单一节点波动对团队交付的影响。
+                      当前仅保留已跑通的官方试运行通道 agentied.top（DeepSeek 1:1 人民币按量），也可搭配站内任意合规第三方站点灵活选型。
                     </span>
                   </li>
                 </ul>
@@ -590,10 +590,10 @@ export function BusinessPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              一、RelayPrice 自营 API 端点档案（排序标尺与第三方一致）
+              一、官方试运行通道档案（排序标尺与第三方一致）
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              统一账单可直接复用以下两个自营端点互为主备；承诺可公开复核，与第三方共享同一套排序标尺，不设身份特权。
+              当前仅保留已实际跑通的官方试运行通道 agentied.top（完整多档位自营体系尚未达到验收标准）；承诺可公开复核，与第三方共享同一套排序标尺，不设身份特权。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 print:hidden">
@@ -613,7 +613,7 @@ export function BusinessPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5">
           {SELF_OPERATED_PROFILES.map((profile) => {
             const directUrl = buildSelfOpUrl(`https://${profile.canonicalDomain}/`, "sla_selfop", {
               content: profile.canonicalDomain,
@@ -765,7 +765,7 @@ export function BusinessPage() {
               准备把团队分散报销收拢成一张对账单与发票？
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-              点击预约将自动附带您上方测算的档位、团队规模、月预算与模型组合；个人开发者无需对公开票，可直接看自营 API 或去实测广场对照。
+              点击预约将自动附带您上方测算的档位、团队规模、月预算与模型组合；个人开发者无需对公开票，可直接查看官方试运行通道或去实测广场对照。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -789,7 +789,7 @@ export function BusinessPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <KeyRound className="h-3.5 w-3.5" />
-              自营 API →
+              官方试运行 →
             </Link>
             <Link
               href="/governance"

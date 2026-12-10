@@ -13,7 +13,9 @@ import {
   queryModelDetailFromSnapshot,
   queryModelsFromSnapshot,
   querySearchFromSnapshot,
+  resolveStationGovernanceMeta,
 } from "../lib/snapshot.js";
+import { loadPartnerRegistry } from "../lib/partners.js";
 import {
   buildPublicShieldMeta,
   computeModelFloor,
@@ -266,9 +268,10 @@ modelRoutes.get("/models/:slug", async (c) => {
     const modelMedian = typeof modelObj.median_monthly_cny === "number" ? modelObj.median_monthly_cny : null;
     const modelSlugStr = typeof modelObj.slug === "string" ? modelObj.slug : slug;
     const modelCanonicalStr = typeof modelObj.canonical === "string" ? modelObj.canonical : modelSlugStr;
-    const [evidenceStations, evidenceModel] = await Promise.all([
+    const [evidenceStations, evidenceModel, mdPartnerMap] = await Promise.all([
       loadEvidenceStations(c.env),
       loadEvidenceModel(c.env, modelSlugStr),
+      loadPartnerRegistry(c.env),
     ]);
     let globalShield: GlobalShieldSets = {
       domains: new Set<string>(),
@@ -388,10 +391,15 @@ modelRoutes.get("/models/:slug", async (c) => {
     const maskedRows = await Promise.all(
       finalSlice.map(async ({ r, channelTags, modelGroups, dossier }) => {
         const realDom = String(r.domain || "");
+        // Display-only identity (row tint / badge). Resolved AFTER SQL ORDER BY + pagination, zero ranking boost.
+        const mdGov = resolveStationGovernanceMeta(realDom, mdPartnerMap);
         return {
           ...r,
           domain: maskDomain(realDom),
           siteToken: await encodeSiteToken(realDom, c.env),
+          isSelfOperated: mdGov.isSelfOperated,
+          isAffiliatePartner: mdGov.isAffiliatePartner,
+          partnerTier: mdGov.partnerTier,
           channelTags,
           modelGroups,
           dossier,

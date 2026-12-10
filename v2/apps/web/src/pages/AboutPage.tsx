@@ -218,14 +218,15 @@ export function AboutPage() {
 
       {/* Independence & Disclosure */}
       <section className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-6 dark:border-amber-900/50 dark:bg-amber-950/25">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">四、「平台 + 自营」利益披露与零优待独立性声明</h2>
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          四、「平台 + 官方试运行通道」利益披露与零优待独立性声明
+        </h2>
         <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-          本站（<code className="font-mono">agentied.work</code>）由 Agentied 团队维护，团队同时运营两家自营 API 服务：
-          <code className="font-mono">agentied.top</code>（Agentied API）与{" "}
-          <code className="font-mono">api.odys.work</code>（Odys API）。两家自营服务在全站强制展示「平台自营」徽章；站内商业推广位永久标明「推广 / 赞助」，返佣合作站透明标注「合作」。
+          本站（<code className="font-mono">agentied.work</code>）由 Agentied 团队维护，当前仅保留一个已跑通的官方试运行通道：
+          <code className="font-mono">agentied.top</code>（Agentied API，DeepSeek 1:1 人民币按量；完整多档位自营体系尚未达到验收标准）。该通道在全站强制展示「官方试运行」徽章；站内商业推广位永久标明「推广 / 赞助」，返佣合作站透明标注「合作伙伴」。
         </p>
         <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-          <strong>零优待原则</strong>：自营站与所有合作或非合作第三方站点执行完全相同的公开抓取、探活脚本、超时阈值、分层封顶、否决与综合性价比公式（0% 自营身份加分），且竞争性低价本身不构成屏蔽理由。
+          <strong>零优待原则</strong>：官方试运行通道与所有认证、合作或普通第三方站点执行完全相同的公开抓取、探活脚本、超时阈值、分层封顶、否决与综合性价比公式（0% 身份加分），且竞争性低价本身不构成屏蔽理由。
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
           <Link

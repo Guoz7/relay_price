@@ -55,10 +55,10 @@ const FOUR_IRON_LAWS: Array<{
   {
     num: "铁律 2",
     benchmark: "学 Costco",
-    title: "自营 API 计费透明明示「上游裸价 → 站内一口价」",
+    title: "官方试运行通道计费与公开报价档案同源可核对",
     detail:
-      "RelayPrice 自营 API（底层复用 Agentied 1:1 人民币透明底座）永久杜绝隐藏倍率、二次暗扣或模糊汇率换算，在定价页与配置中心逐项公开「上游裸价 → 站内一口价」映射口径，让每一分调用成本可核对、可溯源。",
-    proofLink: { href: "/api", label: "核对 自营 API 透明定价 →" },
+      "官方试运行通道（agentied.top，当前仅保留已跑通的 DeepSeek 1:1 人民币按量线路）杜绝隐藏倍率与模糊汇率换算，实时价表与扣费配置同源，调价记录公开可查。",
+    proofLink: { href: "/api", label: "查看官方试运行通道说明 →" },
   },
   {
     num: "铁律 3",
@@ -276,12 +276,12 @@ const SITE_TIERS: Array<{
     treatment: "保留公开收录与全量榜可见性，标注「极低价·需核实」警示，价格分封顶（0.50）并施加 ×0.90 风险乘数，外跳前弹出风险确认页。",
   },
   {
-    name: "平台自营",
+    name: "官方试运行（自营）",
     badge: "强制披露 · 零算法加权",
     badgeCls:
       "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
-    criteria: "RelayPrice 团队同时运营的自营通道（agentied.top / api.odys.work）。",
-    treatment: "全站强制显示「平台自营」徽章，与第三方共享同一套探活脚本与超时阈值；自然排序算法零加权（0% 身份加分）。",
+    criteria: "RelayPrice 团队维护的官方试运行通道（当前仅保留已实际跑通的 agentied.top）。",
+    treatment: "全站强制显示「官方试运行」徽章与淡蓝行底标识，与第三方共享同一套探活脚本与超时阈值；自然排序算法零加权（0% 身份加分）。",
   },
   {
     name: "免费体验",
@@ -726,9 +726,9 @@ export function GovernancePage() {
                     </p>
                   </div>
                   <div className="rounded-lg border border-blue-200/80 bg-blue-50/40 px-3 py-2 dark:border-blue-900/60 dark:bg-blue-950/25">
-                    <div className="font-bold text-slate-900 dark:text-white">不想逐站注册折腾：透明自营 API</div>
+                    <div className="font-bold text-slate-900 dark:text-white">官方试运行通道：仅保留已跑通线路</div>
                     <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                      若需要一把 Key 跑全模型或对公增值税专票，可自主选用公开披露的自营底座 RelayPrice 自营 API（复用 Agentied 1:1 透明底座），由自有合规主体直接履约。
+                      当前仅保留已实际跑通的 agentied.top（DeepSeek 1:1 人民币按量），公开报价档案与扣费配置同源可核对；完整多档位自营体系尚未达到验收标准。
                     </p>
                   </div>
                 </div>
@@ -752,7 +752,7 @@ export function GovernancePage() {
               href="/api"
               className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
             >
-              <KeyRound className="h-3.5 w-3.5" /> 了解 自营 API 透明底座
+              <KeyRound className="h-3.5 w-3.5" /> 查看官方试运行通道说明
             </Link>
           </div>
         </div>
@@ -864,37 +864,37 @@ export function GovernancePage() {
         </div>
       </section>
 
-      {/* Section 1: Platform + Self-Operated Disclosure */}
+      {/* Section 1: Official Trial Channel Disclosure & Identity Visual Rules */}
       <section className="rounded-2xl border border-blue-200/80 bg-white p-6 dark:border-blue-900/50 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Info className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              一、平台 + 自营身份公开披露
+              一、官方试运行通道公开披露 &amp; 身份视觉标识规则
             </h2>
           </div>
           <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-            强制标注「平台自营」· 0% 算法加权
+            强制标注「官方试运行」· 自然排序零加权
           </span>
         </div>
 
         <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          我们主动且永久披露：RelayPrice 运营团队在维护中立比价平台的同时，也直接运营以下自营 API 服务。在全站所有行情列表、横评卡片、站点详情与对照参考中，自营服务均强制展示
-          <strong className="font-semibold text-blue-700 dark:text-blue-300">「平台自营」</strong>
-          徽章。自营服务与所有第三方站点使用同一套探活脚本、采样频率、超时判定与综合评分代码，不存在任何隐藏加分或监控白名单。
+          我们主动且永久披露：RelayPrice 运营团队在维护中立比价平台的同时，当前仅保留一条已实际跑通的官方试运行通道{" "}
+          <code className="font-mono font-semibold text-slate-800 dark:text-slate-100">agentied.top</code>
+          （DeepSeek 1:1 人民币按量；完整的高质量、高性价比、多档位自营体系尚未达到验收标准，未达标线路一律不冒充上架）。该通道与所有第三方站点使用同一套探活脚本、采样频率、超时判定与综合评分代码，不存在任何隐藏加分或监控白名单。
         </p>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4">
           {SELF_OPERATED_PROFILES.map((profile) => (
             <div
               key={profile.canonicalDomain}
-              className="rounded-xl border border-slate-200/85 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50"
+              className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-blue-500 bg-blue-50/45 p-4 dark:border-slate-800 dark:border-l-blue-500 dark:bg-blue-950/25"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold text-slate-900 dark:text-white">{profile.brand}</span>
                   <span className="rounded-md bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                    {profile.badge}
+                    官方试运行
                   </span>
                 </div>
                 <code className="font-mono text-xs text-slate-500 dark:text-slate-400">
@@ -911,14 +911,86 @@ export function GovernancePage() {
                   查看同源实时监控档案 <ArrowRight className="h-3 w-3" />
                 </Link>
                 <Link
-                  href="/business"
+                  href="/api"
                   className="text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300"
                 >
-                  开票与合规说明
+                  查看试运行说明与边界
                 </Link>
               </div>
             </div>
           ))}
+        </div>
+
+        {/* Identity Visual Highlighting Rules */}
+        <div className="mt-5 border-t border-slate-100 pt-5 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[13.5px] font-bold text-slate-900 dark:text-white">
+              身份视觉标识规则（排行榜 / 对比表统一适用）
+            </h3>
+            <span className="text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+              底色仅作身份标识，自然排序零加权（score / valueScore 不读取身份）
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            为了让开发者一眼区分官方试运行、平台资质核验与商业合作关系，同时<strong>不污染自然排名公信力</strong>，排行榜与模型报价表统一采用「行底色 + 左侧 3px 色条 + 身份徽章」做纯视觉呈现；排序函数（<code className="font-mono">score</code> / <code className="font-mono">valueScore</code>）严格不读取身份枚举。
+          </p>
+
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-blue-500 bg-blue-50/45 p-3.5 dark:border-slate-800 dark:border-l-blue-500 dark:bg-blue-950/25">
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-[11px] font-bold text-blue-800 dark:text-blue-300">self</code>
+                <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-800 ring-1 ring-blue-200/80 dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-800">
+                  官方试运行
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">
+                淡蓝底 + 左 3px 蓝条 +「官方试运行」徽章。当前仅 <code className="font-mono">agentied.top</code> 1 家；自然排序零加权。
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-emerald-500 bg-emerald-50/45 p-3.5 dark:border-slate-800 dark:border-l-emerald-500 dark:bg-emerald-950/20">
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">certified</code>
+                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-800">
+                  平台认证
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">
+                淡翡翠绿底 + 左 3px 翡翠条 +「平台认证」徽章。仅授予通过主体资质、开票合同与长期稳定性核验的站点；排序零加权。
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-amber-500 bg-amber-50/40 p-3.5 dark:border-slate-800 dark:border-l-amber-500 dark:bg-amber-950/20">
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-[11px] font-bold text-amber-800 dark:text-amber-300">affiliate</code>
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-200/80 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-800">
+                  合作伙伴
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">
+                淡琥珀底 + 左 3px 琥珀条 +「合作伙伴」徽章。用于透明标注含推广或返佣合作的第三方站点；排序零加权。
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/85 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/45">
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300">standard</code>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  常规无底色
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
+                无底色高亮、无身份徽章。全网普通公开收录站按同一套客观指标参与自然排序。
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 tnum">
+            <strong>透明留空说明：</strong>
+            {partnerStats && (partnerStats.certifiedCount > 0 || partnerStats.affiliateCount > 0)
+              ? `当前已登记平台认证 ${partnerStats.certifiedCount} 家、合作伙伴 ${partnerStats.affiliateCount} 家；未登记类别名单即如实留空。`
+              : "当前暂无平台认证 / 合作伙伴站，名单为空即如实留空，绝不为了展示效果凑数挂牌。"}
+          </div>
         </div>
       </section>
 

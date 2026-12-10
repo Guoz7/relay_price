@@ -3,6 +3,7 @@ import type {
   MarketResponse,
   MarketRow,
   ModelGroupOffer,
+  PartnerTier,
   PriceShieldMeta,
   PriceZone,
   PriceZoneMeta,
@@ -104,6 +105,7 @@ export interface MarketQueryParams {
   tier?: CurationTierFilter;
   minUptime?: number;
   requiresInvoice?: boolean;
+  onlyPartner?: boolean;
   budget?: string;
   lane?: "standard" | "all" | "caveat" | "welfare";
   kind?: "token" | "call" | "all";
@@ -217,6 +219,7 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponseTruthed
   if (p.tier && p.tier !== "all") qs.set("tier", p.tier);
   if (p.minUptime != null && p.minUptime > 0) qs.set("minUptime", String(p.minUptime));
   if (p.requiresInvoice) qs.set("requiresInvoice", "1");
+  if (p.onlyPartner) qs.set("onlyPartner", "1");
   if (p.budget) qs.set("budget", p.budget);
   if (p.lane && p.lane !== "standard") qs.set("lane", p.lane);
   if (p.kind && p.kind !== "token") qs.set("kind", p.kind);
@@ -659,6 +662,9 @@ export interface ModelDetailResponse {
     call_cny: number | null;
     monthly_cny: number | null;
     savings_pct: number | null;
+    isSelfOperated?: boolean;
+    isAffiliatePartner?: boolean;
+    partnerTier?: PartnerTier;
   }>;
 }
 
@@ -1030,6 +1036,10 @@ export interface LeaderboardRow {
   claude: LeaderboardQuote | null;
   gpt: LeaderboardQuote | null;
   deepseek: LeaderboardQuote | null;
+  isSelfOperated?: boolean;
+  isAffiliatePartner?: boolean;
+  /** Identity tier for visual highlight only; never used for ranking. */
+  partnerTier?: PartnerTier;
   channelTags?: ChannelTagId[];
   modelGroups?: ModelGroupOffer[];
   dossier?: StationDossier | null;

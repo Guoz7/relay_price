@@ -592,7 +592,7 @@ describe("Public governance transparency & admin partner/governance-log routes",
     expect(data.partnerStats).toEqual({
       certifiedCount: 1,
       affiliateCount: 1,
-      selfOperatedDomains: ["agentied.top", "api.odys.work"],
+      selfOperatedDomains: ["agentied.top"],
     });
     expect(typeof data.policySummary.enabled).toBe("boolean");
     expect(typeof data.policySummary.blacklistCount).toBe("number");

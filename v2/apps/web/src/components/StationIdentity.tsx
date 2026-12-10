@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Link } from "wouter";
-import { isSelfOperatedDomain, stationMonogram } from "@relay/shared";
+import { stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
+import { PARTNER_TIER_STYLE, resolvePartnerTier, type PartnerTier } from "../lib/partnerTier";
 import { appStore } from "../lib/store";
+import { PartnerTierBadge } from "./PartnerTierBadge";
 
 export interface UnifiedRating {
   /**
@@ -123,6 +125,8 @@ interface Props {
   hasFree?: boolean;
   isSelfOperated?: boolean;
   isAffiliatePartner?: boolean;
+  /** Backend identity tier; falls back to `isSelfOperated` / whitelist / `isAffiliatePartner`. Visual only. */
+  partnerTier?: PartnerTier;
   supportsInvoice?: boolean;
   compact?: boolean;
   /** Rendered at the end of the second line (e.g. `分组 ×倍率`, mirror button). */
@@ -130,8 +134,6 @@ interface Props {
 }
 
 const MASKED_SHIELD_TITLE = "域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址";
-const SELF_OPERATED_TITLE = "RelayPrice 平台自营服务 · 自然排序与第三方完全同权，零算法加权";
-const AFFILIATE_PARTNER_TITLE = "该站与平台存在返佣或认证合作，不影响基础排名算法";
 const SUPPORTS_INVOICE_TITLE = "已登记支持企业对公采购与增值税发票开具";
 const FREE_TRIAL_TITLE = "支持 0 元免费模型或注册体验金，建议先免费试跑";
 
@@ -147,6 +149,7 @@ export function StationIdentity({
   hasFree = false,
   isSelfOperated = false,
   isAffiliatePartner = false,
+  partnerTier,
   supportsInvoice = false,
   compact = false,
   domainSuffix,
@@ -156,14 +159,12 @@ export function StationIdentity({
     ? `/s/${encodeURIComponent(siteToken)}`
     : `/site/${encodeURIComponent(domain)}`;
   const masked = isMaskedDomain(domain);
-  const selfOperated = Boolean(isSelfOperated || isSelfOperatedDomain(domain));
-  const affiliate = !selfOperated && Boolean(isAffiliatePartner);
+  const tier = resolvePartnerTier({ domain, partnerTier, isSelfOperated, isAffiliatePartner });
   const invoice = Boolean(supportsInvoice);
 
   const metaTipParts = [domain];
   if (masked) metaTipParts.push(MASKED_SHIELD_TITLE);
-  if (selfOperated) metaTipParts.push(SELF_OPERATED_TITLE);
-  else if (affiliate) metaTipParts.push(AFFILIATE_PARTNER_TITLE);
+  if (tier !== "standard") metaTipParts.push(`${PARTNER_TIER_STYLE[tier].label}：${PARTNER_TIER_STYLE[tier].title}`);
   if (invoice) metaTipParts.push(SUPPORTS_INVOICE_TITLE);
   if (groupCount != null && groupCount > 0) metaTipParts.push(`共 ${groupCount} 个渠道分组`);
   if (hasCaveatGroups) metaTipParts.push("含低价特惠或非常规渠道，下单前建议核对所选分组");
@@ -213,19 +214,7 @@ export function StationIdentity({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
             {nameNode}
-            {selfOperated && (
-              <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10px] font-semibold leading-none text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
-                title={SELF_OPERATED_TITLE}
-              >
-                平台自营
-              </span>
-            )}
-            {affiliate && (
-              <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-500 dark:text-slate-400" title={AFFILIATE_PARTNER_TITLE}>
-                合作
-              </span>
-            )}
+            <PartnerTierBadge tier={tier} compact />
             <span
               className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-medium leading-none tnum ${RATING_BADGE_STYLE[rating.tone]}`}
               title={rating.tooltip}
@@ -269,19 +258,7 @@ export function StationIdentity({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 flex-wrap">
           {nameNode}
-          {selfOperated && (
-            <span
-              className="inline-flex items-center whitespace-nowrap rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
-              title={SELF_OPERATED_TITLE}
-            >
-              平台自营
-            </span>
-          )}
-          {affiliate && (
-            <span className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400" title={AFFILIATE_PARTNER_TITLE}>
-              合作
-            </span>
-          )}
+          <PartnerTierBadge tier={tier} />
           {invoice && (
             <span className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400" title={SUPPORTS_INVOICE_TITLE}>
               可开票

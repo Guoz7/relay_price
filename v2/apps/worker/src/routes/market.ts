@@ -521,6 +521,7 @@ marketRoutes.get("/market", async (c) => {
     const channelFilters = parseChannelFilters(c.req.query());
     const minUptime = parseOptNum(c.req.query("minUptime"));
     const requiresInvoice = c.req.query("requiresInvoice") === "1" || c.req.query("requiresInvoice") === "true";
+    const onlyPartner = c.req.query("onlyPartner") === "1" || c.req.query("onlyPartner") === "true";
 
     const budget = c.req.query("budget") || "";
     const rawLane = (c.req.query("lane") || "standard").trim().toLowerCase();
@@ -1037,6 +1038,9 @@ marketRoutes.get("/market", async (c) => {
         return false;
       }
       if (requiresInvoice && !gov.supportsInvoice) {
+        return false;
+      }
+      if (onlyPartner && gov.partnerTier === "standard") {
         return false;
       }
       return matchesMarketScene(sceneApplied, {

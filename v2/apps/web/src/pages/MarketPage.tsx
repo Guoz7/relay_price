@@ -79,6 +79,13 @@ import { SevenGateDetailCard, SmartGateActionButton } from "../components/SevenG
 import { StabilityMeter } from "../components/StabilityMeter";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
 import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
+import {
+  PARTNER_TIER_ZERO_WEIGHT_NOTE,
+  partnerTierAccentCellClass,
+  partnerTierCardClass,
+  partnerTierRowClass,
+  resolvePartnerTier,
+} from "../lib/partnerTier";
 
 const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口碑", "响应速度", "防暗涨", "分组干净"];
 
@@ -1203,6 +1210,7 @@ export function MarketPage({
   const [maxCache, setMaxCache] = useState("");
   const [maxTopup, setMaxTopup] = useState("");
   const [onlyVerified, setOnlyVerified] = useState(false);
+  const [onlyPartner, setOnlyPartner] = useState(false);
   const [onlyFree, setOnlyFree] = useState(false);
   const [onlyClean, setOnlyClean] = useState(false);
   const [onlyCache, setOnlyCache] = useState(false);
@@ -1256,6 +1264,7 @@ export function MarketPage({
       dMaxCache,
       dMaxTopup,
       onlyVerified,
+      onlyPartner,
       onlyFree,
       onlyClean,
       onlyCache,
@@ -1291,6 +1300,7 @@ export function MarketPage({
         maxCache: dMaxCache || undefined,
         maxTopup: dMaxTopup || undefined,
         onlyVerified,
+        onlyPartner,
         onlyFree,
         onlyClean,
         onlyCache,
@@ -1498,6 +1508,7 @@ export function MarketPage({
     setOnlyHasSupport(false);
     setOnlyLowTrial(false);
     setOnlyModelVerified(false);
+    setOnlyPartner(false);
     setIncludeChannels([]);
     setExcludeChannels([]);
     setOnlyCheckin(false);
@@ -1762,6 +1773,16 @@ export function MarketPage({
         label: "0 元免费试",
         clear: () => {
           setOnlyFree(false);
+          resetPage();
+        },
+      });
+    }
+    if (onlyPartner) {
+      chips.push({
+        key: "onlyPartner",
+        label: "仅看 自营 / 认证 / 合作",
+        clear: () => {
+          setOnlyPartner(false);
           resetPage();
         },
       });
@@ -2325,6 +2346,24 @@ export function MarketPage({
               />
             </div>
 
+            {/* Optional Partner Tier Filter Chip (never changes ranking order) */}
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyPartner((v) => !v);
+                resetPage();
+              }}
+              aria-pressed={onlyPartner}
+              title="主动筛选官方试运行 / 平台认证 / 合作伙伴站点（不改变自然排序）"
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                onlyPartner
+                  ? "border-blue-500 bg-blue-600 text-white shadow-2xs"
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>仅看 自营 / 认证 / 合作</span>
+            </button>
+
             {/* Unified Progressive-Disclosure Filter Drawer Toggle */}
             <button
               type="button"
@@ -2389,10 +2428,10 @@ export function MarketPage({
               </span>
               <div className="min-w-0">
                 <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
-                  1–20 人研发工作室 / 外包公司 / 创业小团队 · 统一账单与增值税开票
+                  三档按月采购量洽谈 · 统一账单与规范对公开票
                 </div>
                 <p className="text-[11.5px] text-slate-600 dark:text-slate-300">
-                  月耗 ¥1,000–¥30,000 刚需：一张增值税专票入账 · 一个统一账单 · 主备通道不断线（含平台自营与认证合作站，自然排序完全同权零加权）
+                  规范对公签约、收款与开票三流一致，含税报价表以正式书面协议为准（含官方试运行与认证合作站，自然排序完全同权零加权）
                 </p>
               </div>
             </div>
@@ -3271,7 +3310,7 @@ export function MarketPage({
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
                     <th className="w-7 py-2 pl-2 pr-1 text-center">#</th>
                     <th className="py-2 px-1.5">
-                      <div className="flex items-center gap-1 whitespace-nowrap">
+                      <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
                         <span>站点</span>
                         <span className="text-slate-300 dark:text-slate-700">/</span>
                         <SortBtn
@@ -3282,6 +3321,12 @@ export function MarketPage({
                           onSelect={handleSort}
                           title="按算法综合推荐分排序（非用户评价）"
                         />
+                        <span
+                          className="hidden md:inline min-w-0 truncate pl-1 text-[10.5px] font-normal text-slate-400 dark:text-slate-500"
+                          title={PARTNER_TIER_ZERO_WEIGHT_NOTE}
+                        >
+                          · {PARTNER_TIER_ZERO_WEIGHT_NOTE}
+                        </span>
                       </div>
                     </th>
                     <th className="w-[18%] py-2 px-1.5">
@@ -3568,11 +3613,14 @@ export function MarketPage({
                       </>
                     );
 
+                    const partnerTier = resolvePartnerTier(row);
+                    const tierRowCls = partnerTierRowClass(partnerTier);
+                    const tierAccentCls = partnerTierAccentCellClass(partnerTier);
                     const rowHighlightCls = isExpanded
                       ? "bg-blue-50/35 dark:bg-blue-950/20"
                       : isZoneMatch
                         ? "bg-blue-50/40 hover:bg-blue-50/70 dark:bg-blue-950/25 dark:hover:bg-blue-950/40"
-                        : "hover:bg-slate-50/80 dark:hover:bg-slate-800/35";
+                        : tierRowCls || "hover:bg-slate-50/80 dark:hover:bg-slate-800/35";
                     const freeForThisModel = isRowFreeQuote(row);
                     const showChannelTags = !isFlaggedRow && Boolean(row.channelTags && row.channelTags.length > 0);
                     const hasRowSubMeta = showAlias || isFlaggedRow || showChannelTags;
@@ -3582,7 +3630,7 @@ export function MarketPage({
                         <tr className={`transition-colors ${rowHighlightCls}`}>
                           {/* Col 1: # Rank */}
                           <td
-                            className={`${cellPy} pl-2 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${
+                            className={`${cellPy} pl-2 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${tierAccentCls} ${
                               rankNum <= 3
                                 ? "font-semibold text-blue-600 dark:text-blue-400"
                                 : "text-slate-400 dark:text-slate-500"
@@ -3603,6 +3651,7 @@ export function MarketPage({
                               groupCount={row.groupCount}
                               hasCaveatGroups={row.hasCaveatGroups}
                               hasFree={freeForThisModel}
+                              partnerTier={partnerTier}
                               isSelfOperated={row.isSelfOperated}
                               isAffiliatePartner={row.isAffiliatePartner}
                               supportsInvoice={row.supportsInvoice}
@@ -3911,6 +3960,8 @@ export function MarketPage({
                     const isFlaggedRow = row.isFlagged || row.verifLevel === "L2!";
                     const cleanGroup = row.quote.groupName?.trim() || "";
                     const groupRatio = row.quote.groupRatio;
+                    const partnerTier = resolvePartnerTier(row);
+                    const tierCardCls = partnerTierCardClass(partnerTier);
 
                     return (
                       <Fragment key={siteId}>
@@ -3922,7 +3973,9 @@ export function MarketPage({
                                 ? "border-amber-300/90 bg-amber-50/35 hover:border-amber-400 dark:border-amber-800/80 dark:bg-amber-950/15"
                                 : isZoneMatch
                                   ? "border-blue-300 bg-blue-50/30 ring-1 ring-blue-200/80 dark:border-blue-700 dark:bg-blue-950/20"
-                                  : "border-slate-200/85 bg-white hover:border-blue-300/80 hover:shadow-xs dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                                  : tierCardCls
+                                    ? `border-slate-200/85 hover:border-blue-300/80 hover:shadow-xs dark:border-slate-800 dark:hover:border-slate-700 ${tierCardCls}`
+                                    : "border-slate-200/85 bg-white hover:border-blue-300/80 hover:shadow-xs dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
                           }`}
                         >
                           <div>
@@ -3948,6 +4001,7 @@ export function MarketPage({
                                   groupCount={row.groupCount}
                                   hasCaveatGroups={row.hasCaveatGroups}
                                   hasFree={isRowFreeQuote(row)}
+                                  partnerTier={partnerTier}
                                   isSelfOperated={row.isSelfOperated}
                                   isAffiliatePartner={row.isAffiliatePartner}
                                   supportsInvoice={row.supportsInvoice}

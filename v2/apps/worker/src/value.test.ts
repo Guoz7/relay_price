@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { classifyPriceZone } from "@relay/shared";
+import {
+  SELF_OPERATED_PROFILES,
+  classifyPriceZone,
+  getSelfOperatedProfile,
+  isSelfOperatedDomain,
+} from "@relay/shared";
 import app from "./index.js";
 import type { Env } from "./env.js";
 import { PARTNER_REGISTRY_KV_KEY, invalidatePartnerCache } from "./lib/partners.js";
@@ -675,5 +680,291 @@ describe("Market scene filters, priceZoneCounts, governance metadata, and SiteDe
     expect(organicAlts[0]!.monthlyCny).toBe(40.0);
     expect(organicAlts[0]!.supportsInvoice).toBe(true);
     expect(organicAlts[0]!.siteToken).toMatch(/^rp_/);
+  });
+
+  it("treats api.odys.work / odys.work as ordinary standard stations (never self-operated)", () => {
+    expect(SELF_OPERATED_PROFILES.map((p) => p.canonicalDomain)).toEqual(["agentied.top"]);
+    expect(isSelfOperatedDomain("agentied.top")).toBe(true);
+    expect(isSelfOperatedDomain("free.agentied.top")).toBe(true);
+    expect(isSelfOperatedDomain("api.odys.work")).toBe(false);
+    expect(isSelfOperatedDomain("odys.work")).toBe(false);
+    expect(getSelfOperatedProfile("api.odys.work")).toBeNull();
+    expect(getSelfOperatedProfile("odys.work")).toBeNull();
+  });
+
+  it("propagates partnerTier (self / certified / affiliate / standard) across market, leaderboard, models/:slug, and sites/:domain with strict 0% ranking boost", async () => {
+    const mkQuadStation = (domain: string, name: string, score: number, mon: number) => [
+      domain,
+      name,
+      "A",
+      score,
+      1,
+      "active",
+      16,
+      null,
+      99.6,
+      420,
+      800,
+      "oooooooooooooooooooooooooooooo",
+      50000,
+      500,
+      95,
+      60,
+      50,
+      1.0,
+      "L2+",
+      65,
+      400,
+      0.85,
+      120,
+      3,
+      85,
+      mon,
+      2.5,
+      12.5,
+      10,
+      1.5,
+      7.5,
+      1.5,
+      0.3,
+      1.2,
+      "85,85,85,85,85,85,85",
+      "2026-12-09T00:00:00Z",
+      "2026-12-09T00:00:00Z",
+      null,
+      2,
+      4.7,
+      `https://${domain}`,
+      null,
+    ];
+
+    // Station 0..3 have 100% identical metrics (score 90, mon 16.0) across all 4 tiers;
+    // Station 4 is a standard station with better metrics (score 95, mon 14.0) that MUST rank #1 everywhere.
+    const snapFiles: Record<string, unknown> = {
+      "/_internal_snap/core.json": {
+        schema: 1,
+        dataVersion: "test-tier-parity-v1",
+        updatedAt: "2026-12-09T00:00:00Z",
+        corpus: {
+          totalIndexed: 5,
+          activeGateways: 5,
+          pricedStations: 5,
+          totalModels: 1,
+          verifiedStations: 5,
+          flaggedStations: 0,
+          freeStations: 0,
+        },
+        flagships: [
+          {
+            slug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude Sonnet 5.5",
+            family: "claude",
+            stationCount: 5,
+            officialInCny: 20,
+            officialOutCny: 100,
+            officialCacheCny: 2,
+            medianMonthlyCny: 16.0,
+          },
+        ],
+        families: [{ id: "claude", count: 1 }],
+        adSlots: [],
+        changes: [],
+        verifications: {},
+      },
+      "/_internal_snap/stations.json": {
+        schema: 1,
+        rows: [
+          mkQuadStation("agentied.top", "Agentied API", 90, 16.0),
+          mkQuadStation("certified-twin.example", "Certified Twin", 90, 16.0),
+          mkQuadStation("affiliate-twin.example", "Affiliate Twin", 90, 16.0),
+          mkQuadStation("api.odys.work", "Odys API", 90, 16.0),
+          mkQuadStation("standard-leader.example", "Standard Leader", 95, 14.0),
+        ],
+      },
+      "/_internal_snap/models.json": {
+        schema: 1,
+        rows: [
+          ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 20, 100, 2, 5, 16.0, 14.0, "standard-leader.example", "standard-leader.example"],
+        ],
+      },
+      "/_internal_snap/market-claude-sonnet-5-5.json": {
+        schema: 1,
+        rows: [
+          [0, "default", 1, 0, 0, 2.5, 12.5, 0.2, null, 16.0, 88, 0],
+          [1, "default", 1, 0, 0, 2.5, 12.5, 0.2, null, 16.0, 88, 0],
+          [2, "default", 1, 0, 0, 2.5, 12.5, 0.2, null, 16.0, 88, 0],
+          [3, "default", 1, 0, 0, 2.5, 12.5, 0.2, null, 16.0, 88, 0],
+          [4, "default", 1, 0, 0, 2.2, 11.0, 0.2, null, 14.0, 90, 0],
+        ],
+      },
+    };
+
+    const token = "8".repeat(64);
+    const tokenHash = await sha256Hex(token);
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    const kv = createMemoryKv({
+      [`s:${tokenHash}`]: JSON.stringify({ username: "tester@example.com", expires_at: future }),
+      [PARTNER_REGISTRY_KV_KEY]: JSON.stringify([
+        {
+          domain: "certified-twin.example",
+          tier: "certified",
+          affiliateEnabled: true,
+          affiliateParamName: "aff",
+          affiliateCode: "rp-cert",
+          affiliateUrl: "",
+          supportsInvoice: true,
+          supportsContract: true,
+          supportsSla: true,
+          note: "Certified",
+          updatedAt: "2026-12-09T00:00:00Z",
+        },
+        {
+          domain: "affiliate-twin.example",
+          tier: "affiliate",
+          affiliateEnabled: true,
+          affiliateParamName: "aff",
+          affiliateCode: "rp-aff",
+          affiliateUrl: "",
+          supportsInvoice: false,
+          supportsContract: false,
+          supportsSla: false,
+          note: "Affiliate",
+          updatedAt: "2026-12-09T00:00:00Z",
+        },
+      ]),
+    });
+
+    const env: Env = {
+      DB: makeQuotaDb(),
+      AUTH_KV: kv,
+      ASSETS: {
+        async fetch(input: RequestInfo | URL) {
+          const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+          const doc = snapFiles[u.pathname];
+          if (!doc) return new Response("not found", { status: 404 });
+          return new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/json" } });
+        },
+      } as unknown as Fetcher,
+      SHIELD_SECRET: "tier-parity-secret",
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://agentied.work",
+      USD_CNY_RATE: "6.67",
+      OFFICIAL_PLAN_CNY: "133",
+      ADMIN_SECRET: "tier-admin-secret",
+    };
+
+    const ping = await app.fetch(
+      new Request("https://agentied.work/api/v1/session/ping", {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Origin: "https://agentied.work",
+          "Sec-Fetch-Site": "same-origin",
+          "X-RP-Client": "web-v2",
+        },
+      }),
+      env,
+    );
+    const cookie = (ping.headers.get("set-cookie") || "").split(";")[0]!;
+    const headers = {
+      "User-Agent": BROWSER_UA,
+      Cookie: cookie,
+      "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": token,
+    };
+
+    type TierRow = {
+      name: string;
+      score: number;
+      valueScore?: number;
+      isSelfOperated: boolean;
+      isAffiliatePartner: boolean;
+      partnerTier: string;
+    };
+
+    // 1) /api/v1/market: Standard Leader ranks #1; the 4 identical twins have identical score & valueScore
+    const mktRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=claude-sonnet-5-5&sort=value&scene=all", { headers }),
+      env,
+    );
+    expect(mktRes.status).toBe(200);
+    const mkt = (await mktRes.json()) as { rows: TierRow[] };
+    expect(mkt.rows).toHaveLength(5);
+    expect(mkt.rows[0]!.name).toBe("Standard Leader");
+    expect(mkt.rows[0]!.partnerTier).toBe("standard");
+
+    const byName = new Map(mkt.rows.map((r) => [r.name, r]));
+    expect(byName.get("Agentied API")?.partnerTier).toBe("self");
+    expect(byName.get("Agentied API")?.isSelfOperated).toBe(true);
+    expect(byName.get("Certified Twin")?.partnerTier).toBe("certified");
+    expect(byName.get("Certified Twin")?.isAffiliatePartner).toBe(true);
+    expect(byName.get("Affiliate Twin")?.partnerTier).toBe("affiliate");
+    expect(byName.get("Affiliate Twin")?.isAffiliatePartner).toBe(true);
+    expect(byName.get("Odys API")?.partnerTier).toBe("standard");
+    expect(byName.get("Odys API")?.isSelfOperated).toBe(false);
+    expect(byName.get("Odys API")?.isAffiliatePartner).toBe(false);
+
+    const selfVal = byName.get("Agentied API")!.valueScore;
+    expect(byName.get("Certified Twin")!.valueScore).toBe(selfVal);
+    expect(byName.get("Affiliate Twin")!.valueScore).toBe(selfVal);
+    expect(byName.get("Odys API")!.valueScore).toBe(selfVal);
+
+    // onlyPartner=1 opt-in filter returns ONLY self / certified / affiliate while keeping natural order
+    const onlyPartnerRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/market?model=claude-sonnet-5-5&sort=score&scene=all&onlyPartner=1", {
+        headers,
+      }),
+      env,
+    );
+    expect(onlyPartnerRes.status).toBe(200);
+    const onlyPartnerJson = (await onlyPartnerRes.json()) as { rows: TierRow[] };
+    expect(onlyPartnerJson.rows.map((r) => r.partnerTier).sort()).toEqual(["affiliate", "certified", "self"]);
+    expect(onlyPartnerJson.rows.map((r) => r.name)).not.toContain("Odys API");
+    expect(onlyPartnerJson.rows.map((r) => r.name)).not.toContain("Standard Leader");
+
+    // 2) /api/v1/leaderboard: Standard Leader ranks #1; all 4 tiers exposed; Odys API is standard
+    const lbRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/leaderboard?sort=score", { headers }),
+      env,
+    );
+    expect(lbRes.status).toBe(200);
+    const lb = (await lbRes.json()) as { rows: TierRow[] };
+    expect(lb.rows[0]!.name).toBe("Standard Leader");
+    expect(lb.rows[0]!.partnerTier).toBe("standard");
+    const lbByName = new Map(lb.rows.map((r) => [r.name, r]));
+    expect(lbByName.get("Agentied API")?.partnerTier).toBe("self");
+    expect(lbByName.get("Certified Twin")?.partnerTier).toBe("certified");
+    expect(lbByName.get("Affiliate Twin")?.partnerTier).toBe("affiliate");
+    expect(lbByName.get("Odys API")?.partnerTier).toBe("standard");
+    expect(lbByName.get("Odys API")?.isSelfOperated).toBe(false);
+
+    // 3) /api/v1/models/claude-sonnet-5-5: Standard Leader ranks #1 (cheapest & highest score); all 4 tiers exposed
+    const mdRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/models/claude-sonnet-5-5?sort=price", { headers }),
+      env,
+    );
+    expect(mdRes.status).toBe(200);
+    const md = (await mdRes.json()) as { rows: TierRow[] };
+    expect(md.rows[0]!.name).toBe("Standard Leader");
+    expect(md.rows[0]!.partnerTier).toBe("standard");
+    const mdByName = new Map(md.rows.map((r) => [r.name, r]));
+    expect(mdByName.get("Agentied API")?.partnerTier).toBe("self");
+    expect(mdByName.get("Certified Twin")?.partnerTier).toBe("certified");
+    expect(mdByName.get("Affiliate Twin")?.partnerTier).toBe("affiliate");
+    expect(mdByName.get("Odys API")?.partnerTier).toBe("standard");
+    expect(mdByName.get("Odys API")?.isSelfOperated).toBe(false);
+
+    // 4) /api/v1/sites/api.odys.work: ordinary third-party station
+    const odysSiteRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/api.odys.work", { headers }),
+      env,
+    );
+    expect(odysSiteRes.status).toBe(200);
+    const odysSite = (await odysSiteRes.json()) as {
+      station: { isSelfOperated: boolean; isAffiliatePartner: boolean; partnerTier: string };
+    };
+    expect(odysSite.station.isSelfOperated).toBe(false);
+    expect(odysSite.station.isAffiliatePartner).toBe(false);
+    expect(odysSite.station.partnerTier).toBe("standard");
   });
 });

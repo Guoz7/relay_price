@@ -102,13 +102,17 @@ function matchesRunWorkerFirst(pattern: string, pathname: string): boolean {
 }
 
 describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
-  it("GET /api returns 200 HTML with canonical /api and the self-operated API title", async () => {
+  it("GET /api returns 200 HTML with canonical /api and the honest trial-channel title", async () => {
     const res = await get("/api");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/api" />`);
-    expect(html).toContain("RelayPrice 自营 API · 单一入口接入 Agentied 与 Odys 线路");
+    expect(html).toContain("RelayPrice 官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路");
+    expect(html).toContain("尚未达到验收标准");
+    // api.odys.work is an ordinary listed station now; the /api landing must not present it as self-operated.
+    expect(html).not.toContain("Odys");
+    expect(html).not.toContain("主备");
     expect(html).not.toContain("One-Key");
     expect(html).not.toContain("1:1");
     expect(html).not.toContain("高稳");

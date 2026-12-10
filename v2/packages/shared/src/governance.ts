@@ -93,13 +93,19 @@ export interface SelfOperatedProfile {
   }>;
 }
 
+/**
+ * Only channels that have actually passed end-to-end acceptance are listed here.
+ * A full high-quality / high-value / multi-tier self-operated lineup has NOT passed acceptance yet,
+ * so the list is intentionally minimal (agentied.top only). `api.odys.work` is an ordinary listed
+ * third-party station and must never be treated as self-operated.
+ */
 export const SELF_OPERATED_PROFILES: SelfOperatedProfile[] = [
   {
     canonicalDomain: "agentied.top",
     matchDomains: ["agentied.top", "free.agentied.top"],
     brand: "Agentied API",
-    badge: "平台自营",
-    tagline: "主推 DeepSeek 按量 · 全站 1:1 人民币透明直算",
+    badge: "官方试运行",
+    tagline: "官方试运行通道 · 仅保留已跑通的 DeepSeek 1:1 人民币按量线路",
     supportsInvoice: true,
     supportsContract: true,
     supportsSlaDoc: true,
@@ -122,36 +128,7 @@ export const SELF_OPERATED_PROFILES: SelfOperatedProfile[] = [
       },
       {
         title: "自然排序零加权承诺",
-        detail: "平台所有列表强制标注「平台自营」，排序算法禁止读取自营身份进行任何暗箱加分",
-        evidenceLink: "/governance",
-      },
-    ],
-  },
-  {
-    canonicalDomain: "api.odys.work",
-    matchDomains: ["api.odys.work", "odys.work"],
-    brand: "Odys API",
-    badge: "平台自营",
-    tagline: "多模型聚合通道（DeepSeek / GPT 等）",
-    supportsInvoice: true,
-    supportsContract: true,
-    supportsSlaDoc: true,
-    slaDocNote: "按正式书面采购协议核定",
-    pricingModelSummary: "覆盖 DeepSeek / GPT 等主流模型，网站抓价可达率与公开同源监测数据均可查",
-    verifiedCommitments: [
-      {
-        title: "网站抓价可达率与公开同源监测",
-        detail: "网站抓价可达率与 30 天心跳由全站统一采集系统记录，不设自营豁免或独立白名单接口；模型级探活正式上线前不对外承诺首字耗时或模型在线率",
-        evidenceLink: "/governance",
-      },
-      {
-        title: "企业对公采购与开票支持",
-        detail: "可纳入 RelayPrice 企业采购洽谈，支持书面合同与发票对接（按正式书面采购协议核定）",
-        evidenceLink: "/business",
-      },
-      {
-        title: "自然排序零加权承诺",
-        detail: "强制披露「平台自营」身份，与头部第三方站同台公开比价",
+        detail: "平台所有列表强制标注「官方试运行」身份（淡蓝底色仅作身份标识），排序算法禁止读取自营身份进行任何暗箱加分",
         evidenceLink: "/governance",
       },
     ],

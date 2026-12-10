@@ -8,7 +8,12 @@ import {
   isAuthenticatedUser,
   maskDomain,
 } from "../lib/shield.js";
-import { queryLeaderboardFromSnapshot, sanitizePassportForPublic } from "../lib/snapshot.js";
+import {
+  queryLeaderboardFromSnapshot,
+  resolveStationGovernanceMeta,
+  sanitizePassportForPublic,
+} from "../lib/snapshot.js";
+import { loadPartnerRegistry } from "../lib/partners.js";
 import {
   buildStationDossier,
   countChannelTags,
@@ -400,11 +405,12 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const wSql = where.join(" AND ");
-    const [globalShield, evidenceStations] = await Promise.all([
+    const [globalShield, evidenceStations, lbPartnerMap] = await Promise.all([
       shieldCtx.active
         ? getGlobalShieldedDomains(c.env, shieldCtx.policy)
         : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() }),
       loadEvidenceStations(c.env),
+      loadPartnerRegistry(c.env),
     ]);
 
     const needFullScan = shieldCtx.active || hasAnyChannelFilter(channelFilters);
@@ -643,6 +649,8 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
             evidenceStation: evSt,
           }),
         );
+        // Display-only identity (row tint / badge). Resolved AFTER SQL ORDER BY + pagination, zero ranking boost.
+        const lbGov = resolveStationGovernanceMeta(r.domain, lbPartnerMap);
         return {
           domain: masked,
           siteToken,
@@ -651,6 +659,9 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           grade: r.grade,
           score: r.score,
           easyRating: buildEasyRating(r),
+          isSelfOperated: lbGov.isSelfOperated,
+          isAffiliatePartner: lbGov.isAffiliatePartner,
+          partnerTier: lbGov.partnerTier,
           verifLevel: r.verif_level,
           verifTps: r.verif_tps,
           verifTtftMs: r.verif_ttft_ms,

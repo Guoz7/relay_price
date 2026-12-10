@@ -440,6 +440,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         fetchedAt: st.fetched_at,
         isSelfOperated: gov.isSelfOperated,
         isAffiliatePartner: gov.isAffiliatePartner,
+        partnerTier: gov.partnerTier,
         supportsInvoice: gov.supportsInvoice,
         supportsContract: gov.supportsContract,
         supportsSla: gov.supportsSla,

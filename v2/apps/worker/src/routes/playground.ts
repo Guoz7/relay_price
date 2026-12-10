@@ -211,13 +211,13 @@ function resolvePlatformChannels(env: Env): PlatformChannelConfig[] {
   return [
     {
       id: "agentied",
-      label: "Agentied API（1:1 透明底座）",
+      label: "Agentied API（官方试运行）",
       domain: "agentied.top",
       baseUrl: "https://agentied.top",
       apiKey: agentiedKey,
       protocol: "openai",
       isSelfOperated: true,
-      badge: "平台自营 · 1:1 人民币",
+      badge: "官方试运行 · 1:1 人民币",
       models: [...FLAGSHIP_MODEL_SLUGS],
       modelPricing: DEFAULT_MODEL_PRICING_CNY_PER_M,
       inputCnyPerM: 0.25,
@@ -227,13 +227,14 @@ function resolvePlatformChannels(env: Env): PlatformChannelConfig[] {
     },
     {
       id: "odys",
-      label: "Odys API（高稳备线）",
+      // Ordinary listed third-party station (NOT self-operated). Kept only as a neutral sandbox channel.
+      label: "Odys API",
       domain: "api.odys.work",
       baseUrl: "https://api.odys.work",
       apiKey: odysKey,
       protocol: "openai",
-      isSelfOperated: true,
-      badge: "平台自营 · 高稳备线",
+      isSelfOperated: false,
+      badge: "实测通道",
       models: [...FLAGSHIP_MODEL_SLUGS],
       modelPricing: {
         "deepseek-v3.2": { inCny: 2.0, outCny: 3.0 },

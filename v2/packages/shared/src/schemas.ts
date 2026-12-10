@@ -475,6 +475,7 @@ export const SiteDetailResponseSchema = z.object({
     fetchedAt: z.string(),
     isSelfOperated: z.boolean().optional(),
     isAffiliatePartner: z.boolean().optional(),
+    partnerTier: z.enum(["self", "certified", "affiliate", "standard"]).optional(),
     supportsInvoice: z.boolean().optional(),
     supportsContract: z.boolean().optional(),
     supportsSla: z.boolean().optional(),

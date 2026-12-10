@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import {
   fmtMoney,
-  formatRelativeTime,
   stationMonogram,
   type MarketResponse,
   type MarketRow,
@@ -93,13 +92,13 @@ const FALLBACK_SPOTLIGHT_ADS: AdSlotItem[] = [
   {
     id: -1,
     placement: "hero_spotlight",
-    badge: "自营主力",
-    title: "Agentied API · DeepSeek 主营按量中转",
-    subtitle: "主推 DeepSeek 按量计费 · 全站 1:1 人民币透明直算，覆盖 GPT Pro、图片通用与视频多模型矩阵",
+    badge: "官方试运行",
+    title: "Agentied API · DeepSeek 1:1 试运行通道",
+    subtitle: "仅保留已跑通的 DeepSeek 1:1 人民币按量线路，价表与计费同源可核对",
     targetUrl: "https://agentied.top/",
     stationDomain: "agentied.top",
     promoCode: null,
-    ctaLabel: "访问 Agentied",
+    ctaLabel: "查看试运行通道",
     accent: "blue",
     priority: 10,
     isActive: true,
@@ -110,14 +109,14 @@ const FALLBACK_SPOTLIGHT_ADS: AdSlotItem[] = [
   {
     id: -2,
     placement: "hero_spotlight",
-    badge: "自营推荐",
-    title: "Odys API · 30天 100% 在线 · 0.6s 极速响应",
-    subtitle: "稳定低延迟 API 聚合通道，覆盖 DeepSeek / GPT 等 43 款主流模型，按量透明直连",
-    targetUrl: "https://api.odys.work/",
-    stationDomain: "api.odys.work",
+    badge: "广告合作",
+    title: "RelayPrice 公开透明赞助位 · 严守零加权红线",
+    subtitle: "仅展示明确标注身份的赞助入口，不干涉自然比价排名顺序",
+    targetUrl: "/advertise",
+    stationDomain: null,
     promoCode: null,
-    ctaLabel: "访问 Odys",
-    accent: "emerald",
+    ctaLabel: "了解合作",
+    accent: "slate",
     priority: 20,
     isActive: true,
     startsAt: null,
@@ -127,7 +126,6 @@ const FALLBACK_SPOTLIGHT_ADS: AdSlotItem[] = [
 ];
 
 type MarqueeItem = NonNullable<MarketResponse["marqueeStations"]>[number];
-type DealItem = NonNullable<MarketResponse["recentDeals"]>[number];
 
 interface Props {
   marqueeStations?: MarketResponse["marqueeStations"];
@@ -353,9 +351,14 @@ export function HomeShowcaseDeck({
       .sort((a, b) => a.priority - b.priority || a.id - b.id)
       .slice(0, 2);
     if (live.length >= 2) return live;
+    const seenDomains = new Set(
+      live.map((s) => (s.stationDomain || "").trim().toLowerCase()).filter(Boolean),
+    );
     const merged = [...live];
     for (const fb of FALLBACK_SPOTLIGHT_ADS) {
       if (merged.length >= 2) break;
+      const fbDom = (fb.stationDomain || "").trim().toLowerCase();
+      if (fbDom && seenDomains.has(fbDom)) continue;
       merged.push(fb);
     }
     return merged;
@@ -552,7 +555,7 @@ export function HomeShowcaseDeck({
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
             <Sparkles className="h-3 w-3 text-blue-500" />
-            <span>精选自营</span>
+            <span>官方试运行</span>
           </span>
           {heroAds.map((slot) => {
             const { href: normalizedHref, external } = normalizeAdHref(slot.targetUrl);

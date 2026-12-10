@@ -36,9 +36,9 @@ const PLACEMENT_SPECS = [
     slots: "至多 2 席",
     badge: "透明标注 · 择优开放",
     accent: "blue",
-    desc: "位于首页指挥条下方、主比价表上方，强制标注「自营主力 / 合作推荐」，与下方自然排序列表完全隔离。",
+    desc: "位于首页指挥条下方、主比价表上方，强制标注「官方试运行 / 推广」，与下方自然排序列表完全隔离。",
     features: [
-      "当前优先用于团队自营透明示范（Agentied / Odys）",
+      "当前仅用于官方试运行通道透明示范（agentied.top）与规则展示",
       "仅向近 30 天在线率健康且无风险记录的认证站择优开放排期",
       "支持配置专属优惠码，清晰告知合作身份不误导用户",
     ],
@@ -80,7 +80,7 @@ const AD_RULES = [
   },
   {
     title: "强制透明标示身份",
-    desc: "所有自营与商业合作席位均明确标注「平台自营 / 合作 / 赞助」，让开发者一眼区分客观评测与合作信息。",
+    desc: "所有官方试运行与商业合作席位均明确标注「官方试运行 / 合作伙伴 / 推广」，让开发者一眼区分客观评测与合作信息。",
   },
   {
     title: "稳定性与验真准入门槛",
@@ -351,7 +351,7 @@ export function AdvertisePage() {
               企业对公采购 · 统一账单与开票（研发 / 外包 / 创业公司）
             </h2>
             <p className="mt-2 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
-              按月采购量分三档洽谈，不做大厂冗长招投标，专门解决研发团队的 3 个财务与稳定性痛点：一张增值税专票/普票入账、一个统一账单管理所有程序员用量、主备端点不断线。
+              按月采购量分三档洽谈，不做大厂冗长招投标，专门解决研发团队的财务与归集痛点：一张增值税专票/普票入账、一个统一账单管理所有程序员用量、工作日内专人响应。
             </p>
             <ul className="mt-3.5 space-y-2 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
               <li className="flex items-start gap-2">
@@ -364,7 +364,7 @@ export function AdvertisePage() {
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>自营 RelayPrice API（agentied.top / api.odys.work）主备端点可互为备线，也可与全网第三方认证站并排对比。</span>
+                <span>官方试运行通道（agentied.top，DeepSeek 1:1 人民币按量）按公开报价档案透明计费，可与全网第三方认证站并排对比。</span>
               </li>
             </ul>
           </div>
@@ -477,8 +477,7 @@ export function AdvertisePage() {
               </h2>
             </div>
             <p className="mt-1 text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">
-              我们不靠强推广告位创收：以下展示位当前优先用于平台自营透明示范（<strong>Agentied API</strong> 与{" "}
-              <strong>Odys API</strong>），仅对通过技术认证且长期高稳的第三方站点择优评估合作，并强制与自然比价榜单物理分离。
+              我们不靠强推广告位创收：以下展示位当前仅用于官方试运行通道透明示范（<strong>agentied.top</strong>），仅对通过技术认证且长期高稳的第三方站点择优评估合作，并强制与自然比价榜单物理分离。
             </p>
           </div>
           <Link

@@ -39,8 +39,18 @@ import {
   type LeaderboardQuote,
   type LeaderboardRow,
 } from "../lib/api";
+import {
+  PARTNER_TIER_FILTER_LABEL,
+  PARTNER_TIER_STYLE,
+  PARTNER_TIER_ZERO_WEIGHT_NOTE,
+  partnerTierAccentCellClass,
+  partnerTierRowClass,
+  resolvePartnerTier,
+  type PartnerTier,
+} from "../lib/partnerTier";
 import { appStore, useAppStore } from "../lib/store";
 import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
+import { PartnerTierBadge } from "../components/PartnerTierBadge";
 import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { ReviewDrawer } from "../components/ReviewDrawer";
 import { SelectionSubNav } from "../components/SelectionSubNav";
@@ -746,6 +756,10 @@ export function LeaderboardPage() {
     }
   };
 
+  const [partnerFilter, setPartnerFilter] = useState<Array<Exclude<PartnerTier, "standard">>>([]);
+  const togglePartnerFilter = (pt: Exclude<PartnerTier, "standard">) => {
+    setPartnerFilter((prev) => (prev.includes(pt) ? prev.filter((x) => x !== pt) : [...prev, pt]));
+  };
   const reset = () => setPage(1);
 
   const selectTier = (nextTier: LeaderboardTier) => {
@@ -792,6 +806,7 @@ export function LeaderboardPage() {
     setExcludeChannels([]);
     setOnlyCheckin(false);
     setOnlyOauth(false);
+    setPartnerFilter([]);
     setQ("");
     setExpandedDomain(null);
     reset();
@@ -1250,6 +1265,39 @@ export function LeaderboardPage() {
                     已实测
                   </label>
                 )}
+                <div
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white p-0.5 text-[11.5px] dark:border-slate-700 dark:bg-slate-900"
+                  role="group"
+                  aria-label="仅看自营、平台认证或合作伙伴站点"
+                  title={PARTNER_TIER_ZERO_WEIGHT_NOTE}
+                >
+                  <span className="px-1.5 text-[11px] text-slate-400 select-none dark:text-slate-500">仅看</span>
+                  {(["self", "certified", "affiliate"] as const).map((pt) => {
+                    const active = partnerFilter.includes(pt);
+                    const activeCls =
+                      pt === "self"
+                        ? "bg-blue-600 text-white"
+                        : pt === "certified"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-amber-600 text-white";
+                    return (
+                      <button
+                        key={pt}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => togglePartnerFilter(pt)}
+                        title={`仅看当前页「${PARTNER_TIER_STYLE[pt].label}」站点（${PARTNER_TIER_ZERO_WEIGHT_NOTE}）`}
+                        className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition-colors ${
+                          active
+                            ? activeCls
+                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                        }`}
+                      >
+                        {PARTNER_TIER_FILTER_LABEL[pt]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               <div className="text-[12px] font-medium text-slate-500 tnum dark:text-slate-400">
@@ -1391,12 +1439,18 @@ export function LeaderboardPage() {
             <thead>
               <tr className="border-b border-slate-200/80 bg-slate-50/50 text-[12px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
                 <th className={isCompact ? "py-2 pl-4 pr-2.5" : "py-3 pl-5 pr-3"}>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span>站点</span>
                     <span className="text-slate-300 dark:text-slate-700">·</span>
                     <LbSortBtn field="models" label="模型数" activeSort={sort} activeDir={dir} onSelect={handleSort} />
                     <span className="text-slate-300 dark:text-slate-700">·</span>
                     <span>评价</span>
+                    <span
+                      className="hidden lg:inline text-[11px] font-normal text-slate-400 dark:text-slate-500"
+                      title={PARTNER_TIER_ZERO_WEIGHT_NOTE}
+                    >
+                      · {PARTNER_TIER_ZERO_WEIGHT_NOTE}
+                    </span>
                   </div>
                 </th>
                 <th className={`${isCompact ? "px-2.5 py-2" : "px-3 py-3"} whitespace-nowrap`}>
@@ -1520,7 +1574,39 @@ export function LeaderboardPage() {
                   </td>
                 </tr>
               )}
-              {!isError && data?.rows.map((row) => {
+              {!isLoading &&
+                !isError &&
+                (data?.rows.length ?? 0) > 0 &&
+                partnerFilter.length > 0 &&
+                !data?.rows.some((r) =>
+                  partnerFilter.includes(resolvePartnerTier(r) as Exclude<PartnerTier, "standard">),
+                ) && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      <div>
+                        当前已加载页暂无所选身份（{partnerFilter.map((pt) => PARTNER_TIER_STYLE[pt].label).join(" / ")}）站点；{PARTNER_TIER_ZERO_WEIGHT_NOTE}。
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPartnerFilter([])}
+                        className="mt-2 inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      >
+                        <RotateCcw className="h-3 w-3" /> 显示当前页全部站点
+                      </button>
+                    </td>
+                  </tr>
+                )}
+              {!isError &&
+                data?.rows
+                  .filter(
+                    (row) =>
+                      partnerFilter.length === 0 ||
+                      partnerFilter.includes(resolvePartnerTier(row) as Exclude<PartnerTier, "standard">),
+                  )
+                  .map((row) => {
+                const rowPartnerTier = resolvePartnerTier(row);
+                const tierRowCls = partnerTierRowClass(rowPartnerTier);
+                const tierAccentCls = partnerTierAccentCellClass(rowPartnerTier);
                 const siteId = row.siteToken || row.domain;
                 const displayDomain = row.domainMasked || row.domain;
                 const detailHref = row.siteToken
@@ -1557,12 +1643,16 @@ export function LeaderboardPage() {
                 return (
                   <Fragment key={siteId}>
                     <tr
-                      className={`transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35 ${
-                        isExpanded ? "bg-blue-50/25 dark:bg-blue-950/15" : ""
+                      className={`transition-colors ${
+                        isExpanded
+                          ? "bg-blue-50/25 dark:bg-blue-950/15"
+                          : tierRowCls || "hover:bg-slate-50/75 dark:hover:bg-slate-800/35"
                       }`}
                     >
                       {/* Col 1: Station + Model Count + Inline Reviews + Channel Tags + Zero-Open Strip */}
-                      <td className={isCompact ? "py-2 pl-4 pr-2.5 max-w-[310px]" : "py-4 pl-5 pr-3 max-w-[320px]"}>
+                      <td
+                        className={`${isCompact ? "py-2 pl-4 pr-2.5 max-w-[310px]" : "py-4 pl-5 pr-3 max-w-[320px]"} ${tierAccentCls}`}
+                      >
                         <div className={`flex min-w-0 ${isCompact ? "items-start gap-2.5" : "items-start gap-3"}`}>
                           <span
                             className={`flex shrink-0 items-center justify-center font-semibold ring-1 ${
@@ -1587,6 +1677,7 @@ export function LeaderboardPage() {
                               >
                                 {row.name || displayDomain}
                               </Link>
+                              <PartnerTierBadge tier={rowPartnerTier} compact={isCompact} />
                               {tier === "gateway" && (
                                 <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                                   待验价

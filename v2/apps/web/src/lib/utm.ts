@@ -1,9 +1,9 @@
-const SELF_OP_HOSTS = new Set(["agentied.top", "free.agentied.top", "api.odys.work", "odys.work"]);
+const SELF_OP_HOSTS = new Set(["agentied.top", "free.agentied.top"]);
 
 /**
  * Appends clean UTM attribution parameters ONLY to RelayPrice's own self-operated
- * domains (`agentied.top`, `api.odys.work`, etc.) for measuring conversion from
- * RelayPrice into Agentied / Odys. Never mutates third-party URLs.
+ * official trial channel (`agentied.top` and its subdomains) for measuring
+ * conversion from RelayPrice into Agentied. Never mutates third-party URLs.
  */
 export function buildSelfOpUrl(
   rawUrl: string,
@@ -15,7 +15,7 @@ export function buildSelfOpUrl(
   try {
     const u = new URL(trimmed);
     const host = u.hostname.toLowerCase();
-    const isSelf = SELF_OP_HOSTS.has(host) || host.endsWith(".agentied.top") || host.endsWith(".odys.work");
+    const isSelf = SELF_OP_HOSTS.has(host) || host.endsWith(".agentied.top");
     if (!isSelf) return trimmed;
     if (!u.searchParams.has("utm_source")) u.searchParams.set("utm_source", "relayprice");
     if (!u.searchParams.has("utm_medium")) u.searchParams.set("utm_medium", "funnel");

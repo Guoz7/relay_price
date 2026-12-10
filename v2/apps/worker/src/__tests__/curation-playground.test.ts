@@ -1252,7 +1252,7 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
     for (const [path, keyword] of [
       ["/playground", "实测沙盒"],
       ["/setup", "10 秒客户端配置中心"],
-      ["/api", "RelayPrice 自营 API"],
+      ["/api", "RelayPrice 官方试运行通道"],
       ["/business", "企业采购（按量洽谈）与规范开票"],
       ["/community", "实测广场"],
     ] as const) {

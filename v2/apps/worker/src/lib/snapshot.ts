@@ -939,6 +939,7 @@ export async function queryMarketFromSnapshot(
   const channelFilters = parseChannelFilters(query);
   const minUptime = parseOptNum(query.minUptime);
   const requiresInvoice = query.requiresInvoice === "1" || query.requiresInvoice === "true";
+  const onlyPartner = query.onlyPartner === "1" || query.onlyPartner === "true";
 
   const budget = query.budget || "";
   const rawLane = (query.lane || "standard").trim().toLowerCase();
@@ -1220,6 +1221,9 @@ export async function queryMarketFromSnapshot(
       return false;
     }
     if (requiresInvoice && !gov.supportsInvoice) {
+      return false;
+    }
+    if (onlyPartner && gov.partnerTier === "standard") {
       return false;
     }
     return matchesMarketScene(sceneApplied, {
@@ -1789,10 +1793,11 @@ export async function queryLeaderboardFromSnapshot(
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, evidenceStations] = await Promise.all([
+  const [core, stations, evidenceStations, lbPartnerMap] = await Promise.all([
     loadCoreSnapshot(env),
     loadStationsSnapshot(env),
     loadEvidenceStations(env),
+    loadPartnerRegistry(env),
   ]);
   if (!core || !stations) return null;
 
@@ -1988,6 +1993,8 @@ export async function queryLeaderboardFromSnapshot(
           evidenceStation: evSt,
         }),
       );
+      // Display-only identity (row tint / badge). Resolved AFTER sorting + pagination, never read by any comparator.
+      const lbGov = resolveStationGovernanceMeta(r.domain, lbPartnerMap);
       return {
         domain: masked,
         siteToken,
@@ -1996,6 +2003,9 @@ export async function queryLeaderboardFromSnapshot(
         grade: r.grade,
         score: r.score,
         easyRating: buildEasyRatingSnap(r),
+        isSelfOperated: lbGov.isSelfOperated,
+        isAffiliatePartner: lbGov.isAffiliatePartner,
+        partnerTier: lbGov.partnerTier,
         verifLevel: r.verifLevel,
         verifTps: r.verifTps,
         verifTtftMs: r.verifTtftMs,
@@ -2290,9 +2300,10 @@ export async function queryModelDetailFromSnapshot(
     }
   }
 
-  const [evidenceStations, evidenceModel] = await Promise.all([
+  const [evidenceStations, evidenceModel, mdPartnerMap] = await Promise.all([
     loadEvidenceStations(env),
     loadEvidenceModel(env, model.slug),
+    loadPartnerRegistry(env),
   ]);
   const channelFilters = parseChannelFilters(query);
 
@@ -2331,12 +2342,18 @@ export async function queryModelDetailFromSnapshot(
   const total = filteredList.length;
   const offset = (page - 1) * pageSize;
   const maskedRows = await Promise.all(
-    filteredList.slice(offset, offset + pageSize).map(async ({ item, channelTags, modelGroups, dossier }) => ({
+    filteredList.slice(offset, offset + pageSize).map(async ({ item, channelTags, modelGroups, dossier }) => {
+      // Display-only identity (row tint / badge). Resolved AFTER sorting + pagination, never read by any comparator.
+      const mdGov = resolveStationGovernanceMeta(item.s.domain, mdPartnerMap);
+      return {
       domain: maskDomain(item.s.domain),
       siteToken: await encodeSiteToken(item.s.domain, env),
       name: item.s.name,
       grade: item.s.grade,
       score: item.s.score,
+      isSelfOperated: mdGov.isSelfOperated,
+      isAffiliatePartner: mdGov.isAffiliatePartner,
+      partnerTier: mdGov.partnerTier,
       uptime_30d: item.s.uptime30d,
       median_ms: item.s.medianMs,
       hb_strip: item.s.hbStrip,
@@ -2356,7 +2373,8 @@ export async function queryModelDetailFromSnapshot(
       channelTags,
       modelGroups,
       dossier,
-    })),
+      };
+    }),
   );
 
   return {
@@ -3007,6 +3025,7 @@ export async function querySiteDetailFromSnapshot(
       fetchedAt: st.fetchedAt,
       isSelfOperated: gov.isSelfOperated,
       isAffiliatePartner: gov.isAffiliatePartner,
+      partnerTier: gov.partnerTier,
       supportsInvoice: gov.supportsInvoice,
       supportsContract: gov.supportsContract,
       supportsSla: gov.supportsSla,

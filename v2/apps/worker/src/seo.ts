@@ -253,15 +253,15 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     return {
       title: `10 秒客户端配置中心（Claude Code / Cursor / Cherry Studio） · ${siteName}`,
       description:
-        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与 RelayPrice 自营 API。",
+        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与 RelayPrice 官方试运行通道。",
       canonical: `${origin}/setup`,
     };
   }
   if (path === "/api") {
     return {
-      title: `RelayPrice 自营 API · 单一入口接入 Agentied 与 Odys 线路 · ${siteName}`,
+      title: `RelayPrice 官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路 · ${siteName}`,
       description:
-        "RelayPrice 自营 API 提供统一入口，接入 Agentied（人民币计价、价格公开）与 Odys 线路：免逐站注册与分散充值，支持 10 秒客户端配置与统一账单。自营站与第三方站在榜单中使用同一套评分规则，不享加权。",
+        "RelayPrice 官方试运行通道只保留已跑通的 agentied.top（DeepSeek 按量，人民币计价）：实时公开价表、网站抓价可达率与公开报价档案可查。完整的多档位自营体系尚未达到验收标准；试运行通道与第三方站使用同一套标尺，排序零加权。",
       canonical: `${origin}/api`,
     };
   }
@@ -324,7 +324,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     return {
       title: `商业合作与广告投放说明 · ${siteName}`,
       description:
-        "查看 RelayPrice 首页黄金推荐位（当前自营展示 Agentied API 与 Odys API）、原生插屏赞助条与顶部滚动高亮位规格、客观中立红线与在线排期预约入口。",
+        "查看 RelayPrice 首页黄金推荐位（当前仅官方试运行通道 Agentied API 占用，其余为招商位）、原生插屏赞助条与顶部滚动高亮位规格、客观中立红线与在线排期预约入口。",
       canonical: `${origin}/advertise`,
     };
   }
@@ -405,7 +405,7 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 避坑红黑榜与调价监控: ${origin}/trust`,
     `- 免注册多渠道实测沙盒: ${origin}/playground`,
     `- 10 秒客户端配置中心: ${origin}/setup`,
-    `- RelayPrice 自营 API 统一入口: ${origin}/api`,
+    `- RelayPrice 官方试运行通道（仅保留已跑通线路）: ${origin}/api`,
     `- 一键测 Key 与实战舱: ${origin}/verify`,
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,

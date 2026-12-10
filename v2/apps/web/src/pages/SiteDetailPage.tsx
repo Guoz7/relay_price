@@ -37,10 +37,11 @@ import {
   getSelfOperatedProfile,
   isSelfOperatedDomain,
   PRICE_ZONE_META,
-  SELF_OPERATED_PROFILES,
   stationMonogram,
   type ChannelTagId,
 } from "@relay/shared";
+import { PartnerTierBadge } from "../components/PartnerTierBadge";
+import { resolvePartnerTier } from "../lib/partnerTier";
 import {
   ApiError,
   fetchSiteDetail,
@@ -210,23 +211,8 @@ function normalizeSiteProtocolChip(proto: string): { key: string; label: string;
   };
 }
 
-function resolveSelfOpProfile(
-  domain: string | null | undefined,
-  name: string | null | undefined,
-  isSelfFlag?: boolean,
-) {
-  const byDomain = getSelfOperatedProfile(domain);
-  if (byDomain) return byDomain;
-  if (!isSelfFlag) return null;
-  const n = (name || "").trim().toLowerCase();
-  const d = (domain || "").trim().toLowerCase();
-  if (n.includes("odys") || d.includes("odys") || d.endsWith(".work")) {
-    return SELF_OPERATED_PROFILES.find((p) => p.canonicalDomain === "api.odys.work") ?? null;
-  }
-  if (n.includes("agentied") || d.includes("agentied") || d.endsWith(".top")) {
-    return SELF_OPERATED_PROFILES.find((p) => p.canonicalDomain === "agentied.top") ?? null;
-  }
-  return null;
+function resolveSelfOpProfile(domain: string | null | undefined) {
+  return getSelfOperatedProfile(domain);
 }
 
 export function SiteDetailPage() {
@@ -361,10 +347,15 @@ export function SiteDetailPage() {
   const effectiveDomain = revealed?.domain || station.domain;
 
   const selfProfile =
-    resolveSelfOpProfile(effectiveDomain, station.name, station.isSelfOperated) ||
-    resolveSelfOpProfile(station.domain, station.name, station.isSelfOperated);
+    resolveSelfOpProfile(effectiveDomain) ||
+    resolveSelfOpProfile(station.domain);
   const isSelfOperated = Boolean(station.isSelfOperated || selfProfile || isSelfOperatedDomain(effectiveDomain));
-  const isAffiliatePartner = !isSelfOperated && Boolean(station.isAffiliatePartner);
+  const stationPartnerTier = resolvePartnerTier({
+    domain: effectiveDomain,
+    partnerTier: station.partnerTier,
+    isSelfOperated,
+    isAffiliatePartner: !isSelfOperated && Boolean(station.isAffiliatePartner),
+  });
   const supportsInvoice = station.supportsInvoice ?? Boolean(selfProfile?.supportsInvoice);
   const supportsContract = station.supportsContract ?? Boolean(selfProfile?.supportsContract);
   const supportsSla = station.supportsSla ?? Boolean(selfProfile?.supportsSlaDoc);
@@ -750,22 +741,7 @@ export function SiteDetailPage() {
               <h1 className="truncate text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 {station.name}
               </h1>
-              {isSelfOperated && (
-                <span
-                  className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
-                  title="RelayPrice 平台自营服务 · 自然排序与第三方完全同权，零算法加权"
-                >
-                  平台自营
-                </span>
-              )}
-              {isAffiliatePartner && (
-                <span
-                  className="inline-flex items-center rounded-md bg-amber-50/90 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
-                  title="该站与平台存在返佣或认证合作，不影响基础排名算法"
-                >
-                  合作
-                </span>
-              )}
+              <PartnerTierBadge tier={stationPartnerTier} />
               {supportsInvoice && (
                 <span
                   className="inline-flex items-center rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
@@ -1750,7 +1726,7 @@ export function SiteDetailPage() {
                 const altHref = alt.siteToken
                   ? `/s/${encodeURIComponent(alt.siteToken)}`
                   : `/site/${encodeURIComponent(alt.domain)}`;
-                const altSelfProfile = resolveSelfOpProfile(alt.domain, alt.name, alt.isSelfOperated);
+                const altSelfProfile = resolveSelfOpProfile(alt.domain);
                 const altSelfUrl = altSelfProfile
                   ? buildSelfOpUrl(`https://${altSelfProfile.canonicalDomain}/`, "steady_alt_card", {
                       content: altSelfProfile.canonicalDomain,
@@ -3018,7 +2994,7 @@ export function SiteDetailPage() {
                 1–20 人研发团队 / 工作室需要统一账单与增值税专票？
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                当前站点暂未登记增值税开票支持。月耗 ¥1,000–¥30,000 的外包与创业小团队可直接测算统一对公方案：一张专票入账 · 一个统一账单 · 主备通道不断线。
+                当前站点暂未登记增值税开票支持。月耗 ¥1,000–¥30,000 的外包与创业小团队可直接测算统一对公方案：一张专票入账 · 一个统一账单 · 工作日专人响应。
               </p>
             </div>
           </div>

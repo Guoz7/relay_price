@@ -29,21 +29,12 @@ interface PresetProvider {
 const RECOMMENDED_PROVIDERS: PresetProvider[] = [
   {
     id: "agentied",
-    name: "Agentied API（官方主力推荐）",
-    badge: "自营高稳 · 1:1 人民币",
+    name: "Agentied API（官方试运行）",
+    badge: "官方试运行 · 1:1 人民币",
     baseUrl: "https://agentied.top",
     siteUrl: "https://agentied.top/",
     defaultModel: "deepseek-v4.1-flash",
-    note: "主推 DeepSeek 按量（1:1 人民币直充），覆盖 GPT Pro / Claude / 图片视频，国内直连低延迟。",
-  },
-  {
-    id: "odys",
-    name: "Odys API（合作高稳通道）",
-    badge: "30天 100% 在线",
-    baseUrl: "https://api.odys.work",
-    siteUrl: "https://api.odys.work/",
-    defaultModel: "deepseek-v4.1-flash",
-    note: "稳定低延迟聚合通道，覆盖 DeepSeek / GPT / Claude 主流模型，支持 Responses 协议。",
+    note: "仅保留已跑通的 DeepSeek 按量线路（1:1 人民币），价格以公开报价档案为准。",
   },
 ];
 
@@ -164,7 +155,7 @@ export function ClientConfigModal() {
 
   const setupCenterHref = useMemo(() => {
     const params = new URLSearchParams();
-    const isOneKeyOrigin = cleanOrigin.includes("agentied.top") || cleanOrigin.includes("odys.work");
+    const isOneKeyOrigin = cleanOrigin.includes("agentied.top");
     params.set("mode", isOneKeyOrigin ? "onekey" : "custom");
     if (cleanOrigin) params.set("baseUrl", cleanOrigin);
     if (providerName.trim()) params.set("name", providerName.trim());
@@ -244,7 +235,7 @@ export function ClientConfigModal() {
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                1. 选择中转站（推荐主力或从你的 Vault 一键带入）
+                1. 选择中转站（官方试运行通道或从你的 Vault 一键带入）
               </span>
               {isAgentied && (
                 <a
@@ -257,7 +248,7 @@ export function ClientConfigModal() {
                 </a>
               )}
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2">
               {RECOMMENDED_PROVIDERS.map((p) => {
                 const active = cleanOrigin === normalizeOrigin(p.baseUrl);
                 return (
@@ -277,7 +268,7 @@ export function ClientConfigModal() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[12.5px] font-bold text-slate-900 dark:text-white">{p.name}</span>
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10.5px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
                         {p.badge}
                       </span>
                     </div>
