@@ -1,0 +1,15 @@
+# Gate 2 人工强制闸门：小额充值试跑授权（PoC Pilot Authorization）
+# 审核完 Stage 2 尽调报告后：
+#   1. 填写 approver（审批人）、approved_at（ISO 时间戳）与 authorized_pilot_budget_cny（授权试跑总预算 > 0）
+#   2. 核对并保留 approved_domains 中的拟试跑域名
+#   3. 将 approved 改为 true，另存为 gates/gate-2.yaml
+
+gate: 2
+gate_name: "pilot_recharge_authorization"
+run_id: ""
+approved: false
+approver: ""
+approved_at: ""
+authorized_pilot_budget_cny: 0.0
+approved_domains: []
+notes: "Confirm Stage 2 DD dossiers, domain age, invoice/contact channels, and pilot top-up ceiling before spending real funds."

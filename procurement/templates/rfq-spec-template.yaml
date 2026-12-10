@@ -1,0 +1,64 @@
+# 企业级 AI API 采购立项需求单 (RFQ Spec Template v1.1)
+# 使用方式：复制此模板到私有目录（如 ../procurement-runs/rfq-prod.yaml）并按需修改后执行：
+#   py -3.12 -m procurement.cli.run --rfq <your-rfq.yaml> --stage all-offline
+
+title: "企业生产级 AI API 采购（编码与通用推理主力 + 热备）"
+requester: "platform-infra"
+environment: "production"
+
+models:
+  - slug: "claude-sonnet-5-5"
+    required: true
+    monthly_weight: 0.50
+    monthly_input_m: 180.0
+    monthly_output_m: 45.0
+    monthly_cache_m: 120.0
+    max_input_cny: 14.0
+    max_output_cny: 70.0
+    max_monthly_cny: 40.0
+    protocols: ["anthropic", "openai"]
+
+  - slug: "gpt-6.1-sol"
+    required: true
+    monthly_weight: 0.30
+    monthly_input_m: 100.0
+    monthly_output_m: 25.0
+    monthly_cache_m: 60.0
+    max_input_cny: 14.0
+    max_output_cny: 70.0
+    max_monthly_cny: 25.0
+    protocols: ["openai", "responses"]
+
+  - slug: "deepseek-v4.1-flash"
+    required: false
+    monthly_weight: 0.20
+    monthly_input_m: 200.0
+    monthly_output_m: 50.0
+    monthly_cache_m: 100.0
+    max_input_cny: 1.5
+    max_output_cny: 6.0
+    max_monthly_cny: 8.0
+    protocols: ["openai"]
+
+budget:
+  monthly_cap_cny: 20000.0
+  pilot_per_station_cny: 20.0
+
+sla:
+  min_uptime30d: 99.0
+  max_median_ms: 2500.0
+
+compliance:
+  allowed_rate_grades: ["L-A", "L-B"]
+  banned_channel_tags: ["official_reverse", "kiro", "welfare_free", "promo_mix"]
+  require_invoice: false
+  min_domain_age_days: 90
+  min_support_grade: "BASIC"
+  max_min_topup_cny: 500.0
+  max_price_hike_30d_pct: 20.0
+
+portfolio:
+  primary_count: 1
+  hot_backup_count: 1
+  overflow_count: 1
+  require_heterogeneous: true

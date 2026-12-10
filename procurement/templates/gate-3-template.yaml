@@ -1,0 +1,14 @@
+# Gate 3 人工强制闸门：综合验收与生产上线签字（Production Sign-Off）
+# 审核完 Stage 3 实测验收、Bill X-Ray 三单对账与 Stage 4 三异构主备决策包后：
+#   1. 确认 approved_portfolio_domains 为通过真实 PoC 与 Bill X-Ray 的站点
+#   2. 填写 approver（审批人）与 approved_at（ISO 时间戳）
+#   3. 将 approved 改为 true，另存为 gates/gate-3.yaml
+
+gate: 3
+gate_name: "production_acceptance_signoff"
+run_id: ""
+approved: false
+approver: ""
+approved_at: ""
+approved_portfolio_domains: []
+notes: "Confirm Stage 3 benchmark pass, Bill X-Ray tri-match <= 15% drift, heterogeneous backup diversity, and finance three-flow consistency."
