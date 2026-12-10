@@ -1,0 +1,81 @@
+name: RelayPrice Data & Trust OS — Weekly Longterm Maintenance
+
+on:
+  schedule:
+    - cron: "10 20 * * 0" # 每周日 UTC 20:10（北京时间周一 04:10）执行长尾存活性巡检与状态机老化
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: longterm-maintenance
+  cancel-in-progress: false
+
+jobs:
+  tail-maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore rolling snapshot cache (read-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+          key: snapshots-maint-${{ github.run_id }}
+          restore-keys: |
+            snapshots-
+
+      - name: Sync 8-state entity lifecycle state machine
+        run: python tools/station_state.py --sync
+
+      - name: Plan bounded tail liveness sweep batch
+        run: |
+          python tools/scheduler.py \
+            --plan \
+            --collector tail \
+            --budget 600 \
+            --out-domains /tmp/tail_batch.txt || true
+
+      - name: Run bounded tail liveness check (240s, non-fatal)
+        run: |
+          if [ -s /tmp/tail_batch.txt ]; then
+            python tools/station_state.py \
+              --tail-sweep /tmp/tail_batch.txt \
+              --concurrency 60 \
+              --timeout 5.0 \
+              --deadline 240 || true
+          else
+            echo "No tail domains queued for liveness sweep."
+          fi
+
+      - name: Update SLO report & Actions Summary
+        run: python tools/slo_report.py --markdown-out "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit updated SLO report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f data/ops/slo-report.json ]; then
+            git add -f data/ops/slo-report.json
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: weekly tail maintenance & SLO report [skip ci]"
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              git push origin HEAD:main && break
+              sleep 5
+            done
+          else
+            echo "No SLO report changes to commit."
+          fi

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { ReviewCreateSchema, extractChannelTagsFromText } from "@relay/shared";
 import { type Env, isPrivateHost, safeJsonParse } from "../env.js";
 import {
@@ -35,7 +35,13 @@ import {
   sanitizeDossierForPublic,
   scaleOptCny,
   type CurationVerifRecord,
+  type EvidenceStationRecord,
 } from "../lib/curation.js";
+import {
+  computeCompletenessScore,
+  computeRequesterHash,
+  enqueueDemandEnrich,
+} from "../lib/scheduler.js";
 import {
   getGlobalShieldedDomains,
   isDomainGloballyShielded,
@@ -74,6 +80,30 @@ function sanitizeDeepProfile(rawJson: string): Record<string, unknown> {
     dp.support = nextSupport;
   }
   return dp;
+}
+
+function schedulePassiveDemandEnrich(
+  c: Context<{ Bindings: Env }>,
+  domain: string,
+  ev: EvidenceStationRecord | null | undefined,
+): void {
+  if (!c.env.AUTH_KV) return;
+  const { score, missingFields } = computeCompletenessScore(ev);
+  if (score >= 0.5) return;
+  const task = (async () => {
+    const requesterHash = await computeRequesterHash(c.req.raw, c.env);
+    await enqueueDemandEnrich(c.env, {
+      domain,
+      explicit: false,
+      fieldsNeeded: missingFields,
+      requesterHash,
+    });
+  })().catch(() => undefined);
+  try {
+    c.executionCtx?.waitUntil(task);
+  } catch {
+    void task;
+  }
 }
 
 export const siteRoutes = new Hono<{ Bindings: Env }>();
@@ -221,6 +251,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
     ]);
 
     const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    schedulePassiveDemandEnrich(c, st.domain, evSt);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
     const stationChannelTags = dossier?.channelTags ?? [];
     const { effectiveTopupPrice: siteEffectiveTopup, scale: siteFxScale } = resolveCorrectedTopupScale(
@@ -471,7 +502,14 @@ siteRoutes.get("/sites/:domain", async (c) => {
     } catch (err) {
       if (isD1QuotaError(err)) {
         const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx);
-        if (snapDetail) return snapDetail;
+        if (snapDetail) {
+          if ((snapDetail as { ok?: boolean }).ok === true && c.env.AUTH_KV) {
+            const evStations = await loadEvidenceStations(c.env);
+            const evSt = evStations.byDomain.get(dom.trim().toLowerCase()) ?? null;
+            schedulePassiveDemandEnrich(c, dom, evSt);
+          }
+          return snapDetail;
+        }
       }
       throw err;
     }

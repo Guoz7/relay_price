@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-10T12:12:27Z",
+  "tiers": {
+    "t0_size": 150,
+    "t1_only_size": 850,
+    "t01_size": 1000,
+    "full_corpus_size": 35706
+  },
+  "slos": {
+    "gate1_iframe_coverage_t01": {
+      "value": 8.7,
+      "unit": "%",
+      "target": ">= 90%",
+      "status": "breach",
+      "numerator": 87,
+      "denominator": 1000,
+      "t0_pct": 27.33,
+      "t0_hit": 41
+    },
+    "gate3_rate_verified_coverage_t01": {
+      "value": 26.4,
+      "unit": "%",
+      "target": ">= 60%",
+      "status": "warn",
+      "numerator": 264,
+      "denominator": 1000,
+      "t0_pct": 32.67,
+      "t0_hit": 49
+    },
+    "gate6_topup_known_coverage_t01": {
+      "value": 4.9,
+      "unit": "%",
+      "target": ">= 40%",
+      "status": "breach",
+      "numerator": 49,
+      "denominator": 1000,
+      "t0_pct": 6.67,
+      "t0_hit": 10
+    },
+    "freshness_stale_pct": {
+      "value": 75.7,
+      "unit": "%",
+      "target": "<= 10%",
+      "status": "breach",
+      "numerator": 757,
+      "denominator": 1000,
+      "t0_stale_24h_pct": 93.33,
+      "window_hours": 72.0
+    },
+    "rate_conflict_pct": {
+      "value": 18.5,
+      "unit": "%",
+      "target": "<= 10%",
+      "status": "warn",
+      "numerator": 185,
+      "denominator": 1000
+    },
+    "verified_pool_count": {
+      "value": 345,
+      "unit": "stations",
+      "target": ">= 300",
+      "status": "pass",
+      "snapshot_l2_l4_count": 502
+    },
+    "shots_coverage_t01": {
+      "value": 0.4,
+      "unit": "%",
+      "target": ">= 15%",
+      "status": "breach",
+      "numerator": 4,
+      "denominator": 1000,
+      "t0_pct": 0.0,
+      "t0_hit": 0,
+      "total_with_shots": 30
+    }
+  },
+  "state_machine": {
+    "t0": {
+      "DISCOVERED": 0,
+      "ACTIVE_LIGHT": 0,
+      "ACTIVE_ENRICHED": 105,
+      "ACTIVE_VERIFIED": 27,
+      "DEGRADED": 0,
+      "ISOLATED": 0,
+      "ARCHIVED": 0,
+      "FLAGGED": 18
+    },
+    "t1": {
+      "DISCOVERED": 0,
+      "ACTIVE_LIGHT": 0,
+      "ACTIVE_ENRICHED": 783,
+      "ACTIVE_VERIFIED": 45,
+      "DEGRADED": 0,
+      "ISOLATED": 0,
+      "ARCHIVED": 0,
+      "FLAGGED": 22
+    },
+    "t01": {
+      "DISCOVERED": 0,
+      "ACTIVE_LIGHT": 0,
+      "ACTIVE_ENRICHED": 888,
+      "ACTIVE_VERIFIED": 72,
+      "DEGRADED": 0,
+      "ISOLATED": 0,
+      "ARCHIVED": 0,
+      "FLAGGED": 40
+    },
+    "full_corpus": {
+      "DISCOVERED": 0,
+      "ACTIVE_LIGHT": 19587,
+      "ACTIVE_ENRICHED": 9176,
+      "ACTIVE_VERIFIED": 345,
+      "DEGRADED": 6433,
+      "ISOLATED": 0,
+      "ARCHIVED": 0,
+      "FLAGGED": 165
+    }
+  },
+  "circuit_breaker": {
+    "tripped": true,
+    "reasons": [
+      "freshness_stale_pct=75.7% > 50%"
+    ]
+  }
+}

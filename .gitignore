@@ -13,6 +13,8 @@ data/*.local.json
 data/rdap-bootstrap.json
 data/ops/*
 !data/ops/watchlist.json
+!data/ops/slo-report.json
+!data/ops/rate-topup-facts.json
 data/*.log
 data/*.err
 data/alt-probe.json

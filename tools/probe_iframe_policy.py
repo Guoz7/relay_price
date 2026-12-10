@@ -211,9 +211,30 @@ async def probe_one(
             }
 
 
-async def run_probe(limit: int, concurrency: int, timeout: float) -> None:
+def load_domains_file(domains_file: Path) -> list[str]:
+    """Load newline-delimited domains from scheduler output file (deduplicated, preserving order)."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+    if not domains_file.is_file():
+        return ordered
+    for line in domains_file.read_text(encoding="utf-8").splitlines():
+        dl = line.strip().lower()
+        if dl and not dl.startswith("#") and dl not in seen:
+            seen.add(dl)
+            ordered.append(dl)
+    return ordered
+
+
+async def run_probe(
+    limit: int,
+    concurrency: int,
+    timeout: float,
+    *,
+    domains_file: Path | None = None,
+    merge: bool = True,
+) -> None:
     existing: dict[str, Any] = {}
-    if OUT_PATH.exists():
+    if merge and OUT_PATH.exists():
         try:
             doc = json.loads(OUT_PATH.read_text(encoding="utf-8"))
             if isinstance(doc.get("stations"), dict):
@@ -221,7 +242,15 @@ async def run_probe(limit: int, concurrency: int, timeout: float) -> None:
         except Exception:
             existing = {}
 
-    domains = load_priority_domains(limit)
+    if domains_file is not None:
+        domains = load_domains_file(domains_file)
+    else:
+        domains = load_priority_domains(limit)
+
+    if not domains:
+        print(f"iframe-policies.json unchanged: probed=0 total={len(existing)}")
+        return
+
     ssl_ctx = ssl.create_default_context()
     ssl_ctx.check_hostname = False
     ssl_ctx.verify_mode = ssl.CERT_NONE
@@ -253,8 +282,23 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=450, help="Max priority stations to probe (0=all)")
     ap.add_argument("--concurrency", type=int, default=55, help="Concurrent probes")
     ap.add_argument("--timeout", type=float, default=6.5, help="Per-station timeout seconds")
+    ap.add_argument("--domains-file", type=Path, default=None, help="Newline-delimited target domains file (e.g. from scheduler.py)")
+    ap.add_argument(
+        "--merge",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Merge probed results into existing data/iframe-policies.json (default: True)",
+    )
     args = ap.parse_args()
-    asyncio.run(run_probe(args.limit, args.concurrency, args.timeout))
+    asyncio.run(
+        run_probe(
+            args.limit,
+            args.concurrency,
+            args.timeout,
+            domains_file=args.domains_file,
+            merge=args.merge,
+        )
+    )
 
 
 if __name__ == "__main__":

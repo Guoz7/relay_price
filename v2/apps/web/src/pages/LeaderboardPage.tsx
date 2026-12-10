@@ -1838,6 +1838,7 @@ export function LeaderboardPage() {
                               dossier={row.dossier}
                               modelGroups={row.modelGroups}
                               channelTags={row.channelTags}
+                              siteId={row.siteToken || row.domain}
                               mode="expanded-panel"
                               onTagClick={toggleIncludeChannel}
                               onOpenShots={() => setLocation(detailHref)}

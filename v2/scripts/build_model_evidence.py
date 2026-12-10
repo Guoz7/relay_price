@@ -768,6 +768,7 @@ def main() -> None:
     contacts_map = load_json_dict(DATA_DIR / "station-contacts.json", "stations")
     status_pages_map = load_json_dict(DATA_DIR / "status-pages.json", "stations")
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
+    rate_topup_facts_map = load_json_dict(DATA_DIR / "ops" / "rate-topup-facts.json", "stations")
     shots_manifest_raw = load_json_dict(DATA_DIR / "shots" / "manifest.json", "stations")
     shots_map: dict[str, dict[str, Any]] = {
         str(k).strip().lower(): v
@@ -943,6 +944,8 @@ def main() -> None:
         "support_full": 0,
         "support_basic": 0,
         "support_none": 0,
+        "topup_facts_adopted": 0,
+        "rate_facts_adopted": 0,
     }
     channel_tag_hits: dict[str, int] = {tag: 0 for tag in CT.CHANNEL_TAG_ORDER}
     feature_flag_hits: dict[str, int] = {flag: 0 for flag in CT.FEATURE_FLAG_ORDER}
@@ -963,9 +966,22 @@ def main() -> None:
 
         notice_text = str(enr.get("notice_excerpt") or cts.get("notice_excerpt") or "")
         topup_note = str(sm.get("topup_note") or "")
+        rtf = rate_topup_facts_map.get(dom)
+        rtf_dict = rtf if isinstance(rtf, dict) else {}
         min_topup = raw_min_topup.get(dom)
         if min_topup is None:
             min_topup = parse_min_topup(None, [topup_note, notice_text])
+        if min_topup is None and rtf_dict:
+            rtf_mt = rtf_dict.get("min_topup_cny")
+            rtf_mt_grade = str(rtf_dict.get("min_topup_grade") or "").upper()
+            if rtf_mt is not None and rtf_mt_grade in ("L-A", "L-B"):
+                try:
+                    mt_val = float(rtf_mt)
+                    if 0 < mt_val <= 10000:
+                        min_topup = round(mt_val, 2)
+                        stats["topup_facts_adopted"] += 1
+                except (TypeError, ValueError):
+                    pass
 
         g1_policy = str(g1.get("policy") or "UNKNOWN").upper()
         if g1_policy not in ("OPEN", "COMPANION", "BLOCKED", "CF_SHIELD", "REDIRECT", "TIMEOUT", "UNKNOWN"):
@@ -986,6 +1002,27 @@ def main() -> None:
             st_slim,
             str(enr.get("site_name") or ""),
         )
+        # Adopt L-B MULTI_SOURCE disambiguated rate ONLY for AMBIGUOUS_73 or NULL_RATE
+        # (never override VERIFIED or USD_FX_CONFLICT or pending_arbitration!)
+        if rate_flag in ("AMBIGUOUS_73", "NULL_RATE") and rtf_dict:
+            rtf_flag = str(rtf_dict.get("rate_flag") or "").upper()
+            rtf_grade = str(rtf_dict.get("rate_grade") or "").upper()
+            rtf_conflict = str(rtf_dict.get("conflict_status") or "clean").lower()
+            rtf_rate = rtf_dict.get("rate_cny")
+            if (
+                rtf_flag == "MULTI_SOURCE"
+                and rtf_grade in ("L-A", "L-B")
+                and rtf_conflict != "pending_arbitration"
+                and rtf_rate is not None
+            ):
+                try:
+                    rf_val = float(rtf_rate)
+                    if 0.05 <= rf_val <= 20.0:
+                        rate_flag = "MULTI_SOURCE"
+                        rate_extracted = round(rf_val, 3)
+                        stats["rate_facts_adopted"] += 1
+                except (TypeError, ValueError):
+                    pass
         if corrected_topup_cny is not None:
             stats["rix_fx_corrected"] += 1
         if rate_flag == "USD_FX_CONFLICT":
@@ -1130,6 +1167,18 @@ def main() -> None:
             core_doc["flagships"].insert(idx, ds32_meta)
             core_path.write_text(json.dumps(core_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             print(f"Promoted deepseek-v3.2 into core.json flagships at index {idx}")
+
+    # Emit compact slo-report.json into _internal_snap/ when available
+    slo_src = DATA_DIR / "ops" / "slo-report.json"
+    if slo_src.is_file():
+        try:
+            slo_doc = json.loads(slo_src.read_text(encoding="utf-8"))
+            (SNAP_DIR / "slo-report.json").write_text(
+                json.dumps(slo_doc, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
     print(
         f"7-Gate evidence (schema=3) written: scanned_raw={scanned} stations={len(stations_ev)} "

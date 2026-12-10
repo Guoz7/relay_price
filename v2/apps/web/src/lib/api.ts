@@ -1819,3 +1819,63 @@ export function adminCreateGovernanceLog(
     body: JSON.stringify(payload),
   });
 }
+
+export interface RequestEnrichResponse {
+  ok: true;
+  domain?: string;
+  queued: boolean;
+  alreadyQueued: boolean;
+  tier: "demand" | "demand_explicit" | "urgent";
+  requestCount24h: number;
+  fieldsNeeded: string[];
+  etaHint: string;
+  reason?: string;
+}
+
+export function requestSiteEnrich(
+  domainOrToken: string,
+  fieldsNeeded?: string[],
+): Promise<RequestEnrichResponse> {
+  const payload =
+    Array.isArray(fieldsNeeded) && fieldsNeeded.length > 0 ? { fieldsNeeded } : {};
+  return fetchJson<RequestEnrichResponse>(
+    `${API_BASE}/sites/${encodeURIComponent(domainOrToken)}/request-enrich`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export interface QualitySloResponse {
+  ok: true;
+  source?: "snapshot" | "live_fallback";
+  generatedAt?: string;
+  dataVersion?: string | null;
+  corpus?: {
+    totalIndexed: number;
+    activeGateways: number;
+    pricedStations: number;
+    verifiedStations: number;
+    evidenceStations: number;
+  };
+  completeness?: {
+    avgScore: number;
+    highCompletenessCount: number;
+    lowCompletenessCount: number;
+  };
+  coverage?: {
+    gate1Pct: number;
+    rateVerifiedPct: number;
+    minTopupPct: number;
+    payMethodsPct: number;
+    supportPct: number;
+    noticePct: number;
+  };
+  [key: string]: unknown;
+}
+
+export function fetchQualitySlo(): Promise<QualitySloResponse> {
+  return fetchJson<QualitySloResponse>(`${API_BASE}/quality/slo`);
+}

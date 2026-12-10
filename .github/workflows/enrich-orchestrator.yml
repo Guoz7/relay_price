@@ -1,0 +1,145 @@
+name: RelayPrice Data & Trust OS — Daily Enrich Orchestrator
+
+on:
+  schedule:
+    - cron: "40 18 * * *" # 每日低峰期（UTC 18:40 / 北京时间 02:40）执行优先级增量补齐与质量报告
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Priority batch budget for iframe & deep enrichment"
+        required: false
+        default: "350"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: enrich-orchestrator
+  cancel-in-progress: false
+
+jobs:
+  enrich-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore rolling snapshot cache (read-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/history
+            data/fetch-runs
+          key: snapshots-enrich-${{ github.run_id }}
+          restore-keys: |
+            snapshots-
+
+      - name: Sync 8-state entity lifecycle state machine
+        run: python tools/station_state.py --sync
+
+      - name: Plan priority iframe batch with DemandBoost
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BATCH_INPUT: ${{ inputs.batch_size }}
+        run: |
+          BATCH="${BATCH_INPUT:-350}"
+          case "$BATCH" in
+            ''|*[!0-9]*) BATCH=350 ;;
+          esac
+          echo "Using batch budget: $BATCH"
+          python tools/scheduler.py \
+            --plan \
+            --collector iframe \
+            --budget "$BATCH" \
+            --demand-url "https://agentied.work/api/v1/internal/enrich-queue" \
+            --out-domains /tmp/iframe_batch.txt
+
+      - name: Incremental Gate 1 iframe & SameSite probe (merge-safe)
+        run: python tools/probe_iframe_policy.py --domains-file /tmp/iframe_batch.txt --merge
+
+      - name: Incremental deep public telemetry enrichment
+        env:
+          BATCH_INPUT: ${{ inputs.batch_size }}
+        run: |
+          BATCH="${BATCH_INPUT:-350}"
+          case "$BATCH" in
+            ''|*[!0-9]*) BATCH=350 ;;
+          esac
+          python tools/enrich_deep.py --max-stations "$BATCH" --deadline 240 || true
+
+      - name: Incremental public station contacts harvest
+        run: python tools/contacts.py harvest --deadline 180 || true
+
+      - name: Discover & refresh independent status pages (bounded, non-fatal)
+        run: timeout 180 python tools/enrich_status_pages.py --proxy "" || true
+
+      - name: Run zero-cost L0/L2 rate & min-topup disambiguator
+        run: python tools/enrich_rate_and_topup.py
+
+      - name: Generate 7-SLO Data Quality report & Actions Summary
+        run: python tools/slo_report.py --markdown-out "$GITHUB_STEP_SUMMARY"
+
+      - name: Acknowledge processed DemandBoost enrichment tickets (non-fatal)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ ! -s /tmp/iframe_batch.txt ]; then
+            echo "Skipping enrich-queue ack (CRON_SECRET unset or empty batch)."
+            exit 0
+          fi
+          python - <<'PY' || true
+          import json, os, urllib.request
+          from pathlib import Path
+
+          domains = [
+              line.strip().lower()
+              for line in Path("/tmp/iframe_batch.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip() and not line.strip().startswith("#")
+          ]
+          if not domains:
+              raise SystemExit(0)
+          body = json.dumps({"domains": domains, "collector": "iframe"}).encode("utf-8")
+          req = urllib.request.Request(
+              "https://agentied.work/api/v1/internal/enrich-queue/ack",
+              data=body,
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {os.environ['CRON_SECRET']}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "RelayPrice-EnrichOrchestrator/1.0",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              print(f"Acked {len(domains)} domain(s): HTTP {resp.status}")
+          PY
+
+      - name: Commit enriched data & SLO artifacts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in data/iframe-policies.json data/deep-enrichment.json data/station-contacts.json data/status-pages.json; do
+            [ -f "$f" ] && git add "$f"
+          done
+          for f in data/ops/rate-topup-facts.json data/ops/slo-report.json; do
+            [ -f "$f" ] && git add -f "$f"
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: daily enrich orchestrator & SLO report [skip ci]"
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              git push origin HEAD:main && break
+              sleep 5
+            done
+          else
+            echo "No enriched data or SLO changes to commit."
+          fi

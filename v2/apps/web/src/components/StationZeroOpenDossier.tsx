@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -9,12 +10,36 @@ import {
   KeyRound,
   Layers,
   MessageSquare,
+  RefreshCw,
   Server,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import type { ChannelTagId, ModelGroupOffer, StationDossier } from "@relay/shared";
+import { requestSiteEnrich } from "../lib/api";
 import { ChannelTagBadges } from "./ChannelTagBadges";
+
+const queuedEnrichSites = new Map<string, { tier?: string; etaHint?: string }>();
+
+function deriveMissingEnrichFields(
+  dossier: StationDossier | null | undefined,
+  groups: readonly ModelGroupOffer[],
+): string[] {
+  const missing: string[] = [];
+  if (!dossier || dossier.minTopupCny == null || !dossier.payMethods || dossier.payMethods.length === 0) {
+    missing.push("min_topup");
+  }
+  if (!dossier || !dossier.supportGrade || dossier.supportGrade === "NONE") {
+    missing.push("support");
+  }
+  if (!dossier || !dossier.noticeExcerpt) {
+    missing.push("notice");
+  }
+  if (groups.length === 0) {
+    missing.push("groups");
+  }
+  return missing;
+}
 
 const PAY_METHOD_ZH: Record<string, string> = {
   alipay: "支付宝",
@@ -64,6 +89,8 @@ export function StationZeroOpenDossier({
   dossier,
   modelGroups,
   channelTags,
+  siteId,
+  missingFields,
   mode = "inline-strip",
   onTagClick,
   onOpenShots,
@@ -71,12 +98,41 @@ export function StationZeroOpenDossier({
   dossier?: StationDossier | null;
   modelGroups?: readonly ModelGroupOffer[] | null;
   channelTags?: readonly ChannelTagId[] | null;
+  siteId?: string;
+  missingFields?: string[];
   mode?: "inline-strip" | "expanded-panel" | "full-card";
   onTagClick?: (tag: ChannelTagId) => void;
   onOpenShots?: () => void;
 }) {
+  const [queuedBySite, setQueuedBySite] = useState<Record<string, { tier?: string; etaHint?: string }>>({});
+  const [submittingSite, setSubmittingSite] = useState<string | null>(null);
+  const [enrichError, setEnrichError] = useState<string | null>(null);
+
   const effectiveTags = channelTags && channelTags.length > 0 ? channelTags : dossier?.channelTags || [];
   const groups = (modelGroups && modelGroups.length > 0 ? modelGroups : dossier?.groupSummary) || [];
+  const effectiveMissing =
+    missingFields !== undefined ? missingFields : deriveMissingEnrichFields(dossier, groups);
+
+  const cleanSiteId = (siteId || "").trim();
+  const queuedInfo = cleanSiteId ? queuedBySite[cleanSiteId] || queuedEnrichSites.get(cleanSiteId) : undefined;
+  const isQueued = Boolean(queuedInfo);
+  const isSubmitting = Boolean(cleanSiteId && submittingSite === cleanSiteId);
+
+  const handleRequestEnrich = async () => {
+    if (!cleanSiteId || isSubmitting || isQueued || effectiveMissing.length === 0) return;
+    setSubmittingSite(cleanSiteId);
+    setEnrichError(null);
+    try {
+      const res = await requestSiteEnrich(cleanSiteId, effectiveMissing);
+      const info = { tier: res.tier, etaHint: res.etaHint };
+      queuedEnrichSites.set(cleanSiteId, info);
+      setQueuedBySite((prev) => ({ ...prev, [cleanSiteId]: info }));
+    } catch (err) {
+      setEnrichError(err instanceof Error ? err.message : "提交失败，请稍后重试");
+    } finally {
+      setSubmittingSite((cur) => (cur === cleanSiteId ? null : cur));
+    }
+  };
 
   if (!dossier && effectiveTags.length === 0 && groups.length === 0) {
     return null;
@@ -232,9 +288,35 @@ export function StationZeroOpenDossier({
             </button>
           )}
         </div>
-        {effectiveTags.length > 0 && (
-          <ChannelTagBadges tags={effectiveTags} max={6} compact onTagClick={onTagClick} />
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {effectiveTags.length > 0 && (
+            <ChannelTagBadges tags={effectiveTags} max={6} compact onTagClick={onTagClick} />
+          )}
+          {cleanSiteId && effectiveMissing.length > 0 && (
+            isQueued ? (
+              <span
+                title={queuedInfo?.etaHint || "已加入下一轮优先核验队列"}
+                className="inline-flex items-center whitespace-nowrap rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+              >
+                ✓ 已入优先队列
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleRequestEnrich()}
+                disabled={isSubmitting}
+                title={
+                  enrichError ||
+                  `该站仍有待补采字段（${effectiveMissing.join(", ")}），点击加入下一轮优先核验队列`
+                }
+                className="inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-amber-200/90 bg-amber-50 px-1.5 py-0.2 text-[10px] font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800/80 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/80"
+              >
+                <RefreshCw className={`h-2.5 w-2.5 ${isSubmitting ? "animate-spin" : ""}`} />
+                <span>{isSubmitting ? "提交中..." : "请求补采"}</span>
+              </button>
+            )
+          )}
+        </div>
       </div>
 
       {/* High-Density 12-Col Single Row Strip */}

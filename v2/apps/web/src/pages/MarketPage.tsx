@@ -3882,6 +3882,7 @@ export function MarketPage({
                                     dossier={row.dossier}
                                     modelGroups={row.modelGroups}
                                     channelTags={row.channelTags}
+                                    siteId={row.siteToken || row.domain}
                                     mode="expanded-panel"
                                     onTagClick={handleQuickChannelClick}
                                     onOpenShots={() =>
@@ -4272,6 +4273,7 @@ export function MarketPage({
                                 dossier={row.dossier}
                                 modelGroups={row.modelGroups}
                                 channelTags={row.channelTags}
+                                siteId={row.siteToken || row.domain}
                                 mode="expanded-panel"
                                 onTagClick={handleQuickChannelClick}
                                 onOpenShots={() =>

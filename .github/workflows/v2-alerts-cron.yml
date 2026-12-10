@@ -28,3 +28,34 @@ jobs:
           curl -fsS --max-time 60 -X POST "https://agentied.work/api/v1/internal/alerts/dispatch" \
             -H "Authorization: Bearer $CRON_SECRET"
           echo ""
+
+  quality-slo-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check UTC hour gate (run daily at UTC 00:xx or manual dispatch)
+        id: gate
+        run: |
+          UTC_HOUR=$(date -u +%H)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$UTC_HOUR" = "00" ]; then
+            echo "run_slo=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_slo=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping daily quality-slo-check at UTC hour $UTC_HOUR."
+          fi
+
+      - name: Checkout repository
+        if: steps.gate.outputs.run_slo == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        if: steps.gate.outputs.run_slo == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run non-fatal Data Quality SLO check
+        if: steps.gate.outputs.run_slo == 'true'
+        run: python tools/slo_report.py --markdown-out "$GITHUB_STEP_SUMMARY" || true

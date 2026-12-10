@@ -999,6 +999,7 @@ export function SiteDetailPage() {
       <StationZeroOpenDossier
         dossier={station.dossier}
         channelTags={station.channelTags}
+        siteId={station.siteToken || station.domain}
         mode="full-card"
         onTagClick={(tag) => {
           toggleQuoteChannel(tag);

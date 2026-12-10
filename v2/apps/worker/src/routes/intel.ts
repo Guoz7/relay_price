@@ -1,10 +1,24 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { IntelSubmissionCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
-import type { Env } from "../env.js";
+import { type Env, timingSafeEqual } from "../env.js";
 import { authRequiredJson, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
-import { getSnapshotStationByDomain, isD1QuotaError } from "../lib/snapshot.js";
+import {
+  getSnapshotStationByDomain,
+  isD1QuotaError,
+  loadCoreSnapshot,
+  loadStationsSnapshot,
+} from "../lib/snapshot.js";
+import { loadEvidenceStations } from "../lib/curation.js";
 import { isDomainGloballyShielded, priceShieldedJson, resolveShieldContext } from "../lib/price-shield.js";
+import {
+  ackDemandEnrichQueue,
+  computeCompletenessScore,
+  computeRequesterHash,
+  enqueueDemandEnrich,
+  listDemandEnrichQueue,
+  sanitizeEnrichFields,
+} from "../lib/scheduler.js";
 
 export const intelRoutes = new Hono<{ Bindings: Env }>();
 
@@ -387,4 +401,227 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
   }
 
   return c.json({ ok: true, createdAt: nowIso }, 201);
+});
+
+async function requireCronSecret(c: Context<{ Bindings: Env }>): Promise<Response | null> {
+  const secret = (c.env.CRON_SECRET || "").trim();
+  if (!secret) {
+    return c.json({ ok: false, error: "cron_secret_not_configured" }, 503);
+  }
+  const authHeader = (c.req.header("authorization") || "").trim();
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+  const provided = bearerMatch?.[1]?.trim() ?? "";
+  if (!provided || !(await timingSafeEqual(provided, secret))) {
+    return c.json({ ok: false, error: "unauthorized" }, 401);
+  }
+  return null;
+}
+
+/**
+ * POST /api/v1/sites/:domain/request-enrich
+ * Demand-driven priority enrichment request (no login wall; works for both logged-in and
+ * anonymous valid-session browsers, rate-limited per hashed IP/cookie every 2h in AUTH_KV).
+ */
+intelRoutes.post("/sites/:domain/request-enrich", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let rawDom = c.req.param("domain") || "";
+  try {
+    rawDom = decodeURIComponent(rawDom);
+  } catch {
+    // keep raw param
+  }
+  rawDom = rawDom.trim();
+  const dom = (await resolveDomainParam(rawDom, c.env)) || "";
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+
+  const shieldCtx = await resolveShieldContext(c);
+  if (shieldCtx.active) {
+    const verdict = await isDomainGloballyShielded(c.env, shieldCtx.policy, dom);
+    if (verdict.shielded) {
+      return priceShieldedJson(c, shieldCtx.policy);
+    }
+  }
+
+  // Verify station exists in snapshot first (0 D1 reads) before touching D1
+  const snapStations = await loadStationsSnapshot(c.env);
+  const snapExists = snapStations ? snapStations.byDomain.get(dom) ?? null : null;
+  if (!snapExists) {
+    try {
+      const exists = await c.env.DB.prepare("SELECT 1 FROM stations WHERE domain = ?").bind(dom).first();
+      if (!exists) {
+        return c.json({ ok: false, error: "station_not_found", message: "未找到对应站点" }, 404);
+      }
+    } catch (e: unknown) {
+      if (!isD1QuotaError(e)) throw e;
+      if (snapStations) {
+        return c.json({ ok: false, error: "station_not_found", message: "未找到对应站点" }, 404);
+      }
+    }
+  }
+
+  const body = (await c.req.json().catch(() => null)) as { fieldsNeeded?: unknown } | null;
+  if (body !== null && typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+  if (body && body.fieldsNeeded !== undefined && !Array.isArray(body.fieldsNeeded)) {
+    return c.json({ ok: false, error: "invalid_fields_needed" }, 400);
+  }
+
+  let fieldsNeeded: string[] = sanitizeEnrichFields(body?.fieldsNeeded);
+  if (fieldsNeeded.length === 0) {
+    const evStations = await loadEvidenceStations(c.env);
+    const evSt = evStations.byDomain.get(dom) ?? null;
+    fieldsNeeded = computeCompletenessScore(evSt).missingFields;
+  }
+
+  const requesterHash = await computeRequesterHash(c.req.raw, c.env);
+  const result = await enqueueDemandEnrich(c.env, {
+    domain: dom,
+    explicit: true,
+    fieldsNeeded,
+    requesterHash,
+  });
+
+  return c.json({
+    ok: true as const,
+    domain: maskDomain(dom),
+    queued: result.queued,
+    alreadyQueued: result.alreadyQueued,
+    tier: result.tier,
+    requestCount24h: result.requestCount24h,
+    fieldsNeeded: result.fieldsNeeded,
+    etaHint: "已加入下一轮优先核验队列",
+    ...(result.reason ? { reason: result.reason } : {}),
+  });
+});
+
+/**
+ * GET /api/v1/internal/enrich-queue
+ * Internal CRON_SECRET-protected endpoint returning the prioritized demand enrichment queue
+ * in a single KV read.
+ */
+intelRoutes.get("/internal/enrich-queue", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authErr = await requireCronSecret(c);
+  if (authErr) return authErr;
+
+  const rawLimit = Number(c.req.query("limit") || 200);
+  const limit = Math.max(1, Math.min(400, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 200));
+  const all = await listDemandEnrichQueue(c.env, 400);
+  return c.json({
+    ok: true as const,
+    total: all.length,
+    items: all.slice(0, limit),
+  });
+});
+
+/**
+ * POST /api/v1/internal/enrich-queue/ack
+ * Internal CRON_SECRET-protected endpoint clearing enriched domains from the KV demand queue.
+ */
+intelRoutes.post("/internal/enrich-queue/ack", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authErr = await requireCronSecret(c);
+  if (authErr) return authErr;
+
+  const body = (await c.req.json().catch(() => null)) as { domains?: unknown } | null;
+  if (!body || !Array.isArray(body.domains)) {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+  const domains = body.domains.filter((d): d is string => typeof d === "string" && d.trim().length > 0);
+  const { cleared } = await ackDemandEnrichQueue(c.env, domains);
+  return c.json({ ok: true as const, cleared });
+});
+
+/**
+ * GET /api/v1/quality/slo
+ * Public, read-only, 0-D1-read data quality & completeness SLO endpoint.
+ * Serves `/_internal_snap/slo-report.json` when available, otherwise synthesizes a live
+ * fallback summary from `core.json` + `evidence-stations.json`.
+ */
+intelRoutes.get("/quality/slo", async (c) => {
+  return cachedJson(c, 300, 1800, async () => {
+    if (c.env.ASSETS && typeof c.env.ASSETS.fetch === "function") {
+      try {
+        const resp = await c.env.ASSETS.fetch(
+          new Request("https://internal.local/_internal_snap/slo-report.json", { method: "GET" }),
+        );
+        const ct = (resp.headers.get("content-type") || "").toLowerCase();
+        if (resp.ok && !ct.includes("text/html")) {
+          const parsed: unknown = await resp.json().catch(() => null);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return {
+              ok: true as const,
+              source: "snapshot" as const,
+              ...(parsed as Record<string, unknown>),
+            };
+          }
+        }
+      } catch {
+        // Fall through to live snapshot synthesis
+      }
+    }
+
+    const [core, evStations] = await Promise.all([
+      loadCoreSnapshot(c.env),
+      loadEvidenceStations(c.env),
+    ]);
+
+    const totalEv = evStations.byDomain.size;
+    let gate1Known = 0;
+    let rateVerified = 0;
+    let minTopupKnown = 0;
+    let payMethodsKnown = 0;
+    let supportKnown = 0;
+    let noticeKnown = 0;
+    let scoreSum = 0;
+    let highCompletenessCount = 0;
+    let lowCompletenessCount = 0;
+
+    for (const ev of evStations.byDomain.values()) {
+      if (ev.gate1Policy && ev.gate1Policy !== "UNKNOWN") gate1Known++;
+      if (ev.rateFlag === "VERIFIED" || ev.rateFlag === "MULTI_SOURCE") rateVerified++;
+      if (ev.minTopupCny != null) minTopupKnown++;
+      if (Array.isArray(ev.payMethods) && ev.payMethods.length > 0) payMethodsKnown++;
+      if (ev.supportGrade != null && ev.supportGrade !== "NONE") supportKnown++;
+      if (typeof ev.noticeExcerpt === "string" && ev.noticeExcerpt.trim().length > 0) noticeKnown++;
+
+      const { score } = computeCompletenessScore(ev);
+      scoreSum += score;
+      if (score >= 0.8) highCompletenessCount++;
+      if (score < 0.5) lowCompletenessCount++;
+    }
+
+    const pct = (n: number, denom: number) => (denom > 0 ? Math.round((n / denom) * 1000) / 10 : 0);
+    const avgScore = totalEv > 0 ? Math.round((scoreSum / totalEv) * 1000) / 1000 : 0;
+
+    return {
+      ok: true as const,
+      source: "live_fallback" as const,
+      generatedAt: core?.updatedAt ?? new Date().toISOString(),
+      dataVersion: core?.dataVersion ?? null,
+      corpus: {
+        totalIndexed: core?.corpus.totalIndexed ?? 0,
+        activeGateways: core?.corpus.activeGateways ?? 0,
+        pricedStations: core?.corpus.pricedStations ?? 0,
+        verifiedStations: core?.corpus.verifiedStations ?? 0,
+        evidenceStations: totalEv,
+      },
+      completeness: {
+        avgScore,
+        highCompletenessCount,
+        lowCompletenessCount,
+      },
+      coverage: {
+        gate1Pct: pct(gate1Known, totalEv),
+        rateVerifiedPct: pct(rateVerified, totalEv),
+        minTopupPct: pct(minTopupKnown, totalEv),
+        payMethodsPct: pct(payMethodsKnown, totalEv),
+        supportPct: pct(supportKnown, totalEv),
+        noticePct: pct(noticeKnown, totalEv),
+      },
+    };
+  });
 });
