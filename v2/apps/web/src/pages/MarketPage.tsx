@@ -198,22 +198,35 @@ function RowPriceCell({
 
 const PAY_METHOD_SHORT: Record<string, string> = {
   alipay: "支付宝",
+  alipay_enabled: "支付宝",
   wechat: "微信",
+  wechat_pay: "微信",
+  wechat_enabled: "微信",
   wxpay: "微信",
   weixin: "微信",
   stripe: "Stripe",
+  card_shop: "发卡网",
+  online: "在线支付",
   usdt: "USDT",
   crypto: "USDT",
   trc20: "USDT",
+  bank_transfer: "对公转账",
   card: "卡密",
   cdk: "卡密",
   epay: "易支付",
   paypal: "PayPal",
 };
 
+const IGNORED_PAY_KEYS = new Set([
+  "default_provider",
+  "recommended_provider",
+  "wechat_sort_order",
+  "alipay_sort_order",
+]);
+
 function fmtPayMethodShort(raw: string): string {
   const k = raw.trim().toLowerCase();
-  if (!k) return "";
+  if (!k || IGNORED_PAY_KEYS.has(k) || k.endsWith("_sort_order")) return "";
   return PAY_METHOD_SHORT[k] || raw.trim().slice(0, 6);
 }
 
@@ -4085,6 +4098,9 @@ export function MarketPage({
             onClick={() => setInspectRow(null)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${inspectRow.name} 可用性证据与靠谱度拆解`}
               className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
               onClick={(e) => e.stopPropagation()}
             >
