@@ -1,0 +1,469 @@
+import type { Env } from "../env.js";
+
+export const KV_RATE_OVERRIDES_KEY = "rate:overrides:v1";
+export const KV_RATE_VOTES_PREFIX = "rate:votes:v1:";
+const KV_USER_PREFIX = "u:";
+
+const DEFAULT_ADMIN_USERNAMES = new Set(["admin@agentied.work"]);
+const OVERRIDE_MEM_TTL_MS = 15_000;
+const CROWD_ACCOUNT_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const CROWD_MIN_AGREEING_USERS = 2;
+const CROWD_TOLERANCE_RATIO = 0.08;
+const MAX_VOTES_PER_DOMAIN = 24;
+const VOTE_TTL_SEC = 30 * 24 * 60 * 60;
+
+export interface LiveRateOverride {
+  rateCny: number;
+  minTopupCny: number | null;
+  payments: string[];
+  trialBonus: string | null;
+  grade: "L-A" | "L-B";
+  source: "admin_free_account" | "admin_panel" | "crowd_consensus";
+  verifiedBy: string;
+  verifiedAt: string;
+  note: string;
+}
+
+export interface RateOverrideStore {
+  version: string;
+  updatedAt: string;
+  entries: Record<string, LiveRateOverride>;
+}
+
+interface CrowdRateVote {
+  userHash: string;
+  rateCny: number;
+  minTopupCny: number | null;
+  payments: string[];
+  trialBonus: string | null;
+  note: string;
+  createdAt: string;
+}
+
+const EMPTY_STORE: RateOverrideStore = {
+  version: "",
+  updatedAt: "",
+  entries: {},
+};
+
+let memoStore: { store: RateOverrideStore; expiresAt: number; kvRef: KVNamespace | undefined } | null = null;
+
+export function resetRateOverrideCacheForTests(): void {
+  memoStore = null;
+}
+
+export function normalizeOverrideDomain(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let s = raw.trim().toLowerCase();
+  if (!s) return "";
+  s = s.replace(/^https?:\/\//i, "").replace(/[/?#].*$/, "").replace(/:\d+$/, "").replace(/\.$/, "");
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(s) || s.length > 253) return "";
+  return s;
+}
+
+export function isAdminUsername(username: string | null | undefined, env?: Env): boolean {
+  const clean = String(username || "").trim().toLowerCase();
+  if (!clean) return false;
+  if (DEFAULT_ADMIN_USERNAMES.has(clean)) return true;
+  const extra = String((env as Record<string, unknown> | undefined)?.ADMIN_USERNAMES || "").trim();
+  if (extra) {
+    for (const part of extra.split(",")) {
+      if (part.trim().toLowerCase() === clean) return true;
+    }
+  }
+  return false;
+}
+
+const AMBIGUOUS_HINT_RE = /(?:请看|请核对|确认|存疑|未知|接口标.*美元汇)/i;
+
+/**
+ * Strictly parses human-entered or companion-read `topupActual` strings into CNY per $1 quota.
+ * Returns null for ambiguous warning hints or out-of-range values so false overrides are never written.
+ */
+export function parseTopupActualToCny(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    if (Number.isFinite(raw) && raw >= 0.05 && raw <= 20) {
+      return Math.round(raw * 1000) / 1000;
+    }
+    return null;
+  }
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s || s.length > 120 || AMBIGUOUS_HINT_RE.test(s)) return null;
+
+  const valid = (v: number): number | null =>
+    Number.isFinite(v) && v >= 0.05 && v <= 20 ? Math.round(v * 1000) / 1000 : null;
+
+  // 1) ¥X = $Y or X元 = Y美元 / X元兑换Y美金 / X RMB = Y USD / Xr = Y刀
+  const cnyToUsd =
+    /(?:[¥￥]\s*([0-9]+(?:\.[0-9]+)?)\s*[=＝/:：]\s*\$\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|rmb|cny|r|￥|¥)\s*(?:[=＝/:：]|兑(?:换)?|换)\s*(?:\$\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|美刀|刀|usd|\$))/i.exec(
+      s,
+    );
+  if (cnyToUsd) {
+    const cny = Number(cnyToUsd[1] ?? cnyToUsd[3]);
+    const usd = Number(cnyToUsd[2] ?? cnyToUsd[4]);
+    if (usd > 0) return valid(cny / usd);
+  }
+
+  // 2) $Y = ¥X or Y美元 = X元 / Y刀 = X人民币
+  const usdToCny =
+    /(?:\$\s*([0-9]+(?:\.[0-9]+)?)\s*[=＝/:：]\s*[¥￥]\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|美刀|刀|usd|\$)\s*(?:[=＝/:：]|兑(?:换)?|换)\s*[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|rmb|cny|人民币)?)/i.exec(
+      s,
+    );
+  if (usdToCny) {
+    const usd = Number(usdToCny[1] ?? usdToCny[3]);
+    const cny = Number(usdToCny[2] ?? usdToCny[4]);
+    if (usd > 0) return valid(cny / usd);
+  }
+
+  // 3) Single-unit expressions: X元/刀, X RMB/USD, ¥X/$1, 1:1
+  const perOne =
+    /([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|rmb|cny)\s*(?:\/|每)\s*1?\s*(?:美元|美金|刀|usd|\$)/i.exec(s);
+  if (perOne) {
+    return valid(Number(perOne[1]));
+  }
+
+  if (/(?:1\s*[:：]\s*1|一元一刀|1元1刀|1元一刀)/.test(s)) {
+    return 1.0;
+  }
+
+  return null;
+}
+
+export function parseMinTopupToCny(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 && raw <= 10000 ? Math.round(raw * 100) / 100 : null;
+  }
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s || s.length > 60) return null;
+  const m = /(?:[¥￥]\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|rmb|cny|起充))/i.exec(s);
+  if (!m) return null;
+  const v = Number(m[1] ?? m[2]);
+  return Number.isFinite(v) && v > 0 && v <= 10000 ? Math.round(v * 100) / 100 : null;
+}
+
+export function normalizePaymentCodes(rawList: unknown): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const out = new Set<string>();
+  for (const item of rawList) {
+    const s = String(item || "").trim().toLowerCase();
+    if (!s) continue;
+    if (s.includes("alipay") || s.includes("支付宝")) out.add("alipay");
+    else if (s.includes("wxpay") || s.includes("wechat") || s.includes("微信")) out.add("wxpay");
+    else if (s.includes("stripe") || s.includes("银行卡") || s.includes("card")) out.add("stripe");
+    else if (s.includes("usdt") || s.includes("crypto")) out.add("usdt");
+    else if (s.includes("card_shop") || s.includes("cdk") || s.includes("卡密") || s.includes("发卡")) {
+      out.add("card_shop");
+    }
+  }
+  return Array.from(out).slice(0, 6);
+}
+
+function makeVersionTag(nowIso: string): string {
+  const compact = nowIso.replace(/[^0-9]/g, "").slice(0, 14);
+  const rand = Math.floor(Math.random() * 46656)
+    .toString(36)
+    .padStart(3, "0");
+  return `ro${compact}${rand}`;
+}
+
+export async function loadLiveRateOverrides(env: Env): Promise<RateOverrideStore> {
+  const kv = env.AUTH_KV;
+  if (!kv) return EMPTY_STORE;
+
+  const now = Date.now();
+  if (memoStore && memoStore.kvRef === kv && memoStore.expiresAt > now) {
+    return memoStore.store;
+  }
+
+  try {
+    const raw = await kv.get<unknown>(KV_RATE_OVERRIDES_KEY, "json");
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const rec = raw as Record<string, unknown>;
+      const rawEntries =
+        rec.entries && typeof rec.entries === "object" && !Array.isArray(rec.entries)
+          ? (rec.entries as Record<string, unknown>)
+          : {};
+      const cleanEntries: Record<string, LiveRateOverride> = {};
+      for (const [k, v] of Object.entries(rawEntries)) {
+        const dom = normalizeOverrideDomain(k);
+        if (!dom || !v || typeof v !== "object") continue;
+        const item = v as Record<string, unknown>;
+        const rateCny = Number(item.rateCny);
+        if (!Number.isFinite(rateCny) || rateCny < 0.05 || rateCny > 20) continue;
+        const minTopupRaw = item.minTopupCny == null ? null : Number(item.minTopupCny);
+        const minTopupCny =
+          minTopupRaw != null && Number.isFinite(minTopupRaw) && minTopupRaw > 0 && minTopupRaw <= 10000
+            ? Math.round(minTopupRaw * 100) / 100
+            : null;
+        cleanEntries[dom] = {
+          rateCny: Math.round(rateCny * 1000) / 1000,
+          minTopupCny,
+          payments: normalizePaymentCodes(item.payments),
+          trialBonus: typeof item.trialBonus === "string" && item.trialBonus.trim() ? item.trialBonus.trim().slice(0, 80) : null,
+          grade: item.grade === "L-A" ? "L-A" : "L-B",
+          source:
+            item.source === "admin_free_account" || item.source === "admin_panel" || item.source === "crowd_consensus"
+              ? item.source
+              : "admin_panel",
+          verifiedBy: typeof item.verifiedBy === "string" ? item.verifiedBy.slice(0, 40) : "admin",
+          verifiedAt: typeof item.verifiedAt === "string" ? item.verifiedAt : new Date().toISOString(),
+          note: typeof item.note === "string" ? item.note.slice(0, 200) : "",
+        };
+      }
+      const store: RateOverrideStore = {
+        version: typeof rec.version === "string" ? rec.version : "",
+        updatedAt: typeof rec.updatedAt === "string" ? rec.updatedAt : "",
+        entries: cleanEntries,
+      };
+      memoStore = { store, expiresAt: now + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+      return store;
+    }
+  } catch {
+    // Soft fail to empty overrides on transient KV error
+  }
+
+  memoStore = { store: EMPTY_STORE, expiresAt: now + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+  return EMPTY_STORE;
+}
+
+export async function upsertLiveRateOverride(
+  env: Env,
+  domain: string,
+  input: {
+    rateCny: number;
+    minTopupCny?: number | null;
+    payments?: string[];
+    trialBonus?: string | null;
+    grade: "L-A" | "L-B";
+    source: "admin_free_account" | "admin_panel" | "crowd_consensus";
+    verifiedBy?: string;
+    note?: string;
+  },
+): Promise<{ ok: boolean; override?: LiveRateOverride; version: string }> {
+  const kv = env.AUTH_KV;
+  const dom = normalizeOverrideDomain(domain);
+  if (!kv || !dom) return { ok: false, version: "" };
+  const rateCny = Number(input.rateCny);
+  if (!Number.isFinite(rateCny) || rateCny < 0.05 || rateCny > 20) {
+    return { ok: false, version: "" };
+  }
+
+  // Bypass memo to read latest KV state before writing
+  memoStore = null;
+  const current = await loadLiveRateOverrides(env);
+  const prev = current.entries[dom];
+
+  // Do not let crowd_consensus downgrade an existing admin L-A override
+  if (prev && prev.grade === "L-A" && input.grade !== "L-A") {
+    return { ok: false, override: prev, version: current.version };
+  }
+
+  const nowIso = new Date().toISOString();
+  const minVal =
+    input.minTopupCny != null && Number.isFinite(input.minTopupCny) && input.minTopupCny > 0 && input.minTopupCny <= 10000
+      ? Math.round(input.minTopupCny * 100) / 100
+      : (prev?.minTopupCny ?? null);
+
+  const mergedPays = Array.from(
+    new Set([...(prev?.payments ?? []), ...normalizePaymentCodes(input.payments ?? [])]),
+  ).slice(0, 6);
+
+  const nextEntry: LiveRateOverride = {
+    rateCny: Math.round(rateCny * 1000) / 1000,
+    minTopupCny: minVal,
+    payments: mergedPays,
+    trialBonus:
+      typeof input.trialBonus === "string" && input.trialBonus.trim()
+        ? input.trialBonus.trim().slice(0, 80)
+        : (prev?.trialBonus ?? null),
+    grade: input.grade,
+    source: input.source,
+    verifiedBy: (input.verifiedBy || (input.grade === "L-A" ? "admin" : "crowd")).slice(0, 40),
+    verifiedAt: nowIso,
+    note: typeof input.note === "string" ? input.note.trim().slice(0, 200) : (prev?.note ?? ""),
+  };
+
+  const nextVersion = makeVersionTag(nowIso);
+  const nextStore: RateOverrideStore = {
+    version: nextVersion,
+    updatedAt: nowIso,
+    entries: {
+      ...current.entries,
+      [dom]: nextEntry,
+    },
+  };
+
+  await kv.put(KV_RATE_OVERRIDES_KEY, JSON.stringify(nextStore));
+  memoStore = { store: nextStore, expiresAt: Date.now() + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+  return { ok: true, override: nextEntry, version: nextVersion };
+}
+
+export async function deleteLiveRateOverride(
+  env: Env,
+  domain: string,
+): Promise<{ ok: boolean; removed: boolean; version: string }> {
+  const kv = env.AUTH_KV;
+  const dom = normalizeOverrideDomain(domain);
+  if (!kv || !dom) return { ok: false, removed: false, version: "" };
+
+  memoStore = null;
+  const current = await loadLiveRateOverrides(env);
+  if (!current.entries[dom]) {
+    return { ok: true, removed: false, version: current.version };
+  }
+
+  const nextEntries = { ...current.entries };
+  delete nextEntries[dom];
+  const nowIso = new Date().toISOString();
+  const nextVersion = makeVersionTag(nowIso);
+  const nextStore: RateOverrideStore = {
+    version: nextVersion,
+    updatedAt: nowIso,
+    entries: nextEntries,
+  };
+
+  await kv.put(KV_RATE_OVERRIDES_KEY, JSON.stringify(nextStore));
+  memoStore = { store: nextStore, expiresAt: Date.now() + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+  return { ok: true, removed: true, version: nextVersion };
+}
+
+async function sha256Short(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest))
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function isVeteranAccount(env: Env, username: string, nowMs: number): Promise<boolean> {
+  const kv = env.AUTH_KV;
+  if (!kv || !username) return false;
+  try {
+    const raw = await kv.get<{ created_at?: string }>(`${KV_USER_PREFIX}${username.toLowerCase()}`, "json");
+    if (!raw || typeof raw.created_at !== "string") return false;
+    const createdMs = Date.parse(raw.created_at);
+    return Number.isFinite(createdMs) && nowMs - createdMs >= CROWD_ACCOUNT_MIN_AGE_MS;
+  } catch {
+    return false;
+  }
+}
+
+export interface CrowdVoteOutcome {
+  eligible: boolean;
+  agreeingUsers: number;
+  neededUsers: number;
+  promoted: boolean;
+  effectiveRateCny?: number;
+}
+
+/**
+ * Anti-poisoning crowd consensus for non-admin rate submissions:
+ * - Requires authenticated account age >= 7 days (from AUTH_KV u:<username>).
+ * - Deduplicates by salted username hash (1 active vote per user per domain).
+ * - Automatically promotes to L-B MULTI_SOURCE override once >= 2 independent 7d+ accounts agree within +-8%.
+ */
+export async function recordCrowdRateVote(
+  env: Env,
+  domain: string,
+  input: {
+    username: string;
+    rateCny: number;
+    minTopupCny?: number | null;
+    payments?: string[];
+    trialBonus?: string | null;
+    note?: string;
+    nowMs?: number;
+  },
+): Promise<CrowdVoteOutcome> {
+  const kv = env.AUTH_KV;
+  const dom = normalizeOverrideDomain(domain);
+  const nowMs = input.nowMs ?? Date.now();
+  if (!kv || !dom || !input.username) {
+    return { eligible: false, agreeingUsers: 0, neededUsers: CROWD_MIN_AGREEING_USERS, promoted: false };
+  }
+
+  const eligible = await isVeteranAccount(env, input.username, nowMs);
+  if (!eligible) {
+    return { eligible: false, agreeingUsers: 0, neededUsers: CROWD_MIN_AGREEING_USERS, promoted: false };
+  }
+
+  const salt = env.REVIEW_SALT || "relay-rate-vote-v1";
+  const userHash = await sha256Short(`${input.username.toLowerCase()}:${salt}:${dom}`);
+  const key = `${KV_RATE_VOTES_PREFIX}${dom}`;
+
+  let votes: CrowdRateVote[] = [];
+  try {
+    const raw = await kv.get<unknown>(key, "json");
+    if (Array.isArray(raw)) {
+      votes = raw.filter(
+        (v): v is CrowdRateVote =>
+          Boolean(v && typeof v === "object" && typeof (v as CrowdRateVote).userHash === "string"),
+      );
+    }
+  } catch {
+    votes = [];
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const prevSameUser = votes.find((v) => v.userHash === userHash);
+  const nextVote: CrowdRateVote = {
+    userHash,
+    rateCny: Math.round(input.rateCny * 1000) / 1000,
+    minTopupCny: input.minTopupCny ?? prevSameUser?.minTopupCny ?? null,
+    payments:
+      input.payments && input.payments.length > 0
+        ? normalizePaymentCodes(input.payments)
+        : (prevSameUser?.payments ?? []),
+    trialBonus: input.trialBonus ? input.trialBonus.slice(0, 80) : (prevSameUser?.trialBonus ?? null),
+    note: (input.note || "").trim().slice(0, 160) || (prevSameUser?.note ?? ""),
+    createdAt: nowIso,
+  };
+
+  const deduped = [nextVote, ...votes.filter((v) => v.userHash !== userHash)].slice(0, MAX_VOTES_PER_DOMAIN);
+  await kv.put(key, JSON.stringify(deduped), { expirationTtl: VOTE_TTL_SEC });
+
+  // Find votes agreeing with this submission within +-8%
+  const cluster = deduped.filter(
+    (v) => Math.abs(v.rateCny - nextVote.rateCny) / Math.max(nextVote.rateCny, 0.05) <= CROWD_TOLERANCE_RATIO,
+  );
+  const agreeingUsers = cluster.length;
+  if (agreeingUsers >= CROWD_MIN_AGREEING_USERS) {
+    // Use median of agreeing cluster
+    const sortedRates = cluster.map((v) => v.rateCny).sort((a, b) => a - b);
+    const mid = Math.floor(sortedRates.length / 2);
+    const consensusRate =
+      sortedRates.length % 2 === 1
+        ? sortedRates[mid]!
+        : Math.round(((sortedRates[mid - 1]! + sortedRates[mid]!) / 2) * 1000) / 1000;
+    const allPays = Array.from(new Set(cluster.flatMap((v) => v.payments)));
+    const firstMin = cluster.find((v) => v.minTopupCny != null)?.minTopupCny ?? null;
+    const firstBonus = cluster.find((v) => v.trialBonus)?.trialBonus ?? null;
+
+    const up = await upsertLiveRateOverride(env, dom, {
+      rateCny: consensusRate,
+      minTopupCny: firstMin,
+      payments: allPays,
+      trialBonus: firstBonus,
+      grade: "L-B",
+      source: "crowd_consensus",
+      verifiedBy: `${agreeingUsers}位7天+用户交叉实测`,
+      note: nextVote.note || `社区 ${agreeingUsers} 位独立老账号一致确认实付汇率 ¥${consensusRate}=$1`,
+    });
+    return {
+      eligible: true,
+      agreeingUsers,
+      neededUsers: CROWD_MIN_AGREEING_USERS,
+      promoted: up.ok,
+      effectiveRateCny: up.override?.rateCny ?? consensusRate,
+    };
+  }
+
+  return {
+    eligible: true,
+    agreeingUsers,
+    neededUsers: CROWD_MIN_AGREEING_USERS,
+    promoted: false,
+  };
+}

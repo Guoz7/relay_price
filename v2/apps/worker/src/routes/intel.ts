@@ -2,7 +2,15 @@ import { Hono, type Context } from "hono";
 import { IntelSubmissionCreateSchema } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
-import { authRequiredJson, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
+import { authRequiredJson, getAuthenticatedUsername, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
+import {
+  isAdminUsername,
+  normalizePaymentCodes,
+  parseMinTopupToCny,
+  parseTopupActualToCny,
+  recordCrowdRateVote,
+  upsertLiveRateOverride,
+} from "../lib/rate-overrides.js";
 import {
   getSnapshotStationByDomain,
   isD1QuotaError,
@@ -370,6 +378,66 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
     createdAt: nowIso,
   };
 
+  const username = await getAuthenticatedUsername(c);
+  const parsedRateCny = parseTopupActualToCny(d.topupActual);
+  const parsedMinTopupCny = parseMinTopupToCny(d.minTopup);
+  const normPayments = normalizePaymentCodes(d.payments);
+
+  let liveOverrideApplied = false;
+  let liveOverrideGrade: "L-A" | "L-B" | null = null;
+  let effectiveRateCny: number | null = null;
+  let crowdEligible: boolean | null = null;
+  let crowdAgreeingUsers: number | null = null;
+  let crowdNeededUsers: number | null = null;
+
+  const applyRateVerification = async () => {
+    if (parsedRateCny == null) return;
+    if (isAdminUsername(username, c.env)) {
+      const up = await upsertLiveRateOverride(c.env, dom, {
+        rateCny: parsedRateCny,
+        minTopupCny: parsedMinTopupCny,
+        payments: normPayments,
+        trialBonus: d.trialBonus || null,
+        grade: "L-A",
+        source: "admin_free_account",
+        verifiedBy: "admin",
+        note: d.notes || `实测汇率 ${d.topupActual}`,
+      });
+      if (up.ok) {
+        liveOverrideApplied = true;
+        liveOverrideGrade = "L-A";
+        effectiveRateCny = up.override?.rateCny ?? parsedRateCny;
+      }
+    } else if (username) {
+      const vote = await recordCrowdRateVote(c.env, dom, {
+        username,
+        rateCny: parsedRateCny,
+        minTopupCny: parsedMinTopupCny,
+        payments: normPayments,
+        trialBonus: d.trialBonus || null,
+        note: d.notes || `实测汇率 ${d.topupActual}`,
+      });
+      crowdEligible = vote.eligible;
+      crowdAgreeingUsers = vote.agreeingUsers;
+      crowdNeededUsers = vote.neededUsers;
+      if (vote.promoted) {
+        liveOverrideApplied = true;
+        liveOverrideGrade = "L-B";
+        effectiveRateCny = vote.effectiveRateCny ?? parsedRateCny;
+      }
+    }
+  };
+
+  const buildOkPayload = (extra?: Record<string, unknown>) => ({
+    ok: true as const,
+    createdAt: nowIso,
+    ...(extra ?? {}),
+    liveOverrideApplied,
+    liveOverrideGrade,
+    effectiveRateCny,
+    ...(crowdEligible !== null ? { crowdEligible, crowdAgreeingUsers, crowdNeededUsers } : {}),
+  });
+
   try {
     await doInsert();
   } catch (e: unknown) {
@@ -378,7 +446,8 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
       try {
         await c.env.DB.prepare(ENSURE_INTEL_TABLE_SQL).run();
         await doInsert();
-        return c.json({ ok: true, createdAt: nowIso }, 201);
+        await applyRateVerification();
+        return c.json(buildOkPayload(), 201);
       } catch {
         // Fall through to KV fallback below
       }
@@ -386,7 +455,8 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
     // Always attempt AUTH_KV fallback on D1 quota or transient write failure so user submission never fails
     const savedKv = await writeKvIntel(c.env, dom, kvFallbackItem);
     if (savedKv) {
-      return c.json({ ok: true, createdAt: nowIso, storage: "kv_fallback" }, 201);
+      await applyRateVerification();
+      return c.json(buildOkPayload({ storage: "kv_fallback" }), 201);
     }
     if (isD1QuotaError(e) || msg.includes("7500") || msg.toLowerCase().includes("write limit")) {
       return c.json(
@@ -400,7 +470,8 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
     throw e;
   }
 
-  return c.json({ ok: true, createdAt: nowIso }, 201);
+  await applyRateVerification();
+  return c.json(buildOkPayload(), 201);
 });
 
 async function requireCronSecret(c: Context<{ Bindings: Env }>): Promise<Response | null> {

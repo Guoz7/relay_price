@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "./env.js";
+import { loadLiveRateOverrides } from "./lib/rate-overrides.js";
 import { loadCoreSnapshot } from "./lib/snapshot.js";
 
 const API_SCHEMA_VERSION = "s9-opus-hardened";
@@ -48,7 +49,13 @@ export async function cachedJson<T>(
   swrSeconds: number,
   compute: () => Promise<T>,
 ): Promise<Response> {
-  const ver = `${API_SCHEMA_VERSION}:${await getDataVersion(c.env.DB, c.env)}`;
+  const [baseVer, overrides] = await Promise.all([
+    getDataVersion(c.env.DB, c.env),
+    loadLiveRateOverrides(c.env),
+  ]);
+  const ver = overrides.version
+    ? `${API_SCHEMA_VERSION}:${baseVer}:${overrides.version}`
+    : `${API_SCHEMA_VERSION}:${baseVer}`;
   const url = new URL(c.req.url);
   url.searchParams.set("__v", ver);
   const cacheKey = new Request(url.toString(), { method: "GET" });

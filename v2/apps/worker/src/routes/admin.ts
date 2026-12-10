@@ -10,7 +10,16 @@ import {
   upsertPartnerEntry,
   type GovernanceLogAction,
 } from "../lib/partners.js";
-import { getAdsFromSnapshot, isD1QuotaError, type SnapAdSlot } from "../lib/snapshot.js";
+import { getAdsFromSnapshot, isD1QuotaError, loadStationsSnapshot, type SnapAdSlot } from "../lib/snapshot.js";
+import { loadEvidenceModel, loadEvidenceStations } from "../lib/curation.js";
+import {
+  deleteLiveRateOverride,
+  loadLiveRateOverrides,
+  normalizePaymentCodes,
+  parseMinTopupToCny,
+  parseTopupActualToCny,
+  upsertLiveRateOverride,
+} from "../lib/rate-overrides.js";
 import {
   computeShieldImpactSummary,
   createActivationCodes,
@@ -1413,4 +1422,248 @@ adminRoutes.post("/admin/governance-log", async (c) => {
     actor: "admin",
   });
   return c.json({ ok: true as const, item }, 201);
+});
+
+// --- Admin Live Rate Verification Queue & Real-Time KV Rate Overrides ---
+
+const RATE_QUEUE_FLAGSHIP_SLUGS = [
+  "claude-sonnet-5-5",
+  "claude-opus-5-5",
+  "gpt-6-astra",
+  "deepseek-v4.1-flash",
+  "deepseek-v3.2",
+  "gemini-4-carbon",
+] as const;
+
+const UNVERIFIED_RATE_FLAGS = new Set([
+  "USD_FX_CONFLICT",
+  "AMBIGUOUS_73",
+  "SUSPECTED_DEFAULT_73",
+  "NULL_RATE",
+]);
+
+adminRoutes.get("/admin/rate-queue", async (c) => {
+  const rawLimit = Number(c.req.query("limit") || 80);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.max(10, Math.min(200, Math.trunc(rawLimit))) : 80;
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const flagFilter = (c.req.query("flag") || "").trim().toUpperCase();
+
+  const [stationsSnap, evStations, overridesStore, ...flagshipMaps] = await Promise.all([
+    loadStationsSnapshot(c.env),
+    loadEvidenceStations(c.env),
+    loadLiveRateOverrides(c.env),
+    ...RATE_QUEUE_FLAGSHIP_SLUGS.map((slug) => loadEvidenceModel(c.env, slug)),
+  ]);
+
+  const activeSorted = (stationsSnap?.list ?? [])
+    .filter((s) => s.status === "active" && !s.isFlagged)
+    .sort((a, b) => b.score - a.score || a.domainLower.localeCompare(b.domainLower));
+
+  const rankMap = new Map<string, number>();
+  const stationByDom = new Map<string, (typeof activeSorted)[number]>();
+  for (let i = 0; i < activeSorted.length; i++) {
+    const s = activeSorted[i]!;
+    rankMap.set(s.domainLower, i + 1);
+    stationByDom.set(s.domainLower, s);
+  }
+
+  // Track which domains appear in the Top 30 of each flagship model
+  const flagshipTop30Models = new Map<string, string[]>();
+  const flagshipAllModels = new Map<string, string[]>();
+  RATE_QUEUE_FLAGSHIP_SLUGS.forEach((slug, idx) => {
+    const mMap = flagshipMaps[idx];
+    if (!mMap || mMap.size === 0) return;
+    const rankedInModel: Array<{ dom: string; score: number }> = [];
+    for (const dom of mMap.keys()) {
+      const s = stationByDom.get(dom);
+      if (!s) continue;
+      rankedInModel.push({ dom, score: s.score });
+      const curAll = flagshipAllModels.get(dom) ?? [];
+      curAll.push(slug);
+      flagshipAllModels.set(dom, curAll);
+    }
+    rankedInModel.sort((a, b) => b.score - a.score || a.dom.localeCompare(b.dom));
+    for (const item of rankedInModel.slice(0, 30)) {
+      const cur = flagshipTop30Models.get(item.dom) ?? [];
+      cur.push(slug);
+      flagshipTop30Models.set(item.dom, cur);
+    }
+  });
+
+  let flagshipTop30Pending = 0;
+  let top1000Pending = 0;
+
+  interface QueueRow {
+    domain: string;
+    name: string;
+    score: number;
+    rank: number;
+    storedTopupPrice: number | null;
+    rateFlag: string;
+    rateExtracted: number | null;
+    inFlagshipTop30: boolean;
+    flagshipTop30Models: string[];
+    flagshipModelsCount: number;
+    minTopupCny: number | null;
+    payMethods: string[];
+    noticeExcerpt: string | null;
+    systemLabel: string | null;
+  }
+
+  const allPending: QueueRow[] = [];
+  for (let i = 0; i < Math.min(activeSorted.length, 2500); i++) {
+    const s = activeSorted[i]!;
+    const ev = evStations.byDomain.get(s.domainLower);
+    const rf =
+      ev?.rateFlag ??
+      (s.topupPrice == null ? "NULL_RATE" : Math.abs(s.topupPrice - 7.3) < 0.05 ? "AMBIGUOUS_73" : "CLAIMED");
+    if (!UNVERIFIED_RATE_FLAGS.has(rf)) continue;
+
+    const top30List = flagshipTop30Models.get(s.domainLower) ?? [];
+    const inTop30 = top30List.length > 0;
+    if (inTop30) flagshipTop30Pending += 1;
+    if (i < 1000) top1000Pending += 1;
+
+    if (flagFilter && rf !== flagFilter) continue;
+    if (q && !s.domainLower.includes(q) && !s.name.toLowerCase().includes(q)) continue;
+
+    allPending.push({
+      domain: s.domain,
+      name: s.name,
+      score: Math.round(s.score * 10) / 10,
+      rank: i + 1,
+      storedTopupPrice: s.topupPrice ?? null,
+      rateFlag: rf,
+      rateExtracted: ev?.rateExtracted ?? null,
+      inFlagshipTop30: inTop30,
+      flagshipTop30Models: top30List,
+      flagshipModelsCount: (flagshipAllModels.get(s.domainLower) ?? []).length,
+      minTopupCny: ev?.minTopupCny ?? null,
+      payMethods: ev?.payMethods ?? [],
+      noticeExcerpt: ev?.noticeExcerpt ?? null,
+      systemLabel: ev?.systemLabel ?? null,
+    });
+  }
+
+  allPending.sort((a, b) => {
+    if (a.inFlagshipTop30 !== b.inFlagshipTop30) return a.inFlagshipTop30 ? -1 : 1;
+    if (a.flagshipTop30Models.length !== b.flagshipTop30Models.length) {
+      return b.flagshipTop30Models.length - a.flagshipTop30Models.length;
+    }
+    if (a.score !== b.score) return b.score - a.score;
+    return a.rank - b.rank;
+  });
+
+  const overridesList = Object.entries(overridesStore.entries)
+    .map(([domain, ov]) => {
+      const s = stationByDom.get(domain);
+      return {
+        domain,
+        name: s?.name || domain,
+        rank: rankMap.get(domain) ?? null,
+        storedTopupPrice: s?.topupPrice ?? null,
+        ...ov,
+      };
+    })
+    .sort((a, b) => (a.verifiedAt < b.verifiedAt ? 1 : -1));
+
+  return c.json({
+    ok: true as const,
+    summary: {
+      flagshipTop30Pending,
+      top1000Pending,
+      liveOverridesCount: overridesList.length,
+      overridesVersion: overridesStore.version,
+      kvEnabled: Boolean(c.env.AUTH_KV),
+    },
+    queue: allPending.slice(0, limit),
+    totalMatching: allPending.length,
+    overrides: overridesList,
+  });
+});
+
+adminRoutes.put("/admin/rate-overrides/:domain", async (c) => {
+  const rawDom = decodeURIComponent(c.req.param("domain")).trim();
+  const dom = normalizeDomainToken(rawDom);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const rateCny =
+    typeof body.rateCny === "number"
+      ? parseTopupActualToCny(body.rateCny)
+      : typeof body.rateCny === "string" && /^\s*[0-9]+(?:\.[0-9]+)?\s*$/.test(body.rateCny)
+        ? parseTopupActualToCny(Number(body.rateCny))
+        : parseTopupActualToCny(body.topupActual ?? body.rateCny);
+
+  if (rateCny == null) {
+    return c.json({ ok: false, error: "invalid_rate_cny", message: "实付汇率须在 0.05 ~ 20 元/$1 之间" }, 400);
+  }
+
+  const minTopupCny =
+    body.minTopupCny !== undefined && body.minTopupCny !== null && body.minTopupCny !== ""
+      ? parseMinTopupToCny(body.minTopupCny)
+      : null;
+  const payments = normalizePaymentCodes(body.payments);
+  const trialBonus = typeof body.trialBonus === "string" ? body.trialBonus.trim().slice(0, 80) : null;
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
+
+  const res = await upsertLiveRateOverride(c.env, dom, {
+    rateCny,
+    minTopupCny,
+    payments,
+    trialBonus,
+    grade: "L-A",
+    source: "admin_panel",
+    verifiedBy: "admin",
+    note: note || `管理员核定实付汇率 ¥${rateCny}=$1`,
+  });
+
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable", message: "AUTH_KV 未绑定，无法写入实时汇率覆盖" }, 503);
+  }
+
+  try {
+    await appendGovernanceLog(c.env, {
+      action: "policy_change",
+      targetDomain: dom,
+      reason: `实时核定充值汇率 ¥${rateCny}=$1${minTopupCny ? ` · 起充¥${minTopupCny}` : ""}${note ? `（${note}）` : ""}`,
+      notifiedTarget: false,
+      actor: "admin",
+    });
+  } catch {
+    // non-fatal
+  }
+
+  return c.json({ ok: true as const, domain: dom, override: res.override, version: res.version });
+});
+
+adminRoutes.delete("/admin/rate-overrides/:domain", async (c) => {
+  const rawDom = decodeURIComponent(c.req.param("domain")).trim();
+  const dom = normalizeDomainToken(rawDom);
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const res = await deleteLiveRateOverride(c.env, dom);
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+  if (res.removed) {
+    try {
+      await appendGovernanceLog(c.env, {
+        action: "policy_change",
+        targetDomain: dom,
+        reason: "撤销实时汇率覆盖，恢复默认快照推断",
+        notifiedTarget: false,
+        actor: "admin",
+      });
+    } catch {
+      // non-fatal
+    }
+  }
+  return c.json({ ok: true as const, domain: dom, removed: res.removed, version: res.version });
 });

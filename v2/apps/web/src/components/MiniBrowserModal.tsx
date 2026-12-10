@@ -1219,8 +1219,27 @@ export function MiniBrowserModal() {
         screenshotWebp: attachedShot,
         walletRedacted: true,
       }),
-    onSuccess: () => {
-      setIntelMsg("已匿名提交并同步到实时库，感谢共建真实档案！");
+    onSuccess: (res) => {
+      if (res?.liveOverrideApplied && res.effectiveRateCny != null) {
+        const gradeLabel = res.liveOverrideGrade === "L-A" ? "L-A 实测已核" : "L-B 交叉已核";
+        setIntelMsg(
+          `✅ 实测汇率 ¥${res.effectiveRateCny}=$1（${gradeLabel}）已实时生效！排行榜报价已自动更新`,
+        );
+        qc.invalidateQueries({ queryKey: ["market"] });
+        qc.invalidateQueries({ queryKey: ["leaderboard"] });
+        qc.invalidateQueries({ queryKey: ["site-detail"] });
+        qc.invalidateQueries({ queryKey: ["model-detail"] });
+        qc.invalidateQueries({ queryKey: ["admin-rate-queue"] });
+      } else if (res?.crowdEligible && res.crowdAgreeingUsers != null && res.crowdNeededUsers != null) {
+        const rem = Math.max(0, res.crowdNeededUsers - res.crowdAgreeingUsers);
+        setIntelMsg(
+          rem > 0
+            ? `已记录你的实测汇率（当前 ${res.crowdAgreeingUsers}/${res.crowdNeededUsers} 位 7 天+ 用户一致，还差 ${rem} 位交叉确认即自动生效）`
+            : "已匿名提交并同步到实时库，感谢共建真实档案！",
+        );
+      } else {
+        setIntelMsg("已匿名提交并同步到实时库，感谢共建真实档案！");
+      }
       setIntelErr(null);
       setTopupActual("");
       setMinTopup("");
@@ -1238,7 +1257,9 @@ export function MiniBrowserModal() {
           kind: "intel",
           ok: true,
           ms: 0,
-          detail: "已提交站点实测资料与脱敏存证",
+          detail: res?.liveOverrideApplied
+            ? `实测汇率 ¥${res.effectiveRateCny}=$1 已实时生效`
+            : "已提交站点实测资料与脱敏存证",
         });
       }
     },

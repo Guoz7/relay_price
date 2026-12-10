@@ -63,10 +63,11 @@ import {
 import { downloadCsvFile } from "../lib/csv";
 
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
+import { AdminRateQueueTab } from "../components/AdminRateQueueTab";
 
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
-type AdminTab = "stations" | "clusters" | "anomalies" | "ads" | "partners" | "govlog" | "shield";
+type AdminTab = "stations" | "rate_queue" | "clusters" | "anomalies" | "ads" | "partners" | "govlog" | "shield";
 
 interface PartnerDraftForm {
   domain: string;
@@ -1819,6 +1820,19 @@ export function AdminDataPage() {
           <ShieldCheck className="h-4 w-4" />
           市场保护 &amp; 订阅商务
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("rate_queue")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "rate_queue"
+              ? "bg-amber-600 text-white shadow-xs"
+              : "border border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/70 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300"
+          }`}
+        >
+          <AlertTriangle className="h-4 w-4" />
+          待核倍率队列
+        </button>
       </div>
 
       {/* ================= TAB 1: STATIONS GOVERNANCE ================= */}
@@ -2987,6 +3001,9 @@ export function AdminDataPage() {
           <AdminPriceShieldTab secret={secret} />
         </div>
       )}
+
+      {/* ================= TAB 8: PRIORITY UNVERIFIED RATE QUEUE & LIVE OVERRIDES ================= */}
+      {activeTab === "rate_queue" && <AdminRateQueueTab secret={secret} />}
 
       {/* ================= TAB 4: COMMERCIAL AD SLOTS MANAGEMENT ================= */}
       {activeTab === "ads" && (

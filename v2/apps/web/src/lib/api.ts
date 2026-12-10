@@ -1,6 +1,7 @@
 import type {
   ChannelTagId,
   MarketResponse,
+  MarketRow,
   ModelGroupOffer,
   PriceShieldMeta,
   PriceZone,
@@ -132,7 +133,82 @@ export interface MarketQueryParams {
   pageSize?: number;
 }
 
-export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
+/**
+ * Model-level truth fields that `/api/v1/market` may attach to each row (top level, `curation` or `truth`).
+ * Every field is optional so older snapshots keep rendering; an absent field means "not measured", never a default.
+ */
+export interface RowTruth {
+  rateEvidence?: string | null;
+  rateExpired?: boolean;
+  /** Original-site list price in USD per million tokens (before any topup conversion). */
+  rawUsdIn?: number | null;
+  rawUsdOut?: number | null;
+  /** Honest CNY interval [low, high] for rows whose topup rate is unverified (L-D). */
+  cnyInRange?: [number, number] | null;
+  cnyOutRange?: [number, number] | null;
+  hasModelProbedTtft?: boolean;
+  modelProbedTtftMs?: number | null;
+  modelProbedTps?: number | null;
+  modelProbeSource?: string | null;
+  /** Station-level latency from an external prober (not model output speed). */
+  externalStationLatencyMs?: number | null;
+  externalProbeSource?: string | null;
+  uptimeSamples?: number | null;
+  /** 2.4 means "2.4 折 of the official API price". */
+  officialDiscountFold?: number | null;
+  siteReachableRecent?: boolean;
+}
+
+export type MarketRowTruthed = MarketRow & RowTruth & { curation?: RowTruth; truth?: RowTruth };
+
+export type MarketResponseTruthed = Omit<MarketResponse, "rows" | "model"> & {
+  model: MarketResponse["model"] & { officialMonthlyCny?: number | null };
+  rows: MarketRowTruthed[];
+};
+
+const ROW_TRUTH_KEYS: readonly (keyof RowTruth)[] = [
+  "rateEvidence",
+  "rateExpired",
+  "rawUsdIn",
+  "rawUsdOut",
+  "cnyInRange",
+  "cnyOutRange",
+  "hasModelProbedTtft",
+  "modelProbedTtftMs",
+  "modelProbedTps",
+  "modelProbeSource",
+  "externalStationLatencyMs",
+  "externalProbeSource",
+  "uptimeSamples",
+  "officialDiscountFold",
+  "siteReachableRecent",
+];
+
+/** Merges truth fields from `row.truth`, `row.curation` and the row itself (first defined value wins). */
+export function readRowTruth(row: MarketRowTruthed): RowTruth {
+  const sources = [row.truth, row.curation, row].filter(Boolean) as Array<Record<string, unknown>>;
+  const out: Record<string, unknown> = {};
+  for (const key of ROW_TRUTH_KEYS) {
+    for (const src of sources) {
+      if (src[key] !== undefined) {
+        out[key] = src[key];
+        break;
+      }
+    }
+  }
+  // The market snapshot already carries model-level verification (real requests against this model);
+  // surface it as the probed TTFT/TPS when the dedicated truth fields are absent.
+  const mv = row.modelVerif;
+  if (out.hasModelProbedTtft === undefined && mv?.level === "model_verified" && mv.ttftMs != null && mv.ttftMs > 0) {
+    out.hasModelProbedTtft = true;
+    out.modelProbedTtftMs = mv.ttftMs;
+    out.modelProbedTps = mv.tps;
+    out.modelProbeSource = mv.sourceName;
+  }
+  return out as RowTruth;
+}
+
+export function fetchMarket(p: MarketQueryParams): Promise<MarketResponseTruthed> {
   const qs = new URLSearchParams();
   qs.set("model", p.model);
   qs.set("sort", p.sort);
@@ -168,7 +244,7 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
   if (p.q) qs.set("q", p.q);
   qs.set("page", String(p.page || 1));
   qs.set("pageSize", String(p.pageSize || 20));
-  return fetchJson<MarketResponse>(`${API_BASE}/market?${qs.toString()}`);
+  return fetchJson<MarketResponseTruthed>(`${API_BASE}/market?${qs.toString()}`);
 }
 
 export interface MarketRowDetailResponse {
@@ -993,7 +1069,17 @@ export function postSiteIntel(
     walletRedacted: boolean;
   },
 ) {
-  return fetchJson<{ ok: true; createdAt: string }>(`${API_BASE}/sites/${encodeURIComponent(domain)}/intel`, {
+  return fetchJson<{
+    ok: true;
+    createdAt: string;
+    storage?: string;
+    liveOverrideApplied?: boolean;
+    liveOverrideGrade?: "L-A" | "L-B" | null;
+    effectiveRateCny?: number | null;
+    crowdEligible?: boolean;
+    crowdAgreeingUsers?: number;
+    crowdNeededUsers?: number;
+  }>(`${API_BASE}/sites/${encodeURIComponent(domain)}/intel`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1818,6 +1904,100 @@ export function adminCreateGovernanceLog(
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),
   });
+}
+
+export interface AdminRateQueueItem {
+  domain: string;
+  name: string;
+  score: number;
+  rank: number;
+  storedTopupPrice: number | null;
+  rateFlag: string;
+  rateExtracted: number | null;
+  inFlagshipTop30: boolean;
+  flagshipTop30Models: string[];
+  flagshipModelsCount: number;
+  minTopupCny: number | null;
+  payMethods: string[];
+  noticeExcerpt: string | null;
+  systemLabel: string | null;
+}
+
+export interface AdminLiveRateOverrideItem {
+  domain: string;
+  name: string;
+  rank: number | null;
+  storedTopupPrice: number | null;
+  rateCny: number;
+  minTopupCny: number | null;
+  payments: string[];
+  trialBonus: string | null;
+  grade: "L-A" | "L-B";
+  source: "admin_free_account" | "admin_panel" | "crowd_consensus";
+  verifiedBy: string;
+  verifiedAt: string;
+  note: string;
+}
+
+export interface AdminRateQueueResponse {
+  ok: true;
+  summary: {
+    flagshipTop30Pending: number;
+    top1000Pending: number;
+    liveOverridesCount: number;
+    overridesVersion: string;
+    kvEnabled: boolean;
+  };
+  queue: AdminRateQueueItem[];
+  totalMatching: number;
+  overrides: AdminLiveRateOverrideItem[];
+}
+
+export function fetchAdminRateQueue(
+  adminSecret: string,
+  params?: { q?: string; flag?: string; limit?: number },
+): Promise<AdminRateQueueResponse> {
+  const sp = new URLSearchParams();
+  if (params?.q) sp.set("q", params.q);
+  if (params?.flag) sp.set("flag", params.flag);
+  if (params?.limit != null) sp.set("limit", String(params.limit));
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
+  return fetchJson<AdminRateQueueResponse>(`${API_BASE}/admin/rate-queue${qs}`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+}
+
+export function upsertAdminRateOverride(
+  adminSecret: string,
+  domain: string,
+  payload: {
+    rateCny: number;
+    minTopupCny?: number | null;
+    payments?: string[];
+    trialBonus?: string | null;
+    note?: string;
+  },
+) {
+  return fetchJson<{
+    ok: true;
+    domain: string;
+    override: AdminLiveRateOverrideItem;
+    version: string;
+  }>(`${API_BASE}/admin/rate-overrides/${encodeURIComponent(domain)}`, {
+    method: "PUT",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminRateOverride(adminSecret: string, domain: string) {
+  return fetchJson<{ ok: true; domain: string; removed: boolean; version: string }>(
+    `${API_BASE}/admin/rate-overrides/${encodeURIComponent(domain)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+    },
+  );
 }
 
 export interface RequestEnrichResponse {
