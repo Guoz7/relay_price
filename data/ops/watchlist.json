@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T18:10:05+00:00",
+  "generated_at": "2026-12-10T19:30:33+00:00",
   "passed": true,
   "resnap_domains": [
     "1xm.ai",
@@ -67,7 +67,7 @@
       "domain": "555aiapi.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 85.7% · 首字 4.4s · 74 tok/s · 7d 智商 6/6 · 真缓存命中 61%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 87.5% · 首字 10.2s · 45 tok/s · 7d 智商 6/6 · 真缓存命中 61%"
     },
     {
       "domain": "88996.cloud",
