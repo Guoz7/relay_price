@@ -227,11 +227,13 @@ function PassportAwarePriceCell({
         </div>
         <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-[16px] text-slate-400 dark:text-slate-500">
           <span>
-            {passport.rateFlag === "SUSPECTED_DEFAULT_73"
-              ? "疑似默认 7.3"
-              : passport.rateFlag === "AMBIGUOUS_73"
-                ? "7.3 存疑待验"
-                : "系数未知"}
+            {passport.rateFlag === "USD_FX_CONFLICT"
+              ? `疑似美元实汇${passport.rateExtracted != null ? ` ¥${passport.rateExtracted}` : ""}`
+              : passport.rateFlag === "SUSPECTED_DEFAULT_73"
+                ? "疑似默认 7.3"
+                : passport.rateFlag === "AMBIGUOUS_73"
+                  ? "7.3 存疑待验"
+                  : "系数未知"}
           </span>
           {detailBtn}
         </div>

@@ -44,6 +44,7 @@ const VALID_RATE_FLAGS = new Set<RateFlag>([
   "SUSPECTED_DEFAULT_73",
   "AMBIGUOUS_73",
   "LIKELY_TRUE_USD",
+  "USD_FX_CONFLICT",
   "NULL_RATE",
 ]);
 
@@ -90,6 +91,7 @@ export interface EvidenceStationRecord {
   supportSummary: string | null;
   statusPageUrl: string | null;
   enrichedAt: string | null;
+  correctedTopupCny?: number | null;
   hasSchema2: boolean;
 }
 
@@ -358,6 +360,7 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
   const supportSummary = cleanString(val[11]);
   const statusPageUrl = cleanString(val[12]);
   const enrichedAt = cleanString(val[13]);
+  const correctedTopupCny = sanitizePositiveNumber(val[14]);
 
   return {
     minTopupCny,
@@ -377,8 +380,40 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     supportSummary,
     statusPageUrl,
     enrichedAt,
+    correctedTopupCny,
     hasSchema2,
   };
+}
+
+/**
+ * Resolves runtime CNY topup-rate rescaling for commercial USD-settlement stations
+ * (e.g. RixAPI / OpenLux / QuickRouter / 4Z API) whose stored D1/snapshot `topupPrice`
+ * was historically computed from `price=1` instead of `price * usd_exchange_rate`.
+ * Automatically becomes a 1.0x no-op once D1 is re-ingested with the corrected rate.
+ */
+export function resolveCorrectedTopupScale(
+  storedTopupPrice: number | null | undefined,
+  evSt: EvidenceStationRecord | null | undefined,
+): { effectiveTopupPrice: number | null; scale: number } {
+  const corrected = evSt?.correctedTopupCny ?? null;
+  const stored =
+    typeof storedTopupPrice === "number" && Number.isFinite(storedTopupPrice) && storedTopupPrice > 0
+      ? storedTopupPrice
+      : null;
+  if (corrected != null && corrected > 0 && stored != null && Math.abs(corrected - stored) / stored > 0.05) {
+    return {
+      effectiveTopupPrice: Math.round(corrected * 100) / 100,
+      scale: corrected / stored,
+    };
+  }
+  return { effectiveTopupPrice: stored, scale: 1 };
+}
+
+export function scaleOptCny(val: number | null | undefined, scale: number, decimals = 4): number | null {
+  if (val == null || !Number.isFinite(val)) return null;
+  if (scale === 1) return val;
+  const factor = 10 ** decimals;
+  return Math.round(val * scale * factor) / factor;
 }
 
 async function fetchEvidenceJson<T>(env: Env, filename: string): Promise<T | null> {
@@ -1005,6 +1040,23 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
       probedAt: rateProbedAt,
       ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
       expired: g3Expired,
+    };
+  } else if (rateFlag === "USD_FX_CONFLICT") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "fail",
+      summary:
+        rateExtracted != null
+          ? `标美元/汇率冲突（接口 price=1 但美元汇率 ¥${rateExtracted}），疑似按美元实汇充值，拒绝按 ¥1 误导折算`
+          : "标美元/汇率冲突，疑似按美元实汇充值，拒绝按 ¥1 误导折算",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
     };
   } else if (rateFlag === "SUSPECTED_DEFAULT_73") {
     rateGrade = "L-D";
@@ -1660,6 +1712,9 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   }
   if (passport.rateFlag === "SUSPECTED_DEFAULT_73") {
     cautionReasons.push("充值系数疑似出厂默认 7.3（1:1 站忘改），拒绝误导折算人民币");
+  }
+  if (passport.rateFlag === "USD_FX_CONFLICT") {
+    cautionReasons.push("接口标称 price=1 但美元汇率 ≥5 且为 USD 计价，疑似需按美元实汇充值，拒绝误导折算");
   }
   if (passport.registrationEnabled === false) {
     cautionReasons.push("站点当前已暂停新用户注册");

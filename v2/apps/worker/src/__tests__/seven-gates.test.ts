@@ -15,6 +15,8 @@ import {
   matchesVetoFilters,
   parseTimestampUtcMs,
   resetCurationCacheForTests,
+  resolveCorrectedTopupScale,
+  scaleOptCny,
   type EvidenceStationRecord,
   type RowCurationInput,
 } from "../lib/curation.js";
@@ -1505,5 +1507,69 @@ describe("Track 1 — 7-Gate Deterministic Passport, Evidence Grades & Veto Engi
     expect(d1SiteJson.passport?.gates[6]!.status).toBe("fail");
     expect(d1SiteJson.passport?.gates[6]!.summary).toBe("三无站点（无群无客服无文档）");
     expect(d1SiteJson.passport?.strictVerified).toBe(false);
+  });
+
+  it("rescales RixAPI USD-settlement stations (e.g. OpenLux 1.0 -> 6.69) without double-scaling and flags USD_FX_CONFLICT as L-D", () => {
+    const openluxEv = decodeEvidenceStationTuple([
+      1,
+      "2026-12-10T05:00:00Z",
+      "OPEN",
+      "HTTP 200",
+      "2026-12-10T05:00:00Z",
+      "MULTI_SOURCE",
+      6.69,
+      "LOW_ENTRY",
+      3,
+      ["online"],
+      "BASIC",
+      "邮箱 · 文档",
+      null,
+      "2026-12-10T05:00:00Z",
+      6.6875,
+    ]);
+    expect(openluxEv.correctedTopupCny).toBe(6.6875);
+
+    const fixOld = resolveCorrectedTopupScale(1.0, openluxEv);
+    expect(fixOld.effectiveTopupPrice).toBe(6.69);
+    expect(fixOld.scale).toBeCloseTo(6.6875, 4);
+    expect(scaleOptCny(0.09, fixOld.scale, 4)).toBeCloseTo(0.6019, 4);
+    expect(scaleOptCny(0.49, fixOld.scale, 2)).toBeCloseTo(3.28, 2);
+
+    const fixNew = resolveCorrectedTopupScale(6.6875, openluxEv);
+    expect(fixNew.scale).toBe(1);
+
+    const conflictEv = decodeEvidenceStationTuple([
+      null,
+      "2026-12-10T05:00:00Z",
+      "OPEN",
+      null,
+      "2026-12-10T05:00:00Z",
+      "USD_FX_CONFLICT",
+      7.0,
+      "UNKNOWN",
+      0,
+      [],
+      "BASIC",
+      "QQ群 · 文档",
+      null,
+      "2026-12-10T05:00:00Z",
+      null,
+    ]);
+    const res = evaluateRowCuration({
+      modelSlug: "deepseek-v3.2",
+      verifLevel: "L2+",
+      uptime30d: 99.5,
+      medianMs: 600,
+      hbStrip: "oooooooooooo",
+      hasFree: false,
+      priceZone: "mainstream",
+      topupPrice: 1.0,
+      evidenceStation: conflictEv,
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(res.passport.rateFlag).toBe("USD_FX_CONFLICT");
+    expect(res.passport.rateGrade).toBe("L-D");
+    expect(res.passport.gates[2]!.status).toBe("fail");
+    expect(res.curationTier).toBe("tier3_caution");
   });
 });

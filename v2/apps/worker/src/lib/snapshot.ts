@@ -34,6 +34,8 @@ import {
   normalizeCurationTierParam,
   parseVetoFilters,
   resetCurationCacheForTests,
+  resolveCorrectedTopupScale,
+  scaleOptCny,
   verifTuplesToRecords,
   type RowCurationResult,
 } from "./curation.js";
@@ -958,13 +960,20 @@ export async function queryMarketFromSnapshot(
 
     const rLane = LANE_NAMES[row[3]] ?? "standard";
     const rKind = KIND_NAMES[row[4]] ?? "token";
-    const inCny = row[5];
-    const outCny = row[6];
-    const cacheCny = row[7];
-    const callCny = row[8];
-    const monCny = row[9];
-    const savPct = row[10];
+    const evStRow = evidenceStations.byDomain.get(s.domainLower) ?? null;
+    const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(s.topupPrice, evStRow);
+    const inCny = scaleOptCny(row[5], fxScale, 4);
+    const outCny = scaleOptCny(row[6], fxScale, 4);
+    const cacheCny = scaleOptCny(row[7], fxScale, 4);
+    const callCny = scaleOptCny(row[8], fxScale, 4);
+    const monCny = scaleOptCny(row[9], fxScale, 2);
+    const savPct = fxScale !== 1 ? (monCny != null ? savingsPct(monCny, safePlan) : null) : row[10];
     const isFree = row[11] === 1;
+    const isUnsafeRateForMarquee =
+      evStRow?.rateFlag === "USD_FX_CONFLICT" ||
+      evStRow?.rateFlag === "SUSPECTED_DEFAULT_73" ||
+      evStRow?.rateFlag === "AMBIGUOUS_73" ||
+      evStRow?.rateFlag === "NULL_RATE";
 
     const matchesKpiLane = lane === "all" || rLane === lane;
     const matchesKpiKind =
@@ -1011,8 +1020,14 @@ export async function queryMarketFromSnapshot(
       }
     }
 
-    // Marquee candidate (standard token with monthlyCny, non-L2!)
-    if (rLane === "standard" && rKind === "token" && monCny != null && s.verifLevel !== "L2!") {
+    // Marquee candidate (standard token with monthlyCny, non-L2!, excluding unverified USD FX conflicts)
+    if (
+      rLane === "standard" &&
+      rKind === "token" &&
+      monCny != null &&
+      s.verifLevel !== "L2!" &&
+      !isUnsafeRateForMarquee
+    ) {
       const prevM = marqueeBest.get(sIdx);
       if (!prevM || monCny < prevM.mon) {
         marqueeBest.set(sIdx, { s, mon: monCny, sav: savPct, inCny, outCny });
@@ -1043,7 +1058,7 @@ export async function queryMarketFromSnapshot(
     if (maxInput !== null && (inCny == null || inCny > maxInput)) continue;
     if (maxOutput !== null && (outCny == null || outCny > maxOutput)) continue;
     if (maxCache !== null && (cacheCny == null || cacheCny > maxCache)) continue;
-    if (maxTopup !== null && (s.topupPrice == null || s.topupPrice > maxTopup)) continue;
+    if (maxTopup !== null && (effectiveTopupPrice == null || effectiveTopupPrice > maxTopup)) continue;
     if (budget === "m10" && (monCny == null || monCny > 10)) continue;
     if (budget === "m30" && (monCny == null || monCny > 30)) continue;
     if (budget === "m60" && (monCny == null || monCny > 60)) continue;
@@ -1169,7 +1184,7 @@ export async function queryMarketFromSnapshot(
       hbStrip: c.s.hbStrip,
       hasFree: c.s.hasFree,
       priceZone: c.priceZone,
-      topupPrice: c.s.topupPrice,
+      topupPrice: resolveCorrectedTopupScale(c.s.topupPrice, evSt).effectiveTopupPrice,
       minTopupCny: evSt?.minTopupCny ?? null,
       fetchedAt: evSt?.fetchedAt ?? (c.s.fetchedAt || null),
       rawModelName: evMod?.[0] ?? null,
@@ -1258,7 +1273,7 @@ export async function queryMarketFromSnapshot(
       verif_level: m.s.verifLevel,
       uptime_30d: m.s.uptime30d,
       median_ms: m.s.medianMs,
-      topup_price: m.s.topupPrice,
+      topup_price: resolveCorrectedTopupScale(m.s.topupPrice, evidenceStations.byDomain.get(m.s.domainLower)).effectiveTopupPrice,
       has_free: m.s.hasFree ? 1 : 0,
       model_count: m.s.modelCount,
       brand_cluster: m.s.brandCluster,
@@ -1327,7 +1342,7 @@ export async function queryMarketFromSnapshot(
           hasWebChat: r.s.hasWebChat,
           hasCaveatGroups: r.s.hasCaveatGroups,
           hasAnthropic: r.s.hasAnthropic,
-          topupPrice: r.s.topupPrice,
+          topupPrice: resolveCorrectedTopupScale(r.s.topupPrice, evidenceStations.byDomain.get(r.s.domainLower)).effectiveTopupPrice,
           minTopupCny: curation.minTopupCny,
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,

@@ -33,6 +33,8 @@ import {
   matchesVetoFilters,
   normalizeCurationTierParam,
   parseVetoFilters,
+  resolveCorrectedTopupScale,
+  scaleOptCny,
   type CurationVerifRecord,
   type RowCurationResult,
 } from "../lib/curation.js";
@@ -916,7 +918,26 @@ marketRoutes.get("/market", async (c) => {
       gov: StationGovernanceMeta;
     }
 
-    const enrichedRows: EnrichedD1Row[] = keptRows.map((r) => {
+    const enrichedRows: EnrichedD1Row[] = keptRows.map((rawRow) => {
+      const dLow = (rawRow.domain || "").trim().toLowerCase();
+      const evSt = evidenceStations.byDomain.get(dLow) ?? null;
+      const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(rawRow.topup_price, evSt);
+      const r: MarketJoinRow =
+        fxScale !== 1
+          ? {
+              ...rawRow,
+              topup_price: effectiveTopupPrice,
+              input_cny: scaleOptCny(rawRow.input_cny, fxScale, 4),
+              output_cny: scaleOptCny(rawRow.output_cny, fxScale, 4),
+              cache_cny: scaleOptCny(rawRow.cache_cny, fxScale, 4),
+              call_cny: scaleOptCny(rawRow.call_cny, fxScale, 4),
+              monthly_cny: scaleOptCny(rawRow.monthly_cny, fxScale, 2),
+              savings_pct:
+                scaleOptCny(rawRow.monthly_cny, fxScale, 2) != null
+                  ? savingsPct(scaleOptCny(rawRow.monthly_cny, fxScale, 2)!, safePlan)
+                  : null,
+            }
+          : rawRow;
       const isFree = r.is_free === 1;
       const rKind = r.kind || "token";
       const priceZone = classifyPriceZone(r.monthly_cny, medMon, {

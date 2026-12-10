@@ -45,6 +45,7 @@ export const RateFlagSchema = z.enum([
   "SUSPECTED_DEFAULT_73",
   "AMBIGUOUS_73",
   "LIKELY_TRUE_USD",
+  "USD_FX_CONFLICT",
   "NULL_RATE",
 ]);
 export type RateFlag = z.infer<typeof RateFlagSchema>;

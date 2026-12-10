@@ -436,6 +436,39 @@ FAMILY_LABELS = {
 }
 
 
+_COMMERCIAL_BUILD_VER_RE = re.compile(r"^\d{8}-\d{6}$")
+
+
+def _usd_priced_commercial_effective_cny(status: dict[str, Any], price_val: float) -> tuple[float, float] | None:
+    """Detect commercial international USD-settlement relay engines (e.g. RixAPI / OpenLux /
+    QuickRouter / 4Z API / Quanzil) where `/api/status` reports `price=1` meaning **$1 USD = $1 quota**
+    (NOT ¥1 RMB!) alongside a live multi-decimal `usd_exchange_rate` (e.g. `6.68274` / `6.68752`).
+    Returns `(effective_cny_per_usd_quota, usd_fx)` when detected, else None.
+    """
+    if status.get("verified_topup_cny"):
+        return None
+    if not (0 < price_val <= 3.0):
+        return None
+    fx = _num(status.get("usd_exchange_rate"))
+    if fx is None or fx < 5.0 or fx > 15.0:
+        return None
+    qdt = str(status.get("quota_display_type") or "").strip().upper()
+    if qdt in ("CNY", "CUSTOM"):
+        return None
+    ver = str(status.get("version") or "").strip()
+    pay_online = status.get("pay_online") is True
+    pm = status.get("payment_methods")
+    has_online_pm = isinstance(pm, list) and any(str(x).strip().lower() == "online" for x in pm)
+    frac = f"{fx:.5f}".rstrip("0").split(".")[1] if "." in f"{fx:.5f}" else ""
+    has_live_fx_precision = len(frac) >= 3
+
+    if _COMMERCIAL_BUILD_VER_RE.match(ver) or (pay_online and has_online_pm and not qdt) or (has_live_fx_precision and not qdt):
+        eff = round(price_val * fx, 4)
+        if PRICE_MIN_PLAUSIBLE <= eff <= PRICE_MAX_PLAUSIBLE:
+            return eff, fx
+    return None
+
+
 def _is_untouched_default_73_on_cny_1to1(status: dict[str, Any], price_val: float) -> bool:
     """Detect New API's factory-default Epay `price=7.3` left untouched on stations that
     explicitly configured their own display currency to 1:1 RMB (`CNY` with `usd_exchange_rate=1`,
@@ -477,6 +510,10 @@ def topup_price(status: dict[str, Any] | None) -> tuple[float | None, str]:
     if p < PRICE_MIN_PLAUSIBLE or p > PRICE_MAX_PLAUSIBLE:
         return None, f"充值比例异常（{p:g}），不换算"
     quota_disp = bool(status.get("model_plaza_quota_display"))
+    usd_fx_hit = _usd_priced_commercial_effective_cny(status, p)
+    if usd_fx_hit is not None:
+        eff_cny, fx = usd_fx_hit
+        return eff_cny, f"按美元实汇结算（${p:g} × ¥{fx:.4f}/$ ≈ ¥{eff_cny:.2f} = $1 额度）"
     if _is_untouched_default_73_on_cny_1to1(status, p):
         if quota_disp:
             return 1.0, "原站按配额(×100)·1:1 人民币账面显示（接口默认 7.3 未改，实付请以发卡/套餐页为准）"

@@ -68,6 +68,11 @@ FREE_TRIAL_NOTICE_RE = re.compile(
     re.I,
 )
 
+RMB_1TO1_PROOF_RE = re.compile(
+    r"(?:1\s*[元块]\s*[=＝/]\s*1\s*(?:美元|刀|\$|USD)|1[:：]1\s*(?:人民币|RMB|充值)|一元(?:模型|中转|API)|¥\s*1\s*[=＝/]\s*\$\s*1)",
+    re.I,
+)
+
 EXTRA_TRACKED_SLUGS = {
     "deepseek-v3.2",
     "deepseek-v3.2-exp",
@@ -170,10 +175,41 @@ def classify_rate(
     pay_methods: list[str],
     topup_note: str,
     sample_ds_in: float | None,
-) -> tuple[str, float | None]:
+    raw_status: dict[str, Any] | None = None,
+    site_name: str = "",
+) -> tuple[str, float | None, float | None]:
+    """Return (rate_flag, rate_extracted, corrected_topup_cny)."""
     # Known verified self-operated / audited 1:1 stations
     if domain in ("agentied.top", "api.odys.work") or verified_topup:
-        return "VERIFIED", topup_price
+        return "VERIFIED", topup_price, None
+
+    # 1. Commercial USD-settlement engines (e.g. RixAPI / OpenLux / QuickRouter / 4Z API / Quanzil)
+    # where /api/status price=1 means $1 USD = $1 quota and checkout charges price * usd_exchange_rate
+    if isinstance(raw_status, dict):
+        raw_p = raw_status.get("price")
+        try:
+            raw_pf = float(raw_p) if raw_p is not None else None
+        except (TypeError, ValueError):
+            raw_pf = None
+        if raw_pf is not None:
+            usd_fx_hit = P._usd_priced_commercial_effective_cny(raw_status, raw_pf)
+            if usd_fx_hit is not None:
+                eff_cny, _fx = usd_fx_hit
+                return "MULTI_SOURCE", round(eff_cny, 2), round(eff_cny, 4)
+
+            # 2. Standard New API conflict: price <= 3 AND usd_exchange_rate >= 5 AND quota_display_type in (USD, '')
+            # without explicit 1:1 RMB confirmation -> high risk of real USD billing!
+            raw_fx_val = raw_status.get("usd_exchange_rate")
+            try:
+                raw_fx = float(raw_fx_val) if raw_fx_val is not None else None
+            except (TypeError, ValueError):
+                raw_fx = None
+            qdt = str(raw_status.get("quota_display_type") or "").strip().upper()
+            if 0 < raw_pf <= 3.0 and raw_fx is not None and raw_fx >= 5.0 and qdt in ("USD", ""):
+                # Match ONLY the station's own name/notice (NEVER our auto-generated topup_note!)
+                blob = f"{site_name} {raw_status.get('system_name') or ''} {notice_text}"
+                if not RMB_1TO1_PROOF_RE.search(blob):
+                    return "USD_FX_CONFLICT", round(raw_fx, 2), None
 
     extracted_notice = extract_rate_from_text(notice_text)
     extracted_note = extract_rate_from_text(topup_note)
@@ -181,12 +217,12 @@ def classify_rate(
 
     if extracted_notice is not None and topup_price is not None:
         if abs(extracted_notice - topup_price) / max(topup_price, 0.1) <= 0.08:
-            return "MULTI_SOURCE", extracted_notice
+            return "MULTI_SOURCE", extracted_notice, None
 
     if topup_price is None:
         if extracted is not None:
-            return "MULTI_SOURCE", extracted
-        return "NULL_RATE", None
+            return "MULTI_SOURCE", extracted, None
+        return "NULL_RATE", None, None
 
     # High-risk 7.3 factory default triage (Opus Gate 3B)
     if abs(topup_price - 7.3) < 0.05:
@@ -201,12 +237,12 @@ def classify_rate(
         if extracted is not None and abs(extracted - 7.3) > 0.5:
             cny_signals += 2
         if cny_signals >= 2:
-            return "SUSPECTED_DEFAULT_73", extracted
+            return "SUSPECTED_DEFAULT_73", extracted, None
         if cny_signals == 0:
-            return "LIKELY_TRUE_USD", extracted
-        return "AMBIGUOUS_73", extracted
+            return "LIKELY_TRUE_USD", extracted, None
+        return "AMBIGUOUS_73", extracted, None
 
-    return "CLAIMED", extracted
+    return "CLAIMED", extracted, None
 
 
 def compute_trial_grade(
@@ -321,10 +357,11 @@ def main() -> None:
                     "topup_note": str(row[41]) if len(row) > 41 and row[41] else "",
                 }
 
-    # Pre-scan raw files for per-model evidence + status.min_topup + verified_topup_cny
+    # Pre-scan raw files for per-model evidence + status.min_topup + verified_topup_cny + slim raw status
     raw_min_topup: dict[str, float] = {}
     raw_fetched_at: dict[str, str] = {}
     raw_verified_topup: dict[str, bool] = {}
+    raw_status_slim: dict[str, dict[str, Any]] = {}
     models_ev: dict[str, dict[str, list]] = {slug: {} for slug in sorted(tracked_slugs)}
 
     raw_files = sorted(glob.glob(str(RAW_DIR / "*.json.gz")))
@@ -348,6 +385,17 @@ def main() -> None:
             raw_fetched_at[dom] = str(fetched_at)[:19]
         if isinstance(status, dict) and status.get("verified_topup_cny"):
             raw_verified_topup[dom] = True
+        if isinstance(status, dict):
+            raw_status_slim[dom] = {
+                "price": status.get("price"),
+                "usd_exchange_rate": status.get("usd_exchange_rate"),
+                "quota_display_type": status.get("quota_display_type"),
+                "version": status.get("version"),
+                "pay_online": status.get("pay_online"),
+                "payment_methods": status.get("payment_methods"),
+                "system_name": status.get("system_name"),
+                "verified_topup_cny": status.get("verified_topup_cny"),
+            }
 
         enr = enrichment_map.get(dom) or {}
         topup_note = (station_meta.get(dom) or {}).get("topup_note") or ""
@@ -387,7 +435,16 @@ def main() -> None:
 
     # Build unified per-station 7-Gate evidence tuples for ALL stations in stations.json
     stations_ev: dict[str, list] = {}
-    stats = {"gate1_probed": 0, "suspected_73": 0, "null_rate": 0, "support_full": 0, "support_basic": 0, "support_none": 0}
+    stats = {
+        "gate1_probed": 0,
+        "rix_fx_corrected": 0,
+        "usd_fx_conflict": 0,
+        "suspected_73": 0,
+        "null_rate": 0,
+        "support_full": 0,
+        "support_basic": 0,
+        "support_none": 0,
+    }
 
     all_doms = set(station_meta.keys()) | set(raw_fetched_at.keys())
     for dom in sorted(all_doms):
@@ -415,7 +472,7 @@ def main() -> None:
         if g1_policy != "UNKNOWN":
             stats["gate1_probed"] += 1
 
-        rate_flag, rate_extracted = classify_rate(
+        rate_flag, rate_extracted, corrected_topup_cny = classify_rate(
             dom,
             sm.get("topup_price"),
             raw_verified_topup.get(dom, False),
@@ -423,8 +480,14 @@ def main() -> None:
             pay_methods,
             topup_note,
             sm.get("ds_in"),
+            raw_status_slim.get(dom),
+            str(enr.get("site_name") or ""),
         )
-        if rate_flag == "SUSPECTED_DEFAULT_73":
+        if corrected_topup_cny is not None:
+            stats["rix_fx_corrected"] += 1
+        if rate_flag == "USD_FX_CONFLICT":
+            stats["usd_fx_conflict"] += 1
+        elif rate_flag == "SUSPECTED_DEFAULT_73":
             stats["suspected_73"] += 1
         elif rate_flag == "NULL_RATE":
             stats["null_rate"] += 1
@@ -468,6 +531,7 @@ def main() -> None:
             support_summary,    # 11
             status_page_url,    # 12
             enriched_at,        # 13
+            corrected_topup_cny,# 14 (non-null for RixAPI/USD-FX stations misstored as 1.0)
         ]
 
     # Write stations evidence file

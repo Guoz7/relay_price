@@ -29,6 +29,8 @@ import { loadPartnerRegistry } from "../lib/partners.js";
 import {
   evaluateStationPassport,
   loadEvidenceStations,
+  resolveCorrectedTopupScale,
+  scaleOptCny,
   type CurationVerifRecord,
 } from "../lib/curation.js";
 import {
@@ -215,16 +217,22 @@ siteRoutes.get("/sites/:domain", async (c) => {
       loadEvidenceStations(c.env),
     ]);
 
+    const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    const { effectiveTopupPrice: siteEffectiveTopup, scale: siteFxScale } = resolveCorrectedTopupScale(
+      st.topup_price,
+      evSt,
+    );
+
     const resolvedFlagshipQuotes = (() => {
       const direct = (flagshipQuotes.results ?? []).map((q) => ({
         modelSlug: q.model_slug,
         canonical: q.canonical,
         displayName: q.display_name,
         groupName: q.group_name,
-        inputCny: q.input_cny,
-        outputCny: q.output_cny,
-        cacheCny: q.cache_cny,
-        monthlyCny: q.monthly_cny,
+        inputCny: scaleOptCny(q.input_cny, siteFxScale, 4),
+        outputCny: scaleOptCny(q.output_cny, siteFxScale, 4),
+        cacheCny: scaleOptCny(q.cache_cny, siteFxScale, 4),
+        monthlyCny: scaleOptCny(q.monthly_cny, siteFxScale, 2),
         savingsPct: q.savings_pct,
       }));
       if (direct.length > 0) return direct;
@@ -235,10 +243,10 @@ siteRoutes.get("/sites/:domain", async (c) => {
           canonical: "claude-sonnet-5-5",
           displayName: "Claude 旗舰",
           groupName: "default",
-          inputCny: st.claude_in ?? null,
-          outputCny: st.claude_out ?? null,
+          inputCny: scaleOptCny(st.claude_in ?? null, siteFxScale, 4),
+          outputCny: scaleOptCny(st.claude_out ?? null, siteFxScale, 4),
           cacheCny: null,
-          monthlyCny: st.claude_mon,
+          monthlyCny: scaleOptCny(st.claude_mon, siteFxScale, 2),
           savingsPct: null,
         });
       }
@@ -248,10 +256,10 @@ siteRoutes.get("/sites/:domain", async (c) => {
           canonical: "gpt-6-astra",
           displayName: "GPT 旗舰",
           groupName: "default",
-          inputCny: st.gpt_in ?? null,
-          outputCny: st.gpt_out ?? null,
+          inputCny: scaleOptCny(st.gpt_in ?? null, siteFxScale, 4),
+          outputCny: scaleOptCny(st.gpt_out ?? null, siteFxScale, 4),
           cacheCny: null,
-          monthlyCny: st.gpt_mon,
+          monthlyCny: scaleOptCny(st.gpt_mon, siteFxScale, 2),
           savingsPct: null,
         });
       }
@@ -261,10 +269,10 @@ siteRoutes.get("/sites/:domain", async (c) => {
           canonical: "deepseek-v4.1-flash",
           displayName: "DeepSeek 旗舰",
           groupName: "default",
-          inputCny: st.ds_in ?? null,
-          outputCny: st.ds_out ?? null,
+          inputCny: scaleOptCny(st.ds_in ?? null, siteFxScale, 4),
+          outputCny: scaleOptCny(st.ds_out ?? null, siteFxScale, 4),
           cacheCny: null,
-          monthlyCny: st.ds_mon,
+          monthlyCny: scaleOptCny(st.ds_mon, siteFxScale, 2),
           savingsPct: null,
         });
       }
@@ -294,7 +302,6 @@ siteRoutes.get("/sites/:domain", async (c) => {
       { hasFree: st.has_free === 1 },
     );
     const primaryModelSlug = resolvedFlagshipQuotes[0]?.modelSlug ?? null;
-    const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
     const verifRecords: CurationVerifRecord[] = (verifsRes.results ?? []).map((v) => ({
       modelSlug: v.model_slug,
       tier: v.tier,
@@ -315,7 +322,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         medianMs: st.median_ms,
         hbStrip: st.hb_strip || "............",
         hasFree: st.has_free === 1,
-        topupPrice: st.topup_price,
+        topupPrice: siteEffectiveTopup,
         verifCacheRate: st.verif_cache_rate,
         fetchedAt: st.fetched_at,
         evidenceStation: evSt,
@@ -350,8 +357,11 @@ siteRoutes.get("/sites/:domain", async (c) => {
         stabilityScore: st.stability_score,
         offPct: st.off_pct,
         cheaperPct: st.cheaper_pct,
-        topupPrice: st.topup_price,
-        topupNote: st.topup_note,
+        topupPrice: siteEffectiveTopup,
+        topupNote:
+          siteFxScale !== 1 && siteEffectiveTopup != null
+            ? `按美元实汇结算（¥${siteEffectiveTopup} = $1 额度）`
+            : st.topup_note,
         verifLevel: st.verif_level,
         verifTps: st.verif_tps,
         verifTtftMs: st.verif_ttft_ms,
@@ -480,7 +490,7 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
     }
     const wSql = where.join(" AND ");
 
-    const [cnt, rows] = await Promise.all([
+    const [cnt, rows, stTopupRow, evSts] = await Promise.all([
       db
         .prepare(`SELECT COUNT(*) AS cnt FROM quotes q JOIN models m ON m.slug = q.model_slug WHERE ${wSql}`)
         .bind(...params)
@@ -497,8 +507,28 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
            LIMIT ? OFFSET ?`,
         )
         .bind(...params, pageSize, offset)
-        .all(),
+        .all<Record<string, unknown>>(),
+      db
+        .prepare("SELECT topup_price FROM stations WHERE domain = ?")
+        .bind(dom)
+        .first<{ topup_price: number | null }>()
+        .catch(() => null),
+      loadEvidenceStations(c.env),
     ]);
+
+    const qEvSt = evSts.byDomain.get(dom.trim().toLowerCase()) ?? null;
+    const { scale: qFxScale } = resolveCorrectedTopupScale(stTopupRow?.topup_price ?? null, qEvSt);
+    const scaledRows =
+      qFxScale !== 1
+        ? (rows.results ?? []).map((r) => ({
+            ...r,
+            input_cny: scaleOptCny(typeof r.input_cny === "number" ? r.input_cny : null, qFxScale, 4),
+            output_cny: scaleOptCny(typeof r.output_cny === "number" ? r.output_cny : null, qFxScale, 4),
+            cache_cny: scaleOptCny(typeof r.cache_cny === "number" ? r.cache_cny : null, qFxScale, 4),
+            call_cny: scaleOptCny(typeof r.call_cny === "number" ? r.call_cny : null, qFxScale, 4),
+            monthly_cny: scaleOptCny(typeof r.monthly_cny === "number" ? r.monthly_cny : null, qFxScale, 2),
+          }))
+        : (rows.results ?? []);
 
     const total = cnt?.cnt ?? 0;
     return {
@@ -506,7 +536,7 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
       domain: maskDomain(dom),
       siteToken: await encodeSiteToken(dom, c.env),
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: rows.results ?? [],
+      rows: scaledRows,
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
@@ -1107,7 +1137,28 @@ function resolveLiveTopupPrice(st: Record<string, unknown>): {
 
   let effectiveTopupPrice = declaredPrice;
   let topupAdjustedFrom73 = false;
-  if (declaredPrice !== null && Math.abs(declaredPrice - 7.3) < 1e-6 && !enableOnlineTopup) {
+  // Commercial international USD-settlement engines (RixAPI / OpenLux / QuickRouter / 4Z API):
+  // price <= 3 represents USD multiplier, while live multi-decimal usd_exchange_rate >= 5 is CNY/$ FX.
+  const rawVer = typeof st.version === "string" ? st.version.trim() : "";
+  const isCommercialBuildVer = /^\d{8}-\d{6}$/.test(rawVer);
+  const payOnline = st.pay_online === true;
+  const hasOnlinePm =
+    Array.isArray(st.payment_methods) &&
+    st.payment_methods.some((x) => String(x || "").trim().toLowerCase() === "online");
+  const fxFrac = usdExchangeRate !== null ? usdExchangeRate.toFixed(5).replace(/0+$/, "").split(".")[1] || "" : "";
+  if (
+    declaredPrice !== null &&
+    declaredPrice > 0 &&
+    declaredPrice <= 3 &&
+    usdExchangeRate !== null &&
+    usdExchangeRate >= 5 &&
+    usdExchangeRate <= 15 &&
+    qdt !== "CNY" &&
+    qdt !== "CUSTOM" &&
+    (isCommercialBuildVer || (payOnline && hasOnlinePm && !qdt) || (fxFrac.length >= 3 && !qdt))
+  ) {
+    effectiveTopupPrice = Math.round(declaredPrice * usdExchangeRate * 10000) / 10000;
+  } else if (declaredPrice !== null && Math.abs(declaredPrice - 7.3) < 1e-6 && !enableOnlineTopup) {
     const isCny1to1 = qdt === "CNY" && usdExchangeRate !== null && Math.abs(usdExchangeRate - 1) < 1e-6;
     const isCustomCny1to1 =
       qdt === "CUSTOM" &&
