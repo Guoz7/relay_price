@@ -61,12 +61,15 @@ export function ChannelTagBadges({
   tags,
   max = 3,
   compact = true,
+  neutral = false,
   onTagClick,
   activeTags,
 }: {
   tags?: readonly ChannelTagId[] | null;
   max?: number;
   compact?: boolean;
+  /** When true, render idle chips in neutral slate so self-claimed tags never look platform-verified. */
+  neutral?: boolean;
   onTagClick?: (tag: ChannelTagId) => void;
   activeTags?: readonly ChannelTagId[];
 }) {
@@ -74,6 +77,8 @@ export function ChannelTagBadges({
   const visible = tags.slice(0, max);
   const rest = tags.slice(max);
   const sizeCls = compact ? "px-1.5 py-0.5 text-[10px] leading-none" : "px-2 py-0.5 text-[11px] leading-tight";
+  const neutralIdleCls =
+    "border-slate-200/85 bg-slate-100/85 text-slate-600 dark:border-slate-700 dark:bg-slate-800/85 dark:text-slate-300";
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -81,8 +86,8 @@ export function ChannelTagBadges({
         const meta = CHANNEL_TAG_MAP[id];
         if (!meta) return null;
         const isActive = Boolean(activeTags?.includes(id));
-        const cls = isActive ? CHANNEL_TONE_ACTIVE[meta.tone] : CHANNEL_TONE_IDLE[meta.tone];
-        const title = `${meta.label} · ${SELF_CLAIM_DISCLAIMER}`;
+        const cls = isActive ? CHANNEL_TONE_ACTIVE[meta.tone] : neutral ? neutralIdleCls : CHANNEL_TONE_IDLE[meta.tone];
+        const title = `${meta.label}（站方自报）· ${SELF_CLAIM_DISCLAIMER}`;
         if (onTagClick) {
           return (
             <button
