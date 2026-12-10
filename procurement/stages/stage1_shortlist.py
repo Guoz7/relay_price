@@ -19,6 +19,7 @@ ELIMINATION_PRIORITY: tuple[str, ...] = (
     "unverified_or_disallowed_rate",
     "banned_channel_tag",
     "uptime_below_sla",
+    "latency_above_sla",
     "domain_too_young",
     "support_below_min",
     "min_topup_too_high",
@@ -614,6 +615,7 @@ def run_stage1(run_dir: Path, replay: bool = False) -> dict[str, Any]:
     allowed_rate_grades = set(compliance.get("allowed_rate_grades") or ["L-A", "L-B", "L-C"])
     banned_tags = set(compliance.get("banned_channel_tags") or [])
     min_uptime = _to_float(sla.get("min_uptime30d"))
+    max_median_ms = _to_float(sla.get("max_median_ms"))
     min_age = _to_float(compliance.get("min_domain_age_days"))
     min_support = str(compliance.get("min_support_grade") or "NONE").strip().upper()
     max_min_topup = _to_float(compliance.get("max_min_topup_cny"))
@@ -735,6 +737,17 @@ def run_stage1(run_dir: Path, replay: bool = False) -> dict[str, Any]:
                 station,
                 "uptime_below_sla",
                 f"uptime30d={uptime} < min_uptime30d={min_uptime}",
+            )
+            continue
+
+        # Rule 5b: latency_above_sla
+        median_ms = _to_float(station.get("median_ms"))
+        if max_median_ms is not None and max_median_ms > 0 and median_ms is not None and median_ms > max_median_ms:
+            _eliminate(
+                domain,
+                station,
+                "latency_above_sla",
+                f"median_ms={median_ms} > max_median_ms={max_median_ms}",
             )
             continue
 
@@ -993,6 +1006,20 @@ def run_stage1(run_dir: Path, replay: bool = False) -> dict[str, Any]:
         "Stage 1 accounting identity violated"
     )
 
+    zero_candidate_guidance: list[str] = []
+    if shortlist_count == 0 and input_pool_size > 0:
+        ranked_reasons = sorted(elimination_summary.items(), key=lambda kv: (-kv[1], kv[0]))
+        top_reasons = [f"{code}({cnt})" for code, cnt in ranked_reasons[:3] if cnt > 0]
+        zero_candidate_guidance.append(
+            f"当前条件下候选池为空（主要淘汰项：{', '.join(top_reasons)}）。"
+        )
+        if elimination_summary.get("unverified_or_disallowed_rate", 0) > 0 and "L-B" not in allowed_rate_grades:
+            zero_candidate_guidance.append("建议放宽 compliance.allowed_rate_grades 至 ['L-A', 'L-B']（本地快照默认含 L-B，L-A 需实测/Bill X-Ray 补录）。")
+        if elimination_summary.get("missing_required_model", 0) > input_pool_size * 0.7:
+            zero_candidate_guidance.append("建议核对必需模型 slug 是否仅极少站支持，或将非核心模型改为 required: false / fallback。")
+        if elimination_summary.get("latency_above_sla", 0) > 0:
+            zero_candidate_guidance.append(f"建议适当放宽 sla.max_median_ms（当前 {max_median_ms}ms）。")
+
     candidate_payload: dict[str, Any] = {
         "schema_version": "1.1",
         "run_id": run_id,
@@ -1000,6 +1027,7 @@ def run_stage1(run_dir: Path, replay: bool = False) -> dict[str, Any]:
         "input_pool_size": input_pool_size,
         "shortlist_count": shortlist_count,
         "elimination_summary": elimination_summary,
+        "zero_candidate_guidance": zero_candidate_guidance,
         "candidates": surviving,
     }
 
