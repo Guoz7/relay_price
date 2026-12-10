@@ -98,7 +98,10 @@ describe("Anti-cheapest-only value score & priceZone math", () => {
   it("caps extreme-low price (0.1x median) at S_price=0.50 AND applies 0.90 risk multiplier, scoring lower than stable 0.7x mainstream", () => {
     const base: Omit<ValueScoreInput, "monthlyCny" | "priceZone"> = {
       uptime30d: 99.5,
-      verifTtftMs: 450,
+      hasModelProbedTtft: true,
+      modelTtftMs: 450,
+      hasModelVerified: true,
+      uptimeSamples: 12,
       medianMs: 500,
       medianMonthlyCny: 20,
       kind: "token",
@@ -126,7 +129,10 @@ describe("Anti-cheapest-only value score & priceZone math", () => {
   it("applies risk multipliers cleanly (isFlagged=0.50, hasCaveatGroups=0.80, extreme-low-risk=0.90 when unflagged)", () => {
     const cleanInput: ValueScoreInput = {
       uptime30d: 100,
-      verifTtftMs: 300,
+      hasModelProbedTtft: true,
+      modelTtftMs: 300,
+      hasModelVerified: true,
+      uptimeSamples: 12,
       monthlyCny: 10,
       medianMonthlyCny: 10,
       verifLevel: "L4+",
@@ -168,7 +174,10 @@ describe("Anti-cheapest-only value score & priceZone math", () => {
   it("rewards stability (35%) and latency (20%) over cheap unstable stations and keeps null uptime conservative (0.50)", () => {
     const steadyMainstream = computeValueScore({
       uptime30d: 99.8,
-      verifTtftMs: 380,
+      hasModelProbedTtft: true,
+      modelTtftMs: 380,
+      hasModelVerified: true,
+      uptimeSamples: 12,
       monthlyCny: 20,
       medianMonthlyCny: 20,
       verifLevel: "L2+",
@@ -179,7 +188,10 @@ describe("Anti-cheapest-only value score & priceZone math", () => {
 
     const cheapUnstable = computeValueScore({
       uptime30d: 75.0,
-      verifTtftMs: 2500,
+      hasModelProbedTtft: true,
+      modelTtftMs: 2500,
+      hasModelVerified: true,
+      uptimeSamples: 12,
       monthlyCny: 7.0, // 0.35x median (high S_price)
       medianMonthlyCny: 20,
       verifLevel: "L2+",
@@ -193,7 +205,10 @@ describe("Anti-cheapest-only value score & priceZone math", () => {
     // Unmonitored station (uptime30d = null -> 0.50) must lose to 99% monitored peer with identical metrics
     const unmonitored = computeValueScore({
       uptime30d: null,
-      verifTtftMs: 500,
+      hasModelProbedTtft: true,
+      modelTtftMs: 500,
+      hasModelVerified: true,
+      uptimeSamples: 12,
       monthlyCny: 15,
       medianMonthlyCny: 20,
       verifLevel: "L2+",
@@ -203,7 +218,10 @@ describe("Anti-cheapest-only value score & priceZone math", () => {
     });
     const monitored99 = computeValueScore({
       uptime30d: 99,
-      verifTtftMs: 500,
+      hasModelProbedTtft: true,
+      modelTtftMs: 500,
+      hasModelVerified: true,
+      uptimeSamples: 12,
       monthlyCny: 15,
       medianMonthlyCny: 20,
       verifLevel: "L2+",

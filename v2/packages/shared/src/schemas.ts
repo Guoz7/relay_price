@@ -98,6 +98,10 @@ export const RateFlagSchema = z.enum([
   "LIKELY_TRUE_USD",
   "USD_FX_CONFLICT",
   "NULL_RATE",
+  // Anchor-inferred true-USD 7.3 (never L-B; only pushes toward the more expensive reading) -> L-C
+  "ANCHOR_INFERRED_73",
+  // Rate stated verbatim in the station notice / top-up page -> L-B with interface corroboration, else L-C
+  "NOTICE_EXPLICIT_RATE",
 ]);
 export type RateFlag = z.infer<typeof RateFlagSchema>;
 
@@ -134,6 +138,8 @@ export const SevenGatePassportSchema = z.object({
   rateGrade: EvidenceGradeSchema,
   rateFlag: RateFlagSchema,
   rateExtracted: z.number().nullable().optional(),
+  rateEvidence: z.string().nullable().optional(),
+  rateExpired: z.boolean().optional(),
   supportGrade: SupportGradeSchema,
   supportSummary: z.string().nullable().optional(),
   trialGrade: TrialGradeSchema,
@@ -211,6 +217,27 @@ export const MarketRowSchema = z.object({
   trialBadge: TrialBadgeSchema.optional(),
   modelVerif: ModelVerifSummarySchema.optional(),
   activity24h: Activity24hSchema.optional(),
+  /** Website answered recently (scrape success + live heartbeat). NOT proof that this model works. */
+  siteReachableRecent: z.boolean().optional(),
+  // ---- Table-truth fields (computed by the Worker; no tuple change needed) ----
+  rateEvidence: z.string().nullable().optional(),
+  rateExpired: z.boolean().optional(),
+  rawUsdIn: z.number().nullable().optional(),
+  rawUsdOut: z.number().nullable().optional(),
+  cnyInRange: z.tuple([z.number(), z.number()]).nullable().optional(),
+  cnyOutRange: z.tuple([z.number(), z.number()]).nullable().optional(),
+  /** True only when THIS model produced a TTFT in a model-level probe. */
+  hasModelProbedTtft: z.boolean().optional(),
+  modelProbedTtftMs: z.number().nullable().optional(),
+  modelProbedTps: z.number().nullable().optional(),
+  modelProbeSource: z.string().nullable().optional(),
+  /** Station-level external latency (model=unknown ping); never a model TTFT. */
+  externalStationLatencyMs: z.number().nullable().optional(),
+  externalProbeSource: z.string().nullable().optional(),
+  /** Valid heartbeat samples in `hbStrip` (sample depth behind `uptime30d`). */
+  uptimeSamples: z.number().nullable().optional(),
+  /** Price relative to the official API (2.4 = 2.4 fold = 24%); null when no official price or L-D rate. */
+  officialDiscountFold: z.number().nullable().optional(),
   curationTier: CurationTierSchema.optional(),
   curationReasons: z.array(z.string()).optional(),
   passport: SevenGatePassportSchema.optional(),
@@ -259,6 +286,8 @@ export const MarketModelTabSchema = z.object({
   officialInCny: z.number().nullable(),
   officialOutCny: z.number().nullable(),
   officialCacheCny: z.number().nullable(),
+  /** Monthly estimate of the OFFICIAL API for the same workload (savings baseline). */
+  officialMonthlyCny: z.number().nullable().optional(),
   medianMonthlyCny: z.number().nullable(),
 });
 

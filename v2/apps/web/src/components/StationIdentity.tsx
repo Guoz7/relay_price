@@ -6,31 +6,32 @@ import { isMaskedDomain } from "../lib/api";
 import { appStore } from "../lib/store";
 
 export interface UnifiedRating {
-  stars: number; // 3.0 – 5.0
+  /**
+   * @deprecated Legacy 3.0–5.0 mapping of `score`. It is NOT a user review rating
+   * (review coverage in the snapshot is 0%), so new UI must show `badgeText` instead of stars.
+   * Kept only so LeaderboardPage / CommandSearch keep compiling.
+   */
+  stars: number;
+  /** Algorithmic 0–100 recommendation score (integer). */
+  score: number;
+  /** Honest badge copy: `推荐 73`, or `预警` when a probe found anomalies. */
+  badgeText: string;
   label: string;
   tone: "verified" | "good" | "normal" | "caution" | "warn";
   tooltip: string;
 }
 
 /**
- * Unified 3.0–5.0 star recommendation score shared across `/`, `/stations`,
- * `/model/:slug`, `/trust`, and search so beginners see one consistent, plain-Chinese
- * rating everywhere (100-point details live in the tooltip).
+ * Unified recommendation score shared across `/`, `/stations`, `/model/:slug`, `/trust`, and search.
+ * It is an algorithmic 0–100 composite (probe uptime, domain age, price transparency, …), never a user review.
  */
 export function getUnifiedRating(score: number, verifLevel = "L0", grade?: string): UnifiedRating {
   const safeScore = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 55;
+  const shownScore = Math.round(safeScore);
   const isVerified = verifLevel === "L2+" || verifLevel === "L4+";
   const isWarn = verifLevel === "L2!";
   const gText = grade ? `${grade.toUpperCase()} 级 ` : "";
-
-  if (isWarn) {
-    return {
-      stars: 3.0,
-      label: "谨慎 · 预警",
-      tone: "warn",
-      tooltip: `综合稳健分 ${gText}${safeScore.toFixed(1)} / 100 · 实测曾发现异常或疑似降智，请先核查避坑`,
-    };
-  }
+  const scoreTip = `算法综合分 ${gText}${safeScore.toFixed(1)} / 100（非用户评价）`;
 
   let rawStars: number;
   if (safeScore <= 74) {
@@ -40,60 +41,73 @@ export function getUnifiedRating(score: number, verifLevel = "L0", grade?: strin
   }
   if (isVerified) rawStars += 0.1;
   const stars = Math.round(Math.max(3.0, Math.min(5.0, rawStars)) * 10) / 10;
+  const base = { stars, score: shownScore, badgeText: `推荐 ${shownScore}` };
 
+  if (isWarn) {
+    return {
+      ...base,
+      stars: 3.0,
+      badgeText: "预警",
+      label: "谨慎 · 预警",
+      tone: "warn",
+      tooltip: `${scoreTip} · 站级探测曾发现异常或疑似降智，请先核查避坑`,
+    };
+  }
   if (isVerified && stars >= 4.2) {
     return {
-      stars,
-      label: "已实测",
+      ...base,
+      label: "站级已验",
       tone: "verified",
-      tooltip: `推荐度 ★ ${stars.toFixed(1)}（已通过真实对话实测 · 综合稳健分 ${gText}${safeScore.toFixed(1)} / 100）`,
+      tooltip: `${scoreTip} · 该站通过站级真实对话验证（不代表当前模型已单独实测）`,
     };
   }
   if (isVerified) {
     return {
-      stars,
-      label: "实测偏弱",
+      ...base,
+      label: "站级验证偏弱",
       tone: "caution",
-      tooltip: `推荐度 ★ ${stars.toFixed(1)}（已实测但近期稳定性偏弱 · 综合稳健分 ${gText}${safeScore.toFixed(1)} / 100）`,
+      tooltip: `${scoreTip} · 站级验证通过但近期稳定性偏弱`,
     };
   }
   if (stars >= 4.4) {
     return {
-      stars,
+      ...base,
       label: "靠谱",
       tone: "good",
-      tooltip: `推荐度 ★ ${stars.toFixed(1)}（近 30 天公开巡检稳健 · 综合稳健分 ${gText}${safeScore.toFixed(1)} / 100，充值前建议先小额试跑）`,
+      tooltip: `${scoreTip} · 近 30 天公开巡检稳健，充值前建议先小额试跑`,
     };
   }
   if (stars >= 3.8) {
     return {
-      stars,
+      ...base,
       label: "可备选",
       tone: "normal",
-      tooltip: `推荐度 ★ ${stars.toFixed(1)}（公开巡检表现常规 · 综合稳健分 ${gText}${safeScore.toFixed(1)} / 100，建议先小额试跑）`,
+      tooltip: `${scoreTip} · 公开巡检表现常规，建议先小额试跑`,
     };
   }
   return {
-    stars,
+    ...base,
     label: "谨慎试",
     tone: "caution",
-    tooltip: `推荐度 ★ ${stars.toFixed(1)}（历史稳定性或公开信息较弱 · 综合稳健分 ${gText}${safeScore.toFixed(1)} / 100，建议先 0 元或极小额试用）`,
+    tooltip: `${scoreTip} · 历史稳定性或公开信息较弱，建议先 0 元或极小额试用`,
   };
 }
 
+/** Colour is reserved for real risk: only the warning tone is tinted, everything else stays neutral. */
 const RATING_BADGE_STYLE: Record<UnifiedRating["tone"], string> = {
-  verified: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
-  good: "bg-blue-50 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+  verified: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+  good: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
   normal: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-  caution: "bg-amber-50 text-amber-700 ring-1 ring-amber-200/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+  caution: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
   warn: "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-900",
 };
 
+const AVATAR_NEUTRAL = "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700";
 const AVATAR_STYLE: Record<UnifiedRating["tone"], string> = {
-  verified: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
-  good: "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
-  normal: "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:ring-indigo-900",
-  caution: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+  verified: AVATAR_NEUTRAL,
+  good: AVATAR_NEUTRAL,
+  normal: AVATAR_NEUTRAL,
+  caution: AVATAR_NEUTRAL,
   warn: "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900",
 };
 
@@ -111,6 +125,7 @@ interface Props {
   isAffiliatePartner?: boolean;
   supportsInvoice?: boolean;
   compact?: boolean;
+  /** Rendered at the end of the second line (e.g. `分组 ×倍率`, mirror button). */
   domainSuffix?: ReactNode;
 }
 
@@ -118,6 +133,7 @@ const MASKED_SHIELD_TITLE = "域名已防搬运脱敏，点站内开窗或复制
 const SELF_OPERATED_TITLE = "RelayPrice 平台自营服务 · 自然排序与第三方完全同权，零算法加权";
 const AFFILIATE_PARTNER_TITLE = "该站与平台存在返佣或认证合作，不影响基础排名算法";
 const SUPPORTS_INVOICE_TITLE = "已登记支持企业对公采购与增值税发票开具";
+const FREE_TRIAL_TITLE = "支持 0 元免费模型或注册体验金，建议先免费试跑";
 
 export function StationIdentity({
   domain,
@@ -152,6 +168,40 @@ export function StationIdentity({
   if (groupCount != null && groupCount > 0) metaTipParts.push(`共 ${groupCount} 个渠道分组`);
   if (hasCaveatGroups) metaTipParts.push("含低价特惠或非常规渠道，下单前建议核对所选分组");
 
+  const nameNode =
+    !siteToken && masked ? (
+      <button
+        type="button"
+        onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
+        className={`min-w-0 truncate text-left font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
+          compact ? "text-[13px] leading-[18px]" : "text-[15px] leading-snug"
+        }`}
+        title={`${name || domain}（登录后查看完整档案）`}
+      >
+        {name || domain}
+      </button>
+    ) : (
+      <Link
+        href={detailHref}
+        className={`min-w-0 truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
+          compact ? "text-[13px] leading-[18px]" : "text-[15px] leading-snug"
+        }`}
+        title={name || domain}
+      >
+        {name || domain}
+      </Link>
+    );
+
+  const maskShield = masked ? (
+    <span
+      className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
+      title={MASKED_SHIELD_TITLE}
+      aria-label={MASKED_SHIELD_TITLE}
+    >
+      <ShieldCheck className={compact ? "h-3 w-3" : "h-3.5 w-3.5"} />
+    </span>
+  ) : null;
+
   if (compact) {
     return (
       <div className="flex items-center gap-2 min-w-0">
@@ -161,25 +211,8 @@ export function StationIdentity({
           {stationMonogram(name, domain)}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1 flex-nowrap min-w-0">
-            {!siteToken && masked ? (
-              <button
-                type="button"
-                onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
-                className="min-w-0 truncate text-left text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-                title={`${name || domain}（登录后查看完整档案）`}
-              >
-                {name || domain}
-              </button>
-            ) : (
-              <Link
-                href={detailHref}
-                className="min-w-0 truncate text-[13.5px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-                title={name || domain}
-              >
-                {name || domain}
-              </Link>
-            )}
+          <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+            {nameNode}
             {selfOperated && (
               <span
                 className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10px] font-semibold leading-none text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
@@ -189,10 +222,7 @@ export function StationIdentity({
               </span>
             )}
             {affiliate && (
-              <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50/90 px-1 py-[2px] text-[10px] font-medium leading-none text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
-                title={AFFILIATE_PARTNER_TITLE}
-              >
+              <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-500 dark:text-slate-400" title={AFFILIATE_PARTNER_TITLE}>
                 合作
               </span>
             )}
@@ -200,49 +230,26 @@ export function StationIdentity({
               className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-medium leading-none tnum ${RATING_BADGE_STYLE[rating.tone]}`}
               title={rating.tooltip}
             >
-              {rating.tone === "warn"
-                ? "预警"
-                : rating.tone === "verified"
-                  ? `★${rating.stars.toFixed(1)} 实测`
-                  : `★${rating.stars.toFixed(1)}`}
+              {rating.badgeText}
             </span>
-            {hasFree && !selfOperated && (
+            {hasFree && (
               <span
                 className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[2px] text-[10px] font-semibold leading-none text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
-                title="支持 0 元免费模型或注册体验金，建议先免费试跑"
+                title={FREE_TRIAL_TITLE}
               >
                 免
               </span>
             )}
           </div>
           <div
-            className="mt-0.5 flex items-center gap-1 text-[11px] leading-[15px] text-slate-400 dark:text-slate-500 min-w-0"
+            className="mt-0.5 flex items-center gap-1 text-[11px] leading-[15px] text-slate-500 dark:text-slate-400 min-w-0"
             title={metaTipParts.join(" · ")}
           >
             <span className="font-mono truncate">{domain}</span>
-            {masked && (
-              <span
-                className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
-                title={MASKED_SHIELD_TITLE}
-                aria-label={MASKED_SHIELD_TITLE}
-              >
-                <ShieldCheck className="h-3 w-3" />
-              </span>
-            )}
+            {maskShield}
             {invoice && (
-              <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-teal-50 px-1 py-[1px] text-[9.5px] font-medium leading-tight text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
-                title={SUPPORTS_INVOICE_TITLE}
-              >
-                可开票
-              </span>
-            )}
-            {hasFree && selfOperated && (
-              <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[1px] text-[9.5px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
-                title="支持 0 元免费模型或注册体验金，建议先免费试跑"
-              >
-                免
+              <span className="shrink-0 whitespace-nowrap" title={SUPPORTS_INVOICE_TITLE}>
+                · 可开票
               </span>
             )}
             {domainSuffix}
@@ -261,22 +268,7 @@ export function StationIdentity({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {!siteToken && masked ? (
-            <button
-              type="button"
-              onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
-              className="truncate text-left text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-            >
-              {name || domain}
-            </button>
-          ) : (
-            <Link
-              href={detailHref}
-              className="truncate text-[15px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-            >
-              {name || domain}
-            </Link>
-          )}
+          {nameNode}
           {selfOperated && (
             <span
               className="inline-flex items-center whitespace-nowrap rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800/80"
@@ -286,18 +278,12 @@ export function StationIdentity({
             </span>
           )}
           {affiliate && (
-            <span
-              className="inline-flex items-center whitespace-nowrap rounded-md bg-amber-50/90 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
-              title={AFFILIATE_PARTNER_TITLE}
-            >
+            <span className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400" title={AFFILIATE_PARTNER_TITLE}>
               合作
             </span>
           )}
           {invoice && (
-            <span
-              className="inline-flex items-center whitespace-nowrap rounded-md bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
-              title={SUPPORTS_INVOICE_TITLE}
-            >
+            <span className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400" title={SUPPORTS_INVOICE_TITLE}>
               可开票
             </span>
           )}
@@ -305,12 +291,12 @@ export function StationIdentity({
             className={`inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11.5px] font-medium tnum ${RATING_BADGE_STYLE[rating.tone]}`}
             title={rating.tooltip}
           >
-            {rating.tone === "warn" ? rating.label : `★ ${rating.stars.toFixed(1)} ${rating.label}`}
+            {rating.tone === "warn" ? rating.label : `${rating.badgeText} · ${rating.label}`}
           </span>
           {hasFree && (
             <span
               className="inline-flex items-center whitespace-nowrap rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-              title="支持 0 元免费模型或注册体验金，建议先免费试跑"
+              title={FREE_TRIAL_TITLE}
             >
               可免费试
             </span>
@@ -321,15 +307,7 @@ export function StationIdentity({
           title={metaTipParts.join(" · ")}
         >
           <span className="font-mono truncate">{domain}</span>
-          {masked && (
-            <span
-              className="inline-flex shrink-0 items-center text-slate-400/90 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400"
-              title={MASKED_SHIELD_TITLE}
-              aria-label={MASKED_SHIELD_TITLE}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-            </span>
-          )}
+          {maskShield}
           {domainSuffix}
         </div>
       </div>

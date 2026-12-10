@@ -63,17 +63,57 @@ def monthly_estimate_cny(
     rounds: int = DEFAULT_ROUNDS_PER_DAY,
     cache_pct: float = DEFAULT_CACHE_HIT_PCT,
 ) -> float | None:
-    """Estimated monthly spend in CNY for a standard daily workload using real cache pricing."""
+    """Estimated monthly spend in CNY for a standard daily workload using real cache pricing.
+
+    Truth rule: a missing cache price is NEVER guessed (no `input * 0.10`). Without a published
+    `pc` the whole input volume is billed at the uncached input price (effective cache hit = 0).
+    """
     if pi is None or pi < 0:
         return None
     i_val = float(pi)
     o_val = float(po) if (po is not None and po >= 0) else i_val
-    c_val = float(pc) if (pc is not None and pc >= 0) else (i_val * FALLBACK_CACHE_RATIO)
+    has_cache = pc is not None and pc >= 0
+    c_val = float(pc) if has_cache else i_val
     m_in = (max(1, int(rounds)) * 30 * DEFAULT_IN_TOK_PER_ROUND) / 1_000_000.0
     m_out = (max(1, int(rounds)) * 30 * DEFAULT_OUT_TOK_PER_ROUND) / 1_000_000.0
-    hit = max(0.0, min(0.95, float(cache_pct) / 100.0))
+    hit = max(0.0, min(0.95, float(cache_pct) / 100.0)) if has_cache else 0.0
     cost = m_in * ((1.0 - hit) * i_val + hit * c_val) + m_out * o_val
     return max(0.01, cost)
+
+
+def calc_official_monthly_cny(
+    official_in: float | None,
+    official_out: float | None,
+    official_cache: float | None = None,
+) -> float | None:
+    """Monthly estimate of the *official API* price for the same workload (savings baseline).
+
+    Same formula as `monthly_estimate_cny`, so a station and its official reference are compared
+    like-for-like. Missing official cache price -> no cache discount is assumed (never guessed).
+    """
+    return monthly_estimate_cny(official_in, official_out, official_cache)
+
+
+def calc_savings_vs_official_pct(
+    station_monthly: float | None,
+    official_monthly: float | None,
+) -> int | None:
+    """Rounded % saved vs the official API monthly estimate (positive = cheaper, negative = pricier).
+
+    Mirrors `savingsPct` in v2/packages/shared: cheaper-than-official never rounds up to 100%
+    (capped at 99) unless the station price is exactly 0. Returns None when either side is unknown.
+    """
+    if station_monthly is None or official_monthly is None:
+        return None
+    s, o = float(station_monthly), float(official_monthly)
+    if o <= 0 or s != s or o != o:
+        return None
+    if s == 0:
+        return 100
+    pct = int(round((1.0 - s / o) * 100.0))
+    if 0 < s < o:
+        return min(99, pct)
+    return pct
 
 
 def savings_pct(station_val: float | None, official_val: float | None) -> int | None:

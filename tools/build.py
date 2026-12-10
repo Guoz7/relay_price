@@ -636,12 +636,44 @@ def _shard_id(dom: str) -> str:
     return f"{int(hashlib.md5(dom.encode('utf-8')).hexdigest()[:2], 16) % SHARD_COUNT:02x}"
 
 
+_NO_MODEL_TOKENS = frozenset({"", "unknown", "n/a", "na", "none", "null", "-"})
+
+
+def _is_real_model_name(name: Any) -> bool:
+    return str(name or "").strip().lower() not in _NO_MODEL_TOKENS
+
+
+def _has_model_level_evidence(vr: dict[str, Any] | None) -> bool:
+    """True only when the verification record is backed by a real, named model (not a bare liveness ping).
+
+    A `verified_live` record whose model is empty/`unknown` proves the *site* answered, nothing about any
+    model, so it must not be promoted to L2+ (it would inherit trust score and a fake latency).
+    """
+    if not isinstance(vr, dict):
+        return False
+    if _is_real_model_name(vr.get("model")):
+        return True
+    ls = vr.get("latest_self")
+    if isinstance(ls, dict) and _is_real_model_name(ls.get("model")):
+        return True
+    for ev in vr.get("latest_external") or []:
+        if isinstance(ev, dict) and _is_real_model_name(ev.get("model")):
+            return True
+    models = vr.get("models")
+    if isinstance(models, dict) and any(_is_real_model_name(k) for k in models):
+        return True
+    return False
+
+
 def _extract_verif_telemetry(vr: dict[str, Any] | None) -> dict[str, Any]:
     """Extract clean L2 blind-test telemetry (canvas_6h, p50 ms, tok/s, cache hit %, IQ) from a latest.json record."""
     if not isinstance(vr, dict):
         return {"vl": "L0", "l2_ticks": [], "ms": None, "tps": None, "chr": None, "iq": None, "up7": None, "proof": None}
     vd = str(vr.get("verdict") or "").lower()
-    if vd in ("authentic", "verified_live"):
+    ping_only = vd == "verified_live" and not _has_model_level_evidence(vr)
+    if ping_only:
+        vl = "L1"  # site-level liveness ping only: never L2+ without a real model-level measurement
+    elif vd in ("authentic", "verified_live"):
         vl = "L2+"
     elif vd in S.FLAGGED_VERDICTS:
         vl = "L2!"
@@ -673,7 +705,7 @@ def _extract_verif_telemetry(vr: dict[str, Any] | None) -> dict[str, Any]:
     ok_tps = [t[3] for t in l2_ticks if t[0] != "x" and t[3] is not None]
     p50_ms = ok_ms[len(ok_ms) // 2] if ok_ms else None
     if p50_ms is None:
-        for mk in ("peak_ttft_ms", "ttft_ms", "latency_ms"):
+        for mk in ("peak_ttft_ms", "ttft_ms"):  # generic latency_ms is a ping, never a TTFT
             val = m.get(mk)
             if isinstance(val, (int, float)) and val > 0:
                 p50_ms = int(round(val))
@@ -694,6 +726,9 @@ def _extract_verif_telemetry(vr: dict[str, Any] | None) -> dict[str, Any]:
             "url": str((best_e.get("proof_url") if isinstance(best_e, dict) else vr.get("proof_url")) or "")[:200],
             "sum": str((best_e.get("summary") if isinstance(best_e, dict) else vr.get("summary")) or "")[:160],
         }
+    if ping_only:
+        p50_ms = None  # a bare ping latency is not a model-level TTFT
+        avg_tps = None
     return {"vl": vl, "l2_ticks": l2_ticks, "ms": p50_ms, "tps": avg_tps, "chr": chr_pct, "iq": iq_s, "up7": up7, "proof": proof}
 
 

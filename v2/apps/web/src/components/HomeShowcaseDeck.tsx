@@ -510,9 +510,7 @@ export function HomeShowcaseDeck({
               RATING_PILL_TONE[rating.tone] || RATING_PILL_TONE.normal
             }`}
           >
-            {rating.tone === "verified"
-              ? `★${rating.stars.toFixed(1)} 实测`
-              : `★${rating.stars.toFixed(1)}`}
+            {rating.badgeText}
           </span>
         </div>
 

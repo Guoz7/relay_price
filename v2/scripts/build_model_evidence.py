@@ -26,7 +26,16 @@ into split files under v2/apps/web/public/_internal_snap/:
      19: lastAnnouncementAt (str|null, YYYY-MM-DD),
      20: contactBadges (list[str], <=5 items, each <=22 chars),
      21: groupSummary (list[[groupName, ratio, mask, shortDesc]], <=6 items),
+     22: rateEvidence (str|null, <=120 chars: verbatim site-own rate quote, or short anchor note such as
+         "anchor:2fam@7.3"; ALWAYS appended last, never inserted mid-tuple),
   ] } }
+
+  rateFlag additionally allows (P1 conservative corroboration, see `refine_rate_*` helpers):
+    "NOTICE_EXPLICIT_RATE" -- explicit CNY/USD rate quoted in the station's OWN public text (notice/about/home/
+                              announcements; never our auto-generated topup_note), single-source -> L-C, L-B only
+                              when the interface price corroborates it (graded in the Worker).
+    "ANCHOR_INFERRED_73"   -- ONLY ever derived from AMBIGUOUS_73 and ONLY toward the conservative 7.3-USD reading
+                              (never toward 1:1 CNY, never from USD_FX_CONFLICT); capped at L-C.
 - evidence-m-<slug>.json:
   { domain: [rawModelName, defaultGroupAvailable(1|0|null), protocols, modelChannelMask, modelGroups] }
 - Also promotes `deepseek-v3.2` into `core.json` flagships and builds `market-deepseek-v3.2.json`
@@ -41,6 +50,7 @@ import gzip
 import html as html_mod
 import json
 import math
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -55,6 +65,7 @@ if str(TOOLS) not in sys.path:
 import channel_tags as CT  # noqa: E402
 import enrich_rate_and_topup as ERT  # noqa: E402
 import pricing as P  # noqa: E402
+import pricing_math as PM  # noqa: E402
 
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -224,8 +235,10 @@ def classify_rate(
             return "MULTI_SOURCE", extracted_notice, None
 
     if topup_price is None:
-        if extracted is not None:
-            return "MULTI_SOURCE", extracted, None
+        # Single-source explicit text from the station's OWN public text only -> L-C (NOTICE_EXPLICIT_RATE),
+        # never L-B. Our auto-generated topup_note is circular and is NOT evidence.
+        if extracted_notice is not None:
+            return "NOTICE_EXPLICIT_RATE", extracted_notice, None
         return "NULL_RATE", None, None
 
     # High-risk 7.3 factory default triage (Opus Gate 3B)
@@ -247,6 +260,191 @@ def classify_rate(
         return "AMBIGUOUS_73", extracted, None
 
     return "CLAIMED", extracted, None
+
+
+# ---------------------------------------------------------------------------
+# P1 conservative, ASYMMETRIC rate corroboration (Gate-A red lines)
+#   1. never infer 1:1 CNY from price anchors alone;
+#   2. anchor inference only for AMBIGUOUS_73, only toward 7.3 USD, graded at most L-C;
+#   3. never touch USD_FX_CONFLICT;
+#   4. explicit-rate quotes come only from the station's own public text.
+# ---------------------------------------------------------------------------
+RATE_EVIDENCE_MAX = 120
+ANCHOR_FAMILIES = ("claude", "gpt", "deepseek", "gemini")
+ANCHOR_MIN_FAMILIES = 2
+ANCHOR_1TO1_ABSURD_BELOW = 0.05  # at 1:1 every representative would cost < 5% of the official API price
+ANCHOR_73_RANGE = (0.15, 2.5)  # at 7.3 every representative lands in a plausible 0.15x-2.5x of official
+ANCHOR_REVIEW_73_ABOVE = 6.0  # 7.3 reading > 6x official ...
+ANCHOR_REVIEW_1TO1_RANGE = (0.05, 1.2)  # ... while 1:1 sits at 0.05x-1.2x -> needs human / explicit-text review
+
+_RATE_GLOSS_CTX = ("官方", "官网", "折", "(", "（")
+# promo / historical / group-specific wording: the quoted figure is not a standing, site-wide recharge rate
+_RATE_NOISE_CTX = ("调整前", "调整后", "调价", "降价", "涨价", "限时", "活动期间", "临时", "分组价格", "原价")
+
+
+def _rate_match_spans(text: str, rate: float) -> list[tuple[int, int]]:
+    """Spans of the guarded extractor's own regexes that, on their own, yield `rate`."""
+    pats = [ERT.RMB_1TO1_PROOF_RE, *ERT.CNY_PER_USD_PATTERNS, ERT.CNY_EQ_USD_PAIR_RE, ERT.USD_EQ_CNY_PAIR_RE]
+    spans: list[tuple[int, int]] = []
+    for pat in pats:
+        for m in pat.finditer(text):
+            got = ERT.extract_rate_from_text(m.group(0))
+            if got is not None and abs(got - rate) <= 1e-6:
+                spans.append((m.start(), m.end()))
+    spans.sort()
+    return spans
+
+
+def extract_explicit_rate_evidence(text: str) -> tuple[float, str] | None:
+    """Strictly extract an explicit CNY-per-USD recharge rate + a verbatim <=120-char excerpt from site-own text.
+
+    Reuses the guarded extractor (negation words like 警惕/并非, official-FX glosses such as `官方...1美金≈7.3元`)
+    and additionally rejects promo / before-after-adjustment / group-specific wording. The excerpt is centred on
+    the matched statement and must itself re-extract to the same rate, otherwise the evidence is dropped.
+    """
+    if not text or not isinstance(text, str):
+        return None
+    text = re.sub(r"\s+", " ", text)
+    rate = ERT.extract_rate_from_text(text)
+    if rate is None:
+        return None
+
+    def _ok(ex: str | None) -> bool:
+        if not ex:
+            return False
+        got = ERT.extract_rate_from_text(ex)
+        if got is None or abs(got - rate) > 1e-6:
+            return False
+        if any(k in ex for k in _RATE_NOISE_CTX):
+            return False
+        if 6.8 <= rate <= 7.5 and ("≈" in ex or "约" in ex) and any(k in ex for k in _RATE_GLOSS_CTX):
+            return False  # official-FX gloss, not the station's own recharge rate
+        return True
+
+    for s, e in _rate_match_spans(text, rate):
+        ex = clean_single_line_text(text[max(0, s - 36) : min(len(text), e + 60)], RATE_EVIDENCE_MAX)
+        if _ok(ex):
+            return rate, ex
+    return None
+
+
+def load_official_prices(models_json: Path) -> dict[str, tuple[float, float]]:
+    """canonical model -> (official_in_cny, official_out_cny) from the local models snapshot."""
+    out: dict[str, tuple[float, float]] = {}
+    if not models_json.exists():
+        return out
+    try:
+        doc = json.loads(models_json.read_text(encoding="utf-8"))
+    except Exception:
+        return out
+    for row in doc.get("rows") or []:
+        if not (isinstance(row, list) and len(row) > 6):
+            continue
+        o_in, o_out = row[5], row[6]
+        if isinstance(o_in, (int, float)) and isinstance(o_out, (int, float)) and o_in > 0 and o_out > 0:
+            for key in (row[0], row[1]):
+                if key:
+                    out[str(key).lower()] = (float(o_in), float(o_out))
+    return out
+
+
+def collect_anchor_samples(
+    quotes: list[Any],
+    official: dict[str, tuple[float, float]],
+) -> dict[str, dict[str, Any]]:
+    """Per-family anchor ratio `u = station USD blend / official CNY blend` (rate-independent).
+
+    The cost under a recharge-rate hypothesis x (CNY per $1 quota) is `u * x` times the official API price.
+    Only regular paid token quotes of the default group or group_ratio <= 1 count; welfare/free/caveat/per-call
+    groups are excluded. One representative per family (median over that family's models, each model taking
+    its priciest eligible quote so the test stays conservative).
+    """
+    per_model: dict[str, tuple[str, float]] = {}
+    for q in quotes:
+        if getattr(q, "kind", None) != "token" or getattr(q, "lane", "standard") != "standard":
+            continue
+        if getattr(q, "free", False) or getattr(q, "welfare", False) or getattr(q, "caveats", None):
+            continue
+        gname = str(getattr(q, "group", None) or "").strip().lower()
+        gr = getattr(q, "group_ratio", None)
+        if not (gname == "default" or (isinstance(gr, (int, float)) and 0 < gr <= 1.0)):
+            continue
+        canon = str(getattr(q, "canonical", "") or "").lower()
+        fam = str(getattr(q, "family", None) or P.classify_family(canon))
+        if fam not in ANCHOR_FAMILIES:
+            continue
+        off = official.get(canon)
+        pi, po = getattr(q, "input_usd", None), getattr(q, "output_usd", None)
+        if off is None or not isinstance(pi, (int, float)) or pi <= 0:
+            continue
+        st_blend = PM.blend_chat(float(pi), float(po) if isinstance(po, (int, float)) and po > 0 else None)
+        of_blend = PM.blend_chat(off[0], off[1])
+        if not st_blend or not of_blend or of_blend <= 0:
+            continue
+        u = st_blend / of_blend
+        if canon not in per_model or u > per_model[canon][1]:
+            per_model[canon] = (fam, u)
+    by_fam: dict[str, list[float]] = {}
+    for fam, u in per_model.values():
+        by_fam.setdefault(fam, []).append(u)
+    out: dict[str, dict[str, Any]] = {}
+    for fam, us in by_fam.items():
+        us.sort()
+        mid = len(us) // 2
+        med = us[mid] if len(us) % 2 else 0.5 * (us[mid - 1] + us[mid])
+        out[fam] = {"u": round(med, 5), "n": len(us)}
+    return out
+
+
+def evaluate_anchor_73(samples: dict[str, dict[str, Any]] | None) -> tuple[str, str] | None:
+    """Asymmetric anchor verdict for an AMBIGUOUS_73 station -> ("infer73"|"review", evidence) or None.
+
+    infer73: >=2 distinct families, and for EVERY family 1:1 would be absurdly cheap (< 0.05x official) while
+             7.3 lands in 0.15x-2.5x. Moves the reading toward the more expensive 7.3-USD side; max L-C.
+    review : every family at 7.3 costs > 6x official while 1:1 sits at 0.05x-1.2x. NEVER promoted to 1:1 from
+             prices alone; stays AMBIGUOUS_73 (L-D) with a human / explicit-text review note.
+    """
+    fams = {f: s for f, s in (samples or {}).items() if f in ANCHOR_FAMILIES}
+    if len(fams) < ANCHOR_MIN_FAMILIES:
+        return None
+    us = [float(s["u"]) for s in fams.values()]
+    lo73, hi73 = ANCHOR_73_RANGE
+    if all(u * 1.0 < ANCHOR_1TO1_ABSURD_BELOW and lo73 <= u * 7.3 <= hi73 for u in us):
+        return "infer73", f"anchor:{len(us)}fam@7.3"
+    lo1, hi1 = ANCHOR_REVIEW_1TO1_RANGE
+    if all(u * 7.3 > ANCHOR_REVIEW_73_ABOVE and lo1 <= u * 1.0 <= hi1 for u in us):
+        return "review", "review:7.3价>6x官价而1:1≈官价,待明文复核(未按1:1处理)"
+    return None
+
+
+def refine_rate_with_evidence(
+    rate_flag: str,
+    rate_extracted: float | None,
+    notice_text: str,
+    anchor_samples: dict[str, dict[str, Any]] | None,
+) -> tuple[str, float | None, str | None, str | None]:
+    """Post-classification P1 pass -> (rate_flag, rate_extracted, rate_evidence, note).
+
+    Never changes VERIFIED / USD_FX_CONFLICT / SUSPECTED_DEFAULT_73 / LIKELY_TRUE_USD; only attaches the verbatim
+    quote that supports an already-corroborated rate, or applies the asymmetric 7.3 anchor to AMBIGUOUS_73.
+    """
+    if rate_flag in ("MULTI_SOURCE", "NOTICE_EXPLICIT_RATE"):
+        hit = extract_explicit_rate_evidence(notice_text)
+        if hit and rate_extracted is not None and abs(hit[0] - rate_extracted) / max(hit[0], 0.1) <= 0.08:
+            return rate_flag, rate_extracted, hit[1], None
+        if rate_flag == "NOTICE_EXPLICIT_RATE":
+            # no verifiable verbatim quote -> do not keep the upgrade
+            return "NULL_RATE", None, None, "notice-rate-unverifiable"
+        return rate_flag, rate_extracted, None, None
+    if rate_flag == "AMBIGUOUS_73":
+        verdict = evaluate_anchor_73(anchor_samples)
+        if verdict is None:
+            return rate_flag, rate_extracted, None, None
+        kind, text = verdict
+        if kind == "infer73":
+            return "ANCHOR_INFERRED_73", 7.3, text, "anchor-inferred"
+        return rate_flag, rate_extracted, text, "anchor-review"
+    return rate_flag, rate_extracted, None, None
 
 
 def compute_trial_grade(
@@ -801,6 +999,8 @@ def main() -> None:
     raw_group_summary: dict[str, list[list[Any]]] = {}
     raw_ann_texts: dict[str, list[str]] = {}
     raw_last_ann: dict[str, str] = {}
+    official_prices = load_official_prices(SNAP_DIR / "models.json")
+    raw_anchor_samples: dict[str, dict[str, dict[str, Any]]] = {}
     models_ev: dict[str, dict[str, list]] = {slug: {} for slug in sorted(tracked_slugs)}
 
     raw_files = sorted(glob.glob(str(RAW_DIR / "*.json.gz")))
@@ -865,6 +1065,15 @@ def main() -> None:
         pricing = doc.get("pricing") if isinstance(doc.get("pricing"), dict) else {}
         usable_group = pricing.get("usable_group") if isinstance(pricing.get("usable_group"), dict) else {}
         group_ratio = pricing.get("group_ratio") if isinstance(pricing.get("group_ratio"), dict) else {}
+
+        # P1: rate-independent price anchors, only for stations whose interface rate is the ambiguous 7.3 default
+        tp_meta = (station_meta.get(dom) or {}).get("topup_price")
+        if official_prices and isinstance(tp_meta, (int, float)) and abs(float(tp_meta) - 7.3) < 0.05:
+            try:
+                anchor_quotes, _ = P.normalize_station(dom, pricing, status)
+                raw_anchor_samples[dom] = collect_anchor_samples(anchor_quotes, official_prices)
+            except Exception:
+                pass
 
         station_mask, group_summary = build_group_summary(usable_group, group_ratio, limit=6)
         raw_group_summary[dom] = group_summary
@@ -939,7 +1148,12 @@ def main() -> None:
         "support_none": 0,
         "topup_facts_adopted": 0,
         "rate_facts_adopted": 0,
+        "notice_explicit_rate": 0,
+        "anchor_inferred_73": 0,
+        "anchor_review_73": 0,
+        "rate_evidence_attached": 0,
     }
+    rate_audit: dict[str, dict[str, Any]] = {}
     channel_tag_hits: dict[str, int] = {tag: 0 for tag in CT.CHANNEL_TAG_ORDER}
     feature_flag_hits: dict[str, int] = {flag: 0 for flag in CT.FEATURE_FLAG_ORDER}
 
@@ -1004,7 +1218,7 @@ def main() -> None:
         )
         # Adopt disambiguated L-A/L-B MULTI_SOURCE (and LIKELY_TRUE_USD for AMBIGUOUS_73)
         # from rate-topup-facts.json (never override VERIFIED, USD_FX_CONFLICT, or pending_arbitration!)
-        if rate_flag in ("CLAIMED", "AMBIGUOUS_73", "NULL_RATE", "SUSPECTED_DEFAULT_73") and rtf_dict:
+        if rate_flag in ("CLAIMED", "AMBIGUOUS_73", "NULL_RATE", "SUSPECTED_DEFAULT_73", "NOTICE_EXPLICIT_RATE") and rtf_dict:
             rtf_flag = str(rtf_dict.get("rate_flag") or "").upper()
             rtf_grade = str(rtf_dict.get("rate_grade") or "").upper()
             rtf_conflict = str(rtf_dict.get("conflict_status") or "clean").lower()
@@ -1034,6 +1248,31 @@ def main() -> None:
                     stats["rate_facts_adopted"] += 1
         if corrected_topup_cny is not None:
             stats["rix_fx_corrected"] += 1
+        flag_before_refine = rate_flag
+        rate_flag, rate_extracted, rate_evidence, refine_note = refine_rate_with_evidence(
+            rate_flag,
+            rate_extracted,
+            notice_text,
+            raw_anchor_samples.get(dom),
+        )
+        if rate_flag == "NOTICE_EXPLICIT_RATE":
+            stats["notice_explicit_rate"] += 1
+        elif rate_flag == "ANCHOR_INFERRED_73":
+            stats["anchor_inferred_73"] += 1
+        if refine_note == "anchor-review":
+            stats["anchor_review_73"] += 1
+        if rate_evidence and flag_before_refine in ("MULTI_SOURCE", "NOTICE_EXPLICIT_RATE"):
+            stats["rate_evidence_attached"] += 1
+        if os.environ.get("RELAY_RATE_AUDIT_OUT") and (rate_evidence or refine_note):
+            rate_audit[dom] = {
+                "flagBeforeRefine": flag_before_refine,
+                "flag": rate_flag,
+                "rate": rate_extracted,
+                "topupPrice": sm.get("topup_price"),
+                "evidence": rate_evidence,
+                "note": refine_note,
+                "anchor": raw_anchor_samples.get(dom),
+            }
         if rate_flag == "USD_FX_CONFLICT":
             stats["usd_fx_conflict"] += 1
         elif rate_flag == "SUSPECTED_DEFAULT_73":
@@ -1116,6 +1355,7 @@ def main() -> None:
             last_announcement_at,  # 19 (YYYY-MM-DD or null)
             contact_badges,        # 20 (up to 5 concise verified contact/resource badges)
             group_summary,         # 21 (up to 6 [groupName, ratio, mask, shortDesc])
+            rate_evidence,         # 22 (<=120 chars verbatim site-own rate quote / short anchor note; ALWAYS last)
         ]
 
     # Write stations evidence file
@@ -1205,6 +1445,9 @@ def main() -> None:
         f"stats={stats}"
     )
     print(f"Channel tag station hits: {channel_tag_hits}")
+    audit_out = os.environ.get("RELAY_RATE_AUDIT_OUT")
+    if audit_out:
+        Path(audit_out).write_text(json.dumps(rate_audit, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"Feature flag station hits: {feature_flag_hits}")
 
 

@@ -816,7 +816,7 @@ describe("Track 1 — 7-Gate Deterministic Passport, Evidence Grades & Veto Engi
     expect(staleGate1.gates[0]!.expired).toBe(true);
     expect(staleGate1.strictVerified).toBe(false);
 
-    // 2) 80-hour-old L-A VERIFIED rate (80h > 72h) degrades to L-D + expired:true & blocks tier1_verified
+    // 2) 80-hour-old L-A VERIFIED rate (80h > 72h) degrades to L-B (NOT L-D) + expired:true & blocks tier1_verified
     const staleRateRow = evaluateRowCuration({
       modelSlug: "deepseek-v4.1-flash",
       verifLevel: "L2+",
@@ -836,13 +836,14 @@ describe("Track 1 — 7-Gate Deterministic Passport, Evidence Grades & Veto Engi
       }),
       nowMs: FIXED_NOW_MS,
     });
-    expect(staleRateRow.passport.rateGrade).toBe("L-D");
-    expect(staleRateRow.passport.gates[2]!.grade).toBe("L-D");
+    expect(staleRateRow.passport.rateGrade).toBe("L-B");
+    expect(staleRateRow.passport.gates[2]!.grade).toBe("L-B");
     expect(staleRateRow.passport.gates[2]!.expired).toBe(true);
+    expect(staleRateRow.passport.rateExpired).toBe(true);
     expect(staleRateRow.passport.strictVerified).toBe(false);
     expect(staleRateRow.curationTier).toBe("tier2_indexed");
 
-    // 3) 50-hour-old L-B MULTI_SOURCE rate (50h > 48h) degrades to L-D + expired:true
+    // 3) 50-hour-old L-B MULTI_SOURCE rate (50h > 48h) stays L-B + expired:true (never mixed with unknown L-D)
     const staleMulti = computeSevenGatePassport({
       evidenceStation: makeEvidenceRecord({
         rateFlag: "MULTI_SOURCE",
@@ -850,8 +851,9 @@ describe("Track 1 — 7-Gate Deterministic Passport, Evidence Grades & Veto Engi
       }),
       nowMs: FIXED_NOW_MS,
     });
-    expect(staleMulti.rateGrade).toBe("L-D");
+    expect(staleMulti.rateGrade).toBe("L-B");
     expect(staleMulti.gates[2]!.expired).toBe(true);
+    expect(staleMulti.rateExpired).toBe(true);
 
     // 4) 60-hour-old L-A model verification (60h > 48h) degrades Gate 2 & Gate 5 to L-D + expired:true
     const staleModelVerif = computeSevenGatePassport({

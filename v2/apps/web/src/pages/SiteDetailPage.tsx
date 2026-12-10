@@ -101,6 +101,12 @@ function translatePayMethods(rawList: unknown): string[] {
   return out;
 }
 
+/**
+ * Re-bases the server's savings percentage onto a simulated monthly cost.
+ * The reference price is inferred from the same row (`origMon / (1 - savings%)`), i.e. the official API monthly cost
+ * the server compared against. When that reference cannot be inferred we return null instead of falling back to a
+ * fixed subscription price (the old ¥133 plan), which produced bogus "省98%" labels.
+ */
 function calcSimulatedSavingsPct(
   origMon: number | null,
   origSavingsPct: number | null,
@@ -108,18 +114,12 @@ function calcSimulatedSavingsPct(
 ): number | null {
   if (simMon == null || !Number.isFinite(simMon) || simMon < 0) return null;
   if (simMon === 0) return 100;
-  let refPlan = 133;
-  if (
-    origMon != null &&
-    origMon > 0 &&
-    origSavingsPct != null &&
-    Number.isFinite(origSavingsPct) &&
-    origSavingsPct < 99
-  ) {
-    const inferred = origMon / (1 - origSavingsPct / 100);
-    if (Number.isFinite(inferred) && inferred > 0) refPlan = inferred;
+  if (origMon == null || !(origMon > 0) || origSavingsPct == null || !Number.isFinite(origSavingsPct) || origSavingsPct >= 99) {
+    return null;
   }
-  const raw = Math.round((1 - simMon / refPlan) * 100);
+  const refMonthly = origMon / (1 - origSavingsPct / 100);
+  if (!Number.isFinite(refMonthly) || refMonthly <= 0) return null;
+  const raw = Math.round((1 - simMon / refMonthly) * 100);
   return raw >= 100 ? 99 : raw;
 }
 

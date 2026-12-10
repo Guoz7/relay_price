@@ -97,7 +97,6 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
     now = datetime.now(timezone.utc)
     now_iso = _iso_utc(now)
     rate = float(cfg.get("usd_cny_rate", 6.67))
-    plan_cny = float(cfg.get("official_plan_cny", 133.0))
 
     quotes, stations = B.load_snapshots(cfg, now)
     _log(f"loaded {len(stations)} stations, {len(quotes)} raw quotes")
@@ -231,6 +230,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 best[k] = q
         return list(best.values())
 
+    official_mon_by_slug: dict[str, float | None] = {}
     for canon, qs in by_model.items():
         rows = _dedupe_per_lane(qs)
         n_st = len({q.domain for q in rows})
@@ -247,6 +247,10 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         off_in = float(off_t[0]) if off_t and _fin(off_t[0]) else None
         off_out = float(off_t[1]) if off_t and len(off_t) > 1 and _fin(off_t[1]) else None
         off_cache = float(off_t[2]) if off_t and len(off_t) > 2 and _fin(off_t[2]) else None
+
+        # Savings baseline = this model's *official API* monthly estimate (same formula as station quotes);
+        # None when the official reference price is unknown -> no savings figure (never a flat subscription).
+        official_mon_by_slug[slug] = PM.calc_official_monthly_cny(off_in, off_out, off_cache)
 
         std_mons: list[float] = []
         for q in rows:
@@ -313,7 +317,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 m_v = PM.monthly_estimate_cny(pi, po, pc)
                 if m_v is not None:
                     est_mon = round(m_v, 2)
-                    sav = PM.savings_pct(m_v, plan_cny)
+                    sav = PM.calc_savings_vs_official_pct(m_v, official_mon_by_slug.get(slug))
             quotes_by_dom[dom].append((
                 dom, slug, lane, grp,
                 round(float(q.group_ratio or 1.0), 4),
@@ -420,7 +424,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                     continue
                 seen_vsrc.add((vsrc, vmod))
                 met = ev.get("metrics") or {}
-                lat_val = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else met.get("latency_ms")
+                lat_val = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else None  # generic latency_ms is not a TTFT
                 up_val = met.get("uptime_24h") if _fin(met.get("uptime_24h")) else (
                     met.get("uptime_7d") if _fin(met.get("uptime_7d")) else (
                         float(met["pass_rate"]) * 100.0 if _fin(met.get("pass_rate")) else None
@@ -763,7 +767,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                     continue
                 seen_gw_v.add((vsrc, vmod))
                 met = ev.get("metrics") or {}
-                lat_val = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else met.get("latency_ms")
+                lat_val = met.get("ttft_ms") if _fin(met.get("ttft_ms")) else None  # generic latency_ms is not a TTFT
                 up_val = met.get("uptime_24h") if _fin(met.get("uptime_24h")) else (
                     met.get("uptime_7d") if _fin(met.get("uptime_7d")) else (
                         float(met["pass_rate"]) * 100.0 if _fin(met.get("pass_rate")) else None

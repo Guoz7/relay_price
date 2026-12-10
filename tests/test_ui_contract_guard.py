@@ -65,6 +65,10 @@ class PricingMathParityTests(unittest.TestCase):
         for (pi, po, pc, rds, cp), jv in zip(cases, js_vals):
             self.assertAlmostEqual(PM.blend_chat(pi, po), jv["chat"], places=6)
             self.assertAlmostEqual(PM.blend_cache(pi, po, pc), jv["cache"], places=6)
+            if pc is None:
+                # Python no longer guesses a missing cache price (truth rule); the legacy v1 JS mirror in
+                # assets/app.js still fabricates input*0.1, so only published-cache cases are bit-for-bit comparable.
+                continue
             self.assertAlmostEqual(PM.monthly_estimate_cny(pi, po, pc, rounds=rds, cache_pct=cp), jv["mon"], places=6)
 
 

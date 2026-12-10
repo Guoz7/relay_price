@@ -22,12 +22,12 @@ import {
   fmtSecZh,
   fmtTenBudget,
   monthlyEstimateCny,
-  OFFICIAL_PLAN_CNY,
   savingsPct,
   type SevenGatePassport,
 } from "@relay/shared";
-import { fetchMarketRowDetail, isMaskedDomain, type MarketRowDetailResponse } from "../lib/api";
+import { fetchMarketRowDetail, isMaskedDomain, type MarketRowDetailResponse, type RowTruth } from "../lib/api";
 import { appStore } from "../lib/store";
+import { isRateGuarded as isPassportRateGuarded } from "./PriceDisplay";
 
 interface Props {
   domain: string;
@@ -38,6 +38,8 @@ interface Props {
   activeGroupName?: string;
   highlightMirrors?: boolean;
   passport?: SevenGatePassport | null;
+  /** Model-level truth for the row (raw USD price / CNY interval for unverified-rate stations). */
+  truth?: Pick<RowTruth, "rawUsdIn" | "rawUsdOut" | "cnyInRange" | "cnyOutRange">;
   onClose: () => void;
 }
 
@@ -111,6 +113,7 @@ export function PriceDisclosurePanel({
   activeGroupName,
   highlightMirrors = false,
   passport,
+  truth,
   onClose,
 }: Props) {
   const [rounds, setRounds] = useState(50);
@@ -122,15 +125,7 @@ export function PriceDisclosurePanel({
     : `/site/${encodeURIComponent(domain)}`;
 
   const rateGate = passport?.gates?.find((g) => g.key === "rate");
-  const isRateGuarded = Boolean(
-    passport &&
-      ((passport.rateGrade === "L-D" &&
-        passport.rateFlag !== "VERIFIED" &&
-        passport.rateFlag !== "MULTI_SOURCE") ||
-        passport.rateFlag === "USD_FX_CONFLICT" ||
-        passport.rateFlag === "SUSPECTED_DEFAULT_73" ||
-        passport.rateFlag === "NULL_RATE"),
-  );
+  const isRateGuarded = isPassportRateGuarded(passport);
   const rateGuardReason =
     rateGate?.summary ||
     (passport?.rateFlag === "USD_FX_CONFLICT"
@@ -175,6 +170,10 @@ export function PriceDisclosurePanel({
     selectedQuote != null &&
     (selectedQuote.kind === "call" || (selectedQuote.callCny != null && selectedQuote.inputCny == null));
 
+  const stationCacheMissing = selectedQuote != null && selectedQuote.cacheCny == null;
+  // A station that does not publish a cache price is priced as 0% cache hit, never with a guessed discount.
+  const stationCacheHit = stationCacheMissing ? 0 : cacheHit;
+
   const customMonthlyCny = useMemo(() => {
     if (!selectedQuote || isRateGuarded) return null;
     if (isSelectedPerCall) {
@@ -186,9 +185,9 @@ export function PriceDisclosurePanel({
       selectedQuote.outputCny,
       selectedQuote.cacheCny,
       rounds,
-      cacheHit,
+      stationCacheHit,
     );
-  }, [selectedQuote, isSelectedPerCall, rounds, cacheHit, isRateGuarded]);
+  }, [selectedQuote, isSelectedPerCall, rounds, stationCacheHit, isRateGuarded]);
 
   const officialCustomMonthlyCny = useMemo(() => {
     if (!data?.official || isSelectedPerCall) return null;
@@ -198,7 +197,7 @@ export function PriceDisclosurePanel({
       data.official.outCny,
       data.official.cacheCny,
       rounds,
-      cacheHit,
+      data.official.cacheCny == null ? 0 : cacheHit,
     );
   }, [data?.official, isSelectedPerCall, rounds, cacheHit]);
 
@@ -275,6 +274,23 @@ export function PriceDisclosurePanel({
   const outDiff = isRateGuarded ? null : fmtPriceVsOfficial(selectedQuote?.outputCny, official.outCny);
   const cacheDiff = isRateGuarded ? null : fmtPriceVsOfficial(selectedQuote?.cacheCny, official.cacheCny);
 
+  const truthRangeText = (() => {
+    const parts: string[] = [];
+    if (truth?.rawUsdIn != null) {
+      parts.push(`原站标价 输入 $${truth.rawUsdIn}/M${truth.rawUsdOut != null ? ` · 输出 $${truth.rawUsdOut}/M` : ""}`);
+    }
+    const [inLo, inHi] = truth?.cnyInRange ?? [];
+    if (inLo != null && inHi != null) {
+      const [outLo, outHi] = truth?.cnyOutRange ?? [];
+      parts.push(
+        `折合人民币区间：输入 ${fmtMoney(inLo)}–${fmtMoney(inHi)}${
+          outLo != null && outHi != null ? ` · 输出 ${fmtMoney(outLo)}–${fmtMoney(outHi)}` : ""
+        }`,
+      );
+    }
+    return parts.join("；");
+  })();
+
   return (
     <div className="rounded-lg border border-slate-200/85 bg-white dark:border-slate-800 dark:bg-slate-950/75">
       {/* Ultra-Compact Single-Line Header + Quick Actions */}
@@ -350,6 +366,7 @@ export function PriceDisclosurePanel({
           <span>
             <strong>汇率未核实（L-D 拦截）：</strong>
             {rateGuardReason} — 已屏蔽按未核实系数折算的人民币单价与月估试算，请开窗或进充值页核对真实付款币种。
+            {truthRangeText && <span className="ml-1 font-normal">{truthRangeText}</span>}
           </span>
         </div>
       )}
@@ -546,7 +563,7 @@ export function PriceDisclosurePanel({
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1 text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
               <Calculator className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-              <span>用量算月费</span>
+              <span>用量算月费 · 对比官网 API</span>
               <div className="ml-1 inline-flex items-center gap-0.5 text-[10px]">
                 {([
                   [20, "轻"],
@@ -614,13 +631,14 @@ export function PriceDisclosurePanel({
                   min={0}
                   max={90}
                   step={5}
-                  value={cacheHit}
-                  disabled={isRateGuarded}
+                  value={stationCacheMissing ? 0 : cacheHit}
+                  disabled={isRateGuarded || stationCacheMissing}
+                  title={stationCacheMissing ? "该站未公开缓存价，按未命中计算" : undefined}
                   onChange={(e) => setCacheHit(Number(e.target.value))}
                   className="h-1.5 flex-1 cursor-pointer appearance-none rounded-lg bg-slate-200 accent-blue-600 disabled:opacity-40 dark:bg-slate-700"
                 />
                 <span className="w-[54px] shrink-0 text-right font-semibold text-blue-600 dark:text-blue-400">
-                  {cacheHit}%
+                  {stationCacheMissing ? "未公开" : `${cacheHit}%`}
                 </span>
               </div>
             )}
@@ -629,22 +647,22 @@ export function PriceDisclosurePanel({
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-400">
             {isRateGuarded ? (
               <span className="text-amber-700 dark:text-amber-400">
-                需确认实充比例后方可试算月费（同用量官网约 {officialCustomMonthlyCny != null ? fmtMoney(officialCustomMonthlyCny) : "—"}/月）
+                需确认实充比例后方可试算月费（同用量官网 API 约 {officialCustomMonthlyCny != null ? fmtMoney(officialCustomMonthlyCny) : "—"}/月）
               </span>
             ) : officialCustomMonthlyCny != null && customMonthlyCny != null && officialCustomMonthlyCny > 0 ? (
               <span>
-                同用量官网约 {fmtMoney(officialCustomMonthlyCny)}/月
+                同用量官网 API 约 {fmtMoney(officialCustomMonthlyCny)}/月
                 {customMonthlyCny < officialCustomMonthlyCny
                   ? `（省 ${fmtMoney(officialCustomMonthlyCny - customMonthlyCny)}）`
-                  : ""}
+                  : customMonthlyCny > officialCustomMonthlyCny
+                    ? `（高 ${fmtMoney(customMonthlyCny - officialCustomMonthlyCny)}）`
+                    : ""}
               </span>
-            ) : customMonthlyCny != null && customMonthlyCny < OFFICIAL_PLAN_CNY ? (
-              <span>比 ¥{OFFICIAL_PLAN_CNY}/月官方会员省 {fmtMoney(OFFICIAL_PLAN_CNY - customMonthlyCny)}</span>
             ) : (
               <span>按选定分组与实付折算估算</span>
             )}
-            {!isRateGuarded && !isSelectedPerCall && selectedQuote && selectedQuote.cacheCny == null && (
-              <span>缓存按1折估</span>
+            {!isRateGuarded && !isSelectedPerCall && stationCacheMissing && (
+              <span>该站未公开缓存价，按未命中计算</span>
             )}
           </div>
         </div>

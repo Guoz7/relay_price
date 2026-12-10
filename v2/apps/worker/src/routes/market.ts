@@ -3,8 +3,12 @@ import {
   OFFICIAL_PLAN_CNY,
   classifyPriceZone,
   extractChannelTagsFromText,
+  monthlyEstimateCny,
   savingsPct,
+  calcOfficialMonthlyCny,
+  calcSavingsVsOfficialPct,
   type ChannelTagId,
+  type EvidenceGrade,
   type ModelGroupOffer,
   type PriceZone,
   type StationDossier,
@@ -31,11 +35,14 @@ import {
   type StationGovernanceMeta,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
-import { computeValueScore } from "../lib/value.js";
+import { computeValueScore, countHeartbeatSamples } from "../lib/value.js";
 import {
   buildCurationSummary,
+  buildRowTruthExtras,
   buildStationDossier,
   countChannelTags,
+  evaluateModelProbeEvidence,
+  evaluateRateEvidence,
   evaluateRowCuration,
   findGroupDescInSummary,
   hasAnyChannelFilter,
@@ -52,6 +59,7 @@ import {
   resolveRowChannelTags,
   sanitizeDossierForPublic,
   scaleOptCny,
+  worstCaseFxMultiplier,
   type CurationVerifRecord,
   type RowCurationResult,
 } from "../lib/curation.js";
@@ -232,12 +240,17 @@ export interface RecentDealDbRow {
   occurred_at: string;
 }
 
+/**
+ * Caps paid savings at 99%. Truth rule: a missing savings value is NEVER back-filled against the
+ * ¥133 subscription plan (`_planCny` is kept only for call-site compatibility); savings are always
+ * computed against the official API of the same model (`calcSavingsVsOfficialPct`).
+ */
 export function clampPaidSavingsPct(
   rawDbSavings: number | null,
   monthlyCny: number | null,
-  planCny: number,
+  _planCny?: number,
 ): number | null {
-  const rawSav = rawDbSavings ?? savingsPct(monthlyCny, planCny);
+  const rawSav = rawDbSavings ?? null;
   return rawSav != null && monthlyCny != null && monthlyCny > 0 ? Math.min(99, rawSav) : rawSav;
 }
 
@@ -245,7 +258,12 @@ export function clampPaidSavingsPct(
  * Deduplicates pre-ranked marquee candidates by governance-aware brand cluster,
  * returning at most 16 representative stations with paid savingsPct capped at 99.
  */
-export function dedupeMarqueeStations(rows: MarqueeDbRow[], planCny: number) {
+export function dedupeMarqueeStations(
+  rows: MarqueeDbRow[],
+  planCny: number,
+  /** When provided (even `null`), savings are recomputed against this OFFICIAL API monthly estimate. */
+  officialMonthlyCny?: number | null,
+) {
   const seenBrands = new Set<string>();
   const out: Array<{
     domain: string;
@@ -280,7 +298,10 @@ export function dedupeMarqueeStations(rows: MarqueeDbRow[], planCny: number) {
       hasFree: r.has_free === 1,
       modelCount: r.model_count,
       monthlyCny: r.monthly_cny,
-      savingsPct: clampPaidSavingsPct(r.savings_pct, r.monthly_cny, planCny),
+      savingsPct:
+        officialMonthlyCny !== undefined
+          ? calcSavingsVsOfficialPct(r.monthly_cny, officialMonthlyCny)
+          : clampPaidSavingsPct(r.savings_pct, r.monthly_cny, planCny),
       inputCny: r.input_cny,
       outputCny: r.output_cny,
     });
@@ -442,6 +463,7 @@ marketRoutes.get("/market", async (c) => {
       officialInCny: m.official_in_cny,
       officialOutCny: m.official_out_cny,
       officialCacheCny: m.official_cache_cny,
+      officialMonthlyCny: calcOfficialMonthlyCny(m.official_in_cny, m.official_out_cny, m.official_cache_cny),
       medianMonthlyCny: m.median_monthly_cny,
     }));
 
@@ -466,6 +488,11 @@ marketRoutes.get("/market", async (c) => {
           officialInCny: modelRow.official_in_cny,
           officialOutCny: modelRow.official_out_cny,
           officialCacheCny: modelRow.official_cache_cny,
+          officialMonthlyCny: calcOfficialMonthlyCny(
+            modelRow.official_in_cny,
+            modelRow.official_out_cny,
+            modelRow.official_cache_cny,
+          ),
           medianMonthlyCny: modelRow.median_monthly_cny,
         }
       : {
@@ -477,6 +504,7 @@ marketRoutes.get("/market", async (c) => {
           officialInCny: null,
           officialOutCny: null,
           officialCacheCny: null,
+          officialMonthlyCny: null,
           medianMonthlyCny: null,
         };
 
@@ -929,10 +957,13 @@ marketRoutes.get("/market", async (c) => {
     }
 
     const medMon = activeModel.medianMonthlyCny;
+    const officialMonthlyCny = activeModel.officialMonthlyCny;
     interface EnrichedD1Row {
       r: MarketJoinRow;
       priceZone: PriceZone;
       valueScore: number;
+      /** Gate-3 grade of the rate behind this quote (L-D rows are isolated from `sort=value`). */
+      rateGrade: EvidenceGrade;
       gov: StationGovernanceMeta;
     }
 
@@ -940,7 +971,7 @@ marketRoutes.get("/market", async (c) => {
       const dLow = (rawRow.domain || "").trim().toLowerCase();
       const evSt = evidenceStations.byDomain.get(dLow) ?? null;
       const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(rawRow.topup_price, evSt);
-      const r: MarketJoinRow =
+      const scaled: MarketJoinRow =
         fxScale !== 1
           ? {
               ...rawRow,
@@ -950,26 +981,54 @@ marketRoutes.get("/market", async (c) => {
               cache_cny: scaleOptCny(rawRow.cache_cny, fxScale, 4),
               call_cny: scaleOptCny(rawRow.call_cny, fxScale, 4),
               monthly_cny: scaleOptCny(rawRow.monthly_cny, fxScale, 2),
-              savings_pct:
-                scaleOptCny(rawRow.monthly_cny, fxScale, 2) != null
-                  ? savingsPct(scaleOptCny(rawRow.monthly_cny, fxScale, 2)!, safePlan)
-                  : null,
             }
           : rawRow;
-      const isFree = r.is_free === 1;
-      const rKind = r.kind || "token";
-      const priceZone = classifyPriceZone(r.monthly_cny, medMon, {
+      const rateEval = evaluateRateEvidence({
+        ev: evSt,
+        topupPrice: effectiveTopupPrice,
+        fetchedAt: evSt?.fetchedAt ?? scaled.fetched_at ?? null,
+      });
+      const rowRateGrade = rateEval.rateGrade;
+      const isFree = scaled.is_free === 1;
+      const rKind = scaled.kind || "token";
+      // Recompute missing-cache token monthly cost on the fly so stale DB rows with guessed 0.1x cache never disagree with PriceDisclosurePanel.
+      let monthlyCny = scaled.monthly_cny;
+      if (rKind === "token" && !isFree && scaled.input_cny != null && scaled.input_cny > 0 && scaled.cache_cny == null) {
+        const recomputed = monthlyEstimateCny(scaled.input_cny, scaled.output_cny, null);
+        if (recomputed != null) monthlyCny = Math.round(recomputed * 100) / 100;
+      }
+      // Savings baseline = official API for the same model/workload; L-D rates cannot claim savings.
+      const r: MarketJoinRow = {
+        ...scaled,
+        monthly_cny: monthlyCny,
+        savings_pct:
+          rowRateGrade === "L-D" ? null : calcSavingsVsOfficialPct(monthlyCny, officialMonthlyCny),
+      };
+      // USD_FX_CONFLICT is priced at the WORST plausible rate for zone / score (never the optimistic ¥1 basis).
+      const riskFx = worstCaseFxMultiplier(evSt?.rateFlag, evSt?.rateExtracted);
+      const monRisk = r.monthly_cny != null && riskFx !== 1 ? Math.round(r.monthly_cny * riskFx * 100) / 100 : r.monthly_cny;
+      const callRisk = r.call_cny != null && riskFx !== 1 ? Math.round(r.call_cny * riskFx * 10000) / 10000 : r.call_cny;
+      const priceZone = classifyPriceZone(monRisk, medMon, {
         isFree,
         kind: rKind,
-        callCny: r.call_cny,
+        callCny: callRisk,
+      });
+      const probe = evaluateModelProbeEvidence({
+        modelSlug: activeModel.slug || r.model_slug || "",
+        canonical: activeModel.canonical || activeModel.slug || r.model_slug || "",
+        verifLevel: r.verif_level,
+        verifications: verifsByDomain.get(dLow) ?? [],
       });
       const valueScore = computeValueScore({
         uptime30d: r.uptime_30d,
-        verifTtftMs: r.verif_ttft_ms,
-        medianMs: r.median_ms,
-        monthlyCny: r.monthly_cny,
+        hasModelProbedTtft: probe.hasModelProbedTtft,
+        modelTtftMs: probe.modelProbedTtftMs,
+        hasModelVerified: probe.hasModelVerified,
+        uptimeSamples: countHeartbeatSamples(r.hb_strip),
+        isRateUnverified: rowRateGrade === "L-D",
+        monthlyCny: monRisk,
         medianMonthlyCny: medMon,
-        callCny: r.call_cny,
+        callCny: callRisk,
         kind: rKind,
         isFree,
         verifLevel: r.verif_level,
@@ -980,7 +1039,7 @@ marketRoutes.get("/market", async (c) => {
         priceZone,
       });
       const gov = resolveStationGovernanceMeta(r.domain, partnerMap);
-      return { r, priceZone, valueScore, gov };
+      return { r, priceZone, valueScore, rateGrade: rowRateGrade, gov };
     });
 
     // Compute priceZoneCounts across deduped matched stations BEFORE applying scene filter
@@ -1091,6 +1150,9 @@ marketRoutes.get("/market", async (c) => {
         return 0;
       };
       tierFiltered.sort((a, b) => {
+        // Truth rule: L-D (unknown / ambiguous / conflicting rate) rows always rank after valid quotes.
+        const ldDiff = (a.rateGrade === "L-D" ? 1 : 0) - (b.rateGrade === "L-D" ? 1 : 0);
+        if (ldDiff) return ldDiff;
         const wrDiff = rowWarnRank(a.r) - rowWarnRank(b.r);
         if (wrDiff) return wrDiff;
         if (a.valueScore !== b.valueScore) {
@@ -1152,6 +1214,13 @@ marketRoutes.get("/market", async (c) => {
       pageSliceRows.map(async ({ r, priceZone, valueScore, gov, curation, channelTags, modelGroups, dossier }) => {
         const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
+        const truth = buildRowTruthExtras(curation, {
+          inputCny: r.input_cny,
+          outputCny: r.output_cny,
+          monthlyCny: r.monthly_cny,
+          topupPrice: r.topup_price,
+          officialMonthlyCny,
+        });
         const [siteToken, maskedDomain] = [
           await encodeSiteToken(r.domain, c.env),
           maskDomain(r.domain),
@@ -1188,6 +1257,7 @@ marketRoutes.get("/market", async (c) => {
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,
           activity24h: curation.activity24h,
+          ...truth,
           curationTier: curation.curationTier,
           curationReasons: curation.curationReasons,
           passport: sanitizePassportForPublic(curation.passport),
@@ -1228,6 +1298,11 @@ marketRoutes.get("/market", async (c) => {
     );
 
     const filteredMarqueeRaw = (marqueeRes.results ?? []).filter((m) => {
+      // Same unsafe-rate exclusion as the snapshot marquee: never headline USD conflicts / ambiguous 7.3 / unknown rates.
+      const mFlag = evidenceStations.byDomain.get(m.domain.trim().toLowerCase())?.rateFlag;
+      if (mFlag === "USD_FX_CONFLICT" || mFlag === "SUSPECTED_DEFAULT_73" || mFlag === "AMBIGUOUS_73" || mFlag === "NULL_RATE") {
+        return false;
+      }
       if (!shieldCtx.active || !floor) return true;
       const dLow = m.domain.trim().toLowerCase();
       if (isDomainInShieldSet(dLow, shieldCtx.policy, globalShield)) return false;
@@ -1241,7 +1316,7 @@ marketRoutes.get("/market", async (c) => {
 
     const [marqueeStations, recentDeals] = await Promise.all([
       Promise.all(
-        dedupeMarqueeStations(filteredMarqueeRaw, safePlan).map(async (m) => ({
+        dedupeMarqueeStations(filteredMarqueeRaw, safePlan, officialMonthlyCny).map(async (m) => ({
           ...m,
           siteToken: await encodeSiteToken(m.domain, c.env),
           domain: maskDomain(m.domain),
@@ -1277,7 +1352,7 @@ marketRoutes.get("/market", async (c) => {
       kpis: {
         totalMatched: shieldCtx.active ? total : (kpiRow?.total_matched ?? total),
         medianMonthlyCny: medMon,
-        medianSavingsPct: savingsPct(medMon, planCny),
+        medianSavingsPct: calcSavingsVsOfficialPct(medMon, officialMonthlyCny),
         topTrafficName: safeTopTrafficName,
         topTrafficRank: safeTopTrafficRank,
         verifiedCount: shieldCtx.active
@@ -1397,6 +1472,9 @@ marketRoutes.get("/market/row-detail", async (c) => {
       }>();
 
     const modelSlug = modelRow?.slug ?? rawModel.toLowerCase();
+    const detailOfficialMonthly = modelRow
+      ? calcOfficialMonthlyCny(modelRow.official_in_cny, modelRow.official_out_cny, modelRow.official_cache_cny)
+      : null;
     const brandKey = resolveBrandKeyJs(st.domain, st.name, st.brand_cluster);
     const isClusteredBrand = brandKey.startsWith("b:");
     const brandKeySql = buildBrandKeySql("s", "g");
@@ -1471,7 +1549,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
 
     const quotes = (quotesRes.results ?? []).map((q) => {
-      const safeSav = clampPaidSavingsPct(q.savings_pct, q.monthly_cny, planCny);
+      const safeSav = clampPaidSavingsPct(calcSavingsVsOfficialPct(q.monthly_cny, detailOfficialMonthly), q.monthly_cny, planCny);
       const gm = groupMetaMap.get(String(q.group_name || "").trim().toLowerCase());
       const gDesc = gm?.desc || findGroupDescInSummary(evSt?.groupSummary, q.group_name);
       const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";

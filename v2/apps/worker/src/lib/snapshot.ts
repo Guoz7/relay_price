@@ -4,8 +4,12 @@ import {
   extractChannelTagsFromText,
   getSelfOperatedProfile,
   isSelfOperatedDomain,
+  monthlyEstimateCny,
   savingsPct,
+  calcOfficialMonthlyCny,
+  calcSavingsVsOfficialPct,
   type ChannelTagId,
+  type EvidenceGrade,
   type ModelGroupOffer,
   type PartnerTier,
   type PriceZone,
@@ -25,11 +29,14 @@ import {
   type ShieldRequestContext,
 } from "./price-shield.js";
 import { loadPartnerRegistry, lookupPartnerInMap, type PartnerEntry } from "./partners.js";
-import { computeValueScore } from "./value.js";
+import { computeValueScore, countHeartbeatSamples } from "./value.js";
 import {
   buildCurationSummary,
+  buildRowTruthExtras,
   buildStationDossier,
   countChannelTags,
+  evaluateModelProbeEvidence,
+  evaluateRateEvidence,
   evaluateRowCuration,
   evaluateStationPassport,
   findGroupDescInSummary,
@@ -49,6 +56,8 @@ import {
   sanitizeDossierForPublic,
   scaleOptCny,
   verifTuplesToRecords,
+  worstCaseFxMultiplier,
+  type RateEvidenceEval,
   type RowCurationResult,
 } from "./curation.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
@@ -814,6 +823,8 @@ interface MarketCandidate {
   isFree: boolean;
   priceZone: PriceZone;
   valueScore: number;
+  /** Gate-3 grade of the rate behind this quote (L-D rows are isolated from `sort=value` rankings). */
+  rateGrade: EvidenceGrade;
   pickKey: number;
   mirrorCount: number;
 }
@@ -854,6 +865,9 @@ function compareMarketCandidates(a: MarketCandidate, b: MarketCandidate, sort: s
     return d || wrDiff || scoreTie();
   }
   if (sort === "value") {
+    // Truth rule: L-D (unknown / ambiguous / conflicting rate) rows always rank after valid quotes.
+    const ldDiff = (a.rateGrade === "L-D" ? 1 : 0) - (b.rateGrade === "L-D" ? 1 : 0);
+    if (ldDiff) return ldDiff;
     if (wrDiff) return wrDiff;
     if (a.valueScore !== b.valueScore) return dir === "ASC" ? a.valueScore - b.valueScore : b.valueScore - a.valueScore;
     return scoreTie();
@@ -903,6 +917,13 @@ export async function queryMarketFromSnapshot(
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
   const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
   const activeMedianCny = activeFlagship.medianMonthlyCny;
+  // Savings baseline = the official API for the SAME model/workload (never the ¥133 subscription plan).
+  const officialMonthlyCny = calcOfficialMonthlyCny(
+    activeFlagship.officialInCny,
+    activeFlagship.officialOutCny,
+    activeFlagship.officialCacheCny,
+  );
+  const rateEvalCache = new Map<number, RateEvidenceEval>();
 
   const rawSort = (query.sort || "score").trim().toLowerCase();
   const sort = rawSort === "cheapest" ? "price" : rawSort;
@@ -979,14 +1000,26 @@ export async function queryMarketFromSnapshot(
     const outCny = scaleOptCny(row[6], fxScale, 4);
     const cacheCny = scaleOptCny(row[7], fxScale, 4);
     const callCny = scaleOptCny(row[8], fxScale, 4);
-    const monCny = scaleOptCny(row[9], fxScale, 2);
-    const savPct = fxScale !== 1 ? (monCny != null ? savingsPct(monCny, safePlan) : null) : row[10];
     const isFree = row[11] === 1;
-    const isUnsafeRateForMarquee =
-      evStRow?.rateFlag === "USD_FX_CONFLICT" ||
-      evStRow?.rateFlag === "SUSPECTED_DEFAULT_73" ||
-      evStRow?.rateFlag === "AMBIGUOUS_73" ||
-      evStRow?.rateFlag === "NULL_RATE";
+    let monCny = scaleOptCny(row[9], fxScale, 2);
+    // Recompute missing-cache token monthly cost on the fly so legacy snapshot rows with guessed 0.1x cache match PriceDisclosurePanel.
+    if (rKind === "token" && !isFree && inCny != null && inCny > 0 && cacheCny == null) {
+      const recomputed = monthlyEstimateCny(inCny, outCny, null);
+      if (recomputed != null) monCny = Math.round(recomputed * 100) / 100;
+    }
+    let rateEval = rateEvalCache.get(sIdx);
+    if (!rateEval) {
+      rateEval = evaluateRateEvidence({
+        ev: evStRow,
+        topupPrice: effectiveTopupPrice,
+        fetchedAt: evStRow?.fetchedAt ?? (s.fetchedAt || null),
+      });
+      rateEvalCache.set(sIdx, rateEval);
+    }
+    const rowRateGrade = rateEval.rateGrade;
+    // L-D rates cannot claim savings; everything else is measured against the official API monthly estimate.
+    const savPct = rowRateGrade === "L-D" ? null : calcSavingsVsOfficialPct(monCny, officialMonthlyCny);
+    const isUnsafeRateForMarquee = rowRateGrade === "L-D";
 
     const matchesKpiLane = lane === "all" || rLane === lane;
     const matchesKpiKind =
@@ -1090,18 +1123,31 @@ export async function queryMarketFromSnapshot(
 
     const prev = perStationBest.get(sIdx);
     if (!prev || pickKey < prev.pickKey) {
-      const priceZone = classifyPriceZone(monCny, activeMedianCny, {
+      // USD_FX_CONFLICT is priced at the WORST plausible rate for zone / score (never the optimistic ¥1 basis).
+      const riskFx = worstCaseFxMultiplier(evStRow?.rateFlag, evStRow?.rateExtracted);
+      const monRisk = monCny != null && riskFx !== 1 ? Math.round(monCny * riskFx * 100) / 100 : monCny;
+      const callRisk = callCny != null && riskFx !== 1 ? Math.round(callCny * riskFx * 10000) / 10000 : callCny;
+      const priceZone = classifyPriceZone(monRisk, activeMedianCny, {
         isFree,
         kind: rKind,
-        callCny,
+        callCny: callRisk,
+      });
+      const probe = evaluateModelProbeEvidence({
+        modelSlug: activeFlagship.slug,
+        canonical: activeFlagship.canonical,
+        verifLevel: s.verifLevel,
+        verifications: verifTuplesToRecords(core.verifications?.[s.domain] ?? core.verifications?.[s.domainLower]),
       });
       const valueScore = computeValueScore({
         uptime30d: s.uptime30d,
-        verifTtftMs: s.verifTtftMs,
-        medianMs: s.medianMs,
-        monthlyCny: monCny,
+        hasModelProbedTtft: probe.hasModelProbedTtft,
+        modelTtftMs: probe.modelProbedTtftMs,
+        hasModelVerified: probe.hasModelVerified,
+        uptimeSamples: countHeartbeatSamples(s.hbStrip),
+        isRateUnverified: rowRateGrade === "L-D",
+        monthlyCny: monRisk,
         medianMonthlyCny: activeMedianCny,
-        callCny,
+        callCny: callRisk,
         kind: rKind,
         isFree,
         verifLevel: s.verifLevel,
@@ -1126,6 +1172,7 @@ export async function queryMarketFromSnapshot(
         isFree,
         priceZone,
         valueScore,
+        rateGrade: rowRateGrade,
         pickKey,
         mirrorCount: 1,
       });
@@ -1253,8 +1300,10 @@ export async function queryMarketFromSnapshot(
   const ranked = channelMatched.filter((x) => matchesCurationTierFilter(x.curation.curationTier, activeTier));
   const isPriceAsc =
     (sort === "price" || sort === "input" || sort === "output" || sort === "cache") && dir === "ASC";
+  // `sort=value` always isolates L-D rows after valid quotes (both directions).
+  const isolateLd = isPriceAsc || sort === "value";
   ranked.sort((a, b) => {
-    if (isPriceAsc) {
+    if (isolateLd) {
       const aLd = a.curation.passport.rateGrade === "L-D" ? 1 : 0;
       const bLd = b.curation.passport.rateGrade === "L-D" ? 1 : 0;
       if (aLd !== bLd) return aLd - bLd;
@@ -1348,6 +1397,14 @@ export async function queryMarketFromSnapshot(
       pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier }) => {
         const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
+        const effTopup = resolveCorrectedTopupScale(r.s.topupPrice, evidenceStations.byDomain.get(r.s.domainLower)).effectiveTopupPrice;
+        const truth = buildRowTruthExtras(curation, {
+          inputCny: r.inputCny,
+          outputCny: r.outputCny,
+          monthlyCny: r.monthlyCny,
+          topupPrice: effTopup,
+          officialMonthlyCny,
+        });
         const siteToken = await encodeSiteToken(r.s.domain, env);
         const maskedDomain = maskDomain(r.s.domain);
         const gov = resolveStationGovernanceMeta(r.s.domain, partnerMap);
@@ -1383,6 +1440,7 @@ export async function queryMarketFromSnapshot(
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,
           activity24h: curation.activity24h,
+          ...truth,
           curationTier: curation.curationTier,
           curationReasons: curation.curationReasons,
           passport: sanitizePassportForPublic(curation.passport),
@@ -1422,7 +1480,7 @@ export async function queryMarketFromSnapshot(
       }),
     ),
     Promise.all(
-      dedupeMarqueeStations(marqueeScored, safePlan).map(async (m) => ({
+      dedupeMarqueeStations(marqueeScored, safePlan, officialMonthlyCny).map(async (m) => ({
         ...m,
         siteToken: await encodeSiteToken(m.domain, env),
         domain: maskDomain(m.domain),
@@ -1448,13 +1506,16 @@ export async function queryMarketFromSnapshot(
 
   return {
     ok: true as const,
-    model: activeFlagship,
-    flagships: core.flagships,
+    model: { ...activeFlagship, officialMonthlyCny },
+    flagships: core.flagships.map((f) => ({
+      ...f,
+      officialMonthlyCny: calcOfficialMonthlyCny(f.officialInCny, f.officialOutCny, f.officialCacheCny),
+    })),
     families,
     kpis: {
       totalMatched: kpiSeen.size || total,
       medianMonthlyCny: activeFlagship.medianMonthlyCny,
-      medianSavingsPct: savingsPct(activeFlagship.medianMonthlyCny, safePlan),
+      medianSavingsPct: calcSavingsVsOfficialPct(activeFlagship.medianMonthlyCny, officialMonthlyCny),
       topTrafficName: topTraffic?.name ?? null,
       topTrafficRank: topTraffic?.rank ?? null,
       verifiedCount: kpiVerified,
@@ -1527,6 +1588,16 @@ export async function queryMarketRowDetailFromSnapshot(
   const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
+  const detailOfficialMonthly = calcOfficialMonthlyCny(
+    flagship.officialInCny,
+    flagship.officialOutCny,
+    flagship.officialCacheCny,
+  );
+  const detailRateGrade = evaluateRateEvidence({
+    ev: evSt,
+    topupPrice: resolveCorrectedTopupScale(st.topupPrice, evSt).effectiveTopupPrice,
+    fetchedAt: evSt?.fetchedAt ?? (st.fetchedAt || null),
+  }).rateGrade;
   const laneOrder: Record<string, number> = { standard: 0, caveat: 1, welfare: 2 };
 
   const quotes = mSnap.rows
@@ -1546,7 +1617,10 @@ export async function queryMarketRowDetailFromSnapshot(
         cacheCny: r[7],
         callCny: r[8],
         monthlyCny: mon,
-        savingsPct: clampPaidSavingsPct(r[10], mon, planCny),
+        savingsPct:
+          detailRateGrade === "L-D"
+            ? null
+            : clampPaidSavingsPct(calcSavingsVsOfficialPct(mon, detailOfficialMonthly), mon, planCny),
         isFree: r[11] === 1,
         isAnomaly: false,
         channelTags: extractChannelTagsFromText([r[1], gDesc, flagship.canonical].filter(Boolean).join(" ")),
