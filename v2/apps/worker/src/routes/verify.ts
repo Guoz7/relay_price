@@ -1,7 +1,26 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { KeyVerifyRequestSchema, RADAR_TICKET_RE } from "@relay/shared";
+import {
+  KeyVerifyRequestSchema,
+  RADAR_TICKET_RE,
+  VERIFY_PACKAGE_SPECS,
+  VERIFY_TIER_SPECS,
+  VerifySuiteRequestSchema,
+  type VerifyReportV2,
+  type VerifySuiteResponse,
+} from "@relay/shared";
 import { type Env, isPrivateHost } from "../env.js";
+import { verifyReportSignature } from "../lib/report-signer.js";
+import { hashClientIp } from "../lib/shield.js";
+import { VerifyEngineError, runVerifySuite } from "../lib/verify-engine.js";
+import {
+  COMMONS_RISK_BOUNDARY_NOTE,
+  getVerifyReportById,
+  listCommonsReports,
+  lookupFreshCommonsReport,
+  publishReportToPool,
+  saveVerifyReport,
+} from "../lib/verify-pool.js";
 
 export const verifyRoutes = new Hono<{ Bindings: Env }>();
 
@@ -1416,5 +1435,320 @@ verifyRoutes.get("/badge/:slug", async (c) => {
       "Content-Type": "image/svg+xml; charset=utf-8",
       "Cache-Control": "public, max-age=300, s-maxage=900",
     },
+  });
+});
+
+// ============================================================================
+// Verify v2 Phase 1 Endpoints (Tiers, Suite Engine, Signed Commons & Reports)
+// ============================================================================
+
+const TIER_NOTICE_PHASE1 =
+  "L0–L1 基础验证永久免费；L2–L3 支持自带 Key 现场验真与签章存证；预付算力包及自动巡检扣费于 Phase 2 接入。";
+
+function redactCredentials(text: string, apiKey: string, sessionCredential?: string): string {
+  let clean = redactSecret(text, apiKey);
+  if (sessionCredential && sessionCredential.length >= 4) {
+    clean = clean.split(sessionCredential).join("[REDACTED]");
+    const encoded = encodeURIComponent(sessionCredential);
+    if (encoded !== sessionCredential) {
+      clean = clean.split(encoded).join("[REDACTED]");
+    }
+  }
+  return clean;
+}
+
+function toSuiteErrorStatus(status: number): 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503 | 504 {
+  switch (status) {
+    case 400:
+    case 401:
+    case 403:
+    case 404:
+    case 409:
+    case 422:
+    case 429:
+    case 502:
+    case 503:
+    case 504:
+      return status;
+    default:
+      return 500;
+  }
+}
+
+function normalizeVerifySuiteBody(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawBase = obj.baseUrl ?? obj.base_url;
+  const rawKey = obj.apiKey ?? obj.api_key;
+  const rawModel = obj.model;
+  const rawBalance = obj.balanceProbeUrl ?? obj.balance_probe_url;
+  const rawSession = obj.sessionCredential ?? obj.session_credential;
+  const rawGroup = obj.canonicalGroup ?? obj.canonical_group;
+  const rawStation = obj.stationDomain ?? obj.station_domain;
+  return {
+    baseUrl: typeof rawBase === "string" ? rawBase.trim() : rawBase,
+    apiKey: typeof rawKey === "string" ? rawKey.trim() : rawKey,
+    model: typeof rawModel === "string" ? rawModel.trim() : rawModel,
+    protocol: obj.protocol,
+    tier: typeof obj.tier === "string" ? obj.tier.trim().toLowerCase() : obj.tier,
+    seed: obj.seed,
+    contextTokens: obj.contextTokens ?? obj.context_tokens,
+    declaredFxCny: obj.declaredFxCny ?? obj.declared_fx_cny,
+    balanceProbeUrl: typeof rawBalance === "string" && rawBalance.trim() ? rawBalance.trim() : undefined,
+    sessionCredential: typeof rawSession === "string" && rawSession.trim() ? rawSession.trim() : undefined,
+    canonicalGroup: typeof rawGroup === "string" && rawGroup.trim() ? rawGroup.trim() : undefined,
+    stationDomain: typeof rawStation === "string" && rawStation.trim() ? rawStation.trim() : undefined,
+    publishToCommons: obj.publishToCommons ?? obj.publish_to_commons,
+  };
+}
+
+function extractReportCandidate(raw: unknown): VerifyReportV2 | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const candidate =
+    obj.report && typeof obj.report === "object" && !Array.isArray(obj.report)
+      ? (obj.report as Record<string, unknown>)
+      : obj;
+  if (
+    typeof candidate.reportId !== "string" ||
+    !candidate.reportId.trim() ||
+    typeof candidate.stationDomain !== "string" ||
+    !candidate.stationDomain.trim() ||
+    typeof candidate.model !== "string" ||
+    !candidate.model.trim() ||
+    !candidate.signature ||
+    typeof candidate.signature !== "object" ||
+    Array.isArray(candidate.signature)
+  ) {
+    return null;
+  }
+  return candidate as unknown as VerifyReportV2;
+}
+
+verifyRoutes.get("/verify/tiers", (c) => {
+  c.header("Cache-Control", "public, max-age=300");
+  return c.json({
+    ok: true,
+    phase: "phase1",
+    tiers: VERIFY_TIER_SPECS,
+    packages: VERIFY_PACKAGE_SPECS,
+    notice: TIER_NOTICE_PHASE1,
+  });
+});
+
+verifyRoutes.post("/verify/suite", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const raw = await c.req.json().catch(() => null);
+  const normalized = normalizeVerifySuiteBody(raw);
+  if (!normalized) {
+    return c.json({ ok: false, error: "请求体须为合法 JSON 对象" }, 400);
+  }
+
+  if (normalized.tier === "l4") {
+    return c.json(
+      {
+        ok: false,
+        error: "tier_l4_phase2_only",
+        message: "L4 企业级并发压测与 Reference Oracle 对照将在 Phase 2 异步 Runner 队列上线，当前 Edge 同步接口仅支持 L0–L3。",
+      },
+      400,
+    );
+  }
+
+  const parsed = VerifySuiteRequestSchema.safeParse(normalized);
+  if (!parsed.success) {
+    const hasContextIssue = parsed.error.issues.some((issue) => issue.path.includes("contextTokens"));
+    return c.json(
+      {
+        ok: false,
+        error: hasContextIssue
+          ? "参数不合法：Edge 同步 L3 上下文窗口范围为 4,000–16,000 tokens"
+          : "参数不合法，请检查接口地址、API Key 与验真层级参数",
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  let parsedBaseUrl: URL;
+  try {
+    parsedBaseUrl = new URL(parsed.data.baseUrl);
+  } catch {
+    return c.json({ ok: false, error: "接口地址不是合法 URL" }, 400);
+  }
+  if (parsedBaseUrl.protocol !== "https:" && parsedBaseUrl.protocol !== "http:") {
+    return c.json({ ok: false, error: "仅支持 HTTP/HTTPS 地址" }, 400);
+  }
+  if (isPrivateHost(parsedBaseUrl.hostname)) {
+    return c.json({ ok: false, error: "安全策略拦截：禁止探测内网或本机地址" }, 403);
+  }
+
+  if (parsed.data.balanceProbeUrl) {
+    let parsedProbeUrl: URL;
+    try {
+      parsedProbeUrl = new URL(parsed.data.balanceProbeUrl);
+    } catch {
+      return c.json({ ok: false, error: "余额探针地址不是合法 URL" }, 400);
+    }
+    if (parsedProbeUrl.protocol !== "https:" && parsedProbeUrl.protocol !== "http:") {
+      return c.json({ ok: false, error: "余额探针仅支持 HTTP/HTTPS 地址" }, 400);
+    }
+    if (isPrivateHost(parsedProbeUrl.hostname)) {
+      return c.json({ ok: false, error: "安全策略拦截：禁止探测内网或本机余额地址" }, 403);
+    }
+  }
+
+  let report: VerifyReportV2;
+  try {
+    report = await runVerifySuite({ request: parsed.data, env: c.env });
+  } catch (err) {
+    if (err instanceof VerifyEngineError) {
+      const safeMsg = redactCredentials(err.message, parsed.data.apiKey, parsed.data.sessionCredential);
+      return c.json({ ok: false, error: safeMsg || "验真执行失败" }, toSuiteErrorStatus(err.status));
+    }
+    const rawMsg = err instanceof Error ? err.message : "验真引擎内部异常";
+    const safeMsg = redactCredentials(rawMsg, parsed.data.apiKey, parsed.data.sessionCredential);
+    return c.json({ ok: false, error: safeMsg || "验真引擎内部异常" }, 500);
+  }
+
+  const commonsLookup = await lookupFreshCommonsReport(c.env, {
+    stationDomain: report.stationDomain,
+    model: report.canonicalModel || report.model,
+    canonicalGroup: report.canonicalGroup,
+    protocol: report.protocol,
+  });
+
+  let commonsPublished = false;
+  if (parsed.data.publishToCommons && report.finalVerdict !== "FAIL") {
+    const ipHash = await hashClientIp(c, c.env).catch(() => null);
+    const pub = await publishReportToPool(c.env, report, { ipHash });
+    if (pub.ok && pub.published) {
+      commonsPublished = true;
+    } else {
+      await saveVerifyReport(c.env, report, { isPublicPool: false });
+    }
+  } else {
+    await saveVerifyReport(c.env, report, { isPublicPool: false });
+  }
+
+  const response: VerifySuiteResponse = {
+    ok: true,
+    report,
+    commonsPublished,
+    commonsMatchedCount: commonsLookup.matchedCount,
+    existingCommonsEntry: commonsLookup.entry,
+  };
+  return c.json(response, 200);
+});
+
+verifyRoutes.get("/verify/commons", async (c) => {
+  const stationDomain = c.req.query("stationDomain") ?? c.req.query("domain");
+  const model = c.req.query("model");
+  const canonicalGroup = c.req.query("canonicalGroup") ?? c.req.query("group");
+  const protocol = c.req.query("protocol");
+  const limitRaw = c.req.query("limit");
+  const limit = limitRaw ? Number(limitRaw) : undefined;
+
+  const entries = await listCommonsReports(c.env, {
+    stationDomain,
+    model,
+    canonicalGroup,
+    protocol,
+    limit,
+  });
+
+  c.header("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+  return c.json({
+    ok: true,
+    count: entries.length,
+    entries,
+    riskBoundaryNote: COMMONS_RISK_BOUNDARY_NOTE,
+  });
+});
+
+verifyRoutes.post("/verify/commons/publish", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const raw = await c.req.json().catch(() => null);
+  const report = extractReportCandidate(raw);
+  if (!report) {
+    return c.json({ ok: false, published: false, error: "invalid_report", message: "报告结构无效，请提交完整 VerifyReportV2 JSON" }, 400);
+  }
+
+  const ipHash = await hashClientIp(c, c.env).catch(() => null);
+  const pub = await publishReportToPool(c.env, report, { ipHash });
+  if (!pub.ok) {
+    return c.json(
+      {
+        ok: false,
+        published: false,
+        error: pub.code,
+        message: pub.error || "入池发布失败",
+        poolKey: pub.poolKey || undefined,
+      },
+      pub.status,
+    );
+  }
+
+  return c.json(
+    {
+      ok: true,
+      published: pub.published,
+      poolKey: pub.poolKey,
+      entry: pub.entry,
+    },
+    200,
+  );
+});
+
+verifyRoutes.post("/verify/report/verify-signature", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const raw = await c.req.json().catch(() => null);
+  const report = extractReportCandidate(raw);
+  if (!report) {
+    return c.json({ ok: false, error: "invalid_report", message: "报告结构无效，请提交完整 VerifyReportV2 JSON" }, 400);
+  }
+
+  const sigCheck = await verifyReportSignature(report, c.env);
+  return c.json({
+    ok: true,
+    reportId: report.reportId,
+    verified: sigCheck.verified,
+    reason: sigCheck.reason,
+    alg: report.signature?.alg ?? "none",
+    sigPrefix: report.signature?.sigPrefix ?? "",
+  });
+});
+
+verifyRoutes.get("/verify/report/:reportId", async (c) => {
+  const reportId = c.req.param("reportId");
+  const report = await getVerifyReportById(c.env, reportId);
+  if (!report) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "report_not_found", message: "未找到对应报告（可能已过期或尚未落库）" }, 404);
+  }
+  const sigCheck = await verifyReportSignature(report, c.env);
+  c.header("Cache-Control", "private, max-age=60");
+  return c.json({
+    ok: true,
+    report,
+    signatureCheck: sigCheck,
+  });
+});
+
+verifyRoutes.get("/verify/report/:reportId/verify", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const reportId = c.req.param("reportId");
+  const report = await getVerifyReportById(c.env, reportId);
+  if (!report) {
+    return c.json({ ok: false, error: "report_not_found", message: "未找到对应报告（可能已过期或尚未落库）" }, 404);
+  }
+  const sigCheck = await verifyReportSignature(report, c.env);
+  return c.json({
+    ok: true,
+    reportId: report.reportId,
+    verified: sigCheck.verified,
+    reason: sigCheck.reason,
+    alg: report.signature?.alg ?? "none",
+    sigPrefix: report.signature?.sigPrefix ?? "",
   });
 });

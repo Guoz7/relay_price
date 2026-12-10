@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import {
   Activity,
   BarChart3,
@@ -58,7 +58,9 @@ import {
 } from "../lib/store";
 import { VaultAlertsPanel } from "../components/VaultAlertsPanel";
 import { VaultExportHelper } from "../components/VaultExportHelper";
+import { VerifyReportsHub } from "../components/VerifyReportsHub";
 import { downloadCsvFile } from "../lib/csv";
+import { useLocalVerifyReports } from "../lib/verifyReports";
 
 type PresetId = "recommend" | "free" | "claude" | "scale";
 
@@ -178,6 +180,19 @@ function mergeRadarWebhook(
 const FREE_STATION_L0_PRESETS = ["glm-5.3", "deepseek-v4.1-flash", "kimi-k3", "glm-5.3-flash"] as const;
 
 export function VerifyVaultPage() {
+  const search = useSearch();
+  const initialTab = useMemo<"vault" | "reports">(() => {
+    const t = new URLSearchParams(search).get("tab");
+    return t === "reports" || t === "commons" ? "reports" : "vault";
+  }, [search]);
+  const [activeTab, setActiveTab] = useState<"vault" | "reports">(initialTab);
+  useEffect(() => {
+    const t = new URLSearchParams(search).get("tab");
+    if (t === "reports" || t === "commons") setActiveTab("reports");
+    else if (t === "vault") setActiveTab("vault");
+  }, [search]);
+  const localReports = useLocalVerifyReports();
+
   const initialRadarTicket = useMemo(() => parseInitialRadarTicket(), []);
   const [radarTicket] = useState<string>(initialRadarTicket);
   const [radarWebhook, setRadarWebhook] = useState<WelfareWebhookStatus | null>(null);
@@ -1020,6 +1035,53 @@ export function VerifyVaultPage() {
           )}
         </div>
       </div>
+
+      {/* Sub-Navigation Tab Bar */}
+      <div
+        role="tablist"
+        aria-label="工作台视图切换"
+        className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/90 bg-slate-100/80 p-1.5 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "vault"}
+          onClick={() => setActiveTab("vault")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+            activeTab === "vault"
+              ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
+              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          本机密钥工作台 (Vault)
+          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-slate-950 dark:text-slate-300">
+            {vault.length} 站 · {totalKeyCount} Key
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "reports"}
+          onClick={() => setActiveTab("reports")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+            activeTab === "reports"
+              ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
+              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <ShieldCheck className="h-3.5 w-3.5" />
+          验真报告库 & 复用池 (L0–L4)
+          <span className="rounded-full bg-indigo-50 px-1.5 py-0.5 font-mono text-[10.5px] text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+            {localReports.length} 份报告
+          </span>
+        </button>
+      </div>
+
+      {activeTab === "reports" ? (
+        <VerifyReportsHub vault={vault} onShowToast={showToast} />
+      ) : (
+        <>
 
       {/* Welfare Radar Ticket Status Banner */}
       {(radarTicket || radarWebhook) && (
@@ -2847,6 +2909,8 @@ export function VerifyVaultPage() {
             ))}
           </ul>
         </section>
+      )}
+        </>
       )}
     </div>
   );

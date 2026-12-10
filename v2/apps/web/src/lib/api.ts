@@ -1,5 +1,7 @@
 import type {
   ChannelTagId,
+  ExecutableVerifyTierId,
+  FinalVerifyVerdict,
   MarketResponse,
   MarketRow,
   ModelGroupOffer,
@@ -10,6 +12,16 @@ import type {
   SevenGatePassport,
   SiteDetailResponse,
   StationDossier,
+  VerifyCheckReceiptV2,
+  VerifyCommonsEntry,
+  VerifyPackageSpec,
+  VerifyProtocol,
+  VerifyReportV2,
+  VerifySuiteCheckId,
+  VerifySuiteRequest,
+  VerifySuiteResponse,
+  VerifyTierId,
+  VerifyTierSpec,
 } from "@relay/shared";
 
 const API_BASE = "/api/v1";
@@ -989,6 +1001,126 @@ export function deepVerifyApiKey(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+export type {
+  ExecutableVerifyTierId,
+  FinalVerifyVerdict,
+  VerifyCheckReceiptV2,
+  VerifyCommonsEntry,
+  VerifyPackageSpec,
+  VerifyProtocol,
+  VerifyReportV2,
+  VerifySuiteCheckId,
+  VerifySuiteRequest,
+  VerifySuiteResponse,
+  VerifyTierId,
+  VerifyTierSpec,
+};
+
+export interface VerifyTiersResponse {
+  ok: true;
+  phase: string;
+  tiers: VerifyTierSpec[];
+  packages: VerifyPackageSpec[];
+  notice: string;
+}
+
+export interface VerifyCommonsResponse {
+  ok: true;
+  entries: VerifyCommonsEntry[];
+  freshHit: VerifyCommonsEntry | null;
+}
+
+export interface PublishVerifyCommonsResponse {
+  ok: boolean;
+  published: boolean;
+  entry?: VerifyCommonsEntry;
+  poolKey?: string;
+  reason?: string;
+  message?: string;
+}
+
+export interface VerifyReportSignatureResponse {
+  ok: boolean;
+  reportId?: string;
+  verified: boolean;
+  reason: string;
+  alg?: string;
+  sigPrefix?: string;
+}
+
+export interface VerifyReportDetailResponse {
+  ok: true;
+  report: VerifyReportV2;
+  signatureCheck: {
+    verified: boolean;
+    reason: string;
+  };
+}
+
+export function verifySuiteApiKey(body: VerifySuiteRequest): Promise<VerifySuiteResponse> {
+  return fetchJson<VerifySuiteResponse>(`${API_BASE}/verify/suite`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchVerifyTiers(): Promise<VerifyTiersResponse> {
+  return fetchJson<VerifyTiersResponse>(`${API_BASE}/verify/tiers`);
+}
+
+export async function fetchVerifyCommons(params?: {
+  stationDomain?: string;
+  model?: string;
+  canonicalGroup?: string;
+  protocol?: string;
+  limit?: number;
+}): Promise<VerifyCommonsResponse> {
+  const sp = new URLSearchParams();
+  if (params?.stationDomain?.trim()) sp.set("stationDomain", params.stationDomain.trim());
+  if (params?.model?.trim()) sp.set("model", params.model.trim());
+  if (params?.canonicalGroup?.trim()) sp.set("canonicalGroup", params.canonicalGroup.trim());
+  if (params?.protocol?.trim()) sp.set("protocol", params.protocol.trim());
+  if (params?.limit != null && Number.isFinite(params.limit)) sp.set("limit", String(params.limit));
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
+  const data = await fetchJson<VerifyCommonsResponse & { count?: number; riskBoundaryNote?: string }>(
+    `${API_BASE}/verify/commons${qs}`,
+  );
+  const entries = Array.isArray(data.entries) ? data.entries : [];
+  const freshHit =
+    data.freshHit !== undefined
+      ? data.freshHit
+      : (entries.find((e) => {
+          const exp = Date.parse(e.ttlExpiresAt || "");
+          return !Number.isFinite(exp) || exp > Date.now();
+        }) ?? null);
+  return {
+    ok: true,
+    entries,
+    freshHit,
+  };
+}
+
+export function fetchVerifyReport(reportId: string): Promise<VerifyReportDetailResponse> {
+  return fetchJson<VerifyReportDetailResponse>(`${API_BASE}/verify/report/${encodeURIComponent(reportId)}`);
+}
+
+export function publishVerifyToCommons(report: VerifyReportV2): Promise<PublishVerifyCommonsResponse> {
+  return fetchJson<PublishVerifyCommonsResponse>(`${API_BASE}/verify/commons/publish`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ report }),
+  });
+}
+
+export function verifyReportSig(report: VerifyReportV2): Promise<VerifyReportSignatureResponse> {
+  return fetchJson<VerifyReportSignatureResponse>(`${API_BASE}/verify/report/verify-signature`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ report }),
   });
 }
 
