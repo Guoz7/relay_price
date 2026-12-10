@@ -11,6 +11,151 @@ interface PriceShieldBannerProps {
   contextLabel?: string;
 }
 
+export function LowRiskWatchTrigger({
+  priceShield,
+  open,
+  onToggle,
+}: {
+  priceShield?: PriceShieldMeta | null;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (!priceShield || !priceShield.enabled || !priceShield.showShieldedCount || priceShield.shieldedCount <= 0) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      title="展开低价风险观察区明细（已从默认主列表折叠的低价/异常渠道）"
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
+        open
+          ? "border-amber-500 bg-amber-600 text-white shadow-2xs"
+          : "border-amber-200/90 bg-amber-50/75 text-amber-800 hover:border-amber-300 hover:bg-amber-100/80 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300"
+      }`}
+    >
+      <ShieldAlert className="h-3 w-3 shrink-0" />
+      <span>{priceShield.shieldedCount.toLocaleString()} 低价已折叠</span>
+      <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+    </button>
+  );
+}
+
+export function LowRiskWatchPanel({
+  priceShield,
+  maskedPreviewRows,
+  onClose,
+}: {
+  priceShield?: PriceShieldMeta | null;
+  maskedPreviewRows?: MaskedPreviewRow[];
+  onClose?: () => void;
+}) {
+  if (!priceShield || !priceShield.enabled || !priceShield.showShieldedCount || priceShield.shieldedCount <= 0) {
+    return null;
+  }
+  const watchRows = maskedPreviewRows ?? [];
+  return (
+    <div className="overflow-hidden rounded-xl border border-amber-200/80 bg-amber-50/45 dark:border-amber-900/50 dark:bg-amber-950/15">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-[11.5px]">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            低价风险观察区：{priceShield.shieldedCount.toLocaleString()} 家站点命中市场低价规则，已从默认主列表折叠
+          </span>
+        </span>
+        <div className="flex items-center gap-3">
+          <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+            判定规则与审计 →
+          </Link>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="font-medium text-amber-800/80 hover:text-amber-950 dark:text-amber-200"
+            >
+              收起
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="border-t border-amber-200/70 dark:border-amber-900/50">
+        <p className="px-3.5 py-1.5 text-[11.5px] leading-relaxed text-amber-900/85 dark:text-amber-100/85">
+          以下通道报价显著低于同模型市场中位数，存在跑路、掺假或汇率口径异常风险，仅作透明观察提示，不代表已被判定违规。
+        </p>
+        {watchRows.length > 0 ? (
+          <div className="divide-y divide-amber-200/50 dark:divide-amber-900/40">
+            {watchRows.map((row, idx) => (
+              <div
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-[12px]"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">{row.label}</span>
+                  <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    {row.grade}
+                  </span>
+                  <span className="rounded-full bg-amber-100/90 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                    {row.reason}
+                  </span>
+                </div>
+                <span className="font-mono text-[11.5px] font-semibold text-amber-700 dark:text-amber-300">
+                  {row.priceBand}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="px-3.5 pb-2.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+            当前视图未附带明细行，可在筛选中切换至「极客测试」或「全量原始榜」查看。
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function EnterpriseComplianceRow({
+  priceShield,
+  contextLabel,
+}: {
+  priceShield?: PriceShieldMeta | null;
+  contextLabel?: string;
+}) {
+  if (!priceShield || !priceShield.enabled) return null;
+  const bc = priceShield.businessContact;
+  return (
+    <div className="rp-no-print flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/45">
+      <div className="flex items-center gap-2 min-w-0">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <span className="truncate font-semibold text-slate-800 dark:text-slate-200">{bc.headline}</span>
+        <span className="hidden lg:inline truncate text-slate-500 dark:text-slate-400" title={bc.subline}>
+          · {bc.subline}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => appStore.openInquiryModal("enterprise", contextLabel)}
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-600 px-2.5 py-1 text-[11.5px] font-semibold text-white transition hover:bg-emerald-700"
+        >
+          <Building2 className="h-3 w-3 shrink-0" />
+          <span>{bc.enterpriseLabel || "企业采购 / 对公开票"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => appStore.openInquiryModal("business", contextLabel)}
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <Handshake className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>{bc.businessLabel}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function PriceShieldBanner({
   priceShield,
   maskedPreviewRows,

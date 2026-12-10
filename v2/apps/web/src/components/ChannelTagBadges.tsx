@@ -162,6 +162,7 @@ export function ChannelFilterBar({
   scopeLabel = "渠道来源",
   collapsible = true,
   defaultExpanded = false,
+  embedded = false,
 }: {
   includeTags: ChannelTagId[];
   excludeTags: ChannelTagId[];
@@ -175,6 +176,7 @@ export function ChannelFilterBar({
   scopeLabel?: string;
   collapsible?: boolean;
   defaultExpanded?: boolean;
+  embedded?: boolean;
 }) {
   const [mode, setMode] = useState<"include" | "exclude">("include");
   const [showAttrs, setShowAttrs] = useState(false);
@@ -264,7 +266,13 @@ export function ChannelFilterBar({
   // Calm single-line collapsed bar (default when no channel filter is active)
   if (collapsible && !isExpanded) {
     return (
-      <div className="border-b border-slate-100 bg-slate-50/40 px-3.5 py-1.5 dark:border-slate-800/80 dark:bg-slate-950/25">
+      <div
+        className={
+          embedded
+            ? "py-0.5"
+            : "border-b border-slate-100 bg-slate-50/40 px-3.5 py-1.5 dark:border-slate-800/80 dark:bg-slate-950/25"
+        }
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           <span
             className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500"
@@ -356,7 +364,13 @@ export function ChannelFilterBar({
 
   // Expanded calm monochrome 15-tag channel matrix
   return (
-    <div className="border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 dark:border-slate-800/80 dark:bg-slate-950/30">
+    <div
+      className={
+        embedded
+          ? "rounded-lg border border-slate-200/80 bg-white/90 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/80"
+          : "border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 dark:border-slate-800/80 dark:bg-slate-950/30"
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span

@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import {
   ArrowUpRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   LayoutGrid,
@@ -155,13 +157,34 @@ const RATING_PILL_TONE: Record<string, string> = {
   warn: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
 };
 
+const SHOWCASE_COLLAPSE_KEY = "rp.showcase.collapsed";
+
+function readInitialShowcaseCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SHOWCASE_COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function fmtCompactSec(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms) || ms <= 0) return "";
   const sec = ms / 1000;
   return sec < 0.05 ? "<0.1s" : `${sec.toFixed(1)}s`;
 }
 
-function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
+function CompactSpotlightSlot({
+  slot,
+  total,
+  index,
+  onSelectIndex,
+}: {
+  slot: AdSlotItem;
+  total: number;
+  index: number;
+  onSelectIndex: (nextIdx: number) => void;
+}) {
   const [copied, setCopied] = useState(false);
   const theme = getAdAccentTheme(slot.accent);
   const { href: normalizedHref, external } = normalizeAdHref(slot.targetUrl);
@@ -182,47 +205,59 @@ function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
     }
   };
 
-  const ctaClasses = `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${theme.cta}`;
+  const ctaClasses = `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${theme.cta}`;
 
   return (
-    <div className="relative flex min-h-[104px] md:h-[108px] flex-col justify-between overflow-hidden rounded-xl border border-slate-200/85 bg-white px-3.5 py-2.5 pl-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:border-slate-300/90 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700">
+    <div
+      className="relative flex flex-col justify-between gap-1.5 px-3 py-1.5 pl-3.5"
+      title={slot.subtitle || slot.title}
+    >
       <span className={`absolute inset-y-0 left-0 w-[3px] ${theme.ribbon}`} aria-hidden="true" />
 
-      <div className="min-w-0">
+      <div className="flex items-center justify-between gap-1.5 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <span
-            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-semibold leading-none ${theme.badge}`}
+            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[2px] text-[10px] font-semibold leading-none ${theme.badge}`}
           >
-            {slot.badge || "精选推荐"}
+            {slot.badge || "精选"}
           </span>
-          <h2
-            className="truncate text-[13.5px] font-semibold leading-[19px] text-slate-900 dark:text-white"
-            title={slot.title}
-          >
+          <h2 className="truncate text-[12.5px] font-semibold leading-tight text-slate-900 dark:text-white">
             {slot.title}
           </h2>
         </div>
 
-        <p
-          className="mt-1 line-clamp-2 text-[11.5px] leading-[15.5px] text-slate-500 dark:text-slate-400"
-          title={slot.subtitle}
-        >
-          {slot.subtitle}
-        </p>
+        {total > 1 && (
+          <div className="flex shrink-0 items-center gap-1" role="group" aria-label="切换自营推荐">
+            {Array.from({ length: total }).map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => onSelectIndex(i)}
+                aria-label={`显示第 ${i + 1} 条推荐`}
+                aria-pressed={i === index}
+                className={`h-1.5 rounded-full transition-all ${
+                  i === index
+                    ? "w-3.5 bg-blue-600 dark:bg-blue-400"
+                    : "w-1.5 bg-slate-300 hover:bg-slate-400 dark:bg-slate-700"
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="mt-1.5 flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {slot.promoCode ? (
             <button
               type="button"
               onClick={handleCopyPromo}
               title={`点击复制优惠/备注码：${slot.promoCode}`}
-              className="inline-flex max-w-[148px] items-center gap-1 rounded border border-dashed border-slate-300 bg-slate-50/90 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-blue-500"
+              className="inline-flex max-w-[136px] items-center gap-1 rounded border border-dashed border-slate-300 bg-slate-50/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-blue-500"
             >
               {copied ? (
                 <>
-                  <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <Check className="h-2.5 w-2.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span className="truncate text-emerald-700 dark:text-emerald-300">已复制</span>
                 </>
               ) : (
@@ -238,7 +273,7 @@ function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="truncate font-mono text-[11px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+                className="truncate font-mono text-[10.5px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
               >
                 {slot.stationDomain}
               </a>
@@ -249,13 +284,15 @@ function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
                     ? `/s/${encodeURIComponent(slot.stationDomain)}`
                     : `/site/${encodeURIComponent(slot.stationDomain)}`
                 }
-                className="truncate font-mono text-[11px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+                className="truncate font-mono text-[10.5px] text-slate-400 hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
               >
                 {slot.stationDomain}
               </Link>
             )
           ) : (
-            <span className="text-[10.5px] text-slate-400 dark:text-slate-500">透明标示 · 人工核验</span>
+            <span className="truncate text-[10.5px] text-slate-400 dark:text-slate-500">
+              同尺排序 · 透明核验
+            </span>
           )}
         </div>
 
@@ -275,94 +312,6 @@ function SpotlightAdCard({ slot }: { slot: AdSlotItem }) {
   );
 }
 
-function LiveDealsCard({ deals, isLoading }: { deals: DealItem[]; isLoading?: boolean }) {
-  const top3 = deals.slice(0, 3);
-
-  return (
-    <div className="relative flex min-h-[104px] md:h-[108px] flex-col justify-between overflow-hidden rounded-xl border border-slate-200/85 bg-white px-3.5 py-2.5 pl-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-      <span className="absolute inset-y-0 left-0 w-[3px] bg-emerald-500" aria-hidden="true" />
-
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <TrendingDown className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <h2 className="truncate text-[12.5px] font-semibold leading-tight text-slate-900 dark:text-white">
-            今日降价捡漏 · 实时异动
-          </h2>
-        </div>
-        <Link
-          href="/changes"
-          className="shrink-0 whitespace-nowrap text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
-        >
-          全部调价 ↗
-        </Link>
-      </div>
-
-      <div className="mt-1 flex-1 flex flex-col justify-center space-y-[3px]">
-        {top3.length > 0 ? (
-          top3.map((d, idx) => {
-            const pct =
-              d.pctDelta != null && Number.isFinite(d.pctDelta)
-                ? Math.round(d.pctDelta)
-                : d.oldInCny && d.newInCny != null && d.oldInCny > 0
-                  ? Math.round(((d.newInCny - d.oldInCny) / d.oldInCny) * 100)
-                  : null;
-            const href = d.siteToken
-              ? `/s/${encodeURIComponent(d.siteToken)}`
-              : d.stationDomain
-                ? `/site/${encodeURIComponent(d.stationDomain)}`
-                : "/changes";
-            const priceTip = [
-              `${d.stationName || d.stationDomain} · ${d.modelName || d.modelSlug}`,
-              d.oldInCny != null && d.newInCny != null
-                ? `输入价 ${fmtMoney(d.oldInCny)} → ${fmtMoney(d.newInCny)}`
-                : "",
-              d.occurredAt ? formatRelativeTime(d.occurredAt) : "",
-            ]
-              .filter(Boolean)
-              .join(" · ");
-
-            return (
-              <Link
-                key={`${d.siteToken || d.stationDomain}-${d.modelSlug}-${idx}`}
-                href={href}
-                title={priceTip}
-                className="group flex items-center justify-between gap-2 rounded px-1.5 py-[2px] -mx-1.5 text-[11.5px] leading-[17px] transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/70"
-              >
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="max-w-[92px] truncate font-medium text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400">
-                    {d.stationName || d.stationDomain}
-                  </span>
-                  <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
-                  <span className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    {d.modelName || d.modelSlug}
-                  </span>
-                </div>
-                <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-emerald-700 tnum dark:bg-emerald-950/60 dark:text-emerald-300">
-                  {pct != null ? (pct < 0 ? `${pct}%` : `-${Math.abs(pct)}%`) : "降价"}
-                </span>
-              </Link>
-            );
-          })
-        ) : isLoading ? (
-          <div className="space-y-1.5 animate-pulse">
-            <div className="h-3.5 w-full rounded bg-slate-100 dark:bg-slate-800" />
-            <div className="h-3.5 w-5/6 rounded bg-slate-100 dark:bg-slate-800" />
-            <div className="h-3.5 w-4/6 rounded bg-slate-100 dark:bg-slate-800" />
-          </div>
-        ) : (
-          <Link
-            href="/changes"
-            className="flex items-center justify-between rounded-lg bg-slate-50/80 px-2.5 py-2 text-[11.5px] text-slate-500 transition-colors hover:bg-emerald-50/60 hover:text-emerald-700 dark:bg-slate-800/60 dark:text-slate-400 dark:hover:text-emerald-300"
-          >
-            <span>24 小时巡检全网调价异动，查看近期降价与新上模型</span>
-            <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-          </Link>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function HomeShowcaseDeck({
   marqueeStations,
   fallbackRows,
@@ -372,6 +321,19 @@ export function HomeShowcaseDeck({
 }: Props) {
   const [, setLocation] = useLocation();
   const [paused, setPaused] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(readInitialShowcaseCollapsed);
+  const [adIndex, setAdIndex] = useState(0);
+
+  const toggleCollapsed = (next: boolean) => {
+    setCollapsed(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(SHOWCASE_COLLAPSE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage quota / private mode
+      }
+    }
+  };
 
   const adsQuery = useQuery({
     queryKey: ["public-ads"],
@@ -398,6 +360,14 @@ export function HomeShowcaseDeck({
     }
     return merged;
   }, [activeSlots]);
+
+  useEffect(() => {
+    if (heroAds.length <= 1 || paused || collapsed) return;
+    const timer = window.setInterval(() => {
+      setAdIndex((i) => (i + 1) % heroAds.length);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [heroAds.length, paused, collapsed]);
 
   const featuredMarqueeDomains = useMemo(() => {
     const set = new Set<string>();
@@ -436,6 +406,14 @@ export function HomeShowcaseDeck({
   }, [marqueeStations, fallbackRows]);
 
   const durationSec = Math.max(24, Math.min(72, marqueeItems.length * 4.2));
+  const activeAd = heroAds[adIndex % Math.max(1, heroAds.length)] ?? FALLBACK_SPOTLIGHT_ADS[0]!;
+  const leadDeal = recentDeals && recentDeals.length > 0 ? recentDeals[0]! : null;
+  const leadDealPct =
+    leadDeal && leadDeal.pctDelta != null && Number.isFinite(leadDeal.pctDelta)
+      ? Math.round(leadDeal.pctDelta)
+      : leadDeal && leadDeal.oldInCny && leadDeal.newInCny != null && leadDeal.oldInCny > 0
+        ? Math.round(((leadDeal.newInCny - leadDeal.oldInCny) / leadDeal.oldInCny) * 100)
+        : null;
 
   const handleOpenTop4 = () => {
     const top4 = marqueeItems
@@ -481,31 +459,30 @@ export function HomeShowcaseDeck({
           }
         }}
         title={`${item.name || item.domain} (${item.domain}) · ${rating.tooltip}`}
-        className={`flex h-[64px] w-[236px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2.5 py-1.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-300 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
+        className={`flex h-[44px] w-[220px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2 py-1 transition-all duration-150 hover:border-blue-300 hover:bg-white hover:shadow-2xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
           isFeatured
             ? "border-amber-300/80 bg-amber-50/40 dark:border-amber-800/70 dark:bg-amber-950/20"
             : "border-slate-200/85 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/60"
         }`}
       >
-        {/* Top Row: Monogram(22px) + Name + Rating */}
         <div className="flex items-center gap-1.5 min-w-0">
           <span
-            className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md text-[10.5px] font-semibold ring-1 select-none ${
+            className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded text-[10px] font-semibold ring-1 select-none ${
               MONOGRAM_TONE[rating.tone] || MONOGRAM_TONE.normal
             }`}
           >
             {stationMonogram(item.name, item.domain)}
           </span>
-          <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold leading-tight text-slate-900 dark:text-slate-100">
+          <span className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-tight text-slate-900 dark:text-slate-100">
             {item.name || item.domain}
           </span>
           {isFeatured && (
-            <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1 py-[1px] text-[9.5px] font-semibold leading-none text-amber-800 dark:bg-amber-900/70 dark:text-amber-200">
+            <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1 py-[1px] text-[9px] font-semibold leading-none text-amber-800 dark:bg-amber-900/70 dark:text-amber-200">
               精选
             </span>
           )}
           <span
-            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-[2px] text-[10px] font-medium leading-none tnum ${
+            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-[1px] text-[9.5px] font-medium leading-none tnum ${
               RATING_PILL_TONE[rating.tone] || RATING_PILL_TONE.normal
             }`}
           >
@@ -513,31 +490,30 @@ export function HomeShowcaseDeck({
           </span>
         </div>
 
-        {/* Bottom Row: Price (savings) + Uptime/Speed + Tiny Open Window */}
         <div className="flex items-center justify-between gap-1.5 tnum">
           <div className="flex items-baseline gap-1 min-w-0 truncate">
             {isFree ? (
-              <span className="text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                 ¥0 免费
               </span>
             ) : item.monthlyCny != null ? (
               <>
-                <span className="text-[11.5px] font-semibold text-rose-600 dark:text-rose-400">
+                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                   月估 {fmtMoney(item.monthlyCny)}
                 </span>
                 {cappedSav != null && (
-                  <span className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                     (省{cappedSav}%)
                   </span>
                 )}
               </>
             ) : (
-              <span className="text-[11px] text-slate-400">{item.modelCount} 款模型</span>
+              <span className="text-[10.5px] text-slate-400">{item.modelCount} 款模型</span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="whitespace-nowrap text-[10.5px] text-slate-500 dark:text-slate-400">
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
               <span
                 className={
                   item.uptime30d != null && item.uptime30d >= 95
@@ -557,9 +533,9 @@ export function HomeShowcaseDeck({
               }}
               title={`小窗打开 ${item.name || item.domain}`}
               aria-label={`小窗打开 ${item.name || item.domain}`}
-              className="inline-flex h-5 w-5 items-center justify-center rounded bg-blue-50/90 text-blue-600 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
+              className="inline-flex h-4 w-4 items-center justify-center rounded bg-blue-50/90 text-blue-600 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
             >
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-2.5 w-2.5" />
             </button>
           </div>
         </div>
@@ -567,8 +543,91 @@ export function HomeShowcaseDeck({
     );
   };
 
+  if (collapsed) {
+    return (
+      <section
+        aria-label="精选推荐与实时高稳滚动"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/95 px-3 py-1 text-[11.5px] shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+            <Sparkles className="h-3 w-3 text-blue-500" />
+            <span>精选自营</span>
+          </span>
+          {heroAds.map((slot) => {
+            const { href: normalizedHref, external } = normalizeAdHref(slot.targetUrl);
+            const href = external
+              ? buildSelfOpUrl(normalizedHref, "hero_spotlight_collapsed", {
+                  content: slot.stationDomain || undefined,
+                })
+              : normalizedHref;
+            const shortName = slot.stationDomain || slot.title.split("·")[0]?.trim() || slot.title;
+            return external ? (
+              <a
+                key={slot.id}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+              >
+                <span>{shortName}</span>
+                <ArrowUpRight className="h-3 w-3 text-slate-400" />
+              </a>
+            ) : (
+              <Link
+                key={slot.id}
+                href={href}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+              >
+                <span>{shortName}</span>
+                <ArrowUpRight className="h-3 w-3 text-slate-400" />
+              </Link>
+            );
+          })}
+          {marqueeItems.length > 0 && (
+            <span className="hidden sm:inline text-slate-400 tnum">
+              · {marqueeItems.length} 家高稳候选
+            </span>
+          )}
+          <Link
+            href="/changes"
+            className="hidden md:inline-flex items-center gap-1 font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+          >
+            <TrendingDown className="h-3 w-3" />
+            <span>调价异动 ↗</span>
+          </Link>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleOpenTop4}
+            disabled={marqueeItems.length === 0}
+            title="一键在站内四分屏同时打开前 4 家高稳站点试水"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
+          >
+            <LayoutGrid className="h-3 w-3 shrink-0" />
+            <span>4窗试水</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleCollapsed(false)}
+            aria-expanded={false}
+            className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            <span>展开精选</span>
+            <ChevronDown className="h-3 w-3" />
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="space-y-2.5" aria-label="精选推荐与实时高稳滚动">
+    <section
+      aria-label="精选推荐与实时高稳滚动"
+      className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900"
+    >
       <style>{`
         @keyframes rp-marquee-scroll {
           0% { transform: translateX(0); }
@@ -587,146 +646,157 @@ export function HomeShowcaseDeck({
         }
       `}</style>
 
-      {/* Layer 1: 2 Spotlight Slots + 1 Live Price-Drop Card */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {heroAds.map((slot) => (
-          <SpotlightAdCard key={slot.id} slot={slot} />
-        ))}
-        <LiveDealsCard deals={recentDeals ?? []} isLoading={isLoading} />
-      </div>
-
-      {/* Calm Value-Driven Navigation Strip (replaces aggressive ad-sales teasers) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/75 bg-slate-50/75 px-3 py-1.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
-        <span className="text-slate-500 dark:text-slate-400">
-          全站比价免登录自由浏览 · 自营与第三方共享同一套排序标尺
-        </span>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/community"
-            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
-          >
-            <span>实测广场</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" />
-          </Link>
-          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-            ·
-          </span>
-          <Link
-            href="/api"
-            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
-          >
-            <span>自营 API</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" />
-          </Link>
-          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-            ·
-          </span>
-          <Link
-            href="/business"
-            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-indigo-600 transition-colors hover:underline dark:text-indigo-400"
-          >
-            <span>企业采购与开票</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" />
-          </Link>
+      <div className="flex flex-col divide-y divide-slate-100 lg:flex-row lg:items-stretch lg:divide-y-0 lg:divide-x dark:divide-slate-800">
+        {/* Left: Compact Rotating Self-Op / Sponsor Spotlight (~280px) */}
+        <div className="lg:w-[276px] xl:w-[296px] shrink-0">
+          <CompactSpotlightSlot
+            slot={activeAd}
+            total={heroAds.length}
+            index={adIndex % Math.max(1, heroAds.length)}
+            onSelectIndex={setAdIndex}
+          />
         </div>
-      </div>
 
-      {/* Layer 2: Smooth Infinite Rolling Multi-Station Marquee (~88px total) */}
-      <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Compact 24px Header */}
-        <div className="flex h-6 items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span
-                className={`absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 ${
-                  paused ? "" : "animate-ping"
-                }`}
-              />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-            </span>
-            <span className="whitespace-nowrap text-[12px] font-semibold text-slate-800 dark:text-slate-100">
-              实时高稳精选滚动
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1 truncate rounded bg-blue-50 px-1.5 py-[1px] text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              <Sparkles className="h-2.5 w-2.5 shrink-0" />
-              <span className="truncate max-w-[160px]">{modelDisplayName}</span>
-            </span>
-            {marqueeItems.length > 0 && (
-              <span className="hidden md:inline text-[11px] text-slate-400 tnum">
-                {marqueeItems.length} 家高稳候选 · 悬停暂停
+        {/* Right: Single-Row Header + Compact 44px Live Scrolling Marquee */}
+        <div className="min-w-0 flex-1 px-3 py-1.5 flex flex-col justify-between overflow-hidden">
+          <div className="flex h-5 items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span
+                  className={`absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 ${
+                    paused ? "" : "animate-ping"
+                  }`}
+                />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
               </span>
+              <span className="whitespace-nowrap text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                高稳精选滚动
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 truncate rounded bg-blue-50 px-1.5 py-[1px] text-[10.5px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate max-w-[140px]">{modelDisplayName}</span>
+              </span>
+              {marqueeItems.length > 0 && (
+                <span className="hidden md:inline text-[10.5px] text-slate-400 tnum">
+                  {marqueeItems.length} 家
+                </span>
+              )}
+              {leadDeal ? (
+                <Link
+                  href="/changes"
+                  title="查看全网调价异动"
+                  className="hidden xl:inline-flex items-center gap-1 truncate rounded bg-emerald-50/85 px-1.5 py-[1px] text-[10.5px] font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300"
+                >
+                  <TrendingDown className="h-2.5 w-2.5 shrink-0" />
+                  <span className="truncate max-w-[160px]">
+                    {leadDeal.stationName || leadDeal.stationDomain} · {leadDeal.modelName || leadDeal.modelSlug}
+                  </span>
+                  {leadDealPct != null && (
+                    <span className="font-semibold tnum">
+                      {leadDealPct < 0 ? `${leadDealPct}%` : `-${Math.abs(leadDealPct)}%`}
+                    </span>
+                  )}
+                </Link>
+              ) : (
+                <Link
+                  href="/changes"
+                  className="hidden xl:inline-flex items-center gap-0.5 text-[10.5px] font-medium text-slate-400 hover:text-blue-600 dark:hover:text-blue-400"
+                >
+                  <TrendingDown className="h-2.5 w-2.5" />
+                  <span>调价监控 ↗</span>
+                </Link>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPaused((p) => !p)}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-200/85 bg-slate-50/80 px-1.5 py-[2px] text-[10.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                aria-pressed={paused}
+              >
+                {paused ? (
+                  <>
+                    <Play className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>继续</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-2.5 w-2.5 text-slate-500 dark:text-slate-400" />
+                    <span>暂停</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenTop4}
+                disabled={marqueeItems.length === 0}
+                title="一键在站内四分屏同时打开前 4 家高稳站点试水"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800 dark:hover:bg-blue-600 dark:hover:text-white"
+              >
+                <LayoutGrid className="h-2.5 w-2.5 shrink-0" />
+                <span>4窗试水</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleCollapsed(true)}
+                aria-expanded
+                title="收起精选横幅，首屏展示更多对比行"
+                className="inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-slate-200/85 bg-white px-1.5 py-[2px] text-[10.5px] font-medium text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+              >
+                <span>收起</span>
+                <ChevronUp className="h-2.5 w-2.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="rp-marquee-viewport group relative mt-1 overflow-hidden">
+            <div
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-white to-transparent dark:from-slate-900"
+              aria-hidden="true"
+            />
+            <div
+              className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-white to-transparent dark:from-slate-900"
+              aria-hidden="true"
+            />
+
+            {marqueeItems.length > 0 || !isLoading ? (
+              marqueeItems.length > 0 ? (
+                <div
+                  className="rp-marquee-track flex w-max items-center group-hover:[animation-play-state:paused]"
+                  style={{
+                    animation: `rp-marquee-scroll ${durationSec}s linear infinite`,
+                    animationPlayState: paused ? "paused" : undefined,
+                  }}
+                >
+                  <div className="flex shrink-0 items-center gap-2 pr-2">
+                    {marqueeItems.map((item) => renderMarqueeCard(item, "a"))}
+                  </div>
+                  <div className="rp-marquee-dup flex shrink-0 items-center gap-2 pr-2" aria-hidden="true">
+                    {marqueeItems.map((item) => renderMarqueeCard(item, "b"))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex h-[44px] items-center justify-between px-2 text-[11px] text-slate-400">
+                  <span>当前筛选下暂无高稳候选，可前往调价监控或放宽筛选</span>
+                  <Link href="/changes" className="text-blue-600 hover:underline dark:text-blue-400">
+                    调价监控 ↗
+                  </Link>
+                </div>
+              )
+            ) : (
+              <div className="flex items-center gap-2 overflow-hidden animate-pulse">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-[44px] w-[220px] shrink-0 rounded-lg border border-slate-200/70 bg-slate-100/70 dark:border-slate-800 dark:bg-slate-800/50"
+                  />
+                ))}
+              </div>
             )}
           </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPaused((p) => !p)}
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800"
-              aria-pressed={paused}
-            >
-              {paused ? (
-                <>
-                  <Play className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                  <span>继续滚动</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="h-3 w-3 text-slate-500 dark:text-slate-400" />
-                  <span>暂停滚动</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenTop4}
-              disabled={marqueeItems.length === 0}
-              title="一键在站内四分屏同时打开前 4 家高稳站点试水"
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800 dark:hover:bg-blue-600 dark:hover:text-white"
-            >
-              <LayoutGrid className="h-3 w-3 shrink-0" />
-              <span>4 窗同屏试水</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Seamless Infinite Scrolling Track */}
-        <div className="rp-marquee-viewport group relative mt-1 overflow-hidden py-0.5">
-          <div
-            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-5 bg-gradient-to-r from-white to-transparent dark:from-slate-900"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-5 bg-gradient-to-l from-white to-transparent dark:from-slate-900"
-            aria-hidden="true"
-          />
-
-          {marqueeItems.length > 0 ? (
-            <div
-              className="rp-marquee-track flex w-max items-center group-hover:[animation-play-state:paused]"
-              style={{
-                animation: `rp-marquee-scroll ${durationSec}s linear infinite`,
-                animationPlayState: paused ? "paused" : undefined,
-              }}
-            >
-              <div className="flex shrink-0 items-center gap-2.5 pr-2.5">
-                {marqueeItems.map((item) => renderMarqueeCard(item, "a"))}
-              </div>
-              <div className="rp-marquee-dup flex shrink-0 items-center gap-2.5 pr-2.5" aria-hidden="true">
-                {marqueeItems.map((item) => renderMarqueeCard(item, "b"))}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2.5 overflow-hidden animate-pulse">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-[64px] w-[236px] shrink-0 rounded-lg border border-slate-200/70 bg-slate-100/70 dark:border-slate-800 dark:bg-slate-800/50"
-                />
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </section>
