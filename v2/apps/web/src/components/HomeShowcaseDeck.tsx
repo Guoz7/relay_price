@@ -15,6 +15,7 @@ import {
 import {
   fmtMoney,
   formatRelativeTime,
+  MEMBERSHIP_PLAN,
   stationMonogram,
   type MarketResponse,
   type MarketRow,
@@ -607,17 +608,17 @@ export function HomeShowcaseDeck({
             href="/membership"
             className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
           >
-            <span>¥199/年 省心会员（算回本账）</span>
+            <span>{MEMBERSHIP_PLAN.price} 会员</span>
             <ArrowUpRight className="h-3 w-3 shrink-0" />
           </Link>
           <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
             ·
           </span>
           <Link
-            href="/sla"
+            href="/business"
             className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-indigo-600 transition-colors hover:underline dark:text-indigo-400"
           >
-            <span>1–20 人研发团队统一开票</span>
+            <span>企业采购与开票</span>
             <ArrowUpRight className="h-3 w-3 shrink-0" />
           </Link>
         </div>

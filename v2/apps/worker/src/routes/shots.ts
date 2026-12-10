@@ -18,7 +18,7 @@ export const MAX_ADMIN_SHOT_BYTES = 460_800; // 450 KB hard cap
 export const MIN_ADMIN_SHOT_BYTES = 12;
 export const DAILY_KV_WRITE_QUOTA_LIMIT = 800;
 export const COVERAGE_DISCLAIMER =
-  "未登录公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照作为 Pro 附加存档权益，仅供比较参考。";
+  "未登录公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照作为会员存档权益，仅供比较参考。";
 
 const SHOT_OBJECT_KEY_RE = /^[a-z0-9._/-]+\.(webp|png|jpg|jpeg)$/;
 const KV_SHOT_ID_RE = /^shot_[a-f0-9]{12,32}$/;

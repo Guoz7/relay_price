@@ -36,6 +36,7 @@ import {
   formatRelativeTime,
   getSelfOperatedProfile,
   isSelfOperatedDomain,
+  MEMBERSHIP_PLAN,
   PRICE_ZONE_META,
   SELF_OPERATED_PROFILES,
   stationMonogram,
@@ -1672,8 +1673,8 @@ export function SiteDetailPage() {
               <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
                 算法透明与零加权声明 →
               </Link>
-              <Link href="/sla" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
-                团队统一账单与开票说明 →
+              <Link href="/business" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+                企业采购：统一账单与开票说明 →
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1839,13 +1840,13 @@ export function SiteDetailPage() {
         {!historyQ.data?.entitlement?.isSubscriber && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
             <span className="text-slate-500 dark:text-slate-400">
-              重度开发者长期防暗涨/掉线：90 天历史走势、快照存档与 Vault 自动盯梢
+              90 天公开走势对所有人免费；多站并用想要 Vault 全量盯梢预警与历史快照存档？
             </span>
             <Link
-              href="/membership"
+              href={MEMBERSHIP_PLAN.route}
               className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
             >
-              ¥199/年 省心会员解锁 90 天走势与自动盯梢 →
+              {MEMBERSHIP_PLAN.name} {MEMBERSHIP_PLAN.price}：Vault 全量盯梢与快照存档 →
             </Link>
           </div>
         )}
@@ -2505,13 +2506,13 @@ export function SiteDetailPage() {
                 {!historyQ.data.entitlement?.isSubscriber && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/55 px-4 py-2.5 text-xs dark:border-blue-900/60 dark:bg-blue-950/25">
                     <span className="text-slate-700 dark:text-slate-200">
-                      需要追踪 90 天历史价格走势、长期防暗涨与 Vault 自动盯梢？（月耗 ¥200 以下轻量用户免费版即可）
+                      下方 90 天走势免费公开；想让 Vault 里的多个站点被全量盯梢、暗涨/掉线预警与 Webhook 推送，并留存历史快照？
                     </span>
                     <Link
-                      href="/membership"
+                      href={MEMBERSHIP_PLAN.route}
                       className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
                     >
-                      ¥199/年 省心会员解锁 90 天走势与自动盯梢 →
+                      {MEMBERSHIP_PLAN.name} {MEMBERSHIP_PLAN.price}：Vault 全量盯梢与快照存档 →
                     </Link>
                   </div>
                 )}
@@ -3030,10 +3031,10 @@ export function SiteDetailPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
-              href="/sla"
+              href="/business"
               className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
             >
-              测算团队账单与开票方案 →
+              企业采购：测算账单与开票方案 →
             </Link>
             <button
               type="button"

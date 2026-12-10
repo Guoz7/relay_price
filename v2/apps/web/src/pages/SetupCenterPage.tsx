@@ -482,7 +482,7 @@ export function SetupCenterPage() {
 
     const summaryParts: string[] = [];
     if (qMode === "onekey" || isAgentiedUrl || isOdysUrl) {
-      summaryParts.push(isOdysUrl ? "One-Key 备线 (Odys)" : "RelayPrice One-Key");
+      summaryParts.push(isOdysUrl ? "自营 API 备线 (Odys)" : "RelayPrice 自营 API");
     } else if (qName) {
       summaryParts.push(qName);
     } else if (qBaseUrl) {
@@ -529,7 +529,7 @@ export function SetupCenterPage() {
 
   const providerDisplayName = useMemo(() => {
     if (mode === "onekey") {
-      return oneKeyRouteId === "odys" ? "Odys API (One-Key Backup)" : "Agentied API (One-Key)";
+      return oneKeyRouteId === "odys" ? "Odys API (自营 API 备线)" : "Agentied API (自营 API)";
     }
     if (stationName.trim()) return stationName.trim();
     if (!urlInfo.isPlaceholder) {
@@ -839,7 +839,7 @@ export function SetupCenterPage() {
             <p className="max-w-3xl text-[13.5px] leading-relaxed text-slate-600 dark:text-slate-300">
               一站生成 <strong className="font-semibold text-slate-900 dark:text-white">Claude Code、Cherry Studio、Cursor、Cline / Roo Code、Codex CLI、OpenClaw / OpenAI SDK</strong> 的实测可用配置。自动处理末尾{" "}
               <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">/v1</code>{" "}
-              规则与第三方站原始模型名（<code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">rawModelName</code>），支持全网任意第三方中转站与 RelayPrice One-Key。
+              规则与第三方站原始模型名（<code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">rawModelName</code>），支持全网任意第三方中转站与 RelayPrice 自营 API。
             </p>
           </div>
 
@@ -910,7 +910,7 @@ export function SetupCenterPage() {
             </h2>
           </div>
           <span className="text-[12px] text-slate-500 dark:text-slate-400">
-            第三方中转站与 One-Key 权重对等，随时切换
+            第三方中转站与 自营 API 权重对等，随时切换
           </span>
         </div>
 
@@ -951,7 +951,7 @@ export function SetupCenterPage() {
             <div className="flex w-full flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-900 dark:text-white">
                 <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                模式 B：使用 RelayPrice One-Key
+                模式 B：使用 RelayPrice 自营 API
               </span>
               <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
                 底层复用 Agentied 1:1 透明底座
@@ -1132,7 +1132,7 @@ export function SetupCenterPage() {
             </div>
           </div>
         ) : (
-          /* Mode B: RelayPrice One-Key (Agentied 1:1 Transparent Base + Odys Backup Toggle) */
+          /* Mode B: RelayPrice 自营 API (Agentied 1:1 Transparent Base + Odys Backup Toggle) */
           <div className="mt-4 space-y-4 rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-emerald-900 dark:text-emerald-200">
@@ -1181,11 +1181,11 @@ export function SetupCenterPage() {
               })}
             </div>
 
-            {/* Model + Local Key inputs for One-Key Mode */}
+            {/* Model + Local Key inputs for 自营 API Mode */}
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
               <div className="min-w-0">
                 <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-200">
-                  目标模型 ID（One-Key 标准调用名）
+                  目标模型 ID（自营 API 标准调用名）
                 </label>
                 <input
                   type="text"
@@ -1199,7 +1199,7 @@ export function SetupCenterPage() {
                 />
                 {looksNamespacedAlias && (
                   <p className="mt-1.5 text-[11.5px] text-amber-700 dark:text-amber-300">
-                    检测到第三方厂商前缀（/ 或 :）；One-Key 标准模型名无需前缀，可直接点下方快选芯片切换。
+                    检测到第三方厂商前缀（/ 或 :）；自营 API 标准模型名无需前缀，可直接点下方快选芯片切换。
                   </p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1230,7 +1230,7 @@ export function SetupCenterPage() {
                 <label className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                   <span className="inline-flex items-center gap-1">
                     <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-                    你的 One-Key API Key（选填）
+                    你的 自营 API API Key（选填）
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                     <ShieldCheck className="h-3 w-3 shrink-0" />
@@ -1266,11 +1266,11 @@ export function SetupCenterPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/70 pt-3 dark:border-emerald-900/60">
               <div className="flex flex-wrap items-center gap-2">
                 <Link
-                  href="/one-key"
+                  href="/api"
                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-emerald-700"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  查看 One-Key 透明价与架构
+                  查看 自营 API 透明价与架构
                 </Link>
                 <a
                   href={activeOneKeyOutboundUrl}
@@ -1966,22 +1966,22 @@ export function SetupCenterPage() {
               不想逐站注册、各充 ¥10 反复换 Key？
             </div>
             <p className="text-[12.5px] text-slate-600 dark:text-slate-400">
-              RelayPrice One-Key 底层复用 Agentied 1:1 透明底座 + Odys 备线，一把 Key 跑全模型；1–20 人团队另支持统一账单与增值税专票。
+              RelayPrice 自营 API 底层复用 Agentied 1:1 透明底座 + Odys 备线，一把 Key 跑全模型；1–20 人团队另支持统一账单与增值税专票。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/one-key"
+              href="/api"
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-emerald-700"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              了解 RelayPrice One-Key
+              了解 RelayPrice 自营 API
             </Link>
             <Link
-              href="/sla"
+              href="/business"
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
             >
-              团队统一账单与开票
+              企业采购：统一账单与开票
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>

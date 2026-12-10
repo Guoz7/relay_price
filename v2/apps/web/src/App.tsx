@@ -1,10 +1,11 @@
-import { Route, Switch } from "wouter";
+import { Redirect, Route, Switch, useSearch } from "wouter";
 import { BusinessInquiryModal } from "./components/BusinessInquiryModal";
 import { ClientConfigModal } from "./components/ClientConfigModal";
 import { Layout } from "./components/Layout";
 import { AboutPage } from "./pages/AboutPage";
 import { AdminDataPage } from "./pages/AdminDataPage";
 import { AdvertisePage } from "./pages/AdvertisePage";
+import { BusinessPage } from "./pages/BusinessPage";
 import { ComparePage } from "./pages/ComparePage";
 import { GovernancePage } from "./pages/GovernancePage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
@@ -13,14 +14,19 @@ import { MembershipPage } from "./pages/MembershipPage";
 import { MerchantPage } from "./pages/MerchantPage";
 import { ModelDetailPage } from "./pages/ModelDetailPage";
 import { ModelsCatalogPage } from "./pages/ModelsCatalogPage";
-import { OneKeyPage } from "./pages/OneKeyPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
+import { SelfApiPage } from "./pages/SelfApiPage";
 import { SetupCenterPage } from "./pages/SetupCenterPage";
 import { SignalsPage } from "./pages/SignalsPage";
 import { SiteDetailPage } from "./pages/SiteDetailPage";
-import { SlaPage } from "./pages/SlaPage";
 import { SubmitPage } from "./pages/SubmitPage";
 import { VerifyVaultPage } from "./pages/VerifyVaultPage";
+
+/** 旧地址 301 式前端跳转：保留查询串（wouter 的 useSearch 不含前导 "?"）。 */
+function LegacyRedirect({ to }: { to: string }) {
+  const search = useSearch();
+  return <Redirect to={search ? `${to}?${search}` : to} replace />;
+}
 
 export function App() {
   return (
@@ -35,8 +41,10 @@ export function App() {
         <Route path="/setup/" component={SetupCenterPage} />
         <Route path="/playground" component={PlaygroundPage} />
         <Route path="/playground/" component={PlaygroundPage} />
-        <Route path="/one-key" component={OneKeyPage} />
-        <Route path="/one-key/" component={OneKeyPage} />
+        <Route path="/api" component={SelfApiPage} />
+        <Route path="/api/" component={SelfApiPage} />
+        <Route path="/one-key">{() => <LegacyRedirect to="/api" />}</Route>
+        <Route path="/one-key/">{() => <LegacyRedirect to="/api" />}</Route>
         <Route path="/s/:domain" component={SiteDetailPage} />
         <Route path="/site/:domain" component={SiteDetailPage} />
         <Route path="/site/:domain/" component={SiteDetailPage} />
@@ -60,8 +68,10 @@ export function App() {
         <Route path="/about/" component={AboutPage} />
         <Route path="/governance" component={GovernancePage} />
         <Route path="/governance/" component={GovernancePage} />
-        <Route path="/sla" component={SlaPage} />
-        <Route path="/sla/" component={SlaPage} />
+        <Route path="/business" component={BusinessPage} />
+        <Route path="/business/" component={BusinessPage} />
+        <Route path="/sla">{() => <LegacyRedirect to="/business" />}</Route>
+        <Route path="/sla/">{() => <LegacyRedirect to="/business" />}</Route>
         <Route path="/advertise" component={AdvertisePage} />
         <Route path="/advertise/" component={AdvertisePage} />
         <Route path="/admin" component={AdminDataPage} />

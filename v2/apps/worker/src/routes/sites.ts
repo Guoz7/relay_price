@@ -640,15 +640,10 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
   });
 });
 
-const ANON_PRICE_DAYS_LIMIT = 7;
-const FREE_PRICE_DAYS_LIMIT = 30;
-const PRO_PRICE_DAYS_LIMIT = 90;
-const ANON_HEALTH_DAYS_LIMIT = 7;
-const FREE_HEALTH_DAYS_LIMIT = 30;
-const PRO_HEALTH_DAYS_LIMIT = 30;
-const ANON_VERIF_LIMIT = 1;
-const FREE_VERIF_LIMIT = 3;
-const PRO_VERIF_LIMIT = 20;
+// Public history windows: identical for anon / free / member (no tier-based slicing).
+const PUBLIC_PRICE_DAYS = 90;
+const PUBLIC_HEALTH_DAYS = 30;
+const PUBLIC_VERIF_LIMIT = 20;
 
 type HistoryTier = "anon" | "free" | "pro";
 
@@ -703,7 +698,7 @@ function synthesizeHealthSeriesFromSnapshot(
   fallbackIso?: string,
 ): HistoryHealthPoint[] {
   if (!st) return [];
-  const tail = (st.hbStrip || "").trim().slice(-PRO_HEALTH_DAYS_LIMIT);
+  const tail = (st.hbStrip || "").trim().slice(-PUBLIC_HEALTH_DAYS);
   if (!tail) return [];
 
   const parsedAnchor =
@@ -793,31 +788,17 @@ function applyHistoryEntitlement(
   entitlement: HistoryEntitlement;
 } {
   const isSubscriber = tier === "pro";
-  const priceDaysLimit =
-    tier === "pro" ? PRO_PRICE_DAYS_LIMIT : tier === "free" ? FREE_PRICE_DAYS_LIMIT : ANON_PRICE_DAYS_LIMIT;
-  const healthDaysLimit =
-    tier === "pro" ? PRO_HEALTH_DAYS_LIMIT : tier === "free" ? FREE_HEALTH_DAYS_LIMIT : ANON_HEALTH_DAYS_LIMIT;
-  const verifLimit =
-    tier === "pro" ? PRO_VERIF_LIMIT : tier === "free" ? FREE_VERIF_LIMIT : ANON_VERIF_LIMIT;
 
-  let hiddenPricePoints = 0;
   const priceSeries = raw.priceSeries.map((series) => {
     const sorted = [...series.points].sort((a, b) => a.day.localeCompare(b.day));
-    const sliced = sorted.slice(-priceDaysLimit);
-    const proVisible = Math.min(sorted.length, PRO_PRICE_DAYS_LIMIT);
-    hiddenPricePoints += isSubscriber ? 0 : Math.max(0, proVisible - sliced.length);
-    return { ...series, points: sliced };
+    return { ...series, points: sorted.slice(-PUBLIC_PRICE_DAYS) };
   });
 
   const sortedHealth = [...raw.healthSeries].sort((a, b) => a.day.localeCompare(b.day));
-  const healthSeries = sortedHealth.slice(-healthDaysLimit);
-  const proVisibleHealth = Math.min(sortedHealth.length, PRO_HEALTH_DAYS_LIMIT);
-  const hiddenHealthDays = isSubscriber ? 0 : Math.max(0, proVisibleHealth - healthSeries.length);
+  const healthSeries = sortedHealth.slice(-PUBLIC_HEALTH_DAYS);
 
   const sortedVerifs = [...raw.verifications].sort((a, b) => b.verifiedAt.localeCompare(a.verifiedAt));
-  const verifications = sortedVerifs.slice(0, verifLimit);
-  const proVisibleVerifs = Math.min(sortedVerifs.length, PRO_VERIF_LIMIT);
-  const hiddenVerifications = isSubscriber ? 0 : Math.max(0, proVisibleVerifs - verifications.length);
+  const verifications = sortedVerifs.slice(0, PUBLIC_VERIF_LIMIT);
 
   return {
     priceSeries,
@@ -826,12 +807,12 @@ function applyHistoryEntitlement(
     entitlement: {
       tier,
       isSubscriber,
-      priceDaysLimit,
-      healthDaysLimit,
-      verifLimit,
-      hiddenPricePoints,
-      hiddenHealthDays,
-      hiddenVerifications,
+      priceDaysLimit: PUBLIC_PRICE_DAYS,
+      healthDaysLimit: PUBLIC_HEALTH_DAYS,
+      verifLimit: PUBLIC_VERIF_LIMIT,
+      hiddenPricePoints: 0,
+      hiddenHealthDays: 0,
+      hiddenVerifications: 0,
     },
   };
 }

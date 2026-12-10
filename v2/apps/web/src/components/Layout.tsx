@@ -1,85 +1,19 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import {
-  ArrowRight,
-  Camera,
-  Cloud,
-  Database,
-  Lock,
-  Menu,
-  Moon,
-  Scale,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Sun,
-  Terminal,
-  TrendingDown,
-  User,
-  X,
-  Zap,
-} from "lucide-react";
+import { ArrowRight, Camera, Menu, Moon, Scale, Search, Sun, X } from "lucide-react";
+import { FOOTER_LINKS, MOBILE_EXTRA_LINKS, PRIMARY_NAV } from "../lib/nav";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
+import { AccountMenu } from "./AccountMenu";
 import { AuthModal } from "./AuthModal";
 import { CommandSearch } from "./CommandSearch";
 import { KeyTesterDrawer } from "./KeyTesterDrawer";
 import { MiniBrowserModal } from "./MiniBrowserModal";
 import { RealShowcaseModal } from "./RealShowcaseModal";
 
-const NAV_ITEMS = [
-  {
-    href: "/",
-    label: "选好站",
-    isActive: (loc: string) => loc === "/" || loc.startsWith("/stations"),
-  },
-  {
-    href: "/playground",
-    label: "实测沙盒",
-    isActive: (loc: string) => loc.startsWith("/playground"),
-  },
-  {
-    href: "/setup",
-    label: "10秒配置",
-    isActive: (loc: string) => loc.startsWith("/setup"),
-  },
-  {
-    href: "/one-key",
-    label: "One-Key",
-    isActive: (loc: string) => loc.startsWith("/one-key"),
-  },
-  {
-    href: "/models",
-    label: "全模型库",
-    isActive: (loc: string) => loc.startsWith("/models") || loc.startsWith("/model/"),
-  },
-  {
-    href: "/sla",
-    label: "团队开票",
-    isActive: (loc: string) => loc.startsWith("/sla"),
-  },
-  {
-    href: "/verify",
-    label: "我的 Key",
-    isActive: (loc: string) => loc.startsWith("/verify"),
-  },
-];
-
-const MOBILE_MORE_LINKS = [
-  { href: "/trust", label: "避坑红黑榜" },
-  { href: "/changes", label: "调价监控" },
-  { href: "/stations", label: "三旗舰横评" },
-  { href: "/membership", label: "¥199/年 省心会员" },
-  { href: "/governance", label: "治理与透明度" },
-  { href: "/merchant", label: "商家认领" },
-  { href: "/advertise", label: "认证与合作" },
-  { href: "/submit", label: "提交收录 / 纠错" },
-  { href: "/about", label: "评分方法" },
-];
-
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { compare, vault, authUser, authUnlocked, syncStatus } = useAppStore();
+  const { compare } = useAppStore();
   const [dark, setDark] = useState(isDarkTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -122,25 +56,21 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
             </Link>
 
-            <nav className="hidden lg:flex flex-nowrap items-center gap-0.5 xl:gap-1 shrink-0">
-              {NAV_ITEMS.map((item) => {
+            <nav aria-label="主导航" className="hidden lg:flex flex-nowrap items-center gap-0.5 xl:gap-1 shrink-0">
+              {PRIMARY_NAV.map((item) => {
                 const active = item.isActive(location);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2 xl:px-2.5 py-1.5 text-[12.5px] xl:text-[13.5px] font-medium transition-colors ${
+                    aria-current={active ? "page" : undefined}
+                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2.5 xl:px-3 py-1.5 text-[13px] xl:text-[13.5px] font-medium transition-colors ${
                       active
                         ? "bg-slate-100/90 text-blue-600 dark:bg-slate-800/90 dark:text-blue-400"
                         : "text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60"
                     }`}
                   >
                     {item.label}
-                    {item.href === "/verify" && vault.length > 0 && (
-                      <span className="ml-1.5 rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 tnum dark:bg-blue-950 dark:text-blue-300">
-                        {vault.length}
-                      </span>
-                    )}
                   </Link>
                 );
               })}
@@ -160,43 +90,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </kbd>
             </button>
 
-            <button
-              type="button"
-              onClick={() => appStore.setAuthModalOpen(true)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
-                authUser && authUnlocked
-                  ? "border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : authUser && !authUnlocked
-                    ? "border-amber-200 bg-amber-50/80 text-amber-800 hover:bg-amber-100/80 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                    : "border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              }`}
-              title={
-                authUser
-                  ? authUnlocked
-                    ? `已云端加密同步 (${syncStatus === "syncing" ? "同步中" : `v${authUser.vaultVersion}`})`
-                    : "点击输入密码解锁云端加密档案"
-                  : "登录或注册，云端端到端加密管理自己用过的站点、账号与 Key"
-              }
-            >
-              {authUser ? (
-                authUnlocked ? (
-                  <>
-                    <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span className="max-w-[96px] truncate">{authUser.displayName}</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                    <span className="hidden sm:inline whitespace-nowrap">解锁同步</span>
-                  </>
-                )
-              ) : (
-                <>
-                  <User className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                  <span className="whitespace-nowrap">登录管理</span>
-                </>
-              )}
-            </button>
+            <AccountMenu />
 
             <button
               type="button"
@@ -221,26 +115,21 @@ export function Layout({ children }: { children: ReactNode }) {
 
         {/* Compact single-row horizontal scroll nav for <1024px */}
         <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-2 dark:border-slate-900">
-          {NAV_ITEMS.map((item) => {
+          {PRIMARY_NAV.map((item) => {
             const active = item.isActive(location);
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-[13px] font-medium ${
                   active ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300" : "text-slate-600 dark:text-slate-300"
                 }`}
               >
                 {item.label}
-                {item.href === "/verify" && vault.length > 0 && (
-                  <span className="ml-1.5 rounded-full bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 tnum dark:bg-blue-950 dark:text-blue-300">
-                    {vault.length}
-                  </span>
-                )}
               </Link>
             );
-          })}
-        </div>
+          })}        </div>
 
         {/* Full Mobile Drawer for <1024px (includes primary + governance/trust/merchant/about links) */}
         {mobileMenuOpen && (
@@ -249,7 +138,7 @@ export function Layout({ children }: { children: ReactNode }) {
               核心入口
             </div>
             <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {NAV_ITEMS.map((item) => {
+              {PRIMARY_NAV.map((item) => {
                 const active = item.isActive(location);
                 return (
                   <Link
@@ -263,21 +152,15 @@ export function Layout({ children }: { children: ReactNode }) {
                     }`}
                   >
                     <span>{item.label}</span>
-                    {item.href === "/verify" && vault.length > 0 && (
-                      <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 tnum dark:bg-blue-950 dark:text-blue-300">
-                        {vault.length}
-                      </span>
-                    )}
                   </Link>
                 );
-              })}
-            </div>
+              })}            </div>
 
             <div className="mt-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              治理 · 信任 · 合作与工具
+              选站视图 · 工具 · 治理与合作
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {MOBILE_MORE_LINKS.map((item) => (
+              {MOBILE_EXTRA_LINKS.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -310,54 +193,17 @@ export function Layout({ children }: { children: ReactNode }) {
             </span>
             <span>价格按公开接口定时自动更新 · 充值前建议先 0 元或小额试跑</span>
           </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <Link href="/playground" className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
-              <Zap className="h-3.5 w-3.5" /> 实测沙盒
-            </Link>
-            <Link href="/setup" className="inline-flex items-center gap-1 whitespace-nowrap hover:text-blue-600">
-              <Terminal className="h-3.5 w-3.5" /> 10秒配置
-            </Link>
-            <Link href="/one-key" className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-indigo-600 hover:underline dark:text-indigo-400">
-              <Sparkles className="h-3.5 w-3.5" /> One-Key
-            </Link>
-            <Link href="/stations" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
-              <Scale className="h-4 w-4" /> 三旗舰横评
-            </Link>
-            <Link href="/trust" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
-              <ShieldCheck className="h-4 w-4" /> 避坑红黑榜
-            </Link>
-            <Link href="/changes" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
-              <TrendingDown className="h-4 w-4" /> 调价监控
-            </Link>
-            <Link href="/membership" className="whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
-              ¥199/年 会员
-            </Link>
-            <Link href="/sla" className="whitespace-nowrap font-medium text-indigo-600 hover:underline dark:text-indigo-400">
-              团队开票与自营
-            </Link>
-            <Link href="/governance" className="whitespace-nowrap hover:text-blue-600">
-              治理与透明度
-            </Link>
-            <Link href="/submit" className="whitespace-nowrap hover:text-blue-600">
-              提交收录 / 纠错
-            </Link>
-            <Link href="/merchant" className="whitespace-nowrap hover:text-blue-600">
-              商家认领
-            </Link>
-            <Link href="/advertise" className="whitespace-nowrap hover:text-blue-600">
-              认证与合作
-            </Link>
-            <Link href="/about" className="whitespace-nowrap hover:text-blue-600">
-              评分方法
-            </Link>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-400 transition-colors hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
-              title="站长与运维数据治理后台"
-            >
-              <Database className="h-3.5 w-3.5" /> 数据治理台
-            </Link>
-          </div>
+          <nav aria-label="页脚导航" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {FOOTER_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="whitespace-nowrap hover:text-blue-600 dark:hover:text-blue-400"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
         </div>
       </footer>
 

@@ -1,4 +1,4 @@
-import { fmtDiscountZh, fmtMoney } from "@relay/shared";
+import { MEMBERSHIP_PLAN, fmtDiscountZh, fmtMoney } from "@relay/shared";
 import type { Env } from "./env.js";
 import {
   createSessionCookieHeader,
@@ -265,16 +265,16 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     return {
       title: `10 秒客户端配置中心（Claude Code / Cursor / Cherry Studio） · ${siteName}`,
       description:
-        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与 RelayPrice One-Key。",
+        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与 RelayPrice 自营 API。",
       canonical: `${origin}/setup`,
     };
   }
-  if (path === "/one-key") {
+  if (path === "/api") {
     return {
-      title: `RelayPrice One-Key · 1:1 透明底座与高稳备线统一入口 · ${siteName}`,
+      title: `RelayPrice 自营 API · 1:1 透明底座与高稳备线统一入口 · ${siteName}`,
       description:
         "底层无缝复用 Agentied 1:1 人民币透明底座与 Odys 高稳备线：免逐站注册与分散充值，支持 10 秒客户端配置、统一账单与企业增值税专票对接，严守榜单零加权中立红线。",
-      canonical: `${origin}/one-key`,
+      canonical: `${origin}/api`,
     };
   }
   if (path === "/changes" || path === "/trust") {
@@ -292,20 +292,19 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       canonical: `${origin}/governance`,
     };
   }
-  if (path === "/sla") {
+  if (path === "/business") {
     return {
-      title: `平台自营服务说明与企业合规采购开票指南 · ${siteName}`,
+      title: `企业采购与合规开票 · 统一对公账单、增值税专票与专属排障 · ${siteName}`,
       description:
-        "Agentied API（1:1 人民币透明计费）与 Odys API 同源公开探活数据、企业对公采购签约与增值税发票对接说明。",
-      canonical: `${origin}/sla`,
+        "企业采购与合规开票：统一对公账单、增值税专票与专属排障，Agentied API（1:1 人民币透明计费）与 Odys API 同源公开探活数据，按书面采购方案核定。",
+      canonical: `${origin}/business`,
     };
   }
-  if (path === "/membership") {
+  if (path === MEMBERSHIP_PLAN.route) {
     return {
-      title: `¥199/年 省心会员 · 高稳专线与重度开发者算账指南 · ${siteName}`,
-      description:
-        "¥199/年（折合 ¥16.6/月）年度省心会员：高毛利模型封顶批发价、高峰高稳专线优先接入、Vault 自动盯梢防暗涨/掉线与 90 天走势快照存档，3 秒算清重度开发者回本账。",
-      canonical: `${origin}/membership`,
+      title: `${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name} · ${MEMBERSHIP_PLAN.tagline} · ${siteName}`,
+      description: `${MEMBERSHIP_PLAN.price}（${MEMBERSHIP_PLAN.monthlyEquiv}）${MEMBERSHIP_PLAN.billingCycle}${MEMBERSHIP_PLAN.name}：${MEMBERSHIP_PLAN.tagline}。`,
+      canonical: `${origin}${MEMBERSHIP_PLAN.route}`,
     };
   }
   if (path === "/submit") {
@@ -417,13 +416,13 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 避坑红黑榜与调价监控: ${origin}/trust`,
     `- 免注册多渠道实测沙盒: ${origin}/playground`,
     `- 10 秒客户端配置中心: ${origin}/setup`,
-    `- RelayPrice One-Key 统一入口: ${origin}/one-key`,
+    `- RelayPrice 自营 API 统一入口: ${origin}/api`,
     `- 一键测 Key 与实战舱: ${origin}/verify`,
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,
     `- 商家入驻认领与活动中心: ${origin}/merchant`,
-    `- ¥199/年 省心会员与回本测算: ${origin}/membership`,
-    `- 小团队统一账单与开票说明: ${origin}/sla`,
+    `- ${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name}（${MEMBERSHIP_PLAN.benefits.map((b) => b.title).join("、")}）: ${origin}${MEMBERSHIP_PLAN.route}`,
+    `- 企业采购与合规开票（对公账单、增值税专票、专属排障）: ${origin}/business`,
     `- 评分方法、三档认证与利益披露: ${origin}/about`,
     "",
   ].join("\n");
@@ -448,14 +447,14 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     { loc: "/compare", changefreq: "daily", priority: "0.7" },
     { loc: "/playground", changefreq: "daily", priority: "0.9" },
     { loc: "/setup", changefreq: "weekly", priority: "0.8" },
-    { loc: "/one-key", changefreq: "weekly", priority: "0.8" },
+    { loc: "/api", changefreq: "weekly", priority: "0.8" },
     { loc: "/verify", changefreq: "weekly", priority: "0.7" },
     { loc: "/submit", changefreq: "weekly", priority: "0.6" },
     { loc: "/advertise", changefreq: "weekly", priority: "0.7" },
     { loc: "/merchant", changefreq: "weekly", priority: "0.6" },
     { loc: "/governance", changefreq: "weekly", priority: "0.8" },
-    { loc: "/membership", changefreq: "weekly", priority: "0.8" },
-    { loc: "/sla", changefreq: "weekly", priority: "0.7" },
+    { loc: MEMBERSHIP_PLAN.route, changefreq: "weekly", priority: "0.8" },
+    { loc: "/business", changefreq: "weekly", priority: "0.7" },
     { loc: "/about", changefreq: "monthly", priority: "0.6" },
   ];
 

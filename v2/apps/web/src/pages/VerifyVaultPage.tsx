@@ -58,6 +58,7 @@ import {
 } from "../lib/store";
 import { VaultAlertsPanel } from "../components/VaultAlertsPanel";
 import { VaultExportHelper } from "../components/VaultExportHelper";
+import { downloadCsvFile } from "../lib/csv";
 
 type PresetId = "recommend" | "free" | "claude" | "scale";
 
@@ -760,6 +761,59 @@ export function VerifyVaultPage() {
     a.click();
     URL.revokeObjectURL(url);
     showToast(`已导出 ${vault.length} 家站点（含账号与全部 Key）备份 JSON`);
+  };
+
+  /** 免费台账 CSV：仅导出站点名/域名/备注/标签/最近验真结果等台账列，绝不含 API Key、账号或密码。 */
+  const handleExportCsv = () => {
+    if (vault.length === 0) {
+      showToast("暂无可导出的站点台账记录");
+      return;
+    }
+    const statusLabel: Record<SiteUsageStatus, string> = {
+      using: "使用中",
+      registered: "已注册",
+      testing: "测试中",
+      paused: "已暂停",
+    };
+    const headers = [
+      "站点名",
+      "域名",
+      "备注",
+      "标签",
+      "使用状态",
+      "协议",
+      "Key 数量",
+      "最近验真状态",
+      "HTTP 状态",
+      "延迟(ms)",
+      "验真模型",
+      "最近验真时间",
+      "收藏时间",
+    ] as const;
+    const rows = vault.map((v) => {
+      const snaps = [v.lastTest, ...(v.keys ?? []).map((k) => k.lastTest)].filter(
+        (s): s is NonNullable<typeof s> => !!s,
+      );
+      const last = snaps.sort((a, b) => Date.parse(b.testedAt) - Date.parse(a.testedAt))[0];
+      const keyCount = v.keys?.length ?? (v.apiKey ? 1 : 0);
+      return [
+        v.name,
+        v.domain,
+        v.note ?? "",
+        v.tag ?? "",
+        statusLabel[v.status ?? (keyCount > 0 ? "using" : "registered")],
+        v.protocol ?? "",
+        keyCount,
+        last ? (last.ok ? "通过" : "失败") : "未验真",
+        last ? last.httpStatus : "",
+        last ? Math.round(last.elapsedMs) : "",
+        last?.model ?? "",
+        last?.testedAt ?? "",
+        v.savedAt ?? "",
+      ];
+    });
+    downloadCsvFile(`relayprice-vault-ledger-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    showToast(`已导出 ${vault.length} 家站点台账 CSV（不含 API Key，永久免费）`);
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1645,10 +1699,18 @@ export function VerifyVaultPage() {
             <button
               type="button"
               onClick={handleExportJson}
-              title="导出本地 JSON 备份"
+              title="导出本地 JSON 完整备份（含账号与 Key，请妥善保管；永久免费）"
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <Download className="h-3.5 w-3.5" /> 导出
+              <Download className="h-3.5 w-3.5" /> 导出 JSON 备份
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              title="导出站点台账 CSV：站点名、域名、备注、标签、最近验真状态/延迟/时间（不含 API Key，永久免费）"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <Download className="h-3.5 w-3.5" /> 导出台账 CSV
             </button>
             <button
               type="button"
@@ -2398,7 +2460,7 @@ export function VerifyVaultPage() {
                                 type={showEditSecret ? "text" : "password"}
                                 value={acctForm.accountSecret}
                                 onChange={(e) => setAcctForm((f) => ({ ...f, accountSecret: e.target.value }))}
-                                placeholder="密码或2FA备忘（加密保存）"
+                                placeholder="密码或2FA备忘（仅存本机浏览器）"
                                 className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1 pl-2 pr-7 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                               />
                               <button

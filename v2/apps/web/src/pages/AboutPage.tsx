@@ -76,10 +76,10 @@ export function AboutPage() {
             查看完整治理与透明度宪章 →
           </Link>
           <Link
-            href="/sla"
+            href="/business"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
-            查看自营与企业开票说明 →
+            查看企业采购与开票说明 →
           </Link>
         </div>
       </section>
@@ -235,10 +235,10 @@ export function AboutPage() {
             查看治理与透明度宪章 →
           </Link>
           <Link
-            href="/sla"
+            href="/business"
             className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
           >
-            自营与企业开票说明
+            企业采购与开票说明
           </Link>
           <Link
             href="/submit"

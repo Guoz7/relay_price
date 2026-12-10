@@ -12,6 +12,7 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { ApiError, fetchSiteShots, type SiteShotItem } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
@@ -21,7 +22,7 @@ export interface SiteShotArchiveCardProps {
 }
 
 const DEFAULT_COVERAGE_DISCLAIMER =
-  "未登录公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照作为 Pro 附加存档权益，仅供比较参考。";
+  "未登录公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照作为会员存档权益，仅供比较参考。";
 
 const KIND_LABELS: Record<SiteShotItem["kind"], string> = {
   pricing: "公开价格页实拍",
@@ -100,7 +101,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
         <span className="inline-flex items-center gap-1.5">
           <Camera className="h-3.5 w-3.5 text-slate-400" />
-          网页实拍快照存档：免费登录后可查看快照覆盖状态，¥199/年 省心会员可查看历史实拍存档
+          网页实拍快照存档：登录后可查看快照覆盖状态，{MEMBERSHIP_PLAN.price} 会员可查看历史实拍存档
         </span>
         <button
           type="button"
@@ -176,7 +177,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
           </span>
         </div>
         <span className="shrink-0 rounded-full bg-slate-200/70 px-2 py-0.5 text-[10.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-          Pro 附赠存档
+          会员存档
         </span>
       </div>
     );
@@ -197,7 +198,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                网页实拍快照存档（Pro 附赠权益）
+                网页实拍快照存档（会员权益）
               </h3>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 共 {data.totalAvailable} 份存档
@@ -210,12 +211,12 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
               {data.isSubscriber ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   <ShieldCheck className="h-3 w-3" />
-                  Pro 已解锁
+                  会员已解锁
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                   <Lock className="h-3 w-3" />
-                  需 Pro 解锁查看
+                  会员可查看
                 </span>
               )}
             </div>
@@ -297,7 +298,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                 </span>
               </div>
               <p className="mt-2 max-w-md text-[12px] text-white/85">
-                快照仅作为 Pro 会员附加存档权益，采用 15 分钟私有签名代理保护
+                快照为会员存档权益，采用 15 分钟私有签名代理保护
               </p>
               <button
                 type="button"
@@ -305,14 +306,14 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                 className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500"
               >
                 <Crown className="h-3.5 w-3.5" />
-                升级 Pro（¥29/月）解锁最新快照 + 90 天历史价格曲线与涨价预警
+                开通会员（{MEMBERSHIP_PLAN.price}）查看最新实拍存档
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Pro User Signed Preview + Multi-day Switcher + Honest Login Wall Notice + Watermark */}
+      {/* Member Signed Preview + Multi-day Switcher + Honest Login Wall Notice + Watermark */}
       {data.isSubscriber && activeShot && (
         <div className="mt-3.5 space-y-3">
           {/* Multi-day / Multi-shot Switcher */}
@@ -460,7 +461,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                   {activeShot.watermarkLabel}
                 </span>
                 <span className="rounded-md bg-slate-950/70 px-2 py-1 text-[11px] text-white/80">
-                  RelayPrice Pro 存档权益 · 仅供比较参考
+                  RelayPrice 会员存档权益 · 仅供比较参考
                 </span>
               </div>
             </div>

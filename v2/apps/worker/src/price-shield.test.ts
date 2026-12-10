@@ -811,7 +811,7 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
       new Request("https://agentied.work/api/v1/admin/activation-codes", {
         method: "POST",
         headers: { Authorization: "Bearer test-admin-secret-999", "Content-Type": "application/json" },
-        body: JSON.stringify({ durationDays: 30, count: 1, note: "微信 ¥29" }),
+        body: JSON.stringify({ durationDays: 30, count: 1, note: "微信转账线下开通" }),
       }),
       env,
     );

@@ -116,7 +116,7 @@ export const SELF_OPERATED_PROFILES: SelfOperatedProfile[] = [
       {
         title: "企业合规采购与开票对接",
         detail: "支持通过合作正规企业主体对公签约与开具增值税专票/普票（按采购方案书面核定）",
-        evidenceLink: "/sla",
+        evidenceLink: "/business",
       },
       {
         title: "自然排序零加权承诺",
@@ -144,7 +144,7 @@ export const SELF_OPERATED_PROFILES: SelfOperatedProfile[] = [
       {
         title: "企业对公采购与开票支持",
         detail: "可纳入 RelayPrice 企业合规采购方案，支持书面合同与增值税发票对接",
-        evidenceLink: "/sla",
+        evidenceLink: "/business",
       },
       {
         title: "自然排序零加权承诺",

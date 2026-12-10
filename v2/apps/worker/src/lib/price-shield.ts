@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "../env.js";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { getAuthenticatedUsername } from "./shield.js";
 import { loadCoreSnapshot, loadMarketQuotesSnapshot, loadStationsSnapshot } from "./snapshot.js";
 
@@ -112,15 +113,15 @@ export const ULTRA_LOW_PER_CALL_FLOOR_CNY = 0.05;
 export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
   headline: "公开透明比价治理 · 效率工具、企业采购与认证合作",
   subline:
-    "RelayPrice 坚持公开中立比价，所有价格区间带（含极低价风险带）均透明标注并可通过场景筛选核查；仅对存在明确安全、欺诈或合规黑名单记录的站点实施屏蔽。个人开发者可选购 Pro 效率工具（含 Vault 涨价/掉线止损预警与历史走势），企业客户可对接对公合同与增值税开票采购，优质站点可申请透明认证合作。",
-  subscriptionLabel: "¥199/年 省心会员",
-  enterpriseLabel: "小团队统一账单 / 开票",
+    "RelayPrice 坚持公开中立比价，所有价格区间带（含极低价风险带）均透明标注并可通过场景筛选核查；仅对存在明确安全、欺诈或合规黑名单记录的站点实施屏蔽。个人开发者可选购会员（含 Vault 全量预警与实拍快照存档），企业客户可对接对公合同、增值税开票与专属排障，优质站点可申请透明认证合作。",
+  subscriptionLabel: `${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.shortName}`,
+  enterpriseLabel: "企业采购 / 开票",
   businessLabel: "认证入驻 / 商务合作",
   email: "submit@agentied.work",
   qqGroup: "132871458",
   wechat: "",
   telegram: "",
-  subscriptionNote: "¥199/年（折合 ¥16.6/月）年度省心会员：高毛利模型封顶批发价、高峰高稳专线优先接入、Vault 自动盯梢防暗涨/掉线与 90 天快照存档、优先排障",
+  subscriptionNote: MEMBERSHIP_PLAN.summaryLine,
   enterpriseNote: "专为 1–20 人研发团队、外包公司与创业工作室：统一充值对账单 + 合规增值税发票对接 + 主备不断线（按书面采购方案核定）",
 };
 

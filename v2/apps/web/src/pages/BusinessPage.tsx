@@ -10,13 +10,15 @@ import {
   Crown,
   FileCheck2,
   FileText,
+  Headset,
+  KeyRound,
   Printer,
   Receipt,
   Scale,
   ShieldCheck,
   Users,
 } from "lucide-react";
-import { SELF_OPERATED_PROFILES } from "@relay/shared";
+import { MEMBERSHIP_PLAN, SELF_OPERATED_PROFILES } from "@relay/shared";
 import { appStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 
@@ -45,7 +47,7 @@ const MODEL_MIX_OPTIONS = [
   { id: "多模态图片/视频", hint: "设计出图、营销素材与视频生成按次/按量调用" },
 ] as const;
 
-const THREE_CORE_NEEDS = [
+const CORE_NEEDS = [
   {
     icon: Receipt,
     title: "一张增值税专票 / 普票直接入账",
@@ -60,6 +62,11 @@ const THREE_CORE_NEEDS = [
     icon: Activity,
     title: "主备通道不断线，赶工期不卡壳",
     desc: "Agentied API 与 Odys API 双自营透明通道可互为主备，并支持在站内与头部第三方认证站横向对照，减少单通道抖动对研发进度的拖累。",
+  },
+  {
+    icon: Headset,
+    title: "专属人工排障与故障响应（按书面采购协议核定）",
+    desc: "接口报错、协议兼容、缓存命中与账单核对等问题由专属联系人跟进；响应时效与覆盖边界仅以双方正式签署的协议为准，不做口头承诺。",
   },
 ];
 
@@ -105,7 +112,7 @@ const COMPLIANCE_POINTS = [
   },
 ];
 
-export function SlaPage() {
+export function BusinessPage() {
   const [teamSizeId, setTeamSizeId] = useState<string>("6-10");
   const [monthlyBudget, setMonthlyBudget] = useState<number>(4000);
   const [invoiceType, setInvoiceType] = useState<InvoiceType>("增值税专用发票");
@@ -144,17 +151,17 @@ export function SlaPage() {
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <Building2 className="h-3.5 w-3.5" />
-              1–20 人敏捷研发团队专供 · 统一账单 + 合规开票
+              企业采购 · 1–20 人敏捷团队专供 · 统一账单 + 合规开票 + 专属排障
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
-              1–20 人研发团队 / 外包公司 / 创业工作室：统一充值账单 + 增值税专票
+              企业采购 · 统一充值账单、增值税专票与专属排障
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              我们不做大厂冗长招投标，专门伺候好 1–20 人敏捷研发团队和外包工作室的 3 个刚需：
+              面向 1–20 人研发团队、外包公司与创业工作室，不做大厂冗长招投标，专门解决 4 个刚需：
               <strong className="font-semibold text-slate-900 dark:text-white">
-                一张增值税专票/普票入账、一个统一账单管理所有程序员用量、主备通道不断线
+                一张增值税专票/普票入账、一个统一账单管理所有程序员用量、主备通道不断线、专属人工排障与故障响应
               </strong>
-              。所有数据与自营通道探活指标均公开可核验，绝不虚构固定赔付承诺。
+              。所有数据与自营通道探活指标均公开可核验，响应时效与服务边界均按书面采购协议核定，绝不虚构固定赔付承诺。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -176,9 +183,9 @@ export function SlaPage() {
           </div>
         </div>
 
-        {/* 3 Core Agile Studio Needs */}
-        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-5 md:grid-cols-3 dark:border-slate-800">
-          {THREE_CORE_NEEDS.map((need) => {
+        {/* 4 Core Enterprise Needs */}
+        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-5 md:grid-cols-2 lg:grid-cols-4 dark:border-slate-800">
+          {CORE_NEEDS.map((need) => {
             const Icon = need.icon;
             return (
               <div
@@ -672,7 +679,7 @@ export function SlaPage() {
               准备把团队分散报销收拢成一张对账单与增值税发票？
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-              点击预约将自动附带您上方测算的团队规模、月预算与模型组合；如果您是 1 人独立重度开发者不需要开专票，也可以直接看更轻量的个人年度省心会员。
+              点击预约将自动附带您上方测算的团队规模、月预算与模型组合；如果您是 1 人独立重度开发者不需要开专票，可以看个人会员（{MEMBERSHIP_PLAN.price}）；只想要一把 Key 跑全模型，请看自营 API。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -689,7 +696,14 @@ export function SlaPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
             >
               <Crown className="h-3.5 w-3.5" />
-              个人重度开发？看 ¥199/年 会员 →
+              个人会员（{MEMBERSHIP_PLAN.price}）→
+            </Link>
+            <Link
+              href="/api"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              自营 API →
             </Link>
             <Link
               href="/governance"

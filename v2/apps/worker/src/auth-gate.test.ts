@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import app from "./index.js";
 import type { Env } from "./env.js";
 import {
@@ -464,8 +465,9 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
     expect(mktJson.rows[0]!.domain).toContain("*");
     expect(mktJson.rows[0]!.domain).not.toContain("relay-open-");
     expect(mktJson.rows[0]!.siteToken).toMatch(/^rp_/);
-    expect(mktJson.priceShield?.businessContact.subscriptionLabel).toBe("¥199/年 省心会员");
-    expect(mktJson.priceShield?.businessContact.enterpriseLabel).toBe("小团队统一账单 / 开票");
+    expect(mktJson.priceShield?.businessContact.subscriptionLabel).toBe("¥199/年 会员");
+    expect(mktJson.priceShield?.businessContact.subscriptionLabel).toBe(`${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.shortName}`);
+    expect(mktJson.priceShield?.businessContact.enterpriseLabel).toBe("企业采购 / 开票");
     expect(mktJson.priceShield?.businessContact.businessLabel).toBe("认证入驻 / 商务合作");
 
     const tok1 = mktJson.rows[0]!.siteToken;
@@ -493,7 +495,7 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
       expect(bodyText, `GET ${path} must never leak raw domain`).not.toContain("relay-open-1.example");
     }
 
-    // 5. /sites/:token/history returns 200 with 7d public anon window
+    // 5. /sites/:token/history returns 200 with the full public window for anon (no tier slicing)
     const histRes = await app.fetch(
       new Request(`https://agentied.work/api/v1/sites/${encodeURIComponent(tok1)}/history`, { headers: anonHeaders }),
       env,
@@ -503,16 +505,26 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
       ok: boolean;
       domain: string;
       healthSeries: unknown[];
-      entitlement: { tier: string; isSubscriber: boolean; priceDaysLimit: number; healthDaysLimit: number };
+      entitlement: {
+        tier: string;
+        isSubscriber: boolean;
+        priceDaysLimit: number;
+        healthDaysLimit: number;
+        hiddenPricePoints: number;
+        hiddenHealthDays: number;
+        hiddenVerifications: number;
+      };
     };
     expect(histJson.ok).toBe(true);
     expect(histJson.domain).toContain("*");
-    expect(histJson.healthSeries).toHaveLength(7);
     expect(histJson.entitlement).toMatchObject({
       tier: "anon",
       isSubscriber: false,
-      priceDaysLimit: 7,
-      healthDaysLimit: 7,
+      priceDaysLimit: 90,
+      healthDaysLimit: 30,
+      hiddenPricePoints: 0,
+      hiddenHealthDays: 0,
+      hiddenVerifications: 0,
     });
 
     // 6. SEO /membership metadata and /sitemap.xml entry
@@ -522,7 +534,9 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
     );
     expect(memHtmlRes.status).toBe(200);
     const memHtml = await memHtmlRes.text();
-    expect(memHtml).toContain("¥199/年 省心会员");
+    expect(memHtml).toContain(`${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name}`);
+    expect(memHtml).not.toContain("省心会员");
+    expect(memHtml).not.toContain("回本");
     expect(memHtml).toContain('<link rel="canonical" href="https://agentied.work/membership" />');
 
     const smRes = await app.fetch(new Request("https://agentied.work/sitemap.xml"), env);

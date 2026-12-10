@@ -102,7 +102,7 @@ export function PriceShieldBanner({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[12.5px] font-bold text-slate-900 dark:text-white">
-                  {priceShield.unfilteredActive ? "专业订阅特权视图 · 已展示完整未遮蔽行情" : bc.headline}
+                  {priceShield.unfilteredActive ? "会员特权视图 · 已展示完整未遮蔽行情" : bc.headline}
                 </span>
                 {showCount && !priceShield.unfilteredActive && (
                   <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
@@ -113,7 +113,7 @@ export function PriceShieldBanner({
               {!compact && (
                 <p className="mt-0.5 text-[11.5px] leading-snug text-slate-600 dark:text-slate-300">
                   {priceShield.unfilteredActive
-                    ? "你当前以专业订阅/管理员身份查看完整原始行情（包含被市场稳定策略遮蔽的低价与敏感域名）。公开普通访客仍受保护策略隔离。"
+                    ? "你当前以会员/管理员身份查看完整原始行情（包含被市场稳定策略遮蔽的低价与敏感域名）。公开普通访客仍受保护策略隔离。"
                     : bc.subline}
                 </p>
               )}
@@ -139,7 +139,7 @@ export function PriceShieldBanner({
                 ) : (
                   <>
                     <Eye className="h-3.5 w-3.5" />
-                    查看完整行情（订阅特权）
+                    查看完整行情（会员特权）
                   </>
                 )}
               </button>

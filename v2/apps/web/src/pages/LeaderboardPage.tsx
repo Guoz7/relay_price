@@ -43,6 +43,7 @@ import { appStore, useAppStore } from "../lib/store";
 import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
 import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { ReviewDrawer } from "../components/ReviewDrawer";
+import { SelectionSubNav } from "../components/SelectionSubNav";
 import { getUnifiedRating } from "../components/StationIdentity";
 import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
@@ -921,20 +922,7 @@ export function LeaderboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-[12.5px] dark:border-slate-800 dark:bg-slate-900">
-            <Link
-              href="/"
-              className="inline-flex items-center whitespace-nowrap rounded-lg px-3 py-1.5 font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-            >
-              按模型选站
-            </Link>
-            <Link
-              href="/stations"
-              className="inline-flex items-center whitespace-nowrap rounded-lg bg-white px-3 py-1.5 font-semibold text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-            >
-              三旗舰横评
-            </Link>
-          </div>
+          <SelectionSubNav />
           <Link
             href="/verify"
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"

@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Sliders,
 } from "lucide-react";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import {
   createAdminActivationCodes,
   fetchAdminActivationCodes,
@@ -259,7 +260,7 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] dark:border-slate-700 dark:bg-slate-950"
                 >
                   <option value="aggregate">聚合提示 + 彻底隐藏域名（推荐）</option>
-                  <option value="masked_rows">匿名占位卡 + 引导订阅/合作</option>
+                  <option value="masked_rows">匿名占位卡 + 引导开通会员/合作</option>
                   <option value="silent">完全静默过滤（不提示数量）</option>
                 </select>
               </div>
@@ -386,7 +387,7 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900 dark:text-white">
                   <Crown className="h-4 w-4 text-indigo-600" />
-                  专业订阅用户特权白名单
+                  会员特权白名单
                 </span>
                 <input
                   type="checkbox"
@@ -456,7 +457,7 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
-                    专业订阅按钮文案
+                    会员按钮文案
                   </label>
                   <input
                     type="text"
@@ -532,16 +533,16 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
         </div>
       </div>
 
-      {/* Phase-1 One-Time UUID Pro Activation Code Generator */}
+      {/* One-Time UUID Membership Activation Code Generator */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
               <KeyRound className="h-4.5 w-4.5 text-indigo-600" />
-              Pro 专业版一次性激活码（站内自建 · 零发卡抽成）
+              会员一次性激活码（站内自建 · 零发卡抽成）
             </h3>
             <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-              收款核验后一键生成独立 UUID 激活码，用户在 Pro 弹窗自助兑换后自动绑定账号与到期日，单码仅可核销一次。
+              收款核验后一键生成独立 UUID 激活码，用户在会员弹窗自助兑换后自动绑定账号与到期日，单码仅可核销一次。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -551,9 +552,9 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] dark:border-slate-700 dark:bg-slate-950"
             >
               <option value={7}>7 天体验</option>
-              <option value={30}>30 天月卡 (¥29)</option>
+              <option value={30}>30 天体验</option>
               <option value={90}>90 天季卡</option>
-              <option value={365}>365 天年卡 (¥268)</option>
+              <option value={365}>365 天年卡 ({MEMBERSHIP_PLAN.price})</option>
             </select>
             <select
               value={codeCount}
@@ -657,7 +658,7 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
                       {item.kind === "enterprise"
                         ? "企业采购/开票"
                         : item.kind === "subscription"
-                          ? "专业订阅"
+                          ? "会员"
                           : item.kind === "whitelist"
                             ? "白名单申请"
                             : "商务合作"}

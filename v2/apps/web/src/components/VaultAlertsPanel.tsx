@@ -24,6 +24,7 @@ import {
   type VaultAlertItem,
   type VaultAlertTestResponse,
 } from "../lib/api";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { appStore, useAppStore } from "../lib/store";
 
 function fmtAlertTime(iso: string): string {
@@ -168,7 +169,7 @@ export function VaultAlertsPanel() {
   const data = checkQ.data;
   const counts = data?.counts ?? { total: 0, priceHikes: 0, outageRisks: 0, priceDrops: 0 };
   const alerts: VaultAlertItem[] = data?.alerts ?? [];
-  const isPro = Boolean(data?.isSubscriber || prefsQ.data?.isSubscriber);
+  const isMember = Boolean(data?.isSubscriber || prefsQ.data?.isSubscriber);
   const expAt = prefsQ.data?.subscriptionExpiresAt;
 
   return (
@@ -194,10 +195,10 @@ export function VaultAlertsPanel() {
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 已盯盘 {vaultTargets.length} 家站点
               </span>
-              {isPro ? (
+              {isMember ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                   <Crown className="h-3 w-3" />
-                  Pro 无限预警{expAt ? ` · 至 ${new Date(expAt).toLocaleDateString()}` : ""}
+                  会员全量预警{expAt ? ` · 至 ${new Date(expAt).toLocaleDateString()}` : ""}
                 </span>
               ) : (
                 <button
@@ -206,7 +207,7 @@ export function VaultAlertsPanel() {
                   className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
                 >
                   <Crown className="h-3 w-3" />
-                  升级 Pro 解锁全量与邮件/Webhook 推送
+                  开通会员（{MEMBERSHIP_PLAN.price}）解锁全量与 Webhook 推送
                 </button>
               )}
             </div>
@@ -309,7 +310,7 @@ export function VaultAlertsPanel() {
                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12.5px] dark:border-slate-700 dark:bg-slate-950"
               />
               <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">
-                预留（当前优先通过飞书/企微/钉钉 Webhook 实时推送）
+                预留（当前优先通过飞书/企微/钉钉 Webhook 推送）
               </p>
             </div>
             <div>
@@ -428,14 +429,14 @@ export function VaultAlertsPanel() {
             {(data?.truncatedCount ?? 0) > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-[12px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">
                 <span>
-                  还有 <strong>{data!.truncatedCount}</strong> 条已触发的涨价/异常预警待查看，升级 Pro（¥29/月）立即解锁全量与定时推送。
+                  还有 <strong>{data!.truncatedCount}</strong> 条已触发的涨价/异常预警待查看，开通会员（{MEMBERSHIP_PLAN.price}）即可查看全量并配置 Webhook 推送。
                 </span>
                 <button
                   type="button"
                   onClick={() => appStore.openInquiryModal("subscription", "vault_alerts_truncated")}
                   className="rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700"
                 >
-                  解锁全部预警
+                  开通会员查看全部
                 </button>
               </div>
             )}

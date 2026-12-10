@@ -20,6 +20,7 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { fetchPublicAds, fetchPublicShieldPolicy, type AdSlotItem } from "../lib/api";
 import { appStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
@@ -89,7 +90,7 @@ const AD_RULES = [
   },
   {
     title: "克制商业化，公信力优先",
-    desc: "平台现阶段优先做好小团队统一开票、重度个人省心会员与第三方免费技术认证，不激进兜售早期广告位。",
+    desc: "平台现阶段优先做好小团队统一开票、个人会员与第三方免费技术认证，不激进兜售早期广告位。",
   },
 ];
 
@@ -298,10 +299,10 @@ export function AdvertisePage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/sla"
+              href="/business"
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
             >
-              <Building2 className="h-4 w-4" /> 小团队统一账单与开票 →
+              <Building2 className="h-4 w-4" /> 企业采购：统一账单与开票 →
             </Link>
             <Link
               href="/governance"
@@ -371,7 +372,7 @@ export function AdvertisePage() {
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-emerald-200/60 pt-4 dark:border-emerald-900/50">
             <Link
-              href="/sla"
+              href="/business"
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-emerald-700"
             >
               <FileCheck2 className="h-3.5 w-3.5" />
@@ -812,7 +813,7 @@ export function AdvertisePage() {
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <Link
-                    href="/sla"
+                    href="/business"
                     className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-emerald-700"
                   >
                     测算方案单 →
@@ -831,17 +832,17 @@ export function AdvertisePage() {
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3.5 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div className="flex items-center gap-1.5 text-[12px] font-bold text-slate-900 dark:text-white">
                   <Crown className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  ¥199/年 省心会员 &amp; 站点中立申诉
+                  {MEMBERSHIP_PLAN.name} {MEMBERSHIP_PLAN.price} &amp; 站点中立申诉
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  月耗 ¥300+ 重度个人可先 3 秒算回本账（轻度用户直接劝退别买）；被误判站点可申请中立实测复核。
+                  多站并用的开发者可用 Vault 全量盯梢预警与快照存档；被误判站点可申请中立实测复核。
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <Link
                     href="/membership"
                     className="rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
                   >
-                    去算回本账 →
+                    查看会员权益 →
                   </Link>
                   <button
                     type="button"

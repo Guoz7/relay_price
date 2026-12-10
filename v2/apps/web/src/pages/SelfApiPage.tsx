@@ -113,10 +113,10 @@ const ACTION_STEPS = [
   },
   {
     step: "STEP 03",
-    title: "团队统一账单与增值税专票",
+    title: "企业采购：统一账单与增值税专票",
     desc: "1–20 人研发团队、外包公司或工作室需要按成员分 Key、月底统一对账单及增值税专票，直接测算并预约对接。",
-    ctaLabel: "进入团队开票方案 →",
-    href: "/sla",
+    ctaLabel: "进入企业采购 →",
+    href: "/business",
     external: false,
     tone: "emerald" as const,
   },
@@ -160,7 +160,7 @@ const ROADMAP_PHASE2 = [
   },
 ] as const;
 
-export function OneKeyPage() {
+export function SelfApiPage() {
   const agentiedQ = useQuery({
     queryKey: ["site-detail", "agentied.top"],
     queryFn: () => fetchSiteDetail("agentied.top"),
@@ -187,7 +187,7 @@ export function OneKeyPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[12px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                 <Sparkles className="h-3.5 w-3.5" />
-                L2 RelayPrice One-Key · 底层复用 Agentied 透明底座
+                RelayPrice 自营 API · 一把 Key 跑全模型 · 底层复用 Agentied 透明底座
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                 <ShieldCheck className="h-3.5 w-3.5" />
@@ -195,10 +195,10 @@ export function OneKeyPage() {
               </span>
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
-              不用去 5 家陌生站逐一注册、各充 ¥10、手动换 Key
+              RelayPrice 自营 API：一把 Key 跑全模型，不用去 5 家陌生站逐一注册、各充 ¥10
             </h1>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              RelayPrice One-Key 并非另起炉灶的黑盒加价代理，而是
+              RelayPrice 自营 API 并非另起炉灶的黑盒加价代理，而是
               <strong className="font-semibold text-slate-900 dark:text-white">
                 底层无缝复用自营 Agentied（<code className="font-mono text-[13px]">agentied.top</code>）1:1 人民币透明底座 + Odys（<code className="font-mono text-[13px]">api.odys.work</code>）高稳备线
               </strong>
@@ -576,7 +576,7 @@ export function OneKeyPage() {
               自营供给在全站榜单与第三方同尺排名、0% 身份加权；拿完免费实测数据去任何第三方自购零阻拦。
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              RelayPrice One-Key 永远只是“不想逐站折腾时”的一个透明选项。全站自然排序公式严禁读取自营身份字段，所有 L1 实测沙盒、10 秒配置中心与全市场 200+ 站点实时报价均对未注册开发者永久免费开放。
+              RelayPrice 自营 API 永远只是“不想逐站折腾时”的一个透明选项。全站自然排序公式严禁读取自营身份字段，所有 L1 实测沙盒、10 秒配置中心与全市场 200+ 站点实时报价均对未注册开发者永久免费开放。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -594,11 +594,11 @@ export function OneKeyPage() {
               返回全市场 200+ 站点比价 <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <Link
-              href="/sla"
+              href="/business"
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
             >
               <Building2 className="h-3.5 w-3.5" />
-              团队开票专窗
+              企业采购
             </Link>
           </div>
         </div>

@@ -60,6 +60,7 @@ import {
   type PartnerEntry,
   type PartnerRegistryTier,
 } from "../lib/api";
+import { downloadCsvFile } from "../lib/csv";
 
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
 
@@ -834,15 +835,6 @@ function formatStatusBadge(status: string) {
   };
 }
 
-function escapeCsvCell(val: unknown): string {
-  if (val == null) return "";
-  const s = String(val);
-  if (/[",\r\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
-
 function triggerDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -1405,14 +1397,10 @@ export function AdminDataPage() {
       "admin_note",
       "gov_updated_at",
     ];
-    const csvLines = [
-      headers.join(","),
-      ...list.map((r) => headers.map((h) => escapeCsvCell(r[h])).join(",")),
-    ];
-    triggerDownload(
+    downloadCsvFile(
       `relayprice-governance-${tier}-p${stationPage}-${stamp}.csv`,
-      `\uFEFF${csvLines.join("\r\n")}`,
-      "text/csv;charset=utf-8",
+      headers,
+      list.map((r) => headers.map((h) => r[h])),
     );
     notify("ok", `已导出当前页 ${list.length} 条站点治理记录 (CSV)`);
   };

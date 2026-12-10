@@ -19,7 +19,6 @@ import {
   FlaskConical,
   Gift,
   GitBranch,
-  KeyRound,
   Layers,
   LayoutGrid,
   List,
@@ -68,6 +67,7 @@ import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceDisplay } from "../components/PriceDisplay";
 import { PriceDisclosurePanel } from "../components/PriceDisclosurePanel";
+import { SelectionSubNav } from "../components/SelectionSubNav";
 import { SevenGateStrip, SmartGateActionButton } from "../components/SevenGateStrip";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
@@ -2035,20 +2035,7 @@ export function MarketPage({
             </button>
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-200/90 bg-slate-100/85 p-0.5 text-[12px] dark:border-slate-800 dark:bg-slate-900">
-            <Link
-              href="/"
-              className="inline-flex items-center whitespace-nowrap rounded-md bg-white px-2.5 py-1 font-semibold text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
-            >
-              按模型选站
-            </Link>
-            <Link
-              href="/stations"
-              className="inline-flex items-center whitespace-nowrap rounded-md px-2.5 py-1 font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-            >
-              三旗舰横评
-            </Link>
-          </div>
+          <SelectionSubNav />
         </div>
       </div>
 
@@ -2061,42 +2048,6 @@ export function MarketPage({
           modelDisplayName={activeDisplayName}
           isLoading={isLoading}
         />
-      </div>
-
-      {/* Compact "全免费大信任 · 站内闭环" Quick Action Strip (zero hero clutter) */}
-      <div className="rp-no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-gradient-to-r from-emerald-50/55 via-white to-blue-50/50 px-3.5 py-2 dark:border-slate-800 dark:from-emerald-950/20 dark:via-slate-900 dark:to-blue-950/20">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-100/85 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
-            <ShieldCheck className="h-3 w-3 shrink-0" />
-            全免费大信任 · 站内闭环
-          </span>
-          <span className="text-[11.5px] text-slate-600 dark:text-slate-300">
-            未注册用户永久免费查实测、跑沙盒、10 秒抄配置，拿完去第三方零阻拦
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <Link
-            href={`/playground?model=${encodeURIComponent(data?.model.slug || model)}`}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-emerald-700 shadow-2xs transition-colors hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800/80 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
-          >
-            <FlaskConical className="h-3 w-3 shrink-0" />
-            <span>L1 免费实测沙盒</span>
-          </Link>
-          <Link
-            href={`/setup?model=${encodeURIComponent(data?.model.slug || model)}`}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 shadow-2xs transition-colors hover:border-blue-300 hover:bg-blue-50 dark:border-blue-800/80 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
-          >
-            <Wrench className="h-3 w-3 shrink-0" />
-            <span>10 秒配置中心</span>
-          </Link>
-          <Link
-            href="/one-key"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 shadow-2xs transition-colors hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-800/80 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
-          >
-            <KeyRound className="h-3 w-3 shrink-0" />
-            <span>免逐站注册 · One-Key</span>
-          </Link>
-        </div>
       </div>
 
       {/* High-Density Comparison Table / Card Grid Container (Opus 5.5 Calm 4-Layer Hierarchy) */}
@@ -2289,7 +2240,7 @@ export function MarketPage({
             </div>
             <div className="rp-no-print flex flex-wrap items-center gap-1.5 shrink-0">
               <Link
-                href="/sla"
+                href="/business"
                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
               >
                 <span>测算团队账单与开票方案 →</span>
@@ -4363,7 +4314,7 @@ export function MarketPage({
           <div className="flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>
-              所有实测数据（含延迟、并发与起充门槛）对未注册用户永久免费开放 · 本榜单由独立数据规则自动生成，与 One-Key 营收无 KPI 关联
+              所有实测数据（含延迟、并发与起充门槛）对未注册用户永久免费开放 · 本榜单由独立数据规则自动生成，与自营 API 营收无 KPI 关联
             </span>
           </div>
           <Link

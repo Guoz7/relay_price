@@ -14,6 +14,7 @@ import {
 import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, formatRelativeTime } from "@relay/shared";
 import { ApiError, fetchChanges, fetchTrust } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { SelectionSubNav } from "../components/SelectionSubNav";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { StationIdentity } from "../components/StationIdentity";
 
@@ -89,7 +90,7 @@ function SignalsPaginationLimitCard({ onResetPage }: { onResetPage: () => void }
 
 export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "changes" | "trust" }) {
   const { authToken } = useAppStore();
-  const [location, setLocation] = useLocation();
+  const [location] = useLocation();
   const searchStr = useSearch();
   const [mode, setMode] = useState<"changes" | "trust">(location.startsWith("/trust") ? "trust" : defaultMode);
 
@@ -167,11 +168,6 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
     trustQ.isLoading || trustQ.isFetching || (trustQ.data != null && trustQ.data.tab !== trustTab);
   const isFlaggedTabReady = !isTrustBusy && trustTab === "flagged" && trustQ.data?.tab === "flagged";
 
-  const switchMode = (nextMode: "changes" | "trust") => {
-    setMode(nextMode);
-    setLocation(nextMode === "trust" ? "/trust" : "/changes");
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -179,26 +175,7 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
           <h1 className="text-xl font-extrabold tracking-tight">调价动态与避坑红黑榜</h1>
           <p className="mt-1 text-xs text-slate-500">所有涨降价变动、已实测白名单、风险隔离黑名单与 0 元试水全部直连实时库</p>
         </div>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => switchMode("trust")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap ${
-              mode === "trust" ? "bg-blue-600 text-white" : "text-slate-600 dark:text-slate-300"
-            }`}
-          >
-            <ShieldAlert className="h-3.5 w-3.5" /> 避坑红黑榜
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode("changes")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap ${
-              mode === "changes" ? "bg-blue-600 text-white" : "text-slate-600 dark:text-slate-300"
-            }`}
-          >
-            <TrendingDown className="h-3.5 w-3.5" /> 近期调价
-          </button>
-        </div>
+        <SelectionSubNav />
       </div>
 
       {mode === "changes" && (

@@ -127,6 +127,14 @@ app.get("/api/health", async (c) => {
   return c.json({ ok: true, service: "relay-price-v2", snapshotReady: Boolean(core) });
 });
 
+// Exact `/api` is the self-operated API landing page (SPA + SEO). Registered before the `/api/*`
+// route mounts and the JSON 404 catch-all, because Hono's `/api/*` also matches bare `/api`.
+app.get("/api", (c) => serveSpaWithSeo(c.req.raw, c.env));
+app.get("/api/", (c) => {
+  const q = new URL(c.req.url).search;
+  return c.redirect(`/api${q}`, 301);
+});
+
 // Mount v1 REST APIs
 app.route("/api/v1", sessionAndRevealRoutes);
 app.route("/api/v1", publicAdRoutes);
@@ -156,21 +164,26 @@ app.get("/sitemap.xml", (c) => handleSitemapXml(c.req.raw, c.env));
 app.get(`/${INDEXNOW_KEY}.txt`, () => handleIndexNowKey());
 app.get("/llms.txt", (c) => handleLlmsTxt(c.req.raw, c.env));
 
-// Legacy V1 path 301 redirects so existing bookmarks & search rankings transfer cleanly
-app.get("/leaderboard", (c) => c.redirect("/stations", 301));
-app.get("/leaderboard/", (c) => c.redirect("/stations", 301));
-app.get("/calc", (c) => c.redirect("/compare", 301));
-app.get("/calc/", (c) => c.redirect("/compare", 301));
-app.get("/trial", (c) => c.redirect("/trust", 301));
-app.get("/trial/", (c) => c.redirect("/trust", 301));
-app.get("/start", (c) => c.redirect("/", 301));
-app.get("/start/", (c) => c.redirect("/", 301));
-app.get("/scenes", (c) => c.redirect("/stations", 301));
-app.get("/scenes/", (c) => c.redirect("/stations", 301));
-app.get("/en", (c) => c.redirect("/", 301));
-app.get("/en/", (c) => c.redirect("/", 301));
-app.get("/family", (c) => c.redirect("/models", 301));
-app.get("/family/", (c) => c.redirect("/models", 301));
+// Legacy path 301 redirects (declarative). Each entry registers `from` and `from/`, preserving the query string.
+const LEGACY_REDIRECTS: ReadonlyArray<readonly [string, string]> = [
+  ["/leaderboard", "/stations"],
+  ["/calc", "/compare"],
+  ["/trial", "/trust"],
+  ["/start", "/"],
+  ["/scenes", "/stations"],
+  ["/en", "/"],
+  ["/family", "/models"],
+  ["/one-key", "/api"],
+  ["/sla", "/business"],
+];
+for (const [from, to] of LEGACY_REDIRECTS) {
+  for (const path of [from, `${from}/`]) {
+    app.get(path, (c) => {
+      const q = new URL(c.req.url).search;
+      return c.redirect(`${to}${q}`, 301);
+    });
+  }
+}
 app.get("/family/*", (c) => c.redirect("/models", 301));
 app.get("/changes.xml", (c) => c.redirect("/changes", 301));
 

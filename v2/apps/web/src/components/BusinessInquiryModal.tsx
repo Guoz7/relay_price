@@ -25,6 +25,7 @@ import {
   submitBusinessInquiry,
   type InquiryKind,
 } from "../lib/api";
+import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { appStore, useAppStore } from "../lib/store";
 
 const BUDGET_OPTIONS = [
@@ -39,25 +40,6 @@ const INVOICE_OPTIONS = [
   "需要增值税普通发票 + 月度 PDF/Excel 对账单",
   "需要采购合同 + 对公银行转账结算",
   "先试跑主备通道，暂不需开票",
-];
-
-const MEMBERSHIP_PERKS = [
-  {
-    t: "高毛利封顶批发价",
-    d: "平价 1:1 DeepSeek / 成本价 Claude 保持透明原价；高毛利主力年让利封顶 ¥240",
-  },
-  {
-    t: "高峰高稳低延迟专线",
-    d: "优先接入 Odys / Agentied 主力通道稳态池，Coding 高峰少抖动",
-  },
-  {
-    t: "自动盯梢 + 90 天存档",
-    d: "Vault 防暗涨/掉线告警、90 天走势与快照 + 一键导出客户端配置",
-  },
-  {
-    t: "优先人工排障与验真",
-    d: "报错与账单问题优先响应，疑似异常站点可提名优先实测验真",
-  },
 ];
 
 const TAB_META: Record<
@@ -81,11 +63,11 @@ const TAB_META: Record<
     showEnterpriseFields: true,
   },
   subscription: {
-    shortLabel: "¥199/年 会员",
-    title: "RelayPrice 省心锁客会员 · ¥199/年（折合 ¥16.6/月）",
-    desc: "专为月耗 ¥300+ 重度 Coding Agent / 独立开发者设计：不收“看表格门票”、不搞亏本全场打折（平价引流款保持原价），只卖高毛利模型封顶批发价、高峰高稳专线、自动盯梢防暗涨与优先排障。月消费低于 ¥200 直接免费比价 + 透明按量充值更划算。",
+    shortLabel: `${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.shortName}`,
+    title: `${MEMBERSHIP_PLAN.name} · ${MEMBERSHIP_PLAN.price}（${MEMBERSHIP_PLAN.monthlyEquiv}）`,
+    desc: MEMBERSHIP_PLAN.summaryLine,
     placeholderMsg:
-      "例如：平时月耗约 ¥500（主要写代码用 GPT / Claude），希望开通 ¥199/年 省心会员，请告知付款与激活码获取方式…",
+      "例如：平时月耗约 ¥500（主要写代码用 GPT / Claude），希望开通会员，请告知付款与激活码获取方式…",
     showDomain: false,
     showEnterpriseFields: false,
   },
@@ -187,7 +169,7 @@ export function BusinessInquiryModal() {
 
   const handleRedeemCode = async () => {
     if (!authUser) {
-      appStore.openAuthGate("请先登录账号后再兑换年度省心会员激活码", "login");
+      appStore.openAuthGate("请先登录账号后再兑换会员激活码", "login");
       return;
     }
     const clean = redeemInput.trim().toUpperCase();
@@ -199,7 +181,7 @@ export function BusinessInquiryModal() {
       const res = await redeemProActivationCode(clean);
       const expDate = new Date(res.subscription.expiresAt).toLocaleDateString();
       setRedeemOk(
-        `激活成功！已为 ${res.subscription.username} 开通年度省心会员（+${res.durationDays} 天，有效期至 ${expDate}）`,
+        `激活成功！已为 ${res.subscription.username} 开通会员（+${res.durationDays} 天，有效期至 ${expDate}）`,
       );
       setRedeemInput("");
       void qc.invalidateQueries({ queryKey: ["public-shield-policy"] });
@@ -217,7 +199,7 @@ export function BusinessInquiryModal() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="小团队统一开票、¥199/年 省心会员与中立认证对接"
+      aria-label={`企业采购、${MEMBERSHIP_PLAN.price} 会员与中立认证对接`}
       onClick={() => appStore.closeInquiryModal()}
     >
       <div
@@ -242,7 +224,7 @@ export function BusinessInquiryModal() {
             <div>
               <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">{meta.title}</h2>
               <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                1–20 人团队统一开票 · ¥199/年 省心会员 · 中立认证与申诉
+                企业采购开票 · {MEMBERSHIP_PLAN.price} 会员 · 中立认证与申诉
               </p>
             </div>
           </div>
@@ -306,6 +288,7 @@ export function BusinessInquiryModal() {
                   "增值税专票/普票对接",
                   "Agentied+Odys主备",
                   "合同书面核定细则",
+                  "优先人工排障",
                 ].map((tag) => (
                   <span
                     key={tag}
@@ -318,40 +301,45 @@ export function BusinessInquiryModal() {
               </div>
               <div>
                 <Link
-                  href="/sla"
+                  href="/business"
                   onClick={() => appStore.closeInquiryModal()}
                   className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
                 >
                   <Calculator className="h-3.5 w-3.5" />
-                  去小团队方案测算器并打印给财务审批 →
+                  去企业采购页测算方案并打印给财务审批 →
                 </Link>
               </div>
             </div>
           )}
 
-          {/* Honest ¥199/yr Membership Highlights + Payback Link + Self-Serve Code Redemption */}
+          {/* 会员权益（单一来源 MEMBERSHIP_PLAN）+ 激活码自助核销 */}
           {tab === "subscription" && (
             <div className="mt-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-[11.5px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-                <span>不确定月耗够不够回本？先算一笔诚实账，低于 ¥200/月直接劝退别买：</span>
+                <span>先看清会员权益与适用场景，再决定是否开通：</span>
                 <Link
-                  href="/membership"
+                  href={MEMBERSHIP_PLAN.route}
                   onClick={() => appStore.closeInquiryModal()}
                   className="inline-flex shrink-0 items-center gap-1 font-semibold text-blue-700 hover:underline dark:text-blue-300"
                 >
-                  先去 3 秒算一笔回本账 →
+                  查看会员权益详情 →
                 </Link>
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {MEMBERSHIP_PERKS.map((f) => (
+                {MEMBERSHIP_PLAN.benefits.map((f) => (
                   <div
-                    key={f.t}
+                    key={f.id}
                     className="rounded-xl border border-blue-200/75 bg-blue-50/55 px-3 py-2 dark:border-blue-900/60 dark:bg-blue-950/25"
                   >
-                    <div className="text-[12px] font-bold text-blue-900 dark:text-blue-200">{f.t}</div>
+                    <div className="text-[12px] font-bold text-blue-900 dark:text-blue-200">
+                      <span className="mr-1.5 rounded bg-blue-100 px-1 py-px text-[10.5px] font-semibold text-blue-700 dark:bg-blue-900/70 dark:text-blue-200">
+                        {f.badge}
+                      </span>
+                      {f.title}
+                    </div>
                     <div className="mt-0.5 text-[11px] leading-snug text-blue-800/80 dark:text-blue-300/80">
-                      {f.d}
+                      {f.shortDesc}
                     </div>
                   </div>
                 ))}
@@ -361,7 +349,7 @@ export function BusinessInquiryModal() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-indigo-950 dark:text-indigo-200">
                     <KeyRound className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    已有年度省心会员 / Pro 激活码？立即自助核销生效
+                    已有会员激活码？立即自助核销生效
                   </span>
                   {policyQ.data?.isSubscriber && (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
@@ -624,7 +612,7 @@ export function BusinessInquiryModal() {
                   {tab === "enterprise"
                     ? "预约小团队开票对接"
                     : tab === "subscription"
-                      ? "咨询开通 ¥199/年 会员"
+                      ? `咨询开通 ${MEMBERSHIP_PLAN.price} 会员`
                       : tab === "whitelist"
                         ? "提交申诉与复核"
                         : "提交认证 / 合作咨询"}

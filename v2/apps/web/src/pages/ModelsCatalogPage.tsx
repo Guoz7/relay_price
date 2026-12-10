@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { fmtMoney, fmtTenBudget } from "@relay/shared";
 import { fetchModelsCatalog, type ModelsCatalogRow } from "../lib/api";
+import { SelectionSubNav } from "../components/SelectionSubNav";
 
 type CatalogSort = "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
 
@@ -249,6 +250,8 @@ export function ModelsCatalogPage() {
 
   return (
     <div className="space-y-5">
+      <SelectionSubNav />
+
       {/* Header Banner */}
       <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs sm:p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-end justify-between gap-4">

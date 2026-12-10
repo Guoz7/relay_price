@@ -48,16 +48,16 @@ const FOUR_IRON_LAWS: Array<{
     benchmark: "学 OpenRouter",
     title: "同尺排名 + 第三方直达链接权重对等永不撤",
     detail:
-      "平台自营通道与全网所有第三方中转站共享完全一致的探活、实测与排序标尺（0% 身份加权）。全站任何模型行内的第三方直达官网/开窗入口与 One-Key 入口永久保持对等视觉与交互权重，绝不撤除、折叠或弱化第三方外跳链接。",
+      "平台自营通道与全网所有第三方中转站共享完全一致的探活、实测与排序标尺（0% 身份加权）。全站任何模型行内的第三方直达官网/开窗入口与 自营 API 入口永久保持对等视觉与交互权重，绝不撤除、折叠或弱化第三方外跳链接。",
     proofLink: { href: "/", label: "查看全市场实时同尺榜 →" },
   },
   {
     num: "铁律 2",
     benchmark: "学 Costco",
-    title: "One-Key 计费透明明示「上游裸价 → 站内一口价」",
+    title: "自营 API 计费透明明示「上游裸价 → 站内一口价」",
     detail:
-      "RelayPrice One-Key（底层复用 Agentied 1:1 人民币透明底座）永久杜绝隐藏倍率、二次暗扣或模糊汇率换算，在定价页与配置中心逐项公开「上游裸价 → 站内一口价」映射口径，让每一分调用成本可核对、可溯源。",
-    proofLink: { href: "/one-key", label: "核对 One-Key 透明定价 →" },
+      "RelayPrice 自营 API（底层复用 Agentied 1:1 人民币透明底座）永久杜绝隐藏倍率、二次暗扣或模糊汇率换算，在定价页与配置中心逐项公开「上游裸价 → 站内一口价」映射口径，让每一分调用成本可核对、可溯源。",
+    proofLink: { href: "/api", label: "核对 自营 API 透明定价 →" },
   },
   {
     num: "铁律 3",
@@ -72,7 +72,7 @@ const FOUR_IRON_LAWS: Array<{
     benchmark: "数据独立",
     title: "榜单数据侧与营收 KPI 物理隔离 + 历史榜单可追溯",
     detail:
-      "行情抓取、三层严选池分层、自然排序公式与模型实测探针与 One-Key 及商业合作营收 KPI 物理隔离，绝不为短期转化率微调自然排序；所有治理动作、标黑与规则调整写入公开审计日志并保留历史追溯。",
+      "行情抓取、三层严选池分层、自然排序公式与模型实测探针与 自营 API 及商业合作营收 KPI 物理隔离，绝不为短期转化率微调自然排序；所有治理动作、标黑与规则调整写入公开审计日志并保留历史追溯。",
     proofLink: { href: "#audit-log", label: "查看实时公开审计日志 ↓" },
   },
 ];
@@ -456,10 +456,10 @@ export function GovernancePage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/sla"
+              href="/business"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              <Building2 className="h-3.5 w-3.5" /> 自营与开票说明
+              <Building2 className="h-3.5 w-3.5" /> 企业采购与开票说明
             </Link>
             <Link
               href="/about"
@@ -651,9 +651,9 @@ export function GovernancePage() {
                     </p>
                   </div>
                   <div className="rounded-lg border border-blue-200/80 bg-blue-50/40 px-3 py-2 dark:border-blue-900/60 dark:bg-blue-950/25">
-                    <div className="font-bold text-slate-900 dark:text-white">不想逐站注册折腾：透明自营 One-Key</div>
+                    <div className="font-bold text-slate-900 dark:text-white">不想逐站注册折腾：透明自营 API</div>
                     <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                      若需要一把 Key 跑全模型或对公增值税专票，可自主选用公开披露的自营底座 RelayPrice One-Key（复用 Agentied 1:1 透明底座），由自有合规主体直接履约。
+                      若需要一把 Key 跑全模型或对公增值税专票，可自主选用公开披露的自营底座 RelayPrice 自营 API（复用 Agentied 1:1 透明底座），由自有合规主体直接履约。
                     </p>
                   </div>
                 </div>
@@ -674,10 +674,10 @@ export function GovernancePage() {
               <Wrench className="h-3.5 w-3.5" /> 10 秒配置中心
             </Link>
             <Link
-              href="/one-key"
+              href="/api"
               className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
             >
-              <KeyRound className="h-3.5 w-3.5" /> 了解 One-Key 透明底座
+              <KeyRound className="h-3.5 w-3.5" /> 了解 自营 API 透明底座
             </Link>
           </div>
         </div>
@@ -836,7 +836,7 @@ export function GovernancePage() {
                   查看同源实时监控档案 <ArrowRight className="h-3 w-3" />
                 </Link>
                 <Link
-                  href="/sla"
+                  href="/business"
                   className="text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300"
                 >
                   开票与合规说明

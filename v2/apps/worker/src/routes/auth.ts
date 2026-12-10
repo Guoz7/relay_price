@@ -791,7 +791,7 @@ authRoutes.post("/auth/redeem-code", async (c) => {
   c.header("Cache-Control", "no-store");
   const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
   if (!authed) {
-    return c.json({ ok: false, error: "请先登录账号后再兑换 Pro 激活码" }, 401);
+    return c.json({ ok: false, error: "请先登录账号后再兑换会员激活码" }, 401);
   }
   const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
   const rawCode = typeof body?.code === "string" ? body.code : "";

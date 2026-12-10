@@ -4,10 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Crown,
-  Lock,
   ShieldCheck,
-  Sparkles,
   TrendingDown,
   TrendingUp,
   XCircle,
@@ -19,11 +16,9 @@ import type {
   SiteHistoryResponse,
   SiteHistoryVerificationItem,
 } from "../lib/api";
-import { appStore } from "../lib/store";
 
 export interface SiteHistoryChartsProps {
   history: SiteHistoryResponse;
-  onUpgradeClick?: () => void;
 }
 
 const VERIF_SOURCE_LABELS: Record<string, string> = {
@@ -106,15 +101,7 @@ function getUptimePalette(uptimePct: number | null): {
   };
 }
 
-function PriceTrendChart({
-  priceSeries,
-  isFree,
-  hiddenPricePoints,
-}: {
-  priceSeries: SiteHistoryResponse["priceSeries"];
-  isFree: boolean;
-  hiddenPricePoints: number;
-}) {
+function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["priceSeries"] }) {
   const gradId = useId().replace(/:/g, "");
   const [selectedSlug, setSelectedSlug] = useState<string>("");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -207,13 +194,8 @@ function PriceTrendChart({
               历史输入价格走势（每百万 Token · 元）
             </h3>
             <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 tnum">
-              {isFree ? `近 ${Math.max(points.length, 0)} 天窗口（免费版最多 3 天）` : `近 ${points.length} 天曲线`}
+              近 {points.length} 天曲线
             </span>
-            {isFree && hiddenPricePoints > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 tnum">
-                <Lock className="h-3 w-3" /> 已折叠 {hiddenPricePoints} 个历史点
-              </span>
-            )}
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             追踪本站按日采样输入单价波动，快速识别暗中涨价或降价促销节点
@@ -456,15 +438,7 @@ function PriceTrendChart({
   );
 }
 
-function HealthHeartbeatChart({
-  healthSeries,
-  isFree,
-  hiddenHealthDays,
-}: {
-  healthSeries: SiteHealthPoint[];
-  isFree: boolean;
-  hiddenHealthDays: number;
-}) {
+function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[] }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const summary = useMemo(() => {
@@ -538,13 +512,8 @@ function HealthHeartbeatChart({
               30 天稳定性心跳柱状图 &amp; 延迟趋势
             </h3>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 tnum">
-              {isFree ? "24h 窗口（免费版）" : `近 ${healthSeries.length} 天`}
+              近 {healthSeries.length} 天
             </span>
-            {isFree && hiddenHealthDays > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 tnum">
-                <Lock className="h-3 w-3" /> 另有 {hiddenHealthDays} 天心跳锁定
-              </span>
-            )}
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             按日可用率柱状分布（绿 ≥98% · 黄 90–98% · 红 &lt;90%）叠加中位延迟折线
@@ -759,17 +728,7 @@ function HealthHeartbeatChart({
   );
 }
 
-function VerificationTimeline({
-  verifications,
-  isFree,
-  hiddenVerifications,
-  onUpgrade,
-}: {
-  verifications: SiteHistoryVerificationItem[];
-  isFree: boolean;
-  hiddenVerifications: number;
-  onUpgrade: () => void;
-}) {
+function VerificationTimeline({ verifications }: { verifications: SiteHistoryVerificationItem[] }) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -780,7 +739,7 @@ function VerificationTimeline({
               深度验真历史时间轴
             </h3>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 tnum">
-              {isFree ? "仅展示最新 1 条（免费版）" : `已展示 ${verifications.length} 条档案`}
+              已展示 {verifications.length} 条档案
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -916,21 +875,6 @@ function VerificationTimeline({
             );
           })}
 
-          {isFree && hiddenVerifications > 0 && (
-            <div className="relative flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/50 px-3.5 py-2.5 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20">
-              <span className="flex items-center gap-1.5 font-medium text-indigo-900 dark:text-indigo-200 tnum">
-                <Lock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                还有 <strong>{hiddenVerifications}</strong> 条历史深度验真记录已折叠
-              </span>
-              <button
-                type="button"
-                onClick={onUpgrade}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
-              >
-                <Crown className="h-3 w-3" /> 解锁 30 天验真档案
-              </button>
-            </div>
-          )}
         </div>
       ) : (
         <div className="mt-3 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400 dark:border-slate-800">
@@ -941,104 +885,17 @@ function VerificationTimeline({
   );
 }
 
-export function SiteHistoryCharts({ history, onUpgradeClick }: SiteHistoryChartsProps) {
-  const entitlement = history.entitlement;
-  const isFree = Boolean(entitlement && !entitlement.isSubscriber);
-  const isPro = Boolean(entitlement?.isSubscriber);
-
-  const handleUpgrade = () => {
-    if (onUpgradeClick) {
-      onUpgradeClick();
-    } else {
-      appStore.openInquiryModal("subscription", "site_history_charts");
-    }
-  };
-
-  const hiddenPricePoints = entitlement?.hiddenPricePoints ?? 0;
-  const hiddenHealthDays = entitlement?.hiddenHealthDays ?? 0;
-  const hiddenVerifications = entitlement?.hiddenVerifications ?? 0;
-  const hasHidden = hiddenPricePoints > 0 || hiddenHealthDays > 0 || hiddenVerifications > 0;
-
+export function SiteHistoryCharts({ history }: SiteHistoryChartsProps) {
   return (
     <div className="space-y-4">
-      {/* Free -> Pro Conversion Lock Bar */}
-      {isFree && (
-        <div className="relative overflow-hidden rounded-2xl border border-indigo-200/85 bg-gradient-to-r from-blue-50/90 via-indigo-50/75 to-amber-50/75 p-4 shadow-xs dark:border-indigo-800/60 dark:from-blue-950/35 dark:via-indigo-950/30 dark:to-amber-950/20">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
-                <Crown className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white">
-                    历史深度档案窗口限制
-                  </span>
-                  {hasHidden && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 dark:bg-amber-900/50 dark:text-amber-200 tnum">
-                      <Lock className="h-3 w-3" />
-                      {[
-                        hiddenPricePoints > 0 ? `+${hiddenPricePoints} 报价点` : "",
-                        hiddenHealthDays > 0 ? `+${hiddenHealthDays} 天心跳` : "",
-                        hiddenVerifications > 0 ? `+${hiddenVerifications} 条验真` : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  免费版展示近 3 天价格 / 24h 心跳 / 最新 1 条验真；升级 Pro ¥29/月解锁 90 天历史价格 K 线 + 30 天心跳 + 30 天验真档案
-                </p>
-              </div>
-            </div>
+      {/* Chart 1: 90 天价格曲线 */}
+      <PriceTrendChart priceSeries={history.priceSeries} />
 
-            <button
-              type="button"
-              onClick={handleUpgrade}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:from-blue-700 hover:to-indigo-700"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              升级 Pro ¥29/月解锁全部
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Chart 2: 30 天心跳与延迟趋势 */}
+      <HealthHeartbeatChart healthSeries={history.healthSeries ?? []} />
 
-      {isPro && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <Crown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Pro 订阅已生效 · 已全量解锁 90 天历史价格曲线 + 30 天心跳监控 + 30 天深度验真档案
-          </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            私有直出 · 不经过边缘缓存
-          </span>
-        </div>
-      )}
-
-      {/* Chart 1: 90-day / 3-day Price Curve */}
-      <PriceTrendChart
-        priceSeries={history.priceSeries}
-        isFree={isFree}
-        hiddenPricePoints={hiddenPricePoints}
-      />
-
-      {/* Chart 2: 30-day / 24h Heartbeat & Latency Trend */}
-      <HealthHeartbeatChart
-        healthSeries={history.healthSeries ?? []}
-        isFree={isFree}
-        hiddenHealthDays={hiddenHealthDays}
-      />
-
-      {/* Chart 3: Verification History Timeline */}
-      <VerificationTimeline
-        verifications={history.verifications ?? []}
-        isFree={isFree}
-        hiddenVerifications={hiddenVerifications}
-        onUpgrade={handleUpgrade}
-      />
+      {/* Chart 3: 验真历史时间轴 */}
+      <VerificationTimeline verifications={history.verifications ?? []} />
     </div>
   );
 }

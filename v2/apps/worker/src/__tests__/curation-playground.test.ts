@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  MEMBERSHIP_PLAN,
   MarketResponseSchema,
   PlaygroundConfigResponseSchema,
   PlaygroundRunResponseSchema,
@@ -1246,13 +1247,15 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
     expect(j4.message).toContain("3 次");
   });
 
-  it("exposes SEO metadata, sitemap entries, and llms.txt links for /setup, /playground, and /one-key", async () => {
+  it("exposes SEO metadata, sitemap entries, and llms.txt links for /setup, /playground, /api, /business, and /membership", async () => {
     const { env } = buildPlaygroundEnv();
 
     for (const [path, keyword] of [
       ["/playground", "实测沙盒"],
       ["/setup", "10 秒客户端配置中心"],
-      ["/one-key", "RelayPrice One-Key"],
+      ["/api", "RelayPrice 自营 API"],
+      ["/business", "企业采购与合规开票"],
+      ["/membership", MEMBERSHIP_PLAN.name],
     ] as const) {
       const res = await app.fetch(
         new Request(`https://agentied.work${path}`, { headers: { "User-Agent": BROWSER_UA } }),
@@ -1269,13 +1272,23 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
     const smXml = await smRes.text();
     expect(smXml).toContain("<loc>https://agentied.work/playground</loc>");
     expect(smXml).toContain("<loc>https://agentied.work/setup</loc>");
-    expect(smXml).toContain("<loc>https://agentied.work/one-key</loc>");
+    expect(smXml).toContain("<loc>https://agentied.work/api</loc>");
+    expect(smXml).toContain("<loc>https://agentied.work/business</loc>");
+    expect(smXml).toContain("<loc>https://agentied.work/membership</loc>");
+    expect(smXml).not.toContain("/one-key</loc>");
+    expect(smXml).not.toContain("/sla</loc>");
 
     const llmsRes = await app.fetch(new Request("https://agentied.work/llms.txt"), env);
     expect(llmsRes.status).toBe(200);
     const llmsTxt = await llmsRes.text();
     expect(llmsTxt).toContain("https://agentied.work/playground");
     expect(llmsTxt).toContain("https://agentied.work/setup");
-    expect(llmsTxt).toContain("https://agentied.work/one-key");
+    expect(llmsTxt).toContain("https://agentied.work/api");
+    expect(llmsTxt).toContain("https://agentied.work/business");
+    expect(llmsTxt).toContain("https://agentied.work/membership");
+    expect(llmsTxt).not.toContain("/one-key");
+    expect(llmsTxt).not.toContain("/sla");
+    expect(llmsTxt).not.toContain("省心会员");
+    expect(llmsTxt).not.toContain("回本");
   });
 });
