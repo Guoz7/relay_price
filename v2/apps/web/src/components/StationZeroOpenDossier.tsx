@@ -190,182 +190,185 @@ export function StationZeroOpenDossier({
     );
   }
 
-  // 2) Full or Expanded 4-block Zero-Open Dossier
+  // 2) Full or Expanded High-Density 12-Col Zero-Open Dossier (zero bloated whitespace)
   const isFull = mode === "full-card";
   const payFull = formatPayMethods(dossier?.payMethods, 6);
-  const gridCls = isFull ? "grid gap-3 md:grid-cols-2 xl:grid-cols-4" : "grid gap-2.5 md:grid-cols-2";
 
   return (
     <div
       className={
         isFull
-          ? "rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900"
-          : "rounded-xl border border-slate-200/80 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-slate-950/60"
+          ? "overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+          : "overflow-hidden rounded-lg border border-slate-200/85 bg-white dark:border-slate-800 dark:bg-slate-950/75"
       }
     >
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+      {/* Ultra-Compact Single-Line Header */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 dark:border-slate-800/80 dark:bg-slate-900/60">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+          <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
             <Sparkles className="h-3 w-3" />
-            <span>免开站全量档案（自动探测）</span>
+            <span>免开站全量档案</span>
           </span>
           {dossier?.systemLabel && (
-            <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+            <span className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.2 font-mono text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
               <Server className="h-2.5 w-2.5 text-slate-400" />
               {dossier.systemLabel}
             </span>
           )}
           {dossier?.lastAnnouncementAt && (
-            <span className="inline-flex items-center gap-1 rounded border border-emerald-200/80 bg-emerald-50/70 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50/80 px-1.5 py-0.2 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
               <Bell className="h-2.5 w-2.5" />
-              公告更新 {dossier.lastAnnouncementAt}
+              公告 {dossier.lastAnnouncementAt}
             </span>
+          )}
+          {dossier?.hasShot && onOpenShots && (
+            <button
+              type="button"
+              onClick={onOpenShots}
+              className="inline-flex items-center gap-0.5 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.2 text-[10px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+            >
+              <Camera className="h-2.5 w-2.5" />
+              <span>看实拍图</span>
+            </button>
           )}
         </div>
         {effectiveTags.length > 0 && (
-          <ChannelTagBadges tags={effectiveTags} max={6} compact={!isFull} onTagClick={onTagClick} />
+          <ChannelTagBadges tags={effectiveTags} max={6} compact onTagClick={onTagClick} />
         )}
       </div>
 
-      <div className={gridCls}>
-        {/* Block 1: Channel Groups & Exact Descriptions */}
-        <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900/80">
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+      {/* High-Density 12-Col Single Row Strip */}
+      <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-slate-800/80">
+        {/* Col 1-5: Channel Groups & Exact Descriptions (tight 1-line per group) */}
+        <div className="p-2 lg:col-span-5">
+          <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="inline-flex items-center gap-1">
-              <Layers className="h-3.5 w-3.5 text-blue-500" />
-              <span>{modelGroups && modelGroups.length > 0 ? "当前模型可用分组与来源" : "站内主力渠道分组"}</span>
+              <Layers className="h-3 w-3 text-blue-500" />
+              <span>{modelGroups && modelGroups.length > 0 ? "模型可用分组与来源" : "站内主力渠道分组"}</span>
             </span>
             <span className="text-[10px] font-normal text-slate-400">站方公开原话</span>
           </div>
           {groups.length > 0 ? (
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               {groups.map((g, idx) => (
                 <div
                   key={`${g.group}-${idx}`}
-                  className="rounded-md border border-slate-100 bg-slate-50/70 px-2 py-1 text-[11px] dark:border-slate-800 dark:bg-slate-950/60"
+                  className="flex items-center gap-1.5 rounded border border-slate-100 bg-slate-50/70 px-1.5 py-0.5 text-[10.5px] dark:border-slate-800 dark:bg-slate-900/60"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{g.group}</span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {g.ratio != null && Number.isFinite(g.ratio) && (
-                        <span className="rounded bg-slate-200/75 px-1 py-0.2 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          ×{Number(g.ratio.toFixed(3))}
-                        </span>
-                      )}
-                      <ChannelTagBadges tags={g.channelTags} max={3} compact onTagClick={onTagClick} />
-                    </div>
-                  </div>
+                  <span className="shrink-0 font-mono font-semibold text-slate-800 dark:text-slate-100">
+                    {g.group}
+                  </span>
+                  {g.ratio != null && Number.isFinite(g.ratio) && (
+                    <span className="shrink-0 rounded bg-slate-200/75 px-1 font-mono text-[9.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      ×{Number(g.ratio.toFixed(3))}
+                    </span>
+                  )}
+                  <ChannelTagBadges tags={g.channelTags} max={2} compact onTagClick={onTagClick} />
                   {g.desc && g.desc !== g.group && (
-                    <div className="mt-0.5 truncate text-[10.5px] text-slate-500 dark:text-slate-400" title={g.desc}>
+                    <span className="min-w-0 flex-1 truncate text-[10px] text-slate-500 dark:text-slate-400" title={g.desc}>
                       {g.desc}
-                    </div>
+                    </span>
                   )}
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-400">仅探测到默认分组，站方未在公开定价页写明细分渠道说明。</p>
+            <p className="text-[10.5px] text-slate-400">仅默认分组（站方未公开细分渠道说明）</p>
           )}
         </div>
 
-        {/* Block 2: Registration, OAuth, Checkin & Payment Threshold */}
-        <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900/80">
-          <div className="mb-1.5 flex items-center gap-1 text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-            <CreditCard className="h-3.5 w-3.5 text-emerald-500" />
-            <span>注册门槛 · 登录 · 支付与能力</span>
+        {/* Col 6-8: Registration, OAuth, Checkin & Payment Threshold */}
+        <div className="p-2 lg:col-span-3 space-y-1 text-[10.5px]">
+          <div className="flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+            <CreditCard className="h-3 w-3 text-emerald-500" />
+            <span>门槛 · 登录 · 支付</span>
           </div>
-          <div className="space-y-1.5 text-[11px]">
-            <div className="flex flex-wrap gap-1">
-              {dossier?.registrationEnabled === true && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                  <CheckCircle2 className="h-3 w-3" /> 开放注册
-                </span>
-              )}
-              {dossier?.registrationEnabled === false && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                  <AlertTriangle className="h-3 w-3" /> 已关闭注册
-                </span>
-              )}
-              {dossier?.emailVerify === true && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  需邮箱验证
-                </span>
-              )}
-              {dossier?.emailVerify === false && (
-                <span className="rounded bg-emerald-50/70 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                  免邮箱验证
-                </span>
-              )}
-              {dossier?.turnstile === true && (
-                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                  CF人机验证
-                </span>
-              )}
-              {dossier?.selfUseMode && (
-                <span className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                  站方标明自用模式
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
-              <KeyRound className="h-3 w-3 shrink-0 text-indigo-500" />
-              <span className="text-slate-400">快捷登录：</span>
+          <div className="flex flex-wrap gap-1">
+            {dossier?.registrationEnabled === true && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.2 font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                <CheckCircle2 className="h-2.5 w-2.5" /> 开放注册
+              </span>
+            )}
+            {dossier?.registrationEnabled === false && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.2 font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                <AlertTriangle className="h-2.5 w-2.5" /> 关闭注册
+              </span>
+            )}
+            {dossier?.emailVerify === true && (
+              <span className="rounded bg-slate-100 px-1.5 py-0.2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                需邮箱
+              </span>
+            )}
+            {dossier?.emailVerify === false && (
+              <span className="rounded bg-emerald-50/70 px-1.5 py-0.2 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                免邮箱
+              </span>
+            )}
+            {dossier?.turnstile === true && (
+              <span className="rounded bg-amber-50 px-1.5 py-0.2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                CF人机
+              </span>
+            )}
+            {dossier?.selfUseMode && (
+              <span className="rounded bg-rose-100 px-1.5 py-0.2 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                自用站
+              </span>
+            )}
+            {dossier?.checkinEnabled && (
+              <span className="rounded bg-emerald-50 px-1.5 py-0.2 font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                每日签到
+              </span>
+            )}
+            {dossier?.subscriptionEnabled && (
+              <span className="rounded bg-violet-50 px-1.5 py-0.2 font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
+                包月/周卡
+              </span>
+            )}
+            {dossier?.webPlayground && (
+              <span className="rounded bg-blue-50 px-1.5 py-0.2 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                在线聊天
+              </span>
+            )}
+            {dossier?.drawingEnabled && (
+              <span className="rounded bg-slate-100 px-1.5 py-0.2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                生图
+              </span>
+            )}
+            {dossier?.videoTaskEnabled && (
+              <span className="rounded bg-slate-100 px-1.5 py-0.2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                视频
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1">
+              <KeyRound className="h-2.5 w-2.5 text-indigo-500" />
+              <span className="text-slate-400">登录:</span>
               <span className="font-medium">
                 {dossier?.oauthProviders && dossier.oauthProviders.length > 0
-                  ? dossier.oauthProviders.join(" / ")
-                  : "未探测到第三方 OAuth"}
+                  ? dossier.oauthProviders.join("/")
+                  : "账号密码"}
               </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
-              <Gift className="h-3 w-3 shrink-0 text-emerald-500" />
-              <span className="text-slate-400">起充/支付：</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Gift className="h-2.5 w-2.5 text-emerald-500" />
               <span className="font-medium">
-                {dossier?.minTopupCny != null ? `¥${dossier.minTopupCny} 起充` : "起充门槛未标明"}
-                {payFull ? ` · ${payFull}` : ""}
+                {dossier?.minTopupCny != null ? `¥${dossier.minTopupCny}起` : "起充未标"}
+                {payFull ? `·${payFull}` : ""}
               </span>
-            </div>
-
-            <div className="flex flex-wrap gap-1 pt-0.5 text-[10.5px]">
-              {dossier?.checkinEnabled && (
-                <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
-                  每日签到领额
-                </span>
-              )}
-              {dossier?.subscriptionEnabled && (
-                <span className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 font-medium text-violet-700 dark:border-violet-900 dark:bg-violet-950/50 dark:text-violet-300">
-                  支持包月/周卡
-                </span>
-              )}
-              {dossier?.webPlayground && (
-                <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-medium text-blue-700 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300">
-                  自带在线聊天
-                </span>
-              )}
-              {dossier?.drawingEnabled && (
-                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  支持生图
-                </span>
-              )}
-              {dossier?.videoTaskEnabled && (
-                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  支持异步视频
-                </span>
-              )}
-            </div>
+            </span>
           </div>
         </div>
 
-        {/* Block 3: Support, Contacts, Status Page & Shots */}
-        <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900/80">
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+        {/* Col 9-10: Support & Status */}
+        <div className="p-2 lg:col-span-2 space-y-1 text-[10.5px]">
+          <div className="flex items-center justify-between font-semibold text-slate-600 dark:text-slate-300">
             <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" />
-              <span>售后联系 · 文档与状态页</span>
+              <ShieldCheck className="h-3 w-3 text-indigo-500" />
+              <span>售后与文档</span>
             </span>
             {dossier?.supportGrade && (
-              <span className={`rounded border px-1.5 py-0.2 text-[10px] font-semibold ${supportTone(dossier.supportGrade)}`}>
+              <span className={`rounded border px-1 py-0 text-[9.5px] font-semibold ${supportTone(dossier.supportGrade)}`}>
                 {dossier.supportGrade === "FULL"
                   ? "完备"
                   : dossier.supportGrade === "BASIC"
@@ -376,69 +379,45 @@ export function StationZeroOpenDossier({
               </span>
             )}
           </div>
-          <div className="space-y-1.5 text-[11px]">
-            {dossier?.contactBadges && dossier.contactBadges.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {dossier.contactBadges.map((badge, i) => (
-                  <span
-                    key={`${badge}-${i}`}
-                    className="rounded border border-slate-200/90 bg-slate-50 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    {badge}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-slate-400">
-                {dossier?.supportSummary || "暂未探测到公开 QQ 群、Telegram、文档或客服入口。"}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              {dossier?.statusPageUrl && (
-                <a
-                  href={dossier.statusPageUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+          {dossier?.contactBadges && dossier.contactBadges.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {dossier.contactBadges.map((badge, i) => (
+                <span
+                  key={`${badge}-${i}`}
+                  className="rounded border border-slate-200/85 bg-slate-50 px-1.5 py-0.2 font-mono text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <span>打开外部状态页</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-              {dossier?.hasShot && onOpenShots && (
-                <button
-                  type="button"
-                  onClick={onOpenShots}
-                  className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
-                >
-                  <Camera className="h-3 w-3" />
-                  <span>查看站内脱敏截图</span>
-                </button>
-              )}
+                  {badge}
+                </span>
+              ))}
             </div>
-          </div>
+          ) : (
+            <p className="text-[10px] text-slate-400">{dossier?.supportSummary || "未探测到客服/文档"}</p>
+          )}
+          {dossier?.statusPageUrl && (
+            <a
+              href={dossier.statusPageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              <span>打开状态页</span>
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          )}
         </div>
 
-        {/* Block 4: Station Official Announcement Excerpt */}
-        <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900/80">
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-            <span className="inline-flex items-center gap-1">
-              <MessageSquare className="h-3.5 w-3.5 text-amber-500" />
-              <span>站方公开公告摘录</span>
-            </span>
-            {dossier?.lastAnnouncementAt && (
-              <span className="text-[10px] font-normal text-slate-400">{dossier.lastAnnouncementAt}</span>
-            )}
+        {/* Col 11-12: Station Announcement Excerpt */}
+        <div className="p-2 lg:col-span-2 space-y-1 text-[10.5px]">
+          <div className="flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+            <MessageSquare className="h-3 w-3 text-amber-500" />
+            <span>站方公告摘录</span>
           </div>
           {dossier?.noticeExcerpt ? (
-            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            <p className="line-clamp-4 leading-snug text-slate-600 dark:text-slate-300" title={dossier.noticeExcerpt}>
               {dossier.noticeExcerpt}
             </p>
           ) : (
-            <p className="text-[11px] text-slate-400">
-              站方未在公开 `/api/status` 或首页公告栏公布有效文字说明。
-            </p>
+            <p className="text-[10px] text-slate-400">未公布公开文字公告</p>
           )}
         </div>
       </div>

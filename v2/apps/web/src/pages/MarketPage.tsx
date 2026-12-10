@@ -3856,12 +3856,12 @@ export function MarketPage({
 
                         {/* L2 Inline Progressive Disclosure Panel + Zero-Open Station Dossier */}
                         {isExpanded && data && (
-                          <tr className="bg-slate-50/75 dark:bg-slate-900/60">
-                            <td colSpan={tableColSpan} className="p-0">
-                              {(row.dossier ||
-                                (row.modelGroups && row.modelGroups.length > 0) ||
-                                (row.channelTags && row.channelTags.length > 0)) && (
-                                <div className="border-t border-blue-200/70 bg-slate-50/85 px-4 pt-3.5 sm:px-5 dark:border-blue-900/50 dark:bg-slate-900/70">
+                          <tr className="bg-slate-50/85 dark:bg-slate-900/65">
+                            <td colSpan={tableColSpan} className="border-t border-blue-200/70 p-2.5 dark:border-blue-900/50">
+                              <div className="space-y-2">
+                                {(row.dossier ||
+                                  (row.modelGroups && row.modelGroups.length > 0) ||
+                                  (row.channelTags && row.channelTags.length > 0)) && (
                                   <StationZeroOpenDossier
                                     dossier={row.dossier}
                                     modelGroups={row.modelGroups}
@@ -3872,18 +3872,19 @@ export function MarketPage({
                                       appStore.openMiniBrowser(row.siteToken || row.domain, row.name, row.siteToken)
                                     }
                                   />
-                                </div>
-                              )}
-                              <PriceDisclosurePanel
-                                domain={displayDomain}
-                                siteToken={row.siteToken}
-                                stationName={row.name}
-                                modelSlug={data.model.slug}
-                                modelDisplayName={data.model.displayName}
-                                activeGroupName={row.quote.groupName}
-                                highlightMirrors={expandedRow?.focus === "mirrors"}
-                                onClose={() => setExpandedRow(null)}
-                              />
+                                )}
+                                <PriceDisclosurePanel
+                                  domain={displayDomain}
+                                  siteToken={row.siteToken}
+                                  stationName={row.name}
+                                  modelSlug={data.model.slug}
+                                  modelDisplayName={data.model.displayName}
+                                  activeGroupName={row.quote.groupName}
+                                  highlightMirrors={expandedRow?.focus === "mirrors"}
+                                  passport={row.passport}
+                                  onClose={() => setExpandedRow(null)}
+                                />
+                              </div>
                             </td>
                           </tr>
                         )}
@@ -4247,22 +4248,20 @@ export function MarketPage({
 
                         {/* Full-width L2 Disclosure Panel + Zero-Open Dossier inside Card Grid */}
                         {isExpanded && data && (
-                          <div className="col-span-full overflow-hidden rounded-xl border border-blue-200/80 dark:border-blue-900/60">
+                          <div className="col-span-full space-y-2 rounded-xl border border-blue-200/80 bg-slate-50/85 p-2.5 dark:border-blue-900/60 dark:bg-slate-900/65">
                             {(row.dossier ||
                               (row.modelGroups && row.modelGroups.length > 0) ||
                               (row.channelTags && row.channelTags.length > 0)) && (
-                              <div className="bg-slate-50/85 px-4 pt-3.5 sm:px-5 dark:bg-slate-900/70">
-                                <StationZeroOpenDossier
-                                  dossier={row.dossier}
-                                  modelGroups={row.modelGroups}
-                                  channelTags={row.channelTags}
-                                  mode="expanded-panel"
-                                  onTagClick={handleQuickChannelClick}
-                                  onOpenShots={() =>
-                                    appStore.openMiniBrowser(row.siteToken || row.domain, row.name, row.siteToken)
-                                  }
-                                />
-                              </div>
+                              <StationZeroOpenDossier
+                                dossier={row.dossier}
+                                modelGroups={row.modelGroups}
+                                channelTags={row.channelTags}
+                                mode="expanded-panel"
+                                onTagClick={handleQuickChannelClick}
+                                onOpenShots={() =>
+                                  appStore.openMiniBrowser(row.siteToken || row.domain, row.name, row.siteToken)
+                                }
+                              />
                             )}
                             <PriceDisclosurePanel
                               domain={displayDomain}
@@ -4272,6 +4271,7 @@ export function MarketPage({
                               modelDisplayName={data.model.displayName}
                               activeGroupName={row.quote.groupName}
                               highlightMirrors={expandedRow?.focus === "mirrors"}
+                              passport={row.passport}
                               onClose={() => setExpandedRow(null)}
                             />
                           </div>

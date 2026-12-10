@@ -552,130 +552,125 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
   return (
     <section
       aria-label="7 关确定性体检护照"
-      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900"
+      className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
     >
-      {/* Card Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+      {/* Ultra-Compact Single-Line Header + Inline Friction/Payment Facts */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/55">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
               passport.strictVerified
-                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                ? "bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
                 : passport.failCount > 0
-                  ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
-                  : "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
+                  ? "bg-rose-100/90 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                  : "bg-blue-100/90 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300"
             }`}
           >
             {passport.failCount > 0 ? (
-              <ShieldAlert className="h-4 w-4" />
+              <ShieldAlert className="h-3.5 w-3.5" />
             ) : (
-              <ShieldCheck className="h-4 w-4" />
+              <ShieldCheck className="h-3.5 w-3.5" />
             )}
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-extrabold text-slate-900 sm:text-[15px] dark:text-white">
-                7 关确定性体检护照
-              </h2>
-              <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 tnum dark:bg-slate-800 dark:text-slate-200">
-                {passport.passCount}/7 通过
-              </span>
-              {passport.failCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200/80 tnum dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80">
-                  {passport.failCount} 项预警
-                </span>
-              )}
-              {passport.strictVerified && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80">
-                  <CheckCircle2 className="h-3 w-3" /> 严验通过
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-              按四级证据（L-A 实测 / L-B 交叉 / L-C 自报 / L-D 未知）与保鲜期 TTL 逐项核验，过期自动降级
-            </p>
-          </div>
+          <h2 className="text-[12.5px] font-bold text-slate-900 dark:text-white">
+            7 关确定性体检护照
+          </h2>
+          <span className="inline-flex items-center rounded bg-slate-200/75 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-slate-700 tnum dark:bg-slate-800 dark:text-slate-200">
+            {passport.passCount}/7 通过
+          </span>
+          {passport.failCount > 0 && (
+            <span className="inline-flex items-center rounded bg-rose-100/90 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-700 tnum dark:bg-rose-950/70 dark:text-rose-300">
+              {passport.failCount} 项预警
+            </span>
+          )}
+          {passport.strictVerified && (
+            <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100/90 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+              <CheckCircle2 className="h-3 w-3" /> 严验通过
+            </span>
+          )}
+
+          {hasFrictionBadges && (
+            <>
+              <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
+              <div className="flex flex-wrap items-center gap-1">
+                {passport.registrationEnabled === false && (
+                  <span className="inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80">
+                    暂停注册
+                  </span>
+                )}
+                {passport.registrationEnabled === true && (
+                  <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75">
+                    开放注册
+                  </span>
+                )}
+                {passport.emailVerify === true && (
+                  <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/80 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/80">
+                    需邮箱
+                  </span>
+                )}
+                {passport.turnstile === true && (
+                  <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/80 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/80">
+                    含人机验证
+                  </span>
+                )}
+                {passport.hasStatusPage &&
+                  (isSafeHttpUrl(passport.statusPageUrl) ? (
+                    <a
+                      href={passport.statusPageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-blue-200/80 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80"
+                    >
+                      <span>状态页</span>
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80">
+                      有状态页
+                    </span>
+                  ))}
+                {payLabels.map((pay) => (
+                  <span
+                    key={pay}
+                    className="inline-flex items-center rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200/85 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
+                  >
+                    {pay}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         <Link
           href="/governance#evidence-constitution"
-          className="shrink-0 whitespace-nowrap text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+          title="按四级证据（L-A 实测 / L-B 交叉 / L-C 自报 / L-D 未知）与保鲜期 TTL 逐项核验，过期自动降级"
         >
           四级证据与 TTL 规则 →
         </Link>
       </div>
 
-      {/* Mandatory Red Alert Bar when supportGrade === "NONE" */}
+      {/* Compact Mandatory Red Alert Strip when supportGrade === "NONE" */}
       {passport.supportGrade === "NONE" && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-xl border border-rose-300/90 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800/80 dark:bg-rose-950/55 dark:text-rose-200"
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-rose-200/90 bg-rose-50/90 px-3 py-1.5 text-[11px] font-semibold text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/55 dark:text-rose-200"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-          <div className="min-w-0">
-            <div>⚠ 三无风险站：未检测到客服群、工单、文档或状态页</div>
-            {passport.supportSummary && (
-              <div className="mt-0.5 font-normal text-rose-700/90 dark:text-rose-300/90">
-                {passport.supportSummary}
-              </div>
-            )}
-          </div>
+          <span className="inline-flex items-center gap-1">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>三无风险站：未检测到客服群、工单、文档或状态页</span>
+          </span>
+          {passport.supportSummary && (
+            <span className="font-normal text-rose-700/90 dark:text-rose-300/90">
+              （{passport.supportSummary}）
+            </span>
+          )}
         </div>
       )}
 
-      {/* Registration Friction & Payment Pills */}
-      {hasFrictionBadges && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-          <span className="mr-0.5 text-[11px] font-semibold text-slate-400">注册与支付事实</span>
-          {passport.registrationEnabled === false && (
-            <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80">
-              暂停注册
-            </span>
-          )}
-          {passport.registrationEnabled === true && (
-            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75">
-              开放注册
-            </span>
-          )}
-          {passport.emailVerify === true && (
-            <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/80">
-              需邮箱验证
-            </span>
-          )}
-          {passport.turnstile === true && (
-            <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/80">
-              含人机验证
-            </span>
-          )}
-          {passport.hasStatusPage &&
-            (isSafeHttpUrl(passport.statusPageUrl) ? (
-              <a
-                href={passport.statusPageUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80"
-              >
-                <span>公开状态页</span>
-                <ExternalLink className="h-2.5 w-2.5" />
-              </a>
-            ) : (
-              <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/85 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80">
-                有公开状态页
-              </span>
-            ))}
-          {payLabels.map((pay) => (
-            <span
-              key={pay}
-              className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
-            >
-              {pay}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* Structured 7-Gate Grid (Responsive: 1-col mobile, 2-col desktop -> zero horizontal overflow) */}
-      <div className="mt-3.5 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+      {/* High-Density 7-Row Structured Audit Matrix (zero orphan half-row whitespace) */}
+      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
         {ordered.map(({ meta, item }) => {
           const gradeMeta = getGradeBadgeMeta(item.grade);
           const statusMeta = getStatusPillMeta(item.status);
@@ -685,59 +680,67 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
           return (
             <div
               key={meta.key}
-              className={`rounded-xl border p-3 transition-colors ${
+              className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 text-[11.5px] transition-colors ${
                 item.status === "fail"
-                  ? "border-rose-200/90 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20"
+                  ? "bg-rose-50/45 dark:bg-rose-950/25"
                   : item.expired
-                    ? "border-amber-200/90 bg-amber-50/30 dark:border-amber-900/55 dark:bg-amber-950/15"
-                    : "border-slate-100 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/45"
+                    ? "bg-amber-50/35 dark:bg-amber-950/15"
+                    : "hover:bg-slate-50/70 dark:hover:bg-slate-800/35"
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${getDotClass(item)}`}
-                    aria-hidden="true"
-                  />
-                  <span className="text-xs font-bold text-slate-900 dark:text-white">
-                    {meta.circled} {item.label || meta.fullLabel}
-                  </span>
-                  <span
-                    className={`inline-flex shrink-0 items-center rounded px-1.5 py-[1px] font-mono text-[10px] font-bold leading-tight ${gradeMeta.cls}`}
-                    title={`${gradeMeta.label} · ${gradeMeta.shortDesc}`}
-                  >
-                    {gradeMeta.label} · {gradeMeta.shortDesc}
-                  </span>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  {item.expired ? (
-                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-[1px] text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
-                      <Clock className="h-2.5 w-2.5" /> 已过保鲜期·待复验
-                    </span>
-                  ) : (
-                    <span
-                      className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-semibold ${statusMeta.cls}`}
-                    >
-                      {statusMeta.label}
-                    </span>
-                  )}
-                </div>
+              {/* Col 1: Gate indicator + name (fixed width on desktop for instant vertical scanning) */}
+              <div className="flex w-[92px] shrink-0 items-center gap-1.5">
+                <span
+                  className={`inline-block h-2 w-2 shrink-0 rounded-full ${getDotClass(item)}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate font-bold text-slate-900 dark:text-white">
+                  {meta.circled} {item.label || meta.fullLabel}
+                </span>
               </div>
 
-              <div className="mt-1.5 text-xs font-medium leading-relaxed text-slate-800 dark:text-slate-100 break-words">
-                {item.summary}
+              {/* Col 2: Evidence Grade Pill */}
+              <span
+                className={`inline-flex w-[86px] shrink-0 items-center justify-center rounded px-1.5 py-[1px] font-mono text-[10px] font-bold leading-tight ${gradeMeta.cls}`}
+                title={`${gradeMeta.label} · ${gradeMeta.shortDesc}`}
+              >
+                {gradeMeta.label}·{gradeMeta.shortDesc.replace(/\/.*/, "")}
+              </span>
+
+              {/* Col 3: Summary + inline detail (single tight line on desktop) */}
+              <div className="min-w-0 flex-1 leading-snug">
+                <span className="font-medium text-slate-800 dark:text-slate-100">
+                  {item.summary}
+                </span>
+                {item.detail && item.detail !== item.summary && (
+                  <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    · {item.detail}
+                  </span>
+                )}
               </div>
 
-              {item.detail && item.detail !== item.summary && (
-                <div className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 break-words">
-                  {item.detail}
-                </div>
+              {/* Col 4: Compact TTL + freshness */}
+              {(ttlShort || relTime) && (
+                <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-400 dark:text-slate-500 tnum">
+                  {ttlShort ? `TTL ${ttlShort}` : ""}
+                  {ttlShort && relTime ? " · " : ""}
+                  {relTime || ""}
+                </span>
               )}
 
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-400 dark:text-slate-500 tnum">
-                {ttlShort && <span>保鲜期 TTL {ttlShort}</span>}
-                {relTime && <span>· 最近核验 {relTime}</span>}
+              {/* Col 5: Status Pill */}
+              <div className="flex w-[86px] shrink-0 justify-end">
+                {item.expired ? (
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-[1px] text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
+                    <Clock className="h-2.5 w-2.5" /> 过期待复验
+                  </span>
+                ) : (
+                  <span
+                    className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-semibold ${statusMeta.cls}`}
+                  >
+                    {statusMeta.label}
+                  </span>
+                )}
               </div>
             </div>
           );
