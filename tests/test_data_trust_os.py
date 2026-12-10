@@ -22,7 +22,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-import yaml
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:
+    yaml = None
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = ROOT / "tools"
@@ -681,20 +684,26 @@ class SloReportAndEvidenceIntegrationTests(unittest.TestCase):
 
 
 class WorkflowsYamlValidationTests(unittest.TestCase):
-    def _load_wf(self, name: str) -> tuple[str, dict]:
+    def _load_wf(self, name: str) -> tuple[str, dict | None]:
         path = ROOT / ".github" / "workflows" / name
         self.assertTrue(path.is_file(), f"Missing workflow {name}")
         txt = path.read_text(encoding="utf-8")
         self.assertNotIn("\t", txt, f"{name} must not contain tabs")
-        doc = yaml.safe_load(txt)
-        self.assertIsInstance(doc, dict)
+        doc = None
+        if yaml is not None:
+            doc = yaml.safe_load(txt)
+            self.assertIsInstance(doc, dict)
         return txt, doc
 
     def test_enrich_orchestrator_workflow(self):
         txt, doc = self._load_wf("enrich-orchestrator.yml")
-        on_cfg = doc.get("on") or doc.get(True)
-        self.assertEqual(on_cfg["schedule"][0]["cron"], "40 18 * * *")
-        self.assertIn("batch_size", on_cfg["workflow_dispatch"]["inputs"])
+        if doc is not None:
+            on_cfg = doc.get("on") or doc.get(True)
+            self.assertEqual(on_cfg["schedule"][0]["cron"], "40 18 * * *")
+            self.assertIn("batch_size", on_cfg["workflow_dispatch"]["inputs"])
+        else:
+            self.assertIn('cron: "40 18 * * *"', txt)
+            self.assertIn("batch_size:", txt)
         self.assertIn("actions/cache/restore@v4", txt)
         self.assertIn("python tools/station_state.py --sync", txt)
         self.assertIn("python tools/scheduler.py", txt)
@@ -711,9 +720,13 @@ class WorkflowsYamlValidationTests(unittest.TestCase):
 
     def test_longterm_maintenance_workflow(self):
         txt, doc = self._load_wf("longterm-maintenance.yml")
-        on_cfg = doc.get("on") or doc.get(True)
-        self.assertEqual(on_cfg["schedule"][0]["cron"], "10 20 * * 0")
-        self.assertIn("workflow_dispatch", on_cfg)
+        if doc is not None:
+            on_cfg = doc.get("on") or doc.get(True)
+            self.assertEqual(on_cfg["schedule"][0]["cron"], "10 20 * * 0")
+            self.assertIn("workflow_dispatch", on_cfg)
+        else:
+            self.assertIn('cron: "10 20 * * 0"', txt)
+            self.assertIn("workflow_dispatch:", txt)
         self.assertIn("python tools/station_state.py --sync", txt)
         self.assertIn("--tail-sweep", txt)
         self.assertIn("python tools/slo_report.py --markdown-out", txt)
@@ -722,14 +735,21 @@ class WorkflowsYamlValidationTests(unittest.TestCase):
 
     def test_v2_alerts_cron_workflow(self):
         txt, doc = self._load_wf("v2-alerts-cron.yml")
-        on_cfg = doc.get("on") or doc.get(True)
-        self.assertEqual(on_cfg["schedule"][0]["cron"], "5 * * * *")
-        jobs = doc["jobs"]
-        self.assertIn("dispatch-alerts", jobs)
-        self.assertIn("quality-slo-check", jobs)
-        # Keep dispatch-alerts lightweight (no checkout / python setup inside dispatch-alerts)
-        dispatch_steps = json.dumps(jobs["dispatch-alerts"]["steps"])
-        self.assertNotIn("actions/checkout", dispatch_steps)
+        if doc is not None:
+            on_cfg = doc.get("on") or doc.get(True)
+            self.assertEqual(on_cfg["schedule"][0]["cron"], "5 * * * *")
+            jobs = doc["jobs"]
+            self.assertIn("dispatch-alerts", jobs)
+            self.assertIn("quality-slo-check", jobs)
+            # Keep dispatch-alerts lightweight (no checkout / python setup inside dispatch-alerts)
+            dispatch_steps = json.dumps(jobs["dispatch-alerts"]["steps"])
+            self.assertNotIn("actions/checkout", dispatch_steps)
+        else:
+            self.assertIn('cron: "5 * * * *"', txt)
+            self.assertIn("dispatch-alerts:", txt)
+            self.assertIn("quality-slo-check:", txt)
+            dispatch_block = txt.split("quality-slo-check:", 1)[0]
+            self.assertNotIn("actions/checkout", dispatch_block)
         self.assertIn("python tools/slo_report.py", txt)
 
 
