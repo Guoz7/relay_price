@@ -45,10 +45,17 @@ jobs:
             data/raw
             data/history
             data/fetch-runs
-            data/rank-cache
-          key: snapshots-${{ github.run_id }}
+          key: snapshots-daily-${{ github.run_id }}
           restore-keys: |
             snapshots-
+
+      - name: Restore bulk traffic rank cache
+        uses: actions/cache@v4
+        with:
+          path: data/rank-cache
+          key: rank-cache-${{ github.run_id }}
+          restore-keys: |
+            rank-cache-
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
@@ -136,6 +143,8 @@ jobs:
             --db-path /tmp/v2_ci.sqlite \
             --ad-slots data/ad_slots.json \
             --out-dir v2/apps/web/public/_internal_snap
+          python v2/scripts/build_model_evidence.py
+          test -s v2/apps/web/public/_internal_snap/evidence-stations.json
 
       - name: Build V2 web bundle & Worker _worker.js
         working-directory: v2

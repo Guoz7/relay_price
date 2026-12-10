@@ -1088,7 +1088,15 @@ function PaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
   );
 }
 
-export function MarketPage() {
+export interface MarketPageProps {
+  initialModelSlug?: string;
+  fromModelsCatalog?: boolean;
+}
+
+export function MarketPage({
+  initialModelSlug,
+  fromModelsCatalog,
+}: MarketPageProps & { params?: unknown } = {}) {
   const { compare, authToken, siteTokenMap, unfilteredMode } = useAppStore();
   const searchStr = useSearch();
   const [, setLocation] = useLocation();
@@ -1107,18 +1115,22 @@ export function MarketPage() {
     const clean = raw?.trim();
     return clean ? clean : null;
   }, [searchStr]);
+  const effectiveUrlModel = useMemo(() => {
+    const cleanInitial = initialModelSlug?.trim();
+    return cleanInitial ? cleanInitial : urlModel;
+  }, [initialModelSlug, urlModel]);
   const initialPreset = getScenePreset(urlSceneId);
 
   const [scenePreset, setScenePreset] = useState<SceneId>(urlSceneId);
   const [tier, setTier] = useState<CurationTierFilter>(urlTier);
   const [quickTask, setQuickTask] = useState<QuickTask>(() => {
-    if (!urlModel) return "chat";
-    const low = urlModel.toLowerCase();
+    if (!effectiveUrlModel) return "chat";
+    const low = effectiveUrlModel.toLowerCase();
     if (low.includes("deepseek")) return "chat";
     if (low.includes("claude")) return "code";
     return null;
   });
-  const [model, setModel] = useState<string>(urlModel || "deepseek-v4.1-flash");
+  const [model, setModel] = useState<string>(effectiveUrlModel || "deepseek-v4.1-flash");
   const [pmode, setPmode] = useState<"month" | "token">("month");
   const [sort, setSort] = useState<string>(initialPreset.defaultSort);
   const [dir, setDir] = useState<SortDir>(initialPreset.defaultDir);
@@ -1127,7 +1139,7 @@ export function MarketPage() {
   const [highlightZone, setHighlightZone] = useState<PriceZone | null>(null);
   const lastUrlSceneRef = useRef<SceneId>(urlSceneId);
   const lastUrlTierRef = useRef<CurationTierFilter>(urlTier);
-  const lastUrlModelRef = useRef<string | null>(urlModel);
+  const lastUrlModelRef = useRef<string | null>(effectiveUrlModel);
 
   useEffect(() => {
     if (urlSceneId !== lastUrlSceneRef.current) {
@@ -1154,15 +1166,15 @@ export function MarketPage() {
   }, [urlTier]);
 
   useEffect(() => {
-    if (urlModel && urlModel !== lastUrlModelRef.current) {
-      lastUrlModelRef.current = urlModel;
-      setModel(urlModel);
-      const low = urlModel.toLowerCase();
+    if (effectiveUrlModel && effectiveUrlModel !== lastUrlModelRef.current) {
+      lastUrlModelRef.current = effectiveUrlModel;
+      setModel(effectiveUrlModel);
+      const low = effectiveUrlModel.toLowerCase();
       setQuickTask(low.includes("deepseek") ? "chat" : low.includes("claude") ? "code" : null);
       setPage(1);
       setExpandedRow(null);
     }
-  }, [urlModel]);
+  }, [effectiveUrlModel]);
 
   const activePreset = useMemo(() => getScenePreset(scenePreset), [scenePreset]);
 
@@ -1322,11 +1334,20 @@ export function MarketPage() {
   };
 
   const selectModelSlug = (nextSlug: string) => {
+    const isSame = nextSlug === model;
     lastUrlModelRef.current = nextSlug;
     setModel(nextSlug);
     const sp = new URLSearchParams(
       searchStr || (typeof window !== "undefined" ? window.location.search : ""),
     );
+    if (fromModelsCatalog) {
+      sp.delete("model");
+      const qs = sp.toString();
+      setLocation(`/model/${encodeURIComponent(nextSlug)}${qs ? `?${qs}` : ""}`, {
+        replace: isSame,
+      });
+      return;
+    }
     if (sp.has("model")) {
       sp.set("model", nextSlug);
       setLocation(`/?${sp.toString()}`, { replace: true });
@@ -1391,9 +1412,16 @@ export function MarketPage() {
       setOnlyFree(false);
     }
     resetPage();
-    const sp = new URLSearchParams(searchStr);
+    const sp = new URLSearchParams(
+      searchStr || (typeof window !== "undefined" ? window.location.search : ""),
+    );
     sp.set("scene", nextId);
-    setLocation(`/?${sp.toString()}`, { replace: true });
+    if (fromModelsCatalog) {
+      sp.delete("model");
+      setLocation(`/model/${encodeURIComponent(model)}?${sp.toString()}`, { replace: true });
+    } else {
+      setLocation(`/?${sp.toString()}`, { replace: true });
+    }
   };
 
   const handleZonePillClick = (zone: PriceZone) => {
@@ -1500,9 +1528,16 @@ export function MarketPage() {
     if (scenePreset === "personal" || scenePreset === "production" || scenePreset === "enterprise") {
       lastUrlSceneRef.current = "geek";
       setScenePreset("geek");
-      const sp = new URLSearchParams(searchStr);
+      const sp = new URLSearchParams(
+        searchStr || (typeof window !== "undefined" ? window.location.search : ""),
+      );
       sp.set("scene", "geek");
-      setLocation(`/?${sp.toString()}`, { replace: true });
+      if (fromModelsCatalog) {
+        sp.delete("model");
+        setLocation(`/model/${encodeURIComponent(model)}?${sp.toString()}`, { replace: true });
+      } else {
+        setLocation(`/?${sp.toString()}`, { replace: true });
+      }
     }
     setOnlyFree(true);
     setOnlyClean(false);
@@ -1668,17 +1703,62 @@ export function MarketPage() {
     (onlyLowTrial ? 1 : 0) +
     (onlyModelVerified ? 1 : 0);
 
+  const activeModelMeta = useMemo(() => {
+    const modelLower = model.toLowerCase();
+    if (data?.model && data.model.slug.toLowerCase() === modelLower) {
+      return data.model;
+    }
+    const fromFlagships = data?.flagships?.find(
+      (m) => m.slug.toLowerCase() === modelLower,
+    );
+    if (fromFlagships) return fromFlagships;
+    if (!isFetching && !isError && data?.model) return data.model;
+    return null;
+  }, [data?.model, data?.flagships, model, isFetching, isError]);
+
+  const activeDisplayName = activeModelMeta?.displayName?.trim() || model;
+  const activeCanonical = activeModelMeta?.canonical?.trim() || model;
+  const activeStationCount = activeModelMeta
+    ? activeModelMeta.stationCount > 0
+      ? activeModelMeta.stationCount
+      : data?.model.slug.toLowerCase() === activeModelMeta.slug.toLowerCase()
+        ? data.pagination.total
+        : 0
+    : null;
+
+  useEffect(() => {
+    if (!fromModelsCatalog || typeof document === "undefined") return;
+    const prevTitle = document.title;
+    document.title = `${activeDisplayName} 中转站实时比价 · RelayPrice`;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [fromModelsCatalog, activeDisplayName]);
+
   const visibleFlagships = useMemo(() => {
     const allFlagships = data?.flagships || [];
     const list = allFlagships.slice(0, 7);
-    if (data?.model && data.model.slug === model && !list.some((m) => m.slug === data.model.slug)) {
-      return [...list, data.model];
+    const modelLower = model.toLowerCase();
+    if (list.some((m) => m.slug.toLowerCase() === modelLower)) {
+      return list;
     }
-    if (model && !list.some((m) => m.slug === model)) {
-      const fromAll = allFlagships.find((m) => m.slug === model);
-      if (fromAll) return [...list, fromAll];
+
+    if (data?.model) {
+      const dataModelInList = list.some(
+        (m) => m.slug.toLowerCase() === data.model.slug.toLowerCase(),
+      );
+      if (data.model.slug.toLowerCase() === modelLower) {
+        return [data.model, ...list];
+      }
+      if (!isFetching && !isError) {
+        return dataModelInList ? list : [data.model, ...list];
+      }
+    }
+
+    if (model) {
+      const fromAll = allFlagships.find((m) => m.slug.toLowerCase() === modelLower);
+      if (fromAll) return [fromAll, ...list];
       return [
-        ...list,
         {
           slug: model,
           canonical: model,
@@ -1690,10 +1770,11 @@ export function MarketPage() {
           officialCacheCny: null,
           medianMonthlyCny: null,
         },
+        ...list,
       ];
     }
     return list;
-  }, [data?.flagships, data?.model, model]);
+  }, [data?.flagships, data?.model, model, isFetching, isError]);
 
   const inspectRating = inspectRow
     ? getUnifiedRating(inspectRow.score, inspectRow.verifLevel, inspectRow.grade)
@@ -1710,11 +1791,72 @@ export function MarketPage() {
     <div className="space-y-3">
       <style>{`@keyframes rp-progress-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}@media print{.rp-no-print{display:none!important}}`}</style>
 
+      {/* Compact Breadcrumb Strip when entered via /model/:slug */}
+      {fromModelsCatalog && (
+        <nav
+          aria-label="模型导航"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-3 py-1.5 text-[12px] text-slate-500 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400"
+        >
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <Link
+              href="/models"
+              className="inline-flex shrink-0 items-center font-semibold text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
+            >
+              ← 返回全模型库
+            </Link>
+            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+              /
+            </span>
+            {activeDisplayName.toLowerCase() !== activeCanonical.toLowerCase() ? (
+              <>
+                <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                  {activeDisplayName}
+                </span>
+                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {activeCanonical}
+                </code>
+              </>
+            ) : (
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+                {activeCanonical}
+              </code>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 shrink-0 tnum">
+            {(activeModelMeta?.officialInCny != null || activeModelMeta?.officialOutCny != null) && (
+              <span
+                className="inline-flex flex-wrap items-center gap-1 text-[11.5px] text-slate-500 dark:text-slate-400"
+                title="官方参考单价（人民币每百万 Token）"
+              >
+                <span>官网参考</span>
+                <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
+                  入 {fmtMoney(activeModelMeta.officialInCny)} / 出 {fmtMoney(activeModelMeta.officialOutCny)}
+                  {activeModelMeta.officialCacheCny != null && (
+                    <> / 缓 {fmtMoney(activeModelMeta.officialCacheCny)}</>
+                  )}
+                </span>
+                <span className="text-slate-400 dark:text-slate-500">/百万Token</span>
+              </span>
+            )}
+            {activeStationCount != null && (
+              <span className="inline-flex items-center rounded-md bg-blue-50/85 px-2 py-0.5 text-[11.5px] font-semibold text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70">
+                {activeStationCount.toLocaleString("zh-CN")} 家在售
+              </span>
+            )}
+          </div>
+        </nav>
+      )}
+
       {/* Ultra-Compact Top Command Bar (~48-54px) */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] font-semibold leading-tight text-slate-900 dark:text-white whitespace-nowrap">
-            AI 中转站实时比价
+          <h1
+            className={`text-[20px] sm:text-[22px] font-semibold leading-tight text-slate-900 dark:text-white ${
+              fromModelsCatalog ? "break-words" : "whitespace-nowrap"
+            }`}
+          >
+            {fromModelsCatalog ? `${activeDisplayName} 全网实时比价` : "AI 中转站实时比价"}
           </h1>
 
           {corpus ? (
@@ -1850,7 +1992,7 @@ export function MarketPage() {
           marqueeStations={data?.marqueeStations}
           fallbackRows={data?.rows}
           recentDeals={data?.recentDeals}
-          modelDisplayName={data?.model.displayName || model}
+          modelDisplayName={activeDisplayName}
           isLoading={isLoading}
         />
       </div>
@@ -2061,34 +2203,39 @@ export function MarketPage() {
         <div className="rp-no-print flex items-center gap-2 border-b border-slate-100 px-3.5 py-2 dark:border-slate-800">
           <span className="shrink-0 text-[12px] font-medium text-slate-400">选模型</span>
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-          {visibleFlagships.map((m) => (
-            <button
-              key={m.slug}
-              type="button"
-              onClick={() => {
-                selectModelSlug(m.slug);
-                if (quickTask === "chat" && m.family !== "deepseek") setQuickTask(null);
-                if (quickTask === "code" && m.family !== "claude") setQuickTask(null);
-                resetPage();
-              }}
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors ${
-                model === m.slug
-                  ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
-                  : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-              }`}
-            >
-              <span>{m.slug === "deepseek-v3.2" ? "DeepSeek V3.2" : m.displayName}</span>
-              {m.stationCount > 0 && (
-                <span
-                  className={`text-[11px] tnum ${
-                    model === m.slug ? "text-blue-500 dark:text-blue-400" : "text-slate-400"
-                  }`}
-                >
-                  {m.stationCount}
-                </span>
-              )}
-            </button>
-          ))}
+          {visibleFlagships.map((m) => {
+            const isActiveModel =
+              model.toLowerCase() === m.slug.toLowerCase() ||
+              (!isFetching && !isError && data?.model?.slug.toLowerCase() === m.slug.toLowerCase());
+            return (
+              <button
+                key={m.slug}
+                type="button"
+                onClick={() => {
+                  selectModelSlug(m.slug);
+                  if (quickTask === "chat" && m.family !== "deepseek") setQuickTask(null);
+                  if (quickTask === "code" && m.family !== "claude") setQuickTask(null);
+                  resetPage();
+                }}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors ${
+                  isActiveModel
+                    ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                <span>{m.slug === "deepseek-v3.2" ? "DeepSeek V3.2" : m.displayName}</span>
+                {m.stationCount > 0 && (
+                  <span
+                    className={`text-[11px] tnum ${
+                      isActiveModel ? "text-blue-500 dark:text-blue-400" : "text-slate-400"
+                    }`}
+                  >
+                    {m.stationCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 pl-1">

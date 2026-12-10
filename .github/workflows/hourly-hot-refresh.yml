@@ -36,8 +36,40 @@ jobs:
             data/fetch-runs
           key: snapshots-hot-${{ github.run_id }}
           restore-keys: |
-            snapshots-hot-
             snapshots-
+
+      - name: Verify rolling data/raw cache completeness before hourly refresh
+        run: |
+          python - <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "tools")
+          import diff_gate as DG
+
+          raw_dir = Path("data/raw")
+          raw_count = sum(1 for _ in raw_dir.glob("*.json.gz")) if raw_dir.is_dir() else 0
+          state_path = Path("data/stations-state.json")
+          state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+          active = sum(
+              1
+              for st in state.values()
+              if DG.is_active_stage1(st) and st.get("auth_required") is not True
+          )
+          min_required = max(500, int(active * 0.70)) if active >= 500 else int(active * 0.70)
+          print(
+              f"Rolling cache check: data/raw={raw_count} files, "
+              f"baseline_active_public={active}, min_required={min_required}"
+          )
+          if raw_count < min_required:
+              print(
+                  f"ERROR: Cold or degraded snapshot cache (data/raw has {raw_count} < {min_required}). "
+                  "Aborting hourly refresh before modifying data/raw or deploying; "
+                  "run 'Daily Refresh & Deploy' first to seed the rolling snapshots- cache.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          PY
 
       - name: Refresh Top 150 active stations (fast hourly mode)
         env:
@@ -74,6 +106,8 @@ jobs:
             --db-path /tmp/v2_hourly.sqlite \
             --ad-slots data/ad_slots.json \
             --out-dir v2/apps/web/public/_internal_snap
+          python v2/scripts/build_model_evidence.py
+          test -s v2/apps/web/public/_internal_snap/evidence-stations.json
 
       - name: Build V2 web bundle & Worker _worker.js
         working-directory: v2

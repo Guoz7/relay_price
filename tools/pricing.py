@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Any
 from urllib.parse import urlsplit
 
-ALGO_VERSION = 8  # bump when normalization changes, so the change log never reports algorithm changes as price moves
+ALGO_VERSION = 9  # v9: commercial USD-settlement FX (RixAPI/OpenLux) & untouched default-7.3 CNY 1:1 reconciliation; bump when normalization changes so change log never reports algorithm fixes as price moves
 PLACEHOLDER_RATIO = 37.5  # New API default ratio for unconfigured models -> no real price
 PRICE_MIN_PLAUSIBLE = 0.05  # CNY per USD quota; below this is almost certainly not a top-up price
 PRICE_MAX_PLAUSIBLE = 20.0
