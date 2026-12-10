@@ -1,5 +1,5 @@
 /**
- * RelayPrice 4窗站内伴侣 - Background Service Worker (MV3, v1.1.0)
+ * RelayPrice 4窗站内伴侣 - Background Service Worker (MV3, v1.4.0)
  *
  * Security & Privacy Guarantees:
  * - Purely local in-memory message router & window coordinator for RelayPrice tabs.
@@ -855,17 +855,10 @@ async function routeAutofillRequest(relayTabId, msg) {
   };
 }
 
-async function routeSessionInspectRequest(relayTabId, msg) {
+async function collectInspectableCandidates(relayTabId, targetOrigin, reqDomain) {
   await ensureManagedPopupsLoaded();
 
-  const targetOrigin = normalizeHttpOrigin(msg.targetOrigin);
-  if (!targetOrigin) {
-    return { ok: false, loggedIn: false, reason: "invalid_target_origin" };
-  }
-
   const targetHost = extractHostname(targetOrigin);
-  const reqDomain = sanitizeDomain(msg.domain) || sanitizeDomain(targetHost);
-
   const candidates = [];
 
   // 1. Prefer managed popup window belonging to relayTabId (where native logged-in cookies live!)
@@ -912,6 +905,19 @@ async function routeSessionInspectRequest(relayTabId, msg) {
     }
   }
 
+  return candidates;
+}
+
+async function routeSessionInspectRequest(relayTabId, msg) {
+  const targetOrigin = normalizeHttpOrigin(msg.targetOrigin);
+  if (!targetOrigin) {
+    return { ok: false, loggedIn: false, reason: "invalid_target_origin" };
+  }
+
+  const targetHost = extractHostname(targetOrigin);
+  const reqDomain = sanitizeDomain(msg.domain) || sanitizeDomain(targetHost);
+  const candidates = await collectInspectableCandidates(relayTabId, targetOrigin, reqDomain);
+
   if (candidates.length === 0) {
     return { ok: false, loggedIn: false, reason: "no_matching_frame" };
   }
@@ -928,6 +934,40 @@ async function routeSessionInspectRequest(relayTabId, msg) {
     }
   }
   return bestFallback || { ok: false, loggedIn: false, reason: "no_api_or_dom_clues" };
+}
+
+async function routeFreeProbeRequest(relayTabId, msg) {
+  const targetOrigin = normalizeHttpOrigin(msg.targetOrigin);
+  if (!targetOrigin) {
+    return { ok: false, loggedIn: false, reason: "invalid_target_origin" };
+  }
+
+  const targetHost = extractHostname(targetOrigin);
+  const reqDomain = sanitizeDomain(msg.domain) || sanitizeDomain(targetHost);
+  const preferredModel =
+    typeof msg.preferredModel === "string" ? msg.preferredModel.trim().slice(0, 120) : "";
+  const candidates = await collectInspectableCandidates(relayTabId, targetOrigin, reqDomain);
+
+  if (candidates.length === 0) {
+    return { ok: false, loggedIn: false, domain: reqDomain, reason: "no_matching_frame" };
+  }
+
+  let bestFallback = null;
+  for (const cand of candidates) {
+    const res = await sendMessageToFrame(cand.tabId, cand.frameId, {
+      type: "RELAYPRICE_DO_FREE_PROBE",
+      targetOrigin: cand.origin,
+      ...(preferredModel ? { preferredModel } : {}),
+    });
+    if (res && typeof res === "object") {
+      if (res.ok || res.loggedIn) {
+        return res;
+      }
+      if (!bestFallback) bestFallback = res;
+    }
+  }
+
+  return bestFallback || { ok: false, loggedIn: false, domain: reqDomain, reason: "not_logged_in" };
 }
 
 // ---------------------------------------------------------------------------
@@ -1077,6 +1117,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     routeSessionInspectRequest(tabId, msg)
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ ok: false, loggedIn: false, reason: "routing_error" }));
+    return true;
+  }
+
+  // 4c. Zero-cost free-model live probe initiated strictly by user click in RelayPrice
+  if (msg.type === "RELAYPRICE_FREE_PROBE_REQUEST") {
+    const tabId = sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : null;
+    const senderUrl = sender.url || (sender.tab && sender.tab.url) || "";
+    if (tabId === null || sender.frameId !== 0 || !isAllowedRelayPriceUrl(senderUrl)) {
+      sendResponse({ ok: false, loggedIn: false, reason: "unauthorized_sender" });
+      return false;
+    }
+
+    routeFreeProbeRequest(tabId, msg)
       .then((result) => sendResponse(result))
       .catch(() => sendResponse({ ok: false, loggedIn: false, reason: "routing_error" }));
     return true;

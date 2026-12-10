@@ -559,6 +559,11 @@ export interface SiteTelemetryResponse {
     distinctTrustedFailUsers: number;
     oldestFailAgeMin: number | null;
   };
+  freeProbeCount?: number;
+  byokProbeCount?: number;
+  lastProbeMode?: "byok" | "playground" | "companion_free" | null;
+  quarantinedTtftCount?: number;
+  clusterCollapsedCount?: number;
   antiPoisoningPolicy: string;
   updatedAt: string;
 }
@@ -575,6 +580,8 @@ export function reportSiteTelemetry(body: {
   ttftMs?: number | null;
   toolOk?: boolean | null;
   cacheHit?: boolean | null;
+  probeMode?: "byok" | "playground" | "companion_free";
+  hasResponseId?: boolean | null;
 }) {
   return fetchJson<{ ok: true; accepted: boolean; weight: number; flaggedSuspicious?: boolean }>(
     `${API_BASE}/telemetry/report`,

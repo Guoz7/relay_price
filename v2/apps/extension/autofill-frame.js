@@ -749,32 +749,250 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 3b. Zero-Recharge Free-Account First-Hand Station Inspector (Opt-in Read-Only)
-  //     Reads ONLY desensitized station facts from same-origin public & logged-in
-  //     endpoints (/api/status, /api/topup/info, /api/user/self, /api/user/self/groups,
-  //     /api/user/models) + visible /topup rate text. NEVER returns email, username,
-  //     passwords, cookies, or API keys.
+  // 3b. Zero-Recharge Free-Account Station Inspector & Zero-Cost Free Probe
+  //     Reads ONLY desensitized station facts from same-origin endpoints.
+  //     Any API key used for a strictly ¥0 model probe is kept strictly in local
+  //     memory inside this origin, discarded immediately, and NEVER returned or
+  //     uploaded anywhere.
   // ---------------------------------------------------------------------------
 
-  async function safeSameOriginJson(path) {
+  const NON_CHAT_PROBE_MODEL_RE =
+    /(embed|rerank|whisper|tts|audio|speech|dall-e|gpt-image|flux|midjourney|mj_|sora|video|moderation|realtime|transcribe)/i;
+  const PREFERRED_CHAT_PROBE_RE =
+    /(:free\b|flash|mini|lite|nano|haiku|deepseek|qwen|glm|gpt-4o-mini|gpt-3\.5|llama)/i;
+
+  function toFiniteNum(v) {
+    if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function redactSecretText(raw) {
+    return String(raw || "")
+      .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "sk-***")
+      .replace(/\bBearer\s+\S+/gi, "Bearer ***")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim()
+      .slice(0, 60);
+  }
+
+  async function safeSameOriginRawJson(path, timeoutMs = 5000) {
+    let timer = null;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4500);
+      timer = setTimeout(() => ctrl.abort(), timeoutMs);
       const resp = await fetch(`${window.location.origin}${path}`, {
         method: "GET",
         credentials: "include",
         headers: { Accept: "application/json" },
         signal: ctrl.signal,
       });
-      clearTimeout(timer);
       if (!resp.ok) return null;
       const doc = await resp.json();
       if (!doc || typeof doc !== "object") return null;
       if (doc.success === false) return null;
-      return doc.data !== undefined ? doc.data : doc;
+      return doc;
     } catch {
       return null;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
+  }
+
+  function unwrapJsonData(doc) {
+    if (!doc || typeof doc !== "object") return null;
+    return doc.data !== undefined ? doc.data : doc;
+  }
+
+  async function safeSameOriginJson(path, timeoutMs = 5000) {
+    const doc = await safeSameOriginRawJson(path, timeoutMs);
+    return unwrapJsonData(doc);
+  }
+
+  function countUptimeMonitors(uptimeData) {
+    if (!uptimeData) return null;
+    if (Array.isArray(uptimeData)) {
+      let hasGroupList = false;
+      let groupedCount = 0;
+      for (const item of uptimeData) {
+        if (item && typeof item === "object" && Array.isArray(item.monitorList)) {
+          hasGroupList = true;
+          groupedCount += item.monitorList.length;
+        }
+      }
+      return hasGroupList ? groupedCount : uptimeData.length;
+    }
+    if (typeof uptimeData === "object") {
+      if (Array.isArray(uptimeData.monitors)) return uptimeData.monitors.length;
+      if (Array.isArray(uptimeData.publicGroupList)) {
+        return countUptimeMonitors(uptimeData.publicGroupList);
+      }
+    }
+    return null;
+  }
+
+  function buildStationFingerprint(st, price, usdExchangeRate, quotaDisplayType, uptimeMonitorCount) {
+    const systemName = typeof st.system_name === "string" ? st.system_name.trim().slice(0, 64) : "";
+    const version = typeof st.version === "string" ? st.version.trim().slice(0, 32) : "";
+    const parts = [];
+    if (systemName) parts.push(systemName);
+    if (version) parts.push(version);
+    if (price !== null) parts.push(`price=${price}`);
+    if (usdExchangeRate !== null) parts.push(`fx=${usdExchangeRate}`);
+    if (quotaDisplayType) parts.push(quotaDisplayType);
+    return {
+      systemName,
+      version,
+      price,
+      usdExchangeRate,
+      quotaDisplayType,
+      ...(uptimeMonitorCount !== null ? { uptimeMonitorCount } : {}),
+      summary: parts.join(" · "),
+    };
+  }
+
+  function normalizeUserModelsSet(modelsData) {
+    const out = new Set();
+    const absorb = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim()) {
+          out.add(item.trim());
+        } else if (item && typeof item === "object") {
+          const name = item.id || item.model_name || item.name;
+          if (typeof name === "string" && name.trim()) out.add(name.trim());
+        }
+      }
+    };
+    if (Array.isArray(modelsData)) {
+      absorb(modelsData);
+    } else if (modelsData && typeof modelsData === "object") {
+      if (Array.isArray(modelsData.models)) absorb(modelsData.models);
+      else if (Array.isArray(modelsData.data)) absorb(modelsData.data);
+      else {
+        for (const val of Object.values(modelsData)) {
+          if (Array.isArray(val)) absorb(val);
+        }
+      }
+    }
+    return out;
+  }
+
+  function extractPricingStructure(pricingDoc) {
+    if (!pricingDoc || typeof pricingDoc !== "object") {
+      return { items: [], groupRatioMap: {} };
+    }
+    let items = [];
+    if (Array.isArray(pricingDoc.data)) {
+      items = pricingDoc.data;
+    } else if (pricingDoc.data && typeof pricingDoc.data === "object") {
+      if (Array.isArray(pricingDoc.data.data)) items = pricingDoc.data.data;
+      else if (Array.isArray(pricingDoc.data.models)) items = pricingDoc.data.models;
+      else if (Array.isArray(pricingDoc.data.items)) items = pricingDoc.data.items;
+    } else if (Array.isArray(pricingDoc.models)) {
+      items = pricingDoc.models;
+    } else if (Array.isArray(pricingDoc)) {
+      items = pricingDoc;
+    }
+
+    const groupRatioMap = {};
+    const absorbGroupSource = (src) => {
+      if (!src || typeof src !== "object" || Array.isArray(src)) return;
+      for (const [gName, gVal] of Object.entries(src)) {
+        if (!gName) continue;
+        const r = typeof gVal === "object" && gVal !== null ? toFiniteNum(gVal.ratio) : toFiniteNum(gVal);
+        if (r !== null) groupRatioMap[gName] = r;
+      }
+    };
+    absorbGroupSource(pricingDoc.group_ratio);
+    if (pricingDoc.data && typeof pricingDoc.data === "object" && !Array.isArray(pricingDoc.data)) {
+      absorbGroupSource(pricingDoc.data.group_ratio);
+    }
+    return { items, groupRatioMap };
+  }
+
+  function evaluateFreeModels({ me, groupsData, modelsData, pricingDoc }) {
+    const defaultGroup =
+      me && typeof me.group === "string" && me.group.trim() ? me.group.trim().slice(0, 32) : "default";
+    const userModelsSet = normalizeUserModelsSet(modelsData);
+    const { items, groupRatioMap } = extractPricingStructure(pricingDoc);
+
+    const accessibleGroupsSet = new Set();
+    if (groupsData && typeof groupsData === "object" && !Array.isArray(groupsData)) {
+      for (const [gName, gVal] of Object.entries(groupsData)) {
+        if (!gName) continue;
+        accessibleGroupsSet.add(gName);
+        if (gVal && typeof gVal === "object") {
+          const r = toFiniteNum(gVal.ratio);
+          if (r !== null) groupRatioMap[gName] = r;
+        }
+      }
+    }
+    if (defaultGroup) accessibleGroupsSet.add(defaultGroup);
+
+    if (userModelsSet.size === 0 || items.length === 0) {
+      return { entries: [], freeModels: [], defaultGroup, groupRatioMap };
+    }
+
+    const seen = new Set();
+    const entries = [];
+
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const modelName = String(item.model_name || item.model || item.id || item.name || "").trim();
+      if (!modelName || modelName.length > 120 || seen.has(modelName)) continue;
+      if (!userModelsSet.has(modelName)) continue;
+
+      const quotaType = toFiniteNum(item.quota_type);
+      if (quotaType !== 0) continue;
+
+      const modelRatio = toFiniteNum(item.model_ratio);
+      const modelPrice =
+        item.model_price === undefined || item.model_price === null ? 0 : toFiniteNum(item.model_price);
+      const enableGroups = Array.isArray(item.enable_groups)
+        ? item.enable_groups.map((g) => String(g || "").trim()).filter(Boolean)
+        : [];
+
+      if (enableGroups.length > 0 && accessibleGroupsSet.size > 0) {
+        const hasAnyGroup = enableGroups.some((g) => accessibleGroupsSet.has(g));
+        if (!hasAnyGroup) continue;
+      }
+
+      const isModelLevelFree = modelRatio === 0 && modelPrice === 0;
+      const zeroRatioGroups = [];
+      for (const [gName, gRatio] of Object.entries(groupRatioMap)) {
+        if (gRatio !== 0) continue;
+        if (accessibleGroupsSet.size > 0 && !accessibleGroupsSet.has(gName)) continue;
+        if (enableGroups.length > 0 && !enableGroups.includes(gName)) continue;
+        zeroRatioGroups.push(gName);
+      }
+
+      if (!isModelLevelFree && zeroRatioGroups.length === 0) continue;
+
+      seen.add(modelName);
+      entries.push({
+        modelName,
+        isModelLevelFree,
+        zeroRatioGroups,
+        enableGroups,
+        isChatCandidate: !NON_CHAT_PROBE_MODEL_RE.test(modelName),
+        isPreferred: PREFERRED_CHAT_PROBE_RE.test(modelName),
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.isChatCandidate !== b.isChatCandidate) return a.isChatCandidate ? -1 : 1;
+      const aHasFreeSuffix = a.modelName.toLowerCase().includes(":free");
+      const bHasFreeSuffix = b.modelName.toLowerCase().includes(":free");
+      if (aHasFreeSuffix !== bHasFreeSuffix) return aHasFreeSuffix ? -1 : 1;
+      if (a.isModelLevelFree !== b.isModelLevelFree) return a.isModelLevelFree ? -1 : 1;
+      if (a.isPreferred !== b.isPreferred) return a.isPreferred ? -1 : 1;
+      return a.modelName.length - b.modelName.length;
+    });
+
+    const freeModels = entries.slice(0, 5).map((e) => e.modelName);
+    return { entries, freeModels, defaultGroup, groupRatioMap };
   }
 
   function mapPaymentLabels(rawList, statusObj, topupObj) {
@@ -827,30 +1045,29 @@
   }
 
   async function performSessionInspect() {
-    const [statusData, selfData, groupsData, modelsData, topupInfo] = await Promise.all([
+    const [statusData, selfData, groupsData, modelsData, topupInfo, uptimeData] = await Promise.all([
       safeSameOriginJson("/api/status"),
       safeSameOriginJson("/api/user/self"),
       safeSameOriginJson("/api/user/self/groups"),
       safeSameOriginJson("/api/user/models"),
       safeSameOriginJson("/api/topup/info"),
+      safeSameOriginJson("/api/uptime/status"),
     ]);
 
     const st = statusData && typeof statusData === "object" ? statusData : {};
     const me = selfData && typeof selfData === "object" ? selfData : null;
     const ti = topupInfo && typeof topupInfo === "object" ? topupInfo : {};
     const domClues = scanVisibleTopupClues();
+    const uptimeMonitorCount = countUptimeMonitors(uptimeData);
 
-    const toNum = (v) => {
-      if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
-      const n = Number(v);
-      return Number.isFinite(n) ? n : null;
-    };
+    // Fetch /api/pricing only when logged in to identify strictly ¥0 free models available on this account
+    const pricingDoc = me ? await safeSameOriginRawJson("/api/pricing", 6500) : null;
 
-    const price = toNum(ti.price !== undefined ? ti.price : st.price);
-    const usdExchangeRate = toNum(ti.usd_exchange_rate !== undefined ? ti.usd_exchange_rate : st.usd_exchange_rate);
+    const price = toFiniteNum(ti.price !== undefined ? ti.price : st.price);
+    const usdExchangeRate = toFiniteNum(ti.usd_exchange_rate !== undefined ? ti.usd_exchange_rate : st.usd_exchange_rate);
     const quotaDisplayType = String(st.quota_display_type || "").trim().toUpperCase();
-    const quotaPerUnit = toNum(st.quota_per_unit) || 500000;
-    const minTopupVal = toNum(
+    const quotaPerUnit = toFiniteNum(st.quota_per_unit) || 500000;
+    const minTopupVal = toFiniteNum(
       ti.min_topup !== undefined
         ? ti.min_topup
         : st.min_topup !== undefined
@@ -864,7 +1081,7 @@
     let signupBonusUsd = null;
     let defaultGroup = "";
     if (me) {
-      const rawQuota = toNum(me.quota);
+      const rawQuota = toFiniteNum(me.quota);
       if (rawQuota !== null && quotaPerUnit > 0) {
         signupBonusUsd = Math.round((rawQuota / quotaPerUnit) * 1000) / 1000;
       }
@@ -877,7 +1094,7 @@
     if (groupsData && typeof groupsData === "object" && !Array.isArray(groupsData)) {
       for (const [gName, gVal] of Object.entries(groupsData)) {
         if (!gName) continue;
-        const ratio = gVal && typeof gVal === "object" ? toNum(gVal.ratio) : null;
+        const ratio = gVal && typeof gVal === "object" ? toFiniteNum(gVal.ratio) : null;
         usableGroups.push(ratio !== null ? `${gName}(${ratio}x)` : gName);
         if (usableGroups.length >= 12) break;
       }
@@ -888,8 +1105,21 @@
       usableModelCount = modelsData.length;
     }
 
+    const freeEval = me
+      ? evaluateFreeModels({ me, groupsData, modelsData, pricingDoc })
+      : { freeModels: [] };
+    const freeModels = freeEval.freeModels;
+    const stationFingerprint = buildStationFingerprint(
+      st,
+      price,
+      usdExchangeRate,
+      quotaDisplayType,
+      uptimeMonitorCount,
+    );
+
     let registerGate = "";
-    if (st.email_verification) registerGate = "需邮箱验证";
+    if (st.register_enabled === false) registerGate = "暂停注册";
+    else if (st.email_verification) registerGate = "需邮箱验证";
     else if (st.register_enabled === true && !st.email_verification) registerGate = "直接注册";
 
     const topUpLink = typeof st.top_up_link === "string" ? st.top_up_link.trim().slice(0, 120) : "";
@@ -926,17 +1156,26 @@
       );
     }
     if (minTopupHint) summaryParts.push(minTopupHint);
+    if (registerGate === "暂停注册") summaryParts.push("注册状态:暂停注册");
     if (trialBonusHint) summaryParts.push(trialBonusHint);
     if (defaultGroup) summaryParts.push(`新号默认组:${defaultGroup}`);
     if (usableGroups.length > 0) {
       summaryParts.push(`本号可用分组(${usableGroups.length}): ${usableGroups.slice(0, 6).join("、")}`);
     }
     if (usableModelCount !== null) summaryParts.push(`本号真实可用模型:${usableModelCount}款`);
+    if (me) {
+      summaryParts.push(
+        freeModels.length > 0 ? `0元可测模型:${freeModels.join("、")}` : "0元免费模型:暂无",
+      );
+    }
+    if (uptimeMonitorCount !== null && uptimeMonitorCount > 0) {
+      summaryParts.push(`内置监控:${uptimeMonitorCount}项`);
+    }
     if (st.checkin_enabled) summaryParts.push("支持每日签到");
     if (topUpLink) summaryParts.push(`发卡/充值链:${topUpLink}`);
 
     const hasAnyData = Boolean(
-      me || price !== null || usableGroups.length > 0 || usableModelCount !== null || domClues.rateText,
+      me || price !== null || usableGroups.length > 0 || usableModelCount !== null || domClues.rateText || uptimeMonitorCount !== null,
     );
 
     return {
@@ -956,10 +1195,497 @@
       defaultGroup,
       usableGroups,
       usableModelCount,
+      freeModels,
+      uptimeMonitorCount,
+      stationFingerprint,
       checkinEnabled: Boolean(st.checkin_enabled),
       summaryNote: summaryParts.join(" · "),
       reason: hasAnyData ? "ok" : "no_api_or_dom_clues",
     };
+  }
+
+  function extractTokenList(tokenDoc) {
+    const raw = unwrapJsonData(tokenDoc);
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === "object") {
+      if (Array.isArray(raw.items)) return raw.items;
+      if (Array.isArray(raw.list)) return raw.list;
+      if (Array.isArray(raw.data)) return raw.data;
+    }
+    return [];
+  }
+
+  function pickTokenAndFreeModel(tokenList, chatEntries, defaultGroup, groupRatioMap) {
+    if (!Array.isArray(tokenList) || tokenList.length === 0 || chatEntries.length === 0) {
+      return { pair: null, hadMaskedTokenOnly: false };
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const activeTokens = [];
+    let hadMaskedTokenOnly = false;
+
+    for (const t of tokenList) {
+      if (!t || typeof t !== "object") continue;
+      if (t.status !== undefined && Number(t.status) !== 1) continue;
+      const exp = toFiniteNum(t.expired_time);
+      if (exp !== null && exp > 0 && exp < nowSec) continue;
+
+      const unlimited = t.unlimited_quota === true;
+      const remain = toFiniteNum(t.remain_quota);
+      if (!unlimited && (remain === null || remain <= 0)) continue;
+
+      const rawKey = typeof t.key === "string" ? t.key.trim() : "";
+      if (!rawKey) continue;
+      if (/\*|•|\.\.\./.test(rawKey)) {
+        hadMaskedTokenOnly = true;
+        continue;
+      }
+
+      const tokenGroup = typeof t.group === "string" && t.group.trim() ? t.group.trim() : defaultGroup;
+      const modelLimitsEnabled = t.model_limits_enabled === true;
+      const allowedModelsSet =
+        modelLimitsEnabled && typeof t.model_limits === "string"
+          ? new Set(
+              t.model_limits
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean),
+            )
+          : null;
+
+      activeTokens.push({
+        rawKey,
+        unlimited,
+        remain: remain ?? 0,
+        tokenGroup,
+        allowedModelsSet,
+      });
+    }
+
+    activeTokens.sort((a, b) => {
+      if (a.unlimited !== b.unlimited) return a.unlimited ? -1 : 1;
+      return b.remain - a.remain;
+    });
+
+    for (const entry of chatEntries) {
+      for (const tok of activeTokens) {
+        if (tok.allowedModelsSet && !tok.allowedModelsSet.has(entry.modelName)) continue;
+        if (entry.enableGroups.length > 0 && !entry.enableGroups.includes(tok.tokenGroup)) continue;
+        const tokenGroupZero = groupRatioMap[tok.tokenGroup] === 0;
+        if (!entry.isModelLevelFree && !tokenGroupZero) continue;
+        return {
+          pair: { token: tok, entry },
+          hadMaskedTokenOnly: false,
+        };
+      }
+    }
+
+    return { pair: null, hadMaskedTokenOnly };
+  }
+
+  async function readChatCompletionProbeResponse(resp, t0) {
+    const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+    const isSse = contentType.includes("text/event-stream");
+
+    if (isSse && resp.body && typeof resp.body.getReader === "function") {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      let firstChunkMs = null;
+      let firstContentMs = null;
+      let hasResponseId = false;
+      let hasChoiceOrDone = false;
+      let bytesRead = 0;
+      let sseError = "";
+
+      try {
+        while (bytesRead < 65536) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          bytesRead += value ? value.byteLength : 0;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line || !line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (!payload) continue;
+            if (payload === "[DONE]") {
+              hasChoiceOrDone = true;
+              continue;
+            }
+            try {
+              const obj = JSON.parse(payload);
+              if (obj && typeof obj === "object") {
+                if (firstChunkMs === null) firstChunkMs = Math.round(performance.now() - t0);
+                if (obj.error) {
+                  sseError = redactSecretText(
+                    typeof obj.error === "string"
+                      ? obj.error
+                      : obj.error.message || JSON.stringify(obj.error),
+                  );
+                  break;
+                }
+                if (typeof obj.id === "string" && obj.id.trim().length > 0) {
+                  hasResponseId = true;
+                }
+                if (Array.isArray(obj.choices) && obj.choices.length > 0) {
+                  hasChoiceOrDone = true;
+                  const c0 = obj.choices[0];
+                  const delta = c0 && typeof c0 === "object" ? c0.delta || c0.message : null;
+                  const hasText = Boolean(
+                    (delta &&
+                      ((typeof delta.content === "string" && delta.content.length > 0) ||
+                        (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0))) ||
+                      (c0 && typeof c0.text === "string" && c0.text.length > 0),
+                  );
+                  if (hasText && firstContentMs === null) {
+                    firstContentMs = Math.round(performance.now() - t0);
+                  }
+                }
+              }
+            } catch {
+              // Ignore malformed partial SSE line
+            }
+          }
+
+          if (sseError) break;
+          if (hasChoiceOrDone && firstContentMs !== null && hasResponseId) {
+            break;
+          }
+        }
+      } finally {
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignore cancel error
+        }
+      }
+
+      const elapsedMs = Math.round(performance.now() - t0);
+      if (sseError) {
+        return {
+          ok: false,
+          ttftMs: null,
+          elapsedMs,
+          hasResponseId,
+          errorPreview: sseError,
+          reason: "api_error_body",
+        };
+      }
+      if (!hasChoiceOrDone && !hasResponseId) {
+        return {
+          ok: false,
+          ttftMs: null,
+          elapsedMs,
+          hasResponseId: false,
+          errorPreview: "空流或非标准 SSE 响应",
+          reason: "invalid_response",
+        };
+      }
+      return {
+        ok: true,
+        ttftMs: firstContentMs ?? firstChunkMs ?? elapsedMs,
+        elapsedMs,
+        hasResponseId,
+        errorPreview: "",
+        reason: "ok",
+      };
+    }
+
+    const rawText = (await resp.text()).slice(0, 16384);
+    const elapsedMs = Math.round(performance.now() - t0);
+
+    // Handle proxies that return SSE data: lines without text/event-stream Content-Type
+    if (/^\s*data:\s*/m.test(rawText)) {
+      let hasResponseId = false;
+      let hasChoiceOrDone = false;
+      let sseError = "";
+      for (const rawLine of rawText.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        if (payload === "[DONE]") {
+          hasChoiceOrDone = true;
+          continue;
+        }
+        try {
+          const obj = JSON.parse(payload);
+          if (obj && typeof obj === "object") {
+            if (obj.error) {
+              sseError = redactSecretText(
+                typeof obj.error === "string"
+                  ? obj.error
+                  : obj.error.message || JSON.stringify(obj.error),
+              );
+              break;
+            }
+            if (typeof obj.id === "string" && obj.id.trim().length > 0) hasResponseId = true;
+            if (Array.isArray(obj.choices) && obj.choices.length > 0) hasChoiceOrDone = true;
+          }
+        } catch {
+          // Ignore malformed line
+        }
+      }
+      if (sseError) {
+        return {
+          ok: false,
+          ttftMs: null,
+          elapsedMs,
+          hasResponseId,
+          errorPreview: sseError,
+          reason: "api_error_body",
+        };
+      }
+      if (hasChoiceOrDone || hasResponseId) {
+        return {
+          ok: true,
+          ttftMs: elapsedMs,
+          elapsedMs,
+          hasResponseId,
+          errorPreview: "",
+          reason: "ok",
+        };
+      }
+    }
+
+    let doc = null;
+    try {
+      doc = JSON.parse(rawText);
+    } catch {
+      return {
+        ok: false,
+        ttftMs: null,
+        elapsedMs,
+        hasResponseId: false,
+        errorPreview: redactSecretText(rawText) || "非 JSON 响应（可能被登录页或人机盾拦截）",
+        reason: "invalid_response",
+      };
+    }
+
+    if (!doc || typeof doc !== "object") {
+      return {
+        ok: false,
+        ttftMs: null,
+        elapsedMs,
+        hasResponseId: false,
+        errorPreview: "响应体为空",
+        reason: "invalid_response",
+      };
+    }
+    if (doc.error) {
+      return {
+        ok: false,
+        ttftMs: null,
+        elapsedMs,
+        hasResponseId: false,
+        errorPreview: redactSecretText(
+          typeof doc.error === "string" ? doc.error : doc.error.message || JSON.stringify(doc.error),
+        ),
+        reason: "api_error_body",
+      };
+    }
+
+    const hasResponseId = typeof doc.id === "string" && doc.id.trim().length > 0;
+    const hasChoices = Array.isArray(doc.choices) && doc.choices.length > 0;
+    if (!hasResponseId && !hasChoices) {
+      return {
+        ok: false,
+        ttftMs: null,
+        elapsedMs,
+        hasResponseId: false,
+        errorPreview: "缺少 choices 或 response id",
+        reason: "invalid_response",
+      };
+    }
+    return {
+      ok: true,
+      ttftMs: elapsedMs,
+      elapsedMs,
+      hasResponseId,
+      errorPreview: "",
+      reason: "ok",
+    };
+  }
+
+  async function performZeroCostFreeProbe(msg) {
+    const domain = window.location.hostname;
+    const [statusData, selfData, groupsData, modelsData, pricingDoc, uptimeData] = await Promise.all([
+      safeSameOriginJson("/api/status"),
+      safeSameOriginJson("/api/user/self"),
+      safeSameOriginJson("/api/user/self/groups"),
+      safeSameOriginJson("/api/user/models"),
+      safeSameOriginRawJson("/api/pricing", 6500),
+      safeSameOriginJson("/api/uptime/status"),
+    ]);
+
+    const st = statusData && typeof statusData === "object" ? statusData : {};
+    const me = selfData && typeof selfData === "object" ? selfData : null;
+    const price = toFiniteNum(st.price);
+    const usdExchangeRate = toFiniteNum(st.usd_exchange_rate);
+    const quotaDisplayType = String(st.quota_display_type || "").trim().toUpperCase();
+    const uptimeMonitorCount = countUptimeMonitors(uptimeData);
+    const stationFingerprint = buildStationFingerprint(
+      st,
+      price,
+      usdExchangeRate,
+      quotaDisplayType,
+      uptimeMonitorCount,
+    );
+
+    if (!me) {
+      return {
+        ok: false,
+        loggedIn: false,
+        domain,
+        stationFingerprint,
+        reason: "not_logged_in",
+      };
+    }
+
+    const { entries, freeModels, defaultGroup, groupRatioMap } = evaluateFreeModels({
+      me,
+      groupsData,
+      modelsData,
+      pricingDoc,
+    });
+
+    const preferredModel =
+      msg && typeof msg.preferredModel === "string" ? msg.preferredModel.trim() : "";
+    let chatEntries = entries.filter((e) => e.isChatCandidate);
+    if (preferredModel) {
+      chatEntries = chatEntries.filter((e) => e.modelName === preferredModel);
+    }
+
+    if (chatEntries.length === 0) {
+      return {
+        ok: false,
+        loggedIn: true,
+        domain,
+        freeModels,
+        stationFingerprint,
+        reason: "no_free_model",
+      };
+    }
+
+    let tokenDoc = await safeSameOriginRawJson("/api/token/?p=0&size=10", 5000);
+    if (!tokenDoc) {
+      tokenDoc = await safeSameOriginRawJson("/api/token/?p=0&size=5", 5000);
+    }
+    const tokenList = extractTokenList(tokenDoc);
+    const { pair, hadMaskedTokenOnly } = pickTokenAndFreeModel(
+      tokenList,
+      chatEntries,
+      defaultGroup,
+      groupRatioMap,
+    );
+
+    // Wipe any other raw key strings from local tokenList immediately before network I/O
+    for (const t of tokenList) {
+      if (t && typeof t === "object" && "key" in t) t.key = "";
+    }
+
+    if (!pair) {
+      return {
+        ok: false,
+        loggedIn: true,
+        domain,
+        freeModels,
+        stationFingerprint,
+        ...(hadMaskedTokenOnly
+          ? { errorPreview: "站点令牌列表未返回完整明文密钥，请手工复制测试" }
+          : {}),
+        reason: "no_active_token",
+      };
+    }
+
+    const chosenModel = pair.entry.modelName;
+    let ephemeralKey = pair.token.rawKey.startsWith("sk-")
+      ? pair.token.rawKey
+      : `sk-${pair.token.rawKey}`;
+    pair.token.rawKey = "";
+
+    const t0 = performance.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+
+    try {
+      const resp = await fetch(`${window.location.origin}/v1/chat/completions`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ephemeralKey}`,
+        },
+        body: JSON.stringify({
+          model: chosenModel,
+          messages: [{ role: "user", content: "hi" }],
+          max_tokens: 4,
+          stream: true,
+        }),
+        signal: ctrl.signal,
+      });
+
+      const httpStatus = resp.status;
+      if (!resp.ok) {
+        const errText = (await resp.text().catch(() => "")).slice(0, 500);
+        const elapsedMs = Math.round(performance.now() - t0);
+        return {
+          ok: false,
+          loggedIn: true,
+          domain,
+          modelUsed: chosenModel,
+          httpStatus,
+          ttftMs: null,
+          elapsedMs,
+          hasResponseId: false,
+          freeModels,
+          stationFingerprint,
+          errorPreview: redactSecretText(errText) || `HTTP ${httpStatus}`,
+          reason: "http_error",
+        };
+      }
+
+      const parsed = await readChatCompletionProbeResponse(resp, t0);
+      return {
+        ok: parsed.ok,
+        loggedIn: true,
+        domain,
+        modelUsed: chosenModel,
+        httpStatus,
+        ttftMs: parsed.ttftMs,
+        elapsedMs: parsed.elapsedMs,
+        hasResponseId: parsed.hasResponseId,
+        freeModels,
+        stationFingerprint,
+        ...(parsed.errorPreview ? { errorPreview: parsed.errorPreview } : {}),
+        reason: parsed.reason,
+      };
+    } catch (err) {
+      const elapsedMs = Math.round(performance.now() - t0);
+      const isAbort = err && typeof err === "object" && err.name === "AbortError";
+      return {
+        ok: false,
+        loggedIn: true,
+        domain,
+        modelUsed: chosenModel,
+        httpStatus: 0,
+        ttftMs: null,
+        elapsedMs,
+        hasResponseId: false,
+        freeModels,
+        stationFingerprint,
+        errorPreview: isAbort ? "请求超时 (>15s)" : redactSecretText(err && err.message ? err.message : "网络请求失败"),
+        reason: isAbort ? "timeout" : "network_error",
+      };
+    } finally {
+      clearTimeout(timer);
+      ephemeralKey = "";
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -998,6 +1724,23 @@
         performSessionInspect()
           .then((result) => sendResponse(result))
           .catch(() => sendResponse({ ok: false, loggedIn: false, reason: "inspect_error" }));
+        return true;
+      }
+
+      if (msg.type === "RELAYPRICE_DO_FREE_PROBE") {
+        if (typeof msg.targetOrigin !== "string" || window.location.origin !== msg.targetOrigin) {
+          return false;
+        }
+        performZeroCostFreeProbe(msg)
+          .then((result) => sendResponse(result))
+          .catch(() =>
+            sendResponse({
+              ok: false,
+              loggedIn: false,
+              domain: window.location.hostname,
+              reason: "probe_error",
+            }),
+          );
         return true;
       }
 

@@ -1,6 +1,6 @@
 (() => {
   const manifest = chrome.runtime.getManifest();
-  const version = (manifest && manifest.version) || "1.2.0";
+  const version = (manifest && manifest.version) || "1.4.0";
   const VERSION_CHECK_URL = "https://agentied.work/downloads/companion-version.json";
   const DEFAULT_DOWNLOAD_URL = "https://agentied.work/downloads/relayprice-companion-ext.zip";
 

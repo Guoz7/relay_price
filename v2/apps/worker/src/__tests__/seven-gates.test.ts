@@ -1574,4 +1574,88 @@ describe("Track 1 — 7-Gate Deterministic Passport, Evidence Grades & Veto Engi
     expect(res.passport.gates[2]!.status).toBe("fail");
     expect(res.curationTier).toBe("tier3_caution");
   });
+
+  it("never passes Gate 4 (activity/reachability) or qualifies for tier1_verified when uptime30d < 85 or siteReachableRecent is false (hbStrip = 'xxxxxxxxxxxx') despite L2+ and fresh other-model verification", () => {
+    const freshOtherModelVerif = {
+      modelSlug: "claude-sonnet-5-5",
+      verdict: "authentic",
+      verifiedAt: hoursAgoIso(1),
+      ttftMs: 360,
+      tps: 70,
+      uptime24h: 99.5,
+      sourceName: "probe-truth",
+    };
+
+    // Case 1: uptime30d < 85 (even with live hbStrip, statusPageUrl, L2+, and fresh other-model verification)
+    const lowUptime = evaluateRowCuration({
+      modelSlug: "deepseek-v4.1-flash",
+      canonical: "deepseek-v4.1-flash",
+      verifLevel: "L2+",
+      verifications: [freshOtherModelVerif],
+      uptime30d: 82,
+      medianMs: 400,
+      hbStrip: "oooooooooooo",
+      hasFree: true,
+      priceZone: "mainstream",
+      topupPrice: 1.0,
+      fetchedAt: hoursAgoIso(1),
+      evidenceStation: makeEvidenceRecord(),
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(lowUptime.modelVerif.level).toBe("station_only");
+    expect(lowUptime.siteReachableRecent).toBe(false);
+    expect(lowUptime.activity24h).toBe("unknown");
+    expect(lowUptime.passport.gates[3]!.key).toBe("activity");
+    expect(lowUptime.passport.gates[3]!.status).not.toBe("pass");
+    expect(lowUptime.passport.gates[3]!.grade).toBe("L-D");
+    expect(lowUptime.passport.strictVerified).toBe(false);
+    expect(lowUptime.curationTier).not.toBe("tier1_verified");
+    expect(lowUptime.curationTier).toBe("tier2_indexed");
+
+    // Case 2: uptime30d < 85 AND dead heartbeat strip ('xxxxxxxxxxxx')
+    const deadAndLowUptime = evaluateRowCuration({
+      modelSlug: "deepseek-v4.1-flash",
+      canonical: "deepseek-v4.1-flash",
+      verifLevel: "L2+",
+      verifications: [freshOtherModelVerif],
+      uptime30d: 84,
+      medianMs: 400,
+      hbStrip: "xxxxxxxxxxxx",
+      hasFree: true,
+      priceZone: "mainstream",
+      topupPrice: 1.0,
+      fetchedAt: hoursAgoIso(1),
+      evidenceStation: makeEvidenceRecord(),
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(deadAndLowUptime.siteReachableRecent).toBe(false);
+    expect(deadAndLowUptime.passport.gates[3]!.status).not.toBe("pass");
+    expect(deadAndLowUptime.passport.gates[3]!.grade).toBe("L-D");
+    expect(deadAndLowUptime.curationTier).not.toBe("tier1_verified");
+
+    // Case 3: siteReachableRecent is false solely from dead heartbeat ('xxxxxxxxxxxx') with no statusPageUrl and uptime30d = 96
+    const deadHeartbeatOnly = evaluateRowCuration({
+      modelSlug: "deepseek-v4.1-flash",
+      canonical: "deepseek-v4.1-flash",
+      verifLevel: "L2+",
+      verifications: [freshOtherModelVerif],
+      uptime30d: 96,
+      medianMs: 400,
+      hbStrip: "xxxxxxxxxxxx",
+      hasFree: true,
+      priceZone: "mainstream",
+      topupPrice: 1.0,
+      fetchedAt: hoursAgoIso(1),
+      evidenceStation: makeEvidenceRecord({ statusPageUrl: null }),
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(deadHeartbeatOnly.modelVerif.level).toBe("station_only");
+    expect(deadHeartbeatOnly.siteReachableRecent).toBe(false);
+    expect(deadHeartbeatOnly.activity24h).toBe("unknown");
+    expect(deadHeartbeatOnly.passport.gates[3]!.status).not.toBe("pass");
+    expect(deadHeartbeatOnly.passport.gates[3]!.grade).toBe("L-D");
+    expect(deadHeartbeatOnly.passport.strictVerified).toBe(false);
+    expect(deadHeartbeatOnly.curationTier).not.toBe("tier1_verified");
+    expect(deadHeartbeatOnly.curationTier).toBe("tier2_indexed");
+  });
 });

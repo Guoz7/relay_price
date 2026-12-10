@@ -149,30 +149,244 @@ def norm_proto(raw_list: list | None) -> list[str]:
     return out
 
 
+def _valid_min_topup(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or not (0 < val <= 10000):
+        return None
+    return round(val, 2)
+
+
 def parse_min_topup(status: dict | None, text_blobs: list[str]) -> float | None:
     if isinstance(status, dict):
         for key in ("min_topup", "topup_min", "min_recharge", "quota_min_topup"):
-            v = status.get(key)
-            if v is not None:
-                try:
-                    val = float(v)
-                    if 0 < val <= 10000:
-                        return round(val, 2)
-                except (TypeError, ValueError):
-                    pass
+            val = _valid_min_topup(status.get(key))
+            if val is not None:
+                return val
     for blob in text_blobs:
         if not blob:
             continue
         m = MIN_TOPUP_RE.search(blob)
         if m:
             raw = m.group(1) or m.group(2)
-            try:
-                val = float(raw)
-                if 0 < val <= 10000:
-                    return round(val, 2)
-            except (TypeError, ValueError):
-                pass
+            val = _valid_min_topup(raw)
+            if val is not None:
+                return val
     return None
+
+
+_PAY_IGNORED_KEYS = frozenset({"default_provider", "recommended_provider"})
+_CARD_SHOP_LINK_RE = re.compile(
+    r"(?:ldxp\.cn|catfk\.com|dujiaoka|yunmao|wzyp|faka|fk\.|(^|://)shop\.|/shop/|/store\b)",
+    re.I,
+)
+
+
+def _match_canonical_pay(text: str, out: list[str], *, preserve_exact_wechat: bool = False) -> None:
+    low = text.strip().lower()
+    if not low or low in _PAY_IGNORED_KEYS or low.endswith(("_sort_order", "_fee", "_rate")):
+        return
+    if low.startswith("{") and ("'paymethodcountrylist'" in low or '"paymethodcountrylist"' in low):
+        low = low.split("paymethodcountrylist", 1)[0]
+    if low.startswith("{") and any(x in low for x in ("'disabled': true", '"disabled": true', "'maintain': true", '"maintain": true', "'enabled': false", '"enabled": false')):
+        return
+
+    def _add(code: str) -> None:
+        if code == "wechat_pay" and "wechat" in out:
+            return
+        if code == "wechat" and "wechat_pay" in out:
+            return
+        if code not in out:
+            out.append(code)
+
+    if preserve_exact_wechat and low == "wechat":
+        _add("wechat")
+        return
+    if any(k in low for k in ("alipay", "zfb", "支付宝", "antom")):
+        _add("alipay")
+    if any(k in low for k in ("wechat", "wxpay", "weixin", "tenpay", "微信")):
+        _add("wechat_pay")
+    if re.search(r"\bstripe\b", low):
+        _add("stripe")
+    if re.search(r"\busdt\b|trc20|erc20|crypto|monero|加密货币|数字货币", low):
+        _add("usdt")
+    if re.search(r"card_shop|exchange_code|\bcdk\b|\bcard\b|发卡|卡密|兑换码|独角数卡|云猫|ldxp|catfk|wzyp", low):
+        _add("card_shop")
+    if re.search(r"\bepay\b|易支付|码支付|suixingpay", low):
+        _add("epay")
+    if re.search(r"bank_transfer|对公转账|银行转账|对公打款|公户", low):
+        _add("bank_transfer")
+    if "paypal" in low:
+        _add("paypal")
+    if re.search(r"\bonline\b|在线支付|在线充值", low):
+        _add("online")
+
+
+def _extract_pay_tokens(raw: Any, out: list[str], depth: int = 0, *, preserve_exact_wechat: bool = False) -> None:
+    if raw is None or depth > 3:
+        return
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return
+        if s[0] in ("[", "{"):
+            try:
+                parsed = json.loads(s)
+                _extract_pay_tokens(parsed, out, depth + 1, preserve_exact_wechat=preserve_exact_wechat)
+                return
+            except Exception:
+                pass
+        _match_canonical_pay(s, out, preserve_exact_wechat=preserve_exact_wechat)
+        return
+    if isinstance(raw, list):
+        for item in raw[:32]:
+            _extract_pay_tokens(item, out, depth + 1, preserve_exact_wechat=preserve_exact_wechat)
+        return
+    if isinstance(raw, dict):
+        if raw.get("disabled") is True or raw.get("maintain") is True or raw.get("enabled") is False:
+            return
+        label_keys = ("type", "id", "key", "name", "label", "title", "channel")
+        if any(k in raw for k in label_keys):
+            for lk in label_keys:
+                val = raw.get(lk)
+                if isinstance(val, str) and val.strip():
+                    _match_canonical_pay(val, out, preserve_exact_wechat=preserve_exact_wechat)
+            return
+        for k, v in raw.items():
+            kl = str(k or "").strip().lower()
+            if not kl or kl in _PAY_IGNORED_KEYS or kl.endswith(("_sort_order", "_fee", "_rate")):
+                continue
+            if v is False or v == 0 or v is None or v == "":
+                continue
+            if isinstance(v, dict) and (v.get("disabled") is True or v.get("maintain") is True or v.get("enabled") is False):
+                continue
+            _match_canonical_pay(kl, out, preserve_exact_wechat=preserve_exact_wechat)
+            if isinstance(v, (str, dict)):
+                _extract_pay_tokens(v, out, depth + 1, preserve_exact_wechat=preserve_exact_wechat)
+
+
+def build_pay_methods(
+    cts: dict[str, Any] | None,
+    enr: dict[str, Any] | None,
+    st_slim: dict[str, Any] | None,
+) -> list[str]:
+    """Union contacts, deep-enrichment pay_methods_raw, and status hints into canonical codes[:6]."""
+    found: list[str] = []
+
+    def _add(code: str) -> None:
+        if code == "wechat_pay" and "wechat" in found:
+            return
+        if code not in found:
+            found.append(code)
+
+    cts_d = cts if isinstance(cts, dict) else {}
+    enr_d = enr if isinstance(enr, dict) else {}
+    st_d = st_slim if isinstance(st_slim, dict) else {}
+
+    biz = cts_d.get("business") if isinstance(cts_d.get("business"), dict) else {}
+    _extract_pay_tokens(biz.get("pay_methods"), found, preserve_exact_wechat=True)
+    _extract_pay_tokens(enr_d.get("pay_methods_raw"), found)
+
+    if enr_d.get("enable_stripe_topup") is True:
+        _add("stripe")
+    if enr_d.get("enable_online_topup") is True:
+        _add("online")
+    enr_tu = str(enr_d.get("status_topup_link") or "").strip()
+    if enr_tu.lower().startswith(("http://", "https://")):
+        _add("card_shop" if _CARD_SHOP_LINK_RE.search(enr_tu) else "online")
+
+    _extract_pay_tokens(st_d.get("payment_methods"), found)
+    _extract_pay_tokens(st_d.get("CustomAvailablePayMethods"), found)
+    if st_d.get("enable_stripe_topup") is True:
+        _add("stripe")
+    if st_d.get("AlipayFaceToFaceEnabled") is True:
+        _add("alipay")
+    if _valid_min_topup(st_d.get("customUsdtRate")) is not None:
+        _add("usdt")
+    if _valid_min_topup(st_d.get("customPayPalUsdRate")) is not None:
+        _add("paypal")
+    tu_link = str(st_d.get("top_up_link") or "").strip()
+    if tu_link.lower().startswith(("http://", "https://")):
+        _add("card_shop" if _CARD_SHOP_LINK_RE.search(tu_link) else "online")
+    if st_d.get("pay_online") is True or st_d.get("enable_online_topup") is True:
+        _add("online")
+
+    ordered = [c for c in found if c != "online"]
+    if "online" in found:
+        ordered.append("online")
+    return ordered[:6]
+
+
+def extract_reg_flags(enr: dict[str, Any] | None, st_slim: dict[str, Any] | None) -> int:
+    """Compute 4-bit regFlags (1=regKnown, 2=regEnabled, 4=emailVerify, 8=turnstile)."""
+    enr_d = enr if isinstance(enr, dict) else {}
+    st_d = st_slim if isinstance(st_slim, dict) else {}
+
+    def _pick(*vals: Any) -> Any:
+        for v in vals:
+            if v is not None:
+                return v
+        return None
+
+    reg_en = _pick(
+        enr_d.get("registration_enabled"),
+        enr_d.get("register_enabled"),
+        st_d.get("register_enabled"),
+    )
+    email_ver = _pick(
+        enr_d.get("email_verify_enabled"),
+        enr_d.get("email_verification"),
+        st_d.get("email_verification"),
+    )
+    turnstile = _pick(
+        enr_d.get("turnstile_enabled"),
+        enr_d.get("turnstile_check"),
+        st_d.get("turnstile_check"),
+    )
+    reg_flags = 0
+    if reg_en is not None:
+        reg_flags |= 1
+        if bool(reg_en):
+            reg_flags |= 2
+    if email_ver:
+        reg_flags |= 4
+    if turnstile:
+        reg_flags |= 8
+    return reg_flags
+
+
+def resolve_min_topup(
+    dom: str,
+    raw_min_topup: dict[str, float],
+    enr: dict[str, Any] | None,
+    st_slim: dict[str, Any] | None,
+    topup_note: str,
+    notice_text: str,
+    rtf_dict: dict[str, Any] | None,
+) -> tuple[float | None, bool]:
+    """Fallback chain: raw_min_topup -> enr.min_topup -> parse_min_topup(st_slim, texts) -> rate_topup_facts."""
+    mt = raw_min_topup.get(dom)
+    if mt is not None:
+        return mt, False
+    enr_d = enr if isinstance(enr, dict) else {}
+    mt = _valid_min_topup(enr_d.get("min_topup"))
+    if mt is not None:
+        return mt, False
+    mt = parse_min_topup(st_slim, [topup_note, notice_text])
+    if mt is not None:
+        return mt, False
+    if isinstance(rtf_dict, dict) and rtf_dict:
+        rtf_mt = rtf_dict.get("min_topup_cny")
+        rtf_mt_grade = str(rtf_dict.get("min_topup_grade") or "").upper()
+        if rtf_mt is not None and rtf_mt_grade in ("L-A", "L-B"):
+            mt_val = _valid_min_topup(rtf_mt)
+            if mt_val is not None:
+                return mt_val, True
+    return None, False
 
 
 def extract_rate_from_text(text: str) -> float | None:
@@ -191,8 +405,9 @@ def classify_rate(
     site_name: str = "",
 ) -> tuple[str, float | None, float | None]:
     """Return (rate_flag, rate_extracted, corrected_topup_cny)."""
-    # Known verified self-operated / audited 1:1 stations
-    if domain in ("agentied.top", "api.odys.work") or verified_topup:
+    # Identity-neutral: `domain` is NEVER consulted. Self-operated and third-party stations go through the very
+    # same rules; VERIFIED is only earned by an audited `verified_topup_cny` status fact (same for everyone).
+    if verified_topup:
         return "VERIFIED", topup_price, None
 
     # 1. Commercial USD-settlement engines (e.g. RixAPI / OpenLux / QuickRouter / 4Z API / Quanzil)
@@ -455,7 +670,11 @@ def compute_trial_grade(
 ) -> str:
     # Strict truthfulness rule: NEVER classify min_topup=None as FREE!
     notice = str(enrichment.get("notice_excerpt") or "")
-    reg_enabled = enrichment.get("registration_enabled")
+    reg_enabled = (
+        enrichment.get("registration_enabled")
+        if enrichment.get("registration_enabled") is not None
+        else enrichment.get("register_enabled")
+    )
     has_free_notice = bool(reg_enabled is not False and FREE_TRIAL_NOTICE_RE.search(notice))
     if has_free or has_free_notice:
         return "FREE"
@@ -1048,6 +1267,23 @@ def main() -> None:
                 "purchase_subscription_enabled": status.get("purchase_subscription_enabled"),
                 "subscription_enabled": status.get("subscription_enabled"),
                 "self_use_mode_enabled": status.get("self_use_mode_enabled"),
+                "register_enabled": status.get("register_enabled") if status.get("register_enabled") is not None else status.get("RegisterEnabled"),
+                "email_verification": status.get("email_verification"),
+                "turnstile_check": status.get("turnstile_check"),
+                "min_topup": status.get("min_topup"),
+                "topup_min": status.get("topup_min"),
+                "min_recharge": status.get("min_recharge"),
+                "quota_min_topup": status.get("quota_min_topup"),
+                "enable_online_topup": status.get("enable_online_topup"),
+                "enable_stripe_topup": status.get("enable_stripe_topup"),
+                "stripe_min_topup": status.get("stripe_min_topup"),
+                "stripe_unit_price": status.get("stripe_unit_price"),
+                "top_up_link": status.get("top_up_link"),
+                "CustomAvailablePayMethods": status.get("CustomAvailablePayMethods"),
+                "AlipayFaceToFaceEnabled": status.get("AlipayFaceToFaceEnabled"),
+                "customUsdtRate": status.get("customUsdtRate"),
+                "customPayPalUsdRate": status.get("customPayPalUsdRate"),
+                "docs_link": status.get("docs_link"),
             }
             ann_texts = extract_announcement_texts(status, shots_map.get(dom))
             if ann_texts:
@@ -1167,9 +1403,19 @@ def main() -> None:
         shot_ent = shots_map.get(dom)
         st_slim = raw_status_slim.get(dom)
 
-        biz = cts.get("business") if isinstance(cts.get("business"), dict) else {}
-        pay_raw = biz.get("pay_methods") if isinstance(biz.get("pay_methods"), list) else []
-        pay_methods = [str(p).strip().lower() for p in pay_raw if p][:6]
+        if not isinstance(sp, dict) and isinstance(enr.get("built_in_uptime"), dict):
+            bu = enr["built_in_uptime"]
+            bu_mons = bu.get("monitors")
+            if isinstance(bu_mons, (int, float)) and not isinstance(bu_mons, bool) and int(bu_mons) > 0 and bu.get("url"):
+                sp = {
+                    "url": bu["url"],
+                    "engine": "new-api-uptime",
+                    "monitorCount": int(bu_mons),
+                    "upCount": bu.get("upCount"),
+                    "uptime24h": bu.get("uptime24h"),
+                }
+
+        pay_methods = build_pay_methods(cts, enr, st_slim)
 
         own_text_parts = [
             str(enr.get("notice_excerpt") or ""),
@@ -1182,20 +1428,11 @@ def main() -> None:
         topup_note = str(sm.get("topup_note") or "")
         rtf = rate_topup_facts_map.get(dom)
         rtf_dict = rtf if isinstance(rtf, dict) else {}
-        min_topup = raw_min_topup.get(dom)
-        if min_topup is None:
-            min_topup = parse_min_topup(None, [topup_note, notice_text])
-        if min_topup is None and rtf_dict:
-            rtf_mt = rtf_dict.get("min_topup_cny")
-            rtf_mt_grade = str(rtf_dict.get("min_topup_grade") or "").upper()
-            if rtf_mt is not None and rtf_mt_grade in ("L-A", "L-B"):
-                try:
-                    mt_val = float(rtf_mt)
-                    if 0 < mt_val <= 10000:
-                        min_topup = round(mt_val, 2)
-                        stats["topup_facts_adopted"] += 1
-                except (TypeError, ValueError):
-                    pass
+        min_topup, adopted_topup_fact = resolve_min_topup(
+            dom, raw_min_topup, enr, st_slim, topup_note, notice_text, rtf_dict
+        )
+        if adopted_topup_fact:
+            stats["topup_facts_adopted"] += 1
 
         g1_policy = str(g1.get("policy") or "UNKNOWN").upper()
         if g1_policy not in ("OPEN", "COMPANION", "BLOCKED", "CF_SHIELD", "REDIRECT", "TIMEOUT", "UNKNOWN"):
@@ -1282,15 +1519,7 @@ def main() -> None:
 
         trial_grade = compute_trial_grade(bool(sm.get("has_free")), enr, pay_methods, min_topup)
 
-        reg_flags = 0
-        if enr.get("registration_enabled") is not None:
-            reg_flags |= 1
-            if enr.get("registration_enabled"):
-                reg_flags |= 2
-        if enr.get("email_verify_enabled"):
-            reg_flags |= 4
-        if enr.get("turnstile_enabled"):
-            reg_flags |= 8
+        reg_flags = extract_reg_flags(enr, st_slim)
 
         support_grade, support_summary = compute_support(cts, enr, sp if isinstance(sp, dict) else None)
         if support_grade == "FULL":

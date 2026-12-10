@@ -34,6 +34,11 @@ const ALERT_MIN_USERS = 3;
 const ALERT_MIN_WEIGHT = 3;
 const ALERT_HEALTHY_L0_OVERRIDE_WEIGHT = 6;
 const ALERT_DELAY_MINUTES = 30;
+const TTFT_MIN_VALID_MS = 200;
+const TTFT_MAX_VALID_MS = 30_000;
+
+export type TelemetryProbeMode = "byok" | "playground" | "companion_free";
+const VALID_PROBE_MODES = new Set<TelemetryProbeMode>(["byok", "playground", "companion_free"]);
 
 export const ANTI_POISONING_POLICY_TEXT = "7天+实名权重 · L0交叉复核 · 30分钟防误杀延迟";
 
@@ -61,12 +66,15 @@ const LEAKED_KEY_VALUE_RE = /\bsk-[A-Za-z0-9_-]{16,}\b|^Bearer\s+\S+/i;
 export interface StoredTelemetrySample {
   tsMs: number;
   userHash: string;
+  clusterHash?: string;
   model: string;
   ok: boolean;
   httpStatus: number | null;
   ttftMs: number | null;
   toolOk: boolean | null;
   cacheHit: boolean | null;
+  probeMode?: TelemetryProbeMode;
+  hasResponseId?: boolean | null;
   weight: number;
   suspicious: boolean;
 }
@@ -103,9 +111,8 @@ function findForbiddenSecretField(value: unknown, depth = 0): string | null {
   return null;
 }
 
-async function hashTelemetryUser(username: string, env: Env): Promise<string> {
-  const secret = getShieldSecret(env);
-  const data = new TextEncoder().encode(`${secret}|tel_user|${username.toLowerCase()}`);
+async function sha256Hex16(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", data);
   const bytes = new Uint8Array(digest);
   let out = "";
@@ -113,6 +120,61 @@ async function hashTelemetryUser(username: string, env: Env): Promise<string> {
     out += (bytes[i] ?? 0).toString(16).padStart(2, "0");
   }
   return out;
+}
+
+async function hashTelemetryUser(username: string, env: Env): Promise<string> {
+  const secret = getShieldSecret(env);
+  return sha256Hex16(`${secret}|tel_user|${username.toLowerCase()}`);
+}
+
+async function hashTelemetryCluster(ip: string, ua: string, env: Env): Promise<string> {
+  const secret = getShieldSecret(env);
+  return sha256Hex16(`${secret}|tel_cluster|${ip}|${ua.slice(0, 160)}`);
+}
+
+/** Extracts IP + UA only when an explicit client IP header is present; never stores raw values. */
+function extractTelemetryClusterSource(req: { header: (name: string) => string | undefined }): {
+  ip: string;
+  ua: string;
+} | null {
+  const cfIp = req.header("cf-connecting-ip")?.trim() || "";
+  const xffFirst = req.header("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const ip = (cfIp || xffFirst).toLowerCase();
+  if (!ip) return null;
+  const ua = (req.header("user-agent") || "").slice(0, 160);
+  return { ip, ua };
+}
+
+/** Collapses multiple 24h samples sharing a non-empty clusterHash into one representative vote. */
+function collapseTrustedClusters(samples: StoredTelemetrySample[]): {
+  effectiveSamples: StoredTelemetrySample[];
+  clusterCollapsedCount: number;
+} {
+  const byCluster = new Map<string, StoredTelemetrySample>();
+  const unclustered: StoredTelemetrySample[] = [];
+  let clusterCollapsedCount = 0;
+
+  for (const s of samples) {
+    const ch = typeof s.clusterHash === "string" ? s.clusterHash.trim() : "";
+    if (!ch) {
+      unclustered.push(s);
+      continue;
+    }
+    const prev = byCluster.get(ch);
+    if (!prev) {
+      byCluster.set(ch, s);
+    } else {
+      clusterCollapsedCount += 1;
+      if (s.weight > prev.weight || (s.weight === prev.weight && s.tsMs >= prev.tsMs)) {
+        byCluster.set(ch, s);
+      }
+    }
+  }
+
+  return {
+    effectiveSamples: [...unclustered, ...byCluster.values()],
+    clusterCollapsedCount,
+  };
 }
 
 export function resolveL0Status(station: SnapStation | null): L0HealthStatus {
@@ -261,6 +323,22 @@ telemetryRoutes.post("/telemetry/report", async (c) => {
     cacheHit = body.cacheHit;
   }
 
+  let probeMode: TelemetryProbeMode = "byok";
+  if (body.probeMode !== undefined && body.probeMode !== null) {
+    if (typeof body.probeMode !== "string" || !VALID_PROBE_MODES.has(body.probeMode as TelemetryProbeMode)) {
+      return c.json({ ok: false, error: "invalid_probe_mode", message: "probeMode 字段无效" }, 400);
+    }
+    probeMode = body.probeMode as TelemetryProbeMode;
+  }
+
+  let hasResponseId: boolean | null = null;
+  if (body.hasResponseId !== undefined && body.hasResponseId !== null) {
+    if (typeof body.hasResponseId !== "boolean") {
+      return c.json({ ok: false, error: "invalid_has_response_id", message: "hasResponseId 必须为布尔值" }, 400);
+    }
+    hasResponseId = body.hasResponseId;
+  }
+
   if (!c.env.AUTH_KV) {
     return c.json({ ok: false, error: "storage_unavailable", message: "遥测存储服务暂不可用" }, 503);
   }
@@ -278,12 +356,8 @@ telemetryRoutes.post("/telemetry/report", async (c) => {
 
   if (isAgedAccount) {
     // 2. Trusted user weighting: normal = 1, active Pro or subscriber whitelist = 2
-    const [policy, sub] = await Promise.all([
-      loadPriceShieldPolicy(c.env),
-      getUserSubscription(c.env, cleanUser),
-    ]);
-    const isPro = Boolean(sub || policy.subscriberUsernames.some((u) => u.toLowerCase() === cleanUser));
-    weight = isPro ? 2 : 1;
+    const sub = await getUserSubscription(c.env, cleanUser);
+    weight = sub ? 2 : 1;
   }
 
   // 3. Directional cross-site smearing detection (>= 3 distinct failed domains within 1 hour)
@@ -303,7 +377,11 @@ telemetryRoutes.post("/telemetry/report", async (c) => {
   }
 
   // 4. Persist sanitized 24h site sample with 15-minute per-user dedup & 60-sample trusted-priority cap
-  const userHash = await hashTelemetryUser(cleanUser, c.env);
+  const clusterSource = extractTelemetryClusterSource(c.req);
+  const [userHash, clusterHash] = await Promise.all([
+    hashTelemetryUser(cleanUser, c.env),
+    clusterSource ? hashTelemetryCluster(clusterSource.ip, clusterSource.ua, c.env) : Promise.resolve(undefined),
+  ]);
   const siteKey = `${TELEMETRY_SITE_KV_PREFIX}${resolvedDom}`;
   const rawExisting = await c.env.AUTH_KV.get<StoredTelemetrySample[]>(siteKey, "json").catch(() => null);
   const cutoff24h = nowMs - SITE_WINDOW_MS;
@@ -322,12 +400,15 @@ telemetryRoutes.post("/telemetry/report", async (c) => {
   const nextSample: StoredTelemetrySample = {
     tsMs: nowMs,
     userHash,
+    ...(clusterHash ? { clusterHash } : {}),
     model,
     ok,
     httpStatus,
     ttftMs,
     toolOk,
     cacheHit,
+    probeMode,
+    hasResponseId,
     weight,
     suspicious: flaggedSuspicious,
   };
@@ -388,18 +469,27 @@ telemetryRoutes.get("/sites/:domain/telemetry", async (c) => {
       )
     : [];
 
-  const sampleCount = trusted24h.length;
+  const { effectiveSamples, clusterCollapsedCount } = collapseTrustedClusters(trusted24h);
+  const sampleCount = effectiveSamples.length;
   const trustedUserSet = new Set<string>();
   const ttftValues: number[] = [];
   const toolItems: Array<{ pass: boolean; weight: number }> = [];
   const cacheItems: Array<{ pass: boolean; weight: number }> = [];
+  let quarantinedTtftCount = 0;
   let latestTsMs = 0;
 
   for (const s of trusted24h) {
-    trustedUserSet.add(s.userHash);
     if (s.tsMs > latestTsMs) latestTsMs = s.tsMs;
+  }
+
+  for (const s of effectiveSamples) {
+    trustedUserSet.add(s.userHash);
     if (typeof s.ttftMs === "number" && Number.isFinite(s.ttftMs) && s.ttftMs > 0) {
-      ttftValues.push(s.ttftMs);
+      if (s.ttftMs < TTFT_MIN_VALID_MS || s.ttftMs > TTFT_MAX_VALID_MS) {
+        quarantinedTtftCount += 1;
+      } else {
+        ttftValues.push(s.ttftMs);
+      }
     }
     if (typeof s.toolOk === "boolean") {
       toolItems.push({ pass: s.toolOk, weight: s.weight });
@@ -409,7 +499,7 @@ telemetryRoutes.get("/sites/:domain/telemetry", async (c) => {
     }
   }
 
-  const passRatePct = weightedRatePct(trusted24h.map((s) => ({ pass: s.ok, weight: s.weight })));
+  const passRatePct = weightedRatePct(effectiveSamples.map((s) => ({ pass: s.ok, weight: s.weight })));
   const medianTtftMs = computeMedian(ttftValues);
   const toolPassRatePct = weightedRatePct(toolItems);
   const cacheHitRatePct = weightedRatePct(cacheItems);
@@ -419,7 +509,7 @@ telemetryRoutes.get("/sites/:domain/telemetry", async (c) => {
   const failWeightByUser = new Map<string, number>();
   let oldestFailTsMs: number | null = null;
 
-  for (const s of trusted24h) {
+  for (const s of effectiveSamples) {
     if (!s.ok && s.tsMs >= cutoff2h) {
       const prevW = failWeightByUser.get(s.userHash) ?? 0;
       if (s.weight > prevW) {
@@ -475,6 +565,8 @@ telemetryRoutes.get("/sites/:domain/telemetry", async (c) => {
     medianTtftMs,
     toolPassRatePct,
     cacheHitRatePct,
+    quarantinedTtftCount,
+    clusterCollapsedCount,
     l0Status,
     communityAlert: {
       active,

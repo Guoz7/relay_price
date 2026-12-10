@@ -416,7 +416,7 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
     expect(tel.trustedUsers).toBe(0);
   });
 
-  it("4) grants Pro subscribers (KV subscription and whitelist) 2x weight when account age >= 7 days", async () => {
+  it("4) grants valid KV-subscription users 2x weight (no username-whitelist 2x anymore) when account age >= 7 days", async () => {
     const app = buildTestApp();
     const { kv, store } = createMemoryKv();
     const env = buildTestEnv(kv);
@@ -456,7 +456,8 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
 
     expect((await sendReport(normalVet)).weight).toBe(1);
     expect((await sendReport(proSubVet)).weight).toBe(2);
-    expect((await sendReport(whitelistVet)).weight).toBe(2);
+    // legacy admin whitelist no longer doubles weight: only a valid KV subscription record does
+    expect((await sendReport(whitelistVet)).weight).toBe(1);
     expect((await sendReport(newPro)).weight).toBe(0);
   });
 
@@ -576,7 +577,7 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
       [PRICE_SHIELD_KV_KEY]: JSON.stringify({
         ...DEFAULT_PRICE_SHIELD_POLICY,
         marketFloorEnabled: true,
-        benchmarkEnabled: true,
+        blacklistDomains: ["shielded-low.example"],
       }),
     });
     const env = buildTestEnv(kv);
@@ -631,7 +632,7 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
     expect(unauthData).toMatchObject({ ok: true, sampleCount: 4, passRatePct: 75 });
     expect(unauthData.domain).toContain("*");
 
-    // Shielded ultra-low site -> 403 price_shielded for both unauthenticated & non-subscriber
+    // Blacklisted site -> 403 price_shielded for both unauthenticated & logged-in users
     for (const hdrs of [undefined, { "X-RP-Auth": u1 }]) {
       const shieldedRes = await app.request(
         "https://agentied.work/api/v1/sites/shielded-low.example/telemetry",
@@ -687,5 +688,289 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
     expect(rawSite?.expirationTtl).toBe(86400);
     const parsedSamples = JSON.parse(rawSite!.value) as StoredTelemetrySample[];
     expect(parsedSamples).toHaveLength(4);
+  });
+
+  it("7) collapses Sybil/sockpuppet reports sharing x-forwarded-for + user-agent into 1 cluster vote without storing raw IP/UA", async () => {
+    const app = buildTestApp();
+    const { kv, store } = createMemoryKv();
+    const env = buildTestEnv(kv);
+
+    const s1 = await seedUser(store, { username: "sybil1@example.com", tokenChar: "a", ageDays: 30 });
+    const s2 = await seedUser(store, { username: "sybil2@example.com", tokenChar: "b", ageDays: 30 });
+    const s3 = await seedUser(store, { username: "sybil3@example.com", tokenChar: "c", ageDays: 30 });
+
+    const sharedIp = "203.0.113.77";
+    const sharedUa = "Mozilla/5.0 SybilSockpuppet/1.0";
+
+    for (const [idx, tok] of [s1, s2, s3].entries()) {
+      const res = await app.request(
+        "https://agentied.work/api/v1/telemetry/report",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-RP-Auth": tok,
+            "x-forwarded-for": `${sharedIp}, 10.0.0.1`,
+            "user-agent": sharedUa,
+          },
+          body: JSON.stringify({
+            domain: "degraded-relay.example",
+            model: "claude-sonnet-5-5",
+            ok: false,
+            httpStatus: 502,
+            ttftMs: 400 + idx * 100,
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(200);
+      vi.advanceTimersByTime(60_000);
+    }
+
+    // Advance past 30-min outage delay
+    vi.advanceTimersByTime(35 * 60_000);
+
+    // Ensure raw IP/UA never land in KV and clusterHash is irreversible 16-hex-char digest
+    const rawSiteJson = store.get(`${TELEMETRY_SITE_KV_PREFIX}degraded-relay.example`)!.value;
+    expect(rawSiteJson).not.toContain(sharedIp);
+    expect(rawSiteJson).not.toContain("SybilSockpuppet");
+    const stored = JSON.parse(rawSiteJson) as StoredTelemetrySample[];
+    const expectedClusterHash = (
+      await sha256Hex(`${env.SHIELD_SECRET}|tel_cluster|${sharedIp}|${sharedUa.slice(0, 160)}`)
+    ).slice(0, 16);
+    expect(stored).toHaveLength(3);
+    expect(stored.every((s) => s.clusterHash === expectedClusterHash)).toBe(true);
+
+    const telRes = await app.request(
+      "https://agentied.work/api/v1/sites/degraded-relay.example/telemetry",
+      { method: "GET", headers: { "X-RP-Auth": s1 } },
+      env,
+    );
+    expect(telRes.status).toBe(200);
+    const tel = (await telRes.json()) as {
+      sampleCount: number;
+      trustedUsers: number;
+      clusterCollapsedCount: number;
+      medianTtftMs: number | null;
+      communityAlert: {
+        active: boolean;
+        pendingReview: boolean;
+        distinctTrustedFailUsers: number;
+        weightedFailScore: number;
+      };
+    };
+    expect(tel.sampleCount).toBe(1);
+    expect(tel.trustedUsers).toBe(1);
+    expect(tel.clusterCollapsedCount).toBe(2);
+    // Latest representative kept from cluster (400 + 2 * 100 = 600)
+    expect(tel.medianTtftMs).toBe(600);
+    expect(tel.communityAlert).toMatchObject({
+      active: false,
+      pendingReview: false,
+      distinctTrustedFailUsers: 1,
+      weightedFailScore: 1,
+    });
+
+    // Two genuine users on distinct IPs push distinct clusters to 3 -> activates outage alert on degraded L0
+    const g1 = await seedUser(store, { username: "gen1@example.com", tokenChar: "d", ageDays: 30 });
+    const g2 = await seedUser(store, { username: "gen2@example.com", tokenChar: "e", ageDays: 30 });
+    for (const [tok, ip] of [
+      [g1, "198.51.100.11"],
+      [g2, "198.51.100.12"],
+    ] as const) {
+      const r = await app.request(
+        "https://agentied.work/api/v1/telemetry/report",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-RP-Auth": tok,
+            "x-forwarded-for": ip,
+            "user-agent": sharedUa,
+          },
+          body: JSON.stringify({ domain: "degraded-relay.example", model: "claude-sonnet-5-5", ok: false, httpStatus: 502 }),
+        },
+        env,
+      );
+      expect(r.status).toBe(200);
+    }
+
+    const activeRes = await app.request(
+      "https://agentied.work/api/v1/sites/degraded-relay.example/telemetry",
+      { method: "GET", headers: { "X-RP-Auth": s1 } },
+      env,
+    );
+    const activeTel = (await activeRes.json()) as typeof tel;
+    expect(activeTel.clusterCollapsedCount).toBe(2);
+    expect(activeTel.communityAlert).toMatchObject({
+      active: true,
+      pendingReview: false,
+      distinctTrustedFailUsers: 3,
+      weightedFailScore: 3,
+    });
+  });
+
+  it("8) quarantines TTFT outliers (< 200ms or > 30000ms) from medianTtftMs while counting ok normally", async () => {
+    const app = buildTestApp();
+    const { kv, store } = createMemoryKv();
+    const env = buildTestEnv(kv);
+
+    const q1 = await seedUser(store, { username: "q1@example.com", tokenChar: "a", ageDays: 20 });
+    const q2 = await seedUser(store, { username: "q2@example.com", tokenChar: "b", ageDays: 20 });
+    const q3 = await seedUser(store, { username: "q3@example.com", tokenChar: "c", ageDays: 20 });
+
+    const send = (tok: string, domain: string, payload: Record<string, unknown>, ip: string) =>
+      app.request(
+        "https://agentied.work/api/v1/telemetry/report",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-RP-Auth": tok,
+            "cf-connecting-ip": ip,
+            "user-agent": "RelayProbe/2.0",
+          },
+          body: JSON.stringify({ domain, model: "deepseek-v4.1-flash", ...payload }),
+        },
+        env,
+      );
+
+    expect((await send(q1, "healthy-relay.example", { ok: true, ttftMs: 50 }, "198.51.100.21")).status).toBe(200);
+    expect((await send(q2, "healthy-relay.example", { ok: true, ttftMs: 45000 }, "198.51.100.22")).status).toBe(200);
+    expect(
+      (await send(q3, "healthy-relay.example", { ok: false, httpStatus: 502, ttftMs: 900 }, "198.51.100.23")).status,
+    ).toBe(200);
+
+    const res = await app.request(
+      "https://agentied.work/api/v1/sites/healthy-relay.example/telemetry",
+      { method: "GET", headers: { "X-RP-Auth": q1 } },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      sampleCount: number;
+      passRatePct: number | null;
+      medianTtftMs: number | null;
+      quarantinedTtftCount: number;
+      clusterCollapsedCount: number;
+    };
+    expect(body).toMatchObject({
+      sampleCount: 3,
+      passRatePct: 66.7,
+      medianTtftMs: 900,
+      quarantinedTtftCount: 2,
+      clusterCollapsedCount: 0,
+    });
+
+    // Boundary check: 0 is ignored (not quarantined), 200 and 30000 are valid
+    expect((await send(q1, "degraded-relay.example", { ok: false, ttftMs: 0 }, "198.51.100.31")).status).toBe(200);
+    expect((await send(q2, "degraded-relay.example", { ok: true, ttftMs: 200 }, "198.51.100.32")).status).toBe(200);
+    expect((await send(q3, "degraded-relay.example", { ok: true, ttftMs: 30000 }, "198.51.100.33")).status).toBe(200);
+
+    const bRes = await app.request(
+      "https://agentied.work/api/v1/sites/degraded-relay.example/telemetry",
+      { method: "GET", headers: { "X-RP-Auth": q1 } },
+      env,
+    );
+    const bBody = (await bRes.json()) as typeof body;
+    expect(bBody).toMatchObject({
+      sampleCount: 3,
+      passRatePct: 66.7,
+      medianTtftMs: 15100,
+      quarantinedTtftCount: 0,
+    });
+  });
+
+  it("9) accepts probeMode ('companion_free' | 'playground' | 'byok') and hasResponseId while keeping strict zero-secret rejection", async () => {
+    const app = buildTestApp();
+    const { kv, store } = createMemoryKv();
+    const env = buildTestEnv(kv);
+
+    const vet = await seedUser(store, { username: "meta@example.com", tokenChar: "m", ageDays: 15 });
+
+    const post = (payload: Record<string, unknown>) =>
+      app.request(
+        "https://agentied.work/api/v1/telemetry/report",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-RP-Auth": vet },
+          body: JSON.stringify(payload),
+        },
+        env,
+      );
+
+    // Valid companion_free + hasResponseId: true
+    const okMeta = await post({
+      domain: "healthy-relay.example",
+      model: "deepseek-v4.1-flash",
+      ok: true,
+      ttftMs: 650,
+      probeMode: "companion_free",
+      hasResponseId: true,
+    });
+    expect(okMeta.status).toBe(200);
+    expect(await okMeta.json()).toMatchObject({ ok: true, accepted: true, weight: 1 });
+
+    const storedAfterMeta = JSON.parse(
+      store.get(`${TELEMETRY_SITE_KV_PREFIX}healthy-relay.example`)!.value,
+    ) as StoredTelemetrySample[];
+    expect(storedAfterMeta[0]).toMatchObject({
+      probeMode: "companion_free",
+      hasResponseId: true,
+    });
+
+    // Default probeMode ("byok") and hasResponseId (null) when omitted
+    const okDefault = await post({
+      domain: "degraded-relay.example",
+      model: "deepseek-v4.1-flash",
+      ok: true,
+      ttftMs: 500,
+    });
+    expect(okDefault.status).toBe(200);
+    const storedDefault = JSON.parse(
+      store.get(`${TELEMETRY_SITE_KV_PREFIX}degraded-relay.example`)!.value,
+    ) as StoredTelemetrySample[];
+    expect(storedDefault[0]).toMatchObject({
+      probeMode: "byok",
+      hasResponseId: null,
+    });
+
+    // Reject unknown probeMode & non-boolean hasResponseId
+    const badMode = await post({
+      domain: "healthy-relay.example",
+      model: "deepseek-v4.1-flash",
+      ok: true,
+      probeMode: "evil_override",
+    });
+    expect(badMode.status).toBe(400);
+    expect(await badMode.json()).toMatchObject({ ok: false, error: "invalid_probe_mode" });
+
+    const badRespId = await post({
+      domain: "healthy-relay.example",
+      model: "deepseek-v4.1-flash",
+      ok: true,
+      probeMode: "companion_free",
+      hasResponseId: "resp_raw_id",
+    });
+    expect(badRespId.status).toBe(400);
+    expect(await badRespId.json()).toMatchObject({ ok: false, error: "invalid_has_response_id" });
+
+    // Strict zero-secret rejection still blocks leaked secrets alongside valid probeMode + hasResponseId
+    for (const secretExtra of [
+      { apiKey: "sk-1234567890abcdef123456" },
+      { token: "tok_secret" },
+      { nested: { authorization: "Bearer secret-jwt" } },
+    ]) {
+      const secretRes = await post({
+        domain: "healthy-relay.example",
+        model: "deepseek-v4.1-flash",
+        ok: true,
+        probeMode: "companion_free",
+        hasResponseId: true,
+        ...secretExtra,
+      });
+      expect(secretRes.status).toBe(400);
+      expect(await secretRes.json()).toMatchObject({ ok: false, error: "sensitive_field_rejected" });
+    }
   });
 });

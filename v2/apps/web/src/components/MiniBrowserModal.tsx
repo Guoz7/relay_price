@@ -48,6 +48,7 @@ import {
   isMaskedDomain,
   postSiteIntel,
   probeSiteEmbed,
+  reportSiteTelemetry,
   revealSite,
   verifyApiKey,
 } from "../lib/api";
@@ -65,7 +66,7 @@ import { ExtensionInstallModal } from "./ExtensionInstallModal";
 const TOPUP_PRESETS = ["¥1=$1", "¥2=$1", "¥5=$1", "¥7.3=$1"];
 const MIN_TOPUP_PRESETS = ["¥1起充", "¥5起充", "¥10起充", "¥50起充"];
 const PAY_OPTIONS = ["支付宝", "微信", "USDT", "卡密", "银行卡/Stripe"];
-const GATE_OPTIONS = ["直接注册", "需邮箱验证", "需邀请码", "需实名"];
+const GATE_OPTIONS = ["直接注册", "需邮箱验证", "需邀请码", "需实名", "暂停注册"];
 const LINE_TAGS = ["官转稳定", "Claude Code 可用", "有真缓存", "客服响应快", "偶发限流", "疑似降智/慢"];
 
 const SCALE_PRESETS: Array<{ value: number; label: string; hint: string }> = [
@@ -93,14 +94,22 @@ const MULTI_PART_TLDS = new Set([
   "vercel.app",
 ]);
 
-function isCompanionAtLeast110(version: string | null): boolean {
+function isCompanionAtLeast(version: string | null, minMajor: number, minMinor: number): boolean {
   if (!version) return false;
   const parts = version.trim().split(".").map((n) => Number.parseInt(n, 10));
   const rawMajor = parts[0];
   const rawMinor = parts[1];
   const major = rawMajor !== undefined && Number.isFinite(rawMajor) ? rawMajor : 0;
   const minor = rawMinor !== undefined && Number.isFinite(rawMinor) ? rawMinor : 0;
-  return major > 1 || (major === 1 && minor >= 1);
+  return major > minMajor || (major === minMajor && minor >= minMinor);
+}
+
+function isCompanionAtLeast110(version: string | null): boolean {
+  return isCompanionAtLeast(version, 1, 1);
+}
+
+function isCompanionAtLeast140(version: string | null): boolean {
+  return isCompanionAtLeast(version, 1, 4);
 }
 
 function toAbsolutePublicUrl(rawUrl: string, fallbackDomain: string, path = ""): string {
@@ -838,6 +847,7 @@ export function MiniBrowserModal() {
     localCaptures,
     companionExtVersion,
     extInstallModalOpen,
+    authToken,
   } = useAppStore();
   const qc = useQueryClient();
 
@@ -982,12 +992,41 @@ export function MiniBrowserModal() {
   const [intelMsg, setIntelMsg] = useState<string | null>(null);
   const [intelErr, setIntelErr] = useState<string | null>(null);
   const [inspectBusy, setInspectBusy] = useState(false);
+  const [probeFreeBusy, setProbeFreeBusy] = useState(false);
+  const [discoveredFreeModelsByDomain, setDiscoveredFreeModelsByDomain] = useState<Record<string, string[]>>({});
+  const [freeProbeResultByDomain, setFreeProbeResultByDomain] = useState<
+    Record<
+      string,
+      {
+        ok: boolean;
+        loggedIn: boolean;
+        modelUsed?: string;
+        httpStatus?: number;
+        ttftMs?: number;
+        elapsedMs?: number;
+        hasResponseId?: boolean;
+        freeModels?: string[];
+        errorPreview?: string;
+        reason: string;
+        telemetrySubmitted?: boolean;
+        checkedAt: string;
+      }
+    >
+  >({});
+  const inspectTimerRef = useRef<number | null>(null);
+  const freeProbeTimerRef = useRef<number | null>(null);
 
   const activeTab = useMemo(
     () => workspaceTabs.find((t) => t.domain === workspaceActive) ?? workspaceTabs[0] ?? null,
     [workspaceTabs, workspaceActive],
   );
   const activeDomain = activeTab?.domain ?? "";
+  const activeDomainRef = useRef(activeDomain);
+  activeDomainRef.current = activeDomain;
+  const authTokenRef = useRef(authToken);
+  authTokenRef.current = authToken;
+  const qcRef = useRef(qc);
+  qcRef.current = qc;
   const canQueryActiveSite = Boolean(
     activeDomain &&
       workspaceOpen &&
@@ -1099,6 +1138,10 @@ export function MiniBrowserModal() {
           setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5000);
         }
       } else if (msg.type === "RELAYPRICE_SESSION_INSPECT_RESULT") {
+        if (inspectTimerRef.current) {
+          window.clearTimeout(inspectTimerRef.current);
+          inspectTimerRef.current = null;
+        }
         setInspectBusy(false);
         const ok = Boolean(msg.ok);
         if (!ok) {
@@ -1106,11 +1149,27 @@ export function MiniBrowserModal() {
           const notice =
             reason === "no_matching_frame"
               ? "请先在左侧站内窗口或伴侣真窗打开目标站点后再点「免充值读本号资料」"
-              : "暂未读取到站内接口数据，请升级伴侣扩展至 v1.3.0 或切到站点充值页后重试";
+              : "暂未读取到站内接口数据，请升级伴侣扩展至 v1.4.0 或切到站点充值页后重试";
           setWorkspaceNotice(notice);
           setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5500);
           return;
         }
+        const rawOrigin = typeof msg.targetOrigin === "string" ? msg.targetOrigin : "";
+        const reqDomain = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
+        let host = reqDomain;
+        try {
+          if (rawOrigin) host = new URL(rawOrigin).hostname.toLowerCase();
+        } catch {
+          // ignore
+        }
+        const tabs = appStore.getSnapshot().workspaceTabs;
+        const hostBrand = host ? getBrandRootLabel(host) : "";
+        const matchedTab =
+          (reqDomain ? tabs.find((t) => t.domain.toLowerCase() === reqDomain) : undefined) ||
+          (host ? tabs.find((t) => t.domain.toLowerCase() === host) : undefined) ||
+          (hostBrand.length >= 3 ? tabs.find((t) => getBrandRootLabel(t.domain) === hostBrand) : undefined);
+        const targetDom = matchedTab?.domain || reqDomain || host || activeDomainRef.current;
+
         const loggedIn = Boolean(msg.loggedIn);
         const rateHint = typeof msg.topupActualHint === "string" ? msg.topupActualHint.trim() : "";
         const minHint = typeof msg.minTopupHint === "string" ? msg.minTopupHint.trim() : "";
@@ -1119,8 +1178,18 @@ export function MiniBrowserModal() {
         const payList = Array.isArray(msg.payMethods)
           ? msg.payMethods.filter((p): p is string => typeof p === "string" && PAY_OPTIONS.includes(p))
           : [];
-        const summaryNote = typeof msg.summaryNote === "string" ? msg.summaryNote.trim() : "";
+        const freeModels = Array.isArray(msg.freeModels)
+          ? msg.freeModels.filter((m): m is string => typeof m === "string" && m.trim().length > 0).slice(0, 5)
+          : [];
+        const rawSummary = typeof msg.summaryNote === "string" ? msg.summaryNote.trim() : "";
+        const summaryNote =
+          freeModels.length > 0 && rawSummary && !rawSummary.includes("0元可测模型")
+            ? `${rawSummary} · 0元可测模型:${freeModels.join("、")}`
+            : rawSummary;
 
+        if (loggedIn && targetDom) {
+          setDiscoveredFreeModelsByDomain((prev) => ({ ...prev, [targetDom]: freeModels }));
+        }
         if (rateHint) setTopupActual(rateHint);
         if (minHint) setMinTopup(minHint);
         if (payList.length > 0) setPayments(Array.from(new Set(payList)));
@@ -1138,8 +1207,143 @@ export function MiniBrowserModal() {
         setSidebarOpen(true);
 
         const notice = loggedIn
-          ? "⚡ 已通过免费账号读取本站一手资料（汇率/起充/体验金/可用分组/模型数），确认无误后点下方提交"
-          : "⚡ 已读取公开页资料（若想一并读取新号赠送体验金、可用分组与实际模型数，请先用免费号登录再点一次）";
+          ? freeModels.length > 0
+            ? `⚡ 已读取免费账号一手资料，并发现 ${freeModels.length} 款 ¥0 可测模型（${freeModels.slice(0, 2).join("、")}），可直接点「🧪 0元免费验活」`
+            : "⚡ 已通过免费账号读取本站一手资料（暂未发现 ¥0 免费模型，仍可直接查看汇率/起充/分组/可用模型数）"
+          : "⚡ 已读取公开页资料（若想一并读取新号赠送体验金、可用分组与 0 元可测模型，请先用免费号登录再点一次）";
+        setWorkspaceNotice(notice);
+        setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 6500);
+      } else if (msg.type === "RELAYPRICE_FREE_PROBE_RESULT") {
+        if (freeProbeTimerRef.current) {
+          window.clearTimeout(freeProbeTimerRef.current);
+          freeProbeTimerRef.current = null;
+        }
+        setProbeFreeBusy(false);
+
+        const rawOrigin = typeof msg.targetOrigin === "string" ? msg.targetOrigin : "";
+        const reqDomain = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
+        let host = reqDomain;
+        try {
+          if (rawOrigin) host = new URL(rawOrigin).hostname.toLowerCase();
+        } catch {
+          // ignore
+        }
+        const tabs = appStore.getSnapshot().workspaceTabs;
+        const hostBrand = host ? getBrandRootLabel(host) : "";
+        const matchedTab =
+          (reqDomain ? tabs.find((t) => t.domain.toLowerCase() === reqDomain) : undefined) ||
+          (host ? tabs.find((t) => t.domain.toLowerCase() === host) : undefined) ||
+          (hostBrand.length >= 3 ? tabs.find((t) => getBrandRootLabel(t.domain) === hostBrand) : undefined);
+        const targetDom = matchedTab?.domain || reqDomain || host || activeDomainRef.current;
+        const targetName = matchedTab?.name || targetDom || "目标站点";
+
+        const ok = Boolean(msg.ok);
+        const loggedIn = Boolean(msg.loggedIn);
+        const modelUsed = typeof msg.modelUsed === "string" ? msg.modelUsed.trim() : undefined;
+        const httpStatus = typeof msg.httpStatus === "number" ? Math.round(msg.httpStatus) : undefined;
+        const ttftMs =
+          typeof msg.ttftMs === "number" && Number.isFinite(msg.ttftMs) ? Math.round(msg.ttftMs) : undefined;
+        const elapsedMs =
+          typeof msg.elapsedMs === "number" && Number.isFinite(msg.elapsedMs) ? Math.round(msg.elapsedMs) : undefined;
+        const hasResponseId = typeof msg.hasResponseId === "boolean" ? msg.hasResponseId : undefined;
+        const freeModels = Array.isArray(msg.freeModels)
+          ? msg.freeModels.filter((m): m is string => typeof m === "string" && m.trim().length > 0).slice(0, 5)
+          : undefined;
+        const errorPreview = typeof msg.errorPreview === "string" ? msg.errorPreview.trim() : undefined;
+        const reason = typeof msg.reason === "string" ? msg.reason : "unknown";
+
+        if (targetDom) {
+          if (loggedIn && freeModels) {
+            setDiscoveredFreeModelsByDomain((prev) => ({ ...prev, [targetDom]: freeModels }));
+          }
+          setFreeProbeResultByDomain((prev) => ({
+            ...prev,
+            [targetDom]: {
+              ok,
+              loggedIn,
+              modelUsed,
+              httpStatus,
+              ttftMs,
+              elapsedMs,
+              hasResponseId,
+              freeModels,
+              errorPreview,
+              reason,
+              checkedAt: new Date().toISOString(),
+            },
+          }));
+        }
+
+        setSideTab("intel");
+        setSidebarOpen(true);
+
+        const latencyMs = ttftMs ?? elapsedMs ?? 0;
+        if (targetDom && (ok || (httpStatus !== undefined && httpStatus > 0))) {
+          appStore.logMonitor({
+            domain: targetDom,
+            name: targetName,
+            kind: "key_test",
+            ok,
+            ms: latencyMs,
+            detail: ok
+              ? `[0元免费验活] ${modelUsed || "免费模型"} 通畅 · 首字 ${fmtSecZh(latencyMs)}`
+              : `[0元免费验活] ${modelUsed || "免费模型"} 异常 (HTTP ${httpStatus || "连接失败"}): ${(errorPreview || reason).slice(0, 60)}`,
+          });
+        } else if (targetDom) {
+          appStore.logMonitor({
+            domain: targetDom,
+            name: targetName,
+            kind: "key_test",
+            ok: false,
+            ms: 0,
+            detail: `[0元免费验活] 未执行 (${reason})`,
+          });
+        }
+
+        const shouldSendTelemetry = Boolean(
+          authTokenRef.current &&
+            targetDom &&
+            modelUsed &&
+            (ok || (httpStatus !== undefined && httpStatus > 0)),
+        );
+        if (shouldSendTelemetry && modelUsed) {
+          void reportSiteTelemetry({
+            domain: targetDom,
+            model: modelUsed,
+            ok,
+            httpStatus,
+            ttftMs: ttftMs ?? elapsedMs ?? null,
+            probeMode: "companion_free",
+            hasResponseId,
+          })
+            .then((r) => {
+              if (r?.ok) {
+                setFreeProbeResultByDomain((prev) => {
+                  const cur = prev[targetDom];
+                  return cur ? { ...prev, [targetDom]: { ...cur, telemetrySubmitted: true } } : prev;
+                });
+                void qcRef.current.invalidateQueries({ queryKey: ["site-telemetry"] });
+              }
+            })
+            .catch(() => {
+              // Gracefully ignore 401/network errors when not logged into RelayPrice
+            });
+        }
+
+        let notice = "";
+        if (ok) {
+          notice = `🧪 免费验活通过：${targetName} · ${modelUsed || "免费模型"} · 首字 ${fmtSecZh(latencyMs)}`;
+        } else if (reason === "no_matching_frame") {
+          notice = "请先在左侧站内窗口或伴侣真窗打开目标站点后再点「🧪 0元免费验活」";
+        } else if (!loggedIn || reason === "not_logged_in") {
+          notice = `请先在左侧窗口或伴侣真窗登录 ${targetName} 免费账号（无需充值），再点「🧪 0元免费验活」`;
+        } else if (reason === "no_free_model") {
+          notice = `${targetName} 本账号未发现严格 ¥0 免费模型，可去站点切免费分组或在「Key 管理」贴测试 Key`;
+        } else if (reason === "no_active_token") {
+          notice = `${targetName} 已发现 ¥0 模型，但账号内尚无可用的启用令牌（请先去站点「令牌」页新建 1 个令牌）`;
+        } else {
+          notice = `🧪 免费验活失败 (HTTP ${httpStatus || "超时"}): ${errorPreview || reason}`;
+        }
         setWorkspaceNotice(notice);
         setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 6500);
       }
@@ -1147,7 +1351,17 @@ export function MiniBrowserModal() {
 
     window.addEventListener("message", onMessage);
     window.postMessage({ type: "RELAYPRICE_COMPANION_PING" }, window.location.origin);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (inspectTimerRef.current) {
+        window.clearTimeout(inspectTimerRef.current);
+        inspectTimerRef.current = null;
+      }
+      if (freeProbeTimerRef.current) {
+        window.clearTimeout(freeProbeTimerRef.current);
+        freeProbeTimerRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -2535,19 +2749,30 @@ export function MiniBrowserModal() {
                 )}
 
                 {/* TAB 2: Crowd Intel Collector & Wallet-Redacted Screenshots */}
-                {sideTab === "intel" && (
+                {sideTab === "intel" && (() => {
+                  const activeUnresolved = Boolean(
+                    !activeTab ||
+                      activeTab.revealing ||
+                      activeTab.domain.startsWith("rp_") ||
+                      isMaskedDomain(activeTab.domain),
+                  );
+                  const activeFreeModels = activeDomain ? (discoveredFreeModelsByDomain[activeDomain] ?? []) : [];
+                  const activeFreeProbe = activeDomain ? freeProbeResultByDomain[activeDomain] : undefined;
+
+                  return (
                   <>
                     <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5 dark:border-slate-800 dark:bg-slate-950/50">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
                           收集本站真实资料（除钱包敏感信息）
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           <button
                             type="button"
-                            disabled={inspectBusy || !activeTab}
+                            disabled={inspectBusy || activeUnresolved}
                             onClick={() => {
-                              if (!activeTab) return;
+                              if (!activeTab || activeUnresolved) return;
+                              if (inspectTimerRef.current) window.clearTimeout(inspectTimerRef.current);
                               const targetOrigin = `https://${activeTab.domain}`;
                               setInspectBusy(true);
                               setIntelErr(null);
@@ -2559,21 +2784,58 @@ export function MiniBrowserModal() {
                                 },
                                 window.location.origin,
                               );
-                              setTimeout(() => {
+                              inspectTimerRef.current = window.setTimeout(() => {
                                 setInspectBusy((busy) => {
                                   if (busy) {
                                     setWorkspaceNotice(
-                                      "未收到伴侣 v1.3.0 响应：请确认已安装/升级伴侣扩展至 v1.3.0 并刷新本页",
+                                      "未收到伴侣 v1.4.0 响应：请确认已安装/升级伴侣扩展至 v1.4.0 并刷新本页",
                                     );
                                   }
                                   return false;
                                 });
+                                inspectTimerRef.current = null;
                               }, 5500);
                             }}
                             title="0元免费账号登录后一键读取实时汇率、起充、赠送体验金、新号可用分组与实际可用模型数（不上传密码/Key/Cookie）"
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                           >
                             <Zap className="h-3 w-3" /> {inspectBusy ? "读取中…" : "免充值读本号"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={probeFreeBusy || activeUnresolved}
+                            onClick={() => {
+                              if (!activeTab || activeUnresolved) return;
+                              if (freeProbeTimerRef.current) window.clearTimeout(freeProbeTimerRef.current);
+                              const targetOrigin = `https://${activeTab.domain}`;
+                              setProbeFreeBusy(true);
+                              setIntelErr(null);
+                              window.postMessage(
+                                {
+                                  type: "RELAYPRICE_FREE_PROBE_REQUEST",
+                                  targetOrigin,
+                                  domain: activeTab.domain,
+                                },
+                                window.location.origin,
+                              );
+                              const waitMs = isCompanionAtLeast140(companionExtVersion) ? 18000 : 3500;
+                              freeProbeTimerRef.current = window.setTimeout(() => {
+                                setProbeFreeBusy((busy) => {
+                                  if (busy) {
+                                    setWorkspaceNotice(
+                                      "未收到伴侣 v1.4.0 响应：请确认已安装/升级伴侣扩展至 v1.4.0 并刷新本页",
+                                    );
+                                  }
+                                  return false;
+                                });
+                                freeProbeTimerRef.current = null;
+                              }, waitMs);
+                            }}
+                            title="仅使用本号内严格 ¥0 免费模型，纯本地内存完成 1 轮极简验活并自动上报脱敏遥测（绝不扣费、绝不上传密钥或 Cookie）"
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          >
+                            {probeFreeBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <span>🧪</span>}{" "}
+                            {probeFreeBusy ? "验活中…" : "0元免费验活"}
                           </button>
                           <button
                             type="button"
@@ -2584,6 +2846,108 @@ export function MiniBrowserModal() {
                           </button>
                         </div>
                       </div>
+
+                      {activeFreeModels.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
+                          <span className="font-bold">已发现 ¥0 可测模型：</span>
+                          {activeFreeModels.map((m) => (
+                            <span
+                              key={m}
+                              className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-800"
+                            >
+                              {m}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {activeFreeProbe && (
+                        <div
+                          className={`rounded-lg border px-2.5 py-2 text-[11px] space-y-1.5 ${
+                            activeFreeProbe.ok
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+                              : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                          }`}
+                        >
+                          {activeFreeProbe.ok ? (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
+                                <span>
+                                  ✓ 免费验活通过：{activeFreeProbe.modelUsed || "免费模型"} ·{" "}
+                                  {fmtSecZh(activeFreeProbe.ttftMs ?? activeFreeProbe.elapsedMs ?? 0)}首字
+                                </span>
+                                {activeFreeProbe.telemetrySubmitted ? (
+                                  <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] text-white">
+                                    已回传脱敏遥测
+                                  </span>
+                                ) : !authToken ? (
+                                  <span className="text-[10px] font-medium opacity-80">登录 RelayPrice 后自动贡献全网遥测</span>
+                                ) : null}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] opacity-85 tnum">
+                                <span>HTTP {activeFreeProbe.httpStatus || 200}</span>
+                                {activeFreeProbe.elapsedMs != null && <span>· 总耗时 {fmtSecZh(activeFreeProbe.elapsedMs)}</span>}
+                                {activeFreeProbe.hasResponseId && <span>· 含标准响应ID</span>}
+                                <span>· 本地零上传密钥</span>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="font-bold">
+                                {!activeFreeProbe.loggedIn || activeFreeProbe.reason === "not_logged_in"
+                                  ? "请先在左侧窗口或伴侣真窗登录该站免费账号（无需充值）"
+                                  : activeFreeProbe.reason === "no_free_model"
+                                    ? "未检测到严格 ¥0 免费模型（可切免费分组或手工贴 Key）"
+                                    : activeFreeProbe.reason === "no_active_token"
+                                      ? "账号内暂无可用明文令牌（请先去站点「令牌」页新建启用）"
+                                      : activeFreeProbe.reason === "no_matching_frame"
+                                        ? "请先在左侧站内窗口或伴侣真窗打开目标站点后再试"
+                                        : `免费验活异常 (HTTP ${activeFreeProbe.httpStatus || "未连通"})`}
+                              </div>
+                              {activeFreeProbe.errorPreview && (
+                                <div className="break-all font-mono text-[10px] opacity-85">
+                                  {activeFreeProbe.errorPreview}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSideTab("vault")}
+                                  className="rounded border border-amber-400 bg-white px-2 py-0.5 text-[10.5px] font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200"
+                                >
+                                  去「Key 管理」贴测试 Key
+                                </button>
+                                {activeTab && !activeUnresolved && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const url = `https://${activeTab.domain}/token`;
+                                      if (hasManagedWindow) {
+                                        window.postMessage(
+                                          {
+                                            type: "RELAYPRICE_OPEN_MANAGED_WINDOW",
+                                            url,
+                                            domain: activeTab.domain,
+                                            width: 1080,
+                                            height: 760,
+                                            forceNavigate: true,
+                                          },
+                                          window.location.origin,
+                                        );
+                                      } else {
+                                        window.open(url, `rp_pop_${activeTab.domain}_sub`, "popup,width=1080,height=760,noopener");
+                                      }
+                                    }}
+                                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  >
+                                    打开站点令牌页
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
 
                       {attachedShot && (
                         <div className="relative overflow-hidden rounded-lg border border-emerald-300 bg-slate-950">
@@ -2828,7 +3192,8 @@ export function MiniBrowserModal() {
                       )}
                     </div>
                   </>
-                )}
+                  );
+                })()}
 
                 {/* TAB 3: Multi-Site Local Key Manager, Batch Parallel Tester & Logs */}
                 {sideTab === "vault" && (

@@ -1,6 +1,6 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "downloadUrl": "https://agentied.work/downloads/relayprice-companion-ext.zip",
-  "changelog": "新增「免充值读本号资料」：0元免费账号登录后一键采集真实充值汇率、起充门槛、赠送体验金、新号可用分组与实际可用模型数，自动回填至右侧资料采集栏（严守隐私零上传密钥与Cookie）",
+  "changelog": "新增「0元免费账号一键验活 + 一手资料闭环」：自动识别账号内严格¥0免费模型，纯本地内存完成1轮对话探活并回传脱敏TTFT遥测；同步新增「暂停注册」门禁识别与站内内置监控探针数读取（零上传密码、Cookie或API Key）",
   "updatedAt": "2026-12-11"
 }

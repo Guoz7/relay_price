@@ -1,5 +1,5 @@
 /**
- * RelayPrice 4窗站内伴侣 - RelayPrice Page Bridge Content Script (v1.1.0)
+ * RelayPrice 4窗站内伴侣 - RelayPrice Page Bridge Content Script (v1.4.0)
  *
  * Runs strictly in the top-level RelayPrice page (all_frames: false).
  * Bridges window.postMessage <-> chrome.runtime messaging with strict source/origin validation.
@@ -9,7 +9,7 @@
   if (window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__) return;
   window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__ = true;
 
-  const VERSION = "1.3.0";
+  const VERSION = "1.4.0";
   const CAPABILITIES = [
     "iframe_unblock",
     "redirect_unblock",
@@ -17,6 +17,7 @@
     "local_autofill",
     "key_capture",
     "session_inspect",
+    "free_model_probe",
   ];
 
   function postToPage(payload) {
@@ -176,7 +177,87 @@
           }
         );
       } catch {
-        // Extension context invalidated after reload
+        postToPage({
+          type: "RELAYPRICE_SESSION_INSPECT_RESULT",
+          targetOrigin,
+          domain,
+          ok: false,
+          loggedIn: false,
+          reason: "extension_invalidated",
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "RELAYPRICE_FREE_PROBE_REQUEST") {
+      const targetOrigin = normalizeTargetOrigin(msg.targetOrigin);
+      if (!targetOrigin) return;
+      const domain = sanitizeDomain(msg.domain);
+      const preferredModel =
+        typeof msg.preferredModel === "string" ? msg.preferredModel.trim().slice(0, 120) : "";
+
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "RELAYPRICE_FREE_PROBE_REQUEST",
+            targetOrigin,
+            domain,
+            ...(preferredModel ? { preferredModel } : {}),
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              postToPage({
+                type: "RELAYPRICE_FREE_PROBE_RESULT",
+                targetOrigin,
+                domain,
+                ok: false,
+                loggedIn: false,
+                reason: "extension_disconnected",
+              });
+              return;
+            }
+            const safeRes = res && typeof res === "object" ? res : {};
+            postToPage({
+              type: "RELAYPRICE_FREE_PROBE_RESULT",
+              targetOrigin,
+              domain: sanitizeDomain(safeRes.domain) || domain,
+              ok: Boolean(safeRes.ok),
+              loggedIn: Boolean(safeRes.loggedIn),
+              ...(typeof safeRes.modelUsed === "string" ? { modelUsed: safeRes.modelUsed.slice(0, 120) } : {}),
+              ...(typeof safeRes.httpStatus === "number" && Number.isFinite(safeRes.httpStatus)
+                ? { httpStatus: Math.round(safeRes.httpStatus) }
+                : {}),
+              ...(typeof safeRes.ttftMs === "number" && Number.isFinite(safeRes.ttftMs)
+                ? { ttftMs: Math.round(safeRes.ttftMs) }
+                : {}),
+              ...(typeof safeRes.elapsedMs === "number" && Number.isFinite(safeRes.elapsedMs)
+                ? { elapsedMs: Math.round(safeRes.elapsedMs) }
+                : {}),
+              ...(typeof safeRes.hasResponseId === "boolean" ? { hasResponseId: safeRes.hasResponseId } : {}),
+              ...(Array.isArray(safeRes.freeModels)
+                ? {
+                    freeModels: safeRes.freeModels
+                      .filter((m) => typeof m === "string" && m.trim())
+                      .slice(0, 5),
+                  }
+                : {}),
+              ...(safeRes.stationFingerprint && typeof safeRes.stationFingerprint === "object"
+                ? { stationFingerprint: safeRes.stationFingerprint }
+                : {}),
+              ...(typeof safeRes.errorPreview === "string" ? { errorPreview: safeRes.errorPreview.slice(0, 80) } : {}),
+              reason: typeof safeRes.reason === "string" ? safeRes.reason : "unknown",
+            });
+          }
+        );
+      } catch {
+        postToPage({
+          type: "RELAYPRICE_FREE_PROBE_RESULT",
+          targetOrigin,
+          domain,
+          ok: false,
+          loggedIn: false,
+          reason: "extension_invalidated",
+        });
       }
       return;
     }

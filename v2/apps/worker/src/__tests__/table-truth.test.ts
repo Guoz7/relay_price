@@ -966,3 +966,131 @@ describe("table-truth: D1 fallback path behaves exactly like the snapshot path",
     expect(g.hasModelProbedTtft).toBe(false);
   });
 });
+
+describe("table-truth: Opus availability honesty boundaries & regFlags bitmask", () => {
+  it("station-level L2+ with verifications ONLY on another model yields station_only, hasModelProbedTtft=false, and externalStationLatencyMs!=null", () => {
+    const r = evaluateRowCuration(
+      baseRow({
+        verifLevel: "L2+",
+        uptime30d: 96,
+        verifications: [
+          {
+            modelSlug: "claude-sonnet-5-5",
+            verdict: "authentic",
+            verifiedAt: hoursAgoIso(1),
+            ttftMs: 510,
+            tps: 75,
+            uptime24h: 99,
+            sourceName: "probe-truth",
+          },
+        ],
+      }),
+    );
+
+    expect(r.modelVerif.level).toBe("station_only");
+    expect(r.activity24h).toBe("unknown");
+    expect(r.passport.gates[1]!.grade).toBe("L-C");
+    expect(r.passport.gates[1]!.status).toBe("warn");
+    expect(r.curationTier).toBe("tier2_indexed");
+    expect(r.curationReasons.join("|")).toContain("其他模型实测");
+
+    const truth = buildRowTruthExtras(r, {
+      inputCny: 1,
+      outputCny: 4,
+      monthlyCny: 2.79,
+      topupPrice: 1,
+      officialMonthlyCny: 5.58,
+    });
+    expect(truth.hasModelProbedTtft).toBe(false);
+    expect(truth.modelProbedTtftMs).toBeNull();
+    expect(truth.modelProbedTps).toBeNull();
+    expect(truth.modelProbeSource).toBeNull();
+    expect(truth.externalStationLatencyMs).toBe(510);
+    expect(truth.externalProbeSource).toBe("probe-truth");
+
+    // Even if target model has a disqualified failing probe while another model passes, never masquerade as model_verified
+    const failedTarget = evaluateRowCuration(
+      baseRow({
+        verifLevel: "L2+",
+        verifications: [
+          {
+            modelSlug: MODEL,
+            verdict: "fail",
+            verifiedAt: hoursAgoIso(1),
+            ttftMs: 420,
+            tps: 0,
+            uptime24h: 0,
+            sourceName: "probe-truth",
+          },
+          {
+            modelSlug: "claude-sonnet-5-5",
+            verdict: "authentic",
+            verifiedAt: hoursAgoIso(2),
+            ttftMs: 510,
+            tps: 75,
+            uptime24h: 99,
+            sourceName: "probe-truth",
+          },
+        ],
+      }),
+    );
+    expect(failedTarget.modelVerif.level).toBe("station_only");
+    const failedTruth = buildRowTruthExtras(failedTarget, {
+      inputCny: 1,
+      outputCny: 4,
+      monthlyCny: 2.79,
+      topupPrice: 1,
+      officialMonthlyCny: 5.58,
+    });
+    expect(failedTruth.hasModelProbedTtft).toBe(false);
+    expect(failedTruth.modelProbedTtftMs).toBeNull();
+  });
+
+  it("decodeEvidenceStationTuple decodes New API regFlags bitmask cleanly (registrationEnabled, emailVerify, turnstile)", () => {
+    const mkWithRegFlags = (regFlags: number) => {
+      const tuple = evTuple({ rateFlag: "VERIFIED", rateExtracted: 1, enrichedAt: hoursAgoIso(1) });
+      tuple[8] = regFlags;
+      return decodeEvidenceStationTuple(tuple);
+    };
+
+    const cases: Array<{
+      regFlags: number;
+      registrationEnabled: boolean | null;
+      emailVerify: boolean | null;
+      turnstile: boolean | null;
+    }> = [
+      { regFlags: 0, registrationEnabled: null, emailVerify: null, turnstile: null },
+      { regFlags: 1, registrationEnabled: false, emailVerify: false, turnstile: false },
+      { regFlags: 3, registrationEnabled: true, emailVerify: false, turnstile: false },
+      { regFlags: 7, registrationEnabled: true, emailVerify: true, turnstile: false },
+      { regFlags: 11, registrationEnabled: true, emailVerify: false, turnstile: true },
+      { regFlags: 13, registrationEnabled: false, emailVerify: true, turnstile: true },
+      { regFlags: 15, registrationEnabled: true, emailVerify: true, turnstile: true },
+      { regFlags: 12, registrationEnabled: null, emailVerify: true, turnstile: true },
+    ];
+
+    for (const c of cases) {
+      const decoded = mkWithRegFlags(c.regFlags);
+      expect(decoded.regFlags).toBe(c.regFlags);
+      expect(decoded.registrationEnabled).toBe(c.registrationEnabled);
+      expect(decoded.emailVerify).toBe(c.emailVerify);
+      expect(decoded.turnstile).toBe(c.turnstile);
+    }
+
+    // Verify Gate 6 propagates decoded registration & friction flags cleanly
+    const openFriction = evaluateRowCuration(baseRow({ evidenceStation: mkWithRegFlags(15) }));
+    expect(openFriction.passport.registrationEnabled).toBe(true);
+    expect(openFriction.passport.emailVerify).toBe(true);
+    expect(openFriction.passport.turnstile).toBe(true);
+    expect(openFriction.passport.gates[5]!.detail).toContain("开放注册");
+    expect(openFriction.passport.gates[5]!.detail).toContain("需邮箱验证");
+    expect(openFriction.passport.gates[5]!.detail).toContain("含人机验证");
+
+    const closedFriction = evaluateRowCuration(baseRow({ evidenceStation: mkWithRegFlags(13) }));
+    expect(closedFriction.passport.registrationEnabled).toBe(false);
+    expect(closedFriction.passport.emailVerify).toBe(true);
+    expect(closedFriction.passport.turnstile).toBe(true);
+    expect(closedFriction.passport.gates[5]!.status).toBe("fail");
+    expect(closedFriction.curationTier).toBe("tier3_caution");
+  });
+});
