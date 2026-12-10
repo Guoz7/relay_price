@@ -83,11 +83,14 @@ async function fetchJson<T>(url: string, init?: RequestInit, retried = false): P
   return data;
 }
 
+export type CurationTierFilter = "all" | "tier1" | "tier2" | "tier3";
+
 export interface MarketQueryParams {
   model: string;
   sort: string;
   dir?: string;
   scene?: string;
+  tier?: CurationTierFilter;
   minUptime?: number;
   requiresInvoice?: boolean;
   budget?: string;
@@ -117,6 +120,7 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponse> {
   qs.set("sort", p.sort);
   if (p.dir) qs.set("dir", p.dir);
   if (p.scene) qs.set("scene", p.scene);
+  if (p.tier && p.tier !== "all") qs.set("tier", p.tier);
   if (p.minUptime != null && p.minUptime > 0) qs.set("minUptime", String(p.minUptime));
   if (p.requiresInvoice) qs.set("requiresInvoice", "1");
   if (p.budget) qs.set("budget", p.budget);
@@ -214,6 +218,9 @@ export interface SiteQuotesResponse {
     model_slug: string;
     canonical: string;
     display_name: string;
+    raw_model_name?: string | null;
+    rawModelName?: string | null;
+    protocols?: string[];
     family: string;
     lane: string;
     group_name: string;

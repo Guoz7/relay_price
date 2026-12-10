@@ -13,6 +13,9 @@ import { MembershipPage } from "./pages/MembershipPage";
 import { MerchantPage } from "./pages/MerchantPage";
 import { ModelDetailPage } from "./pages/ModelDetailPage";
 import { ModelsCatalogPage } from "./pages/ModelsCatalogPage";
+import { OneKeyPage } from "./pages/OneKeyPage";
+import { PlaygroundPage } from "./pages/PlaygroundPage";
+import { SetupCenterPage } from "./pages/SetupCenterPage";
 import { SignalsPage } from "./pages/SignalsPage";
 import { SiteDetailPage } from "./pages/SiteDetailPage";
 import { SlaPage } from "./pages/SlaPage";
@@ -28,6 +31,12 @@ export function App() {
         <Route path="/stations/" component={LeaderboardPage} />
         <Route path="/models" component={ModelsCatalogPage} />
         <Route path="/models/" component={ModelsCatalogPage} />
+        <Route path="/setup" component={SetupCenterPage} />
+        <Route path="/setup/" component={SetupCenterPage} />
+        <Route path="/playground" component={PlaygroundPage} />
+        <Route path="/playground/" component={PlaygroundPage} />
+        <Route path="/one-key" component={OneKeyPage} />
+        <Route path="/one-key/" component={OneKeyPage} />
         <Route path="/s/:domain" component={SiteDetailPage} />
         <Route path="/site/:domain" component={SiteDetailPage} />
         <Route path="/site/:domain/" component={SiteDetailPage} />

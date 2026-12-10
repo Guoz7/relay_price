@@ -18,6 +18,10 @@ export interface Env {
   TURNSTILE_SITEKEY?: string;
   TURNSTILE_SECRET?: string;
   TURNSTILE_HOSTNAMES?: string;
+  PLAYGROUND_CHANNELS_JSON?: string;
+  PLAYGROUND_DAILY_BUDGET_CNY?: string;
+  AGENTIED_SANDBOX_KEY?: string;
+  ODYS_SANDBOX_KEY?: string;
 }
 
 export async function timingSafeEqual(a: string, b: string): Promise<boolean> {

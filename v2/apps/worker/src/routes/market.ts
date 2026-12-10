@@ -23,6 +23,16 @@ import {
 import { loadPartnerRegistry } from "../lib/partners.js";
 import { computeValueScore } from "../lib/value.js";
 import {
+  buildCurationSummary,
+  evaluateRowCuration,
+  loadEvidenceModel,
+  loadEvidenceStations,
+  matchesCurationTierFilter,
+  normalizeCurationTierParam,
+  type CurationVerifRecord,
+  type RowCurationResult,
+} from "../lib/curation.js";
+import {
   buildPublicShieldMeta,
   computeModelFloor,
   evaluateQuoteShield,
@@ -84,6 +94,7 @@ interface MarketJoinRow {
   verif_cache_rate: number | null;
   dims_compact: string;
   stability_score?: number;
+  fetched_at?: string | null;
   model_slug: string;
   group_name: string;
   group_ratio: number;
@@ -452,6 +463,7 @@ marketRoutes.get("/market", async (c) => {
       rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
 
     const sceneApplied = normalizeMarketScene(c.req.query("scene"));
+    const activeTier = normalizeCurationTierParam(c.req.query("tier"));
     const minUptime = parseOptNum(c.req.query("minUptime"));
     const requiresInvoice = c.req.query("requiresInvoice") === "1" || c.req.query("requiresInvoice") === "true";
 
@@ -564,7 +576,7 @@ marketRoutes.get("/market", async (c) => {
         s.uptime_30d, s.median_ms, s.hb_strip, s.traffic_rank, s.domain_age_days,
         s.model_count, s.group_count, s.has_free, s.has_web_chat, s.has_caveat_groups,
         s.has_anthropic, s.topup_price, s.cache_coverage,
-        s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.dims_compact, s.stability_score,
+        s.verif_tps, s.verif_ttft_ms, s.verif_cache_rate, s.dims_compact, s.stability_score, s.fetched_at,
         q.model_slug, q.group_name, q.group_ratio, q.lane, q.kind,
         q.input_cny, q.output_cny, q.cache_cny, q.call_cny, q.monthly_cny, q.savings_pct, q.is_free,
         MIN(${pickExpr}) AS _pick_key,
@@ -654,7 +666,7 @@ marketRoutes.get("/market", async (c) => {
            d.uptime_30d, d.median_ms, d.hb_strip, d.traffic_rank, d.domain_age_days,
            d.model_count, d.group_count, d.has_free, d.has_web_chat, d.has_caveat_groups,
            d.has_anthropic, d.topup_price, d.cache_coverage,
-           d.verif_tps, d.verif_ttft_ms, d.verif_cache_rate, d.dims_compact, d.stability_score,
+           d.verif_tps, d.verif_ttft_ms, d.verif_cache_rate, d.dims_compact, d.stability_score, d.fetched_at,
            d.model_slug, d.group_name, d.group_ratio, d.lane, d.kind,
            d.input_cny, d.output_cny, d.cache_cny, d.call_cny, d.monthly_cny, d.savings_pct, d.is_free,
            d.mirror_count, d.all_domains,
@@ -672,7 +684,21 @@ marketRoutes.get("/market", async (c) => {
       .bind(...params)
       .all<MarketJoinRow>();
 
-    const [countRow, rowsRes, kpiRow, topTrRow, famRes, corpusRow, metaRow, marqueeRes, dealsRes, partnerMap] = await Promise.all([
+    const [
+      countRow,
+      rowsRes,
+      kpiRow,
+      topTrRow,
+      famRes,
+      corpusRow,
+      metaRow,
+      marqueeRes,
+      dealsRes,
+      partnerMap,
+      evidenceStations,
+      evidenceModel,
+      verifsRes,
+    ] = await Promise.all([
       db
         .prepare(
           `SELECT ${countSelect} AS cnt
@@ -786,7 +812,52 @@ marketRoutes.get("/market", async (c) => {
         )
         .all<RecentDealDbRow>(),
       loadPartnerRegistry(c.env),
+      loadEvidenceStations(c.env),
+      loadEvidenceModel(c.env, activeModel.slug || ""),
+      db
+        .prepare(
+          `SELECT station_domain, model_slug, tier, verdict, uptime_24h, ttft_ms, tps, source_name, verified_at
+           FROM verifications
+           WHERE LOWER(model_slug) IN (?, ?)
+           ORDER BY verified_at DESC
+           LIMIT 2000`,
+        )
+        .bind(
+          (activeModel.slug || "").toLowerCase(),
+          (activeModel.canonical || activeModel.slug || "").toLowerCase(),
+        )
+        .all<{
+          station_domain: string;
+          model_slug: string;
+          tier: string | null;
+          verdict: string;
+          uptime_24h: number | null;
+          ttft_ms: number | null;
+          tps: number | null;
+          source_name: string | null;
+          verified_at: string | null;
+        }>()
+        .catch(() => ({ results: [] })),
     ]);
+
+    const verifsByDomain = new Map<string, CurationVerifRecord[]>();
+    for (const v of verifsRes.results ?? []) {
+      const dLow = (v.station_domain || "").trim().toLowerCase();
+      if (!dLow) continue;
+      const rec: CurationVerifRecord = {
+        modelSlug: v.model_slug,
+        tier: v.tier,
+        verdict: v.verdict,
+        uptime24h: v.uptime_24h,
+        ttftMs: v.ttft_ms,
+        tps: v.tps,
+        sourceName: v.source_name,
+        verifiedAt: v.verified_at,
+      };
+      const list = verifsByDomain.get(dLow);
+      if (list) list.push(rec);
+      else verifsByDomain.set(dLow, [rec]);
+    }
 
     let shieldedCount = 0;
     const maskedPreviewRows: Array<{ label: string; grade: string; priceBand: string; reason: string }> = [];
@@ -896,6 +967,38 @@ marketRoutes.get("/market", async (c) => {
       });
     });
 
+    const curatedAll: Array<EnrichedD1Row & { curation: RowCurationResult }> = sceneFiltered.map((item) => {
+      const dLow = (item.r.domain || "").trim().toLowerCase();
+      const evSt = evidenceStations.byDomain.get(dLow);
+      const evMod = evidenceModel.get(dLow);
+      const curation = evaluateRowCuration({
+        modelSlug: activeModel.slug || item.r.model_slug || "",
+        canonical: activeModel.canonical || activeModel.slug || item.r.model_slug || "",
+        verifLevel: item.r.verif_level,
+        verifications: verifsByDomain.get(dLow) ?? [],
+        uptime30d: item.r.uptime_30d,
+        medianMs: item.r.median_ms,
+        hbStrip: item.r.hb_strip || "............",
+        hasFree: item.r.has_free === 1,
+        priceZone: item.priceZone,
+        minTopupCny: evSt?.[0] ?? null,
+        fetchedAt: evSt?.[1] ?? item.r.fetched_at ?? null,
+        rawModelName: evMod?.[0] ?? null,
+        defaultGroupAvail: evMod?.[1] ?? null,
+        protocols: evMod?.[2] ?? [],
+      });
+      return { ...item, curation };
+    });
+
+    const curationSummary = buildCurationSummary(
+      curatedAll.map((x) => x.curation),
+      activeTier,
+    );
+
+    const tierFiltered = curatedAll.filter((x) =>
+      matchesCurationTierFilter(x.curation.curationTier, activeTier),
+    );
+
     // Replace legacy SQL value sort with domain-agnostic computeValueScore (Governance Redline #1)
     if (sort === "value") {
       const rowWarnRank = (r: MarketJoinRow) => {
@@ -903,7 +1006,7 @@ marketRoutes.get("/market", async (c) => {
         if ((r.uptime_30d ?? 100) < 85 || (r.stability_score ?? 100) < 60 || r.grade === "D") return 1;
         return 0;
       };
-      sceneFiltered.sort((a, b) => {
+      tierFiltered.sort((a, b) => {
         const wrDiff = rowWarnRank(a.r) - rowWarnRank(b.r);
         if (wrDiff) return wrDiff;
         if (a.valueScore !== b.valueScore) {
@@ -916,12 +1019,13 @@ marketRoutes.get("/market", async (c) => {
     const total =
       !shieldCtx.active &&
       sceneApplied === "all" &&
+      activeTier === "all" &&
       minUptime === null &&
       !requiresInvoice &&
       (rowsRes.results ?? []).length >= 2000
-        ? Math.max(sceneFiltered.length, countRow?.cnt ?? 0)
-        : sceneFiltered.length;
-    const pageSliceRows = sceneFiltered.slice(offset, offset + pageSize);
+        ? Math.max(tierFiltered.length, countRow?.cnt ?? 0)
+        : tierFiltered.length;
+    const pageSliceRows = tierFiltered.slice(offset, offset + pageSize);
 
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const famMap = new Map((famRes.results ?? []).map((x) => [x.family, x.cnt]));
@@ -935,7 +1039,7 @@ marketRoutes.get("/market", async (c) => {
     );
 
     const rows = await Promise.all(
-      pageSliceRows.map(async ({ r, priceZone, valueScore, gov }) => {
+      pageSliceRows.map(async ({ r, priceZone, valueScore, gov, curation }) => {
         const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
         const [siteToken, maskedDomain] = [
@@ -970,6 +1074,12 @@ marketRoutes.get("/market", async (c) => {
           hasCaveatGroups: r.has_caveat_groups === 1,
           hasAnthropic: r.has_anthropic === 1,
           topupPrice: r.topup_price,
+          minTopupCny: curation.minTopupCny,
+          trialBadge: curation.trialBadge,
+          modelVerif: curation.modelVerif,
+          activity24h: curation.activity24h,
+          curationTier: curation.curationTier,
+          curationReasons: curation.curationReasons,
           cacheCoverage: r.cache_coverage,
           mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
           mirrorDomains: [] as string[],
@@ -981,6 +1091,11 @@ marketRoutes.get("/market", async (c) => {
           reviewAvg: r.review_avg != null ? Math.round(r.review_avg * 10) / 10 : null,
           quote: {
             modelSlug: r.model_slug,
+            rawModelName: curation.rawModelName,
+            rawModelAliasMismatch: curation.rawModelAliasMismatch,
+            defaultGroupAvailable: curation.defaultGroupAvailable,
+            protocols: curation.protocols,
+            fetchedAt: curation.fetchedAt,
             groupName: r.group_name,
             groupRatio: r.group_ratio ?? 1,
             lane: r.lane,
@@ -1072,6 +1187,7 @@ marketRoutes.get("/market", async (c) => {
       marqueeStations,
       recentDeals,
       updatedAt: metaRow?.value ?? null,
+      curationSummary,
       sceneApplied,
       priceZoneCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {

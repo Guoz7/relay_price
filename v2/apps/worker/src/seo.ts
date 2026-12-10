@@ -253,6 +253,30 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       canonical: `${origin}/verify`,
     };
   }
+  if (path === "/playground") {
+    return {
+      title: `免注册多渠道实测沙盒（TTFT / 吞吐 / 费用横评） · ${siteName}`,
+      description:
+        "免注册实测对比主流 AI API 中转站首字延迟（TTFT）、生成吞吐（tok/s）、实测单次费用与返回模型名，支持平台限额免费沙盒与自带 Key 零存储横向对比。",
+      canonical: `${origin}/playground`,
+    };
+  }
+  if (path === "/setup") {
+    return {
+      title: `10 秒客户端配置中心（Claude Code / Cursor / Cherry Studio） · ${siteName}`,
+      description:
+        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与 RelayPrice One-Key。",
+      canonical: `${origin}/setup`,
+    };
+  }
+  if (path === "/one-key") {
+    return {
+      title: `RelayPrice One-Key · 1:1 透明底座与高稳备线统一入口 · ${siteName}`,
+      description:
+        "底层无缝复用 Agentied 1:1 人民币透明底座与 Odys 高稳备线：免逐站注册与分散充值，支持 10 秒客户端配置、统一账单与企业增值税专票对接，严守榜单零加权中立红线。",
+      canonical: `${origin}/one-key`,
+    };
+  }
   if (path === "/changes" || path === "/trust") {
     return {
       title: `调价动态与避坑红黑榜 · ${siteName}`,
@@ -391,6 +415,9 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 全模型目录: ${origin}/models`,
     `- 多站并排对比: ${origin}/compare`,
     `- 避坑红黑榜与调价监控: ${origin}/trust`,
+    `- 免注册多渠道实测沙盒: ${origin}/playground`,
+    `- 10 秒客户端配置中心: ${origin}/setup`,
+    `- RelayPrice One-Key 统一入口: ${origin}/one-key`,
     `- 一键测 Key 与实战舱: ${origin}/verify`,
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,
@@ -419,6 +446,9 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     { loc: "/trust", changefreq: "hourly", priority: "0.8" },
     { loc: "/changes", changefreq: "hourly", priority: "0.8" },
     { loc: "/compare", changefreq: "daily", priority: "0.7" },
+    { loc: "/playground", changefreq: "daily", priority: "0.9" },
+    { loc: "/setup", changefreq: "weekly", priority: "0.8" },
+    { loc: "/one-key", changefreq: "weekly", priority: "0.8" },
     { loc: "/verify", changefreq: "weekly", priority: "0.7" },
     { loc: "/submit", changefreq: "weekly", priority: "0.6" },
     { loc: "/advertise", changefreq: "weekly", priority: "0.7" },

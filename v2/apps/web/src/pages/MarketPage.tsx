@@ -2,10 +2,12 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
+  Activity,
   AlertTriangle,
   ArrowUpRight,
   Building2,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -18,6 +20,7 @@ import {
   FlaskConical,
   Gift,
   GitBranch,
+  KeyRound,
   Layers,
   LayoutGrid,
   List,
@@ -30,6 +33,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Wrench,
   X,
   Zap,
 } from "lucide-react";
@@ -44,7 +48,14 @@ import {
   type MarketRow,
   type PriceZone,
 } from "@relay/shared";
-import { ApiError, fetchMarket, fetchPublicAds, type AdSlotItem } from "../lib/api";
+import {
+  ApiError,
+  fetchMarket,
+  fetchPublicAds,
+  isMaskedDomain,
+  type AdSlotItem,
+  type CurationTierFilter,
+} from "../lib/api";
 import { getScenePreset, parseSceneId, SCENE_PRESETS, type SceneId } from "../lib/scenePresets";
 import { appStore, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
@@ -64,6 +75,313 @@ type KindOption = "token" | "call" | "all";
 type SortDir = "asc" | "desc";
 type DensityMode = "compact" | "comfortable";
 type ViewMode = "table" | "cards";
+
+const TIER1_CRITERIA_TOOLTIP =
+  "100% 公开客观准入标准（零自营加权）：本模型已单独实测（或站级 L2+/L4+ 且 30 天在线 ≥97% & 延迟 ≤2.5s）、30 天在线 ≥95%、默认组可用、非极低价异常且无高额起充锁死（≤¥10 或可免试）。";
+
+function parseTierParam(raw: string | null): CurationTierFilter {
+  if (raw === "tier1" || raw === "tier2" || raw === "tier3" || raw === "all") return raw;
+  return "all";
+}
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fallback below
+    }
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function formatMinTopupShort(val: number | null | undefined): string {
+  if (val == null || !Number.isFinite(val)) return "";
+  return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+}
+
+function normalizeProtocolChip(proto: string): { key: string; label: string; cls: string; tip: string } {
+  const low = proto.trim().toLowerCase();
+  if (low === "responses" || low === "openai_responses") {
+    return {
+      key: "responses",
+      label: "Responses",
+      cls: "bg-violet-50 text-violet-700 ring-1 ring-violet-200/75 dark:bg-violet-950/60 dark:text-violet-300 dark:ring-violet-800/75",
+      tip: "支持 OpenAI /v1/responses 协议（Codex CLI 等客户端需要）",
+    };
+  }
+  if (low === "anthropic" || low === "claude" || low === "claude/anthropic") {
+    return {
+      key: "anthropic",
+      label: "Claude/Anthropic",
+      cls: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/75 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800/75",
+      tip: "支持 Claude / Anthropic 原生 Messages 接口协议（Claude Code 需要）",
+    };
+  }
+  if (low === "openai" || low === "chat" || low === "openai_chat") {
+    return {
+      key: "chat",
+      label: "Chat",
+      cls: "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+      tip: "支持 OpenAI Chat Completions 标准协议",
+    };
+  }
+  if (low === "gemini") {
+    return {
+      key: "gemini",
+      label: "Gemini",
+      cls: "bg-sky-50 text-sky-700 ring-1 ring-sky-200/75 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800/75",
+      tip: "支持 Google Gemini 原生协议",
+    };
+  }
+  return {
+    key: low,
+    label: proto,
+    cls: "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+    tip: `支持 ${proto} 协议`,
+  };
+}
+
+function getNormalizedProtocols(protocols: string[] | undefined, hasAnthropic?: boolean) {
+  const seen = new Set<string>();
+  const out: Array<{ key: string; label: string; cls: string; tip: string }> = [];
+  const rawList =
+    protocols && protocols.length > 0
+      ? protocols
+      : hasAnthropic
+        ? ["anthropic"]
+        : [];
+  const order: Record<string, number> = { responses: 1, anthropic: 2, chat: 3, gemini: 4 };
+  for (const p of rawList) {
+    if (!p || !p.trim()) continue;
+    const item = normalizeProtocolChip(p);
+    if (seen.has(item.key)) continue;
+    seen.add(item.key);
+    out.push(item);
+  }
+  out.sort((a, b) => (order[a.key] ?? 9) - (order[b.key] ?? 9));
+  return out;
+}
+
+function buildMarketSetupHref(row: MarketRow, activeModelSlug: string): string {
+  const qs = new URLSearchParams();
+  const slug = row.quote.modelSlug || activeModelSlug;
+  qs.set("model", slug);
+  if (row.quote.rawModelName) {
+    qs.set("rawModel", row.quote.rawModelName);
+  }
+  if (row.name) {
+    qs.set("name", row.name);
+  }
+  qs.set("mode", row.isSelfOperated ? "onekey" : "custom");
+  if (row.domain && !isMaskedDomain(row.domain)) {
+    qs.set("baseUrl", `https://${row.domain}`);
+  }
+  if (
+    slug.toLowerCase().includes("claude") &&
+    (row.hasAnthropic || row.quote.protocols?.some((p) => p.toLowerCase().includes("anthropic")))
+  ) {
+    qs.set("protocol", "anthropic");
+  }
+  return `/setup?${qs.toString()}`;
+}
+
+function buildMarketPlaygroundHref(row: MarketRow, activeModelSlug: string): string {
+  const slug = row.quote.modelSlug || activeModelSlug;
+  return `/playground?model=${encodeURIComponent(slug)}`;
+}
+
+function RawModelCopyChip({
+  rawModelName,
+  mismatch,
+  maxWidthCls = "max-w-[175px]",
+}: {
+  rawModelName: string;
+  mismatch?: boolean;
+  maxWidthCls?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const ok = await copyTextSafe(rawModelName);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => void handleCopy(e)}
+      title={
+        mismatch
+          ? `该站修改了模型名或加了前缀！登录和配客户端时请填写：${rawModelName}（点击一键复制）`
+          : `点击一键复制该站精确调用名：${rawModelName}`
+      }
+      className={`inline-flex items-center gap-1 rounded border px-1.5 py-[1px] font-mono text-[10px] leading-tight transition-colors ${
+        copied
+          ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+          : mismatch
+            ? "border-amber-300/90 bg-amber-50/90 font-semibold text-amber-800 hover:bg-amber-100/80 dark:border-amber-700/80 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
+            : "border-slate-200/90 bg-slate-50/90 text-slate-600 hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-blue-700 dark:hover:text-blue-300"
+      }`}
+    >
+      <span className={`truncate ${maxWidthCls}`}>
+        {copied ? "已复制" : `${mismatch ? "改名/前缀" : "调用名"}: ${rawModelName}`}
+      </span>
+      {copied ? <Check className="h-2.5 w-2.5 shrink-0" /> : <Copy className="h-2.5 w-2.5 shrink-0 opacity-75" />}
+    </button>
+  );
+}
+
+function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnknown?: boolean }) {
+  const badge = row.trialBadge;
+  if (!badge) return null;
+  if (badge === "free_trial") {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+        title="支持免费模型或新客体验额度，可先 0 元试跑"
+      >
+        可免试
+      </span>
+    );
+  }
+  if (badge === "low_min_topup") {
+    const amt = formatMinTopupShort(row.minTopupCny);
+    return (
+      <span
+        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-teal-50 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-teal-700 ring-1 ring-teal-200/80 tnum dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
+        title={`最低起充门槛较低（${amt ? `¥${amt}` : "≤ ¥5"}），小额试错无压力`}
+      >
+        {amt ? `¥${amt}起充` : "低起充"}
+      </span>
+    );
+  }
+  if (badge === "high_min_topup") {
+    const amt = formatMinTopupShort(row.minTopupCny);
+    return (
+      <span
+        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 tnum dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+        title={`最低起充 ${amt ? `¥${amt}` : "≥ ¥10"} 且无免费试测额度，充值前建议先查口碑或用沙盒对比`}
+      >
+        {amt ? `¥${amt}起充·无免试` : "高起充·无免试"}
+      </span>
+    );
+  }
+  if (showUnknown) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100/85 px-1.5 py-[1px] text-[10px] font-normal leading-tight text-slate-400 dark:bg-slate-800/80 dark:text-slate-500"
+        title="该站公开接口未披露最低起充门槛，建议注册后在充值页确认"
+      >
+        起充未明
+      </span>
+    );
+  }
+  return null;
+}
+
+function ModelVerifAndActivityRow({ row }: { row: MarketRow }) {
+  const mv = row.modelVerif;
+  const act = row.activity24h;
+  if (!mv && !act) return null;
+
+  const verifTip = (() => {
+    if (!mv) return "";
+    if (mv.level === "model_verified") {
+      const parts = [
+        "本模型已通过真实请求实测",
+        mv.ttftMs != null ? `首字 ${Math.round(mv.ttftMs)}ms` : "",
+        mv.tps != null ? `吞吐 ${mv.tps} tok/s` : "",
+        mv.sourceName ? `来源：${mv.sourceName}` : "",
+        mv.verifiedAt ? `时间：${formatRelativeTime(mv.verifiedAt)}` : "",
+      ].filter(Boolean);
+      return parts.join(" · ");
+    }
+    if (mv.level === "station_only") {
+      return `该站点通过了 ${row.verifLevel} 站级实测，但当前选中模型尚未单独实测`;
+    }
+    return "仅爬取公开报价接口，该模型尚未经过真实调用实测";
+  })();
+
+  const curationTip =
+    row.curationReasons && row.curationReasons.length > 0
+      ? `分层依据：${row.curationReasons.join("；")}`
+      : undefined;
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1 leading-tight" title={curationTip}>
+      {mv?.level === "model_verified" && (
+        <span
+          className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80"
+          title={verifTip}
+        >
+          <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
+          <span>本模型已实测</span>
+        </span>
+      )}
+      {mv?.level === "station_only" && (
+        <span
+          className="inline-flex items-center whitespace-nowrap rounded bg-blue-50/80 px-1.5 py-[1px] text-[10px] font-medium text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-900/70"
+          title={verifTip}
+        >
+          仅站级已验·本模型未单测
+        </span>
+      )}
+      {mv?.level === "unverified" && (
+        <span
+          className="inline-flex items-center whitespace-nowrap rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-normal text-slate-500 dark:bg-slate-800/80 dark:text-slate-400"
+          title={verifTip}
+        >
+          仅爬报价
+        </span>
+      )}
+
+      {act === "active" && (
+        <span
+          className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-teal-50 px-1.5 py-[1px] text-[10px] font-medium text-teal-700 ring-1 ring-teal-200/75 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
+          title="近 24 小时有活跃实测或高稳心跳验证"
+        >
+          <Activity className="h-2.5 w-2.5 shrink-0" />
+          <span>24h活跃</span>
+        </span>
+      )}
+      {act === "idle_24h" && (
+        <span
+          className="inline-flex items-center whitespace-nowrap rounded bg-rose-50 px-1.5 py-[1px] text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80"
+          title="近 24 小时监测零调用 / 空置冷门线路，建议优先看严选池或先免试核验"
+        >
+          24h零调用
+        </span>
+      )}
+      {act === "unknown" && (
+        <span
+          className="inline-flex items-center whitespace-nowrap rounded bg-slate-100/80 px-1 py-[1px] text-[10px] font-normal text-slate-400 dark:bg-slate-800/70 dark:text-slate-500"
+          title="暂缺近 24 小时调用活跃度证据"
+        >
+          24h未验
+        </span>
+      )}
+    </div>
+  );
+}
 
 const PRICE_ZONE_ORDER: readonly PriceZone[] = [
   "mainstream",
@@ -526,9 +844,14 @@ export function MarketPage() {
     () => parseSceneId(new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("scene")),
     [searchStr],
   );
+  const urlTier = useMemo(
+    () => parseTierParam(new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("tier")),
+    [searchStr],
+  );
   const initialPreset = getScenePreset(urlSceneId);
 
   const [scenePreset, setScenePreset] = useState<SceneId>(urlSceneId);
+  const [tier, setTier] = useState<CurationTierFilter>(urlTier);
   const [quickTask, setQuickTask] = useState<QuickTask>("chat");
   const [model, setModel] = useState("deepseek-v4.1-flash");
   const [pmode, setPmode] = useState<"month" | "token">("month");
@@ -538,6 +861,7 @@ export function MarketPage() {
   const [showHiddenCosts, setShowHiddenCosts] = useState<boolean>(initialPreset.autoShowHiddenCosts);
   const [highlightZone, setHighlightZone] = useState<PriceZone | null>(null);
   const lastUrlSceneRef = useRef<SceneId>(urlSceneId);
+  const lastUrlTierRef = useRef<CurationTierFilter>(urlTier);
 
   useEffect(() => {
     if (urlSceneId !== lastUrlSceneRef.current) {
@@ -553,6 +877,15 @@ export function MarketPage() {
       setExpandedRow(null);
     }
   }, [urlSceneId]);
+
+  useEffect(() => {
+    if (urlTier !== lastUrlTierRef.current) {
+      lastUrlTierRef.current = urlTier;
+      setTier(urlTier);
+      setPage(1);
+      setExpandedRow(null);
+    }
+  }, [urlTier]);
 
   const activePreset = useMemo(() => getScenePreset(scenePreset), [scenePreset]);
 
@@ -594,6 +927,7 @@ export function MarketPage() {
     queryKey: [
       "market",
       scenePreset,
+      tier,
       model,
       sort,
       dir,
@@ -620,6 +954,7 @@ export function MarketPage() {
     queryFn: () =>
       fetchMarket({
         scene: scenePreset,
+        tier,
         model,
         sort,
         dir,
@@ -744,6 +1079,7 @@ export function MarketPage() {
   };
 
   const resetAllFilters = () => {
+    setTier("all");
     setBudget("");
     setLane("standard");
     setKind("token");
@@ -762,6 +1098,11 @@ export function MarketPage() {
     setQ("");
     setQuickTask(null);
     setHighlightZone(null);
+    resetPage();
+  };
+
+  const selectCurationTier = (nextTier: CurationTierFilter) => {
+    setTier(nextTier);
     resetPage();
   };
 
@@ -1137,6 +1478,42 @@ export function MarketPage() {
           modelDisplayName={data?.model.displayName || model}
           isLoading={isLoading}
         />
+      </div>
+
+      {/* Compact "全免费大信任 · 站内闭环" Quick Action Strip (zero hero clutter) */}
+      <div className="rp-no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-gradient-to-r from-emerald-50/55 via-white to-blue-50/50 px-3.5 py-2 dark:border-slate-800 dark:from-emerald-950/20 dark:via-slate-900 dark:to-blue-950/20">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-100/85 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
+            <ShieldCheck className="h-3 w-3 shrink-0" />
+            全免费大信任 · 站内闭环
+          </span>
+          <span className="text-[11.5px] text-slate-600 dark:text-slate-300">
+            未注册用户永久免费查实测、跑沙盒、10 秒抄配置，拿完去第三方零阻拦
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <Link
+            href={`/playground?model=${encodeURIComponent(data?.model.slug || model)}`}
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-emerald-700 shadow-2xs transition-colors hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800/80 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
+          >
+            <FlaskConical className="h-3 w-3 shrink-0" />
+            <span>L1 免费实测沙盒</span>
+          </Link>
+          <Link
+            href={`/setup?model=${encodeURIComponent(data?.model.slug || model)}`}
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 shadow-2xs transition-colors hover:border-blue-300 hover:bg-blue-50 dark:border-blue-800/80 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
+          >
+            <Wrench className="h-3 w-3 shrink-0" />
+            <span>10 秒配置中心</span>
+          </Link>
+          <Link
+            href="/one-key"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 shadow-2xs transition-colors hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-800/80 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+          >
+            <KeyRound className="h-3 w-3 shrink-0" />
+            <span>免逐站注册 · One-Key</span>
+          </Link>
+        </div>
       </div>
 
       {/* High-Density Comparison Table / Card Grid Container */}
@@ -1945,6 +2322,124 @@ export function MarketPage() {
           </div>
         )}
 
+        {/* 3-Tier Curation Switcher Bar (right above the table, zero clutter) */}
+        {(() => {
+          const cs = data?.curationSummary;
+          const allCount = cs
+            ? cs.tier1Count + cs.tier2Count + cs.tier3Count
+            : (data?.pagination.total ?? null);
+          return (
+            <div className="rp-no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3.5 py-2 dark:border-slate-800 dark:bg-slate-900/95">
+              <div
+                className="flex flex-wrap items-center gap-1.5 tnum"
+                role="tablist"
+                aria-label="三层严选池筛选"
+              >
+                <span className="mr-0.5 text-[11px] font-semibold text-slate-400">严选分层</span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tier === "all"}
+                  onClick={() => selectCurationTier("all")}
+                  title="查看当前模型全部公开抓取与实测站点报价"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors ${
+                    tier === "all"
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                      : "border-slate-200/90 bg-slate-50/70 text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                  }`}
+                >
+                  <span>全部公开报价</span>
+                  {allCount != null && <span className="opacity-80">({allCount})</span>}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tier === "tier1"}
+                  onClick={() => selectCurationTier("tier1")}
+                  title={TIER1_CRITERIA_TOOLTIP}
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors ${
+                    tier === "tier1"
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                      : "border-emerald-200/95 bg-emerald-50/75 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100/75 dark:border-emerald-800/80 dark:bg-emerald-950/45 dark:text-emerald-300"
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`h-3 w-3 shrink-0 ${
+                      tier === "tier1" ? "text-white" : "text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  />
+                  <span>平台实测严选池</span>
+                  {cs && <span className="opacity-85">({cs.tier1Count})</span>}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tier === "tier2"}
+                  onClick={() => selectCurationTier("tier2")}
+                  title="公开报价已收录，但当前模型尚未独立实测、24h 活跃度未验或稳定延迟暂未达严选池标准"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors ${
+                    tier === "tier2"
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  <span>全市场索引池</span>
+                  {cs && <span className="opacity-75">({cs.tier2Count})</span>}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tier === "tier3"}
+                  onClick={() => selectCurationTier("tier3")}
+                  title="极低价高风险、模型不在 default 默认分组、起充 ≥¥50 或 24h 零调用的需重点核实站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors ${
+                    tier === "tier3"
+                      ? "border-amber-600 bg-amber-600 text-white"
+                      : "border-amber-200/90 bg-amber-50/55 text-amber-800 hover:border-amber-300 hover:bg-amber-50 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-300"
+                  }`}
+                >
+                  <AlertTriangle
+                    className={`h-3 w-3 shrink-0 ${
+                      tier === "tier3" ? "text-white" : "text-amber-600 dark:text-amber-400"
+                    }`}
+                  />
+                  <span>高门槛/需核实</span>
+                  {cs && <span className="opacity-85">({cs.tier3Count})</span>}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] tnum">
+                {cs && cs.modelVerifiedCount > 0 && (
+                  <span
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-emerald-50/80 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    title="当前模型下已有单独模型级实测回执的站点数量"
+                  >
+                    单模型已测 {cs.modelVerifiedCount}
+                  </span>
+                )}
+                {cs && cs.aliasMismatchCount > 0 && (
+                  <span
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-amber-50/90 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                    title="部分站点修改了模型调用名或加了前缀，表格行内已标出琥珀色「改名/前缀」芯片可一键复制"
+                  >
+                    改名/前缀 {cs.aliasMismatchCount} 家
+                  </span>
+                )}
+                <Link
+                  href="/governance#curation-tiers"
+                  className="whitespace-nowrap font-medium text-slate-500 hover:text-blue-600 hover:underline dark:text-slate-400 dark:hover:text-blue-400"
+                  title={TIER1_CRITERIA_TOOLTIP}
+                >
+                  严选准入准则 →
+                </Link>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Flowing Blue Progress Bar (zero silent freeze on model/filter switch) */}
         <div className="relative h-[2px] w-full overflow-hidden bg-transparent">
           {isFetching && (
@@ -2215,6 +2710,15 @@ export function MarketPage() {
                       <td colSpan={tableColSpan} className="py-10 text-center text-sm text-slate-400">
                         <div>当前场景或筛选条件下暂无站点，可放宽条件或切换场景查看全量分布。</div>
                         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                          {tier !== "all" && (
+                            <button
+                              type="button"
+                              onClick={() => selectCurationTier("all")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            >
+                              切回「全部公开报价」
+                            </button>
+                          )}
                           {activeAdvancedCount > 0 && (
                             <button
                               type="button"
@@ -2328,10 +2832,10 @@ export function MarketPage() {
                             {rankNum}
                           </td>
 
-                          {/* Col 2: Station / Rating */}
+                          {/* Col 2: Station / Rating + Field-Tested Trust Badges */}
                           <td
                             className={`${cellPy} px-2.5 align-middle ${
-                              showHiddenCosts ? "max-w-[235px] xl:max-w-[265px]" : "max-w-[290px] xl:max-w-[330px]"
+                              showHiddenCosts ? "max-w-[245px] xl:max-w-[275px]" : "max-w-[300px] xl:max-w-[345px]"
                             }`}
                           >
                             <StationIdentity
@@ -2350,6 +2854,28 @@ export function MarketPage() {
                               compact={isCompact}
                               domainSuffix={mirrorBtn}
                             />
+                            {(row.quote.rawModelName ||
+                              row.quote.defaultGroupAvailable === false ||
+                              (row.trialBadge && row.trialBadge !== "unknown")) && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {row.quote.rawModelName && (
+                                  <RawModelCopyChip
+                                    rawModelName={row.quote.rawModelName}
+                                    mismatch={row.quote.rawModelAliasMismatch}
+                                    maxWidthCls="max-w-[165px]"
+                                  />
+                                )}
+                                {row.quote.defaultGroupAvailable === false && (
+                                  <span
+                                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+                                    title="该模型不在 default 分组，需在对方控制台手动切换分组"
+                                  >
+                                    非默认组
+                                  </span>
+                                )}
+                                <TrialBadgeChip row={row} />
+                              </div>
+                            )}
                           </td>
 
                           {/* Col 3: Monthly Estimate / Topup */}
@@ -2425,51 +2951,55 @@ export function MarketPage() {
                             )}
                           </td>
 
-                          {/* Col 5: Stability / Speed */}
-                          <td className={`${cellPy} px-2.5 whitespace-nowrap align-middle`}>
-                            <StabilityMeter
-                              uptime30d={row.uptime30d}
-                              medianMs={row.medianMs}
-                              hbStrip={row.hbStrip}
-                              verifLevel={row.verifLevel}
-                              verifTps={row.verifTps}
-                              verifTtftMs={row.verifTtftMs}
-                              onClick={() => setInspectRow(row)}
-                              compact={isCompact}
-                            />
+                          {/* Col 5: Stability / Speed + Model Verif & 24h Activity */}
+                          <td className={`${cellPy} px-2.5 align-middle max-w-[220px]`}>
+                            <div className="whitespace-nowrap">
+                              <StabilityMeter
+                                uptime30d={row.uptime30d}
+                                medianMs={row.medianMs}
+                                hbStrip={row.hbStrip}
+                                verifLevel={row.verifLevel}
+                                verifTps={row.verifTps}
+                                verifTtftMs={row.verifTtftMs}
+                                onClick={() => setInspectRow(row)}
+                                compact={isCompact}
+                              />
+                            </div>
+                            <ModelVerifAndActivityRow row={row} />
                           </td>
 
-                          {/* Col 6: Scale / Capabilities */}
+                          {/* Col 6: Scale / Capabilities & Protocols */}
                           <td
-                            className={`${showHiddenCosts ? "hidden xl:table-cell" : "hidden md:table-cell"} ${cellPy} px-2.5 whitespace-nowrap align-middle tnum`}
+                            className={`${showHiddenCosts ? "hidden xl:table-cell" : "hidden md:table-cell"} ${cellPy} px-2.5 align-middle tnum max-w-[190px]`}
                             title={popTip}
                           >
-                            <div className="text-[12px] font-medium leading-[17px] text-slate-700 dark:text-slate-200">
+                            <div className="whitespace-nowrap text-[12px] font-medium leading-[17px] text-slate-700 dark:text-slate-200">
                               {row.modelCount}款 · {row.groupCount}组
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1 leading-[15px]">
-                              {row.hasAnthropic && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1 leading-[15px]">
+                              {getNormalizedProtocols(row.quote.protocols, row.hasAnthropic).map((proto) => (
                                 <span
-                                  className="inline-flex items-center rounded bg-indigo-50 px-1 py-[1px] text-[10px] font-semibold leading-tight text-indigo-700 ring-1 ring-indigo-200/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-900"
-                                  title="支持 Claude Code / Anthropic 原生接口协议"
+                                  key={proto.key}
+                                  className={`inline-flex items-center whitespace-nowrap rounded px-1 py-[1px] text-[9.5px] font-semibold leading-tight ${proto.cls}`}
+                                  title={proto.tip}
                                 >
-                                  CC
+                                  {proto.label}
                                 </span>
-                              )}
+                              ))}
                               {hasCacheCap && (
                                 <span
-                                  className="inline-flex items-center rounded bg-blue-50 px-1 py-[1px] text-[10px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
+                                  className="inline-flex items-center whitespace-nowrap rounded bg-blue-50 px-1 py-[1px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
                                   title="支持长对话上下文缓存折扣"
                                 >
                                   缓存
                                 </span>
                               )}
                               {pop.hot ? (
-                                <span className="inline-flex items-center rounded bg-amber-50 px-1 py-[1px] text-[10px] font-medium leading-tight text-amber-700 ring-1 ring-amber-200/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900">
+                                <span className="inline-flex items-center whitespace-nowrap rounded bg-amber-50 px-1 py-[1px] text-[9.5px] font-medium leading-tight text-amber-700 ring-1 ring-amber-200/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900">
                                   热门
                                 </span>
                               ) : (
-                                !row.hasAnthropic &&
+                                getNormalizedProtocols(row.quote.protocols, row.hasAnthropic).length === 0 &&
                                 !hasCacheCap && (
                                   <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
                                     {pop.text}
@@ -2489,47 +3019,69 @@ export function MarketPage() {
                             </td>
                           )}
 
-                          {/* Col 7: Compact Actions */}
+                          {/* Col 7: Equal-Weight Dual Actions (Direct Outbound + 10s Setup + Playground) */}
                           <td className={`rp-no-print ${cellPy} pl-2 pr-3.5 text-right whitespace-nowrap align-middle`}>
-                            <div className="inline-flex items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => appStore.openMiniBrowser(siteId, row.name)}
-                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white ${
-                                  isCompact ? "px-2 py-1 text-[11.5px]" : "px-2.5 py-1.5 text-[12.5px]"
-                                }`}
-                                title="站内小窗打开登录并自动记录监控速度"
-                              >
-                                <ExternalLink className="h-3 w-3" /> 开窗
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => appStore.openKeyTester(siteId, row.name)}
-                                className={`whitespace-nowrap rounded-md border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 ${
-                                  isCompact ? "px-2 py-1 text-[11.5px]" : "px-2.5 py-1.5 text-[12.5px]"
-                                }`}
-                              >
-                                测Key
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => toggleRowCompare(row)}
-                                className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border font-medium transition-colors ${
-                                  isCompact ? "px-1.5 py-1 text-[11.5px]" : "px-2 py-1.5 text-[12.5px]"
-                                } ${
-                                  isCmp
-                                    ? "border-blue-500 bg-blue-600 text-white hover:bg-blue-700"
-                                    : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                                }`}
-                              >
-                                {isCmp ? (
-                                  <>
-                                    <Check className="h-3 w-3" /> PK
-                                  </>
-                                ) : (
-                                  "+PK"
-                                )}
-                              </button>
+                            <div className="inline-flex flex-col items-end gap-1">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => appStore.openMiniBrowser(siteId, row.name)}
+                                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 font-medium text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/70 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white ${
+                                    isCompact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"
+                                  }`}
+                                  title="站内小窗打开官网登录并自动记录监控速度（第三方与自营权重完全对等）"
+                                >
+                                  <ExternalLink className="h-3 w-3" /> 开窗
+                                </button>
+                                <Link
+                                  href={buildMarketSetupHref(row, data?.model.slug || model)}
+                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-emerald-200/90 bg-emerald-50/75 font-medium text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white ${
+                                    isCompact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"
+                                  }`}
+                                  title="带入该站与精确调用名，10 秒复制 Claude Code / Cherry Studio / Cursor 配置"
+                                >
+                                  <Wrench className="h-2.5 w-2.5" /> 配客户端
+                                </Link>
+                              </div>
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <Link
+                                  href={buildMarketPlaygroundHref(row, data?.model.slug || model)}
+                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300 ${
+                                    isCompact ? "px-1.5 py-0.5 text-[10.5px]" : "px-2 py-0.5 text-[11.5px]"
+                                  }`}
+                                  title="进入 L1 免费实测沙盒横向对比 TTFT、吞吐与费用"
+                                >
+                                  <FlaskConical className="h-2.5 w-2.5" /> 实测
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() => appStore.openKeyTester(siteId, row.name)}
+                                  className={`whitespace-nowrap rounded-md border border-slate-200/90 bg-white font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 ${
+                                    isCompact ? "px-1.5 py-0.5 text-[10.5px]" : "px-2 py-0.5 text-[11.5px]"
+                                  }`}
+                                >
+                                  测Key
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleRowCompare(row)}
+                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border font-medium transition-colors ${
+                                    isCompact ? "px-1.5 py-0.5 text-[10.5px]" : "px-2 py-0.5 text-[11.5px]"
+                                  } ${
+                                    isCmp
+                                      ? "border-blue-500 bg-blue-600 text-white hover:bg-blue-700"
+                                      : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                  }`}
+                                >
+                                  {isCmp ? (
+                                    <>
+                                      <Check className="h-2.5 w-2.5" /> PK
+                                    </>
+                                  ) : (
+                                    "+PK"
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           </td>
                         </tr>
@@ -2615,6 +3167,15 @@ export function MarketPage() {
                 <div className="py-10 text-center text-sm text-slate-400">
                   <div>当前场景或筛选条件下暂无站点，可放宽条件或切换场景查看全量分布。</div>
                   <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    {tier !== "all" && (
+                      <button
+                        type="button"
+                        onClick={() => selectCurationTier("all")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      >
+                        切回「全部公开报价」
+                      </button>
+                    )}
                     {activeAdvancedCount > 0 && (
                       <button
                         type="button"
@@ -2748,7 +3309,7 @@ export function MarketPage() {
                               )}
                             </div>
 
-                            {/* Stability + Capabilities */}
+                            {/* Stability + Capabilities + Field-Tested Trust Badges */}
                             <div className="mt-2 flex items-center justify-between gap-2">
                               <StabilityMeter
                                 uptime30d={row.uptime30d}
@@ -2760,26 +3321,55 @@ export function MarketPage() {
                                 onClick={() => setInspectRow(row)}
                                 compact
                               />
-                              <div className="flex items-center gap-1 shrink-0 text-[10.5px] tnum">
+                              <div className="flex flex-wrap items-center justify-end gap-1 text-[10.5px] tnum">
                                 <span className="text-slate-400">{row.modelCount}款</span>
-                                {row.hasAnthropic && (
-                                  <span className="rounded bg-indigo-50 px-1 py-[1px] text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                    CC
+                                {getNormalizedProtocols(row.quote.protocols, row.hasAnthropic).map((proto) => (
+                                  <span
+                                    key={proto.key}
+                                    className={`rounded px-1 py-[1px] text-[9.5px] font-semibold leading-tight ${proto.cls}`}
+                                    title={proto.tip}
+                                  >
+                                    {proto.label}
                                   </span>
-                                )}
+                                ))}
                                 {hasCacheCap && (
-                                  <span className="rounded bg-blue-50 px-1 py-[1px] text-[10px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                                  <span className="rounded bg-blue-50 px-1 py-[1px] text-[9.5px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                                     缓存
                                   </span>
                                 )}
                               </div>
                             </div>
 
+                            <ModelVerifAndActivityRow row={row} />
+
+                            {(row.quote.rawModelName ||
+                              row.quote.defaultGroupAvailable === false ||
+                              row.trialBadge) && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                {row.quote.rawModelName && (
+                                  <RawModelCopyChip
+                                    rawModelName={row.quote.rawModelName}
+                                    mismatch={row.quote.rawModelAliasMismatch}
+                                    maxWidthCls="max-w-[180px]"
+                                  />
+                                )}
+                                {row.quote.defaultGroupAvailable === false && (
+                                  <span
+                                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+                                    title="该模型不在 default 分组，需在对方控制台手动切换分组"
+                                  >
+                                    非默认组
+                                  </span>
+                                )}
+                                <TrialBadgeChip row={row} showUnknown />
+                              </div>
+                            )}
+
                             {showHiddenCosts && <HiddenCostCardStrip row={row} />}
                           </div>
 
                           {/* Card Footer Actions */}
-                          <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
@@ -2790,7 +3380,7 @@ export function MarketPage() {
                                     : "bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300"
                                 }`}
                               >
-                                {isExpanded ? "收起明细 ▴" : "展开价格明细 ▾"}
+                                {isExpanded ? "收起 ▴" : "明细 ▾"}
                               </button>
                               {mirrorCount > 1 && (
                                 <button
@@ -2803,7 +3393,7 @@ export function MarketPage() {
                               )}
                             </div>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
                               <button
                                 type="button"
                                 onClick={() => appStore.openMiniBrowser(siteId, row.name)}
@@ -2811,13 +3401,20 @@ export function MarketPage() {
                               >
                                 <ExternalLink className="h-3 w-3" /> 开窗
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => appStore.openKeyTester(siteId, row.name)}
-                                className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              <Link
+                                href={buildMarketSetupHref(row, data?.model.slug || model)}
+                                className="inline-flex items-center gap-0.5 rounded border border-emerald-200 bg-emerald-50/75 px-1.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
+                                title="带入该站精确调用名，10 秒复制客户端配置"
                               >
-                                测Key
-                              </button>
+                                <Wrench className="h-2.5 w-2.5" /> 配客户端
+                              </Link>
+                              <Link
+                                href={buildMarketPlaygroundHref(row, data?.model.slug || model)}
+                                className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                title="在 L1 免费沙盒中横向实测该模型"
+                              >
+                                <FlaskConical className="h-2.5 w-2.5" /> 实测
+                              </Link>
                               <button
                                 type="button"
                                 onClick={() => toggleRowCompare(row)}
@@ -2911,6 +3508,22 @@ export function MarketPage() {
             </div>
           )
         )}
+
+        {/* Independence Footer Note */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 text-[11.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              所有实测数据（含延迟、并发与起充门槛）对未注册用户永久免费开放 · 本榜单由独立数据规则自动生成，与 One-Key 营收无 KPI 关联
+            </span>
+          </div>
+          <Link
+            href="/governance"
+            className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
+          >
+            查看 /governance 公开准则 →
+          </Link>
+        </div>
       </div>
 
       {/* Progressive-Disclosure Stability & Score Popover Modal */}

@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   FileCheck2,
+  FlaskConical,
   Globe,
   Info,
   MessageSquare,
@@ -22,6 +23,7 @@ import {
   Star,
   Terminal,
   Unlock,
+  Wrench,
   X,
 } from "lucide-react";
 import {
@@ -137,6 +139,70 @@ function formatCnyQuotaAmount(rawVal: unknown, unitCnyRate: number): string | nu
     }
   }
   return txt.replace(/\$/g, "¥");
+}
+
+function parseMinTopupCny(rawVal: unknown, unitCnyRate: number): number | null {
+  if (rawVal == null) return null;
+  if (typeof rawVal === "number" && Number.isFinite(rawVal) && rawVal > 0) {
+    return Number((rawVal * unitCnyRate).toFixed(2));
+  }
+  const txt = String(rawVal).trim();
+  if (!txt) return null;
+  if (txt.startsWith("$")) {
+    const num = Number(txt.slice(1).trim());
+    if (Number.isFinite(num) && num > 0) return Number((num * unitCnyRate).toFixed(2));
+  }
+  const isRmb = /[¥￥元]/.test(txt);
+  const cleaned = txt.replace(/^[¥￥]/, "").replace(/元$/, "").trim();
+  if (/^\d+(\.\d+)?$/.test(cleaned)) {
+    const num = Number(cleaned);
+    if (Number.isFinite(num) && num > 0) {
+      return Number((isRmb ? num : num * unitCnyRate).toFixed(2));
+    }
+  }
+  return null;
+}
+
+function normalizeSiteProtocolChip(proto: string): { key: string; label: string; cls: string; tip: string } {
+  const low = proto.trim().toLowerCase();
+  if (low === "responses" || low === "openai_responses") {
+    return {
+      key: "responses",
+      label: "Responses",
+      cls: "bg-violet-50 text-violet-700 ring-1 ring-violet-200/80 dark:bg-violet-950/60 dark:text-violet-300 dark:ring-violet-800/75",
+      tip: "支持 OpenAI /v1/responses 协议（Codex CLI 等客户端需要）",
+    };
+  }
+  if (low === "anthropic" || low === "claude" || low === "claude/anthropic") {
+    return {
+      key: "anthropic",
+      label: "Claude/Anthropic",
+      cls: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800/75",
+      tip: "支持 Anthropic /v1/messages 原生协议（Claude Code 需要）",
+    };
+  }
+  if (low === "gemini") {
+    return {
+      key: "gemini",
+      label: "Gemini",
+      cls: "bg-sky-50 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800/75",
+      tip: "支持 Google Gemini 原生协议",
+    };
+  }
+  if (low === "openai" || low === "chat" || low === "openai_chat") {
+    return {
+      key: "chat",
+      label: "Chat",
+      cls: "bg-slate-100 text-slate-600 ring-1 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+      tip: "支持 OpenAI Chat Completions 兼容协议",
+    };
+  }
+  return {
+    key: low,
+    label: proto,
+    cls: "bg-slate-100 text-slate-600 ring-1 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+    tip: `支持 ${proto} 协议`,
+  };
 }
 
 function resolveSelfOpProfile(
@@ -541,6 +607,62 @@ export function SiteDetailPage() {
       ? Number(((onb.newUserQuota / 500000) * unitCnyRate).toFixed(2))
       : null;
   const minTopupText = formatCnyQuotaAmount(bil.minTopup, unitCnyRate);
+  const minTopupCny = parseMinTopupCny(bil.minTopup, unitCnyRate);
+  const isHighMinTopup =
+    minTopupCny != null && minTopupCny >= 10 && trialBonusCny == null && !station.hasFree;
+
+  const headerProtocols = (() => {
+    const rawProtos: string[] = [];
+    const epLower = (station.endpoints || []).map((e) => e.toLowerCase());
+    if (cap.responsesApi || epLower.some((e) => e.includes("responses"))) rawProtos.push("responses");
+    if (cap.anthropicApi || epLower.some((e) => e.includes("messages") || e.includes("anthropic"))) {
+      rawProtos.push("anthropic");
+    }
+    if (mods.chat > 0 || station.modelCount > 0 || epLower.some((e) => e.includes("chat"))) {
+      rawProtos.push("openai");
+    }
+    if (cap.geminiApi || epLower.some((e) => e.includes("gemini"))) rawProtos.push("gemini");
+    const seen = new Set<string>();
+    const out: Array<{ key: string; label: string; cls: string; tip: string }> = [];
+    for (const p of rawProtos) {
+      const chip = normalizeSiteProtocolChip(p);
+      if (seen.has(chip.key)) continue;
+      seen.add(chip.key);
+      out.push(chip);
+    }
+    return out;
+  })();
+
+  const primaryFlagship = flagshipQuotes[0] ?? null;
+  const primaryModelSlug = primaryFlagship?.modelSlug ?? "deepseek-v4.1-flash";
+  const primaryRawModel =
+    primaryFlagship && "rawModelName" in primaryFlagship && typeof (primaryFlagship as Record<string, unknown>).rawModelName === "string"
+      ? String((primaryFlagship as Record<string, unknown>).rawModelName)
+      : primaryFlagship?.canonical ?? null;
+
+  const buildSiteSetupHref = (modelSlug?: string, rawModel?: string | null) => {
+    const qs = new URLSearchParams();
+    qs.set("mode", isSelfOperated ? "onekey" : "custom");
+    if (station.name) qs.set("name", station.name);
+    if (!showMaskUnlock && !isMaskedDomain(baseUrl)) {
+      qs.set("baseUrl", baseUrl);
+    }
+    if (modelSlug) qs.set("model", modelSlug);
+    if (rawModel) qs.set("rawModel", rawModel);
+    if (modelSlug && modelSlug.toLowerCase().includes("claude") && cap.anthropicApi) {
+      qs.set("protocol", "anthropic");
+    }
+    return `/setup?${qs.toString()}`;
+  };
+
+  const buildSitePlaygroundHref = (modelSlug?: string) =>
+    modelSlug ? `/playground?model=${encodeURIComponent(modelSlug)}` : "/playground";
+
+  const handleCopyModelId = async (idKey: string, modelIdText: string) => {
+    await writeClipboard(modelIdText);
+    setCopiedIdx(idKey);
+    setTimeout(() => setCopiedIdx(null), 1500);
+  };
 
   const reputationDim = station.dims.find((d) => d.key === "reputation" || d.label.includes("口碑"));
   const reputationScore = reputationDim ? Math.round(reputationDim.score) : null;
@@ -693,10 +815,76 @@ export function SiteDetailPage() {
                 </span>
               ) : null}
             </div>
+
+            {/* Header Field-Tested Thresholds & Protocol Compatibility Pills */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 tnum">
+              {trialBonusCny != null ? (
+                <span
+                  className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+                  title="注册新账号含体验金，可先免试核验"
+                >
+                  可免试 · 体验金约 ¥{trialBonusCny}
+                </span>
+              ) : station.hasFree ? (
+                <span
+                  className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+                  title="支持 0 元免费模型或注册体验金"
+                >
+                  可免试 · 含免费模型
+                </span>
+              ) : null}
+
+              {minTopupCny != null ? (
+                <span
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${
+                    isHighMinTopup
+                      ? "bg-amber-50 text-amber-800 ring-1 ring-amber-300/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+                      : "bg-teal-50 text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
+                  }`}
+                  title={
+                    isHighMinTopup
+                      ? `最低起充 ¥${minTopupCny} 且无免费试测额度，充值前建议先核查口碑或用沙盒对比`
+                      : `最低起充门槛约 ¥${minTopupCny}`
+                  }
+                >
+                  {isHighMinTopup ? `¥${minTopupCny}起充·无免试` : `¥${minTopupCny}起充`}
+                </span>
+              ) : minTopupText ? (
+                <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-medium text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">
+                  最低起充 {minTopupText}
+                </span>
+              ) : !station.hasFree && trialBonusCny == null ? (
+                <span
+                  className="inline-flex items-center rounded-md bg-slate-100/90 px-2 py-0.5 text-[10.5px] font-normal text-slate-500 dark:bg-slate-800/80 dark:text-slate-400"
+                  title="公开接口未返回最低起充金额，建议进官网充值页确认"
+                >
+                  起充未明
+                </span>
+              ) : null}
+
+              {headerProtocols.map((proto) => (
+                <span
+                  key={proto.key}
+                  className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold ${proto.cls}`}
+                  title={proto.tip}
+                >
+                  {proto.label}
+                </span>
+              ))}
+
+              {cap.cacheReadCov != null && cap.cacheReadCov > 0 && (
+                <span
+                  className="inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/75"
+                  title="站内公开支持上下文缓存读取折扣的模型覆盖比例"
+                >
+                  缓存读 {cap.cacheReadCov}%
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Crisp 4-Button Action Group */}
+        {/* Crisp Action Group (Equal-Weight Outbound + 10s Setup + Playground) */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -705,12 +893,26 @@ export function SiteDetailPage() {
           >
             <Globe className="h-3.5 w-3.5" /> 站内开窗登录
           </button>
+          <Link
+            href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/85 px-3 py-2 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white"
+            title="带入当前站点与主力模型，10 秒复制 Claude Code / Cherry Studio / Cursor 配置"
+          >
+            <Wrench className="h-3.5 w-3.5" /> 10 秒配客户端
+          </Link>
+          <Link
+            href={buildSitePlaygroundHref(primaryModelSlug)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200/90 bg-indigo-50/75 px-3 py-2 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:border-indigo-800/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-600 dark:hover:text-white"
+            title="进入 L1 免费实测沙盒横向对比 TTFT、吞吐与费用"
+          >
+            <FlaskConical className="h-3.5 w-3.5" /> 实测沙盒
+          </Link>
           <button
             type="button"
             onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
           >
-            <ShieldCheck className="h-3.5 w-3.5" /> 现场测 Key
+            <ShieldCheck className="h-3.5 w-3.5" /> 测 Key
           </button>
           <button
             type="button"
@@ -1021,12 +1223,51 @@ export function SiteDetailPage() {
                     const pi = q.inputCny != null ? q.inputCny * ratioScale : null;
                     const po = q.outputCny != null ? q.outputCny * ratioScale : null;
                     const effSavings = calcSimulatedSavingsPct(q.monthlyCny, q.savingsPct, mon);
+                    const qRawName =
+                      "rawModelName" in q && typeof (q as Record<string, unknown>).rawModelName === "string"
+                        ? String((q as Record<string, unknown>).rawModelName)
+                        : null;
+                    const copyModelId = qRawName || q.canonical;
+                    const isAliasDiff =
+                      Boolean(qRawName) && qRawName!.toLowerCase() !== q.canonical.toLowerCase();
+                    const copyKey = `fg:${q.modelSlug}`;
                     return (
                       <tr key={q.modelSlug}>
                         <td className="py-2 pr-2 font-mono font-semibold text-slate-800 dark:text-slate-200">
-                          <Link href={`/model/${encodeURIComponent(q.modelSlug)}`} className="hover:text-blue-600">
-                            {q.canonical}
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Link href={`/model/${encodeURIComponent(q.modelSlug)}`} className="hover:text-blue-600">
+                              {q.canonical}
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyModelId(copyKey, copyModelId)}
+                              title={
+                                isAliasDiff
+                                  ? `原站调用名与标准名不同：${copyModelId}（点击复制）`
+                                  : `点击一键复制调用名：${copyModelId}`
+                              }
+                              className={`inline-flex items-center gap-0.5 rounded border px-1 py-[1px] font-mono text-[9.5px] font-medium leading-tight transition-colors ${
+                                copiedIdx === copyKey
+                                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : isAliasDiff
+                                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                    : "border-slate-200 bg-slate-50 text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                              }`}
+                            >
+                              {copiedIdx === copyKey ? (
+                                <>
+                                  <Check className="h-2.5 w-2.5" /> 已复制
+                                </>
+                              ) : isAliasDiff ? (
+                                <>
+                                  <span className="max-w-[115px] truncate">{copyModelId}</span>
+                                  <Copy className="h-2.5 w-2.5 shrink-0" />
+                                </>
+                              ) : (
+                                <Copy className="h-2.5 w-2.5" />
+                              )}
+                            </button>
+                          </div>
                         </td>
                         <td
                           className={`py-2 px-2 text-right font-extrabold whitespace-nowrap ${
@@ -1041,26 +1282,42 @@ export function SiteDetailPage() {
                           {fmtMoney(pi)} / {fmtMoney(po)}
                         </td>
                         <td className="py-2 pl-2 text-right whitespace-nowrap">
-                          {station.priceZone === "extreme-low-risk" && mon !== 0 ? (
-                            <span
-                              className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300"
-                              title={PRICE_ZONE_META["extreme-low-risk"].description}
-                            >
-                              极低价·需核实
-                            </span>
-                          ) : (
-                            effSavings != null && (
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {station.priceZone === "extreme-low-risk" && mon !== 0 ? (
                               <span
-                                className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
-                                  effSavings >= 0
-                                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                                }`}
+                                className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300"
+                                title={PRICE_ZONE_META["extreme-low-risk"].description}
                               >
-                                {mon === 0 ? "免费" : effSavings >= 0 ? `省${effSavings}%` : `高${-effSavings}%`}
+                                极低价·需核实
                               </span>
-                            )
-                          )}
+                            ) : (
+                              effSavings != null && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                                    effSavings >= 0
+                                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                  }`}
+                                >
+                                  {mon === 0 ? "免费" : effSavings >= 0 ? `省${effSavings}%` : `高${-effSavings}%`}
+                                </span>
+                              )
+                            )}
+                            <Link
+                              href={buildSiteSetupHref(q.modelSlug, copyModelId)}
+                              title={`带入 ${station.name} + ${copyModelId} 去 10 秒配置中心`}
+                              className="rounded border border-emerald-200/85 bg-emerald-50/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            >
+                              配
+                            </Link>
+                            <Link
+                              href={buildSitePlaygroundHref(q.modelSlug)}
+                              title={`在 L1 免费实测沙盒测试 ${q.canonical}`}
+                              className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            >
+                              测
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1524,7 +1781,14 @@ export function SiteDetailPage() {
             </div>
           </div>
 
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-1.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <Wrench className="h-3.5 w-3.5" /> 打开 10 秒完整配置中心 (6款客户端) →
+            </Link>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-950">
             <button
               type="button"
               onClick={() => setSetupClientTab("gui")}
@@ -1547,6 +1811,7 @@ export function SiteDetailPage() {
             >
               <Terminal className="h-3.5 w-3.5" /> 写代码 / 命令行（Claude Code / Cursor）
             </button>
+          </div>
           </div>
         </div>
 
@@ -1850,27 +2115,50 @@ export function SiteDetailPage() {
                 )}
                 {liveCheck.live.samples.length > 0 && (
                   <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3 tnum">
-                    {liveCheck.live.samples.map((s) => (
-                      <div
-                        key={`${s.model}-${s.group}`}
-                        className="rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-200"
-                      >
-                        <div className="truncate font-mono font-bold">{s.model}</div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <span className="text-slate-500">
-                            {s.group} ×{s.groupRatio}
-                          </span>
-                          <span className="font-bold text-rose-700 dark:text-rose-400">
-                            {s.kind === "call"
-                              ? `${fmtMoney(s.callCny)}/次`
-                              : `${fmtMoney(s.inputCny)} / ${fmtMoney(s.outputCny)}`}
-                          </span>
+                    {liveCheck.live.samples.map((s) => {
+                      const liveCopyKey = `live:${s.model}:${s.group}`;
+                      return (
+                        <div
+                          key={`${s.model}-${s.group}`}
+                          className="rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-200"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyModelId(liveCopyKey, s.model)}
+                              title={`点击一键复制原站实时调用名：${s.model}`}
+                              className="inline-flex min-w-0 items-center gap-1 truncate font-mono font-bold hover:text-blue-600 dark:hover:text-blue-400"
+                            >
+                              <span className="truncate">{s.model}</span>
+                              {copiedIdx === liveCopyKey ? (
+                                <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-2.5 w-2.5 shrink-0 opacity-65" />
+                              )}
+                            </button>
+                            <Link
+                              href={buildSiteSetupHref(s.model, s.model)}
+                              className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300"
+                            >
+                              配客户端
+                            </Link>
+                          </div>
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <span className="text-slate-500">
+                              {s.group} ×{s.groupRatio}
+                            </span>
+                            <span className="font-bold text-rose-700 dark:text-rose-400">
+                              {s.kind === "call"
+                                ? `${fmtMoney(s.callCny)}/次`
+                                : `${fmtMoney(s.inputCny)} / ${fmtMoney(s.outputCny)}`}
+                            </span>
+                          </div>
+                          {s.quotaDisplayText && (
+                            <div className="text-[10px] text-slate-400">原站显示：{s.quotaDisplayText}</div>
+                          )}
                         </div>
-                        {s.quotaDisplayText && (
-                          <div className="text-[10px] text-slate-400">原站显示：{s.quotaDisplayText}</div>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1880,54 +2168,140 @@ export function SiteDetailPage() {
               <table className="w-full text-left text-xs tnum">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
-                    <th className="py-2 pr-3">模型名称</th>
+                    <th className="py-2 pr-3">模型名称 / 调用名</th>
                     <th className="px-3 py-2">分组</th>
                     <th className="px-3 py-2 text-right">估算月费</th>
                     <th className="px-3 py-2 text-right">按量单价（输入 / 输出·每百万）</th>
                     <th className="px-3 py-2 text-right">缓存读</th>
+                    <th className="py-2 pl-3 text-right whitespace-nowrap">10秒直用</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                   {quotesQ.isLoading && (
                     <tr>
-                      <td colSpan={5} className="py-10 text-center text-slate-400">
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
                         正在加载价目表…
                       </td>
                     </tr>
                   )}
-                  {quotesQ.data?.rows.map((r) => (
-                    <tr key={`${r.model_slug}-${r.lane}-${r.group_name}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 pr-3 font-mono font-semibold">
-                        <Link href={`/model/${encodeURIComponent(r.model_slug)}`} className="hover:text-blue-600">
-                          {r.canonical}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                            r.lane === "caveat"
-                              ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                          }`}
-                        >
-                          {r.group_name}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-extrabold text-rose-700 dark:text-rose-400">
-                        {r.kind === "call"
-                          ? `${fmtMoney(r.call_cny)}/次`
-                          : r.monthly_cny != null
-                            ? `${fmtMoney(r.monthly_cny)}/月`
-                            : "—"}
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-slate-600 dark:text-slate-300">
-                        {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-slate-500">
-                        {r.cache_cny != null ? fmtMoney(r.cache_cny) : "—"}
-                      </td>
-                    </tr>
-                  ))}
+                  {quotesQ.data?.rows.map((r) => {
+                    const rowRawModel = r.raw_model_name || r.rawModelName || null;
+                    const copyModelId = rowRawModel || r.canonical;
+                    const isAliasDiff =
+                      Boolean(rowRawModel) && rowRawModel!.toLowerCase() !== r.canonical.toLowerCase();
+                    const isNonDefaultGroup =
+                      r.group_name.trim() !== "" && r.group_name.trim().toLowerCase() !== "default";
+                    const rowCopyKey = `q:${r.model_slug}:${r.lane}:${r.group_name}`;
+                    const rowProtos = (r.protocols || []).map(normalizeSiteProtocolChip);
+                    return (
+                      <tr key={`${r.model_slug}-${r.lane}-${r.group_name}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-2.5 pr-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/model/${encodeURIComponent(r.model_slug)}`}
+                              className="font-mono font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                            >
+                              {r.canonical}
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}
+                              title={
+                                isAliasDiff
+                                  ? `该站修改了调用名/前缀：${copyModelId}（点击一键复制）`
+                                  : `点击一键复制调用名：${copyModelId}`
+                              }
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-[1px] font-mono text-[10px] leading-tight transition-colors ${
+                                copiedIdx === rowCopyKey
+                                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : isAliasDiff
+                                    ? "border-amber-300/90 bg-amber-50/90 font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                    : "border-slate-200 bg-slate-50 text-slate-500 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                              }`}
+                            >
+                              <span className="max-w-[180px] truncate">
+                                {copiedIdx === rowCopyKey
+                                  ? "已复制"
+                                  : isAliasDiff
+                                    ? `改名/前缀: ${copyModelId}`
+                                    : `调用名: ${copyModelId}`}
+                              </span>
+                              {copiedIdx === rowCopyKey ? (
+                                <Check className="h-2.5 w-2.5 shrink-0" />
+                              ) : (
+                                <Copy className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                              )}
+                            </button>
+                          </div>
+                          {rowProtos.length > 0 && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {rowProtos.map((proto) => (
+                                <span
+                                  key={proto.key}
+                                  className={`inline-flex items-center rounded px-1 py-[1px] text-[9.5px] font-semibold leading-tight ${proto.cls}`}
+                                  title={proto.tip}
+                                >
+                                  {proto.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                                r.lane === "caveat"
+                                  ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                              }`}
+                            >
+                              {r.group_name}
+                            </span>
+                            {isNonDefaultGroup && (
+                              <span
+                                className="rounded bg-amber-50 px-1 py-[1px] text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300"
+                                title={`该模型位于 ${r.group_name} 分组（非 default），创建令牌时需手动绑定该分组`}
+                              >
+                                非默认组
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-extrabold whitespace-nowrap text-rose-700 dark:text-rose-400">
+                          {r.kind === "call"
+                            ? `${fmtMoney(r.call_cny)}/次`
+                            : r.monthly_cny != null
+                              ? `${fmtMoney(r.monthly_cny)}/月`
+                              : "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-500">
+                          {r.cache_cny != null ? fmtMoney(r.cache_cny) : "—"}
+                        </td>
+                        <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <Link
+                              href={buildSiteSetupHref(r.model_slug, copyModelId)}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200/90 bg-emerald-50/75 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
+                              title={`带入 ${station.name} + ${copyModelId}，10 秒复制客户端配置`}
+                            >
+                              <Wrench className="h-2.5 w-2.5" /> 配客户端
+                            </Link>
+                            <Link
+                              href={buildSitePlaygroundHref(r.model_slug)}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              title={`在 L1 免费实测沙盒测试 ${r.canonical}`}
+                            >
+                              <FlaskConical className="h-2.5 w-2.5" /> 实测
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

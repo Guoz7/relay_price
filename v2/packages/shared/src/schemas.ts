@@ -24,6 +24,35 @@ export const PriceZoneSchema = z.enum([
   "free",
 ]);
 
+export const TrialBadgeSchema = z.enum([
+  "free_trial",
+  "low_min_topup",
+  "high_min_topup",
+  "unknown",
+]);
+export type TrialBadge = z.infer<typeof TrialBadgeSchema>;
+
+export const Activity24hSchema = z.enum(["active", "idle_24h", "unknown"]);
+export type Activity24h = z.infer<typeof Activity24hSchema>;
+
+export const CurationTierSchema = z.enum([
+  "tier1_verified",
+  "tier2_indexed",
+  "tier3_caution",
+]);
+export type CurationTier = z.infer<typeof CurationTierSchema>;
+
+export const ModelVerifSummarySchema = z.object({
+  level: z.enum(["model_verified", "station_only", "unverified"]),
+  verdict: z.string().nullable(),
+  verifiedAt: z.string().nullable(),
+  ttftMs: z.number().nullable(),
+  tps: z.number().nullable(),
+  uptime24h: z.number().nullable(),
+  sourceName: z.string().nullable(),
+});
+export type ModelVerifSummary = z.infer<typeof ModelVerifSummarySchema>;
+
 export const MarketRowSchema = z.object({
   domain: z.string(),
   siteToken: z.string().optional(),
@@ -52,6 +81,12 @@ export const MarketRowSchema = z.object({
   hasCaveatGroups: z.boolean(),
   hasAnthropic: z.boolean().optional(),
   topupPrice: z.number().nullable().optional(),
+  minTopupCny: z.number().nullable().optional(),
+  trialBadge: TrialBadgeSchema.optional(),
+  modelVerif: ModelVerifSummarySchema.optional(),
+  activity24h: Activity24hSchema.optional(),
+  curationTier: CurationTierSchema.optional(),
+  curationReasons: z.array(z.string()).optional(),
   cacheCoverage: z.number().nullable().optional(),
   mirrorCount: z.number().optional(),
   mirrorDomains: z.array(z.string()).optional(),
@@ -63,6 +98,11 @@ export const MarketRowSchema = z.object({
   reviewAvg: z.number().nullable(),
   quote: z.object({
     modelSlug: z.string(),
+    rawModelName: z.string().nullable().optional(),
+    rawModelAliasMismatch: z.boolean().optional(),
+    defaultGroupAvailable: z.boolean().nullable().optional(),
+    protocols: z.array(z.string()).optional(),
+    fetchedAt: z.string().nullable().optional(),
     groupName: z.string(),
     groupRatio: z.number().optional(),
     lane: z.string(),
@@ -163,6 +203,16 @@ export const MarketResponseSchema = z.object({
     )
     .optional(),
   updatedAt: z.string().nullable(),
+  curationSummary: z
+    .object({
+      tier1Count: z.number(),
+      tier2Count: z.number(),
+      tier3Count: z.number(),
+      activeTier: z.enum(["all", "tier1", "tier2", "tier3"]),
+      modelVerifiedCount: z.number(),
+      aliasMismatchCount: z.number(),
+    })
+    .optional(),
   authGate: z
     .object({
       required: z.boolean(),
@@ -383,3 +433,98 @@ export const IntelSubmissionCreateSchema = z.object({
   screenshotWebp: z.string().max(260_000).optional().nullable(),
   walletRedacted: z.boolean().default(true),
 });
+
+export const PlaygroundTemplateIdSchema = z.enum(["code_debug", "tech_translate", "json_extract"]);
+export type PlaygroundTemplateId = z.infer<typeof PlaygroundTemplateIdSchema>;
+
+export const PlaygroundChannelInfoSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  domain: z.string(),
+  isSelfOperated: z.boolean(),
+  badge: z.string(),
+  models: z.array(z.string()),
+  inputCnyPerM: z.number().nullable(),
+  outputCnyPerM: z.number().nullable(),
+  dailyBudgetCny: z.number(),
+  remainingBudgetCny: z.number(),
+  ready: z.boolean(),
+});
+export type PlaygroundChannelInfo = z.infer<typeof PlaygroundChannelInfoSchema>;
+
+export const PlaygroundConfigResponseSchema = z.object({
+  ok: z.literal(true),
+  liveReady: z.boolean(),
+  turnstileRequired: z.boolean(),
+  turnstileSitekey: z.string().nullable(),
+  hourlyLimitPerIp: z.number(),
+  dailyBudgetPerChannelCny: z.number(),
+  models: z.array(
+    z.object({
+      slug: z.string(),
+      displayName: z.string(),
+      note: z.string(),
+    }),
+  ),
+  templates: z.array(
+    z.object({
+      id: PlaygroundTemplateIdSchema,
+      label: z.string(),
+      description: z.string(),
+      defaultSnippet: z.string(),
+      maxSnippetChars: z.number(),
+    }),
+  ),
+  channels: z.array(PlaygroundChannelInfoSchema),
+});
+export type PlaygroundConfigResponse = z.infer<typeof PlaygroundConfigResponseSchema>;
+
+export const PlaygroundByokChannelSchema = z.object({
+  label: z.string().trim().min(1).max(40),
+  baseUrl: z.string().url(),
+  apiKey: z.string().trim().min(6).max(256),
+  modelName: z.string().trim().min(1).max(120),
+  protocol: z.enum(["openai", "anthropic"]).default("openai"),
+  inputCnyPerM: z.number().min(0).max(5000).optional().nullable(),
+  outputCnyPerM: z.number().min(0).max(5000).optional().nullable(),
+});
+
+export const PlaygroundRunRequestSchema = z.object({
+  model: z.string().trim().min(1).max(120),
+  templateId: PlaygroundTemplateIdSchema,
+  snippet: z.string().trim().min(4).max(600),
+  channelIds: z.array(z.string().trim().min(1).max(40)).max(3).optional(),
+  turnstileToken: z.string().trim().max(4096).optional(),
+  byokChannels: z.array(PlaygroundByokChannelSchema).max(3).optional(),
+});
+export type PlaygroundRunRequest = z.infer<typeof PlaygroundRunRequestSchema>;
+
+export const PlaygroundChannelResultSchema = z.object({
+  channelId: z.string(),
+  label: z.string(),
+  domain: z.string(),
+  isSelfOperated: z.boolean(),
+  ok: z.boolean(),
+  httpStatus: z.number(),
+  ttftMs: z.number().nullable(),
+  totalMs: z.number(),
+  tps: z.number().nullable(),
+  promptTokens: z.number().nullable(),
+  completionTokens: z.number().nullable(),
+  estCostCny: z.number().nullable(),
+  rawModelEcho: z.string().nullable(),
+  outputPreview: z.string(),
+  error: z.string().nullable(),
+});
+export type PlaygroundChannelResult = z.infer<typeof PlaygroundChannelResultSchema>;
+
+export const PlaygroundRunResponseSchema = z.object({
+  ok: z.literal(true),
+  mode: z.enum(["platform_pool", "byok"]),
+  model: z.string(),
+  templateId: PlaygroundTemplateIdSchema,
+  testedAt: z.string(),
+  hourlyRemaining: z.number().nullable(),
+  results: z.array(PlaygroundChannelResultSchema),
+});
+export type PlaygroundRunResponse = z.infer<typeof PlaygroundRunResponseSchema>;

@@ -4,18 +4,23 @@ import { Link } from "wouter";
 import {
   AlertTriangle,
   ArrowRight,
+  Ban,
   Building2,
   Check,
   CheckCircle2,
   Copy,
   FileText,
+  FlaskConical,
   Info,
+  KeyRound,
   Layers,
   Loader2,
+  Lock,
   Mail,
   Scale,
   ShieldCheck,
   Sliders,
+  Wrench,
 } from "lucide-react";
 import {
   PRICE_ZONE_META,
@@ -29,6 +34,100 @@ import {
 } from "../lib/api";
 
 const APPEAL_EMAIL = "submit@agentied.work";
+
+const FOUR_IRON_LAWS: Array<{
+  num: string;
+  benchmark: string;
+  title: string;
+  detail: string;
+  proofLink?: { href: string; label: string };
+}> = [
+  {
+    num: "铁律 1",
+    benchmark: "学 OpenRouter",
+    title: "同尺排名 + 第三方直达链接权重对等永不撤",
+    detail:
+      "平台自营通道与全网所有第三方中转站共享完全一致的探活、实测与排序标尺（0% 身份加权）。全站任何模型行内的第三方直达官网/开窗入口与 One-Key 入口永久保持对等视觉与交互权重，绝不撤除、折叠或弱化第三方外跳链接。",
+    proofLink: { href: "/", label: "查看全市场实时同尺榜 →" },
+  },
+  {
+    num: "铁律 2",
+    benchmark: "学 Costco",
+    title: "One-Key 计费透明明示「上游裸价 → 站内一口价」",
+    detail:
+      "RelayPrice One-Key（底层复用 Agentied 1:1 人民币透明底座）永久杜绝隐藏倍率、二次暗扣或模糊汇率换算，在定价页与配置中心逐项公开「上游裸价 → 站内一口价」映射口径，让每一分调用成本可核对、可溯源。",
+    proofLink: { href: "/one-key", label: "核对 One-Key 透明定价 →" },
+  },
+  {
+    num: "铁律 3",
+    benchmark: "学 Wirecutter",
+    title: "全部实测数据对未注册用户永久 100% 免费，拿完去第三方零阻拦",
+    detail:
+      "P50/P95 延迟、并发与在线率、最低起充门槛、模型级实测回执、L1 免费实测沙盒与「10 秒配置中心」永久对未注册用户 100% 免费开放。用户拿完数据直接前往任意第三方官网自购零阻拦、零弹窗挽留。",
+    proofLink: { href: "/playground", label: "免注册试用 L1 实测沙盒 →" },
+  },
+  {
+    num: "铁律 4",
+    benchmark: "数据独立",
+    title: "榜单数据侧与营收 KPI 物理隔离 + 历史榜单可追溯",
+    detail:
+      "行情抓取、三层严选池分层、自然排序公式与模型实测探针与 One-Key 及商业合作营收 KPI 物理隔离，绝不为短期转化率微调自然排序；所有治理动作、标黑与规则调整写入公开审计日志并保留历史追溯。",
+    proofLink: { href: "#audit-log", label: "查看实时公开审计日志 ↓" },
+  },
+];
+
+const CURATION_TIER_RULES: Array<{
+  tier: string;
+  code: string;
+  badgeCls: string;
+  criteria: string[];
+  signals: string;
+  treatment: string;
+}> = [
+  {
+    tier: "Tier 1 · 平台检验严选池",
+    code: "tier1_verified",
+    badgeCls:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+    criteria: [
+      "满足「本模型已独立实测（model_verified 且非异常/降智）」或「站级 L2+/L4+ 实测 + 30 天在线 ≥ 97% + 中位延迟 ≤ 2.5s」",
+      "近 30 天公开探活在线率 ≥ 95%，且未触发任何 Tier 3 警示条件",
+      "试错门槛友好：支持 0 元免试，或起充门槛 ≤ ¥10（含未设高门槛）；不属于免费非生产体验组",
+      "该模型在 default 默认分组可用，非极低价异常（≥ 0.15x 中位价），无 24h 零调用死链",
+    ],
+    signals: "展示「本模型已实测」「24h活跃」「可免试 / 低起充」「调用名」与协议标签",
+    treatment:
+      "严格零自营加权（代码禁止读取域名与自营标记）。任何合规第三方站均可通过免费提交限额测试 Key 申请本模型独立实测入池。",
+  },
+  {
+    tier: "Tier 2 · 全市场原始索引池",
+    code: "tier2_indexed",
+    badgeCls:
+      "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+    criteria: [
+      "公开报价接口可正常读取，未命中黑名单与 Tier 3 高门槛/异常条件",
+      "当前模型尚未完成独立实测（仅站级已验或仅爬报价），或近 24h 活跃度未验、或稳定延迟暂未达 Tier 1 硬门槛",
+    ],
+    signals: "如实标注「仅站级已验·本模型未单测」或「仅爬报价」「24h未验」及具体未入严选池原因",
+    treatment:
+      "在默认「全部公开报价」与「全市场索引池」中完整展示，完整保留第三方直达、10 秒配置与实测沙盒入口，绝不隐藏。",
+  },
+  {
+    tier: "Tier 3 · 高门槛与需核实区",
+    code: "tier3_caution",
+    badgeCls:
+      "bg-amber-50 text-amber-800 ring-1 ring-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+    criteria: [
+      "命中以下任一项即归入：报价处于极低价高风险带（< 0.15x 中位价或按次 < ¥0.05）",
+      "该模型不在 default 默认分组（defaultGroupAvailable = false，需手动建组/切换分组）",
+      "公开起充门槛 ≥ ¥50（高额资金锁死试错风险）",
+      "近 24 小时监测零调用（idle_24h）冷门或空置线路",
+    ],
+    signals: "醒目标注「非默认组」「改名/前缀」「¥50起充·无免试」「24h零调用」与「极低风险」",
+    treatment:
+      "保留在「全部公开报价」与「高门槛/需核实」标签下透明可查，绝不暗箱删除，帮助开发者避开幽灵模型、隐藏改名与盲充踩坑。",
+  },
+];
 
 const SITE_TIERS: Array<{
   name: string;
@@ -288,6 +387,184 @@ export function GovernancePage() {
                 ? `认证 ${partnerStats.certifiedCount} · 返佣 ${partnerStats.affiliateCount}`
                 : "公开可查"}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Constitutional Charter: All-Free Big-Trust 4 Permanent Iron Laws */}
+      <section className="rounded-2xl border-2 border-emerald-200/90 bg-gradient-to-br from-emerald-50/55 via-white to-blue-50/40 p-6 shadow-xs dark:border-emerald-900/60 dark:from-emerald-950/25 dark:via-slate-900 dark:to-blue-950/20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Lock className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              全免费大信任 · 四条永久铁律（宪法级承诺）
+            </h2>
+          </div>
+          <span className="rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
+            永久公开 · 接受全网开发者监督
+          </span>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          RelayPrice 坚信「信任是最硬的护城河」。以下四条铁律高于任何短期商业转化指标，写死在产品结构与开源可读规则之中：
+        </p>
+
+        <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          {FOUR_IRON_LAWS.map((law) => (
+            <div
+              key={law.num}
+              className="flex flex-col justify-between rounded-xl border border-emerald-200/75 bg-white/95 p-4 shadow-2xs dark:border-emerald-900/50 dark:bg-slate-950/65"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                    {law.num}
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {law.benchmark}
+                  </span>
+                </div>
+                <h3 className="mt-2.5 text-[14px] font-bold leading-snug text-slate-900 dark:text-white">
+                  {law.title}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {law.detail}
+                </p>
+              </div>
+              {law.proofLink && (
+                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                  {law.proofLink.href.startsWith("#") ? (
+                    <a
+                      href={law.proofLink.href}
+                      className="text-[11.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                    >
+                      {law.proofLink.label}
+                    </a>
+                  ) : (
+                    <Link
+                      href={law.proofLink.href}
+                      className="text-[11.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                    >
+                      {law.proofLink.label}
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 3-Tier Curation Pool Objective Admission Criteria + Non-Negotiable Fund Custody Redline */}
+      <section
+        id="curation-tiers"
+        className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              三层严选池准入硬标准（100% 客观规则 · 零身份偏袒）
+            </h2>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            解决幽灵模型 / 改名 / 24h零调用 / 高起充四大痛点
+          </span>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          针对开发者在低价榜踩坑最多的「点进去找不到模型或改名加前缀」「近 24h 零调用」「默认分组不可用」「¥10+ 高起充且无免试」问题，行情榜通过全公开的三层池自动分层；分层函数严格禁止读取域名、合作关系或自营标记：
+        </p>
+
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <tr>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">严选池层级</th>
+                <th className="px-3.5 py-2.5 font-semibold">客观准入 / 触发硬标准</th>
+                <th className="px-3.5 py-2.5 font-semibold">行内披露信号</th>
+                <th className="px-3.5 py-2.5 font-semibold">展示与公平原则</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+              {CURATION_TIER_RULES.map((row) => (
+                <tr key={row.code} className="align-top">
+                  <td className="px-3.5 py-3 whitespace-nowrap">
+                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-bold ${row.badgeCls}`}>
+                      {row.tier}
+                    </span>
+                    <div className="mt-1 font-mono text-[10.5px] text-slate-400">{row.code}</div>
+                  </td>
+                  <td className="px-3.5 py-3">
+                    <ul className="list-disc space-y-1 pl-4">
+                      {row.criteria.map((c) => (
+                        <li key={c} className="leading-relaxed">
+                          {c}
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td className="px-3.5 py-3 leading-relaxed">{row.signals}</td>
+                  <td className="px-3.5 py-3 leading-relaxed">{row.treatment}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Non-Negotiable Redline: Strictly NO Third-Party Top-Up Agency or Escrow Custody */}
+        <div className="mt-5 rounded-xl border-2 border-rose-200/90 bg-gradient-to-r from-rose-50/75 via-white to-amber-50/50 p-5 dark:border-rose-900/65 dark:from-rose-950/30 dark:via-slate-950/70 dark:to-amber-950/25">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3 max-w-3xl">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/80 dark:text-rose-300 dark:ring-rose-800">
+                <Ban className="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold text-rose-900 dark:text-rose-200">
+                    绝不触碰的红线：拒绝陌生第三方代充与资金代管
+                  </h3>
+                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                    资金安全铁律
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                  RelayPrice <strong>永久不提供任何陌生第三方中转站的余额代充、代购、资金池沉淀或“站内托管第三方余额”服务</strong>。陌生第三方站的跑路、风控冻结与上游违约不可控，平台绝不代收用户资金去为不可控主体背书。
+                </p>
+                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 text-[11.5px]">
+                  <div className="rounded-lg border border-slate-200/80 bg-white/90 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/70">
+                    <div className="font-bold text-slate-900 dark:text-white">选择第三方站：直连官网 · 自主结算</div>
+                    <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                      通过本站免费实测数据、沙盒与 10 秒配置中心筛好站后，直接去对方官网自行充值结算，平台零截流、零加价、零资金经手。
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-blue-200/80 bg-blue-50/40 px-3 py-2 dark:border-blue-900/60 dark:bg-blue-950/25">
+                    <div className="font-bold text-slate-900 dark:text-white">不想逐站注册折腾：透明自营 One-Key</div>
+                    <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                      若需要一把 Key 跑全模型或对公增值税专票，可自主选用公开披露的自营底座 RelayPrice One-Key（复用 Agentied 1:1 透明底座），由自有合规主体直接履约。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-rose-200/60 pt-3 dark:border-rose-900/50">
+            <Link
+              href="/playground"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+            >
+              <FlaskConical className="h-3.5 w-3.5" /> L1 免费实测沙盒
+            </Link>
+            <Link
+              href="/setup"
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+            >
+              <Wrench className="h-3.5 w-3.5" /> 10 秒配置中心
+            </Link>
+            <Link
+              href="/one-key"
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+            >
+              <KeyRound className="h-3.5 w-3.5" /> 了解 One-Key 透明底座
+            </Link>
           </div>
         </div>
       </section>
@@ -614,7 +891,10 @@ export function GovernancePage() {
       </section>
 
       {/* Section 5: Live Public Governance Log & 5-Business-Day Appeal */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section
+        id="audit-log"
+        className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">

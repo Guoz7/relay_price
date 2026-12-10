@@ -21,6 +21,17 @@ import {
 } from "./price-shield.js";
 import { loadPartnerRegistry, lookupPartnerInMap, type PartnerEntry } from "./partners.js";
 import { computeValueScore } from "./value.js";
+import {
+  buildCurationSummary,
+  evaluateRowCuration,
+  loadEvidenceModel,
+  loadEvidenceStations,
+  matchesCurationTierFilter,
+  normalizeCurationTierParam,
+  resetCurationCacheForTests,
+  verifTuplesToRecords,
+  type RowCurationResult,
+} from "./curation.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
 import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
 
@@ -263,6 +274,7 @@ export function resetSnapshotCacheForTests(): void {
   cachedModels = null;
   cachedMarkets.clear();
   cachedAssetsRef = null;
+  resetCurationCacheForTests();
 }
 
 export function isD1QuotaError(err: unknown): boolean {
@@ -821,10 +833,12 @@ export async function queryMarketFromSnapshot(
 
   if (!activeFlagship) return null;
 
-  const [stations, mSnap, partnerMap] = await Promise.all([
+  const [stations, mSnap, partnerMap, evidenceStations, evidenceModel] = await Promise.all([
     loadStationsSnapshot(env),
     loadMarketQuotesSnapshot(env, activeFlagship.slug),
     loadPartnerRegistry(env),
+    loadEvidenceStations(env),
+    loadEvidenceModel(env, activeFlagship.slug),
   ]);
   if (!stations || !mSnap) return null;
 
@@ -838,6 +852,7 @@ export async function queryMarketFromSnapshot(
     rawDir === "asc" ? "ASC" : rawDir === "desc" ? "DESC" : MARKET_LOWER_BETTER.has(sort) ? "ASC" : "DESC";
 
   const sceneApplied = normalizeMarketScene(query.scene);
+  const activeTier = normalizeCurationTierParam(query.tier);
   const minUptime = parseOptNum(query.minUptime);
   const requiresInvoice = query.requiresInvoice === "1" || query.requiresInvoice === "true";
 
@@ -1076,7 +1091,7 @@ export async function queryMarketFromSnapshot(
     priceZoneCounts[c.priceZone] += 1;
   }
 
-  const ranked = deduped.filter((c) => {
+  const sceneMatched = deduped.filter((c) => {
     const gov = resolveStationGovernanceMeta(c.s.domain, partnerMap);
     if (minUptime !== null && minUptime > 0 && (c.s.uptime30d == null || c.s.uptime30d < minUptime)) {
       return false;
@@ -1094,7 +1109,36 @@ export async function queryMarketFromSnapshot(
     });
   });
 
-  ranked.sort((a, b) => compareMarketCandidates(a, b, sort, dir));
+  const curatedAll: Array<{ cand: MarketCandidate; curation: RowCurationResult }> = sceneMatched.map((c) => {
+    const evSt = evidenceStations.byDomain.get(c.s.domainLower);
+    const evMod = evidenceModel.get(c.s.domainLower);
+    const rawVerifs = core.verifications?.[c.s.domain] ?? core.verifications?.[c.s.domainLower];
+    const curation = evaluateRowCuration({
+      modelSlug: activeFlagship.slug,
+      canonical: activeFlagship.canonical,
+      verifLevel: c.s.verifLevel,
+      verifications: verifTuplesToRecords(rawVerifs),
+      uptime30d: c.s.uptime30d,
+      medianMs: c.s.medianMs,
+      hbStrip: c.s.hbStrip,
+      hasFree: c.s.hasFree,
+      priceZone: c.priceZone,
+      minTopupCny: evSt?.[0] ?? null,
+      fetchedAt: evSt?.[1] ?? (c.s.fetchedAt || null),
+      rawModelName: evMod?.[0] ?? null,
+      defaultGroupAvail: evMod?.[1] ?? null,
+      protocols: evMod?.[2] ?? [],
+    });
+    return { cand: c, curation };
+  });
+
+  const curationSummary = buildCurationSummary(
+    curatedAll.map((x) => x.curation),
+    activeTier,
+  );
+
+  const ranked = curatedAll.filter((x) => matchesCurationTierFilter(x.curation.curationTier, activeTier));
+  ranked.sort((a, b) => compareMarketCandidates(a.cand, b.cand, sort, dir));
 
   const total = ranked.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -1179,7 +1223,7 @@ export async function queryMarketFromSnapshot(
 
   const [rows, marqueeStations, recentDeals] = await Promise.all([
     Promise.all(
-      pageSlice.map(async (r) => {
+      pageSlice.map(async ({ cand: r, curation }) => {
         const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
         const siteToken = await encodeSiteToken(r.s.domain, env);
@@ -1213,6 +1257,12 @@ export async function queryMarketFromSnapshot(
           hasCaveatGroups: r.s.hasCaveatGroups,
           hasAnthropic: r.s.hasAnthropic,
           topupPrice: r.s.topupPrice,
+          minTopupCny: curation.minTopupCny,
+          trialBadge: curation.trialBadge,
+          modelVerif: curation.modelVerif,
+          activity24h: curation.activity24h,
+          curationTier: curation.curationTier,
+          curationReasons: curation.curationReasons,
           cacheCoverage: r.s.cacheCoverage,
           mirrorCount: dedup ? r.mirrorCount : 1,
           mirrorDomains: [] as string[],
@@ -1224,6 +1274,11 @@ export async function queryMarketFromSnapshot(
           reviewAvg: r.s.reviewAvg,
           quote: {
             modelSlug: activeFlagship.slug,
+            rawModelName: curation.rawModelName,
+            rawModelAliasMismatch: curation.rawModelAliasMismatch,
+            defaultGroupAvailable: curation.defaultGroupAvailable,
+            protocols: curation.protocols,
+            fetchedAt: curation.fetchedAt,
             groupName: r.groupName,
             groupRatio: r.groupRatio,
             lane: r.lane,
@@ -1293,6 +1348,7 @@ export async function queryMarketFromSnapshot(
     marqueeStations,
     recentDeals,
     updatedAt: core.updatedAt || null,
+    curationSummary,
     sceneApplied,
     priceZoneCounts,
     ...(shieldCtx

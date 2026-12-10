@@ -6,14 +6,18 @@ import {
   Cloud,
   Database,
   Lock,
+  Menu,
   Moon,
   Scale,
   Search,
   ShieldCheck,
+  Sparkles,
   Sun,
+  Terminal,
   TrendingDown,
   User,
   X,
+  Zap,
 } from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
@@ -30,19 +34,24 @@ const NAV_ITEMS = [
     isActive: (loc: string) => loc === "/" || loc.startsWith("/stations"),
   },
   {
+    href: "/playground",
+    label: "实测沙盒",
+    isActive: (loc: string) => loc.startsWith("/playground"),
+  },
+  {
+    href: "/setup",
+    label: "10秒配置",
+    isActive: (loc: string) => loc.startsWith("/setup"),
+  },
+  {
+    href: "/one-key",
+    label: "One-Key",
+    isActive: (loc: string) => loc.startsWith("/one-key"),
+  },
+  {
     href: "/models",
     label: "全模型库",
     isActive: (loc: string) => loc.startsWith("/models") || loc.startsWith("/model/"),
-  },
-  {
-    href: "/trust",
-    label: "避坑与降价",
-    isActive: (loc: string) => loc.startsWith("/trust") || loc.startsWith("/changes"),
-  },
-  {
-    href: "/membership",
-    label: "省心会员",
-    isActive: (loc: string) => loc.startsWith("/membership"),
   },
   {
     href: "/sla",
@@ -51,19 +60,36 @@ const NAV_ITEMS = [
   },
   {
     href: "/verify",
-    label: "我的账号与 Key",
+    label: "我的 Key",
     isActive: (loc: string) => loc.startsWith("/verify"),
   },
+];
+
+const MOBILE_MORE_LINKS = [
+  { href: "/trust", label: "避坑红黑榜" },
+  { href: "/changes", label: "调价监控" },
+  { href: "/stations", label: "三旗舰横评" },
+  { href: "/membership", label: "¥199/年 省心会员" },
+  { href: "/governance", label: "治理与透明度" },
+  { href: "/merchant", label: "商家认领" },
+  { href: "/advertise", label: "认证与合作" },
+  { href: "/submit", label: "提交收录 / 纠错" },
+  { href: "/about", label: "评分方法" },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { compare, vault, authUser, authUnlocked, syncStatus } = useAppStore();
   const [dark, setDark] = useState(isDarkTheme);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     void appStore.restoreAuthSession();
   }, []);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location]);
 
   const onToggleTheme = () => setDark(toggleTheme() === "dark");
 
@@ -85,8 +111,8 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-40 border-b border-slate-200/75 bg-white/92 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/92">
-        <div className="mx-auto flex h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6">
-          <div className="flex items-center gap-3 lg:gap-3.5 xl:gap-5 min-w-0 shrink-0">
+        <div className="mx-auto flex h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-2 px-4 sm:px-6">
+          <div className="flex items-center gap-2.5 lg:gap-3 xl:gap-4 min-w-0 shrink-0">
             <Link href="/" className="flex items-center gap-2 whitespace-nowrap shrink-0">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-[12px] font-bold text-white shadow-xs">
                 RP
@@ -103,7 +129,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2 xl:px-3 py-1.5 text-[13px] xl:text-[13.5px] font-medium transition-colors ${
+                    className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2 xl:px-2.5 py-1.5 text-[12.5px] xl:text-[13.5px] font-medium transition-colors ${
                       active
                         ? "bg-slate-100/90 text-blue-600 dark:bg-slate-800/90 dark:text-blue-400"
                         : "text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60"
@@ -121,7 +147,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => appStore.setCmdOpen(true)}
@@ -180,6 +206,16 @@ export function Layout({ children }: { children: ReactNode }) {
             >
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="lg:hidden inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200/90 bg-white p-1.5 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              aria-label={mobileMenuOpen ? "收起导航菜单" : "展开全部导航菜单"}
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
           </div>
         </div>
 
@@ -205,6 +241,55 @@ export function Layout({ children }: { children: ReactNode }) {
             );
           })}
         </div>
+
+        {/* Full Mobile Drawer for <1024px (includes primary + governance/trust/merchant/about links) */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden border-t border-slate-200/80 bg-white px-4 py-3.5 shadow-lg dark:border-slate-800 dark:bg-slate-950">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              核心入口
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              {NAV_ITEMS.map((item) => {
+                const active = item.isActive(location);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center justify-between whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold ${
+                      active
+                        ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                        : "border-slate-200/80 bg-slate-50/70 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.href === "/verify" && vault.length > 0 && (
+                      <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 tnum dark:bg-blue-950 dark:text-blue-300">
+                        {vault.length}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="mt-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              治理 · 信任 · 合作与工具
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {MOBILE_MORE_LINKS.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
       </header>
 
       <main
@@ -226,6 +311,15 @@ export function Layout({ children }: { children: ReactNode }) {
             <span>价格按公开接口定时自动更新 · 充值前建议先 0 元或小额试跑</span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
+            <Link href="/playground" className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-blue-600 hover:underline dark:text-blue-400">
+              <Zap className="h-3.5 w-3.5" /> 实测沙盒
+            </Link>
+            <Link href="/setup" className="inline-flex items-center gap-1 whitespace-nowrap hover:text-blue-600">
+              <Terminal className="h-3.5 w-3.5" /> 10秒配置
+            </Link>
+            <Link href="/one-key" className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+              <Sparkles className="h-3.5 w-3.5" /> One-Key
+            </Link>
             <Link href="/stations" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-blue-600">
               <Scale className="h-4 w-4" /> 三旗舰横评
             </Link>

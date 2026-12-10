@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 import {
+  ArrowRight,
   ArrowUpRight,
   Check,
   Code2,
@@ -160,6 +162,26 @@ export function ClientConfigModal() {
     return { primaryLabel: ".env / Cherry Studio 接口配置", primary: envCfg, secondaryLabel: "Python OpenAI SDK 最小调用", secondary: pySnippet, tertiaryLabel: null, tertiary: null };
   }, [client, cleanOrigin, v1Url, displayKey, model, providerName]);
 
+  const setupCenterHref = useMemo(() => {
+    const params = new URLSearchParams();
+    const isOneKeyOrigin = cleanOrigin.includes("agentied.top") || cleanOrigin.includes("odys.work");
+    params.set("mode", isOneKeyOrigin ? "onekey" : "custom");
+    if (cleanOrigin) params.set("baseUrl", cleanOrigin);
+    if (providerName.trim()) params.set("name", providerName.trim());
+    if (model.trim()) {
+      params.set("model", model.trim());
+      params.set("rawModel", model.trim());
+    }
+    const clientMap: Record<ClientId, string> = {
+      claude_code: "claude_code",
+      codex: "codex_cli",
+      cursor: "cursor",
+      sdk: "openclaw_sdk",
+    };
+    params.set("client", clientMap[client]);
+    return `/setup?${params.toString()}`;
+  }, [cleanOrigin, providerName, model, client]);
+
   if (!configModalOpen) return null;
 
   const copyBlock = (id: string, text: string) => {
@@ -197,14 +219,24 @@ export function ClientConfigModal() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => appStore.closeConfigGenerator()}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            aria-label="关闭弹窗"
-          >
-            <X className="h-4.5 w-4.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href={setupCenterHref}
+              onClick={() => appStore.closeConfigGenerator()}
+              className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white/90 px-2.5 py-1.5 text-[11.5px] font-semibold text-blue-700 transition hover:border-blue-400 hover:bg-blue-50 dark:border-blue-900 dark:bg-slate-900/90 dark:text-blue-300 dark:hover:bg-blue-950/60"
+            >
+              完整配置中心 (/setup)
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => appStore.closeConfigGenerator()}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              aria-label="关闭弹窗"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+          </div>
         </div>
 
         <div className="max-h-[80vh] overflow-y-auto px-5 py-4 space-y-4">
@@ -409,20 +441,30 @@ export function ClientConfigModal() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3 text-[11.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
             <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               零知识本地生成 · 不会向任何服务器发送您填写的 API Key
             </span>
-            <a
-              href="https://agentied.top/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-            >
-              <Sparkles className="h-3 w-3" />
-              前往 Agentied API 获取稳定 Key ↗
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={setupCenterHref}
+                onClick={() => appStore.closeConfigGenerator()}
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-xs transition hover:bg-blue-500"
+              >
+                打开完整 10 秒配置中心 (/setup)
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <a
+                href="https://agentied.top/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+              >
+                <Sparkles className="h-3 w-3" />
+                前往 Agentied API 获取稳定 Key ↗
+              </a>
+            </div>
           </div>
         </div>
       </div>
