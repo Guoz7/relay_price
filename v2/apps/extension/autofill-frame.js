@@ -749,7 +749,221 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Verified Context Activation & Autofill Command Listener
+  // 3b. Zero-Recharge Free-Account First-Hand Station Inspector (Opt-in Read-Only)
+  //     Reads ONLY desensitized station facts from same-origin public & logged-in
+  //     endpoints (/api/status, /api/topup/info, /api/user/self, /api/user/self/groups,
+  //     /api/user/models) + visible /topup rate text. NEVER returns email, username,
+  //     passwords, cookies, or API keys.
+  // ---------------------------------------------------------------------------
+
+  async function safeSameOriginJson(path) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      const resp = await fetch(`${window.location.origin}${path}`, {
+        method: "GET",
+        credentials: "include",
+        headers: { Accept: "application/json" },
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (!resp.ok) return null;
+      const doc = await resp.json();
+      if (!doc || typeof doc !== "object") return null;
+      if (doc.success === false) return null;
+      return doc.data !== undefined ? doc.data : doc;
+    } catch {
+      return null;
+    }
+  }
+
+  function mapPaymentLabels(rawList, statusObj, topupObj) {
+    const out = new Set();
+    const push = (s) => {
+      const low = String(s || "").toLowerCase();
+      if (!low) return;
+      if (low.includes("alipay") || low.includes("支付宝")) out.add("支付宝");
+      if (low.includes("wxpay") || low.includes("wechat") || low.includes("微信")) out.add("微信");
+      if (low.includes("usdt") || low.includes("crypto") || low.includes("epusdt")) out.add("USDT");
+      if (low.includes("stripe") || low.includes("card") || low.includes("visa")) out.add("银行卡/Stripe");
+      if (low.includes("cdk") || low.includes("redeem") || low.includes("发卡") || low.includes("卡密")) out.add("卡密");
+    };
+    if (Array.isArray(rawList)) {
+      for (const item of rawList) {
+        if (typeof item === "string") push(item);
+        else if (item && typeof item === "object") {
+          push(item.type || item.name || item.key || item.title || "");
+        }
+      }
+    }
+    if (statusObj && typeof statusObj === "object") {
+      if (statusObj.enable_stripe_topup) out.add("银行卡/Stripe");
+      if (typeof statusObj.top_up_link === "string" && statusObj.top_up_link.trim()) out.add("卡密");
+      if (Array.isArray(statusObj.payment_methods)) {
+        for (const p of statusObj.payment_methods) push(typeof p === "string" ? p : p && (p.type || p.name));
+      }
+    }
+    if (topupObj && typeof topupObj === "object") {
+      if (topupObj.enable_stripe_topup) out.add("银行卡/Stripe");
+      if (Array.isArray(topupObj.pay_methods)) {
+        for (const p of topupObj.pay_methods) push(typeof p === "string" ? p : p && (p.type || p.name));
+      }
+    }
+    return Array.from(out);
+  }
+
+  function scanVisibleTopupClues() {
+    const bodyText = (document.body && document.body.innerText ? document.body.innerText : "").slice(0, 12000);
+    if (!bodyText) return { rateText: "", minTopupText: "" };
+    let rateText = "";
+    const rMatch =
+      bodyText.match(/(?:[¥￥]\s*\d+(?:\.\d+)?\s*[=＝/:：]\s*\$\s*\d+(?:\.\d+)?|\$\s*1(?:\.0+)?\s*[=＝/:：]\s*[¥￥]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:元|RMB|CNY)\s*(?:[=＝/]|兑(?:换)?)\s*1\s*(?:美元|美金|刀|\$|USD))/i);
+    if (rMatch) rateText = rMatch[0].replace(/\s+/g, "");
+    let minTopupText = "";
+    const mMatch =
+      bodyText.match(/(?:最低|最小)(?:充值|起充)(?:金额|门槛)?\s*[：:=]?\s*[¥￥$]?\s*(\d+(?:\.\d+)?)\s*(?:元|块|USD|美元|刀)?/i);
+    if (mMatch) minTopupText = mMatch[0].trim().slice(0, 24);
+    return { rateText, minTopupText };
+  }
+
+  async function performSessionInspect() {
+    const [statusData, selfData, groupsData, modelsData, topupInfo] = await Promise.all([
+      safeSameOriginJson("/api/status"),
+      safeSameOriginJson("/api/user/self"),
+      safeSameOriginJson("/api/user/self/groups"),
+      safeSameOriginJson("/api/user/models"),
+      safeSameOriginJson("/api/topup/info"),
+    ]);
+
+    const st = statusData && typeof statusData === "object" ? statusData : {};
+    const me = selfData && typeof selfData === "object" ? selfData : null;
+    const ti = topupInfo && typeof topupInfo === "object" ? topupInfo : {};
+    const domClues = scanVisibleTopupClues();
+
+    const toNum = (v) => {
+      if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const price = toNum(ti.price !== undefined ? ti.price : st.price);
+    const usdExchangeRate = toNum(ti.usd_exchange_rate !== undefined ? ti.usd_exchange_rate : st.usd_exchange_rate);
+    const quotaDisplayType = String(st.quota_display_type || "").trim().toUpperCase();
+    const quotaPerUnit = toNum(st.quota_per_unit) || 500000;
+    const minTopupVal = toNum(
+      ti.min_topup !== undefined
+        ? ti.min_topup
+        : st.min_topup !== undefined
+          ? st.min_topup
+          : ti.stripe_min_topup !== undefined
+            ? ti.stripe_min_topup
+            : st.stripe_min_topup,
+    );
+    const payMethods = mapPaymentLabels(ti.pay_methods || st.payment_methods, st, ti);
+
+    let signupBonusUsd = null;
+    let defaultGroup = "";
+    if (me) {
+      const rawQuota = toNum(me.quota);
+      if (rawQuota !== null && quotaPerUnit > 0) {
+        signupBonusUsd = Math.round((rawQuota / quotaPerUnit) * 1000) / 1000;
+      }
+      if (typeof me.group === "string" && me.group.trim()) {
+        defaultGroup = me.group.trim().slice(0, 32);
+      }
+    }
+
+    const usableGroups = [];
+    if (groupsData && typeof groupsData === "object" && !Array.isArray(groupsData)) {
+      for (const [gName, gVal] of Object.entries(groupsData)) {
+        if (!gName) continue;
+        const ratio = gVal && typeof gVal === "object" ? toNum(gVal.ratio) : null;
+        usableGroups.push(ratio !== null ? `${gName}(${ratio}x)` : gName);
+        if (usableGroups.length >= 12) break;
+      }
+    }
+
+    let usableModelCount = null;
+    if (Array.isArray(modelsData)) {
+      usableModelCount = modelsData.length;
+    }
+
+    let registerGate = "";
+    if (st.email_verification) registerGate = "需邮箱验证";
+    else if (st.register_enabled === true && !st.email_verification) registerGate = "直接注册";
+
+    const topUpLink = typeof st.top_up_link === "string" ? st.top_up_link.trim().slice(0, 120) : "";
+
+    // Infer concise topupActual suggestion from live /api/topup/info + /api/status + visible DOM
+    let topupActualHint = domClues.rateText;
+    if (!topupActualHint && price !== null && price > 0) {
+      if (quotaDisplayType === "CNY" || (usdExchangeRate !== null && Math.abs(price - usdExchangeRate) < 0.05)) {
+        topupActualHint = `¥${price}=$1`;
+      } else if (price <= 3 && usdExchangeRate !== null && usdExchangeRate >= 5) {
+        topupActualHint = `接口标¥${price} / 美元汇¥${usdExchangeRate}（请看充值页实付确认）`;
+      } else {
+        topupActualHint = `¥${price}=$1`;
+      }
+    }
+
+    const minTopupHint =
+      minTopupVal !== null && minTopupVal > 0
+        ? `¥${minTopupVal}起充`
+        : domClues.minTopupText || "";
+
+    const trialBonusHint =
+      signupBonusUsd !== null
+        ? signupBonusUsd > 0
+          ? `免费新号实测余额 $${signupBonusUsd}`
+          : "新号无赠送($0)"
+        : "";
+
+    const summaryParts = [];
+    summaryParts.push(me ? "[免费账号一手实测]" : "[未登录公开页读取]");
+    if (price !== null) {
+      summaryParts.push(
+        `price=${price}${usdExchangeRate !== null ? ` / fx=${usdExchangeRate}` : ""}${quotaDisplayType ? ` (${quotaDisplayType})` : ""}`,
+      );
+    }
+    if (minTopupHint) summaryParts.push(minTopupHint);
+    if (trialBonusHint) summaryParts.push(trialBonusHint);
+    if (defaultGroup) summaryParts.push(`新号默认组:${defaultGroup}`);
+    if (usableGroups.length > 0) {
+      summaryParts.push(`本号可用分组(${usableGroups.length}): ${usableGroups.slice(0, 6).join("、")}`);
+    }
+    if (usableModelCount !== null) summaryParts.push(`本号真实可用模型:${usableModelCount}款`);
+    if (st.checkin_enabled) summaryParts.push("支持每日签到");
+    if (topUpLink) summaryParts.push(`发卡/充值链:${topUpLink}`);
+
+    const hasAnyData = Boolean(
+      me || price !== null || usableGroups.length > 0 || usableModelCount !== null || domClues.rateText,
+    );
+
+    return {
+      ok: hasAnyData,
+      loggedIn: Boolean(me),
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      price,
+      usdExchangeRate,
+      quotaDisplayType,
+      topupActualHint,
+      minTopupHint,
+      payMethods,
+      registerGate,
+      trialBonusHint,
+      signupBonusUsd,
+      defaultGroup,
+      usableGroups,
+      usableModelCount,
+      checkinEnabled: Boolean(st.checkin_enabled),
+      summaryNote: summaryParts.join(" · "),
+      reason: hasAnyData ? "ok" : "no_api_or_dom_clues",
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Verified Context Activation & Autofill / Session-Inspect Command Listener
   //    (strict location.origin === msg.targetOrigin; zero listeners on normal tabs)
   // ---------------------------------------------------------------------------
 
@@ -775,6 +989,16 @@
           sendResponse({ ok: false, filledCount: 0, fields: [] });
         }
         return false;
+      }
+
+      if (msg.type === "RELAYPRICE_DO_SESSION_INSPECT") {
+        if (typeof msg.targetOrigin !== "string" || window.location.origin !== msg.targetOrigin) {
+          return false;
+        }
+        performSessionInspect()
+          .then((result) => sendResponse(result))
+          .catch(() => sendResponse({ ok: false, loggedIn: false, reason: "inspect_error" }));
+        return true;
       }
 
       return false;

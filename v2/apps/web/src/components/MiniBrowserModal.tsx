@@ -981,6 +981,7 @@ export function MiniBrowserModal() {
   const [attachedShot, setAttachedShot] = useState<string | null>(null);
   const [intelMsg, setIntelMsg] = useState<string | null>(null);
   const [intelErr, setIntelErr] = useState<string | null>(null);
+  const [inspectBusy, setInspectBusy] = useState(false);
 
   const activeTab = useMemo(
     () => workspaceTabs.find((t) => t.domain === workspaceActive) ?? workspaceTabs[0] ?? null,
@@ -1097,6 +1098,50 @@ export function MiniBrowserModal() {
           setWorkspaceNotice(notice);
           setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5000);
         }
+      } else if (msg.type === "RELAYPRICE_SESSION_INSPECT_RESULT") {
+        setInspectBusy(false);
+        const ok = Boolean(msg.ok);
+        if (!ok) {
+          const reason = typeof msg.reason === "string" ? msg.reason : "";
+          const notice =
+            reason === "no_matching_frame"
+              ? "请先在左侧站内窗口或伴侣真窗打开目标站点后再点「免充值读本号资料」"
+              : "暂未读取到站内接口数据，请升级伴侣扩展至 v1.3.0 或切到站点充值页后重试";
+          setWorkspaceNotice(notice);
+          setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 5500);
+          return;
+        }
+        const loggedIn = Boolean(msg.loggedIn);
+        const rateHint = typeof msg.topupActualHint === "string" ? msg.topupActualHint.trim() : "";
+        const minHint = typeof msg.minTopupHint === "string" ? msg.minTopupHint.trim() : "";
+        const trialHint = typeof msg.trialBonusHint === "string" ? msg.trialBonusHint.trim() : "";
+        const gateHint = typeof msg.registerGate === "string" ? msg.registerGate.trim() : "";
+        const payList = Array.isArray(msg.payMethods)
+          ? msg.payMethods.filter((p): p is string => typeof p === "string" && PAY_OPTIONS.includes(p))
+          : [];
+        const summaryNote = typeof msg.summaryNote === "string" ? msg.summaryNote.trim() : "";
+
+        if (rateHint) setTopupActual(rateHint);
+        if (minHint) setMinTopup(minHint);
+        if (payList.length > 0) setPayments(Array.from(new Set(payList)));
+        if (gateHint && GATE_OPTIONS.includes(gateHint)) setRegisterGate(gateHint);
+        if (trialHint) setTrialBonus(trialHint);
+        if (summaryNote) {
+          setIntelNotes((prev) => {
+            const cleaned = prev.trim();
+            if (!cleaned) return summaryNote;
+            if (cleaned.includes(summaryNote)) return cleaned;
+            return `${summaryNote}\n${cleaned}`.slice(0, 500);
+          });
+        }
+        setSideTab("intel");
+        setSidebarOpen(true);
+
+        const notice = loggedIn
+          ? "⚡ 已通过免费账号读取本站一手资料（汇率/起充/体验金/可用分组/模型数），确认无误后点下方提交"
+          : "⚡ 已读取公开页资料（若想一并读取新号赠送体验金、可用分组与实际模型数，请先用免费号登录再点一次）";
+        setWorkspaceNotice(notice);
+        setTimeout(() => setWorkspaceNotice((cur) => (cur === notice ? null : cur)), 6500);
       }
     };
 
@@ -2472,17 +2517,51 @@ export function MiniBrowserModal() {
                 {sideTab === "intel" && (
                   <>
                     <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5 dark:border-slate-800 dark:bg-slate-950/50">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
                           收集本站真实资料（除钱包敏感信息）
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setCaptureOpen(true)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
-                        >
-                          <Camera className="h-3 w-3" /> 截脱敏图
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={inspectBusy || !activeTab}
+                            onClick={() => {
+                              if (!activeTab) return;
+                              const targetOrigin = `https://${activeTab.domain}`;
+                              setInspectBusy(true);
+                              setIntelErr(null);
+                              window.postMessage(
+                                {
+                                  type: "RELAYPRICE_SESSION_INSPECT_REQUEST",
+                                  targetOrigin,
+                                  domain: activeTab.domain,
+                                },
+                                window.location.origin,
+                              );
+                              setTimeout(() => {
+                                setInspectBusy((busy) => {
+                                  if (busy) {
+                                    setWorkspaceNotice(
+                                      "未收到伴侣 v1.3.0 响应：请确认已安装/升级伴侣扩展至 v1.3.0 并刷新本页",
+                                    );
+                                  }
+                                  return false;
+                                });
+                              }, 5500);
+                            }}
+                            title="0元免费账号登录后一键读取实时汇率、起充、赠送体验金、新号可用分组与实际可用模型数（不上传密码/Key/Cookie）"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <Zap className="h-3 w-3" /> {inspectBusy ? "读取中…" : "免充值读本号"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCaptureOpen(true)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
+                          >
+                            <Camera className="h-3 w-3" /> 截脱敏图
+                          </button>
+                        </div>
                       </div>
 
                       {attachedShot && (

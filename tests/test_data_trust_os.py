@@ -415,6 +415,57 @@ class EnrichRateAndTopupTests(unittest.TestCase):
         )
         self.assertEqual(fx_conflict["rate_flag"], "USD_FX_CONFLICT")
 
+        # Anti-scam warning ("警惕1元1美金充值") MUST NOT act as 1:1 proof!
+        warn_only = ERT.disambiguate_station_facts(
+            "warn.example",
+            status={"price": 1.0, "usd_exchange_rate": 7.0, "quota_display_type": "USD"},
+            enrichment={"notice_excerpt": "请大家仔细鉴别，警惕1元1美金充值但是后台暗改计费！"},
+            now_iso=now,
+        )
+        self.assertEqual(warn_only["rate_flag"], "USD_FX_CONFLICT")
+
+        # Stripe factory default stripe_unit_price=1.0 on USD/FX>=5 station MUST NOT self-corroborate
+        stripe_usd_def = ERT.disambiguate_station_facts(
+            "stripe1.example",
+            status={"price": 1.0, "usd_exchange_rate": 7.0, "stripe_unit_price": 1.0, "quota_display_type": "USD"},
+            now_iso=now,
+        )
+        self.assertEqual(stripe_usd_def["rate_flag"], "USD_FX_CONFLICT")
+
+        # Explicit station disclosure matching raw_price resolves USD_FX_CONFLICT -> L-B MULTI_SOURCE
+        # including parenthetical official FX gloss ("官方1.4折（1美金≈7.3元）")!
+        yimakeji = ERT.disambiguate_station_facts(
+            "reelxai.example",
+            status={"price": 1.0, "usd_exchange_rate": 7.3, "quota_display_type": "USD"},
+            enrichment={"notice_excerpt": "透明计价：充值比例1元兑换1美金，其他与官方一致。该模型价格为官方1.4折（1美金≈7.3元）"},
+            now_iso=now,
+        )
+        self.assertEqual(yimakeji["rate_flag"], "MULTI_SOURCE")
+        self.assertEqual(yimakeji["rate_grade"], "L-B")
+        self.assertEqual(yimakeji["rate_cny"], 1.0)
+        self.assertEqual(yimakeji["conflict_status"], "clean")
+
+        neko = ERT.disambiguate_station_facts(
+            "neko.example",
+            status={"price": 2.0, "usd_exchange_rate": 7.1, "quota_display_type": "USD"},
+            enrichment={"about_excerpt": "当前价格：2 RMB / USD credit"},
+            now_iso=now,
+        )
+        self.assertEqual(neko["rate_flag"], "MULTI_SOURCE")
+        self.assertEqual(neko["rate_cny"], 2.0)
+
+        aigcbest = ERT.disambiguate_station_facts(
+            "aigcbest.example",
+            status={"price": 1.5, "usd_exchange_rate": 7.0, "quota_display_type": "USD"},
+            enrichment={
+                "notice_excerpt": "请大家仔细鉴别，警惕1元1美金充值但是后台暗改计费！",
+                "home_excerpt": "本站当前兑换比例为 1.5 元 RMB 兑换 1 刀额度",
+            },
+            now_iso=now,
+        )
+        self.assertEqual(aigcbest["rate_flag"], "MULTI_SOURCE")
+        self.assertEqual(aigcbest["rate_cny"], 1.5)
+
         # Untouched default 7.3 + CNY display alone MUST NOT self-corroborate into L-B MULTI_SOURCE!
         solo_cny_73 = ERT.disambiguate_station_facts(
             "cny73solo.example",

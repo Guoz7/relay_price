@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-10T16:29:36Z",
+  "generated_at": "2026-12-10T16:54:33Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -19,21 +19,21 @@
       "t0_hit": 150
     },
     "gate3_rate_verified_coverage_t01": {
-      "value": 26.4,
+      "value": 27.8,
       "unit": "%",
       "target": ">= 60%",
       "status": "warn",
-      "numerator": 264,
+      "numerator": 278,
       "denominator": 1000,
-      "t0_pct": 32.67,
-      "t0_hit": 49
+      "t0_pct": 37.33,
+      "t0_hit": 56
     },
     "gate6_topup_known_coverage_t01": {
-      "value": 4.9,
+      "value": 5.4,
       "unit": "%",
       "target": ">= 40%",
-      "status": "breach",
-      "numerator": 49,
+      "status": "warn",
+      "numerator": 54,
       "denominator": 1000,
       "t0_pct": 6.67,
       "t0_hit": 10
@@ -49,11 +49,11 @@
       "window_hours": 72.0
     },
     "rate_conflict_pct": {
-      "value": 18.5,
+      "value": 16.3,
       "unit": "%",
       "target": "<= 10%",
       "status": "warn",
-      "numerator": 185,
+      "numerator": 163,
       "denominator": 1000
     },
     "verified_pool_count": {

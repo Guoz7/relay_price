@@ -9,13 +9,14 @@
   if (window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__) return;
   window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__ = true;
 
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
   const CAPABILITIES = [
     "iframe_unblock",
     "redirect_unblock",
     "managed_popup",
     "local_autofill",
     "key_capture",
+    "session_inspect",
   ];
 
   function postToPage(payload) {
@@ -141,6 +142,39 @@
             reason: res && typeof res.reason === "string" ? res.reason : "unknown",
           });
         });
+      } catch {
+        // Extension context invalidated after reload
+      }
+      return;
+    }
+
+    if (msg.type === "RELAYPRICE_SESSION_INSPECT_REQUEST") {
+      const targetOrigin = normalizeTargetOrigin(msg.targetOrigin);
+      if (!targetOrigin) return;
+      const domain = sanitizeDomain(msg.domain);
+      try {
+        chrome.runtime.sendMessage(
+          { type: "RELAYPRICE_SESSION_INSPECT_REQUEST", targetOrigin, domain },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              postToPage({
+                type: "RELAYPRICE_SESSION_INSPECT_RESULT",
+                targetOrigin,
+                domain,
+                ok: false,
+                loggedIn: false,
+                reason: "extension_disconnected",
+              });
+              return;
+            }
+            postToPage({
+              type: "RELAYPRICE_SESSION_INSPECT_RESULT",
+              targetOrigin,
+              domain,
+              ...(res && typeof res === "object" ? res : { ok: false, loggedIn: false, reason: "unknown" }),
+            });
+          }
+        );
       } catch {
         // Extension context invalidated after reload
       }

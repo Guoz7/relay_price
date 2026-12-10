@@ -53,6 +53,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import channel_tags as CT  # noqa: E402
+import enrich_rate_and_topup as ERT  # noqa: E402
 import pricing as P  # noqa: E402
 
 DATA_DIR = ROOT / "data"
@@ -164,18 +165,7 @@ def parse_min_topup(status: dict | None, text_blobs: list[str]) -> float | None:
 
 
 def extract_rate_from_text(text: str) -> float | None:
-    if not text:
-        return None
-    for pat in CNY_RATE_PATTERNS:
-        m = pat.search(text)
-        if m:
-            try:
-                val = float(m.group(1))
-                if 0.05 <= val <= 15.0:
-                    return round(val, 3)
-            except (TypeError, ValueError):
-                pass
-    return None
+    return ERT.extract_rate_from_text(text)
 
 
 def classify_rate(
@@ -217,9 +207,12 @@ def classify_rate(
                 raw_fx = None
             qdt = str(raw_status.get("quota_display_type") or "").strip().upper()
             if 0 < raw_pf <= 3.0 and raw_fx is not None and raw_fx >= 5.0 and qdt in ("USD", ""):
-                # Match ONLY the station's own name/notice (NEVER our auto-generated topup_note!)
+                # Match ONLY the station's own name/notice/about/home (NEVER our auto-generated topup_note!)
                 blob = f"{site_name} {raw_status.get('system_name') or ''} {notice_text}"
-                if not RMB_1TO1_PROOF_RE.search(blob):
+                has_1to1 = ERT.has_explicit_1to1_proof(blob) and abs(raw_pf - 1.0) <= 0.08
+                ext_own = ERT.extract_rate_from_text(notice_text)
+                has_match_own = ext_own is not None and abs(ext_own - raw_pf) / max(raw_pf, 0.05) <= 0.08
+                if not has_1to1 and not has_match_own:
                     return "USD_FX_CONFLICT", round(raw_fx, 2), None
 
     extracted_notice = extract_rate_from_text(notice_text)
@@ -964,7 +957,14 @@ def main() -> None:
         pay_raw = biz.get("pay_methods") if isinstance(biz.get("pay_methods"), list) else []
         pay_methods = [str(p).strip().lower() for p in pay_raw if p][:6]
 
-        notice_text = str(enr.get("notice_excerpt") or cts.get("notice_excerpt") or "")
+        own_text_parts = [
+            str(enr.get("notice_excerpt") or ""),
+            str(enr.get("about_excerpt") or ""),
+            str(enr.get("home_excerpt") or ""),
+            str(cts.get("notice_excerpt") or ""),
+            " ".join(raw_ann_texts.get(dom) or []),
+        ]
+        notice_text = " ".join(p.strip() for p in own_text_parts if p and p.strip())
         topup_note = str(sm.get("topup_note") or "")
         rtf = rate_topup_facts_map.get(dom)
         rtf_dict = rtf if isinstance(rtf, dict) else {}
@@ -1002,27 +1002,36 @@ def main() -> None:
             st_slim,
             str(enr.get("site_name") or ""),
         )
-        # Adopt L-B MULTI_SOURCE disambiguated rate ONLY for AMBIGUOUS_73 or NULL_RATE
-        # (never override VERIFIED or USD_FX_CONFLICT or pending_arbitration!)
-        if rate_flag in ("AMBIGUOUS_73", "NULL_RATE") and rtf_dict:
+        # Adopt disambiguated L-A/L-B MULTI_SOURCE (and LIKELY_TRUE_USD for AMBIGUOUS_73)
+        # from rate-topup-facts.json (never override VERIFIED, USD_FX_CONFLICT, or pending_arbitration!)
+        if rate_flag in ("CLAIMED", "AMBIGUOUS_73", "NULL_RATE", "SUSPECTED_DEFAULT_73") and rtf_dict:
             rtf_flag = str(rtf_dict.get("rate_flag") or "").upper()
             rtf_grade = str(rtf_dict.get("rate_grade") or "").upper()
             rtf_conflict = str(rtf_dict.get("conflict_status") or "clean").lower()
             rtf_rate = rtf_dict.get("rate_cny")
-            if (
-                rtf_flag == "MULTI_SOURCE"
-                and rtf_grade in ("L-A", "L-B")
-                and rtf_conflict != "pending_arbitration"
-                and rtf_rate is not None
-            ):
-                try:
-                    rf_val = float(rtf_rate)
-                    if 0.05 <= rf_val <= 20.0:
-                        rate_flag = "MULTI_SOURCE"
-                        rate_extracted = round(rf_val, 3)
-                        stats["rate_facts_adopted"] += 1
-                except (TypeError, ValueError):
-                    pass
+            if rtf_conflict != "pending_arbitration":
+                if (
+                    rtf_flag == "MULTI_SOURCE"
+                    and rtf_grade in ("L-A", "L-B")
+                    and rtf_rate is not None
+                    and rate_flag != "MULTI_SOURCE"
+                ):
+                    try:
+                        rf_val = float(rtf_rate)
+                        if 0.05 <= rf_val <= 20.0:
+                            rate_flag = "MULTI_SOURCE"
+                            rate_extracted = round(rf_val, 3)
+                            stats["rate_facts_adopted"] += 1
+                    except (TypeError, ValueError):
+                        pass
+                elif rate_flag == "AMBIGUOUS_73" and rtf_flag == "LIKELY_TRUE_USD":
+                    rate_flag = "LIKELY_TRUE_USD"
+                    if rtf_rate is not None:
+                        try:
+                            rate_extracted = round(float(rtf_rate), 3)
+                        except (TypeError, ValueError):
+                            pass
+                    stats["rate_facts_adopted"] += 1
         if corrected_topup_cny is not None:
             stats["rix_fx_corrected"] += 1
         if rate_flag == "USD_FX_CONFLICT":
@@ -1053,8 +1062,17 @@ def main() -> None:
             stats["support_none"] += 1
 
         status_page_url = str(sp.get("url"))[:120] if isinstance(sp, dict) and sp.get("url") else None
-        enriched_at = str(enr.get("enriched_at") or cts.get("last_seen") or "")[:19] or None
         fetched_at = raw_fetched_at.get(dom) or (str(sm.get("fetched_at") or "")[:19] or None)
+        obs_ts = [
+            ts
+            for ts in (
+                str(enr.get("enriched_at") or "")[:19],
+                str(cts.get("last_seen") or "")[:19],
+                str(fetched_at or "")[:19],
+            )
+            if len(ts) >= 10
+        ]
+        enriched_at = max(obs_ts) if obs_ts else None
 
         # Schema 3 fields (indices 15..21)
         channel_mask = raw_channel_mask.get(dom, 0)

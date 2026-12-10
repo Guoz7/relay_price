@@ -186,6 +186,10 @@ function PassportAwarePriceCell({
   }
 
   const rateGrade = passport.rateGrade;
+  const isRateExpiredConfirmed =
+    rateGrade === "L-D" &&
+    (passport.rateFlag === "VERIFIED" || passport.rateFlag === "MULTI_SOURCE");
+  const isRateStrictlyHidden = rateGrade === "L-D" && !isRateExpiredConfirmed;
   const isPerCall =
     row.quote.kind === "call" ||
     (row.quote.callCny != null && row.quote.monthlyCny == null && row.quote.inputCny == null);
@@ -213,7 +217,7 @@ function PassportAwarePriceCell({
     </button>
   ) : null;
 
-  if (rateGrade === "L-D") {
+  if (isRateStrictlyHidden) {
     return (
       <div className="tnum" title={RATE_LD_TOOLTIP}>
         <div className="flex items-center gap-1.5 whitespace-nowrap">
@@ -260,12 +264,19 @@ function PassportAwarePriceCell({
             tip: RATE_LB_TOOLTIP,
             topupCls: "bg-blue-50/90 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70",
           }
-        : {
-            prefix: "~",
-            priceCls: "text-slate-500 dark:text-slate-400",
-            tip: RATE_LC_TOOLTIP,
-            topupCls: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
-          };
+        : isRateExpiredConfirmed
+          ? {
+              prefix: "≈",
+              priceCls: "text-slate-600 dark:text-slate-300",
+              tip: "已多源交叉确认汇率，距上次复核已超保鲜期，建议进充值页顺手复验",
+              topupCls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70",
+            }
+          : {
+              prefix: "~",
+              priceCls: "text-slate-500 dark:text-slate-400",
+              tip: RATE_LC_TOOLTIP,
+              topupCls: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
+            };
 
   const hasTopup = row.topupPrice != null && Number.isFinite(row.topupPrice) && row.topupPrice > 0;
   const effectiveZone = row.quote.priceZone;
@@ -3589,7 +3600,10 @@ export function MarketPage({
 
                           {/* Col 4: Direct Input / Output / Cache (¥/1M tokens) */}
                           <td className={`hidden lg:table-cell ${cellPy} px-2.5 whitespace-nowrap align-middle tnum`}>
-                            {row.passport?.rateGrade === "L-D" && !isRowFreeQuote(row, pmode) ? (
+                            {row.passport?.rateGrade === "L-D" &&
+                            row.passport?.rateFlag !== "VERIFIED" &&
+                            row.passport?.rateFlag !== "MULTI_SOURCE" &&
+                            !isRowFreeQuote(row, pmode) ? (
                               <div title={RATE_LD_TOOLTIP}>
                                 <div className="flex items-center gap-1.5 font-mono text-[12px] leading-[17px] text-slate-400 dark:text-slate-500">
                                   <span>—</span>
@@ -4049,7 +4063,10 @@ export function MarketPage({
 
                               {!isPerCall && (
                                 <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 border-t border-slate-200/60 pt-1 font-mono text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                                  {row.passport?.rateGrade === "L-D" && !isRowFreeQuote(row, pmode) ? (
+                                  {row.passport?.rateGrade === "L-D" &&
+                                  row.passport?.rateFlag !== "VERIFIED" &&
+                                  row.passport?.rateFlag !== "MULTI_SOURCE" &&
+                                  !isRowFreeQuote(row, pmode) ? (
                                     <span
                                       className="font-sans text-[10.5px] text-slate-400 dark:text-slate-500"
                                       title={RATE_LD_TOOLTIP}

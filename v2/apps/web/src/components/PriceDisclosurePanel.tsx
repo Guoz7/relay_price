@@ -124,7 +124,9 @@ export function PriceDisclosurePanel({
   const rateGate = passport?.gates?.find((g) => g.key === "rate");
   const isRateGuarded = Boolean(
     passport &&
-      (passport.rateGrade === "L-D" ||
+      ((passport.rateGrade === "L-D" &&
+        passport.rateFlag !== "VERIFIED" &&
+        passport.rateFlag !== "MULTI_SOURCE") ||
         passport.rateFlag === "USD_FX_CONFLICT" ||
         passport.rateFlag === "SUSPECTED_DEFAULT_73" ||
         passport.rateFlag === "NULL_RATE"),

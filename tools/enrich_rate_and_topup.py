@@ -133,16 +133,22 @@ MIN_TOPUP_USD_PATTERNS: tuple[re.Pattern[str], ...] = (
 # Tightened Bilingual Rate Extraction Regexes
 # ============================================================================
 
+# Negative-context guard: reject warning/anti-scam phrases like "警惕1元1美金充值" or "并非1:1"
+_RATE_NEG_PREFIX_RE = re.compile(
+    r"(?:警惕|谨防|小心|切勿|勿信|不要相信|不要轻信|并非|不是|假冒|仿冒|严防|切忌|避免|杜绝)[^。！？!\n]{0,12}$",
+    re.I,
+)
+
 RMB_1TO1_PROOF_RE = re.compile(
     r"(?:"
-    r"1\s*[元块]\s*[=＝/]\s*1\s*(?:美元|美金|刀|美刀|\$|USD)"
-    r"|1\s*(?:美元|美金|刀|美刀|\$|USD)\s*[=＝/]\s*1\s*[元块]"
+    r"1\s*(?:元|块|r|rmb|cny|￥|¥)(?:\s*(?:rmb|cny|人民币))?\s*(?:[=＝/:：]|兑(?:换)?|换|充(?:值)?|抵)\s*1\s*(?:美元|美金|美刀|刀|\$|USD)"
+    r"|1\s*(?:美元|美金|美刀|刀|\$|USD)\s*(?:[=＝/:：]|兑(?:换)?|换)\s*1\s*(?:元|块|r|rmb|cny|￥|¥)"
     r"|1\s*[:：]\s*1\s*(?:人民币|RMB|CNY|充值|兑换)"
     r"|(?:人民币|RMB|CNY)\s*1\s*[:：]\s*1"
-    r"|一元一刀|1元1刀|1块1刀|一块一刀"
+    r"|一元一刀|1元一刀|1元1刀|1块1刀|一块一刀|1块一刀"
     r"|一元(?:模型|中转|API|站)"
-    r"|[¥￥]\s*1(?:\.0+)?\s*[=＝/]\s*\$\s*1(?:\.0+)?\b"
-    r"|\$\s*1(?:\.0+)?\s*[=＝/]\s*[¥￥]\s*1(?:\.0+)?\b"
+    r"|[¥￥]\s*1(?:\.0+)?\s*[=＝/:：]\s*\$\s*1(?:\.0+)?\b"
+    r"|\$\s*1(?:\.0+)?\s*[=＝/:：]\s*[¥￥]\s*1(?:\.0+)?\b"
     r")",
     re.I,
 )
@@ -151,22 +157,22 @@ RMB_1TO1_PROOF_RE = re.compile(
 CNY_PER_USD_PATTERNS: tuple[re.Pattern[str], ...] = (
     # 1刀=2元, 1美元 = 1.5元, $1 = ¥3.5, 1 USD ≈ 7.2 CNY
     re.compile(
-        r"(?<![0-9.])1\s*(?:美元|美金|刀|美刀|USD|\$)\s*[=＝≈约:：]\s*[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|CNY|RMB)?\b",
+        r"(?<![0-9.])1\s*(?:美元|美金|美刀|刀|USD|\$)\s*(?:[=＝≈约:：]|仅需|只需)\s*[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|CNY|RMB|r)?\b",
         re.I,
     ),
     # $1 = ¥2.5 / $1=2元
     re.compile(
-        r"\$\s*1(?:\.0+)?\s*[=＝≈约]\s*(?:[¥￥]\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|CNY|RMB))",
+        r"\$\s*1(?:\.0+)?\s*[=＝≈约:：]\s*(?:[¥￥]\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|CNY|RMB))",
         re.I,
     ),
-    # 2元/刀, 1.5元=1刀, 7.2人民币/美元, 3块/美元
+    # 2元/刀, 1.5元=1刀, 1.2元兑换1美金, 1.5 元 RMB 兑换 1 刀, 2 RMB / USD, 仅需 0.5 元 即可充值 1 美元
     re.compile(
-        r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|RMB|CNY)\s*[=＝/每]\s*1?\s*(?:美元|美金|刀|美刀|USD|\$)",
+        r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|RMB|CNY|r)(?:\s*(?:RMB|CNY|人民币))?\s*(?:[=＝/每:：]|兑(?:换)?|即可(?:充值|兑换)|换)\s*1?\s*(?:美元|美金|美刀|刀|USD|\$)",
         re.I,
     ),
-    # ¥2.5 = $1, ¥1.5/1$
+    # ¥2.5 = $1, ¥ 0.6 = $ 1, ¥1.5/1$
     re.compile(
-        r"[¥￥]\s*([0-9]+(?:\.[0-9]+)?)\s*[=＝/]\s*(?:\$\s*1(?:\.0+)?|1\s*\$)\b",
+        r"[¥￥]\s*([0-9]+(?:\.[0-9]+)?)\s*[=＝/:：]\s*(?:\$\s*1(?:\.0+)?|1\s*(?:\$|美元|美金|刀|USD))\b",
         re.I,
     ),
     # 充值汇率 1.5, 站内汇率：2, 汇率=7.2 (guard against percentages/dates)
@@ -176,13 +182,19 @@ CNY_PER_USD_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 
-# Explicit N CNY = M USD (e.g. 10元=5刀 -> 2.0 CNY/USD; 1元=2刀 -> 0.5 CNY/USD)
+# Explicit N CNY = M USD (e.g. 10元=5刀 -> 2.0 CNY/USD; 1元=5刀 -> 0.2; 1￥:10$ -> 0.1; ¥1=$5 -> 0.2; 1 RMB = 2 USD -> 0.5)
 CNY_EQ_USD_PAIR_RE = re.compile(
-    r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|RMB|CNY)\s*[=＝]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|刀|美刀|USD|\$)",
+    r"(?:"
+    r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|RMB|CNY|r|￥|¥)(?:\s*(?:RMB|CNY|人民币))?\s*(?:[=＝:：]|兑(?:换)?|换)\s*(?:\$\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|美刀|刀|USD|\$)"
+    r"|[¥￥]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[=＝:：]|兑(?:换)?)\s*\$\s*([0-9]+(?:\.[0-9]+)?)"
+    r")",
     re.I,
 )
 USD_EQ_CNY_PAIR_RE = re.compile(
-    r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|刀|美刀|USD|\$)\s*[=＝]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|RMB|CNY)",
+    r"(?:"
+    r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|美刀|刀|USD|\$)\s*(?:[=＝:：]|兑(?:换)?|换)\s*[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|RMB|CNY|人民币)"
+    r"|\$\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[=＝:：]|兑(?:换)?)\s*[¥￥]\s*([0-9]+(?:\.[0-9]+)?)"
+    r")",
     re.I,
 )
 
@@ -401,36 +413,80 @@ def extract_min_topup_candidates(
     return facts
 
 
+def _is_negated_match(text: str, start: int) -> bool:
+    prefix = text[max(0, start - 20) : start]
+    return bool(_RATE_NEG_PREFIX_RE.search(prefix))
+
+
+def has_explicit_1to1_proof(text: str) -> bool:
+    """True only when text explicitly confirms 1:1 RMB/USD outside negative warnings."""
+    if not text or not isinstance(text, str):
+        return False
+    for m in RMB_1TO1_PROOF_RE.finditer(text):
+        if not _is_negated_match(text, m.start()):
+            return True
+    return False
+
+
 def extract_rate_from_text(text: str) -> float | None:
-    """Extract explicit CNY-per-USD-quota recharge rate from station text."""
+    """Extract explicit CNY-per-USD-quota recharge rate from station text (with negative-context & gloss guards)."""
     if not text or not isinstance(text, str):
         return None
-    if RMB_1TO1_PROOF_RE.search(text):
-        return 1.0
+    candidates: list[tuple[int, int, float]] = []  # (priority_rank, start_pos, rate)
+
+    def _is_official_fx_gloss(start: int, matched_str: str, val: float) -> bool:
+        # Ignore parenthetical official FX explanations like "官方1.4折（1美金≈7.3元）"
+        if 6.8 <= val <= 7.5:
+            before = text[max(0, start - 24) : start]
+            if ("≈" in matched_str or "约" in matched_str) and any(
+                k in before for k in ("(", "（", "官方", "官网", "折")
+            ):
+                return True
+        return False
+
+    for m in RMB_1TO1_PROOF_RE.finditer(text):
+        if not _is_negated_match(text, m.start()):
+            candidates.append((0, m.start(), 1.0))
+
     for pat in CNY_PER_USD_PATTERNS:
-        m = pat.search(text)
-        if m:
+        for m in pat.finditer(text):
+            if _is_negated_match(text, m.start()):
+                continue
             num_str = next((g for g in m.groups() if g is not None), None)
             val = _to_float(num_str)
             if val is not None and 0.05 <= val <= 15.0:
-                return round(val, 3)
-    m_pair = CNY_EQ_USD_PAIR_RE.search(text)
-    if m_pair:
-        cny = _to_float(m_pair.group(1))
-        usd = _to_float(m_pair.group(2))
+                prio = 2 if _is_official_fx_gloss(m.start(), m.group(0), val) else 1
+                candidates.append((prio, m.start(), round(val, 3)))
+
+    for m_pair in CNY_EQ_USD_PAIR_RE.finditer(text):
+        if _is_negated_match(text, m_pair.start()):
+            continue
+        cny = _to_float(m_pair.group(1) or m_pair.group(3))
+        usd = _to_float(m_pair.group(2) or m_pair.group(4))
         if cny and usd and usd > 0:
             rate = cny / usd
             if 0.05 <= rate <= 15.0:
-                return round(rate, 3)
-    m_rev = USD_EQ_CNY_PAIR_RE.search(text)
-    if m_rev:
-        usd = _to_float(m_rev.group(1))
-        cny = _to_float(m_rev.group(2))
+                prio = 2 if _is_official_fx_gloss(m_pair.start(), m_pair.group(0), rate) else 1
+                candidates.append((prio, m_pair.start(), round(rate, 3)))
+
+    for m_rev in USD_EQ_CNY_PAIR_RE.finditer(text):
+        if _is_negated_match(text, m_rev.start()):
+            continue
+        usd = _to_float(m_rev.group(1) or m_rev.group(3))
+        cny = _to_float(m_rev.group(2) or m_rev.group(4))
         if cny and usd and usd > 0:
             rate = cny / usd
             if 0.05 <= rate <= 15.0:
-                return round(rate, 3)
-    return None
+                prio = 2 if _is_official_fx_gloss(m_rev.start(), m_rev.group(0), rate) else 1
+                candidates.append((prio, m_rev.start(), round(rate, 3)))
+
+    if not candidates:
+        return None
+    # Prefer non-gloss explicit rate statements; break ties by earliest appearance in text
+    non_gloss = [c for c in candidates if c[0] < 2]
+    pool = non_gloss if non_gloss else candidates
+    pool.sort(key=lambda c: (c[1], c[0]))
+    return pool[0][2]
 
 
 def analyze_anchor_pricing_for_73(pricing: dict[str, Any] | None) -> dict[str, Any]:
@@ -597,11 +653,20 @@ def disambiguate_station_facts(
     raw_sym = str(st.get("custom_currency_symbol") or "").strip()
     qdt = str(st.get("quota_display_type") or "").strip().upper()
     stripe_up = _to_float(st.get("stripe_unit_price"))
+    # Guard against BOTH New API factory defaults: 8.0 (legacy default) AND 1.0 on USD/FX>=5 stations ($1/unit Stripe default)
+    stripe_is_usd_unit_default = (
+        stripe_up is not None
+        and abs(stripe_up - 1.0) <= 1e-6
+        and qdt in ("USD", "")
+        and raw_fx is not None
+        and raw_fx >= 5.0
+    )
     stripe_custom = (
         stripe_up
         if (
             stripe_up is not None
             and P.PRICE_MIN_PLAUSIBLE <= stripe_up <= P.PRICE_MAX_PLAUSIBLE
+            and not stripe_is_usd_unit_default
             and (st.get("enable_stripe_topup") is True or abs(stripe_up - FACTORY_STRIPE_UNIT_PRICE) > 1e-6)
         )
         else None
@@ -609,7 +674,7 @@ def disambiguate_station_facts(
 
     own_text_joined = " ".join(t for _, t in text_sources)
     site_name = str(enr.get("site_name") or st.get("system_name") or "")
-    has_1to1_proof = bool(RMB_1TO1_PROOF_RE.search(f"{site_name} {own_text_joined}"))
+    has_1to1_proof = has_explicit_1to1_proof(f"{site_name} {own_text_joined}")
 
     # Extract explicit rates per independent text source
     text_rate_hits: list[tuple[str, float]] = []
@@ -617,6 +682,11 @@ def disambiguate_station_facts(
         r_txt = extract_rate_from_text(blob)
         if r_txt is not None:
             text_rate_hits.append((src_name, r_txt))
+
+    has_matching_text_proof = (
+        raw_price is not None
+        and any(abs(r_txt - raw_price) / max(raw_price, 0.05) <= 0.08 for _, r_txt in text_rate_hits)
+    )
 
     # Case 1: Verified ground truth (L-A)
     if dom in SS.SELF_VERIFIED_DOMAINS or bool(st.get("verified_topup_cny")):
@@ -655,7 +725,7 @@ def disambiguate_station_facts(
             )
             rate_flag = "MULTI_SOURCE"
 
-    # Case 3: USD_FX_CONFLICT guard (never mask without explicit 1:1 proof!)
+    # Case 3: USD_FX_CONFLICT guard (never mask without explicit 1:1 proof or station text explicitly confirming raw_price!)
     if (
         rate_fact is None
         and raw_price is not None
@@ -663,7 +733,8 @@ def disambiguate_station_facts(
         and raw_fx is not None
         and raw_fx >= 5.0
         and qdt in ("USD", "")
-        and not has_1to1_proof
+        and not (has_1to1_proof and abs(raw_price - 1.0) <= 0.08)
+        and not has_matching_text_proof
     ):
         rate_fact = SS.arbitrate_fact(
             None,

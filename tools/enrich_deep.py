@@ -139,6 +139,13 @@ def enrich_one(dom: str, origin: str, system: str, ua: str, timeout: float) -> d
             out["about_excerpt"] = about_txt
             combined_txt.append(about_txt)
 
+        h_doc = _fetch_json_body(f"{origin}/api/home_page_content", ua, timeout)
+        home_raw = h_doc.get("data") if isinstance(h_doc, dict) else None
+        home_txt = _clean_text(home_raw, 720)
+        if home_txt and home_txt not in (notice_txt, about_txt):
+            out["home_excerpt"] = home_txt
+            combined_txt.append(home_txt)
+
     tags = _extract_tags(" ".join(combined_txt))
     if tags:
         out["policy_tags"] = tags
@@ -154,6 +161,7 @@ def main() -> None:
     ap.add_argument("--deadline", type=float, default=240.0)
     ap.add_argument("--max-stations", type=int, default=3500)
     ap.add_argument("--refresh-days", type=float, default=5.0)
+    ap.add_argument("--domains-file", type=str, default="", help="Optional newline-separated target domains file (bypasses refresh-days cooldown)")
     args = ap.parse_args()
 
     cfg = R.load_config()
@@ -174,37 +182,53 @@ def main() -> None:
     # 1. Prioritize active priced stations in data/raw/*.json.gz (use endpoints.json to avoid slow gzip reads!)
     endpoints = _load_json(R.ENDPOINTS, {})
     st_doc = _load_json(R.STATE, {})
-    for f in sorted(R.RAW.glob("*.json.gz")):
-        dom = f.name[:-8]
-        prev = existing.get(dom)
-        if prev and prev.get("enriched_at"):
-            try:
-                dt = R.parse_dt(prev["enriched_at"])
-                if dt and (now_ts - dt.timestamp()) < cutoff_s:
+    if args.domains_file:
+        df_path = Path(args.domains_file)
+        if df_path.is_file():
+            seen_df: set[str] = set()
+            for raw_line in df_path.read_text(encoding="utf-8").splitlines():
+                dom = raw_line.strip().lower()
+                if not dom or dom.startswith("#") or dom in seen_df:
                     continue
-            except Exception:  # noqa: BLE001
-                pass
-        sv = st_doc.get(dom) if isinstance(st_doc, dict) and isinstance(st_doc.get(dom), dict) else {}
-        sys_name = str(sv.get("last_system") or "new-api")
-        pu = str(endpoints.get(dom) or f"https://{dom}/api/pricing")
-        sp = urllib.parse.urlsplit(pu)
-        origin = f"{sp.scheme}://{sp.netloc}" if sp.netloc else f"https://{dom}"
-        jobs.append((dom, origin, sys_name))
-
-    # 2. Also enrich Sub2API & New-API verified gateways in stations-state.json
-    seen_j = {j[0] for j in jobs}
-    if isinstance(st_doc, dict):
-        for dom, sv in st_doc.items():
-            if dom in seen_j or not isinstance(sv, dict) or not sv.get("last_gateway_ok"):
-                continue
-            sys_name = str(sv.get("last_system") or "")
-            if sys_name not in ("sub2api", "new-api"):
-                continue
+                seen_df.add(dom)
+                sv = st_doc.get(dom) if isinstance(st_doc, dict) and isinstance(st_doc.get(dom), dict) else {}
+                sys_name = str(sv.get("last_system") or "new-api")
+                pu = str(endpoints.get(dom) or f"https://{dom}/api/pricing")
+                sp = urllib.parse.urlsplit(pu)
+                origin = f"{sp.scheme}://{sp.netloc}" if sp.netloc else f"https://{dom}"
+                jobs.append((dom, origin, sys_name))
+    else:
+        for f in sorted(R.RAW.glob("*.json.gz")):
+            dom = f.name[:-8]
             prev = existing.get(dom)
             if prev and prev.get("enriched_at"):
-                continue
-            origin = str(sv.get("last_gateway_url") or f"https://{dom}").rstrip("/")
+                try:
+                    dt = R.parse_dt(prev["enriched_at"])
+                    if dt and (now_ts - dt.timestamp()) < cutoff_s:
+                        continue
+                except Exception:  # noqa: BLE001
+                    pass
+            sv = st_doc.get(dom) if isinstance(st_doc, dict) and isinstance(st_doc.get(dom), dict) else {}
+            sys_name = str(sv.get("last_system") or "new-api")
+            pu = str(endpoints.get(dom) or f"https://{dom}/api/pricing")
+            sp = urllib.parse.urlsplit(pu)
+            origin = f"{sp.scheme}://{sp.netloc}" if sp.netloc else f"https://{dom}"
             jobs.append((dom, origin, sys_name))
+
+        # 2. Also enrich Sub2API & New-API verified gateways in stations-state.json
+        seen_j = {j[0] for j in jobs}
+        if isinstance(st_doc, dict):
+            for dom, sv in st_doc.items():
+                if dom in seen_j or not isinstance(sv, dict) or not sv.get("last_gateway_ok"):
+                    continue
+                sys_name = str(sv.get("last_system") or "")
+                if sys_name not in ("sub2api", "new-api"):
+                    continue
+                prev = existing.get(dom)
+                if prev and prev.get("enriched_at"):
+                    continue
+                origin = str(sv.get("last_gateway_url") or f"https://{dom}").rstrip("/")
+                jobs.append((dom, origin, sys_name))
 
     if args.max_stations > 0:
         jobs = jobs[: args.max_stations]

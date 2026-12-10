@@ -855,6 +855,81 @@ async function routeAutofillRequest(relayTabId, msg) {
   };
 }
 
+async function routeSessionInspectRequest(relayTabId, msg) {
+  await ensureManagedPopupsLoaded();
+
+  const targetOrigin = normalizeHttpOrigin(msg.targetOrigin);
+  if (!targetOrigin) {
+    return { ok: false, loggedIn: false, reason: "invalid_target_origin" };
+  }
+
+  const targetHost = extractHostname(targetOrigin);
+  const reqDomain = sanitizeDomain(msg.domain) || sanitizeDomain(targetHost);
+
+  const candidates = [];
+
+  // 1. Prefer managed popup window belonging to relayTabId (where native logged-in cookies live!)
+  for (const [popupTabId, entry] of Array.from(managedPopupTabs.entries())) {
+    if (entry.relayTabId !== relayTabId) continue;
+    const popupTab = await getTabSafe(popupTabId);
+    if (!popupTab) {
+      managedPopupTabs.delete(popupTabId);
+      persistManagedPopups();
+      continue;
+    }
+    const popupUrl = typeof popupTab.url === "string" ? popupTab.url : "";
+    if (!popupUrl || isAllowedRelayPriceUrl(popupUrl)) continue;
+    const popupOrigin = normalizeHttpOrigin(popupUrl);
+    if (!popupOrigin) continue;
+
+    const popupHost = extractHostname(popupOrigin);
+    if (
+      popupOrigin === targetOrigin ||
+      (reqDomain && entry.domain === reqDomain) ||
+      isRelatedSiteHost(popupHost, targetHost) ||
+      (reqDomain && isRelatedSiteHost(popupHost, reqDomain))
+    ) {
+      candidates.push({ tabId: popupTabId, frameId: 0, origin: popupOrigin });
+    }
+  }
+
+  // 2. Also include matching subframes inside relayTabId
+  const frames = await getAllFramesSafe(relayTabId);
+  if (frames) {
+    for (const f of frames) {
+      if (!f || f.frameId === 0 || typeof f.url !== "string") continue;
+      if (isAllowedRelayPriceUrl(f.url)) continue;
+      const frameOrigin = normalizeHttpOrigin(f.url);
+      if (!frameOrigin) continue;
+      const frameHost = extractHostname(frameOrigin);
+      if (
+        frameOrigin === targetOrigin ||
+        isRelatedSiteHost(frameHost, targetHost) ||
+        (reqDomain && isRelatedSiteHost(frameHost, reqDomain))
+      ) {
+        candidates.push({ tabId: relayTabId, frameId: f.frameId, origin: frameOrigin });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { ok: false, loggedIn: false, reason: "no_matching_frame" };
+  }
+
+  let bestFallback = null;
+  for (const cand of candidates) {
+    const res = await sendMessageToFrame(cand.tabId, cand.frameId, {
+      type: "RELAYPRICE_DO_SESSION_INSPECT",
+      targetOrigin: cand.origin,
+    });
+    if (res && res.ok) {
+      if (res.loggedIn) return res;
+      if (!bestFallback) bestFallback = res;
+    }
+  }
+  return bestFallback || { ok: false, loggedIn: false, reason: "no_api_or_dom_clues" };
+}
+
 // ---------------------------------------------------------------------------
 // D. Lifecycle Listeners & Message Router
 // ---------------------------------------------------------------------------
@@ -989,6 +1064,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     routeAutofillRequest(tabId, msg)
       .then((result) => sendResponse(result))
       .catch(() => sendResponse({ ok: false, filledCount: 0, fields: [], reason: "routing_error" }));
+    return true;
+  }
+
+  // 4b. Zero-recharge free-account first-hand session inspect initiated by user click in RelayPrice
+  if (msg.type === "RELAYPRICE_SESSION_INSPECT_REQUEST") {
+    const tabId = sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : null;
+    const senderUrl = sender.url || (sender.tab && sender.tab.url) || "";
+    if (tabId === null || sender.frameId !== 0 || !isAllowedRelayPriceUrl(senderUrl)) {
+      sendResponse({ ok: false, loggedIn: false, reason: "unauthorized_sender" });
+      return false;
+    }
+
+    routeSessionInspectRequest(tabId, msg)
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ ok: false, loggedIn: false, reason: "routing_error" }));
     return true;
   }
 
