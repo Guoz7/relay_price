@@ -18,7 +18,7 @@ export const MAX_ADMIN_SHOT_BYTES = 460_800; // 450 KB hard cap
 export const MIN_ADMIN_SHOT_BYTES = 12;
 export const DAILY_KV_WRITE_QUOTA_LIMIT = 800;
 export const COVERAGE_DISCLAIMER =
-  "未登录公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照作为会员存档权益，仅供比较参考。";
+  "登录后免费查看公开页实拍留证存档：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照仅供比较参考。";
 
 const SHOT_OBJECT_KEY_RE = /^[a-z0-9._/-]+\.(webp|png|jpg|jpeg)$/;
 const KV_SHOT_ID_RE = /^shot_[a-f0-9]{12,32}$/;
@@ -61,6 +61,8 @@ export interface SiteShotItem {
 export interface SiteShotsResponse {
   ok: true;
   domain: string;
+  isMember: boolean;
+  /** @deprecated alias of `isMember` (always true for logged-in callers). */
   isSubscriber: boolean;
   r2Configured: boolean;
   storageReady: boolean;
@@ -728,13 +730,14 @@ shotsRoutes.get("/sites/:domain/shots", async (c) => {
   const storageReady = Boolean(bucket) || discovered.length > 0;
   const storageMode: ShotStorageMode = bucket ? "r2" : hasKv ? "kv" : hasAssets ? "assets" : "none";
 
-  const isSubscriber = shieldCtx.isSubscriber;
+  // Login is already enforced above: every logged-in user gets 15-minute private signed links for free.
+  const isMember = true;
   const shots: SiteShotItem[] = await Promise.all(
     discovered.map(async (item) => {
       const id = item.explicitId ?? (await sha256ShortId(item.idSeed));
       let signedUrl: string | null = null;
       let expiresInSec: number | undefined;
-      if (isSubscriber) {
+      if (isMember) {
         const sigToken = await signShotToken(username, item.tokenKey, c.env, SHOT_TOKEN_TTL_SEC, undefined, {
           source: item.tokenSource,
           mime: item.mime,
@@ -758,12 +761,14 @@ shotsRoutes.get("/sites/:domain/shots", async (c) => {
   );
 
   const totalAvailable = shots.length;
-  const lockedCount = isSubscriber ? 0 : totalAvailable;
+  const lockedCount = 0;
 
   const body: SiteShotsResponse = {
     ok: true,
     domain: maskDomain(dom),
-    isSubscriber,
+    isMember,
+    // Deprecated alias for older clients: always true for a logged-in caller.
+    isSubscriber: isMember,
     r2Configured,
     storageReady,
     storageMode,

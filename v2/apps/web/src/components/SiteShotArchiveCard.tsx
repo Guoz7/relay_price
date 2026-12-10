@@ -3,16 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Calendar,
   Camera,
-  Crown,
   Info,
-  Lock,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   X,
   ZoomIn,
 } from "lucide-react";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { ApiError, fetchSiteShots, type SiteShotItem } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
@@ -22,7 +19,7 @@ export interface SiteShotArchiveCardProps {
 }
 
 const DEFAULT_COVERAGE_DISCLAIMER =
-  "未登录公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页，快照作为会员存档权益，仅供比较参考。";
+  "公开页实拍：全站约 35%–42% 站点可展示公开价格页，其余站点因登录墙或人机盾仅显示入口页。快照登录后免费查看，仅供比较参考。";
 
 const KIND_LABELS: Record<SiteShotItem["kind"], string> = {
   pricing: "公开价格页实拍",
@@ -101,14 +98,14 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
         <span className="inline-flex items-center gap-1.5">
           <Camera className="h-3.5 w-3.5 text-slate-400" />
-          网页实拍快照存档：登录后可查看快照覆盖状态，{MEMBERSHIP_PLAN.price} 会员可查看历史实拍存档
+          网页实拍快照存档：免费登录后即可查看全部历史实拍（15 分钟私有签名短链）
         </span>
         <button
           type="button"
           onClick={() => appStore.openAuthGate("登录后查看站点网页实拍快照存档", "login")}
           className="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
         >
-          登录查看
+          免费登录查看
         </button>
       </div>
     );
@@ -133,14 +130,14 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
           <span className="inline-flex items-center gap-1.5">
             <Camera className="h-3.5 w-3.5 text-slate-400" />
-            网页实拍快照存档：登录后可查看快照覆盖状态与历史存档
+            网页实拍快照存档：免费登录后即可查看快照覆盖状态与历史存档
           </span>
           <button
             type="button"
             onClick={() => appStore.openAuthGate("登录后查看站点网页实拍快照存档", "login")}
             className="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
           >
-            登录查看
+            免费登录查看
           </button>
         </div>
       );
@@ -177,14 +174,14 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
           </span>
         </div>
         <span className="shrink-0 rounded-full bg-slate-200/70 px-2 py-0.5 text-[10.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-          会员存档
+          免费
         </span>
       </div>
     );
   }
 
   const coverageText = data.coverageDisclaimer || DEFAULT_COVERAGE_DISCLAIMER;
-  const isProUnlocked = data.isSubscriber && Boolean(activeShot?.signedUrl);
+  const hasSignedShot = Boolean(activeShot?.signedUrl);
   const currentImgFailed = Boolean(activeShot?.signedUrl && imgErrorUrl === activeShot.signedUrl);
 
   return (
@@ -198,7 +195,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                网页实拍快照存档（会员权益）
+                网页实拍快照存档
               </h3>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 共 {data.totalAvailable} 份存档
@@ -208,17 +205,10 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                   {SOURCE_LABELS[activeShot.source]}
                 </span>
               )}
-              {data.isSubscriber ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  <ShieldCheck className="h-3 w-3" />
-                  会员已解锁
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                  <Lock className="h-3 w-3" />
-                  会员可查看
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <ShieldCheck className="h-3 w-3" />
+                登录免费查看
+              </span>
             </div>
             {stationName && (
               <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-slate-400">
@@ -228,7 +218,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
           </div>
         </div>
 
-        {isProUnlocked && activeShot && (
+        {hasSignedShot && activeShot && (
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -257,64 +247,8 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
         <span>{coverageText}</span>
       </div>
 
-      {/* Free User Blurred Locked Preview + CTA */}
-      {!data.isSubscriber && activeShot && (
-        <div className="mt-3.5 overflow-hidden rounded-xl border border-amber-200/80 bg-slate-50 dark:border-amber-900/50 dark:bg-slate-950/70">
-          <div className="relative h-56 w-full overflow-hidden">
-            {/* Pure CSS/SVG placeholder backdrop under heavy blur — zero raw R2 keys or URLs */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 scale-105 bg-gradient-to-br from-slate-200 via-blue-50 to-slate-300 p-6 blur-md dark:from-slate-800 dark:via-slate-900 dark:to-slate-950"
-            >
-              <div className="mx-auto max-w-lg space-y-3 rounded-xl border border-white/60 bg-white/75 p-4 dark:border-slate-700/60 dark:bg-slate-800/75">
-                <div className="flex items-center justify-between">
-                  <div className="h-3.5 w-32 rounded bg-slate-300 dark:bg-slate-600" />
-                  <div className="h-3.5 w-16 rounded bg-blue-200 dark:bg-blue-800" />
-                </div>
-                <div className="space-y-2 pt-2">
-                  <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="h-3 w-5/6 rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="h-3 w-4/6 rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="h-3 w-3/4 rounded bg-slate-200 dark:bg-slate-700" />
-                </div>
-              </div>
-            </div>
-
-            <div className="relative z-10 flex h-full flex-col items-center justify-center bg-slate-950/45 px-4 text-center backdrop-blur-[2px]">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25">
-                <Lock className="h-5 w-5" />
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-white/90">
-                <span className="rounded-full bg-white/15 px-2 py-0.5 font-semibold">
-                  已归档 {data.lockedCount || data.totalAvailable} 张实拍快照
-                </span>
-                <span className="rounded-full bg-white/15 px-2 py-0.5">
-                  最近拍摄 {fmtShotDate(activeShot.capturedAt)}
-                </span>
-                <span className="rounded-full bg-white/15 px-2 py-0.5">
-                  {activeShot.loginWallDetected
-                    ? "公开入口页（该站价格页需登录）"
-                    : KIND_LABELS[activeShot.kind]}
-                </span>
-              </div>
-              <p className="mt-2 max-w-md text-[12px] text-white/85">
-                快照为会员存档权益，采用 15 分钟私有签名代理保护
-              </p>
-              <button
-                type="button"
-                onClick={() => appStore.openInquiryModal("subscription", "site_shot_archive")}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500"
-              >
-                <Crown className="h-3.5 w-3.5" />
-                开通会员（{MEMBERSHIP_PLAN.price}）查看最新实拍存档
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Member Signed Preview + Multi-day Switcher + Honest Login Wall Notice + Watermark */}
-      {data.isSubscriber && activeShot && (
+      {/* Signed Preview + Multi-day Switcher + Honest Login Wall Notice + Watermark */}
+      {activeShot && (
         <div className="mt-3.5 space-y-3">
           {/* Multi-day / Multi-shot Switcher */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -461,7 +395,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                   {activeShot.watermarkLabel}
                 </span>
                 <span className="rounded-md bg-slate-950/70 px-2 py-1 text-[11px] text-white/80">
-                  RelayPrice 会员存档权益 · 仅供比较参考
+                  RelayPrice 公开页实拍存档 · 仅供比较参考
                 </span>
               </div>
             </div>

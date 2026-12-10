@@ -22,6 +22,8 @@ export interface LiveRateOverride {
   verifiedBy: string;
   verifiedAt: string;
   note: string;
+  /** Intel id or voucher number backing an L-A rating (required for admin L-A edits). */
+  evidenceRef?: string;
 }
 
 export interface RateOverrideStore {
@@ -210,6 +212,9 @@ export async function loadLiveRateOverrides(env: Env): Promise<RateOverrideStore
           verifiedBy: typeof item.verifiedBy === "string" ? item.verifiedBy.slice(0, 40) : "admin",
           verifiedAt: typeof item.verifiedAt === "string" ? item.verifiedAt : new Date().toISOString(),
           note: typeof item.note === "string" ? item.note.slice(0, 200) : "",
+          ...(typeof item.evidenceRef === "string" && item.evidenceRef.trim()
+            ? { evidenceRef: item.evidenceRef.trim().slice(0, 120) }
+            : {}),
         };
       }
       const store: RateOverrideStore = {
@@ -240,6 +245,9 @@ export async function upsertLiveRateOverride(
     source: "admin_free_account" | "admin_panel" | "crowd_consensus";
     verifiedBy?: string;
     note?: string;
+    evidenceRef?: string | null;
+    /** Audit actor; defaults to 'consensus' for crowd_consensus, else the admin account. */
+    actor?: string;
   },
 ): Promise<{ ok: boolean; override?: LiveRateOverride; version: string }> {
   const kv = env.AUTH_KV;
@@ -284,6 +292,8 @@ export async function upsertLiveRateOverride(
     verifiedAt: nowIso,
     note: typeof input.note === "string" ? input.note.trim().slice(0, 200) : (prev?.note ?? ""),
   };
+  const evidenceRef = normalizeEvidenceRef(input.evidenceRef);
+  if (evidenceRef) nextEntry.evidenceRef = evidenceRef;
 
   const nextVersion = makeVersionTag(nowIso);
   const nextStore: RateOverrideStore = {
@@ -297,12 +307,26 @@ export async function upsertLiveRateOverride(
 
   await kv.put(KV_RATE_OVERRIDES_KEY, JSON.stringify(nextStore));
   memoStore = { store: nextStore, expiresAt: Date.now() + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+
+  await appendRateAudit(env, {
+    ts: nowIso,
+    actor: input.actor || (input.source === "crowd_consensus" ? "consensus" : ADMIN_AUDIT_ACTOR),
+    action: input.source === "crowd_consensus" ? "consensus_promote" : "admin_override",
+    domain: dom,
+    grade: nextEntry.grade,
+    rateFlag: nextEntry.grade === "L-A" ? "VERIFIED" : "MULTI_SOURCE",
+    rate: nextEntry.rateCny,
+    ...(prev ? { prevRate: prev.rateCny, prevGrade: prev.grade } : {}),
+    ...(evidenceRef ? { evidenceRef } : {}),
+    note: nextEntry.note,
+  });
   return { ok: true, override: nextEntry, version: nextVersion };
 }
 
 export async function deleteLiveRateOverride(
   env: Env,
   domain: string,
+  opts?: { actor?: string; note?: string; evidenceRef?: string | null },
 ): Promise<{ ok: boolean; removed: boolean; version: string }> {
   const kv = env.AUTH_KV;
   const dom = normalizeOverrideDomain(domain);
@@ -326,7 +350,172 @@ export async function deleteLiveRateOverride(
 
   await kv.put(KV_RATE_OVERRIDES_KEY, JSON.stringify(nextStore));
   memoStore = { store: nextStore, expiresAt: Date.now() + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+
+  const removedEntry = current.entries[dom]!;
+  const delEvidence = normalizeEvidenceRef(opts?.evidenceRef);
+  await appendRateAudit(env, {
+    ts: nowIso,
+    actor: opts?.actor || ADMIN_AUDIT_ACTOR,
+    action: "admin_delete",
+    domain: dom,
+    grade: null,
+    rateFlag: "REVOKED",
+    rate: null,
+    prevRate: removedEntry.rateCny,
+    prevGrade: removedEntry.grade,
+    ...(delEvidence ? { evidenceRef: delEvidence } : {}),
+    note: (opts?.note || "撤销实时汇率覆盖").slice(0, 200),
+  });
   return { ok: true, removed: true, version: nextVersion };
+}
+
+// ---------------------------------------------------------------------------
+// Append-only rate audit log: one independent KV key per record (never an array key).
+// ---------------------------------------------------------------------------
+
+export const KV_RATE_AUDIT_PREFIX = "rate:audit:v1:";
+export const ADMIN_AUDIT_ACTOR = "admin@agentied.work";
+const RATE_AUDIT_TTL_SEC = 400 * 24 * 60 * 60;
+const RATE_AUDIT_MAX_LIMIT = 200;
+const RATE_AUDIT_MAX_LIST_PAGES = 30;
+const RATE_AUDIT_PUBLIC_NOTE_MAX = 120;
+let lastAuditTs = "";
+
+export type RateAuditAction = "admin_override" | "admin_delete" | "consensus_promote";
+
+export interface RateAuditRecord {
+  id: string;
+  ts: string;
+  actor: string;
+  action: RateAuditAction;
+  domain: string;
+  grade: string | null;
+  rateFlag: string;
+  rate: number | null;
+  prevRate?: number | null;
+  prevGrade?: string | null;
+  evidenceRef?: string;
+  note: string;
+}
+
+export type RateAuditInput = Omit<RateAuditRecord, "id" | "ts"> & { ts?: string };
+
+/** Trimmed evidence reference (>=3 chars) or null when missing/too short. */
+export function normalizeEvidenceRef(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  return s.length >= 3 ? s.slice(0, 120) : null;
+}
+
+function randHex6(): string {
+  const buf = new Uint8Array(3);
+  crypto.getRandomValues(buf);
+  return Array.from(buf)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Appends one audit record under its own key. Never throws; returns null on failure. */
+export async function appendRateAudit(env: Env, rec: RateAuditInput): Promise<RateAuditRecord | null> {
+  try {
+    const kv = env.AUTH_KV;
+    if (!kv) return null;
+    let ts = rec.ts || new Date().toISOString();
+    // Keep near-simultaneous appends from one isolate strictly ordered (key suffix is random).
+    if (lastAuditTs) {
+      const lastMs = Date.parse(lastAuditTs);
+      const curMs = Date.parse(ts);
+      if (Number.isFinite(lastMs) && Number.isFinite(curMs) && curMs <= lastMs && lastMs - curMs <= 2000) {
+        ts = new Date(lastMs + 1).toISOString();
+      }
+    }
+    lastAuditTs = ts;
+    const id = `${ts}-${randHex6()}`;
+    // Explicit whitelist: never persist stray fields (screenshots, dataUrls, ...).
+    const full: RateAuditRecord = {
+      id,
+      ts,
+      actor: String(rec.actor ?? "system").slice(0, 80),
+      action: rec.action,
+      domain: String(rec.domain ?? "").slice(0, 253),
+      grade: rec.grade ?? null,
+      rateFlag: String(rec.rateFlag ?? ""),
+      rate: rec.rate ?? null,
+      ...(rec.prevRate !== undefined ? { prevRate: rec.prevRate } : {}),
+      ...(rec.prevGrade !== undefined ? { prevGrade: rec.prevGrade } : {}),
+      ...(rec.evidenceRef ? { evidenceRef: String(rec.evidenceRef).slice(0, 120) } : {}),
+      note: String(rec.note ?? "").slice(0, 200),
+    };
+    await kv.put(`${KV_RATE_AUDIT_PREFIX}${id}`, JSON.stringify(full), { expirationTtl: RATE_AUDIT_TTL_SEC });
+    return full;
+  } catch (e) {
+    console.warn("rate audit append failed", e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
+/** Newest-first audit records (limit clamped to 1..200). Soft-fails to []. */
+export async function listRateAuditRecords(env: Env, limit = 50): Promise<RateAuditRecord[]> {
+  const kv = env.AUTH_KV;
+  if (!kv) return [];
+  const n = Math.max(1, Math.min(RATE_AUDIT_MAX_LIMIT, Math.floor(Number(limit)) || 50));
+  try {
+    // KV lists keys lexicographically (= chronological for fixed-width ISO ts); page through all, keep the tail.
+    const names: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < RATE_AUDIT_MAX_LIST_PAGES; page++) {
+      const res = (await kv.list({ prefix: KV_RATE_AUDIT_PREFIX, cursor, limit: 1000 })) as {
+        keys: Array<{ name: string }>;
+        list_complete: boolean;
+        cursor?: string;
+      };
+      for (const k of res.keys) names.push(k.name);
+      if (res.list_complete || !res.cursor) break;
+      cursor = res.cursor;
+    }
+    names.sort();
+    const newest = names.slice(-n).reverse();
+    const rows = await Promise.all(
+      newest.map(async (name) => {
+        try {
+          const raw = await kv.get<unknown>(name, "json");
+          return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as RateAuditRecord) : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return rows.filter((r): r is RateAuditRecord => r !== null);
+  } catch (e) {
+    console.warn("rate audit list failed", e instanceof Error ? e.message : String(e));
+    return [];
+  }
+}
+
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+function scrubEmails(s: string): string {
+  return s.replace(EMAIL_RE, "管理员");
+}
+
+/** Public-safe projection: admin emails masked, note <=120 chars, no screenshot/dataUrl fields. */
+export function toPublicRateAuditRecord(rec: RateAuditRecord): Record<string, unknown> {
+  const actorRaw = String(rec.actor ?? "");
+  const actor = actorRaw.includes("@") || actorRaw.toLowerCase() === "admin" ? "管理员" : actorRaw.slice(0, 40);
+  return {
+    id: String(rec.id ?? ""),
+    ts: String(rec.ts ?? ""),
+    actor,
+    action: rec.action,
+    domain: String(rec.domain ?? ""),
+    grade: rec.grade ?? null,
+    rateFlag: rec.rateFlag,
+    rate: rec.rate ?? null,
+    prevRate: rec.prevRate ?? null,
+    prevGrade: rec.prevGrade ?? null,
+    evidenceRef: rec.evidenceRef ? scrubEmails(String(rec.evidenceRef)).slice(0, 60) : null,
+    note: scrubEmails(String(rec.note ?? "")).slice(0, RATE_AUDIT_PUBLIC_NOTE_MAX),
+  };
 }
 
 async function sha256Short(input: string): Promise<string> {

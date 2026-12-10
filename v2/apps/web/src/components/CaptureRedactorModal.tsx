@@ -751,7 +751,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
               <div className="flex flex-wrap items-center gap-2">
                 <UploadCloud className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <span className="text-xs font-extrabold text-indigo-950 dark:text-indigo-100">
-                  管理员直传会员快照库
+                  管理员直传快照库
                 </span>
                 <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-200">
                   {adminSecret.trim().length > 0 ? "已载入管理口令" : "直写 R2 / KV 存档"}
@@ -825,7 +825,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                     ) : (
                       <>
                         <UploadCloud className="h-3.5 w-3.5" />
-                        上传到会员快照库
+                        上传到快照库
                       </>
                     )}
                   </button>
@@ -838,13 +838,13 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                       ? "请先勾选上方 RedactionGate 的两项必选脱敏核验后解锁上传按钮。"
                       : !adminSecret.trim()
                         ? "请输入管理员口令（或先在 /admin 页面认证，同会话自动生效）。"
-                        : "导出时自动将打码像素固化为 WebP（自动降质至 ≤ 430 KB），上传后立即刷新站点会员快照存档。"}
+                        : "导出时自动将打码像素固化为 WebP（自动降质至 ≤ 430 KB），上传后立即刷新站点快照存档。"}
                 </p>
 
                 {proSuccess && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-200">
                     <span className="font-bold">
-                      ✓ 已同步发布到会员快照库（ID: {proSuccess.id}）
+                      ✓ 已同步发布到快照库（ID: {proSuccess.id}）
                     </span>
                     <span className="text-[11px] opacity-85 tnum">
                       {proSuccess.storage === "r2" ? "私有 R2" : "KV 实时库"} ·{" "}

@@ -481,31 +481,31 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
     expect(resWrongAuth.status).toBe(401);
   });
 
-  it("traverses multi-page KV cursor, skips non-Pro users, formats Feishu/WeCom/DingTalk cards, and deduplicates for 24h", async () => {
+  it("traverses multi-page KV cursor, dispatches to every enabled webhook user regardless of subscription, formats Feishu/WeCom/DingTalk cards, and deduplicates for 24h", async () => {
     const future = new Date(Date.now() + 86_400_000).toISOString();
     const past = new Date(Date.now() - 86_400_000).toISOString();
 
     const { kv, store, listCalls } = createMemoryKv(
       {
-        // Non-Pro user (no subscription, not in whitelist) -> MUST NOT dispatch
+        // No subscription record at all -> still dispatches (alerts are free for every logged-in user)
         "alert:pref:v1:free@example.com": JSON.stringify({
           enabled: true,
           email: "free@example.com",
           hikeThresholdPct: 10,
           notifyOutage: true,
           notifyPriceDrop: true,
-          webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/free-should-not-send",
+          webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/free-should-send",
           watchedDomains: ["hike-relay.example"],
           updatedAt: "2026-12-09T00:00:00Z",
         }),
-        // Expired Pro user -> MUST NOT dispatch
+        // Expired legacy subscription -> still dispatches (subscription no longer gates cron dispatch)
         "alert:pref:v1:expired@example.com": JSON.stringify({
           enabled: true,
           email: "expired@example.com",
           hikeThresholdPct: 10,
           notifyOutage: true,
           notifyPriceDrop: true,
-          webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/expired-should-not-send",
+          webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/expired-should-send",
           watchedDomains: ["hike-relay.example"],
           updatedAt: "2026-12-09T00:00:00Z",
         }),
@@ -555,7 +555,7 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
           expiresAt: future,
           source: "code",
         }),
-        // Pro user 3 (DingTalk, via default policy subscriberUsernames whitelist: admin@agentied.work)
+        // User 3 (DingTalk, no subscription record at all)
         "alert:pref:v1:admin@agentied.work": JSON.stringify({
           enabled: true,
           email: "admin@agentied.work",
@@ -608,23 +608,25 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
     expect(json1).toEqual({
       ok: true,
       scannedUsers: 5,
-      eligibleProUsers: 3,
-      sentUsers: 3,
+      eligibleProUsers: 5,
+      sentUsers: 5,
       failedUsers: 0,
       skippedDedup: 0,
       deferredUsers: 0,
+      // free: hike = 1
+      // expired: hike = 1
       // pro1: hike + flagged (drop excluded because notifyPriceDrop=false) = 2
       // pro2: drop = 1
       // admin: hike = 1
-      alertsDispatched: 4,
+      alertsDispatched: 6,
     });
 
-    // Verify free & expired users were never contacted
+    // Subscription no longer gates dispatch: no-subscription & expired-subscription users ARE contacted
     const urlsSent = deliveredHooks.map((h) => h.url);
-    expect(urlsSent).not.toContain("https://open.feishu.cn/open-apis/bot/v2/hook/free-should-not-send");
-    expect(urlsSent).not.toContain("https://open.feishu.cn/open-apis/bot/v2/hook/expired-should-not-send");
+    expect(urlsSent).toContain("https://open.feishu.cn/open-apis/bot/v2/hook/free-should-send");
+    expect(urlsSent).toContain("https://open.feishu.cn/open-apis/bot/v2/hook/expired-should-send");
 
-    const feishuHook = deliveredHooks.find((h) => h.url.includes("open.feishu.cn"))!;
+    const feishuHook = deliveredHooks.find((h) => h.url.endsWith("/hook/pro1"))!;
     expect(feishuHook.payload.msg_type).toBe("interactive");
     expect(JSON.stringify(feishuHook.payload)).toContain("Hike Relay");
     expect(JSON.stringify(feishuHook.payload)).toContain("Flagged Relay");
@@ -640,7 +642,7 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
 
     // Check 24h TTL on idempotency keys + dispatch summary key
     const sentKeys = Array.from(store.entries()).filter(([k]) => k.startsWith("alert:sent:v1:"));
-    expect(sentKeys).toHaveLength(4);
+    expect(sentKeys).toHaveLength(6);
     for (const [, entry] of sentKeys) {
       expect(entry.expirationTtl).toBe(86400);
     }
@@ -648,8 +650,8 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
       sentUsers: number;
       alertsDispatched: number;
     };
-    expect(lastSummary.sentUsers).toBe(3);
-    expect(lastSummary.alertsDispatched).toBe(4);
+    expect(lastSummary.sentUsers).toBe(5);
+    expect(lastSummary.alertsDispatched).toBe(6);
 
     // Run #2 immediately after: 24h idempotent deduplication skips everything
     deliveredHooks.length = 0;
@@ -663,10 +665,10 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
     expect(json2).toEqual({
       ok: true,
       scannedUsers: 5,
-      eligibleProUsers: 3,
+      eligibleProUsers: 5,
       sentUsers: 0,
       failedUsers: 0,
-      skippedDedup: 4,
+      skippedDedup: 6,
       deferredUsers: 0,
       alertsDispatched: 0,
     });
@@ -765,5 +767,152 @@ describe("POST /api/v1/internal/alerts/dispatch", () => {
       deferredUsers: 0,
       alertsDispatched: 3,
     });
+  });
+});
+
+
+describe("Vault alerts: free for every logged-in user (check / prefs)", () => {
+  beforeEach(() => {
+    resetSnapshotCacheForTests();
+    invalidatePriceShieldCache();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function setup() {
+    const userToken = "c".repeat(64);
+    const tokenHash = await sha256Hex(userToken);
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    const { kv, store } = createMemoryKv({
+      [`s:${tokenHash}`]: JSON.stringify({ username: "member@example.com", expires_at: future }),
+    });
+    return { userToken, kv, store, env: buildTestEnv(kv) };
+  }
+
+  const putPrefs = (env: Env, userToken: string, body: Record<string, unknown>) =>
+    app.request(
+      "https://agentied.work/api/v1/vault/alerts/prefs",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-RP-Auth": userToken },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+
+  it("/check requires login, then returns the full alert list (isMember, no truncation) for any logged-in user", async () => {
+    const { userToken, env } = await setup();
+    const payload = {
+      items: [{ domain: "hike-relay.example" }, { domain: "drop-relay.example" }, { domain: "flagged-relay.example" }],
+      thresholdPct: 10,
+    };
+
+    const unauth = await app.request(
+      "https://agentied.work/api/v1/vault/alerts/check",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },
+      env,
+    );
+    expect(unauth.status).toBe(401);
+
+    const res = await app.request(
+      "https://agentied.work/api/v1/vault/alerts/check",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-RP-Auth": userToken },
+        body: JSON.stringify(payload),
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      ok: boolean;
+      isMember: boolean;
+      isSubscriber: boolean;
+      truncatedCount: number;
+      counts: { total: number };
+      alerts: unknown[];
+    };
+    expect(json.ok).toBe(true);
+    expect(json.isMember).toBe(true);
+    expect(json.isSubscriber).toBe(true);
+    expect(json.truncatedCount).toBe(0);
+    expect(json.counts.total).toBeGreaterThanOrEqual(3);
+    expect(json.alerts).toHaveLength(json.counts.total);
+  });
+
+  it("GET /prefs reports isMember + maxWatchedDomains 50; PUT caps watched domains at 50", async () => {
+    const { userToken, env, store } = await setup();
+
+    const getRes = await app.request(
+      "https://agentied.work/api/v1/vault/alerts/prefs",
+      { method: "GET", headers: { "X-RP-Auth": userToken } },
+      env,
+    );
+    expect(getRes.status).toBe(200);
+    expect(await getRes.json()).toMatchObject({ ok: true, isMember: true, isSubscriber: true, maxWatchedDomains: 50 });
+
+    const many = Array.from({ length: 80 }, (_, i) => `relay-${i}.example`);
+    const putRes = await putPrefs(env, userToken, {
+      enabled: true,
+      email: "member@example.com",
+      webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/member",
+      watchedDomains: many,
+    });
+    expect(putRes.status).toBe(200);
+    const putJson = (await putRes.json()) as { ok: boolean; prefs: { watchedDomains: string[] } };
+    expect(putJson.ok).toBe(true);
+    expect(putJson.prefs.watchedDomains).toHaveLength(50);
+    expect(putJson.prefs.watchedDomains[0]).toBe("relay-0.example");
+    const saved = JSON.parse(store.get("alert:pref:v1:member@example.com")!.value) as { watchedDomains: string[] };
+    expect(saved.watchedDomains).toHaveLength(50);
+  });
+
+  it("PUT /prefs rate limits saves to 20 per user per hour (21st -> 429 rate_limited)", async () => {
+    const { userToken, env } = await setup();
+    for (let i = 1; i <= 20; i++) {
+      const ok = await putPrefs(env, userToken, { enabled: false, watchedDomains: ["hike-relay.example"] });
+      expect(ok.status).toBe(200);
+    }
+    const limited = await putPrefs(env, userToken, { enabled: false, watchedDomains: ["hike-relay.example"] });
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toMatchObject({ ok: false, error: "rate_limited" });
+  });
+
+  it("blocks non-https, localhost, private (10.x) and cloud-metadata (169.254.169.254) webhook URLs on both save and test", async () => {
+    const { userToken, env, store } = await setup();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const badUrls = [
+      "http://open.feishu.cn/open-apis/bot/v2/hook/insecure",
+      "https://localhost/hook",
+      "https://10.0.0.8/hook",
+      "https://169.254.169.254/latest/meta-data/",
+    ];
+
+    for (const badUrl of badUrls) {
+      const saveRes = await putPrefs(env, userToken, {
+        enabled: true,
+        webhookUrl: badUrl,
+        watchedDomains: ["hike-relay.example"],
+      });
+      expect(saveRes.status).toBe(400);
+      expect(await saveRes.json()).toMatchObject({ ok: false });
+
+      const testRes = await app.request(
+        "https://agentied.work/api/v1/vault/alerts/test",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-RP-Auth": userToken },
+          body: JSON.stringify({ webhookUrl: badUrl }),
+        },
+        env,
+      );
+      expect(testRes.status).toBe(400);
+      expect(await testRes.json()).toMatchObject({ ok: false, delivered: false });
+    }
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(store.has("alert:pref:v1:member@example.com")).toBe(false);
   });
 });

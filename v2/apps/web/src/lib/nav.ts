@@ -29,15 +29,18 @@ export function isSelectionPath(loc: string): boolean {
     loc.startsWith("/stations") ||
     loc.startsWith("/models") ||
     loc.startsWith("/model/") ||
-    loc.startsWith("/trust") ||
-    loc.startsWith("/changes") ||
     loc.startsWith("/site/") ||
     loc.startsWith("/s/") ||
     loc.startsWith("/compare")
   );
 }
 
-/** 顶栏 4 根支柱：选站 / 自营 API / 会员 / 企业采购。工具类入口不进顶栏。 */
+/** 「实测广场」支柱覆盖的路径：综合证据流 / 避坑红黑榜 / 调价监控。 */
+export function isCommunityPath(loc: string): boolean {
+  return loc.startsWith("/community") || loc.startsWith("/trust") || loc.startsWith("/changes");
+}
+
+/** 顶栏 4 根支柱：选站 / 自营 API / 实测广场 / 企业采购。工具类入口不进顶栏。 */
 export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
   { href: "/", label: "选站", isActive: isSelectionPath },
   {
@@ -45,7 +48,7 @@ export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
     label: "自营 API",
     isActive: (loc) => loc === "/api" || loc.startsWith("/api/"),
   },
-  { href: "/membership", label: "会员", isActive: (loc) => loc.startsWith("/membership") },
+  { href: "/community", label: "实测广场", isActive: isCommunityPath },
   {
     href: "/business",
     label: "企业采购",
@@ -53,7 +56,7 @@ export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
   },
 ];
 
-/** 选站页内 5 个视图切换。 */
+/** 选站页内 3 个视图切换（避坑红黑榜、调价监控归入「实测广场」）。 */
 export const SELECTION_TABS: readonly SelectionTab[] = [
   {
     href: "/",
@@ -62,14 +65,15 @@ export const SELECTION_TABS: readonly SelectionTab[] = [
   },
   { href: "/stations", label: "三旗舰横评", isActive: (loc) => loc.startsWith("/stations") },
   { href: "/models", label: "全模型库", isActive: (loc) => loc.startsWith("/models") },
-  { href: "/trust", label: "避坑红黑榜", isActive: (loc) => loc.startsWith("/trust") },
-  { href: "/changes", label: "调价监控", isActive: (loc) => loc.startsWith("/changes") },
 ];
 
 /** 次级入口配置表：页脚与移动抽屉「更多」都从这里推导。 */
 const SECONDARY_LINKS: readonly SecondaryLink[] = [
   // 选站视图（不重复「按模型选站」，它就是首页）
   ...SELECTION_TABS.filter((t) => t.href !== "/").map(({ href, label }) => ({ href, label })),
+  // 实测广场分组（顶栏只有「实测广场」一项，其余两个视图在页脚与移动菜单显式保留）
+  { href: "/trust", label: "避坑红黑榜" },
+  { href: "/changes", label: "调价监控" },
   // 工具
   { href: "/playground", label: "实测沙盒" },
   { href: "/setup", label: "10秒配置" },

@@ -36,7 +36,6 @@ import {
   formatRelativeTime,
   getSelfOperatedProfile,
   isSelfOperatedDomain,
-  MEMBERSHIP_PLAN,
   PRICE_ZONE_META,
   SELF_OPERATED_PROFILES,
   stationMonogram,
@@ -55,6 +54,7 @@ import {
   revealSite,
   type RevealSiteResponse,
   type SiteLivePriceCheckResponse,
+  type SteadyAlternative,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
@@ -1713,7 +1713,7 @@ export function SiteDetailPage() {
                   稳健对照参考卡
                 </span>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  生产流量对照参考（1 家平台自营 + 1 家自然高稳第三方）
+                  生产流量对照参考（1 个自营推荐位 + 1 个自然高稳推荐）
                 </h2>
               </div>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
@@ -1730,7 +1730,23 @@ export function SiteDetailPage() {
 
           {steadyAlternatives.length > 0 && (
             <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2 tnum">
-              {steadyAlternatives.slice(0, 2).map((alt) => {
+              {(["self", "organic"] as const).map((col) => {
+                const colItems = (steadyAlternatives as SteadyAlternative[])
+                  .filter((a) => Boolean(a.isSelfOpPlacement ?? a.isSelfOperated) === (col === "self"))
+                  .slice(0, 1);
+                return (
+                  <div key={col} className="space-y-1.5">
+                    <div className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
+                      {col === "self"
+                        ? "自营推荐位（平台自营站点的固定展示位，不是自然排名）"
+                        : "自然高稳推荐（按公开指标自然排序）"}
+                    </div>
+                    {colItems.length === 0 && (
+                      <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-[11.5px] text-slate-400 dark:border-slate-800">
+                        暂无可展示的{col === "self" ? "自营推荐位" : "自然高稳站点"}
+                      </p>
+                    )}
+                    {colItems.map((alt) => {
                 const altHref = alt.siteToken
                   ? `/s/${encodeURIComponent(alt.siteToken)}`
                   : `/site/${encodeURIComponent(alt.domain)}`;
@@ -1756,12 +1772,12 @@ export function SiteDetailPage() {
                           </Link>
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
-                              alt.isSelfOperated
+                              alt.isSelfOpPlacement ?? alt.isSelfOperated
                                 ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
                                 : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
                             }`}
                           >
-                            {alt.isSelfOperated ? "平台自营" : "自然高稳第三方"}
+                            {alt.isSelfOpPlacement ?? alt.isSelfOperated ? "自营推荐位" : "自然高稳推荐"}
                           </span>
                           {alt.supportsInvoice && (
                             <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-medium text-teal-700 ring-1 ring-teal-200/75 dark:bg-teal-950/60 dark:text-teal-300">
@@ -1777,7 +1793,7 @@ export function SiteDetailPage() {
 
                       <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-slate-50/85 px-2.5 py-2 text-[11.5px] dark:bg-slate-900/70">
                         <div>
-                          <div className="text-[10.5px] text-slate-400">30 天在线</div>
+                          <div className="text-[10.5px] text-slate-400">30 天抓价可达</div>
                           <div className="font-bold text-emerald-700 dark:text-emerald-400">
                             {alt.uptime30d != null
                               ? `${alt.uptime30d >= 99.95 ? "100" : Number(alt.uptime30d.toFixed(1))}%`
@@ -1785,7 +1801,7 @@ export function SiteDetailPage() {
                           </div>
                         </div>
                         <div>
-                          <div className="text-[10.5px] text-slate-400">中位延迟</div>
+                          <div className="text-[10.5px] text-slate-400">抓价响应</div>
                           <div className="font-bold text-slate-800 dark:text-slate-100">
                             {alt.medianMs != null && alt.medianMs > 0 ? fmtSecZh(alt.medianMs) : "—"}
                           </div>
@@ -1826,6 +1842,9 @@ export function SiteDetailPage() {
                   </div>
                 );
               })}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
@@ -1834,22 +1853,9 @@ export function SiteDetailPage() {
       {/* L2 Crowdsourced Community Telemetry + L0 Cross-Check */}
       <SiteCommunityTelemetryCard domainParam={siteId} />
 
-      {/* P0-2 Private R2 Authenticated Web Snapshot Archive + Calm Membership Link */}
+      {/* Authenticated web snapshot archive: free after login */}
       <div id="site-shots-section" className="space-y-2">
         <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
-        {!historyQ.data?.entitlement?.isSubscriber && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
-            <span className="text-slate-500 dark:text-slate-400">
-              90 天公开走势对所有人免费；多站并用想要 Vault 全量盯梢预警与历史快照存档？
-            </span>
-            <Link
-              href={MEMBERSHIP_PLAN.route}
-              className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              {MEMBERSHIP_PLAN.name} {MEMBERSHIP_PLAN.price}：Vault 全量盯梢与快照存档 →
-            </Link>
-          </div>
-        )}
       </div>
 
       {/* Primary Beginner Onboarding Section (Default Expanded right below Hero Overview!) */}
@@ -2503,19 +2509,6 @@ export function SiteDetailPage() {
             {historyQ.isLoading && <div className="py-8 text-center text-xs text-slate-400">加载历史走势与同行对比…</div>}
             {historyQ.data && (
               <>
-                {!historyQ.data.entitlement?.isSubscriber && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/55 px-4 py-2.5 text-xs dark:border-blue-900/60 dark:bg-blue-950/25">
-                    <span className="text-slate-700 dark:text-slate-200">
-                      下方 90 天走势免费公开；想让 Vault 里的多个站点被全量盯梢、暗涨/掉线预警与 Webhook 推送，并留存历史快照？
-                    </span>
-                    <Link
-                      href={MEMBERSHIP_PLAN.route}
-                      className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                    >
-                      {MEMBERSHIP_PLAN.name} {MEMBERSHIP_PLAN.price}：Vault 全量盯梢与快照存档 →
-                    </Link>
-                  </div>
-                )}
                 <SiteHistoryCharts history={historyQ.data} />
 
                 <div>

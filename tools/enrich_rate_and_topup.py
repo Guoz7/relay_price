@@ -688,8 +688,8 @@ def disambiguate_station_facts(
         and any(abs(r_txt - raw_price) / max(raw_price, 0.05) <= 0.08 for _, r_txt in text_rate_hits)
     )
 
-    # Case 1: Verified ground truth (L-A)
-    if dom in SS.SELF_VERIFIED_DOMAINS or bool(st.get("verified_topup_cny")):
+    # Case 1: Verified ground truth (L-A) — strictly from verified top-up evidence, never by domain identity
+    if bool(st.get("verified_topup_cny")):
         val = raw_price if raw_price is not None else _to_float(sm.get("topup_price"))
         if val is not None:
             rate_fact = SS.arbitrate_fact(

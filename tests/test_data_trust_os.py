@@ -640,11 +640,11 @@ class SloReportAndEvidenceIntegrationTests(unittest.TestCase):
             # amb73: AMBIGUOUS_73 (price=7.3 + ¥ topup_note -> cny_signals=1) -> adopts L-B MULTI_SOURCE & L-B min_topup_cny
             # nullr: NULL_RATE (topup_price=None) -> adopts L-B MULTI_SOURCE
             # conflict: USD_FX_CONFLICT -> must NEVER be overridden!
-            # verified: VERIFIED (agentied.top) -> must NEVER be overridden!
+            # verified: VERIFIED via status.verified_topup_cny (identity-neutral) -> must NEVER be overridden!
             r_amb = ["amb73.example", "Amb73", "B", 80.0, 1, "active", 0, "", 100.0, 50, 50, "llll", None, 50, 100, 1.0, 80.0, 7.3] + [None] * 23 + ["¥7.3 = $1 额度"]
             r_null = ["nullr.example", "NullR", "B", 75.0, 1, "active", 0, "", 100.0, 50, 50, "llll", None, 50, 100, 1.0, 75.0, None] + [None] * 24
             r_fx = ["fx.example", "Fx", "B", 80.0, 1, "active", 0, "", 100.0, 50, 50, "llll", None, 50, 100, 1.0, 80.0, 1.0] + [None] * 24
-            r_ver = ["agentied.top", "Agentied", "A", 95.0, 1, "active", 0, "", 100.0, 50, 50, "llll", None, 50, 100, 1.0, 95.0, 1.0] + [None] * 24
+            r_ver = ["verified.example", "Verified", "A", 95.0, 1, "active", 0, "", 100.0, 50, 50, "llll", None, 50, 100, 1.0, 95.0, 1.0] + [None] * 24
             (snap_dir / "stations.json").write_text(json.dumps({"rows": [r_amb, r_null, r_fx, r_ver]}), encoding="utf-8")
             (snap_dir / "core.json").write_text(json.dumps({"flagships": [{"slug": "deepseek-v3.2"}]}), encoding="utf-8")
 
@@ -654,8 +654,8 @@ class SloReportAndEvidenceIntegrationTests(unittest.TestCase):
                 json.dump({"domain": "nullr.example", "status": {}, "pricing": {"data": []}}, fh)
             with gzip.open(raw_dir / "fx.example.json.gz", "wt", encoding="utf-8") as fh:
                 json.dump({"domain": "fx.example", "status": {"price": 1.0, "usd_exchange_rate": 7.2, "quota_display_type": "USD"}, "pricing": {"data": []}}, fh)
-            with gzip.open(raw_dir / "agentied.top.json.gz", "wt", encoding="utf-8") as fh:
-                json.dump({"domain": "agentied.top", "status": {"price": 1.0, "verified_topup_cny": True}, "pricing": {"data": []}}, fh)
+            with gzip.open(raw_dir / "verified.example.json.gz", "wt", encoding="utf-8") as fh:
+                json.dump({"domain": "verified.example", "status": {"price": 1.0, "verified_topup_cny": True}, "pricing": {"data": []}}, fh)
 
             (ops_dir / "rate-topup-facts.json").write_text(
                 json.dumps(
@@ -685,7 +685,7 @@ class SloReportAndEvidenceIntegrationTests(unittest.TestCase):
                                 "rate_grade": "L-B",
                                 "conflict_status": "clean",
                             },
-                            "agentied.top": {
+                            "verified.example": {
                                 "min_topup_cny": 5.0,
                                 "min_topup_grade": "L-B",
                                 "rate_cny": 9.9,
@@ -725,9 +725,9 @@ class SloReportAndEvidenceIntegrationTests(unittest.TestCase):
             self.assertIsNone(ev["fx.example"][0])
             self.assertEqual(ev["fx.example"][5], "USD_FX_CONFLICT")
 
-            # agentied.top kept VERIFIED rate=1.0 intact (never overridden by MULTI_SOURCE!)
-            self.assertEqual(ev["agentied.top"][5], "VERIFIED")
-            self.assertEqual(ev["agentied.top"][6], 1.0)
+            # verified.example kept VERIFIED rate=1.0 intact (never overridden by MULTI_SOURCE!)
+            self.assertEqual(ev["verified.example"][5], "VERIFIED")
+            self.assertEqual(ev["verified.example"][6], 1.0)
 
             # Compact slo-report.json copied to SNAP_DIR
             slo_snap = json.loads((snap_dir / "slo-report.json").read_text(encoding="utf-8"))

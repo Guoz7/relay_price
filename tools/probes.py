@@ -26,6 +26,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
+import os
 import gzip
 import json
 import random
@@ -61,6 +63,146 @@ DUAL_WINDOW_HOURS = 24
 DUAL_WINDOW_MIN_SAMPLES = 2
 DUAL_WINDOW_MAX_DROP = 0.25
 DEFAULT_DAILY_CALL_CAP = 200
+
+# --- Minimal-cost, identity-neutral liveness policy -------------------------------------------------------------
+# Every upstream call is a tiny, ordinary customer-style request: default group (no priority / sandbox lane, no
+# special headers), hard-capped output tokens. The probe budget is independent of any sandbox and of the station's
+# regular customers. The code below NEVER branches on a domain name: self-operated and third-party stations are
+# just targets in the config (PROBE_TARGETS_JSON / PROBE_TARGETS_EXTRA_JSON / --extra-config).
+PROBE_MAX_TOKENS: dict[str, int] = {"check": 16, "tool": 64, "cache": 8}
+PROBE_MAX_TOKENS_HARD_CAP = 64
+# Targets merged from an *extra* config only run these (cheapest) modes unless a route declares `modes` itself.
+EXTRA_DEFAULT_MODES: tuple[str, ...] = ("check",)
+EXTRA_ENV_VAR = "PROBE_TARGETS_EXTRA_JSON"
+
+
+def probe_max_tokens(mode: str) -> int:
+    """Output-token ceiling for a legacy probe mode (never above the hard cap)."""
+    return max(1, min(int(PROBE_MAX_TOKENS.get(mode, 16)), PROBE_MAX_TOKENS_HARD_CAP))
+
+
+# --- Secret hygiene: nothing written to data/probe-runs, data/probes.json or data/verifications may hold a key ---
+_SECRET_CFG_KEY_RE = re.compile(r"^(api[_-]?key|balance[_-]?token|token|secret|password|authorization|x-api-key)$", re.I)
+_KEY_LIKE_RE = re.compile(r"\b(?:sk|rk|pk|ak)-[A-Za-z0-9_\-]{8,}|\bBearer\s+[A-Za-z0-9._\-]{8,}", re.I)
+REDACTED = "[REDACTED]"
+
+
+def collect_secrets(obj: Any, _out: set[str] | None = None) -> set[str]:
+    """Gather every credential-looking string value in a probe config (any depth)."""
+    out: set[str] = _out if _out is not None else set()
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(v, str) and _SECRET_CFG_KEY_RE.match(str(k)) and len(v.strip()) >= 6:
+                out.add(v.strip())
+                if v.strip().lower().startswith("bearer "):
+                    out.add(v.strip()[7:].strip())
+            else:
+                collect_secrets(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            collect_secrets(v, out)
+    return out
+
+
+def redact_text(s: str, secrets: set[str] | frozenset[str] = frozenset()) -> str:
+    for sec in sorted(secrets, key=len, reverse=True):
+        if sec and sec in s:
+            s = s.replace(sec, REDACTED)
+    return _KEY_LIKE_RE.sub(REDACTED, s)
+
+
+def redact_obj(obj: Any, secrets: set[str] | frozenset[str] = frozenset()) -> Any:
+    """Deep-copy `obj` with configured secrets and key-shaped tokens replaced (keys of dicts are scrubbed too)."""
+    if isinstance(obj, str):
+        return redact_text(obj, secrets)
+    if isinstance(obj, dict):
+        return {redact_text(k, secrets) if isinstance(k, str) else k: redact_obj(v, secrets) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact_obj(v, secrets) for v in obj]
+    return obj
+
+
+# --- Generic target merging (no identity branch: all targets are equal) ---------------------------------------------
+def _route_key(r: dict[str, Any]) -> tuple[str, str, str]:
+    return (str(r.get("model") or ""), str(r.get("protocol") or "openai"), str(r.get("group") or ""))
+
+
+def merge_probe_configs(base: dict[str, Any] | None, *extras: dict[str, Any] | None) -> dict[str, Any]:
+    """Merge extra target docs into a base doc, de-duplicated by domain.
+
+    The base target always wins on scalar fields and credentials. For a domain present in both, only routes not
+    already present (model, protocol, group) are appended; they keep the extra target's own api_key. Routes that
+    come from an extra doc and declare no `modes` are limited to EXTRA_DEFAULT_MODES (liveness only).
+    """
+    base = base if isinstance(base, dict) else {}
+    out: dict[str, Any] = {k: copy.deepcopy(v) for k, v in base.items() if k != "targets"}
+    ordered: dict[str, dict[str, Any]] = {}
+    for t in base.get("targets") or []:
+        if isinstance(t, dict) and str(t.get("domain") or "").strip():
+            ordered.setdefault(str(t["domain"]).strip().lower(), copy.deepcopy(t))
+    for ex in extras:
+        if not isinstance(ex, dict):
+            continue
+        for k, v in ex.items():
+            if k != "targets" and k not in out and not str(k).startswith("_"):
+                out[k] = copy.deepcopy(v)
+        for t in ex.get("targets") or []:
+            if not isinstance(t, dict) or not str(t.get("domain") or "").strip():
+                continue
+            dom = str(t["domain"]).strip().lower()
+            nt = copy.deepcopy(t)
+            routes: list[dict[str, Any]] = []
+            for r in nt.get("routes") or []:
+                if not isinstance(r, dict) or not r.get("model"):
+                    continue
+                if not r.get("modes"):
+                    r["modes"] = list(EXTRA_DEFAULT_MODES)
+                if nt.get("api_key") and not r.get("api_key"):
+                    r["api_key"] = nt["api_key"]
+                routes.append(r)
+            nt["routes"] = routes
+            if dom not in ordered:
+                ordered[dom] = nt
+                continue
+            have = {_route_key(r) for r in ordered[dom].get("routes") or [] if isinstance(r, dict)}
+            cur = ordered[dom].setdefault("routes", [])
+            for r in routes:
+                if _route_key(r) not in have:
+                    have.add(_route_key(r))
+                    if not r.get("api_key") and ordered[dom].get("api_key"):
+                        r["api_key"] = ordered[dom]["api_key"]
+                    cur.append(r)
+    out["targets"] = list(ordered.values())
+    return out
+
+
+def load_probe_config(
+    config_path: Path | None,
+    extra_config_paths: list[Path] | tuple[Path, ...] | None = None,
+    extra_json: str | None = None,
+) -> dict[str, Any]:
+    """Load the base config (optional) and merge generic extra targets from files and/or a JSON string.
+
+    Parse errors never echo file/JSON content (it may contain keys).
+    """
+    base: dict[str, Any] = {}
+    if config_path is not None and Path(config_path).exists():
+        base = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    extras: list[dict[str, Any]] = []
+    for p in extra_config_paths or []:
+        p = Path(p)
+        if not p.exists():
+            continue
+        try:
+            extras.append(json.loads(p.read_text(encoding="utf-8")))
+        except ValueError as e:
+            raise ValueError(f"extra probe config {p.name} is not valid JSON ({type(e).__name__})") from None
+    if extra_json and extra_json.strip():
+        try:
+            extras.append(json.loads(extra_json))
+        except ValueError as e:
+            raise ValueError(f"{EXTRA_ENV_VAR} is not valid JSON ({type(e).__name__})") from None
+    return merge_probe_configs(base, *extras)
 
 LEGACY_MODES = ["check", "tool", "cache"]
 SUITE_MODES: dict[str, dict[str, Any]] = {
@@ -174,7 +316,7 @@ def _stream_check_openai(base_url: str, api_key: str, model: str, timeout: float
         "model": model,
         "stream": True,
         "stream_options": {"include_usage": True},
-        "max_tokens": 60,
+        "max_tokens": probe_max_tokens("check"),
         "messages": [
             {"role": "system", "content": "Be concise."},
             {"role": "user", "content": "List 3 primary colors in one short sentence."},
@@ -251,7 +393,7 @@ def _stream_check_anthropic(base_url: str, api_key: str, model: str, timeout: fl
     url = base_url.rstrip("/") + "/messages"
     payload = {
         "model": model,
-        "max_tokens": 60,
+        "max_tokens": probe_max_tokens("check"),
         "stream": True,
         "messages": [{"role": "user", "content": "List 3 primary colors in one short sentence."}],
     }
@@ -340,7 +482,7 @@ def _tool_and_billing_probe(target: dict[str, Any], route: dict[str, Any]) -> di
         }
         payload = {
             "model": model,
-            "max_tokens": 120,
+            "max_tokens": probe_max_tokens("tool"),
             "tools": TOOL_SCHEMA_ANTHROPIC,
             "tool_choice": {"type": "tool", "name": "get_exchange_rate"},
             "messages": [{"role": "user", "content": "What is the USD to CNY exchange rate? Call get_exchange_rate."}],
@@ -366,7 +508,7 @@ def _tool_and_billing_probe(target: dict[str, Any], route: dict[str, Any]) -> di
         }
         payload = {
             "model": model,
-            "max_tokens": 120,
+            "max_tokens": probe_max_tokens("tool"),
             "tools": TOOL_SCHEMA_OPENAI,
             "tool_choice": {"type": "function", "function": {"name": "get_exchange_rate"}},
             "messages": [{"role": "user", "content": "What is the USD to CNY exchange rate? Call get_exchange_rate."}],
@@ -429,7 +571,7 @@ def _cache_probe(target: dict[str, Any], route: dict[str, Any]) -> dict[str, Any
             }
             payload = {
                 "model": model,
-                "max_tokens": 30,
+                "max_tokens": probe_max_tokens("cache"),
                 "system": [{"type": "text", "text": CACHE_PREFIX, "cache_control": {"type": "ephemeral"}}],
                 "messages": [{"role": "user", "content": q}],
             }
@@ -442,7 +584,7 @@ def _cache_probe(target: dict[str, Any], route: dict[str, Any]) -> dict[str, Any
         }
         payload = {
             "model": model,
-            "max_tokens": 30,
+            "max_tokens": probe_max_tokens("cache"),
             "messages": [{"role": "system", "content": CACHE_PREFIX}, {"role": "user", "content": q}],
         }
         return _http_json(url, headers, payload)
@@ -628,8 +770,11 @@ def run_probes(
     confirm_failures: bool = False,
     confirm_delay: float = 5.0,
     jitter_max: float = 0.0,
+    extra_config_paths: list[Path] | tuple[Path, ...] | None = None,
+    extra_json: str | None = None,
 ) -> list[dict[str, Any]]:
-    cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    cfg = load_probe_config(config_path, extra_config_paths, extra_json)
+    secrets = collect_secrets(cfg)
     targets = cfg.get("targets") or []
     if mode not in ALL_MODES:
         raise ValueError(f"mode 仅支持 {' / '.join(ALL_MODES)}")
@@ -652,6 +797,9 @@ def run_probes(
             canon = rt.get("canonical") or rt["model"]
             proto = rt.get("protocol", "openai")
             for m in modes:
+                allowed = rt.get("modes") or tgt.get("modes")
+                if allowed and m not in allowed:
+                    continue
                 est = EST_CALLS.get(m, 1)
                 skip = None
                 if max_calls is not None and run_calls + est > max_calls:
@@ -730,10 +878,12 @@ def run_probes(
                     "group": rt.get("group"),
                     "protocol": proto,
                     "mode": m,
+                    **({"max_tokens": probe_max_tokens(m)} if m in PROBE_MAX_TOKENS else {}),
                     **res,
                 }
-                records.append(rec)
+                records.append(redact_obj(rec, secrets))
 
+    records = redact_obj(records, secrets)
     to_write = [r for r in records if not r.get("budget_skipped")]
     if not dry_run and to_write:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -1104,6 +1254,9 @@ def sync_probe_targets(
 def main() -> None:
     ap = argparse.ArgumentParser(description="V2A micro-probe runner & Stage 2 aggregator")
     ap.add_argument("--config", type=Path, default=DATA / "probe-targets.local.json")
+    ap.add_argument("--extra-config", type=Path, action="append", default=[],
+                    help="Extra target config merged (de-duplicated by domain) into --config; repeatable. Extra routes run "
+                         "liveness-only (check) unless they declare `modes`. Also reads env PROBE_TARGETS_EXTRA_JSON.")
     ap.add_argument("--mode", choices=ALL_MODES, default="check",
                     help="check/tool/cache/all = 连通与计费; auth = L1 真伪; iq = 智商抽检; context = 长文多跳防截断")
     ap.add_argument("--max-calls", type=int, default=None, help="Budget circuit breaker: max upstream calls this run")
@@ -1129,17 +1282,23 @@ def main() -> None:
         print(json.dumps({"stations": len(doc["stations"]), "out": str(OUT_PATH)}, ensure_ascii=False))
         return
 
-    if not args.config.exists():
+    extra_json = os.environ.get(EXTRA_ENV_VAR) or None
+    if not args.config.exists() and not args.extra_config and not extra_json:
         sys.exit(f"probe target config not found: {args.config} (copy data/probe-targets.example.json first)")
-    recs = run_probes(
-        args.config,
-        args.mode,
-        dry_run=args.dry_run,
-        max_calls=args.max_calls,
-        confirm_failures=args.confirm_failures,
-        confirm_delay=args.confirm_delay,
-        jitter_max=args.jitter_max,
-    )
+    try:
+        recs = run_probes(
+            args.config,
+            args.mode,
+            dry_run=args.dry_run,
+            max_calls=args.max_calls,
+            confirm_failures=args.confirm_failures,
+            confirm_delay=args.confirm_delay,
+            jitter_max=args.jitter_max,
+            extra_config_paths=args.extra_config,
+            extra_json=extra_json,
+        )
+    except ValueError as e:  # config parse errors never echo content (may hold keys)
+        sys.exit(str(e))
     skipped = sum(1 for r in recs if r.get("budget_skipped"))
     if args.dry_run:
         print(json.dumps({"dry_run_planned": len(recs), "sample": recs[:5]}, ensure_ascii=False, indent=2))

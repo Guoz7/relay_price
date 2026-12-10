@@ -15,7 +15,6 @@ import {
 import {
   fmtMoney,
   formatRelativeTime,
-  MEMBERSHIP_PLAN,
   stationMonogram,
   type MarketResponse,
   type MarketRow,
@@ -599,14 +598,24 @@ export function HomeShowcaseDeck({
       {/* Calm Value-Driven Navigation Strip (replaces aggressive ad-sales teasers) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/75 bg-slate-50/75 px-3 py-1.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900/60">
         <span className="text-slate-500 dark:text-slate-400">
-          全站比价免登录自由浏览 · 自营与第三方同源监控、零算法加权
+          全站比价免登录自由浏览 · 自营与第三方共享同一套排序标尺
         </span>
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
-            href="/membership"
+            href="/community"
             className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
           >
-            <span>{MEMBERSHIP_PLAN.price} 会员</span>
+            <span>实测广场</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
+          </Link>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+            ·
+          </span>
+          <Link
+            href="/api"
+            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
+          >
+            <span>自营 API</span>
             <ArrowUpRight className="h-3 w-3 shrink-0" />
           </Link>
           <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">

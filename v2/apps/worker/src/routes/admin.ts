@@ -14,6 +14,7 @@ import { getAdsFromSnapshot, isD1QuotaError, loadStationsSnapshot, type SnapAdSl
 import { loadEvidenceModel, loadEvidenceStations } from "../lib/curation.js";
 import {
   deleteLiveRateOverride,
+  normalizeEvidenceRef,
   loadLiveRateOverrides,
   normalizePaymentCodes,
   parseMinTopupToCny,
@@ -25,13 +26,16 @@ import {
   createActivationCodes,
   listActivationCodes,
   listBusinessInquiries,
+  isValidInquiryKind,
   loadPriceShieldPolicy,
   normalizeDomainToken,
   resolveShieldContext,
   savePriceShieldPolicy,
   submitBusinessInquiry,
+  type InquiryKind,
   updateBusinessInquiryStatus,
 } from "../lib/price-shield.js";
+import { dispatchInquiryWebhook } from "./vault-alerts.js";
 import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
 import { buildBrandKeySql } from "./market.js";
 
@@ -1115,11 +1119,9 @@ publicAdRoutes.get("/shield/policy/public", async (c) => {
     enabled: ctx.policy.enabled,
     mode: ctx.policy.mode,
     showShieldedCount: ctx.policy.showShieldedCount,
-    benchmarkEnabled: ctx.policy.benchmarkEnabled,
-    benchmarkDomain: ctx.policy.benchmarkEnabled ? ctx.policy.benchmarkDomain : null,
-    isSubscriber: ctx.isSubscriber,
-    subscriptionExpiresAt: ctx.subscriptionExpiresAt,
-    subscriberBypassEnabled: ctx.policy.subscriberBypassEnabled,
+    isMember: ctx.isMember,
+    // Deprecated alias for older clients: every logged-in user now has the former member capabilities.
+    isSubscriber: ctx.isMember,
     businessContact: ctx.policy.businessContact,
     updatedAt: ctx.policy.updatedAt,
   });
@@ -1132,8 +1134,14 @@ publicAdRoutes.post("/inquiries", async (c) => {
     return c.json({ ok: false, error: "请求体格式无效" }, 400);
   }
   const rawKind = typeof body.kind === "string" ? body.kind.trim().toLowerCase() : "business";
-  const kind: "subscription" | "enterprise" | "business" | "whitelist" =
-    rawKind === "subscription" || rawKind === "enterprise" || rawKind === "whitelist" ? rawKind : "business";
+  if (rawKind === "subscription") {
+    // Paid membership was retired: all member capabilities are free after login.
+    return c.json(
+      { ok: false, code: "kind_retired", error: "会员订阅已取消，登录后即可免费使用全部功能；企业采购、认证入驻与申诉复核请选择对应类型" },
+      400,
+    );
+  }
+  const kind: InquiryKind = isValidInquiryKind(rawKind) ? rawKind : "business";
 
   const contact = typeof body.contact === "string" ? body.contact : "";
   const organization = typeof body.organization === "string" ? body.organization : "";
@@ -1141,15 +1149,23 @@ publicAdRoutes.post("/inquiries", async (c) => {
   const budget = typeof body.budget === "string" ? body.budget : "";
   const invoiceType = typeof body.invoiceType === "string" ? body.invoiceType : "";
   const message = typeof body.message === "string" ? body.message : "";
+  const sourcePage = typeof body.sourcePage === "string" ? body.sourcePage : "";
 
   const [ipHash, username] = await Promise.all([hashClientIp(c, c.env), getAuthenticatedUsername(c)]);
   const res = await submitBusinessInquiry(
     c.env,
-    { kind, contact, organization, domain, budget, invoiceType, message, username },
+    { kind, contact, organization, domain, budget, invoiceType, sourcePage, message, username },
     ipHash,
   );
   if (!res.ok) {
     return c.json({ ok: false, code: res.code, error: res.error }, res.status);
+  }
+  // Instant, non-blocking push of the lead summary to the operator's own bot webhook.
+  const pushed = dispatchInquiryWebhook(c.env, res.record).catch(() => null);
+  try {
+    c.executionCtx.waitUntil(pushed);
+  } catch {
+    // No ExecutionContext (e.g. unit tests): the promise still runs, just unawaited.
   }
   return c.json({ ok: true as const, id: res.record.id, createdAt: res.record.createdAt }, 201);
 });
@@ -1173,7 +1189,6 @@ adminRoutes.put("/admin/price-shield", async (c) => {
     const summaryParts = [
       `enabled=${policy.enabled}`,
       `mode=${policy.mode}`,
-      `benchmark=${policy.benchmarkEnabled}`,
       `marketFloor=${policy.marketFloorEnabled}`,
       `blacklist=${policy.blacklistDomains.length}`,
     ];
@@ -1289,7 +1304,6 @@ publicAdRoutes.get("/governance/public", async (c) => {
     policySummary: {
       enabled: policy.enabled,
       mode: policy.mode,
-      benchmarkEnabled: policy.benchmarkEnabled,
       marketFloorEnabled: policy.marketFloorEnabled,
       blacklistCount: policy.blacklistDomains.length,
     },
@@ -1612,17 +1626,35 @@ adminRoutes.put("/admin/rate-overrides/:domain", async (c) => {
   const trialBonus = typeof body.trialBonus === "string" ? body.trialBonus.trim().slice(0, 80) : null;
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
 
+  const grade: "L-A" | "L-B" = body.grade === "L-B" && body.rateFlag !== "VERIFIED" ? "L-B" : "L-A";
+  const evidenceRef = normalizeEvidenceRef(body.evidenceRef);
+  if (grade === "L-A" && !evidenceRef) {
+    return c.json(
+      {
+        ok: false,
+        error: "evidence_ref_required",
+        message: "评定 L-A / VERIFIED 必须附情报 ID 或凭证编号（evidenceRef，至少 3 个字符）",
+      },
+      400,
+    );
+  }
+
   const res = await upsertLiveRateOverride(c.env, dom, {
     rateCny,
     minTopupCny,
     payments,
     trialBonus,
-    grade: "L-A",
+    grade,
     source: "admin_panel",
     verifiedBy: "admin",
     note: note || `管理员核定实付汇率 ¥${rateCny}=$1`,
+    evidenceRef,
+    actor: "admin@agentied.work",
   });
 
+  if (!res.ok && res.override) {
+    return c.json({ ok: false, error: "would_downgrade_verified", message: "该站已有 L-A 覆盖，不能降级为 L-B，请先删除" }, 409);
+  }
   if (!res.ok) {
     return c.json({ ok: false, error: "kv_unavailable", message: "AUTH_KV 未绑定，无法写入实时汇率覆盖" }, 503);
   }
@@ -1648,7 +1680,7 @@ adminRoutes.delete("/admin/rate-overrides/:domain", async (c) => {
   if (!dom) {
     return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
-  const res = await deleteLiveRateOverride(c.env, dom);
+  const res = await deleteLiveRateOverride(c.env, dom, { actor: "admin@agentied.work" });
   if (!res.ok) {
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }

@@ -67,10 +67,11 @@ import {
   buildPublicShieldMeta,
   computeModelFloor,
   evaluateQuoteShield,
-  getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
+  type GlobalShieldSets,
   isDomainGloballyShielded,
   isDomainInShieldSet,
+  isDomainInWatchSet,
   priceShieldedJson,
   resolveShieldContext,
 } from "../lib/price-shield.js";
@@ -659,41 +660,16 @@ marketRoutes.get("/market", async (c) => {
     const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
     const countSelect = dedup ? `COUNT(DISTINCT ${brandKeyS})` : "COUNT(DISTINCT q.station_domain)";
 
-    let globalShield: { domains: Set<string>; reasons: Map<string, string> } = {
+    let globalShield: GlobalShieldSets = {
       domains: new Set<string>(),
       reasons: new Map<string, string>(),
+      watch: new Set<string>(),
     };
-    let benchPrices: Map<string, number> | null = null;
-    let d1BenchRow: { best_mon?: number | null } | null = null;
     if (shieldCtx.active) {
-      [globalShield, benchPrices, d1BenchRow] = await Promise.all([
-        getGlobalShieldedDomains(c.env, shieldCtx.policy),
-        getBenchmarkPricesByModel(c.env, shieldCtx.policy),
-        shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.benchmarkDomain
-          ? db
-              .prepare(
-                `SELECT MIN(monthly_cny) AS best_mon
-                 FROM quotes
-                 WHERE station_domain = ? AND model_slug = ? AND is_free = 0 AND is_anomaly = 0 AND monthly_cny > 0`,
-              )
-              .bind(shieldCtx.policy.benchmarkDomain.trim().toLowerCase(), activeModel.slug)
-              .first<{ best_mon?: number | null }>()
-              .catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      globalShield = await getGlobalShieldedDomains(c.env, shieldCtx.policy);
     }
 
-    const benchMonFromD1 =
-      typeof d1BenchRow?.best_mon === "number" && Number.isFinite(d1BenchRow.best_mon) && d1BenchRow.best_mon > 0
-        ? d1BenchRow.best_mon
-        : null;
-    const floor = shieldCtx.active
-      ? computeModelFloor(
-          shieldCtx.policy,
-          activeModel.medianMonthlyCny,
-          benchPrices?.get(activeModel.slug) ?? benchMonFromD1,
-        )
-      : null;
+    const floor = shieldCtx.active ? computeModelFloor(shieldCtx.policy, activeModel.medianMonthlyCny) : null;
 
     const mainRowsQuery = db
       .prepare(
@@ -914,6 +890,7 @@ marketRoutes.get("/market", async (c) => {
     }
 
     let shieldedCount = 0;
+    const watchDomains = new Set<string>();
     const maskedPreviewRows: Array<{ label: string; grade: string; priceBand: string; reason: string }> = [];
     let keptRows: MarketJoinRow[];
 
@@ -943,12 +920,13 @@ marketRoutes.get("/market", async (c) => {
               reason:
                 reasonCode === "blacklist"
                   ? "敏感渠道保护"
-                  : reasonCode === "below_benchmark"
-                    ? "低于平台基准线"
-                    : "显著低于市场均价",
+                  : "显著低于市场均价",
             });
           }
           continue;
+        }
+        if (verdict.watch || isDomainInWatchSet(dLow, shieldCtx.policy, globalShield)) {
+          watchDomains.add(dLow);
         }
         keptRows.push(r);
       }
@@ -1241,6 +1219,7 @@ marketRoutes.get("/market", async (c) => {
           supportsInvoice: gov.supportsInvoice,
           supportsContract: gov.supportsContract,
           supportsSla: gov.supportsSla,
+          lowPriceWatch: watchDomains.has((r.domain || "").trim().toLowerCase()),
           uptime30d: r.uptime_30d,
           medianMs: r.median_ms,
           hbStrip: r.hb_strip || "............",
@@ -1382,6 +1361,7 @@ marketRoutes.get("/market", async (c) => {
       channelTagCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
+        lowPriceWatchCount: watchDomains.size,
         floorBasis: floor?.basis ?? "none",
         effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
       }),

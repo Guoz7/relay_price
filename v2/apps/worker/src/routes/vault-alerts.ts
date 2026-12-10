@@ -1,10 +1,8 @@
 import { Hono } from "hono";
 import { isPrivateHost, timingSafeEqual, type Env } from "../env.js";
 import {
-  getUserSubscription,
-  loadPriceShieldPolicy,
   normalizeDomainToken,
-  resolveShieldContext,
+  type BusinessInquiryRecord,
 } from "../lib/price-shield.js";
 import { authRequiredJson, decodeSiteToken, getAuthenticatedUsername, isAuthenticatedUser, maskDomain } from "../lib/shield.js";
 import {
@@ -20,8 +18,12 @@ const ALERT_PREFS_PREFIX = "alert:pref:v1:";
 const ALERT_SENT_PREFIX = "alert:sent:v1:";
 const ALERT_TEST_RL_PREFIX = "alert:test_rl:v1:";
 const ALERT_DISPATCH_LAST_KEY = "alert:dispatch:last";
+const ALERT_SAVE_RL_PREFIX = "alert:save_rl:v1:";
 const ALERT_TEST_HOURLY_LIMIT = 3;
+const ALERT_SAVE_HOURLY_LIMIT = 20;
 const ALERT_TEST_RL_TTL_SEC = 3600;
+/** Every logged-in user may watch up to this many stations for free. */
+export const MAX_WATCHED_DOMAINS = 50;
 const ALERT_SENT_DEDUP_TTL_SEC = 86400;
 const WEBHOOK_TIMEOUT_MS = 5000;
 const MAX_DISPATCH_WEBHOOKS = 40;
@@ -598,7 +600,6 @@ vaultAlertRoutes.post("/vault/alerts/check", async (c) => {
 
   const rawItems = Array.isArray(body?.items) ? body!.items.slice(0, 100) : [];
   const thresholdPct = Math.min(200, Math.max(1, Number(body?.thresholdPct) || 10));
-  const shieldCtx = await resolveShieldContext(c);
 
   const resolvedMap = new Map<string, { domain: string; label: string }>();
   for (const item of rawItems) {
@@ -637,16 +638,17 @@ vaultAlertRoutes.post("/vault/alerts/check", async (c) => {
     priceDrops: alerts.filter((a) => a.kind === "price_drop").length,
   };
 
-  // Free users preview top 3 alerts cleanly; Pro subscribers unlock all alerts + push prefs
-  const freePreviewLimit = 3;
-  const visibleAlerts = shieldCtx.isSubscriber ? alerts : alerts.slice(0, freePreviewLimit);
+  // Every logged-in user gets the full alert list for free (no preview truncation).
+  const visibleAlerts = alerts;
 
   return c.json({
     ok: true as const,
     checkedCount: resolvedMap.size,
     thresholdPct,
-    isSubscriber: shieldCtx.isSubscriber,
-    truncatedCount: Math.max(0, alerts.length - visibleAlerts.length),
+    isMember: true,
+    // Deprecated alias kept for older clients: always true for a logged-in caller.
+    isSubscriber: true,
+    truncatedCount: 0,
     counts,
     alerts: visibleAlerts,
     stationHealth,
@@ -679,7 +681,6 @@ vaultAlertRoutes.get("/vault/alerts/prefs", async (c) => {
   if (!username) {
     return authRequiredJson(c, "查看预警订阅设置需先登录账号");
   }
-  const shieldCtx = await resolveShieldContext(c);
   let prefs = defaultAlertPrefs(username);
   if (c.env.AUTH_KV) {
     const saved = await c.env.AUTH_KV.get<VaultAlertPrefs>(`${ALERT_PREFS_PREFIX}${username}`, "json").catch(() => null);
@@ -689,8 +690,11 @@ vaultAlertRoutes.get("/vault/alerts/prefs", async (c) => {
   }
   return c.json({
     ok: true as const,
-    isSubscriber: shieldCtx.isSubscriber,
-    subscriptionExpiresAt: shieldCtx.subscriptionExpiresAt,
+    isMember: true,
+    // Deprecated alias kept for older clients: always true for a logged-in caller.
+    isSubscriber: true,
+    subscriptionExpiresAt: null,
+    maxWatchedDomains: MAX_WATCHED_DOMAINS,
     prefs,
   });
 });
@@ -712,6 +716,24 @@ vaultAlertRoutes.put("/vault/alerts/prefs", async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") {
     return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  // Per-user save throttle (webhook/prefs writes are free for everyone, so abuse is bounded here).
+  {
+    const hourBucket = new Date().toISOString().slice(0, 13);
+    const rlKey = `${ALERT_SAVE_RL_PREFIX}${username}:${hourBucket}`;
+    const used = Number((await c.env.AUTH_KV.get(rlKey)) || "0") || 0;
+    if (used >= ALERT_SAVE_HOURLY_LIMIT) {
+      return c.json(
+        {
+          ok: false,
+          error: "rate_limited",
+          message: `保存预警设置每小时最多 ${ALERT_SAVE_HOURLY_LIMIT} 次，请稍后再试`,
+        },
+        429,
+      );
+    }
+    await c.env.AUTH_KV.put(rlKey, String(used + 1), { expirationTtl: ALERT_TEST_RL_TTL_SEC });
   }
 
   const email = typeof body.email === "string" ? body.email.trim().slice(0, 120) : "";
@@ -736,7 +758,7 @@ vaultAlertRoutes.put("/vault/alerts/prefs", async (c) => {
     if (dom && !seen.has(dom)) {
       seen.add(dom);
       watchedDomains.push(dom);
-      if (watchedDomains.length >= 100) break;
+      if (watchedDomains.length >= MAX_WATCHED_DOMAINS) break;
     }
   }
 
@@ -922,15 +944,10 @@ vaultAlertRoutes.post("/internal/alerts/dispatch", async (c) => {
     }
   } while (cursor);
 
-  const [core, stations, policy] = await Promise.all([
-    loadCoreSnapshot(c.env),
-    loadStationsSnapshot(c.env),
-    loadPriceShieldPolicy(c.env),
-  ]);
+  const [core, stations] = await Promise.all([loadCoreSnapshot(c.env), loadStationsSnapshot(c.env)]);
 
   const nowIso = new Date().toISOString();
   const actionUrl = getVerifyActionUrl(c.env);
-  const subscriberWhitelist = new Set(policy.subscriberUsernames.map((u) => u.trim().toLowerCase()));
 
   let scannedUsers = 0;
   let eligibleProUsers = 0;
@@ -965,12 +982,7 @@ vaultAlertRoutes.post("/internal/alerts/dispatch", async (c) => {
     const urlCheck = parseSafeWebhookUrl(prefs.webhookUrl.trim());
     if (!urlCheck.ok) continue;
 
-    // Verify active Pro subscription (either KV subscription record or subscriber whitelist)
-    const isWhitelisted = subscriberWhitelist.has(username);
-    const subRec = isWhitelisted ? null : await getUserSubscription(c.env, username);
-    if (!isWhitelisted && !subRec) {
-      continue;
-    }
+    // Webhook push is free for every logged-in user who saved prefs (no subscription gating).
     eligibleProUsers++;
 
     const targets = new Map<string, { domain: string; label: string }>();
@@ -1085,3 +1097,55 @@ vaultAlertRoutes.post("/internal/alerts/dispatch", async (c) => {
     alertsDispatched,
   });
 });
+
+const INQUIRY_KIND_LABELS: Record<string, string> = {
+  enterprise: "企业采购（按量 / 开票）",
+  business: "认证入驻 / 申诉复核",
+  whitelist: "白名单 / 申诉复核",
+  subscription: "（历史）订阅咨询",
+};
+
+/**
+ * Pushes a new B2B inquiry summary to the OPERATOR's own bot webhook right after it is stored.
+ * Reuses the exact HTTPS + SSRF validation of `sendWebhookWithTimeout`. Never throws: returns `null`
+ * when no webhook is configured, otherwise the (possibly failed) send result. Callers run it through
+ * `waitUntil` so the public submit request is never blocked by the webhook.
+ */
+export async function dispatchInquiryWebhook(
+  env: Env,
+  record: BusinessInquiryRecord,
+): Promise<WebhookSendResult | null> {
+  const url = (env.INQUIRY_WEBHOOK_URL || env.ALERT_WEBHOOK_URL || "").trim();
+  if (!url) return null;
+  try {
+    const provider = detectWebhookProvider(url);
+    const origin = (env.SITE_ORIGIN || "https://agentied.work").trim().replace(/\/+$/, "");
+    const lines = [
+      `档位：${INQUIRY_KIND_LABELS[record.kind] ?? record.kind}`,
+      `联系方式：${record.contact}`,
+      record.organization ? `组织：${record.organization}` : "",
+      record.budget ? `预算：${record.budget}` : "预算：未填写",
+      record.invoiceType ? `发票需求：${record.invoiceType}` : "发票需求：未填写",
+      record.domain ? `涉及站点：${record.domain}` : "",
+      record.sourcePage ? `来源页：${record.sourcePage}` : "",
+      `需求摘要：${record.message.slice(0, 120)}${record.message.length > 120 ? "…" : ""}`,
+    ].filter(Boolean);
+    const payload = buildWebhookPayload(provider, {
+      event: "b2b_inquiry_new",
+      title: `[新商务线索] ${INQUIRY_KIND_LABELS[record.kind] ?? record.kind}`,
+      lines,
+      actionUrl: `${origin}/admin`,
+      severity: record.kind === "enterprise" ? "high" : "medium",
+      timestamp: record.createdAt,
+    });
+    return await sendWebhookWithTimeout(url, payload, WEBHOOK_TIMEOUT_MS);
+  } catch (err) {
+    return {
+      ok: false,
+      delivered: false,
+      provider: "generic",
+      httpStatus: 0,
+      error: err instanceof Error ? err.message : "inquiry_webhook_failed",
+    };
+  }
+}

@@ -1864,7 +1864,7 @@ export function PlaygroundPage() {
                 零阻拦去第三方官网自购，拿走全套免费实测与配置
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                全市场 200+ 站点报价、30 天探活、模型级实测与 10 秒配置中心永久免费。看中任何一家第三方站，直接去对方官网买 Key，回站里 10 秒复制到 Claude Code / Cursor / Cherry Studio 立刻跑通。
+                全市场站点报价、30 天探活、模型级实测与 10 秒配置中心永久免费。看中任何一家第三方站，直接去对方官网买 Key，回站里 10 秒复制到 Claude Code / Cursor / Cherry Studio 立刻跑通。
               </p>
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">

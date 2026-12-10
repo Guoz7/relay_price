@@ -217,5 +217,74 @@ class AnchorInferenceTests(unittest.TestCase):
         self.assertEqual((out_flag, rate, ev, note), ("ANCHOR_INFERRED_73", 7.3, "anchor:2fam@7.3", "anchor-inferred"))
 
 
+IDENTITIES = ("agentied.top", "api.odys.work", "thirdparty.example")
+
+
+class IdentityNeutralRateTests(unittest.TestCase):
+    """0 identity privilege: operator-owned and third-party domains get byte-identical rate verdicts."""
+
+    def test_classify_rate_is_identical_across_identities(self):
+        scenarios = [
+            # (topup_price, verified_topup, notice, pay, note, ds_in, raw_status)
+            (1.0, False, "", [], "", None, {"price": 1.0, "usd_exchange_rate": 1.0, "quota_display_type": "USD"}),
+            (1.0, False, "本站汇率 1:1 人民币充值", [], "", None, None),
+            (7.3, False, "", ["alipay"], "", 20.0, None),
+            (7.3, False, "", [], "", None, None),
+            (1.0, False, "", [], "", None, {"price": 1.0, "usd_exchange_rate": 7.2, "quota_display_type": "USD"}),
+            (None, False, "", [], "", None, None),
+            (1.0, True, "", [], "", None, None),
+        ]
+        for sc in scenarios:
+            outs = {
+                dom: BME.classify_rate(dom, sc[0], sc[1], sc[2], sc[3], sc[4], sc[5], sc[6], "same-site")
+                for dom in IDENTITIES
+            }
+            self.assertEqual(len(set(map(repr, outs.values()))), 1, f"identity leak for {sc}: {outs}")
+            if not sc[1]:
+                for dom, out in outs.items():
+                    self.assertNotEqual(out[0], "VERIFIED", f"{dom} got VERIFIED without verified_topup: {sc}")
+
+    def _run_main(self, status: dict) -> dict:
+        import gzip
+        import json
+        import tempfile
+        from unittest import mock
+
+        def row(d):
+            return [d, "SameName", "B", 80.0, 1, "active", 0, "", 100.0, 50, 50, "llll", None, 50, 100, 1.0, 80.0, 1.0] + [None] * 24
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir, raw_dir, snap_dir = root / "data", root / "data" / "raw", root / "snap"
+            for d in (raw_dir, data_dir / "ops", snap_dir):
+                d.mkdir(parents=True, exist_ok=True)
+            (snap_dir / "stations.json").write_text(json.dumps({"rows": [row(d) for d in IDENTITIES]}), encoding="utf-8")
+            (snap_dir / "core.json").write_text(json.dumps({"flagships": [{"slug": "deepseek-v3.2"}]}), encoding="utf-8")
+            for d in IDENTITIES:
+                with gzip.open(raw_dir / f"{d}.json.gz", "wt", encoding="utf-8") as fh:
+                    json.dump({"domain": d, "status": dict(status), "pricing": {"data": []}}, fh)
+            with (
+                mock.patch.object(BME, "DATA_DIR", data_dir),
+                mock.patch.object(BME, "RAW_DIR", raw_dir),
+                mock.patch.object(BME, "SNAP_DIR", snap_dir),
+            ):
+                BME.main()
+            return json.loads((snap_dir / "evidence-stations.json").read_text(encoding="utf-8"))["s"]
+
+    def test_full_builder_yields_same_flag_and_extracted_for_every_identity(self):
+        # rateGrade is a pure function of (rateFlag, rateExtracted, rateEvidence, age) in the Worker's
+        # evaluateRateEvidence, so identical tuples [5],[6],[14],[22] here imply identical grades downstream.
+        for status, expect in (
+            ({"price": 1.0, "usd_exchange_rate": 1.0, "quota_display_type": "USD"}, "CLAIMED"),
+            ({"price": 1.0, "usd_exchange_rate": 7.2, "quota_display_type": "USD"}, "USD_FX_CONFLICT"),
+            ({"price": 1.0, "verified_topup_cny": True}, "VERIFIED"),
+        ):
+            ev = self._run_main(status)
+            sigs = {d: (ev[d][5], ev[d][6], ev[d][14], ev[d][22] if len(ev[d]) > 22 else None) for d in IDENTITIES}
+            self.assertEqual(len(set(sigs.values())), 1, f"identity leak: {sigs}")
+            for d in IDENTITIES:
+                self.assertEqual(ev[d][5], expect, d)
+
+
 if __name__ == "__main__":
     unittest.main()

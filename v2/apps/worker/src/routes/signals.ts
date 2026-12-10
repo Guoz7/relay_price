@@ -213,7 +213,7 @@ signalRoutes.get("/changes", async (c) => {
       rows: maskedRows,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
-        floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+        floorBasis: shieldCtx.policy.marketFloorEnabled ? "market_median" : "none",
       }),
     };
   });
@@ -352,7 +352,7 @@ signalRoutes.get("/trust", async (c) => {
       rows: maskedRows,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
-        floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+        floorBasis: shieldCtx.policy.marketFloorEnabled ? "market_median" : "none",
       }),
     };
   });
@@ -404,7 +404,7 @@ signalRoutes.get("/compare", async (c) => {
         matrix: {},
         priceShield: buildPublicShieldMeta(shieldCtx, {
           shieldedCount,
-          floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+          floorBasis: shieldCtx.policy.marketFloorEnabled ? "market_median" : "none",
         }),
       };
     }
@@ -504,7 +504,7 @@ signalRoutes.get("/compare", async (c) => {
       matrix,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
-        floorBasis: shieldCtx.policy.benchmarkEnabled ? "mixed" : "market_median",
+        floorBasis: shieldCtx.policy.marketFloorEnabled ? "market_median" : "none",
       }),
     };
   });

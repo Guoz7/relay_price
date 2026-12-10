@@ -22,9 +22,9 @@ import {
   buildPublicShieldMeta,
   computeModelFloor,
   evaluateQuoteShield,
-  getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
   isDomainInShieldSet,
+  isDomainInWatchSet,
   type PriceShieldPolicy,
   type ShieldRequestContext,
 } from "./price-shield.js";
@@ -566,6 +566,11 @@ export interface SteadyAlternativeItem {
   siteToken: string;
   name: string;
   isSelfOperated: boolean;
+  /**
+   * True only for the dedicated self-operated recommendation slot (rendered separately from the
+   * organic recommendation). Both slots use the same comparator and never affect any ranking/sort.
+   */
+  isSelfOpPlacement?: boolean;
   uptime30d: number | null;
   medianMs: number | null;
   score: number;
@@ -687,13 +692,8 @@ export function deriveStationPriceZone(
   return "mainstream";
 }
 
-function resolvePolicyFloorBasis(
-  policy: PriceShieldPolicy,
-): "benchmark" | "market_median" | "mixed" | "none" {
-  if (policy.benchmarkEnabled && policy.marketFloorEnabled) return "mixed";
-  if (policy.benchmarkEnabled) return "benchmark";
-  if (policy.marketFloorEnabled) return "market_median";
-  return "none";
+function resolvePolicyFloorBasis(policy: PriceShieldPolicy): "market_median" | "none" {
+  return policy.marketFloorEnabled ? "market_median" : "none";
 }
 
 /**
@@ -786,6 +786,7 @@ export async function buildSteadyAlternatives(
   const picked: SnapStation[] = [];
   if (selfCandidates[0]) picked.push(selfCandidates[0]);
   if (organicCandidates[0]) picked.push(organicCandidates[0]);
+  const selfSlotPick = selfCandidates[0] ?? null;
 
   return Promise.all(
     picked.map(async (st) => {
@@ -796,6 +797,7 @@ export async function buildSteadyAlternatives(
         siteToken: await encodeSiteToken(st.domain, env),
         name: st.name,
         isSelfOperated: gov.isSelfOperated,
+        isSelfOpPlacement: st === selfSlotPick,
         uptime30d: st.uptime30d,
         medianMs: st.medianMs,
         score: st.score,
@@ -972,18 +974,12 @@ export async function queryMarketFromSnapshot(
   const marqueeBest = new Map<number, { s: SnapStation; mon: number; sav: number | null; inCny: number | null; outCny: number | null }>();
   const perStationBest = new Map<number, MarketCandidate>();
 
-  const benchPrices = shieldCtx ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
-  const floor = shieldCtx
-    ? computeModelFloor(
-        shieldCtx.policy,
-        activeFlagship.medianMonthlyCny,
-        benchPrices?.get(activeFlagship.slug) ?? null,
-      )
-    : null;
+  const floor = shieldCtx ? computeModelFloor(shieldCtx.policy, activeFlagship.medianMonthlyCny) : null;
   const globalShield = shieldCtx?.active
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
-    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+    : { domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() };
   const shieldedStations = new Set<number>();
+  const watchStations = new Set<string>();
   const maskedPreviewRows: Array<{ label: string; grade: string; priceBand: string; reason: string }> = [];
 
   for (let i = 0; i < mSnap.rows.length; i++) {
@@ -1049,13 +1045,19 @@ export async function queryMarketFromSnapshot(
               reason:
                 reasonCode === "blacklist"
                   ? "敏感渠道保护"
-                  : reasonCode === "below_benchmark"
-                    ? "低于平台基准线"
-                    : "显著低于市场均价",
+                  : "显著低于市场均价",
             });
           }
         }
         continue;
+      }
+      // Low-price risk observation zone: flagged but still fully visible to everyone.
+      if (
+        (verdict.watch || isDomainInWatchSet(s.domainLower, shieldCtx.policy, globalShield)) &&
+        matchesKpiLane &&
+        matchesKpiKind
+      ) {
+        watchStations.add(s.domainLower);
       }
     }
 
@@ -1424,6 +1426,7 @@ export async function queryMarketFromSnapshot(
           supportsInvoice: gov.supportsInvoice,
           supportsContract: gov.supportsContract,
           supportsSla: gov.supportsSla,
+          lowPriceWatch: watchStations.has(r.s.domainLower),
           uptime30d: r.s.uptime30d,
           medianMs: r.s.medianMs,
           hbStrip: r.s.hbStrip,
@@ -1543,6 +1546,7 @@ export async function queryMarketFromSnapshot(
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
             shieldedCount: shieldedStations.size,
+            lowPriceWatchCount: watchStations.size,
             floorBasis: floor?.basis ?? "none",
             effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
           }),
@@ -2043,14 +2047,7 @@ export async function queryLeaderboardFromSnapshot(
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
             shieldedCount,
-            floorBasis:
-              shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.marketFloorEnabled
-                ? "mixed"
-                : shieldCtx.policy.benchmarkEnabled
-                  ? "benchmark"
-                  : shieldCtx.policy.marketFloorEnabled
-                    ? "market_median"
-                    : "none",
+            floorBasis: resolvePolicyFloorBasis(shieldCtx.policy),
           }),
         }
       : {}),
@@ -2072,8 +2069,7 @@ export async function queryModelsFromSnapshot(
 
   const globalShield = shieldCtx?.active
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
-    : { domains: new Set<string>(), reasons: new Map<string, string>() };
-  const benchPrices = shieldCtx?.active ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
+    : { domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() };
 
   const family = (query.family || "all").trim().toLowerCase();
   const sort = (query.sort || "popular").trim().toLowerCase();
@@ -2111,21 +2107,11 @@ export async function queryModelsFromSnapshot(
     let recommendedDomain: string | null = m.recommendedDomain ? maskDomain(m.recommendedDomain) : null;
 
     if (shieldCtx?.active) {
-      const floor = computeModelFloor(
-        shieldCtx.policy,
-        m.medianMonthlyCny,
-        benchPrices?.get(m.slug) ?? null,
-      );
+      // Only an explicit safety/fraud blacklist hides a station; low-price stations stay visible.
       const cheapDomLower = (m.cheapestDomain || "").trim().toLowerCase();
-      const cheapShielded =
-        (cheapDomLower && isDomainInShieldSet(cheapDomLower, shieldCtx.policy, globalShield)) ||
-        (floor.effectiveFloorCny > 0 && cheapestMonthly != null && cheapestMonthly < floor.effectiveFloorCny);
-      if (cheapShielded) {
+      if (cheapDomLower && isDomainInShieldSet(cheapDomLower, shieldCtx.policy, globalShield)) {
         cheapestDomain = null;
-        cheapestMonthly =
-          floor.effectiveFloorCny > 0
-            ? Math.max(floor.effectiveFloorCny, cheapestMonthly ?? 0)
-            : null;
+        cheapestMonthly = null;
       }
       const recDomLower = (m.recommendedDomain || "").trim().toLowerCase();
       if (recDomLower && isDomainInShieldSet(recDomLower, shieldCtx.policy, globalShield)) {
@@ -2184,10 +2170,7 @@ export async function queryModelDetailFromSnapshot(
   const mQuotes = await loadMarketQuotesSnapshot(env, model.slug);
   if (!mQuotes) {
     if (!allowMetadataFallback) return null;
-    const benchPrices = shieldCtx ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
-    const floor = shieldCtx
-      ? computeModelFloor(shieldCtx.policy, model.medianMonthlyCny, benchPrices?.get(model.slug) ?? null)
-      : null;
+    const floor = shieldCtx ? computeModelFloor(shieldCtx.policy, model.medianMonthlyCny) : null;
     return {
       ok: true as const,
       model: {
@@ -2201,10 +2184,7 @@ export async function queryModelDetailFromSnapshot(
         official_cache_cny: model.officialCacheCny,
         station_count: model.stationCount,
         median_monthly_cny: model.medianMonthlyCny,
-        cheapest_monthly_cny:
-          shieldCtx?.active && floor && floor.effectiveFloorCny > 0 && model.cheapestMonthlyCny != null && model.cheapestMonthlyCny < floor.effectiveFloorCny
-            ? floor.effectiveFloorCny
-            : model.cheapestMonthlyCny,
+        cheapest_monthly_cny: model.cheapestMonthlyCny,
       },
       pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
       rows: [],
@@ -2252,18 +2232,12 @@ export async function queryModelDetailFromSnapshot(
     }
   >();
 
-  const benchPrices = shieldCtx ? await getBenchmarkPricesByModel(env, shieldCtx.policy) : null;
-  const floor = shieldCtx
-    ? computeModelFloor(
-        shieldCtx.policy,
-        model.medianMonthlyCny,
-        benchPrices?.get(model.slug) ?? null,
-      )
-    : null;
+  const floor = shieldCtx ? computeModelFloor(shieldCtx.policy, model.medianMonthlyCny) : null;
   const globalShield = shieldCtx?.active
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
-    : { domains: new Set<string>(), reasons: new Map<string, string>() };
+    : { domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() };
   const shieldedStations = new Set<number>();
+  const watchStations = new Set<number>();
 
   for (const r of mQuotes.rows) {
     const s = stations.list[r[0]];
@@ -2273,6 +2247,9 @@ export async function queryModelDetailFromSnapshot(
       if (verdict.shielded || isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
         shieldedStations.add(r[0]);
         continue;
+      }
+      if (verdict.watch || isDomainInWatchSet(s.domainLower, shieldCtx.policy, globalShield)) {
+        watchStations.add(r[0]);
       }
     }
     const rLane = LANE_NAMES[r[3]] ?? "standard";
@@ -2395,10 +2372,7 @@ export async function queryModelDetailFromSnapshot(
       official_cache_cny: model.officialCacheCny,
       station_count: model.stationCount,
       median_monthly_cny: model.medianMonthlyCny,
-      cheapest_monthly_cny:
-        shieldCtx?.active && floor && floor.effectiveFloorCny > 0 && model.cheapestMonthlyCny != null && model.cheapestMonthlyCny < floor.effectiveFloorCny
-          ? floor.effectiveFloorCny
-          : model.cheapestMonthlyCny,
+      cheapest_monthly_cny: model.cheapestMonthlyCny,
     },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
@@ -2407,6 +2381,7 @@ export async function queryModelDetailFromSnapshot(
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
             shieldedCount: shieldedStations.size,
+            lowPriceWatchCount: watchStations.size,
             floorBasis: floor?.basis ?? "none",
             effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
           }),

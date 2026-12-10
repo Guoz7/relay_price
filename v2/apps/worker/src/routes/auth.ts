@@ -769,17 +769,16 @@ authRoutes.get("/auth/subscription", async (c) => {
     return c.json({ ok: false, error: "登录状态已过期，请重新登录" }, 401);
   }
   const username = authed.user.username.toLowerCase();
-  const [policy, sub] = await Promise.all([
-    loadPriceShieldPolicy(c.env),
-    getUserSubscription(c.env, username),
-  ]);
-  const isWhitelist = policy.subscriberUsernames.some((u) => u === username);
+  const sub = await getUserSubscription(c.env, username);
+  // Paid membership is retired: every logged-in user has all former member capabilities for free.
+  // `isSubscriber`/`plan` are deprecated aliases for older clients.
   return c.json({
     ok: true as const,
-    isSubscriber: Boolean(sub || isWhitelist),
-    plan: sub || isWhitelist ? "pro" : "free",
+    isMember: true,
+    isSubscriber: true,
+    plan: "member",
     expiresAt: sub?.expiresAt ?? null,
-    source: sub?.source ?? (isWhitelist ? "whitelist" : null),
+    source: sub?.source ?? null,
   });
 });
 

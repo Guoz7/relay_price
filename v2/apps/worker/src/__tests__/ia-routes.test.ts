@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import app from "../index.js";
 import type { Env } from "../env.js";
 import { DEFAULT_BUSINESS_CONTACT } from "../lib/price-shield.js";
@@ -109,8 +108,11 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/api" />`);
-    expect(html).toContain("RelayPrice 自营 API");
+    expect(html).toContain("RelayPrice 自营 API · 单一入口接入 Agentied 与 Odys 线路");
     expect(html).not.toContain("One-Key");
+    expect(html).not.toContain("1:1");
+    expect(html).not.toContain("高稳");
+    expect(html).not.toContain("增值税专票");
   });
 
   it("GET /api/ 301-redirects to /api and keeps the query string", async () => {
@@ -195,31 +197,47 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
     expect(lines).not.toContain("Disallow: /api");
   });
 
-  it("sitemap.xml and llms.txt expose /api, /business and /membership but not /one-key or /sla", async () => {
+  it("sitemap.xml and llms.txt expose /api, /business and /community but not /membership, /one-key or /sla", async () => {
     const sm = await (await get("/sitemap.xml")).text();
     expect(sm).toContain(`<loc>${ORIGIN}/api</loc>`);
     expect(sm).toContain(`<loc>${ORIGIN}/business</loc>`);
-    expect(sm).toContain(`<loc>${ORIGIN}/membership</loc>`);
+    expect(sm).toContain(`<loc>${ORIGIN}/community</loc>`);
+    expect(sm).not.toContain("membership");
     expect(sm).not.toContain("/one-key");
     expect(sm).not.toContain("/sla<");
 
     const llms = await (await get("/llms.txt")).text();
     expect(llms).toContain(`${ORIGIN}/api`);
     expect(llms).toContain(`${ORIGIN}/business`);
-    expect(llms).toContain(`${ORIGIN}/membership`);
+    expect(llms).toContain(`${ORIGIN}/community`);
+    expect(llms).not.toContain("membership");
     expect(llms).not.toContain("/one-key");
     expect(llms).not.toContain("/sla");
     expect(llms).not.toContain("One-Key");
   });
 
-  it("/business and /membership SEO use the new canonical URLs and the MEMBERSHIP_PLAN contract", async () => {
+  it("/business and /community SEO use canonical URLs; /membership 301-redirects to /community", async () => {
     const business = await (await get("/business")).text();
     expect(business).toContain(`<link rel="canonical" href="${ORIGIN}/business" />`);
-    expect(business).toContain("企业采购与合规开票");
+    expect(business).toContain("企业采购（按量洽谈）与规范开票 · 认证入驻 / 申诉复核");
+    expect(business).toContain("按「三流一致」规范开具发票");
+    expect(business).toContain("工作日内响应");
+    for (const banned of ["¥199", "会员", "合规开票", "增值税专票"]) {
+      expect(business, `/business must not contain ${banned}`).not.toContain(banned);
+    }
 
-    const membership = await (await get("/membership")).text();
-    expect(membership).toContain(`<link rel="canonical" href="${ORIGIN}${MEMBERSHIP_PLAN.route}" />`);
-    expect(membership).toContain(`${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name}`);
+    const membership = await get("/membership");
+    expect(membership.status).toBe(301);
+    expect(membership.headers.get("location")).toBe("/community");
+    const membershipQ = await get("/membership?ref=x");
+    expect(membershipQ.status).toBe(301);
+    expect(membershipQ.headers.get("location")).toBe("/community?ref=x");
+
+    const community = await get("/community");
+    expect(community.status).toBe(200);
+    const communityHtml = await community.text();
+    expect(communityHtml).toContain(`<link rel="canonical" href="${ORIGIN}/community" />`);
+    expect(communityHtml).toContain("实测广场");
   });
 
   it("wrangler run_worker_first covers every static sitemap <loc> (assets layer must not swallow Worker routes)", async () => {
@@ -249,6 +267,8 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
       "/business/*",
       "/membership",
       "/membership/*",
+      "/community",
+      "/community/*",
       "/setup",
       "/setup/*",
       "/playground",
@@ -261,20 +281,19 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
   });
 });
 
-describe("Membership contract (shared) and business-contact defaults", () => {
-  it("exposes exactly the 3 approved benefits with the approved pricing facts", () => {
-    expect(MEMBERSHIP_PLAN.name).toBe("RelayPrice 会员");
-    expect(MEMBERSHIP_PLAN.shortName).toBe("会员");
-    expect(MEMBERSHIP_PLAN.price).toBe("¥199/年");
-    expect(MEMBERSHIP_PLAN.priceNumCny).toBe(199);
-    expect(MEMBERSHIP_PLAN.billingCycle).toBe("年付");
-    expect(MEMBERSHIP_PLAN.monthlyEquiv).toBe("折合 ¥16.6/月");
-    expect(MEMBERSHIP_PLAN.route).toBe("/membership");
-    expect(MEMBERSHIP_PLAN.benefits.map((b) => b.id)).toEqual(["vault_alerts", "shot_archive", "shield_bypass"]);
+describe("Business-contact defaults (identity-neutral, no paid membership)", () => {
+  it("carries no membership / paid-plan fields or copy", () => {
+    const contact = DEFAULT_BUSINESS_CONTACT as unknown as Record<string, unknown>;
+    expect(contact.subscriptionLabel).toBeUndefined();
+    expect(contact.subscriptionNote).toBeUndefined();
+    const corpus = JSON.stringify(DEFAULT_BUSINESS_CONTACT);
+    for (const banned of ["¥199", "会员", "合作正规企业主体"]) {
+      expect(corpus, `must not contain "${banned}"`).not.toContain(banned);
+    }
   });
 
   it("never carries retired or unverifiable marketing claims", () => {
-    const corpus = JSON.stringify([MEMBERSHIP_PLAN, DEFAULT_BUSINESS_CONTACT]);
+    const corpus = JSON.stringify([DEFAULT_BUSINESS_CONTACT]);
     for (const banned of [
       "¥29",
       "封顶 ¥240",
@@ -296,18 +315,10 @@ describe("Membership contract (shared) and business-contact defaults", () => {
     }
   });
 
-  it("states that safety alerts and compliance blacklist stay free for everyone", () => {
-    const bypass = MEMBERSHIP_PLAN.benefits.find((b) => b.id === "shield_bypass")!;
-    expect(bypass.desc).toContain("安全预警");
-    expect(bypass.desc).toContain("合规黑名单");
-    expect(bypass.desc).toContain("免费");
-  });
-
-  it("derives DEFAULT_BUSINESS_CONTACT membership copy from MEMBERSHIP_PLAN", () => {
-    expect(DEFAULT_BUSINESS_CONTACT.subscriptionLabel).toBe("¥199/年 会员");
-    expect(DEFAULT_BUSINESS_CONTACT.subscriptionNote).toBe(MEMBERSHIP_PLAN.summaryLine);
-    expect(DEFAULT_BUSINESS_CONTACT.enterpriseLabel).toBe("企业采购 / 开票");
-    expect(DEFAULT_BUSINESS_CONTACT.subline).toContain("个人开发者可选购会员");
+  it("exposes the new neutral enterprise / business labels and a bounded subline", () => {
+    expect(DEFAULT_BUSINESS_CONTACT.enterpriseLabel).toBe("企业采购（按量洽谈 / 规范开票）");
+    expect(DEFAULT_BUSINESS_CONTACT.businessLabel).toBe("认证入驻 / 申诉复核");
+    expect(DEFAULT_BUSINESS_CONTACT.subline).toContain("三流一致");
     expect(DEFAULT_BUSINESS_CONTACT.subline.length).toBeLessThanOrEqual(360);
   });
 });

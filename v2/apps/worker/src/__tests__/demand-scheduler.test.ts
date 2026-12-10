@@ -589,13 +589,12 @@ describe("Worker demand-enrich, internal queue, passive site trigger & quality S
     expect(calls()).toBe(0);
   });
 
-  it("enforces Price Shield on request-enrich and returns 404 for unknown stations", async () => {
+  it("enforces blacklist Price Shield on request-enrich and returns 404 for unknown stations", async () => {
     const { kv } = createMemoryKv({
       [PRICE_SHIELD_KV_KEY]: JSON.stringify({
         ...DEFAULT_PRICE_SHIELD_POLICY,
         enabled: true,
-        marketFloorEnabled: true,
-        marketFloorRatio: 0.25,
+        blacklistDomains: ["shielded-delta.example"],
         updatedAt: "demand-shield-test",
       }),
     });

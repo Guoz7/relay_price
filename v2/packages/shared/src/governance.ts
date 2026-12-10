@@ -84,8 +84,9 @@ export interface SelfOperatedProfile {
   supportsInvoice: boolean;
   supportsContract: boolean;
   supportsSlaDoc: boolean;
-  pricingModelSummary: string;
-  verifiedCommitments: Array<{
+  /** Honest scope of the SLA claim: no standing SLA document, only what a signed purchase agreement states. */
+  slaDocNote: string;
+  pricingModelSummary: string;  verifiedCommitments: Array<{
     title: string;
     detail: string;
     evidenceLink?: string;
@@ -102,20 +103,21 @@ export const SELF_OPERATED_PROFILES: SelfOperatedProfile[] = [
     supportsInvoice: true,
     supportsContract: true,
     supportsSlaDoc: true,
-    pricingModelSummary: "全站 1:1 人民币口径（1 元 = 500,000 额度），公开价格表与账单计费一致",
+    slaDocNote: "按正式书面采购协议核定",
+    pricingModelSummary: "全站 1:1 人民币口径（1 元 = 500,000 额度），价表与计费同源配置，可逐笔核对",
     verifiedCommitments: [
       {
         title: "1:1 人民币透明计费",
         detail: "全站按 Price=1、USDExchangeRate=1 运行，单价直接对应人民币，拒绝隐藏倍率换算",
       },
       {
-        title: "同源公开探活数据",
-        detail: "与所有第三方中转站共用同一套探活脚本、采样周期与超时阈值，原始在线率随时可查",
+        title: "网站抓价可达率与公开同源监测",
+        detail: "与所有第三方中转站使用同一套网站抓价与心跳采样，网站抓价可达率的原始记录随时可查；模型级探活正式上线前，不对外承诺首字耗时或模型在线率",
         evidenceLink: "/governance",
       },
       {
         title: "企业合规采购与开票对接",
-        detail: "支持通过合作正规企业主体对公签约与开具增值税专票/普票（按采购方案书面核定）",
+        detail: "支持对公签约与开具增值税专票/普票（按正式书面采购协议核定）",
         evidenceLink: "/business",
       },
       {
@@ -130,20 +132,21 @@ export const SELF_OPERATED_PROFILES: SelfOperatedProfile[] = [
     matchDomains: ["api.odys.work", "odys.work"],
     brand: "Odys API",
     badge: "平台自营",
-    tagline: "多模型高稳低延迟聚合通道",
+    tagline: "多模型聚合通道（DeepSeek / GPT 等）",
     supportsInvoice: true,
     supportsContract: true,
     supportsSlaDoc: true,
-    pricingModelSummary: "覆盖 DeepSeek / GPT 等主流模型，实测在线率与响应时间直接取自平台同源探活",
+    slaDocNote: "按正式书面采购协议核定",
+    pricingModelSummary: "覆盖 DeepSeek / GPT 等主流模型，网站抓价可达率与公开同源监测数据均可查",
     verifiedCommitments: [
       {
-        title: "同源实测低延迟高稳",
-        detail: "30 天在线率与首字耗时由全站统一探活系统采集，不设自营豁免或独立白名单接口",
+        title: "网站抓价可达率与公开同源监测",
+        detail: "网站抓价可达率与 30 天心跳由全站统一采集系统记录，不设自营豁免或独立白名单接口；模型级探活正式上线前不对外承诺首字耗时或模型在线率",
         evidenceLink: "/governance",
       },
       {
         title: "企业对公采购与开票支持",
-        detail: "可纳入 RelayPrice 企业合规采购方案，支持书面合同与增值税发票对接",
+        detail: "可纳入 RelayPrice 企业采购洽谈，支持书面合同与发票对接（按正式书面采购协议核定）",
         evidenceLink: "/business",
       },
       {

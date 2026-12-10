@@ -652,13 +652,12 @@ describe("Worker API endpoints: channel filters, counts, zero-open dossiers & Pr
     expect(dataOauth.rows.map((r) => r.name).sort()).toEqual(["CloudEnterprise", "DirectClean"]);
   });
 
-  it("enforces Price Shield before channelTagCounts & never leaks shielded stations", async () => {
+  it("enforces blacklist Price Shield before channelTagCounts & never leaks blacklisted stations", async () => {
     const kv = createMemoryKv({
       [PRICE_SHIELD_KV_KEY]: JSON.stringify({
         ...DEFAULT_PRICE_SHIELD_POLICY,
         enabled: true,
-        marketFloorEnabled: true,
-        marketFloorRatio: 0.25, // median=20 -> floor=5.0 -> shields UltraCheapKiro (0.5)!
+        blacklistDomains: ["shielded-cheap.example"], // hard shield: ONLY explicit blacklist hides a station
         updatedAt: "test-shield-channels",
       }),
     });
@@ -676,6 +675,35 @@ describe("Worker API endpoints: channel filters, counts, zero-open dossiers & Pr
     // Only KiroCheap (1) remains in channelTagCounts.kiro, NOT UltraCheapKiro!
     expect(data.channelTagCounts?.kiro).toBe(1);
     expect(data.priceShield?.shieldedCount).toBe(1);
+  });
+
+  it("keeps market-floor hits visible as low-price watch rows (never hidden, never counted as shielded)", async () => {
+    const kv = createMemoryKv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify({
+        ...DEFAULT_PRICE_SHIELD_POLICY,
+        enabled: true,
+        marketFloorEnabled: true,
+        marketMedianRatio: 0.25, // median=20 -> floor=5.0 -> flags UltraCheapKiro (0.5) as watch only
+        updatedAt: "test-watch-channels",
+      }),
+    });
+    const env = {
+      DB: createQuotaExceededDb(),
+      ASSETS: buildSchema3Assets(),
+      AUTH_KV: kv,
+      SHIELD_SECRET: "test-secret-channels",
+    } as unknown as Env;
+    const cookie = await getSessionCookie(env);
+
+    const res = await fetchApi(env, "/api/v1/market?model=claude-sonnet-5-5", cookie);
+    const data = MarketResponseSchema.parse(await res.json());
+    const names = data.rows.map((r) => r.name);
+    expect(names).toContain("UltraCheapKiro");
+    expect(data.channelTagCounts?.kiro).toBe(2);
+    expect(data.priceShield?.shieldedCount).toBe(0);
+    expect(data.priceShield?.lowPriceWatchCount).toBeGreaterThanOrEqual(1);
+    const ultra = data.rows.find((r) => r.name === "UltraCheapKiro") as { lowPriceWatch?: boolean } | undefined;
+    expect(ultra?.lowPriceWatch).toBe(true);
   });
 
   it("wires station-wide channel filtering, counts, dossiers & passports on /api/v1/leaderboard", async () => {

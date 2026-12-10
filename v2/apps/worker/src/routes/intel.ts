@@ -5,10 +5,12 @@ import { type Env, timingSafeEqual } from "../env.js";
 import { authRequiredJson, getAuthenticatedUsername, isAuthenticatedUser, maskDomain, resolveDomainParam } from "../lib/shield.js";
 import {
   isAdminUsername,
+  listRateAuditRecords,
   normalizePaymentCodes,
   parseMinTopupToCny,
   parseTopupActualToCny,
   recordCrowdRateVote,
+  toPublicRateAuditRecord,
   upsertLiveRateOverride,
 } from "../lib/rate-overrides.js";
 import {
@@ -29,6 +31,15 @@ import {
 } from "../lib/scheduler.js";
 
 export const intelRoutes = new Hono<{ Bindings: Env }>();
+
+/** Public, read-only, redacted audit trail of every live exchange-rate mutation. */
+intelRoutes.get("/governance/rate-audit-log", async (c) => {
+  const rawLimit = Number(c.req.query("limit"));
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 50;
+  const records = await listRateAuditRecords(c.env, limit);
+  c.header("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return c.json({ ok: true as const, count: records.length, records: records.map(toPublicRateAuditRecord) });
+});
 
 function safeJsonArray(raw: string | null | undefined): string[] {
   if (!raw) return [];
@@ -197,7 +208,29 @@ async function writeKvIntel(env: Env, domain: string, item: StoredIntelItem): Pr
   }
 }
 
+/**
+ * Public projection of a stored intel item (UGC hardening).
+ * - `notes` (unreviewed free text) is blanked for EVERYONE until a moderated field ships; the key is kept
+ *   so existing clients do not break. TODO: re-open once the reviewed-notes field is live.
+ * - Screenshots (base64 dataUrl) are only returned to signed-in users; anonymous callers get null plus
+ *   `hasScreenshot` so the UI can show a "login to view" affordance.
+ */
+function toPublicIntelItem(item: StoredIntelItem, authed: boolean) {
+  const shot = item.screenshotWebp || null;
+  const visibleShot = authed ? shot : null;
+  return {
+    ...item,
+    notes: "",
+    screenshotWebp: visibleShot,
+    screenshotDataUrl: visibleShot,
+    hasScreenshot: Boolean(shot),
+  };
+}
+
 intelRoutes.get("/sites/:domain/intel", async (c) => {
+  const authed = Boolean(await getAuthenticatedUsername(c));
+  // Response varies by auth state (screenshots) -> never share through edge/browser caches.
+  c.header("Cache-Control", "private, no-store");
   const rawDom = decodeURIComponent(c.req.param("domain")).trim();
   const dom = (await resolveDomainParam(rawDom, c.env)) || "";
   if (!dom) return c.json({ ok: true, domain: maskDomain(rawDom), items: [] });
@@ -260,7 +293,7 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
     return c.json({
       ok: true,
       domain: maskDomain(dom),
-      items: merged.slice(0, 15),
+      items: merged.slice(0, 15).map((it) => toPublicIntelItem(it, authed)),
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "";
@@ -268,12 +301,16 @@ intelRoutes.get("/sites/:domain/intel", async (c) => {
       return c.json({
         ok: true,
         domain: maskDomain(dom),
-        items: kvItems.slice(0, 15),
+        items: kvItems.slice(0, 15).map((it) => toPublicIntelItem(it, authed)),
         tablePending: msg.includes("no such table"),
       });
     }
     if (kvItems.length > 0) {
-      return c.json({ ok: true, domain: maskDomain(dom), items: kvItems.slice(0, 15) });
+      return c.json({
+        ok: true,
+        domain: maskDomain(dom),
+        items: kvItems.slice(0, 15).map((it) => toPublicIntelItem(it, authed)),
+      });
     }
     throw e;
   }
@@ -393,6 +430,9 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
   const applyRateVerification = async () => {
     if (parsedRateCny == null) return;
     if (isAdminUsername(username, c.env)) {
+      // B3/R2: Admin free-account intel only auto-promotes to L-A when backed by a redacted screenshot.
+      // Text-only submissions still record the intel item, without bypassing the L-A evidence requirement.
+      if (!shot || !d.walletRedacted) return;
       const up = await upsertLiveRateOverride(c.env, dom, {
         rateCny: parsedRateCny,
         minTopupCny: parsedMinTopupCny,
@@ -402,6 +442,9 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
         source: "admin_free_account",
         verifiedBy: "admin",
         note: d.notes || `实测汇率 ${d.topupActual}`,
+        // The attached redacted screenshot backs this L-A rating.
+        evidenceRef: `intel-shot:${dom}@${nowIso}`,
+        actor: "admin@agentied.work",
       });
       if (up.ok) {
         liveOverrideApplied = true;

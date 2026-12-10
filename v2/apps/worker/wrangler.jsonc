@@ -29,6 +29,8 @@
       "/business/*",
       "/membership",
       "/membership/*",
+      "/community",
+      "/community/*",
       "/setup",
       "/setup/*",
       "/playground",

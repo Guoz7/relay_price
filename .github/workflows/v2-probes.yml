@@ -57,18 +57,40 @@ jobs:
 
       - name: Execute scheduled V2A micro-probes & authenticity checks
         env:
+          # Base targets (existing). Optional, unchanged.
           PROBE_TARGETS_JSON: ${{ secrets.PROBE_TARGETS_JSON }}
+          # Optional extra targets (generic, identity-free). Merged and de-duplicated by domain inside tools/probes.py.
+          # Any station, self-operated or third-party, is just another entry here: the code never inspects a domain.
+          # Extra routes run LIVENESS ONLY (check mode: one tiny streaming call, max_tokens=16) unless a route lists
+          # `modes`. Budget is independent of any sandbox: keys must belong to the default group (the same lane
+          # ordinary customers use; no priority line, no sandbox group) and carry a small dedicated quota.
+          PROBE_TARGETS_EXTRA_JSON: ${{ secrets.PROBE_TARGETS_EXTRA_JSON }}
           INPUT_MODE: ${{ inputs.mode || 'auto' }}
           MAX_CALLS: ${{ inputs.max_calls || '240' }}
           IS_SCHEDULE: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: |
-          if [ -z "$PROBE_TARGETS_JSON" ]; then
-            echo "PROBE_TARGETS_JSON secret not configured yet; skipping V2A probes."
+          set +x
+          if [ -z "$PROBE_TARGETS_JSON" ] && [ -z "$PROBE_TARGETS_EXTRA_JSON" ]; then
+            echo "Neither PROBE_TARGETS_JSON nor PROBE_TARGETS_EXTRA_JSON secret is configured; skipping V2A probes."
             exit 0
           fi
+          # Secrets are materialised only as 0600 temp files under $RUNNER_TEMP and removed on exit; never echoed.
+          umask 077
           CFG="$RUNNER_TEMP/probe-targets.json"
-          printf '%s' "$PROBE_TARGETS_JSON" > "$CFG"
-          trap 'rm -f "$CFG"' EXIT
+          XCFG="$RUNNER_TEMP/probe-targets-extra.json"
+          trap 'rm -f "$CFG" "$XCFG"' EXIT
+          ARGS=()
+          if [ -n "$PROBE_TARGETS_JSON" ]; then
+            printf '%s' "$PROBE_TARGETS_JSON" > "$CFG"
+          fi
+          # probes.py tolerates a missing base file when an extra config is given.
+          ARGS+=(--config "$CFG")
+          if [ -n "$PROBE_TARGETS_EXTRA_JSON" ]; then
+            printf '%s' "$PROBE_TARGETS_EXTRA_JSON" > "$XCFG"
+            ARGS+=(--extra-config "$XCFG")
+          fi
+          # The files already carry the config; keep the raw secrets out of the children's environment.
+          unset PROBE_TARGETS_EXTRA_JSON PROBE_TARGETS_JSON
 
           JITTER_ARG=""
           if [ "$IS_SCHEDULE" = "1" ]; then
@@ -77,22 +99,22 @@ jobs:
 
           if [ "$INPUT_MODE" = "auto" ]; then
             HOUR=$((10#$(date -u +%H)))
-            python tools/probes.py --config "$CFG" --mode check --max-calls "$MAX_CALLS" $JITTER_ARG
+            python tools/probes.py "${ARGS[@]}" --mode check --max-calls "$MAX_CALLS" $JITTER_ARG
             if [ $((HOUR % 6)) -eq 0 ]; then
-              python tools/probes.py --config "$CFG" --mode tool --max-calls "$MAX_CALLS"
-              python tools/probes.py --config "$CFG" --mode auth --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
+              python tools/probes.py "${ARGS[@]}" --mode tool --max-calls "$MAX_CALLS"
+              python tools/probes.py "${ARGS[@]}" --mode auth --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
             fi
             if [ "$HOUR" -eq 2 ]; then
-              python tools/probes.py --config "$CFG" --mode cache --max-calls "$MAX_CALLS"
-              python tools/probes.py --config "$CFG" --mode iq --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
+              python tools/probes.py "${ARGS[@]}" --mode cache --max-calls "$MAX_CALLS"
+              python tools/probes.py "${ARGS[@]}" --mode iq --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
             fi
             if [ "$HOUR" -eq 14 ]; then
-              python tools/probes.py --config "$CFG" --mode context --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
+              python tools/probes.py "${ARGS[@]}" --mode context --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
             fi
           elif [ "$INPUT_MODE" = "auth" ] || [ "$INPUT_MODE" = "iq" ] || [ "$INPUT_MODE" = "context" ]; then
-            python tools/probes.py --config "$CFG" --mode "$INPUT_MODE" --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
+            python tools/probes.py "${ARGS[@]}" --mode "$INPUT_MODE" --confirm-failures --confirm-delay 10 --max-calls "$MAX_CALLS"
           else
-            python tools/probes.py --config "$CFG" --mode "$INPUT_MODE" --max-calls "$MAX_CALLS"
+            python tools/probes.py "${ARGS[@]}" --mode "$INPUT_MODE" --max-calls "$MAX_CALLS"
           fi
 
           python tools/probes.py --aggregate

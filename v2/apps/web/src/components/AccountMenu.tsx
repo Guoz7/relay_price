@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { ChevronDown, Cloud, KeyRound, Lock, LogIn, Sparkles, User } from "lucide-react";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { appStore, useAppStore } from "../lib/store";
 
 /**
  * 账号菜单：保留 3 种登录状态的触发按钮，弹层提供
- * 「我的 Key 工作台」（未登录也可进入）/「会员权益」/「云端加密同步 · 登录」。
+ * 「我的 Key 工作台」（未登录也可进入）/「实测广场」/「云端加密同步 · 登录」。
  * 零第三方下拉库：点击外部、Escape、路由变更均自动关闭。
  */
 export function AccountMenu() {
@@ -53,7 +52,7 @@ export function AccountMenu() {
     ? authUnlocked
       ? `已云端加密同步 (${syncStatus === "syncing" ? "同步中" : `v${authUser.vaultVersion}`})`
       : "云端加密档案待解锁"
-    : "我的 Key 工作台、会员权益与云端加密同步";
+    : "我的 Key 工作台、实测广场与云端加密同步";
 
   const itemCls =
     "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-slate-700 transition-colors hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800";
@@ -110,12 +109,9 @@ export function AccountMenu() {
             </span>
           </Link>
 
-          <Link href={MEMBERSHIP_PLAN.route} role="menuitem" className={itemCls} onClick={() => setOpen(false)}>
+          <Link href="/community" role="menuitem" className={itemCls} onClick={() => setOpen(false)}>
             <Sparkles className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            <span className="min-w-0 flex-1 font-medium">会员权益</span>
-            <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 tnum dark:bg-indigo-950/60 dark:text-indigo-300">
-              {MEMBERSHIP_PLAN.price}
-            </span>
+            <span className="min-w-0 flex-1 font-medium">实测广场</span>
           </Link>
 
           <div className="my-1 border-t border-slate-100 dark:border-slate-800" />

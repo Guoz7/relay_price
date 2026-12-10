@@ -441,13 +441,11 @@ export interface SiteShotItem {
 export interface SiteShotsResponse {
   ok: true;
   domain: string;
-  isSubscriber: boolean;
   r2Configured: boolean;
   storageReady?: boolean;
   storageMode?: "r2" | "kv" | "assets" | "none";
   coverageDisclaimer: string;
   totalAvailable: number;
-  lockedCount: number;
   shots: SiteShotItem[];
 }
 
@@ -801,6 +799,80 @@ export function fetchTrust(tab: string, page = 1) {
   return fetchJson<TrustResponse>(`${API_BASE}/trust?tab=${encodeURIComponent(tab)}&page=${page}`);
 }
 
+/** 「自营推荐位」与「自然高稳推荐」同列表返回，由 isSelfOpPlacement 区分。 */
+export type SteadyAlternative = NonNullable<SiteDetailResponse["steadyAlternatives"]>[number] & {
+  isSelfOpPlacement?: boolean;
+};
+
+// ---------- 实测广场：综合证据流 & 汇率审计日志 ----------
+
+export type CommunityFeedType =
+  | "price_change"
+  | "model_verified"
+  | "risk_flag"
+  | "rate_audit"
+  | "intel_report";
+
+export type CommunityEvidenceLevel = "E1" | "E2" | "E3";
+
+/** 服务端模板生成的结构化事件：不含未审核自由文本与截图。 */
+export interface CommunityFeedEvent {
+  id: string;
+  ts: string;
+  type: CommunityFeedType;
+  /** 已脱敏的域名，仅用于展示 */
+  domain: string;
+  siteToken?: string;
+  model?: string;
+  rate?: number | null;
+  payment?: string[];
+  minTopup?: number | null;
+  evidenceLevel: CommunityEvidenceLevel;
+  title: string;
+  price?: { oldInCny: number | null; newInCny: number | null; pctDelta: number | null };
+  perf?: { ttftMs: number | null; tps: number | null };
+  actor?: string;
+  grade?: string | null;
+}
+
+export interface CommunityFeedResponse {
+  ok: true;
+  type: string;
+  limit: number;
+  count: number;
+  events: CommunityFeedEvent[];
+  evidenceLegend: Record<CommunityEvidenceLevel, string>;
+}
+
+export function fetchCommunityFeed(type: CommunityFeedType | "all" = "all", limit = 50) {
+  return fetchJson<CommunityFeedResponse>(
+    `${API_BASE}/community/feed?type=${encodeURIComponent(type)}&limit=${limit}`,
+  );
+}
+
+export type RateAuditAction = "admin_override" | "admin_delete" | "consensus_promote";
+
+/** 公开脱敏投影：管理员邮箱显示为「管理员」，note 已截断，无截图。 */
+export interface RateAuditLogItem {
+  id: string;
+  ts: string;
+  actor: string;
+  action: RateAuditAction;
+  domain: string;
+  grade: string | null;
+  rateFlag: string | null;
+  rate: number | null;
+  prevRate?: number | null;
+  prevGrade?: string | null;
+  evidenceRef?: string | null;
+  note: string;
+}
+
+export function fetchRateAuditLog(limit = 50) {
+  return fetchJson<{ ok: true; count: number; records: RateAuditLogItem[] }>(
+    `${API_BASE}/governance/rate-audit-log?limit=${limit}`,
+  );
+}
 export interface CompareResponse {
   ok: true;
   stations: Array<{
@@ -1422,23 +1494,18 @@ export function deleteAdminAd(secret: string, id: number) {
   });
 }
 
-// ---------- Market Price Shield, Subscription & Business Inquiries ----------
+// ---------- Market Price Shield & Business Inquiries ----------
 
 export type BusinessContactInfo = PriceShieldMeta["businessContact"];
 
 export interface PriceShieldPolicyConfig {
   enabled: boolean;
-  mode: "aggregate" | "masked_rows" | "silent";
+  mode: "aggregate" | "masked_rows";
   showShieldedCount: boolean;
   marketFloorEnabled: boolean;
   marketMedianRatio: number;
-  benchmarkEnabled: boolean;
-  benchmarkDomain: string;
-  benchmarkRatio: number;
   whitelistDomains: string[];
   blacklistDomains: string[];
-  subscriberBypassEnabled: boolean;
-  subscriberUsernames: string[];
   businessContact: BusinessContactInfo;
   updatedAt: string;
 }
@@ -1449,9 +1516,7 @@ export interface PriceShieldImpactSummary {
     slug: string;
     displayName: string;
     medianMonthlyCny: number | null;
-    benchmarkMonthlyCny: number | null;
     marketFloorCny: number;
-    benchmarkFloorCny: number;
     effectiveFloorCny: number;
     totalStations: number;
     shieldedStations: number;
@@ -1461,18 +1526,13 @@ export interface PriceShieldImpactSummary {
 export interface PublicShieldPolicyResponse {
   ok: true;
   enabled: boolean;
-  mode: "aggregate" | "masked_rows" | "silent";
+  mode: "aggregate" | "masked_rows";
   showShieldedCount: boolean;
-  benchmarkEnabled: boolean;
-  benchmarkDomain: string | null;
-  isSubscriber: boolean;
-  subscriptionExpiresAt?: string | null;
-  subscriberBypassEnabled: boolean;
   businessContact: BusinessContactInfo;
   updatedAt: string;
 }
 
-export type InquiryKind = "subscription" | "enterprise" | "business" | "whitelist";
+export type InquiryKind = "enterprise" | "business" | "whitelist";
 
 export interface BusinessInquiryItem {
   id: string;
@@ -1548,66 +1608,6 @@ export function patchAdminInquiryStatus(secret: string, id: string, status: "new
   );
 }
 
-// ---------- Pro Activation Codes & User Subscription ----------
-
-export interface ActivationCodeItem {
-  code: string;
-  plan: "pro";
-  durationDays: number;
-  note: string;
-  createdAt: string;
-  createdBy: string;
-  redeemedBy: string | null;
-  redeemedAt: string | null;
-}
-
-export interface UserSubscriptionStatus {
-  ok: true;
-  isSubscriber: boolean;
-  plan: "pro" | "free";
-  expiresAt: string | null;
-  source: string | null;
-}
-
-export function fetchMySubscription() {
-  return fetchJson<UserSubscriptionStatus>(`${API_BASE}/auth/subscription`);
-}
-
-export function redeemProActivationCode(code: string) {
-  return fetchJson<{
-    ok: true;
-    durationDays: number;
-    subscription: {
-      username: string;
-      plan: "pro";
-      status: "active";
-      activatedAt: string;
-      expiresAt: string;
-    };
-  }>(`${API_BASE}/auth/redeem-code`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-}
-
-export function fetchAdminActivationCodes(secret: string) {
-  return fetchJson<{ ok: true; items: ActivationCodeItem[] }>(`${API_BASE}/admin/activation-codes`, {
-    headers: { Authorization: `Bearer ${secret.trim()}` },
-  });
-}
-
-export function createAdminActivationCodes(
-  secret: string,
-  payload: { durationDays: number; count: number; note?: string },
-) {
-  return fetchJson<{ ok: true; created: ActivationCodeItem[] }>(`${API_BASE}/admin/activation-codes`, {
-    method: "POST",
-    headers: adminHeaders(secret),
-    body: JSON.stringify(payload),
-  });
-}
-
 // ---------- Vault Price-Hike & Outage Watchlist Alerts ----------
 
 export interface VaultAlertItem {
@@ -1631,7 +1631,6 @@ export interface VaultAlertCheckResponse {
   ok: true;
   checkedCount: number;
   thresholdPct: number;
-  isSubscriber: boolean;
   truncatedCount: number;
   counts: {
     total: number;
@@ -1690,8 +1689,6 @@ export function checkVaultAlerts(
 export function fetchVaultAlertPrefs() {
   return fetchJson<{
     ok: true;
-    isSubscriber: boolean;
-    subscriptionExpiresAt: string | null;
     prefs: VaultAlertPrefs;
   }>(`${API_BASE}/vault/alerts/prefs`);
 }
@@ -1828,7 +1825,6 @@ export interface PublicGovernanceResponse {
   policySummary: {
     enabled: boolean;
     mode: string;
-    benchmarkEnabled: boolean;
     marketFloorEnabled: boolean;
     blacklistCount: number;
   };

@@ -31,6 +31,7 @@ import {
 } from "@relay/shared";
 import {
   fetchPublicGovernance,
+  fetchRateAuditLog,
   type GovernanceLogAction,
 } from "../lib/api";
 
@@ -409,6 +410,14 @@ export function GovernancePage() {
   });
 
   const gov = govQ.data;
+
+  const auditQ = useQuery({
+    queryKey: ["rate-audit-log"],
+    queryFn: () => fetchRateAuditLog(),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const auditItems = auditQ.data?.records ?? [];
   const weights = gov?.algorithm.weights ?? {
     stability: 0.35,
     latency: 0.2,
@@ -482,9 +491,9 @@ export function GovernancePage() {
             <div className="text-[11.5px] text-slate-500">价格地板硬屏蔽</div>
             <div className="mt-0.5 text-[15px] font-bold text-slate-900 dark:text-white">
               {policy
-                ? !policy.benchmarkEnabled && !policy.marketFloorEnabled
+                ? !policy.marketFloorEnabled
                   ? "默认关闭（透明分区）"
-                  : `已开启${policy.benchmarkEnabled ? " · 基准线" : ""}${policy.marketFloorEnabled ? " · 市场地板" : ""}`
+                  : "已开启 · 市场地板（低价风险观察区可展开）"
                 : "默认关闭（透明分区）"}
             </div>
           </div>
@@ -503,6 +512,72 @@ export function GovernancePage() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Public rate-audit transparency log */}
+      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Scale className="h-4.5 w-4.5 text-violet-600 dark:text-violet-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">汇率审计公开记录（只追加、不改写）</h2>
+          </div>
+          <Link href="/community" className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
+            在实测广场查看证据流 →
+          </Link>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          管理员评级、群体共识升级与删除操作都会写入独立记录。管理员身份已脱敏，不展示截图与未审核文本。
+        </p>
+        {auditQ.isLoading ? (
+          <p className="mt-3 text-xs text-slate-400">审计记录加载中…</p>
+        ) : auditQ.isError ? (
+          <p className="mt-3 text-xs text-rose-600">审计记录暂时无法读取，请稍后重试。</p>
+        ) : auditItems.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-400">暂无审计记录。</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs tnum">
+              <thead className="text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-2 pr-3 font-semibold">时间</th>
+                  <th className="py-2 pr-3 font-semibold">站点</th>
+                  <th className="py-2 pr-3 font-semibold">操作</th>
+                  <th className="py-2 pr-3 font-semibold">执行方</th>
+                  <th className="py-2 pr-3 font-semibold">等级变化</th>
+                  <th className="py-2 pr-3 font-semibold">实充汇率</th>
+                  <th className="py-2 font-semibold">证据 / 备注</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {auditItems.slice(0, 30).map((it) => (
+                  <tr key={it.id}>
+                    <td className="py-2 pr-3 text-slate-500">{formatRelativeTime(it.ts)}</td>
+                    <td className="py-2 pr-3 font-mono">{it.domain}</td>
+                    <td className="py-2 pr-3">
+                      {it.action === "admin_override"
+                        ? "管理员覆写"
+                        : it.action === "admin_delete"
+                          ? "管理员删除覆写"
+                          : "群体共识升级"}
+                    </td>
+                    <td className="py-2 pr-3">{it.actor}</td>
+                    <td className="py-2 pr-3 font-bold">
+                      {it.prevGrade ?? "—"} → {it.grade ?? "—"}
+                    </td>
+                    <td className="py-2 pr-3 font-mono">
+                      {it.prevRate != null ? `${it.prevRate} → ` : ""}
+                      {it.rate ?? "—"}
+                    </td>
+                    <td className="py-2 text-slate-600 dark:text-slate-300">
+                      {it.evidenceRef && <span className="mr-1.5 font-mono text-[11px]">{it.evidenceRef}</span>}
+                      {it.note}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {/* Constitutional Charter: All-Free Big-Trust 4 Permanent Iron Laws */}

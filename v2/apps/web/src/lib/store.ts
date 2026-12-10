@@ -157,7 +157,7 @@ interface AppLocalState {
   authModalDefaultTab: "login" | "register";
   unfilteredMode: boolean;
   inquiryModalOpen: boolean;
-  inquiryModalTab: "subscription" | "enterprise" | "business" | "whitelist";
+  inquiryModalTab: "enterprise" | "business" | "whitelist";
   inquiryModalContext: string | null;
   configModalOpen: boolean;
   configModalSite: { name?: string; baseUrl?: string; apiKey?: string; model?: string } | null;
@@ -323,7 +323,7 @@ let state: AppLocalState = {
     }
   })(),
   inquiryModalOpen: false,
-  inquiryModalTab: "subscription",
+  inquiryModalTab: "enterprise",
   inquiryModalContext: null,
   configModalOpen: false,
   configModalSite: null,
@@ -1772,7 +1772,7 @@ export const appStore = {
     emit();
   },
 
-  openInquiryModal(tab: "subscription" | "enterprise" | "business" | "whitelist" = "enterprise", context?: string | null) {
+  openInquiryModal(tab: "enterprise" | "business" | "whitelist" = "enterprise", context?: string | null) {
     state = {
       ...state,
       inquiryModalOpen: true,

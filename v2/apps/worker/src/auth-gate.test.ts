@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import app from "./index.js";
 import type { Env } from "./env.js";
 import {
@@ -465,10 +464,14 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
     expect(mktJson.rows[0]!.domain).toContain("*");
     expect(mktJson.rows[0]!.domain).not.toContain("relay-open-");
     expect(mktJson.rows[0]!.siteToken).toMatch(/^rp_/);
-    expect(mktJson.priceShield?.businessContact.subscriptionLabel).toBe("¥199/年 会员");
-    expect(mktJson.priceShield?.businessContact.subscriptionLabel).toBe(`${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.shortName}`);
-    expect(mktJson.priceShield?.businessContact.enterpriseLabel).toBe("企业采购 / 开票");
-    expect(mktJson.priceShield?.businessContact.businessLabel).toBe("认证入驻 / 商务合作");
+    const bc = mktJson.priceShield?.businessContact;
+    expect(bc).not.toHaveProperty("subscriptionLabel");
+    expect(bc?.enterpriseLabel).toBe(DEFAULT_BUSINESS_CONTACT.enterpriseLabel);
+    expect(bc?.businessLabel).toBe(DEFAULT_BUSINESS_CONTACT.businessLabel);
+    expect(bc?.enterpriseLabel).toBe("企业采购（按量洽谈 / 规范开票）");
+    expect(bc?.businessLabel).toBe("认证入驻 / 申诉复核");
+    expect(JSON.stringify(bc)).not.toContain("¥199");
+    expect(JSON.stringify(bc)).not.toContain("会员");
 
     const tok1 = mktJson.rows[0]!.siteToken;
     const tok2 = mktJson.rows[1]!.siteToken;
@@ -527,21 +530,17 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
       hiddenVerifications: 0,
     });
 
-    // 6. SEO /membership metadata and /sitemap.xml entry
-    const memHtmlRes = await app.fetch(
+    // 6. Paid membership is retired: legacy /membership 301-redirects to the free /community plaza and is out of the sitemap
+    const memRes = await app.fetch(
       new Request("https://agentied.work/membership", { headers: { "User-Agent": BROWSER_UA } }),
       env,
     );
-    expect(memHtmlRes.status).toBe(200);
-    const memHtml = await memHtmlRes.text();
-    expect(memHtml).toContain(`${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name}`);
-    expect(memHtml).not.toContain("省心会员");
-    expect(memHtml).not.toContain("回本");
-    expect(memHtml).toContain('<link rel="canonical" href="https://agentied.work/membership" />');
+    expect(memRes.status).toBe(301);
+    expect(memRes.headers.get("location")).toContain("/community");
 
     const smRes = await app.fetch(new Request("https://agentied.work/sitemap.xml"), env);
     expect(smRes.status).toBe(200);
-    expect(await smRes.text()).toContain("<loc>https://agentied.work/membership</loc>");
+    expect(await smRes.text()).not.toContain("<loc>https://agentied.work/membership</loc>");
   });
 
   it("verifies HMAC-authenticated /api/v1/auth/welfare-check and dispatches webhook on registration", async () => {

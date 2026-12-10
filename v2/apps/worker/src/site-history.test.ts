@@ -5,6 +5,7 @@ import type { Env } from "./env.js";
 import {
   DEFAULT_PRICE_SHIELD_POLICY,
   PRICE_SHIELD_KV_KEY,
+  SUBSCRIPTION_USER_PREFIX,
   invalidatePriceShieldCache,
 } from "./lib/price-shield.js";
 import { encodeSiteToken } from "./lib/shield.js";
@@ -470,7 +471,15 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       [PRICE_SHIELD_KV_KEY]: JSON.stringify({
         ...DEFAULT_PRICE_SHIELD_POLICY,
         marketFloorEnabled: true,
-        benchmarkEnabled: true,
+        blacklistDomains: ["ultra-low.example"],
+      }),
+      [`${SUBSCRIPTION_USER_PREFIX}pro@example.com`]: JSON.stringify({
+        username: "pro@example.com",
+        plan: "pro",
+        status: "active",
+        activatedAt: "2026-12-01T00:00:00.000Z",
+        expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString(),
+        source: "code",
       }),
       [`u:free@example.com`]: JSON.stringify({
         username: "free@example.com",
@@ -486,7 +495,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
         updated_at: "2026-11-01T00:00:00Z",
       }),
       [`s:${freeHash}`]: JSON.stringify({ username: "free@example.com", expires_at: future }),
-      [`s:${adminHash}`]: JSON.stringify({ username: "admin@agentied.work", expires_at: future }),
+      [`s:${adminHash}`]: JSON.stringify({ username: "pro@example.com", expires_at: future }),
     });
 
     const env: Env = {
@@ -520,7 +529,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     return (res.headers.get("set-cookie") || "").split(";")[0]!;
   }
 
-  it("1) serves the full public 90d/30d/20 window to unauthenticated browsers (no hidden*) and 2) returns 403 for price-shielded sites", async () => {
+  it("1) serves the full public 90d/30d/20 window to unauthenticated browsers (no hidden*) and 2) returns 403 for blacklisted sites", async () => {
     const { env, freeToken } = await buildEnv(makeRichHistoryDb());
     const cookie = await mintSessionCookie(env);
 
@@ -577,7 +586,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       hiddenVerifications: 0,
     });
 
-    // Price-shielded ultra-low site -> 403 price_shielded (both anon & logged-in, domain & siteToken)
+    // Blacklisted site -> 403 price_shielded (both anon & logged-in, domain & siteToken)
     const ultraToken = await encodeSiteToken("ultra-low.example", env);
     const headerVariants: Array<Record<string, string>> = [{}, { "X-RP-Auth": freeToken }];
     for (const target of ["ultra-low.example", ultraToken]) {
@@ -601,12 +610,12 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     }
   });
 
-  it("3) enforces private no-store cache headers, 4) gives logged-in Free users the same full 90d/30d/20 window, and 5) still reports real Pro identity (whitelist + activation code)", async () => {
+  it("3) enforces private no-store cache headers, 4) gives logged-in Free users the same full 90d/30d/20 window, and 5) still reports real Pro identity (KV subscription + activation code)", async () => {
     const { env, freeToken, adminToken } = await buildEnv(makeRichHistoryDb());
     const cookie = await mintSessionCookie(env);
     const url = "https://agentied.work/api/v1/sites/healthy-relay.example/history";
 
-    // Request as Pro whitelist user FIRST to verify no edge cache leakage to subsequent Free user
+    // Request as Pro (legacy KV subscription record) user FIRST to verify no edge cache leakage to subsequent Free user
     const proWhiteRes = await app.fetch(
       new Request(url, {
         headers: {

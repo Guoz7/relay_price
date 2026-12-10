@@ -305,6 +305,7 @@ describe("Live KV Rate Overrides, Crowd Consensus & Admin Rate Queue", () => {
           trialBonus: "免费新号实测余额 $0.2",
           lineTags: [],
           notes: "[免费账号一手实测] 钱包页实付 1.5元=1美元",
+          screenshotWebp: "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
           walletRedacted: true,
         }),
       }),
@@ -339,7 +340,12 @@ describe("Live KV Rate Overrides, Crowd Consensus & Admin Rate Queue", () => {
           "Content-Type": "application/json",
           Authorization: "Bearer secret-test-admin",
         },
-        body: JSON.stringify({ rateCny: 7.2, minTopupCny: 20, note: "免费号实测按美元汇率充" }),
+        body: JSON.stringify({
+          rateCny: 7.2,
+          minTopupCny: 20,
+          note: "免费号实测按美元汇率充",
+          evidenceRef: "intel-7001",
+        }),
       }),
       env,
     );

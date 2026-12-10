@@ -7,6 +7,7 @@ import { adminRoutes, publicAdRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
 import { goRedirectRoutes, sessionAndRevealRoutes } from "./routes/go.js";
 import { ingestRoutes } from "./routes/ingest.js";
+import { communityRoutes } from "./routes/community.js";
 import { intelRoutes } from "./routes/intel.js";
 import { leaderboardRoutes } from "./routes/leaderboard.js";
 import { marketRoutes } from "./routes/market.js";
@@ -77,7 +78,7 @@ app.use(
   cors({
     origin: (origin, c) => (origin && isAllowedOrigin(origin, c.env) ? origin : ""),
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-RP-Client", "X-RP-Auth", "X-RP-Unfiltered"],
+    allowHeaders: ["Content-Type", "Authorization", "X-RP-Client", "X-RP-Auth"],
     credentials: true,
   }),
 );
@@ -148,6 +149,7 @@ app.route("/api/v1", leaderboardRoutes);
 app.route("/api/v1", siteRoutes);
 app.route("/api/v1", telemetryRoutes);
 app.route("/api/v1", intelRoutes);
+app.route("/api/v1", communityRoutes);
 app.route("/api/v1", modelRoutes);
 app.route("/api/v1/playground", playgroundRoutes);
 app.route("/api/v1", signalRoutes);
@@ -175,6 +177,8 @@ const LEGACY_REDIRECTS: ReadonlyArray<readonly [string, string]> = [
   ["/family", "/models"],
   ["/one-key", "/api"],
   ["/sla", "/business"],
+  // Paid membership was retired: the old pitch page now lands on the free Verification Plaza.
+  ["/membership", "/community"],
 ];
 for (const [from, to] of LEGACY_REDIRECTS) {
   for (const path of [from, `${from}/`]) {

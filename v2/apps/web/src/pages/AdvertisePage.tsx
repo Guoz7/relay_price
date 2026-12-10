@@ -10,7 +10,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Crown,
   Database,
   ExternalLink,
   FileCheck2,
@@ -20,7 +19,6 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { fetchPublicAds, fetchPublicShieldPolicy, type AdSlotItem } from "../lib/api";
 import { appStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
@@ -90,7 +88,7 @@ const AD_RULES = [
   },
   {
     title: "克制商业化，公信力优先",
-    desc: "平台现阶段优先做好小团队统一开票、个人会员与第三方免费技术认证，不激进兜售早期广告位。",
+    desc: "平台现阶段优先做好企业对公采购、实测广场与第三方免费技术认证，不激进兜售早期广告位。",
   },
 ];
 
@@ -291,7 +289,7 @@ export function AdvertisePage() {
               <strong className="font-semibold text-slate-800 dark:text-slate-100">22,320 家</strong>收录站点、
               <strong className="font-semibold text-slate-800 dark:text-slate-100">4,351 家</strong>公开比价与{" "}
               <strong className="font-semibold text-slate-800 dark:text-slate-100">13,605 款</strong>模型价格。
-              我们优先服务 <strong className="font-semibold text-slate-800 dark:text-slate-100">1–20 人研发团队统一开票</strong>{" "}
+              我们优先服务 <strong className="font-semibold text-slate-800 dark:text-slate-100">企业对公采购与开票</strong>{" "}
               与 <strong className="font-semibold text-slate-800 dark:text-slate-100">第三方正规站点免费认领及技术认证</strong>；
               商业展示位仅在严守「不卖自然排名」前提下克制择优开放。
             </p>
@@ -350,23 +348,23 @@ export function AdvertisePage() {
               优先服务 01 · 面向研发团队与工作室
             </div>
             <h2 className="mt-3 text-[18px] font-bold text-slate-900 dark:text-white">
-              小团队统一账单开票（1–20 人研发 / 外包 / 创业公司）
+              企业对公采购 · 统一账单与开票（研发 / 外包 / 创业公司）
             </h2>
             <p className="mt-2 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
-              不做大厂冗长招投标，专门解决 1–20 人敏捷研发团队的 3 个财务与稳定性痛点：一张增值税专票/普票入账、一个统一账单管理所有程序员用量、主备通道不断线。
+              按月采购量分三档洽谈，不做大厂冗长招投标，专门解决研发团队的 3 个财务与稳定性痛点：一张增值税专票/普票入账、一个统一账单管理所有程序员用量、主备端点不断线。
             </p>
             <ul className="mt-3.5 space-y-2 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>月耗 ¥1,000 起即可发起方案评估，支持在线测算并一键打印采购参考单给老板 / 财务审批。</span>
+                <span>¥1k–1w / ¥1w–5w / ¥5w+ 三档按月采购量洽谈，支持在线测算并一键打印采购参考单给老板 / 财务审批。</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>统一对公账户充值 + 月度 PDF/Excel 对账单，合作正规企业主体合规开票（具体税点与 SLA 按合同核定）。</span>
+                <span>规范对公签约，收款与开票三流一致，月度对账单（具体开票主体、税点与 SLA 以正式书面协议为准）。</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>自营 Agentied API 与 Odys API 双透明通道互为主备，也可与全网第三方认证站并排对比。</span>
+                <span>自营 RelayPrice API（agentied.top / api.odys.work）主备端点可互为备线，也可与全网第三方认证站并排对比。</span>
               </li>
             </ul>
           </div>
@@ -806,10 +804,10 @@ export function AdvertisePage() {
               {/* Studio Billing Shortcut */}
               <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/65 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
                 <div className="text-[12.5px] font-bold text-emerald-950 dark:text-emerald-100">
-                  1–20 人研发团队 · 统一账单与增值税开票
+                  企业对公采购 · 统一账单与增值税开票
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-emerald-900/80 dark:text-emerald-200/85">
-                  一个统一账户汇总程序员用量 + 月度 PDF/Excel 对账单 + 合作正规企业主体合规开票（月耗 ¥1,000 起可评估）。
+                  一个统一账户汇总程序员用量 + 月度对账单 + 规范对公签约与开票（按月采购量分三档洽谈，工作日内专人响应）。
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <Link
@@ -828,21 +826,21 @@ export function AdvertisePage() {
                 </div>
               </div>
 
-              {/* Honest ¥199/yr Membership & Neutral Appeal Shortcut */}
+              {/* Live evidence plaza & neutral appeal shortcut */}
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3.5 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div className="flex items-center gap-1.5 text-[12px] font-bold text-slate-900 dark:text-white">
-                  <Crown className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  {MEMBERSHIP_PLAN.name} {MEMBERSHIP_PLAN.price} &amp; 站点中立申诉
+                  <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  实测广场 &amp; 站点中立申诉
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  多站并用的开发者可用 Vault 全量盯梢预警与快照存档；被误判站点可申请中立实测复核。
+                  广场只收锚定站点的结构化实测与实充证据；被误判站点可申请中立实测复核。
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <Link
-                    href="/membership"
+                    href="/community"
                     className="rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
                   >
-                    查看会员权益 →
+                    去实测广场 →
                   </Link>
                   <button
                     type="button"

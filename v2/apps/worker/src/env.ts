@@ -22,6 +22,10 @@ export interface Env {
   PLAYGROUND_DAILY_BUDGET_CNY?: string;
   AGENTIED_SANDBOX_KEY?: string;
   ODYS_SANDBOX_KEY?: string;
+  /** Operator's own HTTPS bot webhook (Feishu / WeCom / DingTalk / generic) that receives new B2B leads instantly. */
+  INQUIRY_WEBHOOK_URL?: string;
+  /** Fallback operator webhook when `INQUIRY_WEBHOOK_URL` is not set. */
+  ALERT_WEBHOOK_URL?: string;
 }
 
 export async function timingSafeEqual(a: string, b: string): Promise<boolean> {

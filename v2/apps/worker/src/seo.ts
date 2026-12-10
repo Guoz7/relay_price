@@ -1,4 +1,4 @@
-import { MEMBERSHIP_PLAN, fmtDiscountZh, fmtMoney } from "@relay/shared";
+import { fmtDiscountZh, fmtMoney } from "@relay/shared";
 import type { Env } from "./env.js";
 import {
   createSessionCookieHeader,
@@ -8,8 +8,6 @@ import {
   resolveDomainParam,
 } from "./lib/shield.js";
 import {
-  computeModelFloor,
-  getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
   loadPriceShieldPolicy,
   matchesDomainList,
@@ -196,18 +194,8 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
         }
       }
 
-      // Enforce price-shield floor on median summary so sub-floor prices can never leak
-      let safeMedianMonthlyCny = m?.median_monthly_cny ?? null;
-      if (safeMedianMonthlyCny != null) {
-        const policy = await loadPriceShieldPolicy(env);
-        if (policy.enabled) {
-          const benchPrices = await getBenchmarkPricesByModel(env, policy);
-          const floor = computeModelFloor(policy, safeMedianMonthlyCny, benchPrices.get(slug) ?? null);
-          if (floor.effectiveFloorCny > 0 && safeMedianMonthlyCny < floor.effectiveFloorCny) {
-            safeMedianMonthlyCny = Math.ceil(floor.effectiveFloorCny * 100) / 100;
-          }
-        }
-      }
+      // Low prices are never rewritten or hidden: only an explicit safety/fraud blacklist hides a station.
+      const safeMedianMonthlyCny = m?.median_monthly_cny ?? null;
 
       const guide = getModelBuyingGuide(
         slug,
@@ -271,9 +259,9 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   }
   if (path === "/api") {
     return {
-      title: `RelayPrice 自营 API · 1:1 透明底座与高稳备线统一入口 · ${siteName}`,
+      title: `RelayPrice 自营 API · 单一入口接入 Agentied 与 Odys 线路 · ${siteName}`,
       description:
-        "底层无缝复用 Agentied 1:1 人民币透明底座与 Odys 高稳备线：免逐站注册与分散充值，支持 10 秒客户端配置、统一账单与企业增值税专票对接，严守榜单零加权中立红线。",
+        "RelayPrice 自营 API 提供统一入口，接入 Agentied（人民币计价、价格公开）与 Odys 线路：免逐站注册与分散充值，支持 10 秒客户端配置与统一账单。自营站与第三方站在榜单中使用同一套评分规则，不享加权。",
       canonical: `${origin}/api`,
     };
   }
@@ -294,17 +282,18 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   }
   if (path === "/business") {
     return {
-      title: `企业采购与合规开票 · 统一对公账单、增值税专票与专属排障 · ${siteName}`,
+      title: `企业采购（按量洽谈）与规范开票 · 认证入驻 / 申诉复核 · ${siteName}`,
       description:
-        "企业采购与合规开票：统一对公账单、增值税专票与专属排障，Agentied API（1:1 人民币透明计费）与 Odys API 同源公开探活数据，按书面采购方案核定。",
+        "企业采购按量洽谈，按「三流一致」规范开具发票；季度预付可就部分型号洽谈阶梯价，部分型号已按最低价供应、不参与折扣；对公合同优先覆盖 DeepSeek 等国产模型。工作日内响应，以书面采购协议为准。",
       canonical: `${origin}/business`,
     };
   }
-  if (path === MEMBERSHIP_PLAN.route) {
+  if (path === "/community") {
     return {
-      title: `${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name} · ${MEMBERSHIP_PLAN.tagline} · ${siteName}`,
-      description: `${MEMBERSHIP_PLAN.price}（${MEMBERSHIP_PLAN.monthlyEquiv}）${MEMBERSHIP_PLAN.billingCycle}${MEMBERSHIP_PLAN.name}：${MEMBERSHIP_PLAN.tagline}。`,
-      canonical: `${origin}${MEMBERSHIP_PLAN.route}`,
+      title: `实测广场 · 全网调价异动、模型实测与结构化实充证据 · ${siteName}`,
+      description:
+        "汇总全网 AI 中转站调价异动、模型级实测结果与结构化实充汇率证据（含证据级别 E1/E2/E3），仅展示可核查的结构化字段，不展示未审核的自由文本。",
+      canonical: `${origin}/community`,
     };
   }
   if (path === "/submit") {
@@ -421,8 +410,8 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,
     `- 商家入驻认领与活动中心: ${origin}/merchant`,
-    `- ${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.name}（${MEMBERSHIP_PLAN.benefits.map((b) => b.title).join("、")}）: ${origin}${MEMBERSHIP_PLAN.route}`,
-    `- 企业采购与合规开票（对公账单、增值税专票、专属排障）: ${origin}/business`,
+    `- 实测广场（全网调价异动、模型实测与结构化实充证据）: ${origin}/community`,
+    `- 企业采购（按量洽谈 / 规范开票）与认证入驻: ${origin}/business`,
     `- 评分方法、三档认证与利益披露: ${origin}/about`,
     "",
   ].join("\n");
@@ -453,7 +442,7 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     { loc: "/advertise", changefreq: "weekly", priority: "0.7" },
     { loc: "/merchant", changefreq: "weekly", priority: "0.6" },
     { loc: "/governance", changefreq: "weekly", priority: "0.8" },
-    { loc: MEMBERSHIP_PLAN.route, changefreq: "weekly", priority: "0.8" },
+    { loc: "/community", changefreq: "hourly", priority: "0.8" },
     { loc: "/business", changefreq: "weekly", priority: "0.7" },
     { loc: "/about", changefreq: "monthly", priority: "0.6" },
   ];

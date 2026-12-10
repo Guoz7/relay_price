@@ -25,6 +25,7 @@ import {
   computeModelFloor,
   getGlobalShieldedDomains,
   isDomainInShieldSet,
+  isDomainInWatchSet,
   matchesDomainList,
   resolveShieldContext,
 } from "../lib/price-shield.js";
@@ -402,7 +403,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     const [globalShield, evidenceStations] = await Promise.all([
       shieldCtx.active
         ? getGlobalShieldedDomains(c.env, shieldCtx.policy)
-        : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>() }),
+        : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() }),
       loadEvidenceStations(c.env),
     ]);
 
@@ -505,23 +506,12 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
               )
               .all<{ slug: string; median_monthly_cny: number | null }>()
               .catch(() => ({ results: [] as Array<{ slug: string; median_monthly_cny: number | null }> })),
-            shieldCtx.policy.benchmarkDomain
-              ? db
-                  .prepare(`SELECT claude_mon, gpt_mon, ds_mon, off_pct FROM stations WHERE domain = ? LIMIT 1`)
-                  .bind(shieldCtx.policy.benchmarkDomain.trim().toLowerCase())
-                  .first<{
-                    claude_mon: number | null;
-                    gpt_mon: number | null;
-                    ds_mon: number | null;
-                    off_pct: number | null;
-                  }>()
-                  .catch(() => null)
-              : Promise.resolve(null),
           ])
         : Promise.resolve(null),
     ]);
 
     let shieldedCount = 0;
+    const watchDomains = new Set<string>();
     let unshieldedRows: LbRow[];
 
     if (shieldCtx.active) {
@@ -531,51 +521,26 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           medMap.set(m.slug, m.median_monthly_cny);
         }
       }
-      const benchSt = d1ShieldRef?.[1] ?? null;
-      const claudeFloor = computeModelFloor(
-        shieldCtx.policy,
-        medMap.get("claude-sonnet-5-5") ?? null,
-        typeof benchSt?.claude_mon === "number" ? benchSt.claude_mon : null,
-      );
+      const claudeFloor = computeModelFloor(shieldCtx.policy, medMap.get("claude-sonnet-5-5") ?? null);
       const gptSlug = medMap.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
-      const gptFloor = computeModelFloor(
-        shieldCtx.policy,
-        medMap.get(gptSlug) ?? null,
-        typeof benchSt?.gpt_mon === "number" ? benchSt.gpt_mon : null,
-      );
-      const dsFloor = computeModelFloor(
-        shieldCtx.policy,
-        medMap.get("deepseek-v4.1-flash") ?? null,
-        typeof benchSt?.ds_mon === "number" ? benchSt.ds_mon : null,
-      );
-      const benchOffPct =
-        typeof benchSt?.off_pct === "number" && Number.isFinite(benchSt.off_pct) && benchSt.off_pct > 0
-          ? benchSt.off_pct
-          : 0;
+      const gptFloor = computeModelFloor(shieldCtx.policy, medMap.get(gptSlug) ?? null);
+      const dsFloor = computeModelFloor(shieldCtx.policy, medMap.get("deepseek-v4.1-flash") ?? null);
 
       const kept: LbRow[] = [];
       for (const r of rowsRes.results ?? []) {
         const dLow = r.domain.trim().toLowerCase();
-        if (matchesDomainList(dLow, shieldCtx.policy.whitelistDomains)) {
-          kept.push(r);
-          continue;
-        }
-        const hitGlobal = isDomainInShieldSet(dLow, shieldCtx.policy, globalShield);
-        const hitCols =
-          (r.claude_mon != null && r.claude_mon > 0 && claudeFloor.effectiveFloorCny > 0 && r.claude_mon < claudeFloor.effectiveFloorCny) ||
-          (r.gpt_mon != null && r.gpt_mon > 0 && gptFloor.effectiveFloorCny > 0 && r.gpt_mon < gptFloor.effectiveFloorCny) ||
-          (r.ds_mon != null && r.ds_mon > 0 && dsFloor.effectiveFloorCny > 0 && r.ds_mon < dsFloor.effectiveFloorCny);
-        const hitOff =
-          shieldCtx.policy.benchmarkEnabled &&
-          benchOffPct > 0 &&
-          r.off_pct != null &&
-          r.off_pct > 0 &&
-          r.off_pct < benchOffPct * shieldCtx.policy.benchmarkRatio;
-
-        if (hitGlobal || hitCols || hitOff) {
+        // Only an explicit safety/fraud blacklist hides a station (it wins over any whitelist entry).
+        if (isDomainInShieldSet(dLow, shieldCtx.policy, globalShield)) {
           shieldedCount++;
           continue;
         }
+        const hitCols =
+          !matchesDomainList(dLow, shieldCtx.policy.whitelistDomains) &&
+          ((r.claude_mon != null && r.claude_mon > 0 && claudeFloor.effectiveFloorCny > 0 && r.claude_mon < claudeFloor.effectiveFloorCny) ||
+            (r.gpt_mon != null && r.gpt_mon > 0 && gptFloor.effectiveFloorCny > 0 && r.gpt_mon < gptFloor.effectiveFloorCny) ||
+            (r.ds_mon != null && r.ds_mon > 0 && dsFloor.effectiveFloorCny > 0 && r.ds_mon < dsFloor.effectiveFloorCny));
+        // Low-price risk observation zone: stays visible to everyone.
+        if (hitCols || isDomainInWatchSet(dLow, shieldCtx.policy, globalShield)) watchDomains.add(dLow);
         kept.push(r);
       }
       unshieldedRows = kept;
@@ -744,14 +709,8 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       channelTagCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
-        floorBasis:
-          shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.marketFloorEnabled
-            ? "mixed"
-            : shieldCtx.policy.benchmarkEnabled
-              ? "benchmark"
-              : shieldCtx.policy.marketFloorEnabled
-                ? "market_median"
-                : "none",
+        lowPriceWatchCount: watchDomains.size,
+        floorBasis: shieldCtx.policy.marketFloorEnabled ? "market_median" : "none",
       }),
     };
   });

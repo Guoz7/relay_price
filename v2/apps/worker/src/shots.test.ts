@@ -424,8 +424,7 @@ async function createBaseEnv(opts?: {
   const policy: PriceShieldPolicy = {
     ...DEFAULT_PRICE_SHIELD_POLICY,
     marketFloorEnabled: true,
-    benchmarkEnabled: true,
-    blacklistDomains: ["secret-partner.example"],
+    blacklistDomains: ["secret-partner.example", "ultra-low.example"],
   };
 
   const kvCtrl = createMemoryKv({
@@ -555,7 +554,7 @@ describe("P0-2 private R2 signed shots routes", () => {
     expect(body.error).toBe("auth_required");
   });
 
-  it("2) blocks price-shielded domains (floor outlier & blacklist) with 403", async () => {
+  it("2) blocks price-shielded domains (blacklist only; market-floor hits are low-price watch, not hidden) with 403", async () => {
     const app = createTestApp();
     const { env } = await createBaseEnv();
 
@@ -568,6 +567,15 @@ describe("P0-2 private R2 signed shots routes", () => {
     expect(resFloor.status).toBe(403);
     expect(await resFloor.json()).toMatchObject({ ok: false, code: "price_shielded" });
 
+    // Not blacklisted => visible (a market-floor hit alone never hides a site)
+    const resVisible = await app.fetch(
+      new Request("https://agentied.work/api/v1/sites/healthy-relay.example/shots", {
+        headers: { "X-RP-Auth": PRO_TOKEN },
+      }),
+      env,
+    );
+    expect(resVisible.status).toBe(200);
+
     const blToken = await encodeSiteToken("secret-partner.example", env);
     const resBlacklist = await app.fetch(
       new Request(`https://agentied.work/api/v1/sites/${encodeURIComponent(blToken)}/shots`, {
@@ -579,7 +587,7 @@ describe("P0-2 private R2 signed shots routes", () => {
     expect(await resBlacklist.json()).toMatchObject({ ok: false, code: "price_shielded" });
   });
 
-  it("3) returns metadata only (signedUrl === null, lockedCount > 0, zero R2 key leaks) for free & expired-pro users", async () => {
+  it("3) gives every logged-in user (free & expired-pro included) 15m signed URLs (isMember, lockedCount 0) with zero R2 key leaks", async () => {
     const app = createTestApp();
     const { env } = await createBaseEnv();
 
@@ -595,19 +603,21 @@ describe("P0-2 private R2 signed shots routes", () => {
 
       const body = (await res.json()) as SiteShotsResponse;
       expect(body.ok).toBe(true);
-      expect(body.isSubscriber).toBe(false);
+      expect(body.isMember).toBe(true);
+      expect(body.isSubscriber).toBe(true);
       expect(body.r2Configured).toBe(true);
       expect(body.storageReady).toBe(true);
       expect(body.storageMode).toBe("r2");
       expect(body.coverageDisclaimer).toBe(COVERAGE_DISCLAIMER);
+      expect(body.coverageDisclaimer).not.toContain("会员存档权益");
       expect(body.totalAvailable).toBe(3);
-      expect(body.lockedCount).toBe(3);
+      expect(body.lockedCount).toBe(0);
       expect(body.shots).toHaveLength(3);
       expect(body.domain).toContain("*");
 
       for (const item of body.shots) {
-        expect(item.signedUrl).toBeNull();
-        expect(item.expiresInSec).toBeUndefined();
+        expect(item.signedUrl).toMatch(/^\/api\/v1\/shots\/signed\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+        expect(item.expiresInSec).toBe(900);
         expect(item.watermarkLabel).toMatch(/^由 RelayPrice 存档 · 仅供比较参考 · 拍摄于 \d{4}-\d{2}-\d{2}$/);
         expect(item.id).not.toContain("shots/");
         expect(item.id).not.toContain("healthy-relay");
@@ -615,9 +625,8 @@ describe("P0-2 private R2 signed shots routes", () => {
       }
 
       const serialized = JSON.stringify(body);
-      expect(serialized).not.toContain("shots/");
+      expect(serialized).not.toContain("shots/healthy-relay");
       expect(serialized).not.toContain("2026-12-09-pricing.webp");
-      expect(serialized).not.toContain("/shots/signed/");
     }
   });
 
@@ -637,6 +646,7 @@ describe("P0-2 private R2 signed shots routes", () => {
 
     const body = (await listRes.json()) as SiteShotsResponse;
     expect(body.ok).toBe(true);
+    expect(body.isMember).toBe(true);
     expect(body.isSubscriber).toBe(true);
     expect(body.r2Configured).toBe(true);
     expect(body.storageReady).toBe(true);
@@ -803,6 +813,7 @@ describe("P0-2 private R2 signed shots routes", () => {
     expect(body).toEqual({
       ok: true,
       domain: expect.stringContaining("*"),
+      isMember: true,
       isSubscriber: true,
       r2Configured: false,
       storageReady: false,

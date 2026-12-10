@@ -18,9 +18,10 @@ import {
   buildPublicShieldMeta,
   computeModelFloor,
   evaluateQuoteShield,
-  getBenchmarkPricesByModel,
   getGlobalShieldedDomains,
   isDomainInShieldSet,
+  isDomainInWatchSet,
+  type GlobalShieldSets,
   resolveShieldContext,
 } from "../lib/price-shield.js";
 import {
@@ -126,7 +127,6 @@ modelRoutes.get("/models", async (c) => {
     const globalShield = shieldCtx.active
       ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
       : { domains: new Set<string>(), reasons: new Map<string, string>() };
-    const benchPrices = shieldCtx.active ? await getBenchmarkPricesByModel(c.env, shieldCtx.policy) : null;
     const maskedRows = (rows.results ?? []).map((r: Record<string, unknown>) => {
       const rawCheapDom = typeof r.cheapest_domain === "string" ? r.cheapest_domain.trim().toLowerCase() : "";
       const rawRecDom = typeof r.recommended_domain === "string" ? r.recommended_domain.trim().toLowerCase() : "";
@@ -137,13 +137,10 @@ modelRoutes.get("/models", async (c) => {
       let recDomOut: string | null = rawRecDom ? maskDomain(rawRecDom) : null;
 
       if (shieldCtx.active) {
-        const floor = computeModelFloor(shieldCtx.policy, medVal, benchPrices?.get(slugVal) ?? null);
-        const cheapShielded =
-          (rawCheapDom && isDomainInShieldSet(rawCheapDom, shieldCtx.policy, globalShield)) ||
-          (floor.effectiveFloorCny > 0 && cheapMon != null && cheapMon < floor.effectiveFloorCny);
-        if (cheapShielded) {
+        // Only an explicit safety/fraud blacklist hides a station; low-price stations stay visible.
+        if (rawCheapDom && isDomainInShieldSet(rawCheapDom, shieldCtx.policy, globalShield)) {
           cheapDomOut = null;
-          cheapMon = floor.effectiveFloorCny > 0 ? Math.max(floor.effectiveFloorCny, cheapMon ?? 0) : null;
+          cheapMon = null;
         }
         if (rawRecDom && isDomainInShieldSet(rawRecDom, shieldCtx.policy, globalShield)) {
           recDomOut = null;
@@ -273,39 +270,19 @@ modelRoutes.get("/models/:slug", async (c) => {
       loadEvidenceStations(c.env),
       loadEvidenceModel(c.env, modelSlugStr),
     ]);
-    let benchPrices: Map<string, number> | null = null;
-    let globalShield: { domains: Set<string>; reasons: Map<string, string> } = {
+    let globalShield: GlobalShieldSets = {
       domains: new Set<string>(),
       reasons: new Map<string, string>(),
+      watch: new Set<string>(),
     };
-    let d1BenchRow: { best_mon?: number | null } | null = null;
     if (shieldCtx.active) {
-      [benchPrices, globalShield, d1BenchRow] = await Promise.all([
-        getBenchmarkPricesByModel(c.env, shieldCtx.policy),
-        getGlobalShieldedDomains(c.env, shieldCtx.policy),
-        shieldCtx.policy.benchmarkEnabled && shieldCtx.policy.benchmarkDomain
-          ? db
-              .prepare(
-                `SELECT MIN(monthly_cny) AS best_mon
-                 FROM quotes
-                 WHERE station_domain = ? AND model_slug = ? AND is_free = 0 AND is_anomaly = 0 AND monthly_cny > 0`,
-              )
-              .bind(shieldCtx.policy.benchmarkDomain.trim().toLowerCase(), modelSlugStr)
-              .first<{ best_mon?: number | null }>()
-              .catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      globalShield = await getGlobalShieldedDomains(c.env, shieldCtx.policy);
     }
-    const benchMonFromD1 =
-      typeof d1BenchRow?.best_mon === "number" && Number.isFinite(d1BenchRow.best_mon) && d1BenchRow.best_mon > 0
-        ? d1BenchRow.best_mon
-        : null;
-    const floor = shieldCtx.active
-      ? computeModelFloor(shieldCtx.policy, modelMedian, benchPrices?.get(modelSlugStr) ?? benchMonFromD1)
-      : null;
+    const floor = shieldCtx.active ? computeModelFloor(shieldCtx.policy, modelMedian) : null;
 
     let total = 0;
     let shieldedCount = 0;
+    const watchDomains = new Set<string>();
     const needFullScan = shieldCtx.active || hasAnyChannelFilter(channelFilters);
     let rawRows: Array<Record<string, unknown>> = [];
     let sqlTotalCnt = 0;
@@ -344,6 +321,12 @@ modelRoutes.get("/models/:slug", async (c) => {
           if (isGloballyShielded || quoteVerdict.shielded) {
             shieldedCount++;
             continue;
+          }
+          if (
+            ("watch" in quoteVerdict && quoteVerdict.watch) ||
+            isDomainInWatchSet(realDom, shieldCtx.policy, globalShield)
+          ) {
+            watchDomains.add(realDom);
           }
         }
         kept.push(r);
@@ -420,12 +403,9 @@ modelRoutes.get("/models/:slug", async (c) => {
     const rawCheap = typeof safeModel.cheapest_domain === "string" ? safeModel.cheapest_domain.trim().toLowerCase() : "";
     const rawCheapMon = typeof safeModel.cheapest_monthly_cny === "number" ? safeModel.cheapest_monthly_cny : null;
     if (shieldCtx.active) {
-      if (
-        (rawCheap && isDomainInShieldSet(rawCheap, shieldCtx.policy, globalShield)) ||
-        (floor && floor.effectiveFloorCny > 0 && rawCheapMon != null && rawCheapMon < floor.effectiveFloorCny)
-      ) {
+      if (rawCheap && isDomainInShieldSet(rawCheap, shieldCtx.policy, globalShield)) {
         safeModel.cheapest_domain = null;
-        safeModel.cheapest_monthly_cny = floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null;
+        safeModel.cheapest_monthly_cny = null;
       } else if (rawCheap) {
         safeModel.cheapest_domain = maskDomain(rawCheap);
       }
@@ -450,6 +430,7 @@ modelRoutes.get("/models/:slug", async (c) => {
       channelTagCounts,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
+        lowPriceWatchCount: watchDomains.size,
         floorBasis: floor?.basis ?? "none",
         effectiveFloorCny: floor && floor.effectiveFloorCny > 0 ? floor.effectiveFloorCny : null,
       }),

@@ -7,7 +7,6 @@ import {
   Building2,
   Calculator,
   CheckCircle2,
-  Crown,
   FileCheck2,
   FileText,
   Headset,
@@ -18,7 +17,7 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
-import { MEMBERSHIP_PLAN, SELF_OPERATED_PROFILES } from "@relay/shared";
+import { SELF_OPERATED_PROFILES } from "@relay/shared";
 import { appStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 
@@ -32,10 +31,56 @@ type TeamSizeOption = {
 const TEAM_SIZE_OPTIONS: TeamSizeOption[] = [
   { id: "1-5", label: "1–5人工作室", sub: "初创小队 / 独立工作室", avgDevs: 3 },
   { id: "6-10", label: "6–10人研发团队", sub: "标准敏捷开发组", avgDevs: 8 },
-  { id: "11-20", label: "11–20人外包/创业公司", sub: "多项目并行交付团队", avgDevs: 15 },
+  { id: "11-30", label: "11–30人外包/创业公司", sub: "多项目并行交付团队", avgDevs: 20 },
+  { id: "30+", label: "30人以上多团队", sub: "多部门 / 多项目统一采购", avgDevs: 50 },
 ];
 
-const BUDGET_PRESETS = [1000, 4000, 8000, 15000, 30000] as const;
+const BUDGET_PRESETS = [1000, 4000, 10000, 30000, 50000] as const;
+
+interface PurchaseTier {
+  id: "standard" | "quarter" | "custom";
+  range: string;
+  name: string;
+  minMonthly: number;
+  points: readonly string[];
+}
+
+/** 三档按月采购量洽谈矩阵：只写档位范围与洽谈范围，不公开未确认的折扣数字。 */
+const PURCHASE_TIERS: readonly PurchaseTier[] = [
+  {
+    id: "standard",
+    range: "¥1k–1w / 月",
+    name: "标准对公",
+    minMonthly: 0,
+    points: [
+      "规范对公签约，收款与开票三流一致",
+      "统一账单、子 Key 按项目 / 成员归集",
+      "公开按量价直接适用，含税报价表以正式书面协议为准",
+    ],
+  },
+  {
+    id: "quarter",
+    range: "¥1w–5w / 月",
+    name: "季度协议",
+    minMonthly: 10000,
+    points: [
+      "季度预付，可就部分型号洽谈阶梯价",
+      "部分型号已按最低价供应，不参与折扣",
+      "对公合同优先覆盖 DeepSeek 等国产模型",
+    ],
+  },
+  {
+    id: "custom",
+    range: "¥5w+ / 月",
+    name: "定制与代理",
+    minMonthly: 50000,
+    points: [
+      "分组、对账方式与交付节奏可定制洽谈",
+      "代理合作方案另行书面洽谈",
+      "同样以正式书面协议为准，不做口头承诺",
+    ],
+  },
+];
 
 const INVOICE_TYPES = ["增值税专用发票", "增值税普通发票"] as const;
 type InvoiceType = (typeof INVOICE_TYPES)[number];
@@ -50,23 +95,23 @@ const MODEL_MIX_OPTIONS = [
 const CORE_NEEDS = [
   {
     icon: Receipt,
-    title: "一张增值税专票 / 普票直接入账",
-    desc: "告别程序员各自买卡、到处拼凑个人收据或无法报销的麻烦；通过合作正规企业主体统一对公签约并开具合规发票，财务一条线入账。",
+    title: "对公签约、开票入账",
+    desc: "告别程序员各自买卡、到处拼凑个人收据或无法报销的麻烦；规范对公签约，收款与开票三流一致，具体开票主体与含税报价表以正式书面协议为准。",
   },
   {
     icon: FileText,
     title: "一个统一账单管住全队程序员用量",
-    desc: "统一对公账户充值，按项目或成员拆分子 Key，月底出具结构化 PDF / Excel 对账单，账面单价直接对齐站内 1:1 人民币公开价表。",
+    desc: "统一对公账户充值，按项目或成员拆分子 Key，月底出具结构化对账单；公开按量价与企业含税价分开列示，含税报价表以正式书面协议为准。",
   },
   {
     icon: Activity,
     title: "主备通道不断线，赶工期不卡壳",
-    desc: "Agentied API 与 Odys API 双自营透明通道可互为主备，并支持在站内与头部第三方认证站横向对照，减少单通道抖动对研发进度的拖累。",
+    desc: "agentied.top 与 api.odys.work 两个自营端点可互为主备，并支持在站内与第三方认证站横向对照，减少单通道抖动对研发进度的拖累。",
   },
   {
     icon: Headset,
-    title: "专属人工排障与故障响应（按书面采购协议核定）",
-    desc: "接口报错、协议兼容、缓存命中与账单核对等问题由专属联系人跟进；响应时效与覆盖边界仅以双方正式签署的协议为准，不做口头承诺。",
+    title: "工作日内专人响应",
+    desc: "接口报错、协议兼容、缓存命中与账单核对等问题由专人在工作日内响应；覆盖边界以双方正式签署的协议为准，不做口头承诺。",
   },
 ];
 
@@ -79,7 +124,7 @@ const PROCUREMENT_STEPS = [
   {
     step: "02",
     title: "确认开票与对账方案",
-    desc: "无冗长招投标流程：按月度预算与实际消耗核定合作正规企业主体、开票类目（专票 / 普票）、结算周期与月度 PDF/Excel 对账单格式。",
+    desc: "无冗长招投标流程：按月度预算与实际消耗核定开票主体、开票类目（专票 / 普票）、结算周期与月度对账单格式。",
   },
   {
     step: "03",
@@ -95,20 +140,20 @@ const PROCUREMENT_STEPS = [
 
 const COMPLIANCE_POINTS = [
   {
-    title: "专为 1–20 人敏捷团队，不搞大厂繁琐审批",
-    detail: "月耗 ¥1,000 起即可发起开票与统一账单对接，沟通路径短、试跑成本低，适合外包交付团队、SaaS 创业公司与 AI 应用工作室。",
+    title: "规范对公签约，收款与开票三流一致",
+    detail: "合同主体、收款主体与开票主体保持一致；具体开票主体、税点与含税报价表在签约前以正式书面协议核定。",
   },
   {
-    title: "合作正规企业主体合规开票对接",
-    detail: "可根据采购方案对接开具增值税专用发票或普通发票；开票主体、税点与对公服务费在签约前全部书面核定，绝无隐藏加价。",
+    title: "对公合同优先覆盖 DeepSeek 等国产模型",
+    detail: "国产模型是对公合同的优先覆盖范围；其他模型是否纳入合同，由双方在书面协议中逐项确认。",
   },
   {
-    title: "100% 诚实披露 SLA 边界",
-    detail: "我们不在公开网页虚构固定赔付比例或未经签署的 7×24 分钟级响应承诺；所有可用率目标、升级联系人与支持边界按双方书面合同执行。",
+    title: "公开按量价 ≠ 企业含税价",
+    detail: "公开按量价以站内公开价表为准；企业含税价以书面报价表为准。部分型号已按最低价供应，不参与折扣；季度预付可就部分型号洽谈阶梯价。",
   },
   {
-    title: "与第三方认证站并排客观对比",
-    detail: "在「企业合规」场景中，平台自营站与所有已登记可开票的第三方认证站均按同一套同源探活指标公开展示，方便团队自主选型或搭配主备。",
+    title: "诚实披露 SLA 边界",
+    detail: "我们不在公开网页虚构固定赔付比例或未经签署的分钟级响应承诺；工作日内专人响应，可用率目标、升级联系人与支持边界按双方书面合同执行。",
   },
 ];
 
@@ -130,13 +175,16 @@ export function BusinessPage() {
     );
   };
 
+  const activeTier =
+    [...PURCHASE_TIERS].reverse().find((t) => monthlyBudget >= t.minMonthly) ?? PURCHASE_TIERS[0]!;
   const annualBudget = monthlyBudget * 12;
   const perDevMonthly = Math.round(monthlyBudget / activeTeam.avgDevs);
   const modelMixText =
     selectedModels.length > 0 ? selectedModels.join(" / ") : "按实际调用模型汇总";
 
   const summaryContextText = [
-    `小团队测算`,
+    `采购测算`,
+    `档位:${activeTier.name}(${activeTier.range})`,
     `规模:${activeTeam.label}`,
     `月预算:¥${monthlyBudget.toLocaleString()}`,
     `发票:${invoiceType}`,
@@ -151,17 +199,17 @@ export function BusinessPage() {
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <Building2 className="h-3.5 w-3.5" />
-              企业采购 · 1–20 人敏捷团队专供 · 统一账单 + 合规开票 + 专属排障
+              企业采购 · 三档按月采购量洽谈 · 规范对公签约与开票
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
-              企业采购 · 统一充值账单、增值税专票与专属排障
+              企业采购 · 对公签约、统一账单与工作日专人响应
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              面向 1–20 人研发团队、外包公司与创业工作室，不做大厂冗长招投标，专门解决 4 个刚需：
+              按月采购量分三档洽谈，解决 4 个刚需：
               <strong className="font-semibold text-slate-900 dark:text-white">
-                一张增值税专票/普票入账、一个统一账单管理所有程序员用量、主备通道不断线、专属人工排障与故障响应
+                对公签约开票入账、一个统一账单管理全队用量、主备端点不断线、工作日内专人响应
               </strong>
-              。所有数据与自营通道探活指标均公开可核验，响应时效与服务边界均按书面采购协议核定，绝不虚构固定赔付承诺。
+              。规范对公签约，收款与开票三流一致，具体开票主体与含税报价表以正式书面协议为准，不虚构固定赔付承诺。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -171,7 +219,7 @@ export function BusinessPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
             >
               <FileCheck2 className="h-4 w-4" />
-              预约小团队开票对接
+              预约对公采购洽谈
             </button>
             <a
               href="#studio-calc"
@@ -181,6 +229,44 @@ export function BusinessPage() {
               测算并打印方案单 ↓
             </a>
           </div>
+        </div>
+
+        {/* Three-tier monthly purchase matrix */}
+        <div className="mt-5 border-t border-slate-100 pt-5 dark:border-slate-800">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">三档按月采购量洽谈矩阵</h2>
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {PURCHASE_TIERS.map((tier) => {
+              const active = tier.id === activeTier.id;
+              return (
+                <div
+                  key={tier.id}
+                  className={`rounded-xl border p-4 ${
+                    active
+                      ? "border-emerald-400 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/35"
+                      : "border-slate-200/80 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/50"
+                  }`}
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-[13px] font-bold text-slate-900 dark:text-white">{tier.name}</h3>
+                    <span className="font-mono text-xs font-semibold text-emerald-700 tnum dark:text-emerald-300">
+                      {tier.range}
+                    </span>
+                  </div>
+                  <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    {tier.points.map((p) => (
+                      <li key={p} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span>{p}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-2.5 text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+            公开按量价与企业含税价是两回事：部分型号已按最低价供应，不参与折扣；季度预付可就部分型号洽谈阶梯价。对公合同优先覆盖 DeepSeek 等国产模型。工作日内专人响应。
+          </p>
         </div>
 
         {/* 4 Core Enterprise Needs */}
@@ -218,7 +304,7 @@ export function BusinessPage() {
           <div className="flex items-center gap-2">
             <Calculator className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              小团队统一账单与开票方案测算器（支持打印给老板 / 财务审批）
+              统一账单与开票方案测算器（支持打印给老板 / 财务审批）
             </h2>
           </div>
           <span className="text-[11.5px] text-slate-500 dark:text-slate-400 print:hidden">
@@ -277,8 +363,8 @@ export function BusinessPage() {
                 id="sla-monthly-budget"
                 type="range"
                 min={1000}
-                max={30000}
-                step={500}
+                max={60000}
+                step={1000}
                 value={monthlyBudget}
                 onChange={(e) => setMonthlyBudget(Number(e.target.value))}
                 className="mt-3 w-full accent-emerald-600 cursor-pointer"
@@ -286,8 +372,8 @@ export function BusinessPage() {
               <div className="mt-1 flex justify-between font-mono text-[11px] text-slate-400 tnum">
                 <span>¥1,000</span>
                 <span>¥10,000</span>
-                <span>¥20,000</span>
-                <span>¥30,000</span>
+                <span>¥50,000</span>
+                <span>¥60,000</span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {BUDGET_PRESETS.map((amt) => {
@@ -382,10 +468,10 @@ export function BusinessPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/70 pb-3 dark:border-emerald-900/60 print:border-slate-300">
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                      RelayPrice · 小团队 API 采购与开票参考方案单
+                      RelayPrice · API 采购与开票参考方案单
                     </div>
                     <h3 className="mt-0.5 text-base font-bold text-slate-900 dark:text-white">
-                      {activeTeam.label} · 统一账单与{invoiceType}方案
+                      {activeTier.name} · {activeTeam.label} · {invoiceType}方案
                     </h3>
                   </div>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
@@ -445,25 +531,25 @@ export function BusinessPage() {
                       <strong className="font-semibold text-slate-900 dark:text-white">
                         统一对公账户充值 + 月度 PDF / Excel 对账单：
                       </strong>
-                      按研发成员或项目归集消耗，单价直接对齐站内 1:1 人民币公开价表，财务无需收零散个人报销小票。
+                      按研发成员或项目归集消耗；公开按量价以站内公开价表为准，企业含税价以书面报价表为准。
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span>
                       <strong className="font-semibold text-slate-900 dark:text-white">
-                        合作正规企业主体合规开票对接：
+                        规范对公签约与开票：
                       </strong>
-                      支持对接开具{invoiceType}并签订正规书面采购协议，满足企业报销、税务抵扣与外包成本核算需求。
+                      收款与开票三流一致，可对接{invoiceType}；具体开票主体与含税报价表以正式书面协议为准。
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span>
                       <strong className="font-semibold text-slate-900 dark:text-white">
-                        双自营透明通道互为主备：
+                        两个自营端点互为主备：
                       </strong>
-                      可同时配置 Agentied API 与 Odys API（并可搭配站内其他认证站），降低单一节点波动对团队交付的影响。
+                      可同时配置 agentied.top 与 api.odys.work（并可搭配站内其他认证站），降低单一节点波动对团队交付的影响。
                     </span>
                   </li>
                 </ul>
@@ -483,7 +569,7 @@ export function BusinessPage() {
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
                 >
                   <FileCheck2 className="h-4 w-4" />
-                  带当前测算预约开票对接
+                  带当前测算预约对公洽谈
                 </button>
                 <button
                   type="button"
@@ -504,10 +590,10 @@ export function BusinessPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              一、平台自营主备通道档案（与第三方同源探活、零算法加权）
+              一、RelayPrice 自营 API 端点档案（排序标尺与第三方一致）
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              小团队统一账单可直接复用以下两套自营透明通道互为主备；全部承诺可公开复核，不设自营算法加分。
+              统一账单可直接复用以下两个自营端点互为主备；承诺可公开复核，与第三方共享同一套排序标尺，不设身份特权。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 print:hidden">
@@ -522,7 +608,7 @@ export function BusinessPage() {
               className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              中立宪章与同源监控
+              治理与透明度
             </Link>
           </div>
         </div>
@@ -613,7 +699,7 @@ export function BusinessPage() {
                     href="/governance"
                     className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400"
                   >
-                    同源探活证明 →
+                    治理与透明度 →
                   </Link>
                 </div>
               </div>
@@ -627,7 +713,7 @@ export function BusinessPage() {
         <div className="flex items-center gap-2">
           <FileCheck2 className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            二、敏捷团队对公开票与 SLA 诚实说明
+            二、对公签约、开票与 SLA 诚实说明
           </h2>
         </div>
 
@@ -670,16 +756,16 @@ export function BusinessPage() {
         </div>
       </section>
 
-      {/* Bottom CTA Strip (Team + Personal Membership Cross-Link) */}
+      {/* Bottom CTA Strip */}
       <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/45 p-6 dark:border-emerald-900/60 dark:bg-emerald-950/25 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="max-w-2xl">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
               <Scale className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
-              准备把团队分散报销收拢成一张对账单与增值税发票？
+              准备把团队分散报销收拢成一张对账单与发票？
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-              点击预约将自动附带您上方测算的团队规模、月预算与模型组合；如果您是 1 人独立重度开发者不需要开专票，可以看个人会员（{MEMBERSHIP_PLAN.price}）；只想要一把 Key 跑全模型，请看自营 API。
+              点击预约将自动附带您上方测算的档位、团队规模、月预算与模型组合；个人开发者无需对公开票，可直接看自营 API 或去实测广场对照。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -689,14 +775,14 @@ export function BusinessPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
             >
               <Building2 className="h-4 w-4" />
-              带测算预约开票对接
+              带测算预约对公洽谈
             </button>
             <Link
-              href="/membership"
+              href="/community"
               className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
             >
-              <Crown className="h-3.5 w-3.5" />
-              个人会员（{MEMBERSHIP_PLAN.price}）→
+              <Activity className="h-3.5 w-3.5" />
+              实测广场 →
             </Link>
             <Link
               href="/api"

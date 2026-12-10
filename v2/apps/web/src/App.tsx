@@ -10,7 +10,6 @@ import { ComparePage } from "./pages/ComparePage";
 import { GovernancePage } from "./pages/GovernancePage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MarketPage } from "./pages/MarketPage";
-import { MembershipPage } from "./pages/MembershipPage";
 import { MerchantPage } from "./pages/MerchantPage";
 import { ModelDetailPage } from "./pages/ModelDetailPage";
 import { ModelsCatalogPage } from "./pages/ModelsCatalogPage";
@@ -52,14 +51,16 @@ export function App() {
         <Route path="/model/:slug/" component={ModelDetailPage} />
         <Route path="/verify" component={VerifyVaultPage} />
         <Route path="/verify/" component={VerifyVaultPage} />
+        <Route path="/community">{() => <SignalsPage defaultMode="feed" />}</Route>
+        <Route path="/community/">{() => <SignalsPage defaultMode="feed" />}</Route>
         <Route path="/changes">{() => <SignalsPage defaultMode="changes" />}</Route>
         <Route path="/changes/">{() => <SignalsPage defaultMode="changes" />}</Route>
         <Route path="/trust">{() => <SignalsPage defaultMode="trust" />}</Route>
         <Route path="/trust/">{() => <SignalsPage defaultMode="trust" />}</Route>
         <Route path="/compare" component={ComparePage} />
         <Route path="/compare/" component={ComparePage} />
-        <Route path="/membership" component={MembershipPage} />
-        <Route path="/membership/" component={MembershipPage} />
+        <Route path="/membership">{() => <LegacyRedirect to="/community" />}</Route>
+        <Route path="/membership/">{() => <LegacyRedirect to="/community" />}</Route>
         <Route path="/submit" component={SubmitPage} />
         <Route path="/submit/" component={SubmitPage} />
         <Route path="/merchant" component={MerchantPage} />

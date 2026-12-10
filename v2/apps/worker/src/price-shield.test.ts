@@ -12,8 +12,21 @@ import {
 const EXPLICIT_FLOOR_POLICY: PriceShieldPolicy = {
   ...DEFAULT_PRICE_SHIELD_POLICY,
   marketFloorEnabled: true,
-  benchmarkEnabled: true,
   updatedAt: "test-explicit-floor-v1",
+};
+
+/** Hard shield (blacklist) for the e2e fixtures; the market floor only flags (watch), never hides. */
+const HARD_SHIELD_POLICY: PriceShieldPolicy = {
+  ...EXPLICIT_FLOOR_POLICY,
+  blacklistDomains: ["ultra-low.example"],
+  updatedAt: "test-hard-blacklist-v1",
+};
+
+/** Blacklist for the leak-sealing suite (all three leaky stations are explicitly blacklisted). */
+const LEAK_BLACKLIST_POLICY: PriceShieldPolicy = {
+  ...EXPLICIT_FLOOR_POLICY,
+  blacklistDomains: ["api.vsllm.cc", "itkk.cc", "packyapi.example"],
+  updatedAt: "test-leak-blacklist-v1",
 };
 import { resetSnapshotCacheForTests } from "./lib/snapshot.js";
 import type { Env } from "./env.js";
@@ -57,7 +70,7 @@ async function sha256Hex(input: string): Promise<string> {
 
 function makeSnapshotAssets(): Fetcher {
   // 4 stations:
-  // 0: agentied.top (whitelisted benchmark, ds=0.60, claude=14.49)
+  // 0: agentied.top (ordinary station, ds=0.60, claude=14.49)
   // 1: ultra-low.example (extreme low outlier, ds=0.12, claude=1.50 -> shielded!)
   // 2: secret-partner.example (normal price ds=3.00, claude=18.00, will be manually blacklisted in test)
   // 3: healthy-relay.example (normal price ds=2.80, claude=16.50 -> allowed!)
@@ -237,47 +250,74 @@ function makeDummyDb(): D1Database {
 }
 
 describe("Price shield pure policy math", () => {
-  it("computes effective floor as max(marketFloor, benchmarkFloor) and exempts whitelist", () => {
+  it("computes the floor from the public market median only; floor hits are watch (never hidden), only blacklist shields", () => {
     const policy: PriceShieldPolicy = {
       ...DEFAULT_PRICE_SHIELD_POLICY,
       marketFloorEnabled: true,
       marketMedianRatio: 0.4,
-      benchmarkEnabled: true,
-      benchmarkDomain: "agentied.top",
-      benchmarkRatio: 0.9,
       whitelistDomains: ["agentied.top", "api.odys.work"],
       blacklistDomains: ["secret-leak.org"],
     };
 
-    // Claude Sonnet: median=12.96 (40%=5.184), agentied=14.49 (90%=13.041) -> effective floor = 13.041
-    const floor = computeModelFloor(policy, 12.96, 14.49);
-    expect(floor.effectiveFloorCny).toBeCloseTo(13.041, 2);
-    expect(floor.basis).toBe("benchmark");
+    // Claude Sonnet: median=12.96 (40% = 5.184) -> effective floor = 5.184 (market median only)
+    const floor = computeModelFloor(policy, 12.96);
+    expect(floor.effectiveFloorCny).toBeCloseTo(5.184, 2);
+    expect(floor.marketFloorCny).toBeCloseTo(5.184, 2);
+    expect(floor.basis).toBe("market_median");
 
-    // Ultra-low domain shielded
-    expect(evaluateQuoteShield(policy, "ultra.com", 8.0, false, floor).shielded).toBe(true);
-    // Normal domain above floor allowed
-    expect(evaluateQuoteShield(policy, "healthy.com", 15.0, false, floor).shielded).toBe(false);
-    // Whitelisted domain allowed even if below floor
-    expect(evaluateQuoteShield(policy, "agentied.top", 0.5, false, floor).shielded).toBe(false);
-    expect(evaluateQuoteShield(policy, "sub.api.odys.work", 0.5, false, floor).shielded).toBe(false);
-    // Blacklisted domain always shielded even at high price
+    // Below-floor domain lands in the low-price watch zone: visible, NOT shielded
+    expect(evaluateQuoteShield(policy, "ultra.com", 3.0, false, floor)).toEqual({
+      shielded: false,
+      watch: true,
+      reason: "below_market_floor",
+    });
+    // Normal domain above floor untouched
+    expect(evaluateQuoteShield(policy, "healthy.com", 15.0, false, floor)).toEqual({
+      shielded: false,
+      watch: false,
+      reason: null,
+    });
+    // R1: Whitelist NEVER exempts any domain (including self-op) from the low-price watch tag
+    expect(evaluateQuoteShield(policy, "agentied.top", 0.5, false, floor).watch).toBe(true);
+    expect(evaluateQuoteShield(policy, "sub.api.odys.work", 0.5, false, floor).watch).toBe(true);
+    // Blacklisted domain always hard-shielded even at high price
     expect(evaluateQuoteShield(policy, "secret-leak.org", 99.0, false, floor)).toEqual({
       shielded: true,
+      watch: false,
       reason: "blacklist",
     });
-    // Free tier quote not shielded unless blacklisted
-    expect(evaluateQuoteShield(policy, "free-trial.com", 0, true, floor).shielded).toBe(false);
+    // Blacklist beats whitelist
+    const both: PriceShieldPolicy = { ...policy, whitelistDomains: ["secret-leak.org"] };
+    expect(evaluateQuoteShield(both, "secret-leak.org", 99.0, false, floor).shielded).toBe(true);
+    // Free tier quote is neither shielded nor watched unless blacklisted
+    expect(evaluateQuoteShield(policy, "free-trial.com", 0, true, floor)).toEqual({
+      shielded: false,
+      watch: false,
+      reason: null,
+    });
+
+    // No market median -> no floor at all
+    expect(computeModelFloor(policy, null)).toMatchObject({ effectiveFloorCny: 0, basis: "none" });
   });
 
-  it("disables benchmarkEnabled and marketFloorEnabled in DEFAULT_PRICE_SHIELD_POLICY so competitors are not hidden by price floor, while blacklistDomains still shields", async () => {
+  it("DEFAULT_PRICE_SHIELD_POLICY is neutral (no floor, no exempt domains) so competitors are not hidden, while blacklistDomains still shields", async () => {
     resetSnapshotCacheForTests();
     invalidatePriceShieldCache();
 
-    expect(DEFAULT_PRICE_SHIELD_POLICY.benchmarkEnabled).toBe(false);
     expect(DEFAULT_PRICE_SHIELD_POLICY.marketFloorEnabled).toBe(false);
+    expect(DEFAULT_PRICE_SHIELD_POLICY.whitelistDomains).toEqual([]);
+    expect(DEFAULT_PRICE_SHIELD_POLICY.blacklistDomains).toEqual([]);
+    expect(DEFAULT_PRICE_SHIELD_POLICY.mode).toBe("aggregate");
+    // The old paid-unlock / benchmark knobs are gone from the policy shape
+    expect(Object.keys(DEFAULT_PRICE_SHIELD_POLICY).filter((k) => /benchmark|subscriber/i.test(k))).toEqual([]);
+    // No member price / label in the default business contact
+    const contactJson = JSON.stringify(DEFAULT_PRICE_SHIELD_POLICY.businessContact);
+    expect(contactJson).not.toContain("199");
+    expect(contactJson).not.toContain("会员");
+    expect("subscriptionLabel" in DEFAULT_PRICE_SHIELD_POLICY.businessContact).toBe(false);
+    expect("subscriptionNote" in DEFAULT_PRICE_SHIELD_POLICY.businessContact).toBe(false);
 
-    const floor = computeModelFloor(DEFAULT_PRICE_SHIELD_POLICY, 18.17, 14.49);
+    const floor = computeModelFloor(DEFAULT_PRICE_SHIELD_POLICY, 18.17);
     expect(floor.effectiveFloorCny).toBe(0);
     expect(floor.basis).toBe("none");
 
@@ -413,7 +453,7 @@ describe("Price shield pure policy math", () => {
     expect(mJson1.priceShield.shieldedCount).toBe(0);
     expect(mJson1.priceShield.floorBasis).toBe("none");
 
-    // 2) Explicit blacklistDomains still shields cleanly even with benchmarkEnabled=false & marketFloorEnabled=false
+    // 2) Explicit blacklistDomains still shields cleanly even with marketFloorEnabled=false
     invalidatePriceShieldCache();
     const blEnv = makeTestEnv({
       [PRICE_SHIELD_KV_KEY]: JSON.stringify({
@@ -508,31 +548,31 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     return (res.headers.get("set-cookie") || "").split(";")[0]!;
   }
 
-  it("hides ultra-low stations from regular users, blocks /reveal & /sites, and ignores forged X-RP-Unfiltered", async () => {
-    const { env, normalToken } = await buildEnv();
+  it("hard-shields blacklisted stations for everyone, blocks /reveal & /sites, and ignores forged X-RP-Unfiltered", async () => {
+    const { env, normalToken } = await buildEnv({ [PRICE_SHIELD_KV_KEY]: JSON.stringify(HARD_SHIELD_POLICY) });
     const cookie = await mintSessionCookie(env);
     const headers = {
       "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
       Cookie: cookie,
       "Sec-Fetch-Site": "same-origin",
       "X-RP-Auth": normalToken,
-      "X-RP-Unfiltered": "1", // forged by non-subscriber!
+      "X-RP-Unfiltered": "1", // the paid unlock is retired: this header must have no effect
     };
 
     const mRes = await app.fetch(new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", { headers }), env);
     expect(mRes.status).toBe(200);
     const mJson = (await mRes.json()) as {
       rows: Array<{ name: string }>;
-      priceShield: { active: boolean; shieldedCount: number; isSubscriber: boolean; unfilteredActive: boolean };
+      priceShield: Record<string, unknown> & { active: boolean; shieldedCount: number; isMember: boolean };
     };
     const names = mJson.rows.map((r) => r.name);
-    expect(names).toContain("Agentied API"); // whitelisted even though 0.60 < 1.09
+    expect(names).toContain("Agentied API"); // no identity is exempt, and it is not blacklisted
     expect(names).toContain("Healthy Relay");
-    expect(names).not.toContain("UltraLow Station"); // shielded!
+    expect(names).not.toContain("UltraLow Station"); // blacklisted -> hard shielded
     expect(mJson.priceShield.active).toBe(true);
     expect(mJson.priceShield.shieldedCount).toBe(1);
-    expect(mJson.priceShield.isSubscriber).toBe(false);
-    expect(mJson.priceShield.unfilteredActive).toBe(false);
+    expect(mJson.priceShield.isMember).toBe(true); // logged in == member
+    expect(Object.keys(mJson.priceShield).filter((k) => /subscriber|unfiltered|benchmark/i.test(k))).toEqual([]);
 
     // Direct /reveal on ultra-low domain must return 403 price_shielded
     const revRes = await app.fetch(
@@ -553,43 +593,108 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     expect(siteRes.status).toBe(403);
   });
 
-  it("allows verified subscriber to toggle unfiltered full view via X-RP-Unfiltered: 1", async () => {
-    const { env, adminUserToken } = await buildEnv();
+  it("X-RP-Unfiltered / ?unfiltered=1 are retired: even a legacy subscriber or admin gets the same view as any logged-in member", async () => {
+    const { env, adminUserToken, normalToken } = await buildEnv({ [PRICE_SHIELD_KV_KEY]: JSON.stringify(HARD_SHIELD_POLICY) });
     const cookie = await mintSessionCookie(env);
-    const baseHeaders = {
+    const mk = (token: string, extra?: Record<string, string>) => ({
       "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
       Cookie: cookie,
       "Sec-Fetch-Site": "same-origin",
-      "X-RP-Auth": adminUserToken,
-    };
+      "X-RP-Auth": token,
+      ...(extra ?? {}),
+    });
+    type MarketJson = { rows: Array<{ name: string }>; priceShield: Record<string, unknown> & { active: boolean; isMember: boolean } };
 
-    // Default subscriber view still applies protection so admin sees public view by default
-    const defRes = await app.fetch(
-      new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", { headers: baseHeaders }),
-      env,
-    );
-    const defJson = (await defRes.json()) as {
-      rows: Array<{ name: string }>;
-      priceShield: { isSubscriber: boolean; unfilteredActive: boolean; active: boolean };
-    };
-    expect(defJson.priceShield.isSubscriber).toBe(true);
-    expect(defJson.priceShield.unfilteredActive).toBe(false);
-    expect(defJson.rows.map((r) => r.name)).not.toContain("UltraLow Station");
+    for (const token of [adminUserToken, normalToken]) {
+      for (const [url, extra] of [
+        ["https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", undefined],
+        ["https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", { "X-RP-Unfiltered": "1" }],
+        ["https://agentied.work/api/v1/market?model=deepseek-v4.1-flash&unfiltered=1", { "X-RP-Unfiltered": "1" }],
+      ] as Array<[string, Record<string, string> | undefined]>) {
+        const res = await app.fetch(new Request(url, { headers: mk(token, extra) }), env);
+        expect(res.status).toBe(200);
+        const json = (await res.json()) as MarketJson;
+        expect(json.priceShield.isMember).toBe(true);
+        expect(json.priceShield.active).toBe(true);
+        expect("unfilteredActive" in json.priceShield).toBe(false);
+        expect(json.rows.map((r) => r.name)).not.toContain("UltraLow Station");
+      }
+    }
 
-    // Toggling X-RP-Unfiltered: 1 unlocks full unfiltered rows for verified subscriber
-    const fullRes = await app.fetch(
+    // Anonymous visitors are not members and see the same hard shield
+    const anonRes = await app.fetch(
       new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", {
-        headers: { ...baseHeaders, "X-RP-Unfiltered": "1" },
+        headers: { "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0", Cookie: cookie, "Sec-Fetch-Site": "same-origin" },
       }),
       env,
     );
-    const fullJson = (await fullRes.json()) as {
-      rows: Array<{ name: string }>;
-      priceShield: { isSubscriber: boolean; unfilteredActive: boolean; active: boolean };
+    expect(anonRes.status).toBe(200);
+    const anonJson = (await anonRes.json()) as MarketJson;
+    expect(anonJson.priceShield.isMember).toBe(false);
+    expect(anonJson.rows.map((r) => r.name)).not.toContain("UltraLow Station");
+
+    // Logged-in users are always members
+    const subRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/auth/subscription", { headers: { Authorization: `Bearer ${normalToken}` } }),
+      env,
+    );
+    expect(subRes.status).toBe(200);
+    const subJson = (await subRes.json()) as { isMember: boolean; isSubscriber: boolean; plan: string };
+    expect(subJson.isMember).toBe(true);
+    expect(subJson.isSubscriber).toBe(true);
+    expect(subJson.plan).toBe("member");
+
+    // Public policy: isMember alias, no benchmark / bypass leftovers
+    const polRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/shield/policy/public", { headers: mk(normalToken) }),
+      env,
+    );
+    expect(polRes.status).toBe(200);
+    const polText = await polRes.text();
+    const polJson = JSON.parse(polText) as { isMember: boolean; isSubscriber: boolean };
+    expect(polJson.isMember).toBe(true);
+    expect(polJson.isSubscriber).toBe(polJson.isMember);
+    expect(polText).not.toContain("benchmark");
+    expect(polText).not.toContain("ubscriberBypass");
+  });
+
+  it("market-floor hits land in the low-price watch zone: still visible and expandable, flagged lowPriceWatch", async () => {
+    const { env, normalToken } = await buildEnv(); // EXPLICIT_FLOOR_POLICY: floor on, empty blacklist
+    const cookie = await mintSessionCookie(env);
+    const headers = {
+      "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+      Cookie: cookie,
+      "Sec-Fetch-Site": "same-origin",
+      "X-RP-Auth": normalToken,
     };
-    expect(fullJson.priceShield.unfilteredActive).toBe(true);
-    expect(fullJson.priceShield.active).toBe(false);
-    expect(fullJson.rows.map((r) => r.name)).toContain("UltraLow Station");
+    const mRes = await app.fetch(new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", { headers }), env);
+    expect(mRes.status).toBe(200);
+    const mJson = (await mRes.json()) as {
+      rows: Array<{ name: string; lowPriceWatch?: boolean }>;
+      priceShield: { active: boolean; shieldedCount: number; lowPriceWatchCount: number; floorBasis: string };
+    };
+    const ultra = mJson.rows.find((r) => r.name === "UltraLow Station");
+    expect(ultra).toBeDefined(); // visible!
+    expect(ultra?.lowPriceWatch).toBe(true);
+    const healthy = mJson.rows.find((r) => r.name === "Healthy Relay");
+    expect(healthy).toBeDefined();
+    expect(healthy?.lowPriceWatch).toBeFalsy();
+    expect(mJson.priceShield.shieldedCount).toBe(0);
+    expect(mJson.priceShield.lowPriceWatchCount).toBeGreaterThanOrEqual(1);
+    expect(mJson.priceShield.floorBasis).toBe("market_median");
+
+    // Not hard-shielded: site detail and /reveal are NOT 403 price_shielded
+    const siteRes = await app.fetch(new Request("https://agentied.work/api/v1/sites/ultra-low.example", { headers }), env);
+    expect(siteRes.status).not.toBe(403);
+    const revRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/reveal", {
+        method: "POST",
+        headers: { ...headers, Origin: "https://agentied.work", "Content-Type": "application/json" },
+        body: JSON.stringify({ domain: "ultra-low.example", intent: "visit" }),
+      }),
+      env,
+    );
+    expect(revRes.status).not.toBe(403);
   });
 
   it("supports live admin policy updates (manual blacklist + masked_rows) and inquiry inbox", async () => {
@@ -619,12 +724,15 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     expect(putRes.status).toBe(200);
     const putJson = (await putRes.json()) as {
       policy: { mode: string; blacklistDomains: string[]; businessContact: { wechat: string } };
-      impact: { globalShieldedCount: number };
+      impact: { globalShieldedCount: number; globalWatchCount: number; models: Array<{ shieldedStations: number; watchStations: number }> };
     };
     expect(putJson.policy.mode).toBe("masked_rows");
     expect(putJson.policy.blacklistDomains).toEqual(["secret-partner.example"]);
     expect(putJson.policy.businessContact.wechat).toBe("relay_bd_01");
-    expect(putJson.impact.globalShieldedCount).toBe(2);
+    // Hard shield counts ONLY the blacklist; the market-floor hits are reported separately as watch
+    expect(putJson.impact.globalShieldedCount).toBe(1);
+    expect(putJson.impact.globalWatchCount).toBeGreaterThanOrEqual(1);
+    expect(putJson.impact.models.every((m) => "watchStations" in m && !("benchmarkFloorCny" in m))).toBe(true);
 
     // Verify regular user now sees secret-partner.example hidden + maskedPreviewRows populated
     const mRes = await app.fetch(
@@ -639,22 +747,37 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
       env,
     );
     const mJson = (await mRes.json()) as {
-      rows: Array<{ name: string }>;
+      rows: Array<{ name: string; lowPriceWatch?: boolean }>;
       maskedPreviewRows?: Array<{ label: string; priceBand: string }>;
     };
     expect(mJson.rows.map((r) => r.name)).not.toContain("Secret Partner");
     expect((mJson.maskedPreviewRows ?? []).length).toBeGreaterThanOrEqual(1);
+    // The floor-hit station is NOT hidden any more: it is visible and flagged
+    expect(mJson.rows.find((r) => r.name === "UltraLow Station")?.lowPriceWatch).toBe(true);
 
-    // Submit business inquiry and read/update via admin
+    // The retired "subscription" lead kind is rejected explicitly
+    const retiredPost = await app.fetch(
+      new Request("https://agentied.work/api/v1/inquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "1.2.3.3" },
+        body: JSON.stringify({ kind: "subscription", contact: "old@corp.com", message: "想开通会员" }),
+      }),
+      env,
+    );
+    expect(retiredPost.status).toBe(400);
+    expect(((await retiredPost.json()) as { code: string }).code).toBe("kind_retired");
+
+    // Submit business inquiry (unknown kinds fall back to business) and read/update via admin
     const inqPost = await app.fetch(
       new Request("https://agentied.work/api/v1/inquiries", {
         method: "POST",
         headers: { "Content-Type": "application/json", "CF-Connecting-IP": "1.2.3.4" },
         body: JSON.stringify({
-          kind: "subscription",
+          kind: "no-such-kind",
           contact: "buyer@corp.com",
           organization: "Corp AI",
-          message: "希望开通年度专业订阅查看完整行情",
+          sourcePage: "/pricing",
+          message: "希望认证入驻并核对收录价格",
         }),
       }),
       env,
@@ -669,8 +792,11 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
       env,
     );
     expect(inqList.status).toBe(200);
-    const listJson = (await inqList.json()) as { items: Array<{ id: string; status: string }> };
-    expect(listJson.items.some((i) => i.id === inqCreated.id && i.status === "new")).toBe(true);
+    const listJson = (await inqList.json()) as { items: Array<{ id: string; status: string; kind: string; sourcePage?: string }> };
+    const created = listJson.items.find((i) => i.id === inqCreated.id);
+    expect(created?.status).toBe("new");
+    expect(created?.kind).toBe("business");
+    expect(created?.sourcePage).toBe("/pricing");
 
     const inqPatch = await app.fetch(
       new Request(`https://agentied.work/api/v1/admin/inquiries/${inqCreated.id}`, {
@@ -713,8 +839,8 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     expect(entItem?.invoiceType).toBe("增值税专用发票（专票）");
   });
 
-  it("hardens /api/health, blocks shielded SEO /site/:domain, sanitizes /models, and handles concurrent inquiries without loss", async () => {
-    const { env, normalToken } = await buildEnv();
+  it("hardens /api/health, blocks blacklisted SEO /site/:domain, sanitizes /models, and handles concurrent inquiries without loss", async () => {
+    const { env, normalToken } = await buildEnv({ [PRICE_SHIELD_KV_KEY]: JSON.stringify(HARD_SHIELD_POLICY) });
     const cookie = await mintSessionCookie(env);
 
     // 1) /api/health returns no-store and no internal meta map (0 D1 reads)
@@ -756,7 +882,7 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     };
     const dsRow = modelsJson.rows.find((r) => r.slug === "deepseek-v4.1-flash");
     expect(dsRow?.cheapest_domain).toBeNull();
-    expect((dsRow?.cheapest_monthly_cny ?? 0)).toBeGreaterThanOrEqual(1.0);
+    expect(dsRow?.cheapest_monthly_cny).toBeNull(); // blacklisted cheapest quote must not leak its price either
 
     // 4) Concurrent inquiry submissions write independent UUID keys without race overwrites
     const [r1, r2, r3] = await Promise.all([
@@ -772,7 +898,7 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
         new Request("https://agentied.work/api/v1/inquiries", {
           method: "POST",
           headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.2" },
-          body: JSON.stringify({ kind: "subscription", contact: "b@corp.cn", message: "并发测试单 2" }),
+          body: JSON.stringify({ kind: "whitelist", contact: "b@corp.cn", message: "并发测试单 2" }),
         }),
         env,
       ),
@@ -802,8 +928,8 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     expect(contacts).toContain("c@corp.cn");
   });
 
-  it("mints one-time Pro activation codes, redeems atomically to unlock subscriber privileges, and runs Vault hike alerts", async () => {
-    const { env, normalToken } = await buildEnv();
+  it("mints one-time legacy activation codes (still redeemable, only touching legacy isSubscriber) without any unlock; Vault alerts and prefs are free for every logged-in user", async () => {
+    const { env, normalToken } = await buildEnv({ [PRICE_SHIELD_KV_KEY]: JSON.stringify(HARD_SHIELD_POLICY) });
     const cookie = await mintSessionCookie(env);
 
     // Admin mints 1 single-use 30-day Pro code
@@ -845,7 +971,7 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     );
     expect(reuseRes.status).toBe(409);
 
-    // Redeemed user now unlocks unfiltered view with X-RP-Unfiltered: 1
+    // Redeemed legacy subscriber gets NO unfiltered view: X-RP-Unfiltered has no effect any more
     const unfiltRes = await app.fetch(
       new Request("https://agentied.work/api/v1/market?model=deepseek-v4.1-flash", {
         headers: {
@@ -859,10 +985,11 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
       env,
     );
     expect(unfiltRes.status).toBe(200);
-    const unfiltJson = (await unfiltRes.json()) as { rows: Array<{ name: string }>; priceShield: { isSubscriber: boolean; unfilteredActive: boolean } };
-    expect(unfiltJson.priceShield.isSubscriber).toBe(true);
-    expect(unfiltJson.priceShield.unfilteredActive).toBe(true);
-    expect(unfiltJson.rows.map((r) => r.name)).toContain("UltraLow Station");
+    const unfiltJson = (await unfiltRes.json()) as { rows: Array<{ name: string }>; priceShield: Record<string, unknown> & { isMember: boolean; active: boolean } };
+    expect(unfiltJson.priceShield.isMember).toBe(true);
+    expect(unfiltJson.priceShield.active).toBe(true);
+    expect("unfilteredActive" in unfiltJson.priceShield).toBe(false);
+    expect(unfiltJson.rows.map((r) => r.name)).not.toContain("UltraLow Station");
 
     // Vault alerts check detects healthy-relay.example +45% hike and agentied.top -50% drop
     const alertRes = await app.fetch(
@@ -889,9 +1016,11 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
     const alertJson = (await alertRes.json()) as {
       counts: { priceHikes: number; priceDrops: number };
       isSubscriber: boolean;
+      truncatedCount: number;
       alerts: Array<{ kind: string; domain: string }>;
     };
-    expect(alertJson.isSubscriber).toBe(true);
+    expect(alertJson.isSubscriber).toBe(true); // legacy alias, every logged-in user
+    expect(alertJson.truncatedCount).toBe(0);
     expect(alertJson.counts.priceHikes).toBe(1);
     expect(alertJson.counts.priceDrops).toBe(1);
     expect(alertJson.alerts.some((a) => a.kind === "price_hike" && a.domain === "healthy-relay.example")).toBe(true);
@@ -924,6 +1053,43 @@ describe("Price shield end-to-end Worker enforcement & admin governance", () => 
       env,
     );
     expect(goodPrefRes.status).toBe(200);
+
+    // Watched domains are capped at 50 (MAX_WATCHED_DOMAINS)
+    const manyDomains = Array.from({ length: 60 }, (_, i) => `watch-${i}.example`);
+    const capRes = await app.fetch(
+      new Request("https://agentied.work/api/v1/vault/alerts/prefs", {
+        method: "PUT",
+        headers: {
+          "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+          "X-RP-Auth": normalToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ enabled: true, watchedDomains: manyDomains }),
+      }),
+      env,
+    );
+    expect(capRes.status).toBe(200);
+    const capJson = (await capRes.json()) as { prefs: { watchedDomains: string[] } };
+    expect(capJson.prefs.watchedDomains).toHaveLength(50);
+
+    // Saving is throttled to 20 per user per hour (3 used so far: bad + good + cap)
+    const putPrefs = () =>
+      app.fetch(
+        new Request("https://agentied.work/api/v1/vault/alerts/prefs", {
+          method: "PUT",
+          headers: {
+            "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
+            "X-RP-Auth": normalToken,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ enabled: true, email: "user@example.com" }),
+        }),
+        env,
+      );
+    for (let i = 0; i < 17; i++) expect((await putPrefs()).status).toBe(200);
+    const limited = await putPrefs();
+    expect(limited.status).toBe(429);
+    expect(((await limited.json()) as { error: string }).error).toBe("rate_limited");
   });
 });
 
@@ -992,7 +1158,7 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     ];
 
     // Stations:
-    // 0: agentied.top         (whitelisted benchmark, offPct=11.1, ds=0.60, claude=14.49, gpt61=2.92)
+    // 0: agentied.top         (ordinary station, offPct=11.1, ds=0.60, claude=14.49, gpt61=2.92)
     // 1: api.odys.work        (whitelisted, offPct=12.6, ds=0.87, claude=null, gpt61=2.56)
     // 2: api.vsllm.cc         (Leak A: per-call gemini-4-carbon=0.002 & claude-sonnet-5-5=0.005, all 3 cols null, offPct=13.6)
     // 3: itkk.cc              (Leak A: offPct=5.7 < 11.1*0.9=9.99, all 3 cols null)
@@ -1160,7 +1326,7 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     const future = new Date(Date.now() + 3600_000).toISOString();
 
     const kv = createMemoryKv({
-      [PRICE_SHIELD_KV_KEY]: JSON.stringify(EXPLICIT_FLOOR_POLICY),
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify(LEAK_BLACKLIST_POLICY),
       [`s:${normalHash}`]: JSON.stringify({ username: "regular@example.com", expires_at: future }),
       [`s:${proHash}`]: JSON.stringify({ username: "admin@agentied.work", expires_at: future }),
     });
@@ -1195,40 +1361,50 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
       "Sec-Fetch-Site": "same-origin",
       "X-RP-Auth": normalToken,
     };
-    const proUnfilteredHeaders = {
+    const adminUnfilteredHeaders = {
       "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0",
       Cookie: cookie,
       "Sec-Fetch-Site": "same-origin",
       "X-RP-Auth": proToken,
       "X-RP-Unfiltered": "1",
     };
-    return { env, userHeaders, proUnfilteredHeaders };
+    return { env, userHeaders, adminUnfilteredHeaders };
   }
 
-  it("evaluateQuoteShield catches ultra-low per-call quotes (<0.05 CNY) while exempting free & whitelist", () => {
-    const floor = computeModelFloor(EXPLICIT_FLOOR_POLICY, 20.52, null);
+  it("evaluateQuoteShield flags ultra-low per-call quotes (<0.05 CNY) as watch (never hard-shielded) while exempting free & whitelist; only blacklist shields", () => {
+    const floor = computeModelFloor(EXPLICIT_FLOOR_POLICY, 20.52);
     expect(floor.effectiveFloorCny).toBeGreaterThan(0);
+    const policy: PriceShieldPolicy = { ...EXPLICIT_FLOOR_POLICY, whitelistDomains: ["agentied.top"], blacklistDomains: ["api.blocked.example"] };
 
-    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "api.vsllm.cc", null, false, floor, 0.002)).toEqual({
-      shielded: true,
+    expect(evaluateQuoteShield(policy, "api.vsllm.cc", null, false, floor, 0.002)).toEqual({
+      shielded: false,
+      watch: true,
       reason: "below_market_floor",
     });
-    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "normal-call.example", null, false, floor, 0.08)).toEqual({
+    expect(evaluateQuoteShield(policy, "normal-call.example", null, false, floor, 0.08)).toEqual({
       shielded: false,
+      watch: false,
       reason: null,
     });
-    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "free-call.example", null, true, floor, 0.001)).toEqual({
+    expect(evaluateQuoteShield(policy, "free-call.example", null, true, floor, 0.001)).toEqual({
       shielded: false,
+      watch: false,
       reason: null,
     });
-    expect(evaluateQuoteShield(EXPLICIT_FLOOR_POLICY, "agentied.top", null, false, floor, 0.001)).toEqual({
+    expect(evaluateQuoteShield(policy, "agentied.top", null, false, floor, 0.001)).toEqual({
       shielded: false,
-      reason: null,
+      watch: true,
+      reason: "below_market_floor",
+    });
+    expect(evaluateQuoteShield(policy, "api.blocked.example", null, false, floor, 0.5)).toEqual({
+      shielded: true,
+      watch: false,
+      reason: "blacklist",
     });
   });
 
-  it("globally shields per-call ultra-low (VSLLM), low-offPct (ITKK), and partial-undercut (PackyPartial) across ALL routes, while keeping whitelisted & Pro unfiltered working", async () => {
-    const { env, userHeaders, proUnfilteredHeaders } = await buildLeakEnv();
+  it("globally shields blacklisted per-call (VSLLM), low-offPct (ITKK), and partial-undercut (PackyPartial) stations across ALL routes, while a legacy X-RP-Unfiltered header changes nothing", async () => {
+    const { env, userHeaders, adminUnfilteredHeaders } = await buildLeakEnv();
 
     // 1) /market?model=gemini-4-carbon&kind=all (per-call table) -> VSLLM hidden
     const gemRes = await app.fetch(
@@ -1373,27 +1549,28 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     expect(snapPeerNames.filter((n) => n === "twinhub")).toHaveLength(1);
     expect(snapPeerNames).toContain("healthy beta");
 
-    // 10) Pro subscriber with X-RP-Unfiltered: 1 bypasses shield and sees VSLLM / PackyPartial cleanly
+    // 10) The retired X-RP-Unfiltered header must NOT unlock blacklisted stations, even for the admin account
     const proGemRes = await app.fetch(
       new Request("https://agentied.work/api/v1/market?model=gemini-4-carbon&kind=all", {
-        headers: proUnfilteredHeaders,
+        headers: adminUnfilteredHeaders,
       }),
       env,
     );
     expect(proGemRes.status).toBe(200);
     const proGemJson = (await proGemRes.json()) as {
       rows: Array<{ name: string }>;
-      priceShield: { unfilteredActive: boolean; active: boolean };
+      priceShield: Record<string, unknown> & { isMember: boolean; active: boolean };
     };
-    expect(proGemJson.priceShield.unfilteredActive).toBe(true);
-    expect(proGemJson.priceShield.active).toBe(false);
-    expect(proGemJson.rows.map((r) => r.name)).toContain("VSLLM");
+    expect("unfilteredActive" in proGemJson.priceShield).toBe(false);
+    expect(proGemJson.priceShield.isMember).toBe(true);
+    expect(proGemJson.priceShield.active).toBe(true);
+    expect(proGemJson.rows.map((r) => r.name)).not.toContain("VSLLM");
 
     const proSiteRes = await app.fetch(
-      new Request("https://agentied.work/api/v1/sites/itkk.cc/history", { headers: proUnfilteredHeaders }),
+      new Request("https://agentied.work/api/v1/sites/itkk.cc/history", { headers: adminUnfilteredHeaders }),
       env,
     );
-    expect(proSiteRes.status).toBe(200);
+    expect(proSiteRes.status).toBe(403);
   });
 
   it("seals D1 fallback paths for /sites/:domain/history peers dedupe, /market non-flagship, and /models/:slug per-call", async () => {
@@ -1547,7 +1724,7 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     expect(mktJson.priceShield.active).toBe(true);
     expect(mktJson.priceShield.shieldedCount).toBe(1);
 
-    // 3) D1 path of /models/claude-haiku-5-5 blocks BOTH per-call ultra-low (call_cny=0.004) AND globally shielded PackyPartial
+    // 3) D1 path of /models/claude-haiku-5-5 hides blacklisted PackyPartial; the per-call ultra-low CheapCallOnly is NOT hidden any more (it is only a low-price watch row)
     const mdlRes = await app.fetch(
       new Request("https://agentied.work/api/v1/models/claude-haiku-5-5?kind=all", { headers: userHeaders }),
       env,
@@ -1555,13 +1732,14 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
     expect(mdlRes.status).toBe(200);
     const mdlJson = (await mdlRes.json()) as {
       model: { cheapest_domain: string | null; recommended_domain: string | null };
-      rows: Array<{ name: string }>;
-      priceShield: { shieldedCount: number };
+      rows: Array<{ name: string; lowPriceWatch?: boolean }>;
+      priceShield: { shieldedCount: number; lowPriceWatchCount: number };
     };
-    expect(mdlJson.rows.map((r) => r.name)).toEqual(["Healthy Alpha"]);
-    expect(mdlJson.model.cheapest_domain).toBeNull();
-    expect(mdlJson.model.recommended_domain).toBeNull();
-    expect(mdlJson.priceShield.shieldedCount).toBe(2);
+    expect(mdlJson.rows.map((r) => r.name).sort()).toEqual(["CheapCallOnly", "Healthy Alpha"]);
+    expect(mdlJson.model.cheapest_domain).toBeNull(); // blacklisted VSLLM
+    expect(mdlJson.model.recommended_domain).toBeNull(); // blacklisted PackyPartial
+    expect(mdlJson.priceShield.shieldedCount).toBe(1);
+    expect(mdlJson.priceShield.lowPriceWatchCount).toBeGreaterThanOrEqual(1);
   });
 
   it("seals pure-D1 fallback paths for /changes, /trust, /compare, and /leaderboard when snapshots are absent", async () => {
@@ -1722,8 +1900,12 @@ describe("Price shield leak sealing regressions (per-call, offPct, partial under
 
     const lbRes = await app.fetch(new Request("https://agentied.work/api/v1/leaderboard?tier=priced", { headers }), env);
     expect(lbRes.status).toBe(200);
-    const lbJson = (await lbRes.json()) as { rows: Array<{ name: string }>; priceShield: { shieldedCount: number } };
-    expect(lbJson.rows.map((r) => r.name)).toEqual(["HealthyD1"]);
-    expect(lbJson.priceShield.shieldedCount).toBe(2);
+    const lbJson = (await lbRes.json()) as {
+      rows: Array<{ name: string; lowPriceWatch?: boolean }>;
+      priceShield: { shieldedCount: number };
+    };
+    expect(lbJson.rows.map((r) => r.name)).toEqual(["LowOffD1", "HealthyD1"]);
+    // Low-offPct station is only counted as watch (still listed), the blacklisted one is hard-shielded
+    expect(lbJson.priceShield.shieldedCount).toBe(1);
   });
 });

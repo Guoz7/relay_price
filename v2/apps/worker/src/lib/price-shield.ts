@@ -1,22 +1,24 @@
 import type { Context } from "hono";
 import type { Env } from "../env.js";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { getAuthenticatedUsername } from "./shield.js";
 import { loadCoreSnapshot, loadMarketQuotesSnapshot, loadStationsSnapshot } from "./snapshot.js";
 
-export type PriceShieldMode = "aggregate" | "masked_rows" | "silent";
+/**
+ * `aggregate` shows only the count of hard-shielded (blacklisted) stations; `masked_rows` additionally
+ * shows up to 3 anonymised preview rows. Any retired legacy mode value found in stored KV (e.g. the old
+ * fully-silent filter) is mapped to `aggregate` on load.
+ */
+export type PriceShieldMode = "aggregate" | "masked_rows";
 
 export interface BusinessContactConfig {
   headline: string;
   subline: string;
-  subscriptionLabel: string;
   enterpriseLabel: string;
   businessLabel: string;
   email: string;
   qqGroup: string;
   wechat: string;
   telegram: string;
-  subscriptionNote: string;
   enterpriseNote: string;
 }
 
@@ -24,15 +26,12 @@ export interface PriceShieldPolicy {
   enabled: boolean;
   mode: PriceShieldMode;
   showShieldedCount: boolean;
+  /** Public, identity-neutral market-median floor. Flags (never hides) quotes far below the median. */
   marketFloorEnabled: boolean;
   marketMedianRatio: number;
-  benchmarkEnabled: boolean;
-  benchmarkDomain: string;
-  benchmarkRatio: number;
   whitelistDomains: string[];
+  /** Explicit safety / fraud blacklist: the ONLY hard-shield rule. */
   blacklistDomains: string[];
-  subscriberBypassEnabled: boolean;
-  subscriberUsernames: string[];
   businessContact: BusinessContactConfig;
   updatedAt: string;
 }
@@ -42,21 +41,25 @@ export interface PublicPriceShieldMeta {
   active: boolean;
   mode: PriceShieldMode;
   showShieldedCount: boolean;
+  /** Hard-shielded (blacklist) station count. */
   shieldedCount: number;
-  floorBasis: "benchmark" | "market_median" | "mixed" | "none";
+  /** Stations flagged by the public market-floor rule; they remain visible/expandable to everyone. */
+  lowPriceWatchCount: number;
+  floorBasis: "market_median" | "none";
   effectiveFloorCny: number | null;
-  benchmarkDomain: string | null;
-  isSubscriber: boolean;
-  unfilteredActive: boolean;
+  /** Logged-in users all get the former "member" capabilities for free. */
+  isMember: boolean;
   businessContact: BusinessContactConfig;
 }
 
 export interface ShieldRequestContext {
   policy: PriceShieldPolicy;
   username: string | null;
+  /** Logged in: full Vault alerts, signed shot links, webhook etc. are free for every logged-in user. */
+  isMember: boolean;
+  /** Legacy paid-record flag (KV `sub:user:v1:*`); only used for the legacy history tier. */
   isSubscriber: boolean;
   subscriptionExpiresAt: string | null;
-  unfilteredActive: boolean;
   active: boolean;
 }
 
@@ -82,16 +85,25 @@ export interface ActivationCodeRecord {
   redeemedAt: string | null;
 }
 
-export type InquiryKind = "subscription" | "enterprise" | "business" | "whitelist";
+/** Kinds accepted for NEW submissions. */
+export type InquiryKind = "enterprise" | "business" | "whitelist";
+/** Historical KV records may still carry the retired `"subscription"` kind; they stay readable. */
+export type StoredInquiryKind = InquiryKind | "subscription";
+
+export function isValidInquiryKind(v: unknown): v is InquiryKind {
+  return v === "enterprise" || v === "business" || v === "whitelist";
+}
 
 export interface BusinessInquiryRecord {
   id: string;
-  kind: InquiryKind;
+  kind: StoredInquiryKind;
   contact: string;
   organization: string;
   domain: string;
   budget?: string;
   invoiceType?: string;
+  /** Page the visitor submitted from (path only), for lead attribution. */
+  sourcePage?: string;
   message: string;
   username: string | null;
   status: "new" | "contacted" | "closed";
@@ -111,18 +123,16 @@ const MAX_INQUIRIES_STORED = 200;
 export const ULTRA_LOW_PER_CALL_FLOOR_CNY = 0.05;
 
 export const DEFAULT_BUSINESS_CONTACT: BusinessContactConfig = {
-  headline: "公开透明比价治理 · 效率工具、企业采购与认证合作",
+  headline: "公开透明比价 · 企业采购与认证入驻",
   subline:
-    "RelayPrice 坚持公开中立比价，所有价格区间带（含极低价风险带）均透明标注并可通过场景筛选核查；仅对存在明确安全、欺诈或合规黑名单记录的站点实施屏蔽。个人开发者可选购会员（含 Vault 全量预警与实拍快照存档），企业客户可对接对公合同、增值税开票与专属排障，优质站点可申请透明认证合作。",
-  subscriptionLabel: `${MEMBERSHIP_PLAN.price} ${MEMBERSHIP_PLAN.shortName}`,
-  enterpriseLabel: "企业采购 / 开票",
-  businessLabel: "认证入驻 / 商务合作",
+    "RelayPrice 公开中立比价：所有价格区间（含低价风险观察区）对所有人透明可查，仅对存在明确安全或欺诈记录的站点实施屏蔽。企业团队可洽谈按量采购并按三流一致规范开具发票；站点方可申请认证入驻，或对收录结果提交申诉复核。",
+  enterpriseLabel: "企业采购（按量洽谈 / 规范开票）",
+  businessLabel: "认证入驻 / 申诉复核",
   email: "submit@agentied.work",
   qqGroup: "132871458",
   wechat: "",
   telegram: "",
-  subscriptionNote: MEMBERSHIP_PLAN.summaryLine,
-  enterpriseNote: "专为 1–20 人研发团队、外包公司与创业工作室：统一充值对账单 + 合规增值税发票对接 + 主备不断线（按书面采购方案核定）",
+  enterpriseNote: "面向研发团队与外包公司：统一对账、按量采购洽谈，并按「三流一致」规范开具发票（以书面采购协议核定）",
 };
 
 export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
@@ -131,15 +141,11 @@ export const DEFAULT_PRICE_SHIELD_POLICY: PriceShieldPolicy = {
   showShieldedCount: true,
   marketFloorEnabled: false,
   marketMedianRatio: 0.4,
-  benchmarkEnabled: false,
-  benchmarkDomain: "agentied.top",
-  benchmarkRatio: 0.9,
-  whitelistDomains: ["agentied.top", "api.odys.work", "odys.work", "free.agentied.top"],
+  // Identity-neutral: no domain is exempt by default; only explicit blacklists are hard-shielded.
+  whitelistDomains: [],
   blacklistDomains: [],
-  subscriberBypassEnabled: true,
-  subscriberUsernames: ["admin@agentied.work"],
   businessContact: { ...DEFAULT_BUSINESS_CONTACT },
-  updatedAt: "default-v2",
+  updatedAt: "default-v3",
 };
 
 let cachedPolicy: { value: PriceShieldPolicy; fetchedAt: number; kvRef?: KVNamespace } | null = null;
@@ -148,13 +154,12 @@ let cachedGlobalShield: {
   assetsRef?: Fetcher;
   domains: Set<string>;
   reasons: Map<string, string>;
+  watch: Set<string>;
 } | null = null;
-let cachedBenchMap: { key: string; assetsRef?: Fetcher; prices: Map<string, number> } | null = null;
 
 export function invalidatePriceShieldCache(): void {
   cachedPolicy = null;
   cachedGlobalShield = null;
-  cachedBenchMap = null;
 }
 
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
@@ -186,38 +191,31 @@ function normalizeDomainList(raw: unknown, fallback: string[]): string[] {
   return out;
 }
 
-function normalizeUsernameList(raw: unknown, fallback: string[]): string[] {
-  if (!Array.isArray(raw)) return [...fallback];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const item of raw) {
-    if (typeof item !== "string") continue;
-    const u = item.trim().toLowerCase();
-    if (u.length >= 3 && u.length <= 80 && !seen.has(u)) {
-      seen.add(u);
-      out.push(u);
-      if (out.length >= 500) break;
-    }
-  }
-  return out;
-}
-
 function cleanText(raw: unknown, fallback: string, maxLen: number): string {
   if (typeof raw !== "string") return fallback;
   const s = raw.trim().slice(0, maxLen);
   return s;
 }
 
+/** Legacy paid-membership / unverifiable-entity copy that may still live in stored KV policies (matched via escapes on purpose). */
+const LEGACY_COPY_RE = /\u00a5\s*199|199\s*\/\s*\u5e74|\u4f1a\u5458|\u5408\u4f5c\u6b63\u89c4\u4f01\u4e1a\u4e3b\u4f53/;
+
+function cleanContactText(raw: unknown, fallback: string, maxLen: number, defaultText: string): string {
+  if (typeof raw === "string" && LEGACY_COPY_RE.test(raw)) return defaultText;
+  return cleanText(raw, fallback, maxLen) || defaultText;
+}
+
+/**
+ * Normalises a stored/admin-submitted policy. Hard guarantees regardless of what an old KV blob holds:
+ *  - legacy benchmark / subscriber-bypass fields are ignored (never read, never re-emitted);
+ *  - any retired mode value (the old fully-silent filter) is mapped to `aggregate`;
+ *  - stored business copy containing retired paid-membership wording falls back to the neutral default.
+ */
 export function normalizePriceShieldPolicy(raw: unknown, base: PriceShieldPolicy = DEFAULT_PRICE_SHIELD_POLICY): PriceShieldPolicy {
   const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const rawMode = typeof obj.mode === "string" ? obj.mode.trim() : base.mode;
   const mode: PriceShieldMode =
-    rawMode === "aggregate" || rawMode === "masked_rows" || rawMode === "silent" ? rawMode : base.mode;
-
-  const benchDomain =
-    typeof obj.benchmarkDomain === "string"
-      ? normalizeDomainToken(obj.benchmarkDomain) || base.benchmarkDomain
-      : base.benchmarkDomain;
+    typeof obj.mode !== "string" ? base.mode : rawMode === "masked_rows" ? "masked_rows" : "aggregate";
 
   const bcRaw =
     obj.businessContact && typeof obj.businessContact === "object"
@@ -225,26 +223,30 @@ export function normalizePriceShieldPolicy(raw: unknown, base: PriceShieldPolicy
       : {};
 
   const businessContact: BusinessContactConfig = {
-    headline: cleanText(bcRaw.headline, base.businessContact.headline, 120) || DEFAULT_BUSINESS_CONTACT.headline,
-    subline: cleanText(bcRaw.subline, base.businessContact.subline, 360) || DEFAULT_BUSINESS_CONTACT.subline,
-    subscriptionLabel:
-      cleanText(bcRaw.subscriptionLabel, base.businessContact.subscriptionLabel, 40) ||
-      DEFAULT_BUSINESS_CONTACT.subscriptionLabel,
-    enterpriseLabel:
-      cleanText(bcRaw.enterpriseLabel, base.businessContact.enterpriseLabel, 40) ||
+    headline: cleanContactText(bcRaw.headline, base.businessContact.headline, 120, DEFAULT_BUSINESS_CONTACT.headline),
+    subline: cleanContactText(bcRaw.subline, base.businessContact.subline, 360, DEFAULT_BUSINESS_CONTACT.subline),
+    enterpriseLabel: cleanContactText(
+      bcRaw.enterpriseLabel,
+      base.businessContact.enterpriseLabel,
+      40,
       DEFAULT_BUSINESS_CONTACT.enterpriseLabel,
-    businessLabel:
-      cleanText(bcRaw.businessLabel, base.businessContact.businessLabel, 40) || DEFAULT_BUSINESS_CONTACT.businessLabel,
+    ),
+    businessLabel: cleanContactText(
+      bcRaw.businessLabel,
+      base.businessContact.businessLabel,
+      40,
+      DEFAULT_BUSINESS_CONTACT.businessLabel,
+    ),
     email: cleanText(bcRaw.email, base.businessContact.email, 120),
     qqGroup: cleanText(bcRaw.qqGroup, base.businessContact.qqGroup, 40),
     wechat: cleanText(bcRaw.wechat, base.businessContact.wechat, 60),
     telegram: cleanText(bcRaw.telegram, base.businessContact.telegram, 80),
-    subscriptionNote:
-      cleanText(bcRaw.subscriptionNote, base.businessContact.subscriptionNote, 200) ||
-      DEFAULT_BUSINESS_CONTACT.subscriptionNote,
-    enterpriseNote:
-      cleanText(bcRaw.enterpriseNote, base.businessContact.enterpriseNote, 240) ||
+    enterpriseNote: cleanContactText(
+      bcRaw.enterpriseNote,
+      base.businessContact.enterpriseNote,
+      240,
       DEFAULT_BUSINESS_CONTACT.enterpriseNote,
+    ),
   };
 
   return {
@@ -255,22 +257,10 @@ export function normalizePriceShieldPolicy(raw: unknown, base: PriceShieldPolicy
     marketFloorEnabled:
       typeof obj.marketFloorEnabled === "boolean" ? obj.marketFloorEnabled : base.marketFloorEnabled,
     marketMedianRatio: clampNum(obj.marketMedianRatio, 0.05, 0.95, base.marketMedianRatio),
-    benchmarkEnabled:
-      typeof obj.benchmarkEnabled === "boolean" ? obj.benchmarkEnabled : base.benchmarkEnabled,
-    benchmarkDomain: benchDomain,
-    benchmarkRatio: clampNum(obj.benchmarkRatio, 0.2, 1.5, base.benchmarkRatio),
     whitelistDomains:
       "whitelistDomains" in obj ? normalizeDomainList(obj.whitelistDomains, []) : [...base.whitelistDomains],
     blacklistDomains:
       "blacklistDomains" in obj ? normalizeDomainList(obj.blacklistDomains, []) : [...base.blacklistDomains],
-    subscriberBypassEnabled:
-      typeof obj.subscriberBypassEnabled === "boolean"
-        ? obj.subscriberBypassEnabled
-        : base.subscriberBypassEnabled,
-    subscriberUsernames:
-      "subscriberUsernames" in obj
-        ? normalizeUsernameList(obj.subscriberUsernames, [])
-        : [...base.subscriberUsernames],
     businessContact,
     updatedAt: typeof obj.updatedAt === "string" && obj.updatedAt.trim() ? obj.updatedAt : base.updatedAt,
   };
@@ -343,65 +333,46 @@ export async function resolveShieldContext(
 ): Promise<ShieldRequestContext> {
   const policy = policyOverride ?? (await loadPriceShieldPolicy(c.env));
   const username = await getAuthenticatedUsername(c);
-  const inWhitelist = Boolean(
-    username && policy.subscriberUsernames.some((u) => u === username.toLowerCase()),
-  );
+  // Legacy paid records (if any) only keep the legacy history tier; NO username allow-list, NO bypass.
   const subRec = username ? await getUserSubscription(c.env, username) : null;
-  const isSubscriber = Boolean(inWhitelist || subRec);
-  const wantsUnfiltered =
-    c.req.query("unfiltered") === "1" || c.req.header("x-rp-unfiltered") === "1";
-  const unfilteredActive = Boolean(policy.subscriberBypassEnabled && isSubscriber && wantsUnfiltered);
   return {
     policy,
     username,
-    isSubscriber,
+    isMember: Boolean(username),
+    isSubscriber: Boolean(subRec),
     subscriptionExpiresAt: subRec?.expiresAt ?? null,
-    unfilteredActive,
-    active: Boolean(policy.enabled && !unfilteredActive),
+    active: Boolean(policy.enabled),
   };
 }
 
 export interface ModelFloorResult {
   effectiveFloorCny: number;
   marketFloorCny: number;
-  benchmarkFloorCny: number;
-  benchmarkMonthlyCny: number | null;
-  basis: "benchmark" | "market_median" | "mixed" | "none";
+  basis: "market_median" | "none";
 }
 
-export function computeModelFloor(
-  policy: PriceShieldPolicy,
-  marketMedianCny: number | null,
-  benchmarkMonthlyCny: number | null,
-): ModelFloorResult {
+/**
+ * Public, identity-neutral floor: only the market-median ratio rule (when enabled) contributes.
+ * Nothing here may depend on any single operator's own prices.
+ */
+export function computeModelFloor(policy: PriceShieldPolicy, marketMedianCny: number | null): ModelFloorResult {
   const marketFloorCny =
     policy.marketFloorEnabled && marketMedianCny != null && marketMedianCny > 0
       ? Math.round(marketMedianCny * policy.marketMedianRatio * 10000) / 10000
       : 0;
-  const benchmarkFloorCny =
-    policy.benchmarkEnabled && benchmarkMonthlyCny != null && benchmarkMonthlyCny > 0
-      ? Math.round(benchmarkMonthlyCny * policy.benchmarkRatio * 10000) / 10000
-      : 0;
-  const effectiveFloorCny = Math.max(marketFloorCny, benchmarkFloorCny);
-
-  let basis: ModelFloorResult["basis"] = "none";
-  if (effectiveFloorCny > 0) {
-    if (benchmarkFloorCny > 0 && marketFloorCny > 0) {
-      basis = benchmarkFloorCny >= marketFloorCny ? "benchmark" : "mixed";
-    } else if (benchmarkFloorCny > 0) {
-      basis = "benchmark";
-    } else {
-      basis = "market_median";
-    }
-  }
-
   return {
-    effectiveFloorCny,
+    effectiveFloorCny: marketFloorCny,
     marketFloorCny,
-    benchmarkFloorCny,
-    benchmarkMonthlyCny,
-    basis,
+    basis: marketFloorCny > 0 ? "market_median" : "none",
   };
+}
+
+export interface QuoteShieldVerdict {
+  /** Hard shield: ONLY explicit safety/fraud blacklist entries. */
+  shielded: boolean;
+  /** Low-price risk observation zone: still visible and expandable for everyone. */
+  watch: boolean;
+  reason: "blacklist" | "below_market_floor" | null;
 }
 
 export function evaluateQuoteShield(
@@ -411,21 +382,17 @@ export function evaluateQuoteShield(
   isFree: boolean,
   floor: ModelFloorResult,
   callCny?: number | null,
-): { shielded: boolean; reason: "blacklist" | "below_benchmark" | "below_market_floor" | null } {
-  if (!policy.enabled) return { shielded: false, reason: null };
-  if (matchesDomainList(domain, policy.whitelistDomains)) {
-    return { shielded: false, reason: null };
-  }
+): QuoteShieldVerdict {
+  const none: QuoteShieldVerdict = { shielded: false, watch: false, reason: null };
+  if (!policy.enabled) return none;
+  // Blacklist wins over everything (no identity is exempt from an explicit safety/fraud entry).
   if (matchesDomainList(domain, policy.blacklistDomains)) {
-    return { shielded: true, reason: "blacklist" };
+    return { shielded: true, watch: false, reason: "blacklist" };
   }
-  if (isFree) return { shielded: false, reason: null };
+  // Low-price risk observation (`watch`) is a pure data label: whitelistDomains NEVER exempts any domain.
+  if (isFree) return none;
   if (monthlyCny != null && monthlyCny > 0 && floor.effectiveFloorCny > 0 && monthlyCny < floor.effectiveFloorCny) {
-    const reason =
-      floor.benchmarkFloorCny > 0 && monthlyCny < floor.benchmarkFloorCny
-        ? "below_benchmark"
-        : "below_market_floor";
-    return { shielded: true, reason };
+    return { shielded: false, watch: true, reason: "below_market_floor" };
   }
   if (
     (monthlyCny == null || monthlyCny <= 0) &&
@@ -434,9 +401,9 @@ export function evaluateQuoteShield(
     callCny < ULTRA_LOW_PER_CALL_FLOOR_CNY &&
     floor.effectiveFloorCny > 0
   ) {
-    return { shielded: true, reason: "below_market_floor" };
+    return { shielded: false, watch: true, reason: "below_market_floor" };
   }
-  return { shielded: false, reason: null };
+  return none;
 }
 
 export function isDomainInShieldSet(
@@ -447,78 +414,48 @@ export function isDomainInShieldSet(
   if (!policy.enabled || !domain) return false;
   const clean = domain.trim().toLowerCase();
   if (!clean) return false;
-  if (matchesDomainList(clean, policy.whitelistDomains)) return false;
   if (matchesDomainList(clean, policy.blacklistDomains)) return true;
   return globalShield.domains.has(clean);
 }
 
-/**
- * Resolves lowest paid monthly price of `policy.benchmarkDomain` for each flagship model
- * from internal zero-D1 snapshots (cached per isolate).
- */
-export async function getBenchmarkPricesByModel(
-  env: Env,
+/** True when the domain is in the public low-price risk observation zone (visible to everyone). */
+export function isDomainInWatchSet(
+  domain: string | null | undefined,
   policy: PriceShieldPolicy,
-): Promise<Map<string, number>> {
-  const core = await loadCoreSnapshot(env);
-  const cacheKey = `${core?.dataVersion ?? "none"}|${policy.benchmarkDomain}`;
-  if (cachedBenchMap && cachedBenchMap.assetsRef === env.ASSETS && cachedBenchMap.key === cacheKey) {
-    return cachedBenchMap.prices;
-  }
-
-  const prices = new Map<string, number>();
-  if (!core || !policy.benchmarkDomain) {
-    cachedBenchMap = { key: cacheKey, assetsRef: env.ASSETS, prices };
-    return prices;
-  }
-
-  const stationsSnap = await loadStationsSnapshot(env);
-  const benchDomainLower = policy.benchmarkDomain.trim().toLowerCase();
-
-  for (const fm of core.flagships) {
-    const mSnap = await loadMarketQuotesSnapshot(env, fm.slug);
-    if (!mSnap || !stationsSnap) continue;
-    let best: number | null = null;
-    for (const q of mSnap.rows) {
-      const st = stationsSnap.list[q[0]];
-      if (!st) continue;
-      if (st.domainLower !== benchDomainLower && !st.domainLower.endsWith(`.${benchDomainLower}`)) continue;
-      const monCny = q[9];
-      const isFree = q[11] === 1;
-      if (isFree || monCny == null || monCny <= 0) continue;
-      if (best == null || monCny < best) best = monCny;
-    }
-    if (best != null) {
-      prices.set(fm.slug, best);
-    }
-  }
-
-  cachedBenchMap = { key: cacheKey, assetsRef: env.ASSETS, prices };
-  return prices;
+  globalShield: { watch?: Set<string> },
+): boolean {
+  if (!policy.enabled || !domain) return false;
+  const clean = domain.trim().toLowerCase();
+  if (!clean) return false;
+  return Boolean(globalShield.watch?.has(clean));
 }
 
 const SHIELD_REASON_PRIORITY: Record<string, number> = {
   below_market_floor: 1,
-  below_benchmark: 2,
   blacklist: 3,
 };
 
+export interface GlobalShieldSets {
+  /** Hard-shielded domains: explicit safety/fraud blacklist ONLY. */
+  domains: Set<string>;
+  reasons: Map<string, string>;
+  /** Low-price risk observation zone: public market-floor rule hits. Still visible to everyone. */
+  watch: Set<string>;
+}
+
 /**
- * Computes the global domain shield set used across ALL public API routes
- * (`/market`, `/leaderboard`, `/models`, `/search`, `/changes`, `/trust`, `/compare`, `/sites/*`, `/reveal`, `/probe-embed`).
+ * Computes the global domain sets used across all public API routes.
  *
- * A non-whitelisted domain is globally shielded if:
- *  1. It matches `blacklistDomains`, OR
- *  2. ANY paid flagship quote across ALL models in `core.flagships` (token or ultra-low per-call `< ¥0.05`) undercuts its effective floor, OR
- *  3. ANY available 3-column summary flagship quote (`dsMon`, `claudeMon`, `gptMon`) undercuts its effective floor, OR
- *  4. Its overall official-price percentage (`offPct`) undercuts the benchmark or market-median `offPct` floor.
+ *  - `domains` (hard shield): ONLY `blacklistDomains` (explicit safety / fraud entries).
+ *  - `watch` (low-price risk observation zone): when `marketFloorEnabled`, any paid flagship quote or
+ *    3-column summary quote below the PUBLIC market-median floor, or an overall `offPct` below
+ *    `median offPct * marketMedianRatio`. These stations are flagged, never hidden or locked.
+ *
+ * No operator's own prices or domain participate in either rule.
  */
-export async function getGlobalShieldedDomains(
-  env: Env,
-  policy: PriceShieldPolicy,
-): Promise<{ domains: Set<string>; reasons: Map<string, string> }> {
+export async function getGlobalShieldedDomains(env: Env, policy: PriceShieldPolicy): Promise<GlobalShieldSets> {
   if (!policy.enabled) {
-    return { domains: new Set(), reasons: new Map() };
+    return { domains: new Set(), reasons: new Map(), watch: new Set() };
   }
 
   const core = await loadCoreSnapshot(env);
@@ -527,59 +464,63 @@ export async function getGlobalShieldedDomains(
     policy.updatedAt,
     policy.marketFloorEnabled,
     policy.marketMedianRatio,
-    policy.benchmarkEnabled,
-    policy.benchmarkDomain,
-    policy.benchmarkRatio,
     policy.whitelistDomains.join(","),
     policy.blacklistDomains.join(","),
   ].join("|");
 
   if (cachedGlobalShield && cachedGlobalShield.assetsRef === env.ASSETS && cachedGlobalShield.key === cacheKey) {
-    return { domains: cachedGlobalShield.domains, reasons: cachedGlobalShield.reasons };
+    return {
+      domains: cachedGlobalShield.domains,
+      reasons: cachedGlobalShield.reasons,
+      watch: cachedGlobalShield.watch,
+    };
   }
 
   const domains = new Set<string>();
   const reasons = new Map<string, string>();
-  const markShielded = (domLower: string, reason: "blacklist" | "below_benchmark" | "below_market_floor") => {
-    if (!domLower || matchesDomainList(domLower, policy.whitelistDomains)) return;
+  const watch = new Set<string>();
+  const markShielded = (domLower: string) => {
+    if (!domLower) return;
     domains.add(domLower);
     const prev = reasons.get(domLower);
-    if (!prev || (SHIELD_REASON_PRIORITY[reason] ?? 0) > (SHIELD_REASON_PRIORITY[prev] ?? 0)) {
-      reasons.set(domLower, reason);
+    if (!prev || (SHIELD_REASON_PRIORITY.blacklist ?? 0) > (SHIELD_REASON_PRIORITY[prev] ?? 0)) {
+      reasons.set(domLower, "blacklist");
     }
+  };
+  const markWatch = (domLower: string) => {
+    if (!domLower) return;
+    // A hard-shielded domain is not re-listed in the observation zone.
+    if (matchesDomainList(domLower, policy.blacklistDomains)) return;
+    // Pure data label: whitelistDomains never exempts a domain from the observation zone.
+    watch.add(domLower);
   };
 
   for (const bl of policy.blacklistDomains) {
-    markShielded(bl.trim().toLowerCase(), "blacklist");
+    markShielded(bl.trim().toLowerCase());
   }
 
   const stationsSnap = await loadStationsSnapshot(env);
 
   if (core && stationsSnap) {
-    const needsPriceFloorScan = policy.benchmarkEnabled || policy.marketFloorEnabled;
-    if (needsPriceFloorScan) {
-      const [benchPrices, flagshipSnaps] = await Promise.all([
-        getBenchmarkPricesByModel(env, policy),
-        Promise.all(
-          core.flagships.map(async (flagship) => ({
-            flagship,
-            mSnap: await loadMarketQuotesSnapshot(env, flagship.slug),
-          })),
-        ),
-      ]);
+    if (policy.marketFloorEnabled) {
+      const flagshipSnaps = await Promise.all(
+        core.flagships.map(async (flagship) => ({
+          flagship,
+          mSnap: await loadMarketQuotesSnapshot(env, flagship.slug),
+        })),
+      );
 
       const floorsBySlug = new Map<string, ModelFloorResult>();
 
-      // 1) Scan EVERY flagship model's market quotes (covers all 6+ flagships & per-call ultra-low pricing)
+      // 1) Scan EVERY flagship model's market quotes (all flagships & per-call ultra-low pricing)
       for (const { flagship, mSnap } of flagshipSnaps) {
-        const floor = computeModelFloor(policy, flagship.medianMonthlyCny, benchPrices.get(flagship.slug) ?? null);
+        const floor = computeModelFloor(policy, flagship.medianMonthlyCny);
         floorsBySlug.set(flagship.slug, floor);
         if (!mSnap) continue;
 
         for (const q of mSnap.rows) {
           const st = stationsSnap.list[q[0]];
           if (!st) continue;
-          if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
           const isFree = q[11] === 1;
           if (isFree) continue;
 
@@ -588,44 +529,26 @@ export async function getGlobalShieldedDomains(
           const monthlyCny = q[9];
 
           if (monthlyCny != null && monthlyCny > 0 && floor.effectiveFloorCny > 0 && monthlyCny < floor.effectiveFloorCny) {
-            const reason =
-              floor.benchmarkFloorCny > 0 && monthlyCny < floor.benchmarkFloorCny
-                ? "below_benchmark"
-                : "below_market_floor";
-            markShielded(st.domainLower, reason);
+            markWatch(st.domainLower);
           } else if (
             kind === 1 &&
             callCny != null &&
             callCny > 0 &&
             callCny < ULTRA_LOW_PER_CALL_FLOOR_CNY &&
-            (floor.effectiveFloorCny > 0 || policy.marketFloorEnabled)
+            floor.effectiveFloorCny > 0
           ) {
-            markShielded(st.domainLower, "below_market_floor");
+            markWatch(st.domainLower);
           }
         }
       }
 
-      // 2) Compute 3-column floors (st.gptMon tracks gpt-6.1-sol first when present, falling back to gpt-6-astra)
-      const dsFloor =
-        floorsBySlug.get("deepseek-v4.1-flash") ??
-        computeModelFloor(policy, null, benchPrices.get("deepseek-v4.1-flash") ?? null);
-      const claudeFloor =
-        floorsBySlug.get("claude-sonnet-5-5") ??
-        computeModelFloor(policy, null, benchPrices.get("claude-sonnet-5-5") ?? null);
+      // 2) 3-column floors (st.gptMon tracks gpt-6.1-sol first when present, falling back to gpt-6-astra)
+      const dsFloor = floorsBySlug.get("deepseek-v4.1-flash") ?? computeModelFloor(policy, null);
+      const claudeFloor = floorsBySlug.get("claude-sonnet-5-5") ?? computeModelFloor(policy, null);
       const gptSummarySlug = floorsBySlug.has("gpt-6.1-sol") ? "gpt-6.1-sol" : "gpt-6-astra";
-      const gptFloor =
-        floorsBySlug.get(gptSummarySlug) ??
-        computeModelFloor(policy, null, benchPrices.get(gptSummarySlug) ?? null);
+      const gptFloor = floorsBySlug.get(gptSummarySlug) ?? computeModelFloor(policy, null);
 
-      // 3) Compute benchmark offPct & market median offPct across active non-flagged priced stations
-      const benchStation = policy.benchmarkDomain
-        ? stationsSnap.byDomain.get(policy.benchmarkDomain.trim().toLowerCase())
-        : undefined;
-      const benchOffPct =
-        benchStation?.offPct != null && Number.isFinite(benchStation.offPct) && benchStation.offPct > 0
-          ? benchStation.offPct
-          : 0;
-
+      // 3) Market median offPct across active non-flagged priced stations (identity-neutral)
       const offPctValues: number[] = [];
       for (const st of stationsSnap.list) {
         if (st.status === "active" && !st.isFlagged && st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
@@ -640,13 +563,9 @@ export async function getGlobalShieldedDomains(
             : (offPctValues[offPctValues.length / 2 - 1]! + offPctValues[offPctValues.length / 2]!) / 2
           : 0;
 
-      // 4) Scan all stations for blacklist, ANY 3-column undercut, or overall offPct undercut
+      // 4) Scan all stations for 3-column undercut or overall offPct undercut
       for (const st of stationsSnap.list) {
-        if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
-        if (matchesDomainList(st.domainLower, policy.blacklistDomains)) {
-          markShielded(st.domainLower, "blacklist");
-          continue;
-        }
+        if (matchesDomainList(st.domainLower, policy.blacklistDomains)) continue;
 
         const checks: Array<{ val: number | null; floor: ModelFloorResult }> = [
           { val: st.dsMon, floor: dsFloor },
@@ -657,56 +576,48 @@ export async function getGlobalShieldedDomains(
         for (const item of checks) {
           if (item.val == null || item.val <= 0) continue;
           if (item.floor.effectiveFloorCny > 0 && item.val < item.floor.effectiveFloorCny) {
-            const reason =
-              item.floor.benchmarkFloorCny > 0 && item.val < item.floor.benchmarkFloorCny
-                ? "below_benchmark"
-                : "below_market_floor";
-            markShielded(st.domainLower, reason);
+            markWatch(st.domainLower);
           }
         }
 
         if (st.offPct != null && Number.isFinite(st.offPct) && st.offPct > 0) {
-          if (policy.benchmarkEnabled && benchOffPct > 0 && st.offPct < benchOffPct * policy.benchmarkRatio) {
-            markShielded(st.domainLower, "below_benchmark");
-          } else if (policy.marketFloorEnabled && medianOffPct > 0 && st.offPct < medianOffPct * policy.marketMedianRatio) {
-            markShielded(st.domainLower, "below_market_floor");
+          if (medianOffPct > 0 && st.offPct < medianOffPct * policy.marketMedianRatio) {
+            markWatch(st.domainLower);
           }
         }
       }
-    } else if (policy.blacklistDomains.length > 0) {
-      // Fast path when floor shielding is disabled: only map blacklisted snapshot domains
+    }
+
+    if (policy.blacklistDomains.length > 0) {
+      // Blacklisted domains present in the snapshot are mapped to their exact snapshot spelling.
       for (const st of stationsSnap.list) {
-        if (matchesDomainList(st.domainLower, policy.whitelistDomains)) continue;
         if (matchesDomainList(st.domainLower, policy.blacklistDomains)) {
-          markShielded(st.domainLower, "blacklist");
+          markShielded(st.domainLower);
         }
       }
     }
   }
 
-  cachedGlobalShield = { key: cacheKey, assetsRef: env.ASSETS, domains, reasons };
-  return { domains, reasons };
+  cachedGlobalShield = { key: cacheKey, assetsRef: env.ASSETS, domains, reasons, watch };
+  return { domains, reasons, watch };
 }
 
 export async function isDomainGloballyShielded(
   env: Env,
   policy: PriceShieldPolicy,
   domain: string,
-): Promise<{ shielded: boolean; reason: string | null }> {
-  if (!policy.enabled) return { shielded: false, reason: null };
+): Promise<{ shielded: boolean; reason: string | null; watch: boolean }> {
+  if (!policy.enabled) return { shielded: false, reason: null, watch: false };
   const clean = domain.trim().toLowerCase();
-  if (!clean) return { shielded: false, reason: null };
-  if (matchesDomainList(clean, policy.whitelistDomains)) {
-    return { shielded: false, reason: null };
-  }
+  if (!clean) return { shielded: false, reason: null, watch: false };
   if (matchesDomainList(clean, policy.blacklistDomains)) {
-    return { shielded: true, reason: "blacklist" };
+    return { shielded: true, reason: "blacklist", watch: false };
   }
-  const { domains, reasons } = await getGlobalShieldedDomains(env, policy);
+  const { domains, reasons, watch } = await getGlobalShieldedDomains(env, policy);
   if (domains.has(clean)) {
-    return { shielded: true, reason: reasons.get(clean) ?? "below_market_floor" };
+    return { shielded: true, reason: reasons.get(clean) ?? "blacklist", watch: false };
   }
-  return { shielded: false, reason: null };
+  return { shielded: false, reason: null, watch: watch.has(clean) };
 }
 
 export function priceShieldedJson(c: Context<{ Bindings: Env }>, policy: PriceShieldPolicy) {
@@ -715,8 +626,7 @@ export function priceShieldedJson(c: Context<{ Bindings: Env }>, policy: PriceSh
     {
       ok: false,
       code: "price_shielded",
-      error:
-        "该渠道属于受保护的异常低价或敏感通道，已按市场稳定策略隐藏真实域名与直达入口。如需完整行情请开通专业订阅，或联系商务合作申请白名单。",
+      error: "该站点因明确的安全或欺诈记录已被屏蔽，不提供真实域名与直达入口。如有异议，可通过「申诉复核」联系我们。",
       businessContact: policy.businessContact,
     },
     403,
@@ -727,6 +637,7 @@ export function buildPublicShieldMeta(
   ctx: ShieldRequestContext,
   opts: {
     shieldedCount: number;
+    lowPriceWatchCount?: number;
     floorBasis?: PublicPriceShieldMeta["floorBasis"];
     effectiveFloorCny?: number | null;
   },
@@ -737,11 +648,10 @@ export function buildPublicShieldMeta(
     mode: ctx.policy.mode,
     showShieldedCount: ctx.policy.showShieldedCount,
     shieldedCount: ctx.policy.showShieldedCount ? opts.shieldedCount : 0,
+    lowPriceWatchCount: opts.lowPriceWatchCount ?? 0,
     floorBasis: opts.floorBasis ?? "none",
     effectiveFloorCny: opts.effectiveFloorCny ?? null,
-    benchmarkDomain: ctx.policy.benchmarkEnabled ? ctx.policy.benchmarkDomain : null,
-    isSubscriber: ctx.isSubscriber,
-    unfilteredActive: ctx.unfilteredActive,
+    isMember: ctx.isMember,
     businessContact: ctx.policy.businessContact,
   };
 }
@@ -749,28 +659,28 @@ export function buildPublicShieldMeta(
 export async function computeShieldImpactSummary(env: Env, policy: PriceShieldPolicy) {
   const core = await loadCoreSnapshot(env);
   const stationsSnap = await loadStationsSnapshot(env);
-  const benchPrices = await getBenchmarkPricesByModel(env, policy);
   const globalSet = await getGlobalShieldedDomains(env, policy);
 
   const models: Array<{
     slug: string;
     displayName: string;
     medianMonthlyCny: number | null;
-    benchmarkMonthlyCny: number | null;
     marketFloorCny: number;
-    benchmarkFloorCny: number;
     effectiveFloorCny: number;
     totalStations: number;
+    /** Hard-shielded (blacklist) stations. */
     shieldedStations: number;
+    /** Low-price risk observation zone stations (still visible). */
+    watchStations: number;
   }> = [];
 
   if (core && stationsSnap) {
     for (const fm of core.flagships) {
       const mSnap = await loadMarketQuotesSnapshot(env, fm.slug);
-      const benchPrice = benchPrices.get(fm.slug) ?? null;
-      const floor = computeModelFloor(policy, fm.medianMonthlyCny, benchPrice);
+      const floor = computeModelFloor(policy, fm.medianMonthlyCny);
       const seenTotal = new Set<string>();
       const seenShielded = new Set<string>();
+      const seenWatch = new Set<string>();
       if (mSnap) {
         for (const q of mSnap.rows) {
           const st = stationsSnap.list[q[0]];
@@ -780,6 +690,8 @@ export async function computeShieldImpactSummary(env: Env, policy: PriceShieldPo
           const verdict = evaluateQuoteShield(policy, st.domainLower, q[9], q[11] === 1, floor, q[8]);
           if (verdict.shielded || isDomainInShieldSet(st.domainLower, policy, globalSet)) {
             seenShielded.add(st.domainLower);
+          } else if (verdict.watch) {
+            seenWatch.add(st.domainLower);
           }
         }
       }
@@ -787,22 +699,21 @@ export async function computeShieldImpactSummary(env: Env, policy: PriceShieldPo
         slug: fm.slug,
         displayName: fm.displayName,
         medianMonthlyCny: fm.medianMonthlyCny,
-        benchmarkMonthlyCny: benchPrice,
         marketFloorCny: floor.marketFloorCny,
-        benchmarkFloorCny: floor.benchmarkFloorCny,
         effectiveFloorCny: floor.effectiveFloorCny,
         totalStations: seenTotal.size,
         shieldedStations: seenShielded.size,
+        watchStations: seenWatch.size,
       });
     }
   }
 
   return {
     globalShieldedCount: globalSet.domains.size,
+    globalWatchCount: globalSet.watch.size,
     models,
   };
 }
-
 // --- Business & Subscription Inquiries (Per-item UUID KV keys, race-free, 0 D1 writes) ---
 
 export async function listBusinessInquiries(env: Env): Promise<BusinessInquiryRecord[]> {
@@ -854,6 +765,7 @@ export async function submitBusinessInquiry(
     domain?: string;
     budget?: string;
     invoiceType?: string;
+    sourcePage?: string;
     message: string;
     username?: string | null;
   },
@@ -865,12 +777,13 @@ export async function submitBusinessInquiry(
   const domain = (input.domain || "").trim().slice(0, 120);
   const budget = (input.budget || "").trim().slice(0, 60);
   const invoiceType = (input.invoiceType || "").trim().slice(0, 60);
+  const sourcePage = (input.sourcePage || "").trim().slice(0, 120);
 
   if (contact.length < 4) {
     return { ok: false, code: "invalid_contact", error: "请填写有效的联系方式（邮箱 / 微信 / QQ / Telegram）", status: 400 };
   }
   if (message.length < 4) {
-    return { ok: false, code: "invalid_message", error: "请简述您的采购、订阅或商务合作需求", status: 400 };
+    return { ok: false, code: "invalid_message", error: "请简述您的采购或商务合作需求", status: 400 };
   }
   if (!env.AUTH_KV) {
     return { ok: false, code: "storage_unavailable", error: "提交服务暂不可用，请直接通过邮箱或 QQ 群联系我们", status: 503 };
@@ -893,6 +806,7 @@ export async function submitBusinessInquiry(
     domain,
     ...(budget ? { budget } : {}),
     ...(invoiceType ? { invoiceType } : {}),
+    ...(sourcePage ? { sourcePage } : {}),
     message,
     username: input.username ?? null,
     status: "new",

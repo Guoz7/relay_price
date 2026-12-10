@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  MEMBERSHIP_PLAN,
   MarketResponseSchema,
   PlaygroundConfigResponseSchema,
   PlaygroundRunResponseSchema,
@@ -1247,15 +1246,15 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
     expect(j4.message).toContain("3 次");
   });
 
-  it("exposes SEO metadata, sitemap entries, and llms.txt links for /setup, /playground, /api, /business, and /membership", async () => {
+  it("exposes SEO metadata, sitemap entries, and llms.txt links for /setup, /playground, /api, /business, and /community (with /membership 301)", async () => {
     const { env } = buildPlaygroundEnv();
 
     for (const [path, keyword] of [
       ["/playground", "实测沙盒"],
       ["/setup", "10 秒客户端配置中心"],
       ["/api", "RelayPrice 自营 API"],
-      ["/business", "企业采购与合规开票"],
-      ["/membership", MEMBERSHIP_PLAN.name],
+      ["/business", "企业采购（按量洽谈）与规范开票"],
+      ["/community", "实测广场"],
     ] as const) {
       const res = await app.fetch(
         new Request(`https://agentied.work${path}`, { headers: { "User-Agent": BROWSER_UA } }),
@@ -1267,6 +1266,13 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
       expect(html).toContain(`<link rel="canonical" href="https://agentied.work${path}" />`);
     }
 
+    const legacy = await app.fetch(
+      new Request("https://agentied.work/membership?ref=x", { headers: { "User-Agent": BROWSER_UA }, redirect: "manual" }),
+      env,
+    );
+    expect(legacy.status).toBe(301);
+    expect(legacy.headers.get("location")).toBe("/community?ref=x");
+
     const smRes = await app.fetch(new Request("https://agentied.work/sitemap.xml"), env);
     expect(smRes.status).toBe(200);
     const smXml = await smRes.text();
@@ -1274,7 +1280,8 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
     expect(smXml).toContain("<loc>https://agentied.work/setup</loc>");
     expect(smXml).toContain("<loc>https://agentied.work/api</loc>");
     expect(smXml).toContain("<loc>https://agentied.work/business</loc>");
-    expect(smXml).toContain("<loc>https://agentied.work/membership</loc>");
+    expect(smXml).toContain("<loc>https://agentied.work/community</loc>");
+    expect(smXml).not.toContain("membership");
     expect(smXml).not.toContain("/one-key</loc>");
     expect(smXml).not.toContain("/sla</loc>");
 
@@ -1285,7 +1292,8 @@ describe("Track 1 — Playground API (`/api/v1/playground/*`) & SEO metadata", (
     expect(llmsTxt).toContain("https://agentied.work/setup");
     expect(llmsTxt).toContain("https://agentied.work/api");
     expect(llmsTxt).toContain("https://agentied.work/business");
-    expect(llmsTxt).toContain("https://agentied.work/membership");
+    expect(llmsTxt).toContain("https://agentied.work/community");
+    expect(llmsTxt).not.toContain("membership");
     expect(llmsTxt).not.toContain("/one-key");
     expect(llmsTxt).not.toContain("/sla");
     expect(llmsTxt).not.toContain("省心会员");

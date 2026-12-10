@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
+  Activity,
+  ClipboardCheck,
   ExternalLink,
+  FlaskConical,
   RotateCcw,
+  Scale,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -12,9 +16,15 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, formatRelativeTime } from "@relay/shared";
-import { ApiError, fetchChanges, fetchTrust } from "../lib/api";
+import {
+  ApiError,
+  fetchChanges,
+  fetchCommunityFeed,
+  fetchTrust,
+  type CommunityFeedEvent,
+  type CommunityFeedType,
+} from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
-import { SelectionSubNav } from "../components/SelectionSubNav";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { StationIdentity } from "../components/StationIdentity";
 
@@ -88,11 +98,205 @@ function SignalsPaginationLimitCard({ onResetPage }: { onResetPage: () => void }
   );
 }
 
-export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "changes" | "trust" }) {
+type SignalsMode = "feed" | "changes" | "trust";
+
+const COMMUNITY_TABS: ReadonlyArray<{ mode: SignalsMode; href: string; label: string }> = [
+  { mode: "feed", href: "/community", label: "综合证据流" },
+  { mode: "trust", href: "/trust", label: "避坑红黑榜" },
+  { mode: "changes", href: "/changes", label: "调价监控" },
+];
+
+type FeedFilter = "all" | CommunityFeedType;
+
+const FEED_FILTERS: ReadonlyArray<{ key: FeedFilter; label: string }> = [
+  { key: "all", label: "全部" },
+  { key: "price_change", label: "调价异动" },
+  { key: "model_verified", label: "模型实测" },
+  { key: "rate_audit", label: "汇率审计" },
+  { key: "intel_report", label: "结构化上报" },
+  { key: "risk_flag", label: "风险标记" },
+];
+
+const FEED_KIND_META: Record<CommunityFeedType, { label: string; tone: string; Icon: typeof Activity }> = {
+  price_change: {
+    label: "调价异动",
+    tone: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+    Icon: TrendingDown,
+  },
+  model_verified: {
+    label: "模型实测",
+    tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+    Icon: FlaskConical,
+  },
+  rate_audit: {
+    label: "汇率审计",
+    tone: "bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300",
+    Icon: Scale,
+  },
+  intel_report: {
+    label: "结构化上报",
+    tone: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
+    Icon: ClipboardCheck,
+  },
+  risk_flag: {
+    label: "风险标记",
+    tone: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+    Icon: ShieldAlert,
+  },
+};
+
+function feedMetricChips(ev: CommunityFeedEvent): string[] {
+  const chips: string[] = [];
+  if (ev.model) chips.push(`模型 ${ev.model}`);
+  if (ev.price && (ev.price.oldInCny != null || ev.price.newInCny != null)) {
+    const pct = ev.price.pctDelta != null ? ` (${ev.price.pctDelta > 0 ? "+" : ""}${ev.price.pctDelta}%)` : "";
+    chips.push(`输入 ${fmtMoney(ev.price.oldInCny)} → ${fmtMoney(ev.price.newInCny)}${pct}`);
+  }
+  if (ev.perf) {
+    if (ev.perf.ttftMs != null) chips.push(`首字 ${(ev.perf.ttftMs / 1000).toFixed(1)}s`);
+    if (ev.perf.tps != null) chips.push(`${Math.round(ev.perf.tps)} tok/s`);
+  }
+  if (ev.rate != null) chips.push(`实充汇率 ${ev.rate}`);
+  if (ev.minTopup != null) chips.push(`起充 ${fmtMoney(ev.minTopup)}`);
+  if (ev.payment && ev.payment.length > 0) chips.push(`支付 ${ev.payment.join(" / ")}`);
+  if (ev.grade) chips.push(`等级 ${ev.grade}`);
+  if (ev.actor) chips.push(`执行方 ${ev.actor}`);
+  return chips;
+}
+
+function CommunityFeedPanel() {
+  const [filter, setFilter] = useState<FeedFilter>("all");
+  const feedQ = useQuery({
+    queryKey: ["community-feed", filter],
+    queryFn: () => fetchCommunityFeed(filter),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const events: CommunityFeedEvent[] = feedQ.data?.events ?? [];
+  const legend = feedQ.data?.evidenceLegend;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/60 px-4 py-3 text-xs dark:border-blue-900/60 dark:bg-blue-950/25">
+        <p className="max-w-2xl leading-relaxed text-slate-700 dark:text-slate-200">
+          只收<b>锚定站点</b>的结构化实测与实充证据，不做灌水论坛，也不做星级刷分。这里不展示未审核的自由文本与截图。
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/playground"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 font-bold text-white shadow-xs hover:bg-blue-700"
+          >
+            <FlaskConical className="h-3.5 w-3.5" /> 用沙盒跑一条实测
+          </Link>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <ClipboardCheck className="h-3.5 w-3.5" /> 去站点详情补实充证据
+          </Link>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {FEED_FILTERS.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`rounded-lg px-2.5 py-1 font-semibold ${
+                  filter === key
+                    ? "bg-slate-900 text-white dark:bg-blue-600"
+                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {legend && (
+            <span className="text-[11px] text-slate-400">
+              {(["E1", "E2", "E3"] as const).map((k) => `${k} ${legend[k]}`).join(" · ")}
+            </span>
+          )}
+        </div>
+
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          {feedQ.isLoading &&
+            Array.from({ length: 5 }).map((_, idx) => (
+              <li key={`feed-skel-${idx}`} className="animate-pulse px-4 py-3.5">
+                <div className="h-4 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="mt-2 h-3 w-1/2 rounded bg-slate-100 dark:bg-slate-800/70" />
+              </li>
+            ))}
+
+          {feedQ.isError && (
+            <li className="px-4 py-10 text-center text-xs text-rose-600">
+              证据流加载失败：{feedQ.error instanceof Error ? feedQ.error.message : "请稍后重试"}
+            </li>
+          )}
+
+          {!feedQ.isLoading && !feedQ.isError && events.length === 0 && (
+            <li className="px-4 py-10 text-center text-xs text-slate-400">暂无符合筛选条件的证据条目</li>
+          )}
+
+          {events.map((ev) => {
+            const meta = FEED_KIND_META[ev.type] ?? FEED_KIND_META.intel_report;
+            const Icon = meta.Icon;
+            const chips = feedMetricChips(ev);
+            return (
+              <li key={ev.id} className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold ${meta.tone}`}>
+                    <Icon className="h-3 w-3" /> {meta.label}
+                  </span>
+                  {ev.siteToken ? (
+                    <Link
+                      href={`/s/${encodeURIComponent(ev.siteToken)}`}
+                      className="font-mono text-[12px] font-semibold text-slate-900 hover:text-blue-600 dark:text-white"
+                    >
+                      {ev.domain}
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-[12px] font-semibold text-slate-900 dark:text-white">{ev.domain}</span>
+                  )}
+                  <span
+                    className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    title={legend?.[ev.evidenceLevel] ?? "证据等级由系统按证据来源自动标注"}
+                  >
+                    证据 {ev.evidenceLevel}
+                  </span>
+                  <span className="ml-auto text-[11px] text-slate-400">{formatRelativeTime(ev.ts)}</span>
+                </div>
+                <p className="mt-1.5 text-[13px] font-semibold text-slate-800 dark:text-slate-100">{ev.title}</p>
+                {chips.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] tnum">
+                    {chips.map((c) => (
+                      <span
+                        key={c}
+                        className="rounded-md bg-slate-50 px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200/70 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-700"
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMode }) {
   const { authToken } = useAppStore();
   const [location] = useLocation();
   const searchStr = useSearch();
-  const [mode, setMode] = useState<"changes" | "trust">(location.startsWith("/trust") ? "trust" : defaultMode);
+  const [mode, setMode] = useState<SignalsMode>(
+    location.startsWith("/trust") ? "trust" : location.startsWith("/changes") ? "changes" : defaultMode,
+  );
 
   useEffect(() => {
     setMode(defaultMode);
@@ -101,6 +305,7 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
   useEffect(() => {
     if (location.startsWith("/trust")) setMode("trust");
     else if (location.startsWith("/changes")) setMode("changes");
+    else if (location.startsWith("/community")) setMode("feed");
   }, [location]);
 
   // Changes state
@@ -172,11 +377,30 @@ export function SignalsPage({ defaultMode = "changes" }: { defaultMode?: "change
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight">调价动态与避坑红黑榜</h1>
-          <p className="mt-1 text-xs text-slate-500">所有涨降价变动、已实测白名单、风险隔离黑名单与 0 元试水全部直连实时库</p>
+          <h1 className="text-xl font-extrabold tracking-tight">实测广场</h1>
+          <p className="mt-1 text-xs text-slate-500">
+            机器事件与结构化实测 / 实充 / 审计证据直连实时库；避坑红黑榜与调价监控已并入广场
+          </p>
         </div>
-        <SelectionSubNav />
+        <nav aria-label="实测广场视图" className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-bold dark:bg-slate-800">
+          {COMMUNITY_TABS.map((t) => (
+            <Link
+              key={t.mode}
+              href={t.href}
+              aria-current={mode === t.mode ? "page" : undefined}
+              className={`rounded-lg px-3 py-1.5 transition-colors ${
+                mode === t.mode
+                  ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+              }`}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </nav>
       </div>
+
+      {mode === "feed" && <CommunityFeedPanel />}
 
       {mode === "changes" && (
         <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">

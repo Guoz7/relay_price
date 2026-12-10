@@ -5,7 +5,6 @@ import {
   Bell,
   BellRing,
   CheckCircle2,
-  Crown,
   Loader2,
   RefreshCw,
   Save,
@@ -24,7 +23,6 @@ import {
   type VaultAlertItem,
   type VaultAlertTestResponse,
 } from "../lib/api";
-import { MEMBERSHIP_PLAN } from "@relay/shared";
 import { appStore, useAppStore } from "../lib/store";
 
 function fmtAlertTime(iso: string): string {
@@ -140,7 +138,7 @@ export function VaultAlertsPanel() {
                 Vault 暗中涨价与掉线止损雷达（零知识架构 · Key 永不上传）
               </div>
               <p className="mt-0.5 text-[12px] text-slate-600 dark:text-slate-300">
-                登录后自动盯盘你收藏的所有中转站：任一站点暗中涨价 ≥ 10%、在线率骤降或触发风险隔离时立即提醒，避免充了值被悄悄割韭菜。
+                登录后自动盯盘你收藏的所有中转站（免费）：任一站点暗中涨价 ≥ 10%、在线率骤降或触发风险隔离时立即提醒，避免充了值被悄悄割韭菜。
               </p>
             </div>
           </div>
@@ -158,7 +156,7 @@ export function VaultAlertsPanel() {
               onClick={() => appStore.openAuthGate("登录账号立即启用 Vault 暗中涨价与掉线止损雷达", "login")}
               className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700"
             >
-              登录后启用雷达
+              免费登录启用雷达
             </button>
           </div>
         </div>
@@ -169,8 +167,6 @@ export function VaultAlertsPanel() {
   const data = checkQ.data;
   const counts = data?.counts ?? { total: 0, priceHikes: 0, outageRisks: 0, priceDrops: 0 };
   const alerts: VaultAlertItem[] = data?.alerts ?? [];
-  const isMember = Boolean(data?.isSubscriber || prefsQ.data?.isSubscriber);
-  const expAt = prefsQ.data?.subscriptionExpiresAt;
 
   return (
     <div className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -195,21 +191,9 @@ export function VaultAlertsPanel() {
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 已盯盘 {vaultTargets.length} 家站点
               </span>
-              {isMember ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                  <Crown className="h-3 w-3" />
-                  会员全量预警{expAt ? ` · 至 ${new Date(expAt).toLocaleDateString()}` : ""}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => appStore.openInquiryModal("subscription", "vault_alerts")}
-                  className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-                >
-                  <Crown className="h-3 w-3" />
-                  开通会员（{MEMBERSHIP_PLAN.price}）解锁全量与 Webhook 推送
-                </button>
-              )}
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                登录免费 · 全量预警与 Webhook 推送
+              </span>
             </div>
             <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
               仅比对站点域名与全网实时价格/心跳快照，您的 API Key 始终留在浏览器本地绝不上传。
@@ -427,17 +411,8 @@ export function VaultAlertsPanel() {
             ))}
 
             {(data?.truncatedCount ?? 0) > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-[12px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">
-                <span>
-                  还有 <strong>{data!.truncatedCount}</strong> 条已触发的涨价/异常预警待查看，开通会员（{MEMBERSHIP_PLAN.price}）即可查看全量并配置 Webhook 推送。
-                </span>
-                <button
-                  type="button"
-                  onClick={() => appStore.openInquiryModal("subscription", "vault_alerts_truncated")}
-                  className="rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700"
-                >
-                  开通会员查看全部
-                </button>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-[12px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">
+                还有 <strong>{data!.truncatedCount}</strong> 条已触发的预警未在此列出，可调高涨价阈值或缩小 Vault 监控范围后查看。
               </div>
             )}
           </div>

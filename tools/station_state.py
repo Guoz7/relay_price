@@ -74,7 +74,6 @@ GRADE_PRIORITY: dict[str, int] = {
 }
 
 NUMERIC_CONFLICT_RATIO = 0.20
-SELF_VERIFIED_DOMAINS = frozenset({"agentied.top", "api.odys.work"})
 
 
 def now_utc(now: datetime | str | None = None) -> datetime:
@@ -575,7 +574,6 @@ def sync_all_states(
         is_verified = (not is_flagged) and bool(
             (v_verdict in ("authentic", "verified_live"))
             or (dom in snap_verified)
-            or (dom in SELF_VERIFIED_DOMAINS)
         )
         has_pricing = bool(
             (dom in raw_domains)
