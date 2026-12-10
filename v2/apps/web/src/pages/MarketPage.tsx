@@ -231,20 +231,26 @@ function RateCell({ row, truth }: { row: MarketRow; truth: RowTruth }) {
   }
 
   const rateGate = passport?.gates.find((g) => g.key === "rate");
-  const when = rateGate?.probedAt ? formatRelativeTime(rateGate.probedAt) : "";
+  const whenRaw = rateGate?.probedAt ? formatRelativeTime(rateGate.probedAt) : "";
+  const when = whenRaw.replace(/\s+/g, "").replace("小时前", "h前").replace("分钟前", "m前");
   const anchored = Boolean(truth.rateEvidence && /锚定|anchor/i.test(truth.rateEvidence));
-  const sourceLabel = guarded ? "待复核" : `${anchored ? "锚定" : (flag && RATE_FLAG_SOURCE[flag]) || "已记录"} ${grade ?? ""}`.trim();
-  const tip = [grade ? RATE_GRADE_TIP[grade] : "", truth.rateEvidence ? `证据：${truth.rateEvidence}` : ""]
+  const sourceLabel = guarded ? "待复核" : `${anchored ? "锚定" : (flag && RATE_FLAG_SOURCE[flag]) || "已记录"}${grade ?? ""}`.trim();
+  const tip = [
+    grade ? RATE_GRADE_TIP[grade] : "",
+    whenRaw ? `核验时间：${whenRaw}` : "",
+    truth.rateExpired ? "汇率核验已过期，建议充值前核对" : "",
+    truth.rateEvidence ? `证据：${truth.rateEvidence}` : "",
+  ]
     .filter(Boolean)
     .join("；");
 
   return (
-    <div className="tnum whitespace-nowrap" title={tip || undefined}>
-      <div className={`text-[13px] font-semibold leading-[18px] ${mainCls}`}>{main}</div>
-      <div className="mt-0.5 text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
+    <div className="min-w-0 tnum" title={tip || undefined}>
+      <div className={`truncate whitespace-nowrap text-[13px] font-semibold leading-[18px] ${mainCls}`}>{main}</div>
+      <div className="mt-0.5 truncate whitespace-nowrap text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
         {passport ? sourceLabel : "未核验"}
-        {when && !guarded ? ` · ${when}` : ""}
-        {truth.rateExpired && <span className="text-amber-600 dark:text-amber-400"> · 已过期</span>}
+        {when && !guarded ? `·${when}` : ""}
+        {truth.rateExpired && <span className="text-amber-600 dark:text-amber-400">·过期</span>}
       </div>
     </div>
   );
@@ -273,8 +279,8 @@ function TrustScaleCell({
 }) {
   const days = row.domainAgeDays;
   const ageTxt =
-    days == null || !Number.isFinite(days) || days < 0 ? "站龄未知" : days < 90 ? "新站" : `站龄 ${(days / 365).toFixed(1)} 年`;
-  const trafficTxt = row.trafficRank && row.trafficRank > 0 ? `流量 ${fmtTrafficRank(row.trafficRank)}` : "未上榜";
+    days == null || !Number.isFinite(days) || days < 0 ? "站龄未知" : days < 90 ? "新站" : `站龄${(days / 365).toFixed(1)}年`;
+  const trafficTxt = row.trafficRank && row.trafficRank > 0 ? `流量${fmtTrafficRank(row.trafficRank)}` : "未上榜";
   const protocols = getNormalizedProtocols(row.quote.protocols).map((p) => p.label);
   const support = supportLabel(row);
   const mainTip = [
@@ -286,12 +292,12 @@ function TrustScaleCell({
     .join(" · ");
 
   return (
-    <div className="tnum whitespace-nowrap">
-      <div className="text-[13px] font-semibold leading-[18px] text-slate-900 dark:text-slate-100" title={mainTip}>
+    <div className="min-w-0 tnum">
+      <div className="truncate whitespace-nowrap text-[13px] font-semibold leading-[18px] text-slate-900 dark:text-slate-100" title={mainTip}>
         {ageTxt}
-        <span className="font-normal text-slate-500 dark:text-slate-400"> · {trafficTxt}</span>
+        <span className="font-normal text-slate-500 dark:text-slate-400">·{trafficTxt}</span>
       </div>
-      <div className="mt-0.5 flex items-center gap-1 text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
+      <div className="mt-0.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
         {row.passport && (
           <button
             type="button"
@@ -301,23 +307,23 @@ function TrustScaleCell({
             }}
             aria-expanded={gatesOpen}
             title={`7 关体检：通过 ${row.passport.passCount} 关、未通过 ${row.passport.failCount} 关，点击${gatesOpen ? "收起" : "展开"}逐关明细`}
-            className={`shrink-0 rounded px-1 font-medium underline decoration-dotted underline-offset-2 transition-colors ${
+            className={`shrink-0 rounded px-0.5 font-medium underline decoration-dotted underline-offset-2 transition-colors ${
               gatesOpen
                 ? "bg-blue-600 text-white no-underline"
                 : "text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
             }`}
           >
-            体检 {row.passport.passCount}/7
+            体检{row.passport.passCount}/7
           </button>
         )}
-        {support && <span className="min-w-0 truncate">· {support}</span>}
+        {support && <span className="min-w-0 truncate">·{support}</span>}
         <span
           className="shrink-0"
           title={`全站 ${row.modelCount} 款模型 · ${row.groupCount} 个渠道分组；本模型协议：${
             protocols.length > 0 ? protocols.join(" / ") : "该站未声明"
           }`}
         >
-          · {row.modelCount} 款
+          ·{row.modelCount}款
         </span>
       </div>
     </div>
@@ -3007,17 +3013,17 @@ export function MarketPage({
 
           {viewMode === "table" ? (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left">
+              <table className="w-full table-fixed border-collapse text-left">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
-                    <th className="w-8 py-2 pl-3 pr-1.5 text-center">#</th>
-                    <th className="py-2 px-2.5">
-                      <div className="flex items-center gap-1">
+                    <th className="w-7 py-2 pl-2 pr-1 text-center">#</th>
+                    <th className="py-2 px-1.5">
+                      <div className="flex items-center gap-1 whitespace-nowrap">
                         <span>站点</span>
                         <span className="text-slate-300 dark:text-slate-700">/</span>
                         <SortBtn
                           field="score"
-                          label="推荐分"
+                          label="推荐"
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
@@ -3025,12 +3031,12 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className="py-2 px-2.5">
+                    <th className="w-[18%] py-2 px-1.5">
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
-                        <span className="mr-0.5">本模型实付</span>
+                        <span className="mr-0.5">实付</span>
                         <SortBtn
                           field="price"
-                          label="月估"
+                          label="月"
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
@@ -3038,14 +3044,14 @@ export function MarketPage({
                         />
                         <SortBtn field="input" label="入" activeSort={sort} activeDir={dir} onSelect={handleSort} title="按输入单价排序（¥/百万）" />
                         <SortBtn field="output" label="出" activeSort={sort} activeDir={dir} onSelect={handleSort} title="按输出单价排序（¥/百万）" />
-                        <SortBtn field="cache" label="缓存" activeSort={sort} activeDir={dir} onSelect={handleSort} title="按缓存单价排序（¥/百万）" />
+                        <SortBtn field="cache" label="缓" activeSort={sort} activeDir={dir} onSelect={handleSort} title="按缓存单价排序（¥/百万）" />
                       </div>
                     </th>
-                    <th className="hidden lg:table-cell py-2 px-2.5">
+                    <th className="hidden lg:table-cell w-[11%] py-2 px-1.5">
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <SortBtn
                           field="topup"
-                          label="充值汇率"
+                          label="汇率"
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
@@ -3053,12 +3059,12 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className="py-2 px-2.5">
+                    <th className="w-[16%] py-2 px-1.5">
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="mr-0.5">可用性</span>
                         <SortBtn
                           field="uptime"
-                          label="可达率"
+                          label="可达"
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
@@ -3074,7 +3080,7 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} py-2 px-2.5`}>
+                    <th className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} w-[16%] py-2 px-1.5`}>
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="mr-0.5">信任·规模</span>
                         <SortBtn
@@ -3087,7 +3093,7 @@ export function MarketPage({
                         />
                         <SortBtn
                           field="models"
-                          label="款数"
+                          label="款"
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
@@ -3097,13 +3103,13 @@ export function MarketPage({
                     </th>
                     {showHiddenCosts && (
                       <th
-                        className="py-2 px-2 whitespace-nowrap"
+                        className="w-[110px] py-2 px-1.5 whitespace-nowrap"
                         title="停服重试风险 / 站点响应 / 账单透明星级 / 企业合规支持"
                       >
                         隐性成本
                       </th>
                     )}
-                    <th className="rp-no-print py-2 pl-2 pr-3.5 text-right whitespace-nowrap">操作</th>
+                    <th className="rp-no-print w-[156px] py-2 pl-1 pr-2.5 text-right whitespace-nowrap">操作</th>
                   </tr>
                 </thead>
 
@@ -3332,7 +3338,7 @@ export function MarketPage({
                         <tr className={`transition-colors ${rowHighlightCls}`}>
                           {/* Col 1: # Rank */}
                           <td
-                            className={`w-8 ${cellPy} pl-3 pr-1.5 text-center align-middle text-[11.5px] font-medium tnum ${
+                            className={`${cellPy} pl-2 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${
                               rankNum <= 3
                                 ? "font-semibold text-blue-600 dark:text-blue-400"
                                 : "text-slate-400 dark:text-slate-500"
@@ -3342,7 +3348,7 @@ export function MarketPage({
                           </td>
 
                           {/* Col 2: Station — 2 fixed lines; a 3rd only for a non-standard alias or a red risk flag */}
-                          <td className={`${cellPy} px-2.5 align-middle max-w-[300px]`}>
+                          <td className={`${cellPy} px-1.5 align-middle overflow-hidden`}>
                             <StationIdentity
                               domain={displayDomain}
                               siteToken={row.siteToken}
@@ -3381,7 +3387,7 @@ export function MarketPage({
                           </td>
 
                           {/* Col 3: 本模型实付 — official-API discount, unit prices, cache (or an honest range when the rate is unverified) */}
-                          <td className={`${cellPy} px-2.5 whitespace-nowrap align-middle`}>
+                          <td className={`${cellPy} px-1.5 align-middle overflow-hidden`}>
                             <RowPriceCell
                               row={row}
                               truth={truth}
@@ -3391,12 +3397,12 @@ export function MarketPage({
                           </td>
 
                           {/* Col 4: 充值汇率 — the rate, its evidence level and age */}
-                          <td className={`hidden lg:table-cell ${cellPy} px-2.5 whitespace-nowrap align-middle`}>
+                          <td className={`hidden lg:table-cell ${cellPy} px-1.5 align-middle overflow-hidden`}>
                             <RateCell row={row} truth={truth} />
                           </td>
 
                           {/* Col 5: 可用性 — this model's probed TTFT/TPS, or an explicit "not probed" */}
-                          <td className={`${cellPy} px-2.5 align-middle max-w-[240px]`}>
+                          <td className={`${cellPy} px-1.5 align-middle overflow-hidden`}>
                             <StabilityMeter
                               uptime30d={row.uptime30d}
                               medianMs={row.medianMs}
@@ -3412,7 +3418,7 @@ export function MarketPage({
 
                           {/* Col 6: 信任·规模 — site age / traffic, 7-gate checkup, after-sales, catalogue size */}
                           <td
-                            className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} ${cellPy} px-2.5 align-middle max-w-[230px]`}
+                            className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} ${cellPy} px-1.5 align-middle overflow-hidden`}
                           >
                             <TrustScaleCell
                               row={row}
@@ -3423,7 +3429,7 @@ export function MarketPage({
 
                           {/* Optional Col: Hidden Costs (auto-enabled in production / enterprise) */}
                           {showHiddenCosts && (
-                            <td className={`${cellPy} px-2 whitespace-nowrap align-middle`}>
+                            <td className={`${cellPy} px-1.5 align-middle overflow-hidden`}>
                               <HiddenCostCompactCell
                                 row={row}
                                 enterpriseFirst={activePreset.pinnedHiddenCols[0] === "compliance"}
@@ -3432,7 +3438,7 @@ export function MarketPage({
                           )}
 
                           {/* Col 7: Equal-Weight Dual Actions (Direct Outbound + 10s Setup + Playground) */}
-                          <td className={`rp-no-print ${cellPy} pl-2 pr-3.5 text-right whitespace-nowrap align-middle`}>
+                          <td className={`rp-no-print ${cellPy} pl-1 pr-2.5 text-right whitespace-nowrap align-middle`}>
                             <div className="inline-flex flex-col items-end gap-1">
                               <div className="inline-flex items-center justify-end gap-1">
                                 <SmartGateActionButton
@@ -3440,27 +3446,23 @@ export function MarketPage({
                                   domain={displayDomain}
                                   siteToken={row.siteToken}
                                   name={row.name}
-                                  compact={isCompact}
+                                  compact
                                   onOpenPreview={() => appStore.openMiniBrowser(siteId, row.name, row.siteToken)}
                                   onOpenCompanion={() => appStore.openMiniBrowser(siteId, row.name, row.siteToken)}
                                   onOpenOutbound={() => void handleRowOutbound(row)}
                                 />
                                 <Link
                                   href={buildMarketSetupHref(row, data?.model.slug || model)}
-                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-emerald-200/90 bg-emerald-50/75 font-medium text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white ${
-                                    isCompact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"
-                                  }`}
+                                  className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-emerald-200/90 bg-emerald-50/75 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white"
                                   title="带入该站与精确调用名，10 秒复制 Claude Code / Cherry Studio / Cursor 配置"
                                 >
-                                  <Wrench className="h-2.5 w-2.5" /> 配客户端
+                                  <Wrench className="h-2.5 w-2.5" /> 配置
                                 </Link>
                               </div>
                               <div className="inline-flex items-center justify-end gap-1">
                                 <Link
                                   href={buildMarketPlaygroundHref(row, data?.model.slug || model)}
-                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200/90 bg-white font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300 ${
-                                    isCompact ? "px-1.5 py-0.5 text-[10.5px]" : "px-2 py-0.5 text-[11.5px]"
-                                  }`}
+                                  className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300"
                                   title="进入 L1 免费实测沙盒横向对比 TTFT、吞吐与费用"
                                 >
                                   <FlaskConical className="h-2.5 w-2.5" /> 实测
@@ -3468,18 +3470,14 @@ export function MarketPage({
                                 <button
                                   type="button"
                                   onClick={() => appStore.openKeyTester(siteId, row.name)}
-                                  className={`whitespace-nowrap rounded-md border border-slate-200/90 bg-white font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 ${
-                                    isCompact ? "px-1.5 py-0.5 text-[10.5px]" : "px-2 py-0.5 text-[11.5px]"
-                                  }`}
+                                  className="whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                                 >
                                   测Key
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => toggleRowCompare(row)}
-                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border font-medium transition-colors ${
-                                    isCompact ? "px-1.5 py-0.5 text-[10.5px]" : "px-2 py-0.5 text-[11.5px]"
-                                  } ${
+                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
                                     isCmp
                                       ? "border-blue-500 bg-blue-600 text-white hover:bg-blue-700"
                                       : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"

@@ -61,6 +61,14 @@ function fmtFold(fold: number): string {
   return fold < 1 ? String(Number(fold.toFixed(2))) : fold.toFixed(1);
 }
 
+function fmtCompactCny(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  if (n === 0) return "¥0";
+  const abs = Math.abs(n);
+  const digits = abs >= 10 ? 1 : abs >= 0.1 ? 2 : abs >= 0.01 ? 3 : 4;
+  return `¥${Number(n.toFixed(digits))}`;
+}
+
 function fmtUsd(v: number): string {
   return `$${Number(v.toFixed(v < 1 ? 3 : 2))}`;
 }
@@ -176,32 +184,32 @@ export function PriceDisplay({
     const showFold = isFiniteNum(fold) && fold > 0 && fold < 10;
     const inOut = (
       <>
-        入 {prefix}
-        {fmtMoney(inputCny)} · 出 {prefix}
-        {fmtMoney(outputCny)}
+        入{prefix}
+        {fmtCompactCny(inputCny)} 出{prefix}
+        {fmtCompactCny(outputCny)}
       </>
     );
-    const cacheTxt = isFiniteNum(cacheCny) ? `缓存 ${prefix}${fmtMoney(cacheCny)}` : "缓存未公开";
+    const cacheTxt = isFiniteNum(cacheCny) ? `缓${prefix}${fmtCompactCny(cacheCny)}` : "缓未公开";
     if (showFold) {
       main = <span>官网 {fmtFold(fold)} 折</span>;
       sub = (
-        <span>
-          {inOut} · {cacheTxt}
+        <span className="block truncate">
+          {inOut} {cacheTxt}
         </span>
       );
     } else {
       main = (
         <span>
           {prefix}
-          {inputCny != null ? fmtMoney(inputCny) : "—"}
-          <span className="font-normal text-slate-400"> / </span>
+          {inputCny != null ? fmtCompactCny(inputCny) : "—"}
+          <span className="font-normal text-slate-400">/</span>
           {prefix}
-          {outputCny != null ? fmtMoney(outputCny) : "—"}
+          {outputCny != null ? fmtCompactCny(outputCny) : "—"}
         </span>
       );
       sub = (
-        <span>
-          {isFiniteNum(fold) && fold >= 10 ? "不低于官网价 · " : ""}
+        <span className="block truncate">
+          {isFiniteNum(fold) && fold >= 10 ? "≥官网 " : ""}
           {cacheTxt}
           {monthlyCny != null && compactTen(monthlyCny) ? ` · ${compactTen(monthlyCny)}` : ""}
         </span>
@@ -219,13 +227,13 @@ export function PriceDisplay({
   }
 
   return (
-    <div className="tnum" title={tip || undefined}>
-      <div className="flex items-center gap-1.5 whitespace-nowrap">
-        <span className={mainCls}>{main}</span>
+    <div className="min-w-0 tnum" title={tip || undefined}>
+      <div className="flex items-center gap-1 whitespace-nowrap">
+        <span className={`truncate ${mainCls}`}>{main}</span>
         {riskPill}
         {detailBtn}
       </div>
-      <div className={subCls}>{sub}</div>
+      <div className={`truncate ${subCls}`}>{sub}</div>
     </div>
   );
 }

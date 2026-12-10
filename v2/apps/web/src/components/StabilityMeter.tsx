@@ -94,8 +94,8 @@ export function StabilityMeter({
     ].filter(Boolean);
 
     return (
-      <div onClick={onClick} className={`tnum ${clickCls}`} title={tip.join("；")}>
-        <div className="whitespace-nowrap text-[13px] leading-[18px]">
+      <div onClick={onClick} className={`min-w-0 tnum ${clickCls}`} title={tip.join("；")}>
+        <div className="truncate whitespace-nowrap text-[13px] leading-[18px]">
           {ttftMs != null ? (
             <>
               <span
@@ -105,23 +105,23 @@ export function StabilityMeter({
               >
                 出字 {fmtSec(ttftMs)}
               </span>
-              {tps != null && <span className="text-slate-500 dark:text-slate-400"> · {tps} tok/s</span>}
+              {tps != null && <span className="text-slate-500 dark:text-slate-400"> · {tps} t/s</span>}
             </>
           ) : (
             <span className="font-medium text-slate-500 dark:text-slate-400">本模型未实测</span>
           )}
         </div>
-        <div className="mt-0.5 whitespace-nowrap text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
+        <div className="mt-0.5 truncate whitespace-nowrap text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
           {reachPct != null ? (
             <span className={reachPct < 80 ? "text-rose-600 dark:text-rose-400" : undefined}>
-              网站可达 {reachPct}%（抓价{samples != null ? `，n=${samples}` : ""}）
+              可达 {reachPct}%{samples != null ? `(n=${samples})` : ""}
             </span>
           ) : (
-            <span>网站可达率未知</span>
+            <span>可达率未知</span>
           )}
-          {lowSample && <span className="text-amber-600 dark:text-amber-400"> 样本少</span>}
-          {unreachable && <span className="text-rose-600 dark:text-rose-400"> · 近期不可达</span>}
-          {externalSec && <span> · 外部 {externalSec} 站级</span>}
+          {lowSample && <span className="text-amber-600 dark:text-amber-400"> 少</span>}
+          {unreachable && <span className="text-rose-600 dark:text-rose-400"> · 不可达</span>}
+          {externalSec && <span> · 外{externalSec}</span>}
         </div>
       </div>
     );
