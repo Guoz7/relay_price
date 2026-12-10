@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Filter, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, Filter, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import {
   CHANNEL_TAG_CATALOG,
   CHANNEL_TAG_MAP,
@@ -37,6 +37,21 @@ const CHANNEL_TONE_ACTIVE: Record<ChannelTagTone, string> = {
   teal: "border-teal-600 bg-teal-600 text-white shadow-2xs",
   sky: "border-sky-600 bg-sky-600 text-white shadow-2xs",
   slate: "border-slate-700 bg-slate-700 text-white shadow-2xs",
+};
+
+const CHANNEL_DOT_CLS: Record<ChannelTagTone, string> = {
+  blue: "bg-blue-500",
+  cyan: "bg-cyan-500",
+  indigo: "bg-indigo-500",
+  violet: "bg-violet-500",
+  purple: "bg-purple-500",
+  orange: "bg-orange-500",
+  amber: "bg-amber-500",
+  rose: "bg-rose-500",
+  emerald: "bg-emerald-500",
+  teal: "bg-teal-500",
+  sky: "bg-sky-500",
+  slate: "bg-slate-400",
 };
 
 const SELF_CLAIM_DISCLAIMER =
@@ -140,6 +155,8 @@ export function ChannelFilterBar({
   onToggleCheckin,
   onToggleOauth,
   scopeLabel = "渠道来源",
+  collapsible = true,
+  defaultExpanded = false,
 }: {
   includeTags: ChannelTagId[];
   excludeTags: ChannelTagId[];
@@ -151,9 +168,22 @@ export function ChannelFilterBar({
   onToggleCheckin?: () => void;
   onToggleOauth?: () => void;
   scopeLabel?: string;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
 }) {
   const [mode, setMode] = useState<"include" | "exclude">("include");
   const [showAttrs, setShowAttrs] = useState(false);
+
+  const hasActive =
+    includeTags.length > 0 || excludeTags.length > 0 || Boolean(onlyCheckin) || Boolean(onlyOauth);
+
+  const [isExpanded, setIsExpanded] = useState(!collapsible || defaultExpanded || hasActive);
+
+  useEffect(() => {
+    if (collapsible && hasActive) {
+      setIsExpanded(true);
+    }
+  }, [collapsible, hasActive]);
 
   const toggleTag = (id: ChannelTagId) => {
     if (mode === "include") {
@@ -208,8 +238,7 @@ export function ChannelFilterBar({
     }
   };
 
-  const hasActive =
-    includeTags.length > 0 || excludeTags.length > 0 || Boolean(onlyCheckin) || Boolean(onlyOauth);
+  const activeTagCount = includeTags.length + excludeTags.length + (onlyCheckin ? 1 : 0) + (onlyOauth ? 1 : 0);
 
   const visibleIds: readonly ChannelTagId[] = showAttrs
     ? [...CORE_SOURCE_IDS, ...EXTRA_ATTR_IDS]
@@ -217,6 +246,110 @@ export function ChannelFilterBar({
 
   const extraAttrCount = EXTRA_ATTR_IDS.reduce((sum, id) => sum + (counts?.[id] ?? 0), 0);
 
+  const clearAll = () => {
+    onChangeInclude([]);
+    onChangeExclude([]);
+    if (onlyCheckin && onToggleCheckin) onToggleCheckin();
+    if (onlyOauth && onToggleOauth) onToggleOauth();
+  };
+
+  const idlePillCls =
+    "border-slate-200/85 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white";
+
+  // Calm single-line collapsed bar (default when no channel filter is active)
+  if (collapsible && !isExpanded) {
+    return (
+      <div className="border-b border-slate-100 bg-slate-50/40 px-3.5 py-1.5 dark:border-slate-800/80 dark:bg-slate-950/25">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500"
+            title={SELF_CLAIM_DISCLAIMER}
+          >
+            <Filter className="h-3 w-3" />
+            <span>{scopeLabel}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={toggleOfficialCloudPreset}
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              isOfficialCloudPreset ? "border-blue-600 bg-blue-600 text-white font-semibold" : idlePillCls
+            }`}
+            title="只看分组标明官转/直连或 AWS/Vertex/Azure 云端企业的站点"
+          >
+            <ShieldCheck className={`h-3 w-3 shrink-0 ${isOfficialCloudPreset ? "text-white" : "text-blue-500/80"}`} />
+            <span>仅自称官转/云端</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleNoReversePreset}
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              isNoReversePreset ? "border-rose-600 bg-rose-600 text-white font-semibold" : idlePillCls
+            }`}
+            title="一键排除 Kiro、Cursor/Cline IDE反代、反重力、CLI 与官逆/网页逆向渠道"
+          >
+            <ShieldAlert className={`h-3 w-3 shrink-0 ${isNoReversePreset ? "text-white" : "text-rose-500/80"}`} />
+            <span>排除反代/Kiro</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleNoReverseAndPoolPreset}
+            className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              isNoReverseAndPoolPreset ? "border-rose-700 bg-rose-700 text-white font-semibold" : idlePillCls
+            }`}
+            title="同时排除 Kiro/反代/反重力/IDE/CLI 以及 CCMax/Codex 订阅号池"
+          >
+            <span>排除反代+号池</span>
+          </button>
+
+          {onToggleCheckin && (
+            <button
+              type="button"
+              onClick={onToggleCheckin}
+              className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                onlyCheckin ? "border-emerald-600 bg-emerald-600 text-white font-semibold" : idlePillCls
+              }`}
+              title="只看 /api/status 探测确认开启每日签到功能的站点"
+            >
+              可每日签到
+            </button>
+          )}
+
+          {onToggleOauth && (
+            <button
+              type="button"
+              onClick={onToggleOauth}
+              className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                onlyOauth ? "border-indigo-600 bg-indigo-600 text-white font-semibold" : idlePillCls
+              }`}
+              title="只看支持 GitHub / LinuxDO / Telegram / 微信一键快捷登录的站点"
+            >
+              支持快捷登录
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsExpanded(true)}
+            className="ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-200/85 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-blue-400"
+            title={`展开全部 15 类渠道标签（包含/排除筛选）· ${SELF_CLAIM_DISCLAIMER}`}
+          >
+            <span>展开 15 类渠道</span>
+            {activeTagCount > 0 && (
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold text-white tnum">
+                {activeTagCount}
+              </span>
+            )}
+            <ChevronDown className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Expanded calm monochrome 15-tag channel matrix
   return (
     <div className="border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 dark:border-slate-800/80 dark:bg-slate-950/30">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -257,42 +390,35 @@ export function ChannelFilterBar({
             </button>
           </div>
 
-          {/* High-frequency 1-click presets */}
           <button
             type="button"
             onClick={toggleOfficialCloudPreset}
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-              isOfficialCloudPreset
-                ? "border-blue-600 bg-blue-600 text-white"
-                : "border-blue-200/80 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-900/70 dark:bg-blue-950/40 dark:text-blue-300"
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              isOfficialCloudPreset ? "border-blue-600 bg-blue-600 text-white font-semibold" : idlePillCls
             }`}
             title="只看分组标明官转/直连或 AWS/Vertex/Azure 云端企业的站点"
           >
-            <ShieldCheck className="h-3 w-3 shrink-0" />
+            <ShieldCheck className={`h-3 w-3 shrink-0 ${isOfficialCloudPreset ? "text-white" : "text-blue-500/80"}`} />
             <span>仅自称官转/云端</span>
           </button>
 
           <button
             type="button"
             onClick={toggleNoReversePreset}
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-              isNoReversePreset
-                ? "border-rose-600 bg-rose-600 text-white"
-                : "border-rose-200/80 bg-rose-50/70 text-rose-700 hover:bg-rose-100/80 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              isNoReversePreset ? "border-rose-600 bg-rose-600 text-white font-semibold" : idlePillCls
             }`}
             title="一键排除 Kiro、Cursor/Cline IDE反代、反重力、CLI 与官逆/网页逆向渠道"
           >
-            <ShieldAlert className="h-3 w-3 shrink-0" />
+            <ShieldAlert className={`h-3 w-3 shrink-0 ${isNoReversePreset ? "text-white" : "text-rose-500/80"}`} />
             <span>排除反代/Kiro</span>
           </button>
 
           <button
             type="button"
             onClick={toggleNoReverseAndPoolPreset}
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-              isNoReverseAndPoolPreset
-                ? "border-rose-700 bg-rose-700 text-white"
-                : "border-slate-200/90 bg-white text-slate-600 hover:border-rose-300 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              isNoReverseAndPoolPreset ? "border-rose-700 bg-rose-700 text-white font-semibold" : idlePillCls
             }`}
             title="同时排除 Kiro/反代/反重力/IDE/CLI 以及 CCMax/Codex 订阅号池"
           >
@@ -304,9 +430,7 @@ export function ChannelFilterBar({
               type="button"
               onClick={onToggleCheckin}
               className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                onlyCheckin
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "border-slate-200/90 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                onlyCheckin ? "border-emerald-600 bg-emerald-600 text-white font-semibold" : idlePillCls
               }`}
               title="只看 /api/status 探测确认开启每日签到功能的站点"
             >
@@ -319,9 +443,7 @@ export function ChannelFilterBar({
               type="button"
               onClick={onToggleOauth}
               className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                onlyOauth
-                  ? "border-indigo-600 bg-indigo-600 text-white"
-                  : "border-slate-200/90 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                onlyOauth ? "border-indigo-600 bg-indigo-600 text-white font-semibold" : idlePillCls
               }`}
               title="只看支持 GitHub / LinuxDO / Telegram / 微信一键快捷登录的站点"
             >
@@ -337,22 +459,28 @@ export function ChannelFilterBar({
           {hasActive && (
             <button
               type="button"
-              onClick={() => {
-                onChangeInclude([]);
-                onChangeExclude([]);
-                if (onlyCheckin && onToggleCheckin) onToggleCheckin();
-                if (onlyOauth && onToggleOauth) onToggleOauth();
-              }}
+              onClick={clearAll}
               className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
             >
               <X className="h-3 w-3" />
               <span>清空</span>
             </button>
           )}
+          {collapsible && (
+            <button
+              type="button"
+              onClick={() => setIsExpanded(false)}
+              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800"
+              title="收起 15 类渠道标签面板"
+            >
+              <ChevronUp className="h-3 w-3" />
+              <span>收起</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Tag pills with live hit counts */}
+      {/* Calm Monochrome Tag Pills with 6px Semantic Dots (color lights up ONLY when active) */}
       <div className="mt-1.5 flex flex-wrap items-center gap-1 tnum">
         {visibleIds.map((id) => {
           const meta = CHANNEL_TAG_MAP[id];
@@ -360,7 +488,6 @@ export function ChannelFilterBar({
           const cnt = counts ? (counts[id] ?? 0) : null;
           const isIncluded = includeTags.includes(id);
           const isExcluded = excludeTags.includes(id);
-          // Hide 0-count non-core pills only when counts loaded and neither selected
           if (cnt === 0 && !isIncluded && !isExcluded && EXTRA_ATTR_IDS.includes(id)) {
             return null;
           }
@@ -370,7 +497,7 @@ export function ChannelFilterBar({
               ? "border-rose-500 bg-rose-50 text-rose-700 line-through dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
               : cnt === 0
                 ? "border-dashed border-slate-200 bg-white/50 text-slate-400 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-600"
-                : `${CHANNEL_TONE_IDLE[meta.tone]} hover:opacity-85`;
+                : idlePillCls;
 
           return (
             <button
@@ -387,9 +514,16 @@ export function ChannelFilterBar({
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-all ${baseCls}`}
             >
               {isExcluded && <span className="no-underline font-bold">✕</span>}
+              {!isIncluded && !isExcluded && (
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    cnt === 0 ? "bg-slate-300 dark:bg-slate-700" : `${CHANNEL_DOT_CLS[meta.tone]} opacity-70`
+                  }`}
+                />
+              )}
               <span>{meta.shortLabel}</span>
               {cnt !== null && (
-                <span className={`text-[10px] ${isIncluded ? "text-white/85" : "opacity-70"}`}>{cnt}</span>
+                <span className={`text-[10px] ${isIncluded ? "text-white/85" : "opacity-60"}`}>{cnt}</span>
               )}
             </button>
           );
@@ -406,7 +540,6 @@ export function ChannelFilterBar({
         )}
       </div>
 
-      {/* Explicit active include/exclude summary when mixed */}
       {(includeTags.length > 0 || excludeTags.length > 0) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
           {includeTags.length > 0 && (
@@ -417,7 +550,7 @@ export function ChannelFilterBar({
                   key={`inc-${id}`}
                   type="button"
                   onClick={() => onChangeInclude(includeTags.filter((x) => x !== id))}
-                  className="inline-flex items-center gap-0.5 rounded bg-blue-100/90 px-1.5 py-0.2 font-medium text-blue-800 hover:bg-blue-200/80 dark:bg-blue-950/70 dark:text-blue-200"
+                  className="inline-flex items-center gap-0.5 rounded bg-blue-100/90 px-1.5 py-0.5 font-medium text-blue-800 hover:bg-blue-200/80 dark:bg-blue-950/70 dark:text-blue-200"
                 >
                   <span>{CHANNEL_TAG_MAP[id]?.label || id}</span>
                   <X className="h-2.5 w-2.5" />
@@ -433,7 +566,7 @@ export function ChannelFilterBar({
                   key={`exc-${id}`}
                   type="button"
                   onClick={() => onChangeExclude(excludeTags.filter((x) => x !== id))}
-                  className="inline-flex items-center gap-0.5 rounded bg-rose-100/90 px-1.5 py-0.2 font-medium text-rose-800 hover:bg-rose-200/80 dark:bg-rose-950/70 dark:text-rose-200"
+                  className="inline-flex items-center gap-0.5 rounded bg-rose-100/90 px-1.5 py-0.5 font-medium text-rose-800 hover:bg-rose-200/80 dark:bg-rose-950/70 dark:text-rose-200"
                 >
                   <span>{CHANNEL_TAG_MAP[id]?.shortLabel || id}</span>
                   <X className="h-2.5 w-2.5" />

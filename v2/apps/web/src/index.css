@@ -58,3 +58,12 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.55);
 }
+
+/* Hide scrollbar under flagship model tabs while preserving horizontal scroll */
+.rp-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.rp-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
