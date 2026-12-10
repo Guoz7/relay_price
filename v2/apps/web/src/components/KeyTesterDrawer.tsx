@@ -277,8 +277,6 @@ export function KeyTesterDrawer() {
     retry: false,
   });
 
-  if (!keyTester) return null;
-
   const freshHit = commonsQ.data?.freshHit ?? null;
   const freshHitDetailQ = useQuery({
     queryKey: ["verify-report-detail", freshHit?.reportId],
@@ -287,6 +285,8 @@ export function KeyTesterDrawer() {
     staleTime: 60_000,
     retry: false,
   });
+
+  if (!keyTester) return null;
   const cachedDetail = qc.getQueryData<SiteDetailResponse>(["site-detail", keyTester.domain.toLowerCase()]);
   const siteSuggestedModels = (cachedDetail?.ok ? cachedDetail.flagshipQuotes.map((q) => q.canonical) : []).filter(
     (slug) => slug && !MODEL_PRESETS.some((p) => p.id === slug),
