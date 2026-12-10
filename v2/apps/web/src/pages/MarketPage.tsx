@@ -339,7 +339,7 @@ function supportLabel(row: MarketRow): string {
   const grade = row.dossier?.supportGrade ?? row.passport?.supportGrade ?? null;
   const summary = row.dossier?.supportSummary ?? row.passport?.supportSummary ?? null;
   if (grade === "NONE") return "无公开客服";
-  return grade && summary ? summary.slice(0, 12) : "";
+  return grade && summary ? summary : "";
 }
 
 /** Column 5 · 信任·售后: station age and traffic on top; 7-gate checkup, after-sales channel and catalogue size below. */
@@ -1207,6 +1207,14 @@ export function MarketPage({
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [inspectRow, setInspectRow] = useState<MarketRow | null>(null);
+  useEffect(() => {
+    if (!inspectRow) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setInspectRow(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inspectRow]);
   const [expandedRow, setExpandedRow] = useState<{ domain: string; focus?: "overview" | "mirrors" | "passport" } | null>(null);
 
   const dq = useDebouncedValue(q.trim(), 220);
@@ -2159,10 +2167,10 @@ export function MarketPage({
               )}
               <span className="hidden sm:inline text-slate-200 dark:text-slate-700" aria-hidden="true">|</span>
               <Link
-                href="/membership"
+                href="/community"
                 className="whitespace-nowrap text-[11px] font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
               >
-                ¥199/年会员 →
+                实测广场 →
               </Link>
               <Link
                 href="/governance"
@@ -3511,6 +3519,9 @@ export function MarketPage({
                               scope="model"
                               modelVerifLevel={row.modelVerif?.level}
                               defaultGroupAvailable={row.quote.defaultGroupAvailable}
+                              hasStatusPage={Boolean(
+                                row.passport?.hasStatusPage || row.passport?.statusPageUrl || row.dossier?.statusPageUrl,
+                              )}
                               statusPageUrl={row.passport?.statusPageUrl ?? row.dossier?.statusPageUrl ?? null}
                               hasModelTagged={Boolean(cleanGroup || (row.channelTags && row.channelTags.length > 0))}
                               truth={truth}
@@ -3846,6 +3857,9 @@ export function MarketPage({
                                 scope="model"
                                 modelVerifLevel={row.modelVerif?.level}
                                 defaultGroupAvailable={row.quote.defaultGroupAvailable}
+                                hasStatusPage={Boolean(
+                                  row.passport?.hasStatusPage || row.passport?.statusPageUrl || row.dossier?.statusPageUrl,
+                                )}
                                 statusPageUrl={row.passport?.statusPageUrl ?? row.dossier?.statusPageUrl ?? null}
                                 hasModelTagged={Boolean(cleanGroup || (row.channelTags && row.channelTags.length > 0))}
                                 truth={truth}
@@ -4081,6 +4095,7 @@ export function MarketPage({
         const latencyDiverged =
           httpMs != null && extMs != null && Math.max(httpMs, extMs) / Math.min(httpMs, extMs) >= 2;
         const statusUrl = inspectRow.passport?.statusPageUrl ?? inspectRow.dossier?.statusPageUrl ?? null;
+        const hasStatus = Boolean(inspectRow.passport?.hasStatusPage || statusUrl);
         const inspectProtos = getNormalizedProtocols(inspectRow.quote.protocols).map((p) => p.label);
         const inspectPays = Array.from(
           new Set(
@@ -4208,11 +4223,11 @@ export function MarketPage({
                     ）
                     {inspectProtos.length > 0 ? ` · 协议：${inspectProtos.join(" / ")}` : ""}
                   </div>
-                  {(inspectMinTopup != null || inspectPays.length > 0 || statusUrl) && (
+                  {(inspectMinTopup != null || inspectPays.length > 0 || hasStatus) && (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       {inspectMinTopup != null && <span>起充 ¥{formatMinTopupShort(inspectMinTopup)}</span>}
                       {inspectPays.length > 0 && <span>支付：{inspectPays.join(" / ")}</span>}
-                      {statusUrl && (
+                      {statusUrl ? (
                         <a
                           href={statusUrl}
                           target="_blank"
@@ -4221,7 +4236,11 @@ export function MarketPage({
                         >
                           查看独立状态页 ↗
                         </a>
-                      )}
+                      ) : hasStatus ? (
+                        <span className="font-medium text-blue-600 dark:text-blue-400">
+                          独立状态页：已验证（进入站点档案可查详情）
+                        </span>
+                      ) : null}
                     </div>
                   )}
                 </div>

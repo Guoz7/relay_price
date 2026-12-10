@@ -21,7 +21,9 @@ interface Props {
   modelVerifLevel?: "model_verified" | "station_only" | "unverified";
   /** Whether the current model is directly usable in the station's `default` group. */
   defaultGroupAvailable?: boolean | null;
-  /** Independent public status page URL if detected for this station. */
+  /** Whether an independent public status page exists (preserved even when URL is anti-scrape masked). */
+  hasStatusPage?: boolean;
+  /** Independent public status page URL if exposed unmasked for this station. */
   statusPageUrl?: string | null;
   /** Whether this model appears in an explicit group / channel listing on the station. */
   hasModelTagged?: boolean;
@@ -75,6 +77,7 @@ export function StabilityMeter({
   scope = "station",
   modelVerifLevel,
   defaultGroupAvailable,
+  hasStatusPage = false,
   statusPageUrl,
   hasModelTagged = false,
   truth,
@@ -83,6 +86,7 @@ export function StabilityMeter({
   const reachPct = uptime30d != null ? Math.round(uptime30d) : null;
   const strip = (hbStrip || "............").slice(-12).padStart(12, ".");
   const hasHbTicks = /[olsxe]/i.test(strip);
+  const hasStatus = Boolean(hasStatusPage || statusPageUrl);
 
   if (scope === "model") {
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
@@ -114,7 +118,7 @@ export function StabilityMeter({
         ? `外部站级探测延迟 ${externalSec}${truth?.externalProbeSource ? `（来源：${truth.externalProbeSource}）` : ""}，仅代表网站响应，非模型出字速度`
         : "",
       defaultGroupAvailable === true ? "该模型在默认分组（default）即可直连调用" : "",
-      statusPageUrl ? "提供独立公开状态页（点击弹窗可直达）" : "",
+      hasStatus ? "已验证提供独立公开状态页（点击弹窗或站点档案可查看）" : "",
       hasHbTicks ? HB_LEGEND : "",
     ].filter(Boolean);
 
@@ -186,7 +190,7 @@ export function StabilityMeter({
               {reachPct != null && <span className="shrink-0">可达{reachPct}%</span>}
               {miniStrip}
               {truth?.modelProbeSource && <span className="min-w-0 truncate">·{truth.modelProbeSource}</span>}
-              {statusPageUrl && <span className="shrink-0 text-blue-600 dark:text-blue-400">·状态页</span>}
+              {hasStatus && <span className="shrink-0 text-blue-600 dark:text-blue-400">·状态页</span>}
             </>
           ) : (
             <>
@@ -202,12 +206,12 @@ export function StabilityMeter({
                   {isStationVerif || externalSec ? "·" : ""}直连
                 </span>
               )}
-              {statusPageUrl && (
+              {hasStatus && (
                 <span className="shrink-0 text-blue-600 dark:text-blue-400">
                   {isStationVerif || externalSec || defaultGroupAvailable === true ? "·" : ""}状态页
                 </span>
               )}
-              {!isStationVerif && !externalSec && defaultGroupAvailable !== true && !statusPageUrl && (
+              {!isStationVerif && !externalSec && defaultGroupAvailable !== true && !hasStatus && (
                 <span className="truncate text-slate-400 dark:text-slate-500">
                   {samples != null ? `近${samples}次巡检` : "站级巡检"}
                 </span>
