@@ -131,6 +131,22 @@ class CiWorkflowEvidenceAndCacheTests(unittest.TestCase):
         self.assertIn("key: rank-cache-${{ github.run_id }}", daily)
         self.assertIn("path: data/rank-cache", daily)
 
+    def test_psl_and_intel_drop_bare_shared_host_suffixes(self):
+        import psl
+
+        self.assertTrue(psl.is_bare_suffix("cloudns.org"))
+        self.assertTrue(psl.is_bare_suffix("pages.dev"))
+        self.assertFalse(psl.is_bare_suffix("ai.facai.cloudns.org"))
+        cleaned = psl.sanitize_intel({
+            "cloudns.org": {"root": "cloudns.org", "tranco_rank": 124236},
+            "ai.facai.cloudns.org": {"root": "facai.cloudns.org", "tranco_rank": 124236},
+        })
+        self.assertNotIn("cloudns.org", cleaned)
+        self.assertIn("ai.facai.cloudns.org", cleaned)
+        self.assertIsNone(cleaned["ai.facai.cloudns.org"]["tranco_rank"])
+        intel_src = (ROOT / "tools" / "intel.py").read_text(encoding="utf-8")
+        self.assertIn("psl.is_bare_suffix", intel_src)
+
 
 if __name__ == "__main__":
     unittest.main()

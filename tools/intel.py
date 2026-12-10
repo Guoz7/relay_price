@@ -722,7 +722,10 @@ def main() -> None:
             s = re.sub(r"^https?://", "", s).split("/", 1)[0].split(":", 1)[0]
             if "." in s:
                 seed_doms.append(s)
-    domains = sorted(set(raw_domains) | set(closed_doms) | set(seed_doms))
+    domains = sorted(
+        d for d in (set(raw_domains) | set(closed_doms) | set(seed_doms))
+        if not psl.is_bare_suffix(d)
+    )
     active_priority_set = set(raw_domains) | set(closed_doms)
     roots = {d: psl.registrable_root(d) for d in domains}
     shared = {d for d in domains if psl.shared_host_of(d)}

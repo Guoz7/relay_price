@@ -101,5 +101,15 @@ def sanitize_intel_entry(domain: Any, entry: dict[str, Any] | None) -> dict[str,
     return out
 
 
+def is_bare_suffix(domain: Any) -> bool:
+    """True when `domain` itself is a bare shared-host or multi-level public suffix (e.g. cloudns.org, pages.dev)."""
+    d = _norm(domain)
+    return bool(d) and (d in SHARED_HOST_SUFFIXES or d in MULTI_LEVEL_TLDS)
+
+
 def sanitize_intel(intel: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    return {d: sanitize_intel_entry(d, e) for d, e in (intel or {}).items()}
+    return {
+        d: sanitize_intel_entry(d, e)
+        for d, e in (intel or {}).items()
+        if not is_bare_suffix(d)
+    }
