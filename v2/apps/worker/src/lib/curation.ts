@@ -24,7 +24,6 @@ import {
 import type { Env } from "../env.js";
 import { loadLiveRateOverrides, resetRateOverrideCacheForTests, type LiveRateOverride } from "./rate-overrides.js";
 import { maskDomain } from "./shield.js";
-import { countHeartbeatSamples } from "./value.js";
 
 const INTERNAL_ORIGIN = "https://internal.local";
 const MAX_MODEL_EVIDENCE_CACHE = 128;
@@ -58,8 +57,6 @@ const VALID_RATE_FLAGS = new Set<RateFlag>([
   "LIKELY_TRUE_USD",
   "USD_FX_CONFLICT",
   "NULL_RATE",
-  "ANCHOR_INFERRED_73",
-  "NOTICE_EXPLICIT_RATE",
 ]);
 
 const VALID_TRIAL_GRADES = new Set<TrialGrade>([
@@ -106,8 +103,6 @@ export interface EvidenceStationRecord {
   statusPageUrl: string | null;
   enrichedAt: string | null;
   correctedTopupCny?: number | null;
-  /** Verbatim notice / top-up page evidence for the rate (optional tuple index 22, backward compatible). */
-  rateEvidence?: string | null;
   hasSchema2: boolean;
   // Schema 3 zero-open dossier extensions (indices 15..21)
   channelMask?: number;
@@ -235,10 +230,6 @@ export interface RowCurationResult {
   trialBadge: TrialBadge;
   modelVerif: ModelVerifSummary;
   activity24h: Activity24h;
-  /** Website answered recently (scrape success + heartbeat). NOT model-level evidence. */
-  siteReachableRecent: boolean;
-  /** Valid heartbeat samples behind `uptime30d` (from `hbStrip`). */
-  uptimeSamples: number | null;
   curationTier: CurationTier;
   curationReasons: string[];
   rawModelName: string | null;
@@ -445,8 +436,6 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     }
   }
   const groupSummary = decodeModelGroupOffers(val[21]);
-  // Optional trailing index 22 (rateEvidence). Legacy 22-length tuples simply do not have it.
-  const rateEvidence = val.length > 22 ? cleanString(val[22]) : null;
 
   return {
     minTopupCny,
@@ -467,7 +456,6 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     statusPageUrl,
     enrichedAt,
     correctedTopupCny,
-    rateEvidence,
     hasSchema2,
     channelMask,
     featureFlags,
@@ -763,7 +751,6 @@ function applyLiveOverrideToRecord(
     rateFlag: ov.grade === "L-A" ? "VERIFIED" : "MULTI_SOURCE",
     rateExtracted: ov.rateCny,
     correctedTopupCny: ov.rateCny,
-    rateEvidence: ov.note || `实时核实 ¥${ov.rateCny}=$1 (${ov.verifiedBy})`,
     trialGrade: nextTrialGrade,
     regFlags: base?.regFlags ?? 0,
     registrationEnabled: base?.registrationEnabled ?? null,
@@ -1096,222 +1083,23 @@ function evaluateModelVerif(
   };
 }
 
-/**
- * Website-level reachability: scrape success rate + live heartbeat tick. This says the SITE answered
- * recently. It is NOT proof that any particular model works and must never be shown as 24h usage activity.
- */
-export function evaluateSiteReachableRecent(
-  uptime30d: number | null | undefined,
-  hbStrip: string | null | undefined,
-  verifLevel: string | null | undefined,
-): boolean {
-  const vl = (verifLevel || "L0").trim();
-  return uptime30d != null && uptime30d >= 95 && hasRecentAliveTick(hbStrip) && vl !== "L2!";
-}
-
-/**
- * Honest 24h activity. `active` requires MODEL-level recent probe evidence (a passing verification of
- * THIS model that is not older than the activity TTL). Scrape success + heartbeat alone only prove the
- * website is reachable (see `evaluateSiteReachableRecent`) and yield `unknown`.
- */
 function evaluateActivity24h(
   modelVerif: ModelVerifSummary,
-  _uptime30d: number | null,
-  _hbStrip: string | null | undefined,
-  _verifLevel: string,
-  nowMs: number = Date.now(),
+  uptime30d: number | null,
+  hbStrip: string | null | undefined,
+  verifLevel: string,
 ): Activity24h {
   if (modelVerif.uptime24h === 0) {
     return "idle_24h";
   }
+  const vl = (verifLevel || "L0").trim();
   if (
-    modelVerif.level === "model_verified" &&
-    (modelVerif.uptime24h == null || modelVerif.uptime24h > 0) &&
-    !isTimestampExpired(modelVerif.verifiedAt, GATE4_ACTIVITY_TTL_HOURS, nowMs)
+    (modelVerif.level === "model_verified" && (modelVerif.uptime24h == null || modelVerif.uptime24h > 0)) ||
+    (uptime30d != null && uptime30d >= 95 && hasRecentAliveTick(hbStrip) && vl !== "L0" && vl !== "L2!")
   ) {
     return "active";
   }
   return "unknown";
-}
-
-/** Model-level vs station-level probe evidence derived from the (site x model) verification summary. */
-export interface ModelProbeEvidence {
-  /** A passing verification of THIS model exists (not a model=unknown ping). */
-  hasModelVerified: boolean;
-  /** THIS model produced a TTFT in a model-level probe. */
-  hasModelProbedTtft: boolean;
-  modelProbedTtftMs: number | null;
-  modelProbedTps: number | null;
-  modelProbeSource: string | null;
-  /** Station-level external latency (model=unknown ping). Never a model TTFT. */
-  externalStationLatencyMs: number | null;
-  externalProbeSource: string | null;
-}
-
-export function deriveModelProbeEvidence(modelVerif: ModelVerifSummary): ModelProbeEvidence {
-  const ttft = sanitizePositiveNumber(modelVerif.ttftMs);
-  const tps = sanitizePositiveNumber(modelVerif.tps);
-  const source = cleanString(modelVerif.sourceName);
-  if (modelVerif.level === "model_verified") {
-    return {
-      hasModelVerified: true,
-      hasModelProbedTtft: ttft != null,
-      modelProbedTtftMs: ttft,
-      modelProbedTps: tps,
-      modelProbeSource: source,
-      externalStationLatencyMs: null,
-      externalProbeSource: null,
-    };
-  }
-  return {
-    hasModelVerified: false,
-    hasModelProbedTtft: false,
-    modelProbedTtftMs: null,
-    modelProbedTps: null,
-    modelProbeSource: null,
-    externalStationLatencyMs: ttft,
-    externalProbeSource: ttft != null ? source : null,
-  };
-}
-
-/** Light-weight probe evidence for a (site x model) pair, usable before the full curation runs. */
-export function evaluateModelProbeEvidence(input: {
-  modelSlug: string;
-  canonical?: string | null;
-  verifLevel: string;
-  verifications?: readonly CurationVerifRecord[] | null;
-}): ModelProbeEvidence {
-  const slug = (input.modelSlug || "").trim();
-  const canonical = (input.canonical || slug).trim();
-  return deriveModelProbeEvidence(
-    evaluateModelVerif(slug, canonical, (input.verifLevel || "L0").trim(), input.verifications),
-  );
-}
-
-/** Number of valid heartbeat samples inside a heartbeat strip (placeholders are not samples). */
-const countHbSamples = countHeartbeatSamples;
-
-const ROUND4 = (n: number): number => Math.round(n * 10000) / 10000;
-
-export interface RateRangeFields {
-  rawUsdIn: number | null;
-  rawUsdOut: number | null;
-  cnyInRange: [number, number] | null;
-  cnyOutRange: [number, number] | null;
-}
-
-/**
- * Computes the honest price range for L-D rate flags directly from the already-stored CNY prices
- * (no tuple change needed):
- * - AMBIGUOUS_73 / SUSPECTED_DEFAULT_73: `lo = in / 7.3`, `hi = in`, `rawUsd = in / 7.3`
- * - USD_FX_CONFLICT: `lo = in`, `hi = in * (rateExtracted || 7.3)`, `rawUsd = in / (topupPrice || 1)`
- * Other flags return all-null (their price is single-valued).
- */
-export function computeRateRangeFields(input: {
-  rateFlag: RateFlag | null | undefined;
-  rateExtracted?: number | null;
-  topupPrice?: number | null;
-  inputCny?: number | null;
-  outputCny?: number | null;
-}): RateRangeFields {
-  const empty: RateRangeFields = { rawUsdIn: null, rawUsdOut: null, cnyInRange: null, cnyOutRange: null };
-  const flag = input.rateFlag;
-  const inCny = sanitizeNonNegNumber(input.inputCny);
-  const outCny = sanitizeNonNegNumber(input.outputCny);
-  if (flag === "AMBIGUOUS_73" || flag === "SUSPECTED_DEFAULT_73") {
-    return {
-      rawUsdIn: inCny != null ? ROUND4(inCny / 7.3) : null,
-      rawUsdOut: outCny != null ? ROUND4(outCny / 7.3) : null,
-      cnyInRange: inCny != null ? [ROUND4(inCny / 7.3), ROUND4(inCny)] : null,
-      cnyOutRange: outCny != null ? [ROUND4(outCny / 7.3), ROUND4(outCny)] : null,
-    };
-  }
-  if (flag === "USD_FX_CONFLICT") {
-    const worstFx = sanitizePositiveNumber(input.rateExtracted) ?? 7.3;
-    const topup = sanitizePositiveNumber(input.topupPrice) ?? 1;
-    return {
-      rawUsdIn: inCny != null ? ROUND4(inCny / topup) : null,
-      rawUsdOut: outCny != null ? ROUND4(outCny / topup) : null,
-      cnyInRange: inCny != null ? [ROUND4(inCny), ROUND4(inCny * worstFx)] : null,
-      cnyOutRange: outCny != null ? [ROUND4(outCny), ROUND4(outCny * worstFx)] : null,
-    };
-  }
-  return empty;
-}
-
-/**
- * Worst-case multiplier for pricing / ranking a row whose rate is in conflict: a `USD_FX_CONFLICT`
- * station priced at the optimistic ¥1 basis must be treated at `rateExtracted || 7.3`. Others: 1.
- */
-export function worstCaseFxMultiplier(
-  rateFlag: RateFlag | null | undefined,
-  rateExtracted?: number | null,
-): number {
-  if (rateFlag !== "USD_FX_CONFLICT") return 1;
-  return sanitizePositiveNumber(rateExtracted) ?? 7.3;
-}
-
-/** Price relative to the official API in "fold" (2.4 = 2.4 折). `null` for L-D rates / unknown baselines. */
-export function computeOfficialDiscountFold(
-  stationMonthlyCny: number | null | undefined,
-  officialMonthlyCny: number | null | undefined,
-  rateGrade: EvidenceGrade,
-): number | null {
-  if (rateGrade === "L-D") return null;
-  if (stationMonthlyCny == null || officialMonthlyCny == null) return null;
-  if (!Number.isFinite(stationMonthlyCny) || !Number.isFinite(officialMonthlyCny) || officialMonthlyCny <= 0) return null;
-  if (stationMonthlyCny < 0) return null;
-  return Math.round((stationMonthlyCny / officialMonthlyCny) * 100) / 10;
-}
-
-/** Flat table-truth fields spread into every public market row (snapshot + D1 paths share this). */
-export interface RowTruthExtras extends RateRangeFields {
-  siteReachableRecent: boolean;
-  rateEvidence: string | null;
-  rateExpired: boolean;
-  hasModelProbedTtft: boolean;
-  modelProbedTtftMs: number | null;
-  modelProbedTps: number | null;
-  modelProbeSource: string | null;
-  externalStationLatencyMs: number | null;
-  externalProbeSource: string | null;
-  uptimeSamples: number | null;
-  officialDiscountFold: number | null;
-}
-
-export function buildRowTruthExtras(
-  curation: Pick<RowCurationResult, "passport" | "modelVerif" | "siteReachableRecent" | "uptimeSamples">,
-  money: {
-    inputCny: number | null;
-    outputCny: number | null;
-    monthlyCny: number | null;
-    topupPrice: number | null;
-    officialMonthlyCny: number | null;
-  },
-): RowTruthExtras {
-  const passport = curation.passport;
-  const probe = deriveModelProbeEvidence(curation.modelVerif);
-  const ranges = computeRateRangeFields({
-    rateFlag: passport.rateFlag,
-    rateExtracted: passport.rateExtracted ?? null,
-    topupPrice: money.topupPrice,
-    inputCny: money.inputCny,
-    outputCny: money.outputCny,
-  });
-  return {
-    ...ranges,
-    siteReachableRecent: curation.siteReachableRecent,
-    rateEvidence: passport.rateEvidence ?? null,
-    rateExpired: passport.rateExpired ?? false,
-    hasModelProbedTtft: probe.hasModelProbedTtft,
-    modelProbedTtftMs: probe.modelProbedTtftMs,
-    modelProbedTps: probe.modelProbedTps,
-    modelProbeSource: probe.modelProbeSource,
-    externalStationLatencyMs: probe.externalStationLatencyMs,
-    externalProbeSource: probe.externalProbeSource,
-    uptimeSamples: curation.uptimeSamples,
-    officialDiscountFold: computeOfficialDiscountFold(money.monthlyCny, money.officialMonthlyCny, passport.rateGrade),
-  };
 }
 
 function buildTrialDetail(
@@ -1328,169 +1116,6 @@ function buildTrialDetail(
   if (payMethods.length > 0) parts.push(`支付: ${payMethods.slice(0, 4).join("/")}`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
-
-/** Result of the Gate-3 (exchange rate truth) evaluation, shared by the passport and the value score. */
-export interface RateEvidenceEval {
-  rateFlag: RateFlag;
-  rateExtracted: number | null;
-  rateGrade: EvidenceGrade;
-  gate3: GateStatusItem;
-  /** True when an L-A/L-B verification outlived its TTL (grade is kept, never dropped to L-D). */
-  rateExpired: boolean;
-  /** Verbatim notice / top-up page evidence for the rate (tuple index 22), when present. */
-  rateEvidence: string | null;
-}
-
-/**
- * Pure Gate-3 evaluator: derives `(rateFlag, rateGrade)` from decoded station evidence and the
- * interface-reported top-up price.
- *
- * TTL rule (table-truth): an expired L-A degrades to L-B and an expired L-B stays L-B, both with
- * `expired: true`. A human/dual-source verified rate is NEVER mixed with a totally unknown L-D.
- */
-export function evaluateRateEvidence(input: {
-  ev?: EvidenceStationRecord | null;
-  topupPrice?: number | null;
-  fetchedAt?: string | null;
-  nowMs?: number;
-}): RateEvidenceEval {
-  const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
-  const ev = input.ev ?? null;
-  const topupPrice = sanitizeFiniteNumber(input.topupPrice);
-  const fetchedAt = cleanString(input.fetchedAt) ?? cleanString(ev?.fetchedAt);
-  const rateEvidence = cleanString(ev?.rateEvidence);
-
-  let rateFlag: RateFlag;
-  let rateExtracted: number | null;
-  if (ev?.rateFlag != null) {
-    rateFlag = ev.rateFlag;
-    rateExtracted = ev.rateExtracted ?? (topupPrice != null && topupPrice > 0 ? topupPrice : null);
-  } else {
-    if (topupPrice == null) {
-      rateFlag = "NULL_RATE";
-      rateExtracted = null;
-    } else if (Math.abs(topupPrice - 7.3) < 0.05) {
-      rateFlag = "AMBIGUOUS_73";
-      rateExtracted = topupPrice;
-    } else {
-      rateFlag = "CLAIMED";
-      rateExtracted = topupPrice;
-    }
-  }
-
-  const rateProbedAt = ev?.enrichedAt ?? fetchedAt;
-  const baseDetail = rateExtracted != null ? `标称充值系数: ${rateExtracted}` : null;
-  const rateDetail = rateEvidence ? (baseDetail ? `${baseDetail} · 依据: ${rateEvidence}` : `依据: ${rateEvidence}`) : baseDetail;
-  const mk = (
-    grade: EvidenceGrade,
-    status: GateStatusItem["status"],
-    summary: string,
-    ttlHours: number,
-    expired: boolean,
-    detail: string | null = rateDetail,
-  ): GateStatusItem => ({
-    gate: 3,
-    key: "rate",
-    label: "汇率",
-    grade,
-    status,
-    summary,
-    detail,
-    probedAt: rateProbedAt,
-    ttlHours,
-    expired,
-  });
-
-  let rateGrade: EvidenceGrade;
-  let gate3: GateStatusItem;
-
-  if (rateFlag === "VERIFIED") {
-    const g3Expired = isTimestampExpired(rateProbedAt, GATE3_VERIFIED_TTL_HOURS, nowMs);
-    // Expired L-A keeps a verified footprint: degrade to L-B + expired (never to L-D).
-    rateGrade = g3Expired ? "L-B" : "L-A";
-    gate3 = mk(
-      rateGrade,
-      g3Expired ? "warn" : "pass",
-      g3Expired ? "充值系数核实已过72h保鲜期，待复验（保留 L-B，非未知）" : "充值系数已核实",
-      GATE3_VERIFIED_TTL_HOURS,
-      g3Expired,
-    );
-  } else if (rateFlag === "MULTI_SOURCE") {
-    const g3Expired = isTimestampExpired(rateProbedAt, GATE3_MULTI_SOURCE_TTL_HOURS, nowMs);
-    rateGrade = "L-B"; // expired L-B stays L-B (+ expired flag)
-    gate3 = mk(
-      rateGrade,
-      g3Expired ? "warn" : "pass",
-      g3Expired ? "多源汇率确认已过48h保鲜期，待复验（保留 L-B，非未知）" : "公告/页面交叉确认汇率",
-      GATE3_MULTI_SOURCE_TTL_HOURS,
-      g3Expired,
-    );
-  } else if (rateFlag === "NOTICE_EXPLICIT_RATE") {
-    // Explicit notice / top-up page rate. L-B only when the interface-reported rate corroborates it.
-    const corroborated =
-      rateExtracted != null &&
-      topupPrice != null &&
-      topupPrice > 0 &&
-      Math.abs(topupPrice - rateExtracted) / rateExtracted <= 0.05;
-    if (corroborated) {
-      const g3Expired = isTimestampExpired(rateProbedAt, GATE3_MULTI_SOURCE_TTL_HOURS, nowMs);
-      rateGrade = "L-B";
-      gate3 = mk(
-        rateGrade,
-        g3Expired ? "warn" : "pass",
-        g3Expired ? "公告明文汇率与接口一致，已过48h保鲜期待复验（保留 L-B）" : "公告/充值页明文汇率，且与接口自报一致",
-        GATE3_MULTI_SOURCE_TTL_HOURS,
-        g3Expired,
-      );
-    } else {
-      rateGrade = "L-C";
-      gate3 = mk(
-        rateGrade,
-        "warn",
-        "公告/充值页明文汇率（无接口或第二来源印证）",
-        GATE3_MULTI_SOURCE_TTL_HOURS,
-        false,
-      );
-    }
-  } else if (rateFlag === "ANCHOR_INFERRED_73") {
-    // Never L-B: anchor inference is a probabilistic reading, not a second independent source.
-    rateGrade = "L-C";
-    gate3 = mk(
-      rateGrade,
-      "warn",
-      "锚定推断为美元 7.3（非站点明文，未实扣核实）",
-      GATE3_MULTI_SOURCE_TTL_HOURS,
-      false,
-    );
-  } else if (rateFlag === "USD_FX_CONFLICT") {
-    rateGrade = "L-D";
-    gate3 = mk(
-      "L-D",
-      "fail",
-      rateExtracted != null
-        ? `标美元/汇率冲突（接口 price=1 但美元汇率 ¥${rateExtracted}），疑似按美元实汇充值，拒绝按 ¥1 误导折算`
-        : "标美元/汇率冲突，疑似按美元实汇充值，拒绝按 ¥1 误导折算",
-      GATE3_MULTI_SOURCE_TTL_HOURS,
-      false,
-    );
-  } else if (rateFlag === "SUSPECTED_DEFAULT_73") {
-    rateGrade = "L-D";
-    gate3 = mk("L-D", "fail", "疑似出厂默认 7.3（1:1站忘改），拒绝误导折算", GATE3_MULTI_SOURCE_TTL_HOURS, false);
-  } else if (rateFlag === "NULL_RATE") {
-    rateGrade = "L-D";
-    gate3 = mk("L-D", "fail", "充值系数未知，无法折算人民币", GATE3_MULTI_SOURCE_TTL_HOURS, false, rateEvidence ? `依据: ${rateEvidence}` : null);
-  } else if (rateFlag === "AMBIGUOUS_73") {
-    rateGrade = "L-D";
-    gate3 = mk("L-D", "warn", "7.3 汇率存疑，待差分核实", GATE3_MULTI_SOURCE_TTL_HOURS, false);
-  } else {
-    // CLAIMED or LIKELY_TRUE_USD
-    rateGrade = "L-C";
-    gate3 = mk("L-C", "warn", "接口自报汇率，未实扣核实", GATE3_MULTI_SOURCE_TTL_HOURS, false);
-  }
-
-  return { rateFlag, rateExtracted, rateGrade, gate3, rateExpired: gate3.expired, rateEvidence };
-}
-
 
 /**
  * Pure, strictly neutral 7-Gate Passport evaluator with 4-level Evidence Grades (L-A/L-B/L-C/L-D)
@@ -1523,7 +1148,7 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
     );
 
   const activity24h: Activity24h =
-    input.activity24h ?? evaluateActivity24h(modelVerif, uptime30d, input.hbStrip, vl, nowMs);
+    input.activity24h ?? evaluateActivity24h(modelVerif, uptime30d, input.hbStrip, vl);
 
   // -------------------------------------------------------------------------
   // Gate 1: Window / Iframe Pre-flight Policy (TTL 168h / 7d)
@@ -1736,8 +1361,134 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
   // -------------------------------------------------------------------------
   // Gate 3: Exchange Rate & Top-up Multiplier Truth (TTL 72h L-A / 48h L-B)
   // -------------------------------------------------------------------------
-  const rateEval = evaluateRateEvidence({ ev, topupPrice, fetchedAt, nowMs });
-  const { rateFlag, rateExtracted, rateGrade, gate3 } = rateEval;
+  let rateFlag: RateFlag;
+  let rateExtracted: number | null;
+  if (ev?.rateFlag != null) {
+    rateFlag = ev.rateFlag;
+    rateExtracted = ev.rateExtracted ?? (topupPrice != null && topupPrice > 0 ? topupPrice : null);
+  } else {
+    if (topupPrice == null) {
+      rateFlag = "NULL_RATE";
+      rateExtracted = null;
+    } else if (Math.abs(topupPrice - 7.3) < 0.05) {
+      rateFlag = "AMBIGUOUS_73";
+      rateExtracted = topupPrice;
+    } else {
+      rateFlag = "CLAIMED";
+      rateExtracted = topupPrice;
+    }
+  }
+
+  const rateProbedAt = ev?.enrichedAt ?? fetchedAt;
+  const rateDetail = rateExtracted != null ? `标称充值系数: ${rateExtracted}` : null;
+  let rateGrade: EvidenceGrade;
+  let gate3: GateStatusItem;
+
+  if (rateFlag === "VERIFIED") {
+    const g3Expired = isTimestampExpired(rateProbedAt, GATE3_VERIFIED_TTL_HOURS, nowMs);
+    rateGrade = g3Expired ? "L-D" : "L-A";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: rateGrade,
+      status: g3Expired ? "warn" : "pass",
+      summary: g3Expired ? "充值系数核实已过72h保鲜期，待复验" : "充值系数已核实",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_VERIFIED_TTL_HOURS,
+      expired: g3Expired,
+    };
+  } else if (rateFlag === "MULTI_SOURCE") {
+    const g3Expired = isTimestampExpired(rateProbedAt, GATE3_MULTI_SOURCE_TTL_HOURS, nowMs);
+    rateGrade = g3Expired ? "L-D" : "L-B";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: rateGrade,
+      status: g3Expired ? "warn" : "pass",
+      summary: g3Expired ? "多源汇率确认已过48h保鲜期，待复验" : "公告/页面交叉确认汇率",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: g3Expired,
+    };
+  } else if (rateFlag === "USD_FX_CONFLICT") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "fail",
+      summary:
+        rateExtracted != null
+          ? `标美元/汇率冲突（接口 price=1 但美元汇率 ¥${rateExtracted}），疑似按美元实汇充值，拒绝按 ¥1 误导折算`
+          : "标美元/汇率冲突，疑似按美元实汇充值，拒绝按 ¥1 误导折算",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else if (rateFlag === "SUSPECTED_DEFAULT_73") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "fail",
+      summary: "疑似出厂默认 7.3（1:1站忘改），拒绝误导折算",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else if (rateFlag === "NULL_RATE") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "fail",
+      summary: "充值系数未知，无法折算人民币",
+      detail: null,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else if (rateFlag === "AMBIGUOUS_73") {
+    rateGrade = "L-D";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-D",
+      status: "warn",
+      summary: "7.3 汇率存疑，待差分核实",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  } else {
+    // CLAIMED or LIKELY_TRUE_USD
+    rateGrade = "L-C";
+    gate3 = {
+      gate: 3,
+      key: "rate",
+      label: "汇率",
+      grade: "L-C",
+      status: "warn",
+      summary: "接口自报汇率，未实扣核实",
+      detail: rateDetail,
+      probedAt: rateProbedAt,
+      ttlHours: GATE3_MULTI_SOURCE_TTL_HOURS,
+      expired: false,
+    };
+  }
 
   // -------------------------------------------------------------------------
   // Gate 4: 24h Activity & Status Page Observability (TTL 48h)
@@ -2173,8 +1924,6 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
     rateGrade,
     rateFlag,
     rateExtracted,
-    rateEvidence: rateEval.rateEvidence,
-    rateExpired: rateEval.rateExpired,
     supportGrade,
     supportSummary,
     trialGrade,
@@ -2269,10 +2018,7 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   }
 
   // 3. Honest 24h activity status (never fabricate "active" for L0 scrape-only rows)
-  const activity24h = evaluateActivity24h(modelVerif, uptime30d, input.hbStrip, vl, input.nowMs);
-  const siteReachableRecent = evaluateSiteReachableRecent(uptime30d, input.hbStrip, vl);
-  const hbSampleCount = countHbSamples(input.hbStrip);
-  const uptimeSamples = hbSampleCount > 0 ? hbSampleCount : null;
+  const activity24h = evaluateActivity24h(modelVerif, uptime30d, input.hbStrip, vl);
 
   // 4. Raw model name, alias mismatch, default group availability, protocols, fetchedAt
   const rawModelName = cleanString(input.rawModelName);
@@ -2356,8 +2102,6 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
       trialBadge,
       modelVerif,
       activity24h,
-      siteReachableRecent,
-      uptimeSamples,
       curationTier: "tier3_caution",
       curationReasons: cautionReasons,
       rawModelName,
@@ -2375,8 +2119,7 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   const passesUptimeGate = (uptime30d ?? 0) >= 95;
   const passesTopupGate = minTopupCny == null || minTopupCny <= 10 || input.hasFree;
   const passesNonFreeGate = input.priceZone !== "free";
-  // L-D never qualifies; an expired (stale) L-A/L-B rate keeps its grade but needs re-verification before tier1.
-  const passesRateGate = !hasRateInput || (passport.rateGrade !== "L-D" && !passport.rateExpired);
+  const passesRateGate = !hasRateInput || passport.rateGrade !== "L-D";
 
   if (passesVerificationGate && passesUptimeGate && passesTopupGate && passesNonFreeGate && passesRateGate) {
     const verifiedReasons: string[] = [];
@@ -2402,8 +2145,6 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
       trialBadge,
       modelVerif,
       activity24h,
-      siteReachableRecent,
-      uptimeSamples,
       curationTier: "tier1_verified",
       curationReasons: verifiedReasons,
       rawModelName,
@@ -2425,11 +2166,7 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
     }
   }
   if (!passesRateGate) {
-    indexedReasons.push(
-      passport.rateGrade === "L-D"
-        ? "充值汇率未核实（L-D），暂不纳入严选池"
-        : `充值汇率核实已过保鲜期（保留 ${passport.rateGrade}，待复验），暂不纳入严选池`,
-    );
+    indexedReasons.push("充值汇率未核实（L-D），暂不纳入严选池");
   }
   if (activity24h === "unknown") {
     indexedReasons.push("近 24h 调用活跃度未验证");
@@ -2455,8 +2192,6 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
     trialBadge,
     modelVerif,
     activity24h,
-    siteReachableRecent,
-    uptimeSamples,
     curationTier: "tier2_indexed",
     curationReasons: indexedReasons,
     rawModelName,
