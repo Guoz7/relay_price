@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T19:30:33+00:00",
+  "generated_at": "2026-12-11T09:34:41+00:00",
   "passed": true,
   "resnap_domains": [
     "1xm.ai",
@@ -11,7 +11,6 @@
     "91code.pro",
     "992236.xyz",
     "aicanapi.com",
-    "aicod.uk",
     "aicodemirror.com",
     "aicoding.sh",
     "aifast.site",
@@ -33,6 +32,7 @@
     "api.uglycat.cc",
     "api.v3.cm",
     "api.vectorengine.ai",
+    "api.whatai.cc",
     "api.yisama.asia",
     "api.yomiapi.com",
     "apimart.ai",
@@ -92,12 +92,6 @@
       "verdict": "downgraded",
       "source": "tokenscanai",
       "summary": "TokenAPI Scan 自动化巡检：通过率 15.7%（668 次样本，平均延迟 11176ms，🏆 高可信度）"
-    },
-    {
-      "domain": "aicod.uk",
-      "verdict": "downgraded",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 27.6s · 50 tok/s · 7d 智商 0/7 · 真缓存命中 0%"
     },
     {
       "domain": "aicodemirror.com",
@@ -187,7 +181,7 @@
       "domain": "api.owlai.tech",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段，均延迟 628ms）"
+      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段，均延迟 690ms）"
     },
     {
       "domain": "api.skyapi.asia",
@@ -224,6 +218,12 @@
       "verdict": "downgraded",
       "source": "tokenscanai",
       "summary": "TokenAPI Scan 自动化巡检：通过率 22.2%（670 次样本，平均延迟 8358ms，🏆 高可信度）"
+    },
+    {
+      "domain": "api.whatai.cc",
+      "verdict": "downgraded",
+      "source": "tokenscanai",
+      "summary": "TokenAPI Scan 自动化巡检：通过率 39.7%（682 次样本，平均延迟 1440ms，🏆 高可信度）"
     },
     {
       "domain": "api.yisama.asia",
@@ -334,12 +334,6 @@
       "summary": "RelayPulse 真Token拨测（claude-haiku-5-5）：24h 可用率 0.0%（1 时段，均延迟 1429ms）"
     },
     {
-      "domain": "directapi.cn",
-      "verdict": "downgraded",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 16.0s · 50 tok/s · 7d 智商 2/4 · 真缓存命中 97%"
-    },
-    {
       "domain": "duckcoding.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
@@ -362,12 +356,6 @@
       "verdict": "downgraded",
       "source": "tokenscanai",
       "summary": "TokenAPI Scan 自动化巡检：通过率 22.6%（663 次样本，平均延迟 6596ms，🏆 高可信度）"
-    },
-    {
-      "domain": "flyrouter.ai",
-      "verdict": "fake",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 90.0% · 首字 13.4s · 52 tok/s · 7d 智商 6/7 · 真缓存命中 70%"
     },
     {
       "domain": "foxcode.rjj.cc",
@@ -454,18 +442,6 @@
       "summary": "TokenAPI Scan 自动化巡检：通过率 30.5%（660 次样本，平均延迟 3525ms，🏆 高可信度）"
     },
     {
-      "domain": "layso.ai",
-      "verdict": "downgraded",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 85.7% · 首字 7.5s · 228 tok/s · 7d 智商 0/4 · 真缓存命中 42%"
-    },
-    {
-      "domain": "lingqu.io",
-      "verdict": "downgraded",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 1.4s · 109 tok/s · 7d 智商 2/6 · 真缓存命中 94%"
-    },
-    {
       "domain": "maplerouter.net",
       "verdict": "downgraded",
       "source": "aiapipk",
@@ -484,6 +460,12 @@
       "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（1 时段，均延迟 509ms）"
     },
     {
+      "domain": "myapi-ai.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 2.8s · 69 tok/s · 7d 智商 1/1 · 真缓存命中 80%"
+    },
+    {
       "domain": "n1n.ai",
       "verdict": "downgraded",
       "source": "tokenscanai",
@@ -500,12 +482,6 @@
       "verdict": "downgraded",
       "source": "aiapipk",
       "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-fast-abliterated）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 4.2s · 162 tok/s · 7d 智商 2/7 · 真缓存命中 0%"
-    },
-    {
-      "domain": "nodexi.dev",
-      "verdict": "downgraded",
-      "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 32.0%（24 时段，均延迟 10232ms）"
     },
     {
       "domain": "one-api.bltcy.top",
@@ -542,12 +518,6 @@
       "verdict": "downgraded",
       "source": "tokenscanai",
       "summary": "TokenAPI Scan 自动化巡检：通过率 21.5%（670 次样本，平均延迟 2276ms，🏆 高可信度）"
-    },
-    {
-      "domain": "qfgapi.com",
-      "verdict": "downgraded",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash-1017）：疑似降智/缩水 · 24h 可用率 83.3% · 首字 5.0s · 249 tok/s · 7d 智商 0/2 · 真缓存命中 96%"
     },
     {
       "domain": "qwen-3.8-max",
@@ -619,13 +589,7 @@
       "domain": "weipangai.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 16 次） · 24h 可用率 100.0% · 首字 5.3s · 111 tok/s · 7d 智商 0/5 · 真缓存命中 61%"
-    },
-    {
-      "domain": "windsky.cc",
-      "verdict": "downgraded",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：疑似降智/缩水 · 24h 可用率 93.3% · 首字 3.0s · 116 tok/s · 7d 智商 1/3 · 真缓存命中 65%"
+      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 8 次） · 24h 可用率 100.0% · 首字 4.1s · 110 tok/s · 真缓存命中 77%"
     },
     {
       "domain": "wowaiai.com",

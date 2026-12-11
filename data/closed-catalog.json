@@ -198,9 +198,13 @@
    "system": "sub2api"
   },
   "1003gou.sbs": {
-   "collected_at": "2026-12-04T05:38:08+00:00",
+   "collected_at": "2026-12-11T09:16:40+00:00",
    "domain": "1003gou.sbs",
-   "families": [],
+   "families": [
+    "openai",
+    "gemini",
+    "claude"
+   ],
    "groups": [
     {
      "name": "GPT Plus号池不降智",
@@ -223,14 +227,14 @@
      "ratio": 0.12
     },
     {
-     "name": "[高速线路】GPT Pro 稳定不降智",
+     "name": "[高速线路】GPT 纯血 Pro 不降智",
      "platform": "openai",
      "ratio": 0.18
     },
     {
      "name": "GPT-Ultrafast [免费8倍速】不降智 -严禁蒸馏破甲",
      "platform": "openai",
-     "ratio": 0.19
+     "ratio": 0.18
     },
     {
      "name": "[企业级稳定】[官Key】GPT超稳不降智",
@@ -253,24 +257,34 @@
      "ratio": 0.45
     },
     {
+     "name": "DeepSeek 官key 无甲",
+     "platform": "deepseek",
+     "ratio": 1.2
+    },
+    {
      "name": "az gpt 文本",
      "platform": "openai",
      "ratio": 1.5
     },
     {
-     "name": "Vertex  Gemini 官key",
+     "name": "Gemini Ultra--gemini-4-neon/hydrogen",
+     "platform": "gemini",
+     "ratio": 0.68
+    },
+    {
+     "name": "Vertex  Gemini 官混",
      "platform": "gemini",
      "ratio": 2.6
     },
     {
-     "name": "Gemini as 官转",
+     "name": "Gemini VT",
      "platform": "gemini",
-     "ratio": 2.6
+     "ratio": 2.75
     },
     {
-     "name": "AI Studio/Vertex混合官转",
+     "name": "Gemini as",
      "platform": "gemini",
-     "ratio": 2.8
+     "ratio": 2.75
     },
     {
      "name": "[极速响应】Claide  Kiro 特惠限时",
@@ -293,19 +307,29 @@
      "ratio": 1.0
     },
     {
-     "name": "ccmax 稳定现签0注入",
+     "name": "ccmax 0注入 现签 可蒸馏 特惠",
      "platform": "anthropic",
-     "ratio": 1.9
+     "ratio": 1.5
+    },
+    {
+     "name": "Claude Max企业级 0注入 现签 全穿透--特惠",
+     "platform": "anthropic",
+     "ratio": 1.88
     },
     {
      "name": "[高速线路】CCMax 0注入 稳定现签 全穿透溯源",
      "platform": "anthropic",
-     "ratio": 2.18
+     "ratio": 2.3
     },
     {
-     "name": "Claude MAX|企业级|现签O注入|蒸馏组",
+     "name": "Claude Max企业级 0注入现签-蒸馏专用--特惠",
      "platform": "anthropic",
-     "ratio": 2.6
+     "ratio": 2.3
+    },
+    {
+     "name": "CCmax 0注入 全思维链 全穿透 现签 可蒸馏",
+     "platform": "anthropic",
+     "ratio": 2.4
     },
     {
      "name": "awsb可蒸馏分组【无f系列】",
@@ -313,18 +337,199 @@
      "ratio": 2.8
     },
     {
-     "name": "awsb可蒸馏【有f系列】",
+     "name": "awsb可蒸馏分组可[有f 2系列】",
      "platform": "anthropic",
      "ratio": 3.0
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_sub2api_v1_models",
+   "model_count": 199,
+   "models": [
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-mythos-5",
+    "claude-mythos-5-1",
+    "claude-mythos-5-2",
+    "claude-mythos-preview",
+    "claude-opus-4-5",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-6",
+    "claude-opus-4-6-20260205",
+    "claude-opus-4-6-thinking",
+    "claude-opus-4-7",
+    "claude-opus-4-7-20260416",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "codex-auto-review",
+    "Gemini",
+    "gemini-3.1-flash-live-preview",
+    "gemini-3.5-live-translate-preview",
+    "gemini-3.8-live",
+    "gemini-3.8-live-extended-thinking",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-live",
+    "gemini-4-neon",
+    "gemini-decision-1",
+    "gemini-exp-1206",
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-gemma-2-27b-it",
+    "gemini-gemma-2-9b-it",
+    "gemini-omni-1.1-flash",
+    "gemini-omni-1.2-flash",
+    "gemini-pro-latest",
+    "gemini-robotics-er-2-streaming-preview",
+    "gpt-3.5-turbo",
+    "gpt-3.5-turbo-0125",
+    "gpt-3.5-turbo-1106",
+    "gpt-3.5-turbo-16k",
+    "gpt-4",
+    "gpt-4-0613",
+    "gpt-4-1106-preview",
+    "gpt-4-turbo",
+    "gpt-4-turbo-2024-04-09",
+    "gpt-4.1",
+    "gpt-4.1-2025-04-14",
+    "gpt-4.1-mini",
+    "gpt-4.1-mini-2025-04-14",
+    "gpt-4.1-nano",
+    "gpt-4.1-nano-2025-04-14",
+    "gpt-4o",
+    "gpt-4o-2024-05-13",
+    "gpt-4o-2024-08-06",
+    "gpt-4o-2024-11-20",
+    "gpt-4o-mini",
+    "gpt-4o-mini-2024-07-18",
+    "gpt-4o-mini-search-preview",
+    "gpt-4o-mini-search-preview-2025-03-11",
+    "gpt-4o-search-preview",
+    "gpt-4o-search-preview-2025-03-11",
+    "gpt-5",
+    "gpt-5-2025-08-07",
+    "gpt-5-chat",
+    "gpt-5-chat-latest",
+    "gpt-5-codex",
+    "gpt-5-mini",
+    "gpt-5-mini-2025-08-07",
+    "gpt-5-nano",
+    "gpt-5-nano-2025-08-07",
+    "gpt-5-pro",
+    "gpt-5-pro-2025-10-06",
+    "gpt-5-search-api",
+    "gpt-5-search-api-2025-10-14",
+    "gpt-5.1",
+    "gpt-5.1-2025-11-13",
+    "gpt-5.1-chat-latest",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-max",
+    "gpt-5.1-codex-mini",
+    "gpt-5.2",
+    "gpt-5.2-2025-12-11",
+    "gpt-5.2-chat-latest",
+    "gpt-5.2-codex",
+    "gpt-5.2-pro",
+    "gpt-5.2-pro-2025-12-11",
+    "gpt-5.3-chat-latest",
+    "gpt-5.3-codex",
+    "gpt-5.3-codex-spark",
+    "gpt-5.4",
+    "gpt-5.4-2026-03-05",
+    "gpt-5.4-mini",
+    "gpt-5.4-mini-2026-03-17",
+    "gpt-5.4-nano",
+    "gpt-5.4-nano-2026-03-17",
+    "gpt-5.4-pro",
+    "gpt-5.4-pro-2026-03-05",
+    "gpt-5.5",
+    "gpt-5.5-2026-04-23",
+    "gpt-5.5-cyber",
+    "gpt-5.5-cyber-preview",
+    "gpt-5.5-pro",
+    "gpt-5.5-pro-2026-04-23",
+    "gpt-5.6",
+    "gpt-5.6-cyber",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-astra",
+    "gpt-6-astra-healthcare",
+    "gpt-6-astra-law",
+    "gpt-6-cyber",
+    "gpt-6-luna",
+    "gpt-6-rosalind",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-sol-healthcare",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-astra-healthcare",
+    "gpt-6.2-astra-law",
+    "gpt-6.2-sol",
+    "gpt-6.2-sol-healthcare",
+    "gpt-daybreak-blue-latest",
+    "gpt-daybreak-red-latest",
+    "gpt-rosalind-discovery",
+    "gpt-rosalind-research",
+    "o1-2024-12-17",
+    "o1-pro",
+    "o1-pro-2025-03-19",
+    "o3",
+    "o3-2025-04-16",
+    "o3-deep-research",
+    "o3-deep-research-2025-06-26",
+    "o3-mini",
+    "o3-mini-2025-01-31",
+    "o3-pro",
+    "o3-pro-2025-06-10",
+    "o4-mini",
+    "o4-mini-2025-04-16",
+    "o4-mini-deep-research",
+    "o4-mini-deep-research-2025-06-26",
+    "gemini-2.5-flash-native-audio-latest",
+    "gemini-2.5-flash-native-audio-preview-09-2025",
+    "gemini-2.5-flash-native-audio-preview-12-2025",
+    "gemini-2.5-flash-preview-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-3.5-transcribe",
+    "gemini-3.5-transcribe-live",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts",
+    "gpt-4o-audio-preview-2024-12-17",
+    "gpt-4o-audio-preview-2025-06-03",
+    "gpt-4o-mini-audio-preview-2024-12-17",
+    "gpt-4o-mini-realtime-preview-2024-12-17",
+    "gpt-4o-mini-transcribe",
+    "gpt-4o-mini-transcribe-2025-03-20",
+    "gpt-4o-mini-transcribe-2025-12-15",
+    "gpt-4o-mini-tts",
+    "gpt-4o-mini-tts-2025-03-20",
+    "gpt-4o-mini-tts-2025-12-15",
+    "gpt-4o-transcribe",
+    "gpt-4o-transcribe-diarize",
+    "gpt-audio",
+    "gpt-audio-1.5",
+    "gpt-audio-2025-08-28",
+    "gpt-audio-mini",
+    "gpt-audio-mini-2025-10-06",
+    "gpt-audio-mini-2025-12-15",
+    "gpt-image-1"
+   ],
+   "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "1024token.club": {
-   "collected_at": "2026-12-04T08:53:59+00:00",
+   "collected_at": "2026-12-11T09:16:25+00:00",
    "domain": "1024token.club",
    "families": [],
    "groups": [
@@ -360,7 +565,7 @@
    "system": "sub2api"
   },
   "118.ink": {
-   "collected_at": "2026-12-04T08:54:03+00:00",
+   "collected_at": "2026-12-11T09:16:37+00:00",
    "domain": "118.ink",
    "families": [],
    "groups": [
@@ -396,7 +601,7 @@
    "system": "sub2api"
   },
   "1188soft.com": {
-   "collected_at": "2026-12-04T08:54:03+00:00",
+   "collected_at": "2026-12-11T09:16:32+00:00",
    "domain": "1188soft.com",
    "families": [],
    "groups": [
@@ -452,7 +657,7 @@
    "system": "sub2api"
   },
   "1982video.cn": {
-   "collected_at": "2026-12-04T08:54:05+00:00",
+   "collected_at": "2026-12-11T09:16:39+00:00",
    "domain": "1982video.cn",
    "families": [],
    "groups": [
@@ -479,7 +684,7 @@
     {
      "name": "Gemini",
      "platform": "gemini",
-     "ratio": 0.55
+     "ratio": 0.6
     },
     {
      "name": "krio福利组",
@@ -661,21 +866,22 @@
    "system": "sub2api"
   },
   "23423423432.space": {
-   "collected_at": "2026-12-04T08:53:46+00:00",
+   "collected_at": "2026-12-11T09:16:33+00:00",
    "domain": "23423423432.space",
    "families": [
     "claude"
    ],
    "groups": [
     {
-     "models_count": 2,
-     "name": "awms渠道cc",
+     "models_count": 3,
+     "name": "Opus5.5高缓存高智商-1元10刀分组",
      "platform": "anthropic",
-     "ratio": 1.0
+     "ratio": 0.1
     }
    ],
-   "model_count": 2,
+   "model_count": 3,
    "models": [
+    "claude-haiku-5-5",
     "claude-opus-5-5",
     "claude-sonnet-5-5"
    ],
@@ -729,9 +935,12 @@
    "system": "sub2api"
   },
   "2dou.net": {
-   "collected_at": "2026-12-04T05:38:35+00:00",
+   "collected_at": "2026-12-11T09:17:20+00:00",
    "domain": "2dou.net",
-   "families": [],
+   "families": [
+    "glm",
+    "deepseek"
+   ],
    "groups": [
     {
      "name": "chagpt-优惠分组",
@@ -789,13 +998,19 @@
      "ratio": 0.05
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_sub2api_v1_models",
+   "model_count": 5,
+   "models": [
+    "deepseek",
+    "deepseek-v4.1-flash",
+    "glm",
+    "glm-5.3",
+    "glm-5.3-flash"
+   ],
+   "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "3698520.xyz": {
-   "collected_at": "2026-12-04T08:54:17+00:00",
+   "collected_at": "2026-12-11T09:17:12+00:00",
    "domain": "3698520.xyz",
    "families": [],
    "groups": [
@@ -974,7 +1189,7 @@
    "system": "sub2api"
   },
   "66hxhx.xyz": {
-   "collected_at": "2026-12-04T08:54:02+00:00",
+   "collected_at": "2026-12-11T09:16:25+00:00",
    "domain": "66hxhx.xyz",
    "families": [],
    "groups": [
@@ -1001,7 +1216,7 @@
     {
      "name": "Claude Code Max 号池",
      "platform": "anthropic",
-     "ratio": 0.9
+     "ratio": 1.2
     },
     {
      "name": "Grok 号池openai 协议",
@@ -1061,7 +1276,7 @@
     {
      "name": "Gemini 号池",
      "platform": "openai",
-     "ratio": 0.3
+     "ratio": 0.4
     }
    ],
    "model_count": 0,
@@ -1268,7 +1483,7 @@
    "system": "sub2api"
   },
   "772774.xyz": {
-   "collected_at": "2026-12-04T08:30:28+00:00",
+   "collected_at": "2026-12-11T09:18:00+00:00",
    "domain": "772774.xyz",
    "families": [],
    "groups": [
@@ -1287,7 +1502,7 @@
    "system": "new-api"
   },
   "78799.vip": {
-   "collected_at": "2026-12-04T08:54:09+00:00",
+   "collected_at": "2026-12-11T09:16:41+00:00",
    "domain": "78799.vip",
    "families": [],
    "groups": [
@@ -1325,7 +1540,7 @@
    "system": "sub2api"
   },
   "78code.top": {
-   "collected_at": "2026-12-04T08:54:14+00:00",
+   "collected_at": "2026-12-11T09:17:27+00:00",
    "domain": "78code.top",
    "families": [],
    "groups": [
@@ -1564,7 +1779,7 @@
    "system": "sub2api"
   },
   "91-gpt.com": {
-   "collected_at": "2026-12-04T08:54:03+00:00",
+   "collected_at": "2026-12-11T09:17:24+00:00",
    "domain": "91-gpt.com",
    "families": [],
    "groups": [
@@ -1607,7 +1822,7 @@
    "system": "sub2api"
   },
   "968api.com": {
-   "collected_at": "2026-12-04T08:54:00+00:00",
+   "collected_at": "2026-12-11T09:16:51+00:00",
    "domain": "968api.com",
    "families": [],
    "groups": [
@@ -2404,7 +2619,7 @@
    "system": "sub2api"
   },
   "actumn.online": {
-   "collected_at": "2026-12-04T08:53:50+00:00",
+   "collected_at": "2026-12-11T09:17:19+00:00",
    "domain": "actumn.online",
    "families": [],
    "groups": [
@@ -2423,7 +2638,7 @@
    "system": "sub2api"
   },
   "aetherheartpool.top": {
-   "collected_at": "2026-12-04T08:54:02+00:00",
+   "collected_at": "2026-12-11T09:17:00+00:00",
    "domain": "aetherheartpool.top",
    "families": [],
    "groups": [
@@ -2444,7 +2659,7 @@
    "system": "sub2api"
   },
   "agentcheck.top": {
-   "collected_at": "2026-12-04T08:54:04+00:00",
+   "collected_at": "2026-12-11T09:17:12+00:00",
    "domain": "agentcheck.top",
    "families": [],
    "groups": [
@@ -2464,9 +2679,14 @@
      "ratio": 1.0
     },
     {
+     "name": "kimi",
+     "platform": "kimi",
+     "ratio": 0.3
+    },
+    {
      "name": "ccmax满血高智商",
      "platform": "anthropic",
-     "ratio": 1.0
+     "ratio": 1.3
     },
     {
      "name": "cc kiro",
@@ -2484,19 +2704,19 @@
      "ratio": 0.7
     },
     {
-     "name": "gpt 高品质（首字超快）不降智 力推版",
+     "name": "gpt 高品质（首字超快）不降智 力推版（已开ultra fast）",
      "platform": "openai",
      "ratio": 0.5
     },
     {
-     "name": "gpt不降智",
+     "name": "gpt不降智（已开ultrafast）",
      "platform": "openai",
-     "ratio": 0.3
+     "ratio": 0.35
     },
     {
      "name": "gpt-pro20x（已稳定四个月）",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.3
     },
     {
      "name": "gpt-plus/pro 混合",
@@ -2529,11 +2749,6 @@
      "ratio": 0.3
     },
     {
-     "name": "kimi k3",
-     "platform": "openai",
-     "ratio": 0.4
-    },
-    {
      "name": "DeepSeek",
      "platform": "openai",
      "ratio": 0.1
@@ -2546,7 +2761,7 @@
     {
      "name": "gemini",
      "platform": "gemini",
-     "ratio": 0.3
+     "ratio": 0.5
     },
     {
      "name": "gemini分组2",
@@ -2857,7 +3072,7 @@
    "system": "sub2api"
   },
   "ai-relay.org": {
-   "collected_at": "2026-12-04T08:53:59+00:00",
+   "collected_at": "2026-12-11T09:17:00+00:00",
    "domain": "ai-relay.org",
    "families": [],
    "groups": [
@@ -2878,12 +3093,12 @@
    "system": "sub2api"
   },
   "ai.ailink1.com": {
-   "collected_at": "2026-12-04T08:53:59+00:00",
+   "collected_at": "2026-12-11T09:16:26+00:00",
    "domain": "ai.ailink1.com",
    "families": [],
    "groups": [
     {
-     "name": "ChatGPT余额组",
+     "name": "ChatGPT【稳定】",
      "platform": "openai",
      "ratio": 0.8
     },
@@ -2903,7 +3118,7 @@
      "ratio": 0.8
     },
     {
-     "name": "ChatGPT-Pro[企业稳定通道]",
+     "name": "ChatGPT-Pro【企业稳定】",
      "platform": "openai",
      "ratio": 1.0
     },
@@ -2934,7 +3149,7 @@
    "system": "sub2api"
   },
   "ai.aiyuhub.com": {
-   "collected_at": "2026-12-04T08:54:03+00:00",
+   "collected_at": "2026-12-11T09:17:15+00:00",
    "domain": "ai.aiyuhub.com",
    "families": [],
    "groups": [
@@ -2994,6 +3209,11 @@
      "ratio": 3.0
     },
     {
+     "name": "国模低价",
+     "platform": "deepseek",
+     "ratio": 0.12
+    },
+    {
      "name": "国模Ds flash",
      "platform": "deepseek",
      "ratio": 0.12
@@ -3015,7 +3235,7 @@
    "system": "sub2api"
   },
   "ai.cyberhz.com": {
-   "collected_at": "2026-12-04T08:54:01+00:00",
+   "collected_at": "2026-12-11T09:16:42+00:00",
    "domain": "ai.cyberhz.com",
    "families": [],
    "groups": [
@@ -3158,7 +3378,7 @@
    "system": "new-api"
   },
   "ai.fuck-clau.de": {
-   "collected_at": "2026-12-04T08:54:08+00:00",
+   "collected_at": "2026-12-11T09:18:00+00:00",
    "domain": "ai.fuck-clau.de",
    "families": [],
    "groups": [
@@ -3204,7 +3424,7 @@
    "system": "sub2api"
   },
   "ai.gs88.shop": {
-   "collected_at": "2026-12-04T08:54:01+00:00",
+   "collected_at": "2026-12-11T09:16:24+00:00",
    "domain": "ai.gs88.shop",
    "families": [],
    "groups": [
@@ -3216,7 +3436,7 @@
     {
      "name": "Grok-Ultra",
      "platform": "grok",
-     "ratio": 1.4
+     "ratio": 1.0
     },
     {
      "name": "Claude-Max【企业稳定】",
@@ -3224,17 +3444,17 @@
      "ratio": 5.0
     },
     {
-     "name": "Kimi",
+     "name": "Kimi【自部署】",
      "platform": "kimi",
      "ratio": 1.0
     },
     {
-     "name": "GLM",
+     "name": "GLM【自部署】",
      "platform": "zhipu",
      "ratio": 1.0
     },
     {
-     "name": "DeepSeek",
+     "name": "DeepSeek【自部署】",
      "platform": "deepseek",
      "ratio": 1.0
     },
@@ -3272,11 +3492,6 @@
      "name": "Kimi【官key】",
      "platform": "kimi",
      "ratio": 2.5
-    },
-    {
-     "name": "Cursor-Gemini【企业稳定】",
-     "platform": "anthropic",
-     "ratio": 5.0
     },
     {
      "name": "ChatGPT【稳定】",
@@ -3371,7 +3586,7 @@
    "system": "sub2api"
   },
   "ai.kk9.in": {
-   "collected_at": "2026-12-04T08:54:01+00:00",
+   "collected_at": "2026-12-11T09:16:48+00:00",
    "domain": "ai.kk9.in",
    "families": [],
    "groups": [
@@ -3401,9 +3616,9 @@
      "ratio": 0.25
     },
     {
-     "name": "GPT【特惠-企业】-自营",
+     "name": "GPT【自营-企业】",
      "platform": "openai",
-     "ratio": 0.12
+     "ratio": 0.15
     },
     {
      "name": "Claude【Kiro】",
@@ -3687,7 +3902,7 @@
    "system": "sub2api"
   },
   "ai.mailbox2707229.cloud": {
-   "collected_at": "2026-12-04T08:54:03+00:00",
+   "collected_at": "2026-12-11T09:17:20+00:00",
    "domain": "ai.mailbox2707229.cloud",
    "families": [],
    "groups": [
@@ -3753,7 +3968,7 @@
    "system": "sub2api"
   },
   "ai.myzjtl.top": {
-   "collected_at": "2026-12-04T08:54:02+00:00",
+   "collected_at": "2026-12-11T09:16:45+00:00",
    "domain": "ai.myzjtl.top",
    "families": [],
    "groups": [
@@ -4026,7 +4241,7 @@
    "system": "sub2api"
   },
   "ai.weletgo.org": {
-   "collected_at": "2026-12-04T08:53:55+00:00",
+   "collected_at": "2026-12-11T09:16:41+00:00",
    "domain": "ai.weletgo.org",
    "families": [
     "openai",
@@ -4110,7 +4325,7 @@
    "system": "sub2api"
   },
   "ai.xn--lzsz44d.top": {
-   "collected_at": "2026-12-04T08:30:37+00:00",
+   "collected_at": "2026-12-11T09:18:09+00:00",
    "domain": "ai.xn--lzsz44d.top",
    "families": [],
    "groups": [
@@ -4124,15 +4339,9 @@
    "system": "new-api"
   },
   "ai.xxsc.xyz": {
-   "collected_at": "2026-12-04T08:25:16+00:00",
+   "collected_at": "2026-12-11T09:17:14+00:00",
    "domain": "ai.xxsc.xyz",
-   "families": [
-    "claude",
-    "openai",
-    "gemini",
-    "kimi",
-    "grok"
-   ],
+   "families": [],
    "groups": [
     {
      "name": "---------------------------下面分组禁止破限，逮住封号",
@@ -4145,7 +4354,6 @@
      "ratio": 1.0
     },
     {
-     "models_count": 3,
      "name": "KIMI-K3-自部署-无侵权",
      "platform": "kimi",
      "ratio": 0.15
@@ -4156,7 +4364,6 @@
      "ratio": 0.35
     },
     {
-     "models_count": 1,
      "name": "听话分组---grok",
      "platform": "grok",
      "ratio": 0.25
@@ -4172,22 +4379,14 @@
      "ratio": 0.1
     },
     {
-     "models_count": 28,
      "name": "kiro---0.065",
      "platform": "anthropic",
      "ratio": 0.065
     },
     {
-     "models_count": 8,
-     "name": "codex--0.04分组",
+     "name": "不降智特惠分组----0.05",
      "platform": "openai",
-     "ratio": 0.04
-    },
-    {
-     "models_count": 9,
-     "name": "不降智特惠分组----0.06",
-     "platform": "openai",
-     "ratio": 0.06
+     "ratio": 0.05
     },
     {
      "name": "有时候也会不降---具体自测--0.07--------此分组有能力可以自己破甲",
@@ -4200,7 +4399,7 @@
      "ratio": 0.09
     },
     {
-     "name": "不降智分组--0.12",
+     "name": "不降智分组PRO--0.12",
      "platform": "openai",
      "ratio": 0.12
     },
@@ -4215,15 +4414,14 @@
      "ratio": 5.0
     },
     {
-     "models_count": 5,
-     "name": "香蕉2生图分组",
+     "name": "Gemini官方协议   香蕉2/pro",
      "platform": "gemini",
-     "ratio": 5.0
+     "ratio": 1.0
     },
     {
-     "name": "香蕉pro生图分组",
-     "platform": "gemini",
-     "ratio": 5.0
+     "name": "OpenAI画图｜无限制---注意：1元一张",
+     "platform": "openai",
+     "ratio": 1.0
     },
     {
      "name": "grok生图分组",
@@ -4231,61 +4429,13 @@
      "ratio": 1.0
     }
    ],
-   "model_count": 47,
-   "models": [
-    "claude-fable-5",
-    "claude-fable-5-1",
-    "claude-fable-5-2",
-    "claude-fable-5-c",
-    "claude-fable-5.1",
-    "claude-fable-5.2",
-    "claude-haiku-4-5",
-    "claude-haiku-4-5-20251001",
-    "claude-haiku-5-5",
-    "claude-opus-4-5",
-    "claude-opus-4-6",
-    "claude-opus-4-6-c",
-    "claude-opus-4-7",
-    "claude-opus-4-7-c",
-    "claude-opus-4-8",
-    "claude-opus-4-8-c",
-    "claude-opus-5",
-    "claude-opus-5-5",
-    "claude-opus-5-5-c",
-    "claude-opus-5-c",
-    "claude-sonnet-4-5",
-    "claude-sonnet-4-6",
-    "claude-sonnet-4-6-c",
-    "claude-sonnet-4.6",
-    "claude-sonnet-5",
-    "claude-sonnet-5-5",
-    "claude-sonnet-5-5-c",
-    "claude-sonnet-5-c",
-    "codex-auto-review",
-    "gemini-nano-banana-2.1",
-    "gpt-5.5-openai-compact",
-    "gpt-5.6-sol",
-    "gpt-5.6-sol-openai-compact",
-    "gpt-5.6-terra",
-    "gpt-6-astra",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.2-astra",
-    "gpt-6.2-sol",
-    "grok-4.6",
-    "kimi-k2.7",
-    "kimi-k2.7-code",
-    "kimi-k3",
-    "gemini-2.5-flash-image",
-    "gemini-3.1-flash-image",
-    "gemini-3.1-flash-image-preview",
-    "gemini-3.1-flash-lite-image"
-   ],
+   "model_count": 0,
+   "models": [],
    "source": "authenticated_sub2api_v1_models",
    "system": "sub2api"
   },
   "ai188.cc": {
-   "collected_at": "2026-12-04T08:54:20+00:00",
+   "collected_at": "2026-12-11T09:17:12+00:00",
    "domain": "ai188.cc",
    "families": [],
    "groups": [
@@ -4316,7 +4466,7 @@
    "system": "sub2api"
   },
   "ai3.chuanawa.online": {
-   "collected_at": "2026-12-04T08:30:30+00:00",
+   "collected_at": "2026-12-11T09:18:02+00:00",
    "domain": "ai3.chuanawa.online",
    "families": [],
    "groups": [
@@ -4500,7 +4650,7 @@
    "system": "new-api"
   },
   "ai868.top": {
-   "collected_at": "2026-12-04T08:54:07+00:00",
+   "collected_at": "2026-12-11T09:17:15+00:00",
    "domain": "ai868.top",
    "families": [],
    "groups": [
@@ -4587,7 +4737,7 @@
     {
      "name": "gemini",
      "platform": "gemini",
-     "ratio": 0.25
+     "ratio": 0.28
     },
     {
      "name": "非流专用",
@@ -4626,7 +4776,7 @@
    "system": "sub2api"
   },
   "aiair.cc": {
-   "collected_at": "2026-12-04T08:54:11+00:00",
+   "collected_at": "2026-12-11T09:16:37+00:00",
    "domain": "aiair.cc",
    "families": [],
    "groups": [
@@ -4707,7 +4857,7 @@
    "system": "sub2api"
   },
   "aiapihub.com": {
-   "collected_at": "2026-12-04T08:30:30+00:00",
+   "collected_at": "2026-12-11T09:17:58+00:00",
    "domain": "aiapihub.com",
    "families": [],
    "groups": [
@@ -4726,7 +4876,7 @@
    "system": "new-api"
   },
   "aicli.opensora.de": {
-   "collected_at": "2026-12-04T08:54:18+00:00",
+   "collected_at": "2026-12-11T09:17:44+00:00",
    "domain": "aicli.opensora.de",
    "families": [],
    "groups": [
@@ -4808,7 +4958,7 @@
    "system": "sub2api"
   },
   "aidaapi.site": {
-   "collected_at": "2026-12-04T08:54:30+00:00",
+   "collected_at": "2026-12-11T09:17:35+00:00",
    "domain": "aidaapi.site",
    "families": [],
    "groups": [
@@ -5061,7 +5211,7 @@
    "system": "sub2api"
   },
   "aijapi.com": {
-   "collected_at": "2026-12-04T08:54:14+00:00",
+   "collected_at": "2026-12-11T09:17:22+00:00",
    "domain": "aijapi.com",
    "families": [],
    "groups": [
@@ -5395,7 +5545,7 @@
    "system": "new-api"
   },
   "aileejing.ink": {
-   "collected_at": "2026-12-04T08:54:16+00:00",
+   "collected_at": "2026-12-11T09:17:46+00:00",
    "domain": "aileejing.ink",
    "families": [
     "openai",
@@ -5593,7 +5743,7 @@
    "system": "sub2api"
   },
   "aimy.sheep1x.top": {
-   "collected_at": "2026-12-04T08:30:38+00:00",
+   "collected_at": "2026-12-11T09:18:12+00:00",
    "domain": "aimy.sheep1x.top",
    "families": [],
    "groups": [
@@ -5713,7 +5863,7 @@
    "system": "sub2api"
   },
   "aipipelin.cloud": {
-   "collected_at": "2026-12-04T08:30:40+00:00",
+   "collected_at": "2026-12-11T09:18:08+00:00",
    "domain": "aipipelin.cloud",
    "families": [],
    "groups": [
@@ -5736,7 +5886,7 @@
    "system": "new-api"
   },
   "aipirate.top": {
-   "collected_at": "2026-12-04T08:54:41+00:00",
+   "collected_at": "2026-12-11T09:17:26+00:00",
    "domain": "aipirate.top",
    "families": [],
    "groups": [
@@ -5807,7 +5957,7 @@
    "system": "sub2api"
   },
   "aircode.work": {
-   "collected_at": "2026-12-04T08:54:26+00:00",
+   "collected_at": "2026-12-11T09:17:09+00:00",
    "domain": "aircode.work",
    "families": [],
    "groups": [
@@ -5829,7 +5979,7 @@
     {
      "name": "管渠MAX-Claude(满缓存)",
      "platform": "anthropic",
-     "ratio": 0.85
+     "ratio": 0.95
     },
     {
      "name": "Claude-满缓存版",
@@ -5893,7 +6043,7 @@
    "system": "sub2api"
   },
   "aircode.xin": {
-   "collected_at": "2026-12-04T08:54:25+00:00",
+   "collected_at": "2026-12-11T09:16:48+00:00",
    "domain": "aircode.xin",
    "families": [],
    "groups": [
@@ -5915,7 +6065,7 @@
     {
      "name": "管渠MAX-Claude(满缓存)",
      "platform": "anthropic",
-     "ratio": 0.85
+     "ratio": 0.95
     },
     {
      "name": "Claude-满缓存版",
@@ -5979,7 +6129,7 @@
    "system": "sub2api"
   },
   "aispline.com": {
-   "collected_at": "2026-12-04T08:54:33+00:00",
+   "collected_at": "2026-12-11T09:17:08+00:00",
    "domain": "aispline.com",
    "families": [],
    "groups": [
@@ -6085,7 +6235,7 @@
    "system": "sub2api"
   },
   "aitoken.dog": {
-   "collected_at": "2026-12-04T08:54:27+00:00",
+   "collected_at": "2026-12-11T09:16:59+00:00",
    "domain": "aitoken.dog",
    "families": [],
    "groups": [
@@ -6151,7 +6301,7 @@
    "system": "sub2api"
   },
   "aiwbot.com": {
-   "collected_at": "2026-12-04T08:54:22+00:00",
+   "collected_at": "2026-12-11T09:17:11+00:00",
    "domain": "aiwbot.com",
    "families": [],
    "groups": [
@@ -6172,29 +6322,29 @@
    "system": "sub2api"
   },
   "aixj.vip": {
-   "collected_at": "2026-12-04T08:54:29+00:00",
+   "collected_at": "2026-12-11T09:16:25+00:00",
    "domain": "aixj.vip",
    "families": [],
    "groups": [
     {
      "name": "Codex-特价Pro-不降智",
      "platform": "openai",
-     "ratio": 1.0
+     "ratio": 0.8
     },
     {
-     "name": "ClaudeCode-CCMAX分组(余额可用)",
+     "name": "ClaudeCode-CCMAX分组(余额可用-微注入)",
      "platform": "anthropic",
-     "ratio": 5.5
+     "ratio": 5.0
     },
     {
      "name": "ClaudeCode稳定渠道(余额可用)",
      "platform": "anthropic",
-     "ratio": 1.5
+     "ratio": 1.0
     },
     {
      "name": "GPT生图",
      "platform": "openai",
-     "ratio": 1.0
+     "ratio": 0.01
     },
     {
      "name": "Grok",
@@ -6204,17 +6354,17 @@
     {
      "name": "Codex-正价Pro-不降智",
      "platform": "openai",
-     "ratio": 1.65
+     "ratio": 1.0
     },
     {
      "name": "ClaudeCode-CCMAX分组(余额可用-0注入)",
      "platform": "anthropic",
-     "ratio": 9.9
+     "ratio": 7.5
     },
     {
      "name": "DeepSeek【余额可用-官key分组】",
      "platform": "deepseek",
-     "ratio": 3.0
+     "ratio": 0.4
     },
     {
      "name": "Gemini | 混合池",
@@ -6224,12 +6374,12 @@
     {
      "name": "Codex-福利组",
      "platform": "openai",
-     "ratio": 0.4
+     "ratio": 0.2
     },
     {
      "name": "ClaudeCode特价渠道(余额可用)",
      "platform": "anthropic",
-     "ratio": 0.9
+     "ratio": 0.45
     },
     {
      "name": "Codex官转渠道(余额可用)",
@@ -6243,7 +6393,7 @@
    "system": "sub2api"
   },
   "aixuanhub.me": {
-   "collected_at": "2026-12-04T08:54:31+00:00",
+   "collected_at": "2026-12-11T09:17:30+00:00",
    "domain": "aixuanhub.me",
    "families": [],
    "groups": [
@@ -6320,12 +6470,12 @@
     {
      "name": "Gemini-Ultra",
      "platform": "gemini",
-     "ratio": 0.45
+     "ratio": 0.55
     },
     {
      "name": "Claude Awsb",
      "platform": "anthropic",
-     "ratio": 2.7
+     "ratio": 2.8
     },
     {
      "name": "Gemini 官方直连",
@@ -6363,11 +6513,6 @@
      "ratio": 0.65
     },
     {
-     "name": "Gemini",
-     "platform": "gemini",
-     "ratio": 0.35
-    },
-    {
      "name": "国模（全模型）",
      "platform": "openai",
      "ratio": 0.2
@@ -6385,7 +6530,7 @@
     {
      "name": "GPT(强制ultrafast)已6倍计费",
      "platform": "openai",
-     "ratio": 0.18
+     "ratio": 0.22
     },
     {
      "name": "kiro 正价",
@@ -6396,6 +6541,11 @@
      "name": "CC-kiro-高缓",
      "platform": "anthropic",
      "ratio": 0.2
+    },
+    {
+     "name": "视频",
+     "platform": "openai",
+     "ratio": 1.0
     },
     {
      "name": "GPT生图",
@@ -6532,24 +6682,10 @@
    "system": "sub2api"
   },
   "ajajjajajaja-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:27+00:00",
+   "collected_at": "2026-12-11T09:18:04+00:00",
    "domain": "ajajjajajaja-oneapi.hf.space",
-   "families": [],
-   "groups": [
-    {
-     "name": "default"
-    }
-   ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
-   "system": "new-api"
-  },
-  "ajajjajajaja-oneapiananajaj.hf.space": {
-   "collected_at": "2026-12-04T08:30:26+00:00",
-   "domain": "ajajjajajaja-oneapiananajaj.hf.space",
    "families": [
-    "gemini"
+    "openai"
    ],
    "groups": [
     {
@@ -6558,13 +6694,31 @@
    ],
    "model_count": 1,
    "models": [
-    "gemini-3.1-pro-preview-vertex"
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
+   "system": "new-api"
+  },
+  "ajajjajajaja-oneapiananajaj.hf.space": {
+   "collected_at": "2026-12-11T09:18:04+00:00",
+   "domain": "ajajjajajaja-oneapiananajaj.hf.space",
+   "families": [
+    "openai"
+   ],
+   "groups": [
+    {
+     "name": "default"
+    }
+   ],
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
    ],
    "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "allenoyyp.com": {
-   "collected_at": "2026-12-04T08:54:36+00:00",
+   "collected_at": "2026-12-11T09:16:37+00:00",
    "domain": "allenoyyp.com",
    "families": [],
    "groups": [
@@ -6587,11 +6741,6 @@
      "name": "GPT-Pro-纯血",
      "platform": "openai",
      "ratio": 0.2
-    },
-    {
-     "name": "Kiro-福利【高缓存70%-80%以上】",
-     "platform": "anthropic",
-     "ratio": 0.12
     },
     {
      "name": "CC-MAX",
@@ -6957,7 +7106,7 @@
    "system": "sub2api"
   },
   "amdtokens.cc": {
-   "collected_at": "2026-12-04T08:54:22+00:00",
+   "collected_at": "2026-12-11T09:17:37+00:00",
    "domain": "amdtokens.cc",
    "families": [],
    "groups": [
@@ -7295,7 +7444,7 @@
    "system": "sub2api"
   },
   "api-sub2api.reallab.eu.cc": {
-   "collected_at": "2026-12-04T08:54:35+00:00",
+   "collected_at": "2026-12-11T09:17:51+00:00",
    "domain": "api-sub2api.reallab.eu.cc",
    "families": [],
    "groups": [
@@ -7312,6 +7461,11 @@
     {
      "name": "哈基米加速测试",
      "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "Jev",
+     "platform": "typesafe",
      "ratio": 1.0
     }
    ],
@@ -7487,7 +7641,7 @@
    "system": "sub2api"
   },
   "api.aicodec.eu.cc": {
-   "collected_at": "2026-12-04T08:54:32+00:00",
+   "collected_at": "2026-12-11T09:17:48+00:00",
    "domain": "api.aicodec.eu.cc",
    "families": [],
    "groups": [
@@ -7520,6 +7674,11 @@
      "name": "Claude Code 渠道满血【支持跑分测评】",
      "platform": "anthropic",
      "ratio": 8.0
+    },
+    {
+     "name": "image 生图分组",
+     "platform": "openai",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -7826,19 +7985,16 @@
    "system": "new-api"
   },
   "api.laoliimage2.win": {
-   "collected_at": "2026-12-04T08:54:32+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "api.laoliimage2.win",
    "families": [
-    "qwen",
     "claude",
-    "deepseek",
+    "grok",
     "minimax",
+    "openai",
     "gemini",
     "glm",
-    "kimi",
-    "grok",
-    "openai",
-    "mimo"
+    "deepseek"
    ],
    "groups": [
     {
@@ -7854,12 +8010,7 @@
     {
      "name": "Codex-企业级稳定-限时fast免费",
      "platform": "openai",
-     "ratio": 0.1
-    },
-    {
-     "name": "Codex-pro500-免费强制ultrafast",
-     "platform": "openai",
-     "ratio": 0.14
+     "ratio": 0.15
     },
     {
      "name": "Codex-官key",
@@ -7867,12 +8018,7 @@
      "ratio": 0.2
     },
     {
-     "name": "Codex-超速tps-免费强制ultrafast",
-     "platform": "openai",
-     "ratio": 0.2
-    },
-    {
-     "name": "codex-AZ伪官-免费fast",
+     "name": "Codex-pro500-免费强制ultrafast",
      "platform": "openai",
      "ratio": 0.25
     },
@@ -7882,14 +8028,19 @@
      "ratio": 0.32
     },
     {
-     "name": "Claude-现签ccmax-1H/不可蒸馏-200注入",
+     "name": "Claude-0注入opus5.5",
+     "platform": "anthropic",
+     "ratio": 0.55
+    },
+    {
+     "name": "Claude-10token注入ccmax",
      "platform": "anthropic",
      "ratio": 1.0
     },
     {
      "name": "Claude-0注入现签ccmax可查-不可蒸馏-wy认证通过",
      "platform": "anthropic",
-     "ratio": 1.4
+     "ratio": 1.6
     },
     {
      "name": "Claude-Awbs",
@@ -7902,24 +8053,14 @@
      "ratio": 2.5
     },
     {
-     "name": "gemini-特殊官key",
-     "platform": "gemini",
-     "ratio": 0.25
-    },
-    {
      "name": "Gemini-ultra-稳定",
      "platform": "gemini",
-     "ratio": 0.6
+     "ratio": 0.4
     },
     {
      "name": "Gemini-科研稳定80缓满智力",
      "platform": "openai",
      "ratio": 0.8
-    },
-    {
-     "name": "Gemini-Vt",
-     "platform": "gemini",
-     "ratio": 2.0
     },
     {
      "name": "Grok-稳定ultra",
@@ -7942,9 +8083,12 @@
      "ratio": 0.4
     }
    ],
-   "model_count": 263,
+   "model_count": 70,
    "models": [
-    "antdigital/Ling-3.1-flash",
+    "claude-3-5-haiku-20241022",
+    "claude-3-5-sonnet-20240620",
+    "claude-3-5-sonnet-20241022",
+    "claude-3-7-sonnet-20250219",
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
@@ -7953,6 +8097,8 @@
     "claude-haiku-4-5",
     "claude-haiku-4-5-20251001",
     "claude-haiku-5-5",
+    "claude-opus-4-1-20250805",
+    "claude-opus-4-20250514",
     "claude-opus-4-5",
     "claude-opus-4-5-20251101",
     "claude-opus-4-6",
@@ -7960,45 +8106,22 @@
     "claude-opus-4-8",
     "claude-opus-5",
     "claude-opus-5-5",
+    "claude-sonnet-4-20250514",
     "claude-sonnet-4-5",
     "claude-sonnet-4-5-20250929",
     "claude-sonnet-4-6",
     "claude-sonnet-5",
     "claude-sonnet-5-5",
-    "cmaas-glm-5.3",
-    "cmaas-qwen3.8-flash",
     "codex-auto-review",
-    "deepseek-r1-distill-llama-70b",
-    "deepseek-r1-distill-qwen-1.5b",
-    "deepseek-v4-flash-0731",
-    "deepseek-v4-pro",
-    "deepseek-v4-pro-0813",
     "deepseek-v4.1-flash",
     "deepseek-v4.1-flash-1017",
-    "fun-asr-flash-2026-06-15",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-pro",
-    "gemini-3-flash",
-    "gemini-3-flash-preview",
-    "gemini-3.1-flash-lite",
     "gemini-3.1-pro-preview",
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
-    "gemini-3.7-flash",
     "gemini-3.8-flash",
     "gemini-4-argon",
     "gemini-4-carbon",
-    "gemini-4-carbon-high",
     "gemini-4-hydrogen",
-    "gemini-4-hydrogen-high",
     "gemini-4-neon",
-    "gemini-4-neon-high",
-    "glm-5",
-    "glm-5.1",
-    "glm-5.2",
-    "glm-5.2-fast-preview",
     "glm-5.3",
     "glm-5.3-flash",
     "glm-5.3-prime",
@@ -8007,28 +8130,14 @@
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6.1-sol",
-    "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-reserve",
     "grok-4.5",
     "grok-4.6",
     "grok-4.7",
     "grok-4.7-build-fast",
     "grok-4.7-fast",
-    "gui-plus",
-    "gui-plus-2026-02-26",
-    "kimi-k2.5",
-    "kimi-k2.6",
-    "kimi-k2.7-code",
-    "kimi-k3",
-    "kimi-k3.1-pro",
-    "kimi/kimi-k2.6",
-    "kimi/kimi-k2.7-code",
-    "kimi/kimi-k2.7-code-highspeed",
-    "kimi/kimi-k2.8-preview",
-    "kimi/kimi-k3",
-    "kimi/kimi-k3.1-pro",
-    "kimi/kimi-k3.1-pro-highspeed",
     "MiniMax-M2",
     "MiniMax-M2.1",
     "MiniMax-M2.1-highspeed",
@@ -8040,96 +8149,18 @@
     "MiniMax-M3.1-Flash",
     "MiniMax-M4",
     "MiniMax-M78",
-    "MiniMax/MiniMax-M2.1",
-    "MiniMax/MiniMax-M2.5",
-    "MiniMax/MiniMax-M2.7",
-    "MiniMax/MiniMax-M3",
-    "MiniMax/MiniMax-M3.1-Flash",
-    "qwen-1.8b-chat",
-    "qwen-1.8b-longcontext-chat",
-    "qwen-14b-chat",
-    "qwen-72b-chat",
-    "qwen-7b-chat",
-    "qwen-deep-research",
-    "qwen-deep-research-2025-12-15",
-    "qwen-deep-search-planning",
-    "qwen-doc-turbo",
-    "qwen-flash",
-    "qwen-flash-2025-07-28",
-    "qwen-flash-character",
-    "qwen-flash-character-2026-02-26",
-    "qwen-long",
-    "qwen-max",
-    "qwen-max-0107",
-    "qwen-max-1201",
-    "qwen-max-longcontext",
-    "qwen-mt-flash",
-    "qwen-mt-lite",
-    "qwen-mt-plus",
-    "qwen-mt-uni",
-    "qwen-plus",
-    "qwen-plus-2025-01-25",
-    "qwen-plus-2025-04-28",
-    "qwen-plus-2025-07-14",
-    "qwen-plus-2025-11-05",
-    "qwen-plus-2025-12-01",
-    "qwen-plus-character",
-    "qwen-plus-latest",
-    "qwen-turbo-0919",
-    "qwen-turbo-2024-11-01",
-    "qwen1.5-0.5b-chat",
-    "qwen1.5-1.8b-chat",
-    "qwen1.5-110b-chat",
-    "qwen1.5-14b-chat",
-    "qwen1.5-32b-chat",
-    "qwen1.5-72b-chat",
-    "qwen1.5-7b-chat",
-    "qwen2-0.5b-instruct",
-    "qwen2-1.5b-instruct",
-    "qwen2-57b-a14b-instruct",
-    "qwen2-7b-instruct",
-    "qwen2.5-0.5b-instruct",
-    "qwen2.5-1.5b-instruct",
-    "qwen2.5-math-1.5b-instruct",
-    "qwen3-coder-flash",
-    "qwen3-coder-flash-2025-07-28",
-    "qwen3-livetranslate-flash",
-    "qwen3-livetranslate-flash-2025-12-01",
-    "qwen3-omni-flash",
-    "qwen3-vl-plus",
-    "qwen3.5-122b-a10b",
-    "qwen3.5-27b",
-    "qwen3.5-35b-a3b",
-    "qwen3.5-397b-a17b",
-    "qwen3.5-flash",
-    "qwen3.5-flash-2026-02-23",
-    "qwen3.5-omni-flash",
-    "qwen3.5-omni-flash-2026-03-15",
-    "qwen3.5-omni-plus",
-    "qwen3.5-omni-plus-2026-03-15",
-    "qwen3.5-plus",
-    "qwen3.5-plus-2026-02-15",
-    "qwen3.5-plus-2026-04-20",
-    "qwen3.6-27b",
-    "qwen3.6-35b-a3b",
-    "qwen3.6-flash",
-    "qwen3.6-flash-2026-04-16",
-    "qwen3.6-plus",
-    "qwen3.6-plus-2026-04-02",
-    "qwen3.7-flash",
-    "qwen3.7-flash-2026-07-15",
-    "qwen3.7-max",
-    "qwen3.7-max-2026-05-17",
-    "qwen3.7-max-2026-05-20",
-    "qwen3.7-max-2026-06-08",
-    "qwen3.7-max-preview",
-    "qwen3.7-plus"
+    "grok-imagine-image",
+    "grok-imagine-image-2.0",
+    "grok-imagine-image-quality",
+    "grok-imagine-video",
+    "grok-imagine-video-1.5",
+    "grok-imagine-video-1.5-preview"
    ],
    "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "api.mouubox.com": {
-   "collected_at": "2026-12-04T08:54:32+00:00",
+   "collected_at": "2026-12-11T09:16:26+00:00",
    "domain": "api.mouubox.com",
    "families": [],
    "groups": [
@@ -8139,19 +8170,14 @@
      "ratio": 0.01
     },
     {
-     "name": "CCMax-满血分组",
+     "name": "Claude CCMax【满血】",
      "platform": "anthropic",
-     "ratio": 0.9
+     "ratio": 0.87
     },
     {
      "name": "DeepSeek【特惠】",
      "platform": "deepseek",
      "ratio": 0.06
-    },
-    {
-     "name": "Pro500测试",
-     "platform": "openai",
-     "ratio": 1.0
     },
     {
      "name": "DeepSeek【官Key】",
@@ -8164,32 +8190,42 @@
      "ratio": 0.35
     },
     {
-     "name": "免费GPT-Fast",
+     "name": "GPT-Pro【免费fast-焚决3】",
      "platform": "openai",
      "ratio": 0.07
     },
     {
-     "name": "DeepSeek & GLM【自部署】",
+     "name": "DeepSeek【自部署】",
      "platform": "openai",
-     "ratio": 1.2
+     "ratio": 0.6
     },
     {
-     "name": "GPT-Pro【企业自己号池焚决2】",
+     "name": "GPT-Pro【外接低价-焚决2】",
      "platform": "openai",
-     "ratio": 0.05
+     "ratio": 0.06
     },
     {
-     "name": "GPT-ProMax【企业对接的】",
+     "name": "GPT-Pro【免费UltraFast】",
      "platform": "openai",
-     "ratio": 0.07
+     "ratio": 0.13
     },
     {
-     "name": "GPT-Pro【企业自己号池焚决1】",
-     "platform": "openai",
-     "ratio": 0.02
+     "name": "Gemini",
+     "platform": "gemini",
+     "ratio": 0.45
     },
     {
-     "name": "1/2k 生图分组",
+     "name": "GPT-ProMax【伪官key-焚决4】",
+     "platform": "openai",
+     "ratio": 0.08
+    },
+    {
+     "name": "GPT-Pro【自己号池-焚决1】",
+     "platform": "openai",
+     "ratio": 0.06
+    },
+    {
+     "name": "GPT 生图【1K / 2K】",
      "platform": "openai",
      "ratio": 1.0
     },
@@ -8199,7 +8235,7 @@
      "ratio": 0.15
     },
     {
-     "name": "Kiro-90缓（企业号）",
+     "name": "Claude Kiro【企业号 · 90缓】",
      "platform": "anthropic",
      "ratio": 0.25
     }
@@ -8210,7 +8246,7 @@
    "system": "sub2api"
   },
   "api.righttoken.ai": {
-   "collected_at": "2026-12-04T08:54:31+00:00",
+   "collected_at": "2026-12-11T09:16:47+00:00",
    "domain": "api.righttoken.ai",
    "families": [],
    "groups": [
@@ -8246,7 +8282,7 @@
    "system": "sub2api"
   },
   "api.tel": {
-   "collected_at": "2026-12-04T08:54:30+00:00",
+   "collected_at": "2026-12-11T09:16:39+00:00",
    "domain": "api.tel",
    "families": [],
    "groups": [
@@ -8644,7 +8680,7 @@
    "system": "sub2api"
   },
   "api.ztoken.cc.cd": {
-   "collected_at": "2026-12-04T08:54:37+00:00",
+   "collected_at": "2026-12-11T09:17:47+00:00",
    "domain": "api.ztoken.cc.cd",
    "families": [],
    "groups": [
@@ -8720,7 +8756,7 @@
    "system": "sub2api"
   },
   "api2.codexgpt.cloud": {
-   "collected_at": "2026-12-04T08:54:33+00:00",
+   "collected_at": "2026-12-11T09:17:30+00:00",
    "domain": "api2.codexgpt.cloud",
    "families": [],
    "groups": [
@@ -9120,7 +9156,7 @@
    "system": "sub2api"
   },
   "apiclub.cc": {
-   "collected_at": "2026-12-04T08:54:23+00:00",
+   "collected_at": "2026-12-11T09:16:44+00:00",
    "domain": "apiclub.cc",
    "families": [],
    "groups": [
@@ -9469,7 +9505,7 @@
    "system": "new-api"
   },
   "apikeyall.cn": {
-   "collected_at": "2026-12-04T08:54:40+00:00",
+   "collected_at": "2026-12-11T09:17:38+00:00",
    "domain": "apikeyall.cn",
    "families": [],
    "groups": [
@@ -9506,7 +9542,7 @@
     {
      "name": "45",
      "platform": "anthropic",
-     "ratio": 2.6
+     "ratio": 2.9
     },
     {
      "name": "GPT 企业级分组",
@@ -9546,7 +9582,7 @@
     {
      "name": "awsb（可接入）",
      "platform": "anthropic",
-     "ratio": 3.0
+     "ratio": 3.5
     },
     {
      "name": "0",
@@ -9554,8 +9590,13 @@
      "ratio": 3.0
     },
     {
-     "name": "vt测试",
+     "name": "gemini 反重力",
      "platform": "gemini",
+     "ratio": 1.2
+    },
+    {
+     "name": "测试",
+     "platform": "openai",
      "ratio": 1.0
     }
    ],
@@ -9586,7 +9627,7 @@
    "system": "sub2api"
   },
   "apirove.com": {
-   "collected_at": "2026-12-04T08:54:32+00:00",
+   "collected_at": "2026-12-11T09:17:35+00:00",
    "domain": "apirove.com",
    "families": [
     "openai"
@@ -9628,7 +9669,7 @@
    "system": "sub2api"
   },
   "apknomi.vip": {
-   "collected_at": "2026-12-04T08:54:47+00:00",
+   "collected_at": "2026-12-11T09:17:38+00:00",
    "domain": "apknomi.vip",
    "families": [],
    "groups": [
@@ -9725,7 +9766,7 @@
    "system": "sub2api"
   },
   "arthur713-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:35+00:00",
+   "collected_at": "2026-12-11T09:18:07+00:00",
    "domain": "arthur713-oneapi.hf.space",
    "families": [],
    "groups": [
@@ -9739,7 +9780,7 @@
    "system": "new-api"
   },
   "asqwehvg-one-api.hf.space": {
-   "collected_at": "2026-12-04T08:30:35+00:00",
+   "collected_at": "2026-12-11T09:18:07+00:00",
    "domain": "asqwehvg-one-api.hf.space",
    "families": [],
    "groups": [
@@ -9753,17 +9794,21 @@
    "system": "new-api"
   },
   "asqwehvg-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:35+00:00",
+   "collected_at": "2026-12-11T09:18:07+00:00",
    "domain": "asqwehvg-oneapi.hf.space",
-   "families": [],
+   "families": [
+    "openai"
+   ],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "astu.online": {
@@ -9857,7 +9902,7 @@
    "system": "sub2api"
   },
   "awsbkey.vip": {
-   "collected_at": "2026-12-04T08:54:49+00:00",
+   "collected_at": "2026-12-11T09:17:36+00:00",
    "domain": "awsbkey.vip",
    "families": [],
    "groups": [
@@ -10049,7 +10094,7 @@
    "system": "sub2api"
   },
   "axuezhe-my-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:40+00:00",
+   "collected_at": "2026-12-11T09:18:09+00:00",
    "domain": "axuezhe-my-newapi.hf.space",
    "families": [],
    "groups": [
@@ -10174,7 +10219,7 @@
    "system": "sub2api"
   },
   "baage.ageteam.online": {
-   "collected_at": "2026-12-04T08:54:44+00:00",
+   "collected_at": "2026-12-11T09:17:14+00:00",
    "domain": "baage.ageteam.online",
    "families": [],
    "groups": [
@@ -10585,7 +10630,7 @@
    "system": "sub2api"
   },
   "beavertoken.online": {
-   "collected_at": "2026-12-04T08:54:52+00:00",
+   "collected_at": "2026-12-11T09:16:45+00:00",
    "domain": "beavertoken.online",
    "families": [],
    "groups": [
@@ -10753,7 +10798,7 @@
    "system": "sub2api"
   },
   "bluecode.fun": {
-   "collected_at": "2026-12-04T08:54:50+00:00",
+   "collected_at": "2026-12-11T09:16:58+00:00",
    "domain": "bluecode.fun",
    "families": [],
    "groups": [
@@ -10774,7 +10819,7 @@
    "system": "sub2api"
   },
   "bmapi.me": {
-   "collected_at": "2026-12-04T08:54:52+00:00",
+   "collected_at": "2026-12-11T09:17:39+00:00",
    "domain": "bmapi.me",
    "families": [],
    "groups": [
@@ -10795,7 +10840,7 @@
    "system": "sub2api"
   },
   "bry.yingapi.xyz": {
-   "collected_at": "2026-12-04T08:54:56+00:00",
+   "collected_at": "2026-12-11T09:17:51+00:00",
    "domain": "bry.yingapi.xyz",
    "families": [],
    "groups": [
@@ -10826,7 +10871,7 @@
    "system": "sub2api"
   },
   "bunnybun19-api-gateway.hf.space": {
-   "collected_at": "2026-12-04T08:30:43+00:00",
+   "collected_at": "2026-12-11T09:18:10+00:00",
    "domain": "bunnybun19-api-gateway.hf.space",
    "families": [],
    "groups": [
@@ -10845,7 +10890,7 @@
    "system": "new-api"
   },
   "busaoxin.com": {
-   "collected_at": "2026-12-04T08:54:52+00:00",
+   "collected_at": "2026-12-11T09:17:40+00:00",
    "domain": "busaoxin.com",
    "families": [],
    "groups": [
@@ -10855,7 +10900,7 @@
      "ratio": 0.25
     },
     {
-     "name": "GPT -Pro日常满血使用-不降智",
+     "name": "GPT -Pro-日常满血使用-不降智",
      "platform": "openai",
      "ratio": 0.1
     },
@@ -10865,14 +10910,34 @@
      "ratio": 0.15
     },
     {
-     "name": "GPT-限时特惠分组-不降智 缓存90+",
+     "name": "GPT-不降智-对接分组   缓存低",
      "platform": "openai",
-     "ratio": 0.08
+     "ratio": 0.06
     },
     {
-     "name": "Gemini Ultra 高缓存(禁酒馆/蒸馏/破限)",
-     "platform": "gemini",
-     "ratio": 0.6
+     "name": "Claude Code Max  0注入  可蒸",
+     "platform": "anthropic",
+     "ratio": 1.6
+    },
+    {
+     "name": "Claude Code Max  0注入  不可蒸",
+     "platform": "anthropic",
+     "ratio": 1.2
+    },
+    {
+     "name": "AWSB  不带F",
+     "platform": "anthropic",
+     "ratio": 2.9
+    },
+    {
+     "name": "AWSB  带F",
+     "platform": "anthropic",
+     "ratio": 3.2
+    },
+    {
+     "name": "GPT-企业级 原生Pro",
+     "platform": "openai",
+     "ratio": 0.25
     }
    ],
    "model_count": 0,
@@ -11300,7 +11365,7 @@
    "system": "sub2api"
   },
   "card.tiantianyy.com": {
-   "collected_at": "2026-12-04T08:54:56+00:00",
+   "collected_at": "2026-12-11T09:16:31+00:00",
    "domain": "card.tiantianyy.com",
    "families": [],
    "groups": [
@@ -11468,7 +11533,7 @@
    "system": "sub2api"
   },
   "cattoken.vip": {
-   "collected_at": "2026-12-04T08:55:13+00:00",
+   "collected_at": "2026-12-11T09:17:22+00:00",
    "domain": "cattoken.vip",
    "families": [],
    "groups": [
@@ -12109,7 +12174,7 @@
    "system": "sub2api"
   },
   "ccmaxapi.com": {
-   "collected_at": "2026-12-04T08:54:58+00:00",
+   "collected_at": "2026-12-11T09:17:13+00:00",
    "domain": "ccmaxapi.com",
    "families": [],
    "groups": [
@@ -12135,7 +12200,7 @@
    "system": "sub2api"
   },
   "changqiu.top": {
-   "collected_at": "2026-12-04T08:55:01+00:00",
+   "collected_at": "2026-12-11T09:17:30+00:00",
    "domain": "changqiu.top",
    "families": [],
    "groups": [
@@ -12176,7 +12241,7 @@
    "system": "sub2api"
   },
   "chatgpt-balance.top": {
-   "collected_at": "2026-12-04T08:30:44+00:00",
+   "collected_at": "2026-12-11T09:17:59+00:00",
    "domain": "chatgpt-balance.top",
    "families": [],
    "groups": [
@@ -12195,7 +12260,7 @@
    "system": "new-api"
   },
   "chen888.online": {
-   "collected_at": "2026-12-04T08:54:56+00:00",
+   "collected_at": "2026-12-11T09:16:32+00:00",
    "domain": "chen888.online",
    "families": [],
    "groups": [
@@ -12207,7 +12272,7 @@
     {
      "name": "Gemini 反重力",
      "platform": "gemini",
-     "ratio": 0.25
+     "ratio": 0.3
     },
     {
      "name": "GPTUltraFast",
@@ -12215,9 +12280,9 @@
      "ratio": 0.2
     },
     {
-     "name": "ggggggg",
-     "platform": "openai",
-     "ratio": 1.0
+     "name": "Gemini反重力",
+     "platform": "gemini",
+     "ratio": 0.28
     },
     {
      "name": "gpt不降智",
@@ -12225,9 +12290,9 @@
      "ratio": 0.07
     },
     {
-     "name": "gptpro不烧心",
+     "name": "gptpro企业级",
      "platform": "openai",
-     "ratio": 0.16
+     "ratio": 0.15
     },
     {
      "name": "gpt（fast）",
@@ -12243,11 +12308,6 @@
      "name": "kiro99缓",
      "platform": "anthropic",
      "ratio": 0.1
-    },
-    {
-     "name": "kiro正价",
-     "platform": "anthropic",
-     "ratio": 0.2
     },
     {
      "name": "kiro",
@@ -12281,7 +12341,7 @@
    "system": "sub2api"
   },
   "chenhijsdjklasdjkapsojdoa.asia": {
-   "collected_at": "2026-12-04T08:54:59+00:00",
+   "collected_at": "2026-12-11T09:17:14+00:00",
    "domain": "chenhijsdjklasdjkapsojdoa.asia",
    "families": [],
    "groups": [
@@ -12378,7 +12438,7 @@
     {
      "name": "AWSB 全模型",
      "platform": "anthropic",
-     "ratio": 3.6
+     "ratio": 3.45
     }
    ],
    "model_count": 0,
@@ -12387,7 +12447,7 @@
    "system": "sub2api"
   },
   "chikongmuzhi-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:30:43+00:00",
+   "collected_at": "2026-12-11T09:18:09+00:00",
    "domain": "chikongmuzhi-new-api.hf.space",
    "families": [],
    "groups": [
@@ -12406,7 +12466,7 @@
    "system": "new-api"
   },
   "cicadas.top": {
-   "collected_at": "2026-12-04T08:54:58+00:00",
+   "collected_at": "2026-12-11T09:16:24+00:00",
    "domain": "cicadas.top",
    "families": [],
    "groups": [
@@ -12416,9 +12476,9 @@
      "ratio": 0.025
     },
     {
-     "name": "CX0048-特惠不降智（缓存85，全模型）",
+     "name": "CX0045-特惠不降智（缓存85，全模型）",
      "platform": "openai",
-     "ratio": 0.048
+     "ratio": 0.045
     },
     {
      "name": "CX007-原生不降智（缓存90，全模型）",
@@ -12436,14 +12496,14 @@
      "ratio": 0.09
     },
     {
-     "name": "CX014-稳定不降智（缓存90，过程不降智）",
+     "name": "CX013-稳定不降智（缓存90，过程不降智）",
      "platform": "openai",
-     "ratio": 0.14
+     "ratio": 0.13
     },
     {
-     "name": "CX016-倍速不降智（免费Ultra Fast 8倍速）",
+     "name": "CX020-倍速不降智（免费Ultra Fast 8倍速）",
      "platform": "openai",
-     "ratio": 0.16
+     "ratio": 0.2
     },
     {
      "name": "CX020-官Key不降智（全模型，100%不降智）",
@@ -12481,7 +12541,7 @@
      "ratio": 0.7
     },
     {
-     "name": "CC090-Claude Max专线",
+     "name": "CC090-Claude Max专线（可溯源）",
      "platform": "anthropic",
      "ratio": 0.9
     },
@@ -12506,9 +12566,9 @@
      "ratio": 0.3
     },
     {
-     "name": "GM045-Gemini Ultra",
+     "name": "GM040-Gemini Ultra",
      "platform": "gemini",
-     "ratio": 0.45
+     "ratio": 0.4
     },
     {
      "name": "GK014-Grok Ultra",
@@ -12560,7 +12620,7 @@
    "system": "new-api"
   },
   "ciyuan.wendehen.top": {
-   "collected_at": "2026-12-04T08:55:09+00:00",
+   "collected_at": "2026-12-11T09:17:54+00:00",
    "domain": "ciyuan.wendehen.top",
    "families": [],
    "groups": [
@@ -12616,7 +12676,7 @@
    "system": "sub2api"
   },
   "claude.space": {
-   "collected_at": "2026-12-04T08:30:54+00:00",
+   "collected_at": "2026-12-11T09:18:07+00:00",
    "domain": "claude.space",
    "families": [],
    "groups": [
@@ -12703,7 +12763,7 @@
    "system": "new-api"
   },
   "clove.dpdns.org": {
-   "collected_at": "2026-12-04T08:31:06+00:00",
+   "collected_at": "2026-12-11T09:18:10+00:00",
    "domain": "clove.dpdns.org",
    "families": [],
    "groups": [
@@ -13047,7 +13107,7 @@
    "system": "sub2api"
   },
   "cn2.ppxcode.com": {
-   "collected_at": "2026-12-04T08:55:04+00:00",
+   "collected_at": "2026-12-11T09:17:25+00:00",
    "domain": "cn2.ppxcode.com",
    "families": [],
    "groups": [
@@ -13138,7 +13198,7 @@
    "system": "sub2api"
   },
   "code-us.urpg.net": {
-   "collected_at": "2026-12-04T07:17:25+00:00",
+   "collected_at": "2026-12-11T09:16:33+00:00",
    "domain": "code-us.urpg.net",
    "families": [
     "openai",
@@ -13147,7 +13207,7 @@
    ],
    "groups": [
     {
-     "models_count": 20,
+     "models_count": 9,
      "name": "gpt-不降智",
      "platform": "openai",
      "ratio": 0.27
@@ -13159,16 +13219,22 @@
      "ratio": 0.7
     },
     {
-     "models_count": 2,
-     "name": "claude，满血渠道，仅限claude code使用",
+     "models_count": 3,
+     "name": "gemini，claude协议",
      "platform": "anthropic",
-     "ratio": 1.51
+     "ratio": 1.0
     },
     {
      "models_count": 2,
-     "name": "claude，kiro渠道",
+     "name": "claude，满血渠道，仅限claude code使用",
      "platform": "anthropic",
-     "ratio": 0.24
+     "ratio": 1.55
+    },
+    {
+     "models_count": 2,
+     "name": "claude，awsq渠道",
+     "platform": "anthropic",
+     "ratio": 0.55
     },
     {
      "models_count": 12,
@@ -13177,7 +13243,7 @@
      "ratio": 1.0
     }
    ],
-   "model_count": 45,
+   "model_count": 43,
    "models": [
     "claude-opus-5-5",
     "claude-sonnet-5-5",
@@ -13195,13 +13261,11 @@
     "gemini-3.8-flash",
     "gemini-4-argon",
     "gemini-4-carbon",
-    "gpt-5.6",
-    "gpt-5.6-luna",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
     "gpt-5.6-sol",
     "gpt-5.6-terra",
-    "gpt-6",
     "gpt-6-astra",
-    "gpt-6-luna",
     "gpt-6-sol",
     "gpt-6.1-sol",
     "gpt-6.1-terra",
@@ -13368,7 +13432,7 @@
    "system": "sub2api"
   },
   "coderxiaoc.com": {
-   "collected_at": "2026-12-04T08:55:01+00:00",
+   "collected_at": "2026-12-11T09:16:41+00:00",
    "domain": "coderxiaoc.com",
    "families": [],
    "groups": [
@@ -13473,9 +13537,9 @@
      "ratio": 1.0
     },
     {
-     "name": "[余额-gemini]-0.5x",
-     "platform": "gemini",
-     "ratio": 0.7
+     "name": "[余额-决策模型]-1.2x",
+     "platform": "typesafe",
+     "ratio": 1.2
     },
     {
      "name": "[余额-grok-super号池]-0.3x",
@@ -13483,17 +13547,17 @@
      "ratio": 0.3
     },
     {
-     "name": "[余额-minmixh3-mk渠道]-1.2x",
+     "name": "[余额-视频模型-km渠道]-1.2x",
      "platform": "video",
      "ratio": 1.2
+    },
+    {
+     "name": "[余额-gemini]-0.5x",
+     "platform": "gemini",
+     "ratio": 0.7
     },
     {
      "name": "[余额-minmixh3-mt渠道]-1.2x",
-     "platform": "video",
-     "ratio": 1.2
-    },
-    {
-     "name": "[余额-视频模型-km渠道]-1.2x",
      "platform": "video",
      "ratio": 1.2
     },
@@ -13509,7 +13573,7 @@
    "system": "sub2api"
   },
   "codex2api.com": {
-   "collected_at": "2026-12-04T08:55:02+00:00",
+   "collected_at": "2026-12-11T09:16:25+00:00",
    "domain": "codex2api.com",
    "families": [],
    "groups": [
@@ -13604,19 +13668,14 @@
      "ratio": 0.3
     },
     {
-     "name": "[haishu-gemin] 0.1x",
+     "name": "[haishu-gemin] 0.7x",
      "platform": "gemini",
-     "ratio": 1.0
+     "ratio": 0.7
     },
     {
      "name": "[haishu-grok] 0.3x",
      "platform": "grok",
      "ratio": 0.3
-    },
-    {
-     "name": "[haishu-minmixh3-mk渠道]-1.2x",
-     "platform": "video",
-     "ratio": 1.2
     },
     {
      "name": "[haishu-minmixh3-mt渠道]-1.2x",
@@ -13660,7 +13719,7 @@
    "system": "sub2api"
   },
   "codex2api.space": {
-   "collected_at": "2026-12-04T08:54:58+00:00",
+   "collected_at": "2026-12-11T09:17:26+00:00",
    "domain": "codex2api.space",
    "families": [
     "claude",
@@ -13746,7 +13805,7 @@
     {
      "name": "codex2api.space Gemini",
      "platform": "openai",
-     "ratio": 3.0
+     "ratio": 2.1
     },
     {
      "name": "codex2api.space MiniMax · Video",
@@ -13831,7 +13890,7 @@
    "system": "sub2api"
   },
   "codexopenai.cn": {
-   "collected_at": "2026-12-04T08:54:56+00:00",
+   "collected_at": "2026-12-11T09:16:50+00:00",
    "domain": "codexopenai.cn",
    "families": [],
    "groups": [
@@ -14332,7 +14391,7 @@
    "system": "new-api"
   },
   "coiapi.cc": {
-   "collected_at": "2026-12-04T08:55:13+00:00",
+   "collected_at": "2026-12-11T09:16:51+00:00",
    "domain": "coiapi.cc",
    "families": [],
    "groups": [
@@ -14547,7 +14606,7 @@
    "system": "sub2api"
   },
   "coreapi.work": {
-   "collected_at": "2026-12-04T08:55:09+00:00",
+   "collected_at": "2026-12-11T09:17:16+00:00",
    "domain": "coreapi.work",
    "families": [],
    "groups": [
@@ -14668,7 +14727,7 @@
    "system": "new-api"
   },
   "crs.ruinique.com": {
-   "collected_at": "2026-12-04T08:55:08+00:00",
+   "collected_at": "2026-12-11T09:16:37+00:00",
    "domain": "crs.ruinique.com",
    "families": [],
    "groups": [
@@ -14765,7 +14824,7 @@
    "system": "sub2api"
   },
   "davidak47-new-api-20250407.hf.space": {
-   "collected_at": "2026-12-04T08:30:45+00:00",
+   "collected_at": "2026-12-11T09:18:10+00:00",
    "domain": "davidak47-new-api-20250407.hf.space",
    "families": [],
    "groups": [
@@ -14784,7 +14843,7 @@
    "system": "new-api"
   },
   "deep-think.top": {
-   "collected_at": "2026-12-04T08:55:04+00:00",
+   "collected_at": "2026-12-11T09:17:01+00:00",
    "domain": "deep-think.top",
    "families": [
     "openai",
@@ -14848,7 +14907,7 @@
    "system": "sub2api"
   },
   "dev.one-blog.top": {
-   "collected_at": "2026-12-04T07:17:39+00:00",
+   "collected_at": "2026-12-11T09:17:50+00:00",
    "domain": "dev.one-blog.top",
    "families": [
     "openai"
@@ -15194,7 +15253,7 @@
    "system": "sub2api"
   },
   "dia.dodo-ya.com": {
-   "collected_at": "2026-12-04T08:55:26+00:00",
+   "collected_at": "2026-12-11T09:16:47+00:00",
    "domain": "dia.dodo-ya.com",
    "families": [],
    "groups": [
@@ -15295,59 +15354,59 @@
    "system": "sub2api"
   },
   "direct.qidian9.de5.net": {
-   "collected_at": "2026-12-04T08:55:17+00:00",
+   "collected_at": "2026-12-11T09:17:46+00:00",
    "domain": "direct.qidian9.de5.net",
    "families": [],
    "groups": [
     {
      "name": "OpenAI［特价 1］✨推荐✨",
      "platform": "openai",
-     "ratio": 0.035
+     "ratio": 0.04
     },
     {
-     "name": "OpenAI［特价 2］",
+     "name": "OpenAI［特价 3］",
      "platform": "openai",
-     "ratio": 0.035
+     "ratio": 0.038
     },
     {
-     "name": "OpenAI［退款］",
+     "name": "OpenAI［退款 1］",
      "platform": "openai",
      "ratio": 0.045
     },
     {
-     "name": "OpenAI［焚决］",
+     "name": "OpenAI［退款 2］✨推荐✨",
      "platform": "openai",
-     "ratio": 0.06
+     "ratio": 0.075
     },
     {
-     "name": "OpenAI［退款PRO］",
+     "name": "OpenAI［原生 1］",
+     "platform": "openai",
+     "ratio": 0.07
+    },
+    {
+     "name": "OpenAI［原生 2］✨推荐✨",
      "platform": "openai",
      "ratio": 0.085
     },
     {
-     "name": "OpenAI［PRO］",
+     "name": "OpenAI［原生 PRO］✨推荐✨",
      "platform": "openai",
      "ratio": 0.12
     },
     {
-     "name": "OpenAI［假官］",
+     "name": "OpenAI［PRO］",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.1
     },
     {
-     "name": "OpenAI［免费 Fast］✨推荐✨",
+     "name": "OpenAI［免费 Fast 1］✨推荐✨",
      "platform": "openai",
      "ratio": 0.08
     },
     {
-     "name": "OpenAI［免费 Ultra Fast 底价］✨推荐✨",
+     "name": "OpenAI［免费 Ultra Fast 底价 1］✨推荐✨",
      "platform": "openai",
-     "ratio": 0.148
-    },
-    {
-     "name": "OpenAI［免费 Ultra Fast 兜底］",
-     "platform": "openai",
-     "ratio": 0.18
+     "ratio": 0.15
     },
     {
      "name": "OpenAI［免费 Ultra Fast Pro 500］",
@@ -15355,14 +15414,14 @@
      "ratio": 0.2
     },
     {
-     "name": "OpenAI［免费 Ultra Fast 破甲］",
-     "platform": "openai",
-     "ratio": 0.24
-    },
-    {
      "name": "AWSQ［高智］✨推荐✨",
      "platform": "anthropic",
-     "ratio": 0.12
+     "ratio": 0.08
+    },
+    {
+     "name": "Kiro［正价 2］",
+     "platform": "anthropic",
+     "ratio": 0.2
     },
     {
      "name": "Kiro［正价 3］",
@@ -15380,29 +15439,34 @@
      "ratio": 0.6
     },
     {
-     "name": "CCMAX［毛子］",
+     "name": "CCMAX［毛子］✨推荐✨",
      "platform": "anthropic",
      "ratio": 0.8
     },
     {
      "name": "CCMAX［满血］",
      "platform": "anthropic",
-     "ratio": 0.9
+     "ratio": 1.2
     },
     {
      "name": "CCMAX［0 注］",
      "platform": "anthropic",
-     "ratio": 1.4
+     "ratio": 1.5
+    },
+    {
+     "name": "CCMAX［现签］",
+     "platform": "anthropic",
+     "ratio": 2.4
     },
     {
      "name": "Gemini［Utral 1］✨推荐✨",
      "platform": "gemini",
-     "ratio": 0.28
+     "ratio": 0.3
     },
     {
-     "name": "Gemini［Utral 2］✨推荐✨",
+     "name": "Gemini［Utral 全模型］",
      "platform": "gemini",
-     "ratio": 0.25
+     "ratio": 0.55
     },
     {
      "name": "Gemini［生图］",
@@ -15410,9 +15474,24 @@
      "ratio": 1.0
     },
     {
+     "name": "Grok［Ultra］",
+     "platform": "grok",
+     "ratio": 0.14
+    },
+    {
+     "name": "GLM",
+     "platform": "zhipu",
+     "ratio": 0.12
+    },
+    {
+     "name": "MiniMax",
+     "platform": "minimax",
+     "ratio": 0.12
+    },
+    {
      "name": "DeepSeek［峰价］",
      "platform": "openai",
-     "ratio": 0.045
+     "ratio": 0.05
     },
     {
      "name": "DeepSeek［谷峰］✨推荐✨",
@@ -15420,27 +15499,22 @@
      "ratio": 0.055
     },
     {
-     "name": "国模［全模型］",
+     "name": "国模［混合］",
      "platform": "openai",
-     "ratio": 0.075
+     "ratio": 0.065
+    },
+    {
+     "name": "国模［云厂］",
+     "platform": "openai",
+     "ratio": 0.18
     },
     {
      "name": "国模［官KEY］",
      "platform": "openai",
-     "ratio": 0.32
+     "ratio": 0.35
     },
     {
      "name": "Image［超分］",
-     "platform": "openai",
-     "ratio": 1.0
-    },
-    {
-     "name": "Image【原生 1】",
-     "platform": "openai",
-     "ratio": 1.0
-    },
-    {
-     "name": "Image【原生 2】✨推荐✨",
      "platform": "openai",
      "ratio": 1.0
     }
@@ -15451,7 +15525,7 @@
    "system": "sub2api"
   },
   "dmduck.com": {
-   "collected_at": "2026-12-04T08:55:22+00:00",
+   "collected_at": "2026-12-11T09:17:24+00:00",
    "domain": "dmduck.com",
    "families": [],
    "groups": [
@@ -15466,7 +15540,12 @@
      "ratio": 0.15
     },
     {
-     "name": "deepseek",
+     "name": "大肥鱼特惠",
+     "platform": "deepseek",
+     "ratio": 0.3
+    },
+    {
+     "name": "大肥鱼满缓分组",
      "platform": "deepseek",
      "ratio": 0.4
     },
@@ -15482,7 +15561,7 @@
    "system": "sub2api"
   },
   "dmxapi.xyz": {
-   "collected_at": "2026-12-04T08:55:20+00:00",
+   "collected_at": "2026-12-11T09:17:49+00:00",
    "domain": "dmxapi.xyz",
    "families": [],
    "groups": [
@@ -15523,7 +15602,7 @@
    "system": "sub2api"
   },
   "dogai.ai": {
-   "collected_at": "2026-12-04T08:55:11+00:00",
+   "collected_at": "2026-12-11T09:16:40+00:00",
    "domain": "dogai.ai",
    "families": [],
    "groups": [
@@ -15647,7 +15726,7 @@
    "system": "new-api"
   },
   "dong8888812-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:41+00:00",
+   "collected_at": "2026-12-11T09:18:09+00:00",
    "domain": "dong8888812-oneapi.hf.space",
    "families": [
     "gemini"
@@ -15665,42 +15744,47 @@
    "system": "new-api"
   },
   "dufuhetudoull.com": {
-   "collected_at": "2026-12-04T08:55:17+00:00",
+   "collected_at": "2026-12-11T09:16:49+00:00",
    "domain": "dufuhetudoull.com",
    "families": [],
    "groups": [
     {
-     "name": "GPT纯福利（只有6.2a、6a、5.6sol）",
+     "name": "Chat GPT｜福利分组",
      "platform": "openai",
      "ratio": 0.035
     },
     {
-     "name": "GPT 特惠组",
+     "name": "Chat GPT｜特惠混合（不降智，主打低成本）",
      "platform": "openai",
      "ratio": 0.05
     },
     {
-     "name": "GPT 标准组",
+     "name": "Chat GPT｜标准常驻（不降智，主打性价比）",
      "platform": "openai",
      "ratio": 0.085
     },
     {
-     "name": "GPT 高质量组（免费fast）",
+     "name": "Chat GPT｜高质量号池（稳定高速不降智，推荐使用）",
      "platform": "openai",
      "ratio": 0.15
     },
     {
-     "name": "GPT 第三方直出官key",
+     "name": "Chat GPT｜第三方官KEY （满血旗舰 禁止一切破限！）",
      "platform": "openai",
      "ratio": 0.25
     },
     {
-     "name": "GPT 8倍速 福利",
+     "name": "Chat GPT｜第三方官KEY  fast（满血旗舰  已开启强制fast）",
      "platform": "openai",
-     "ratio": 0.165
+     "ratio": 0.25
     },
     {
-     "name": "GPT pro 500 ultra fast 8倍提速（特价）",
+     "name": "Chat GPT｜ultra fast 福利分组",
+     "platform": "openai",
+     "ratio": 0.17
+    },
+    {
+     "name": "Chat GPT｜ultra fast 主力分组",
      "platform": "openai",
      "ratio": 0.25
     },
@@ -15710,37 +15794,37 @@
      "ratio": 0.35
     },
     {
-     "name": "Chat gpt az T1 美东2区",
+     "name": "Chat GPT｜旗舰破甲分组（发送“胖虎”激活破甲）",
      "platform": "openai",
-     "ratio": 2.0
+     "ratio": 0.45
     },
     {
-     "name": "AWSQ 福利（推荐mac电脑使用）",
+     "name": "Chat GPT｜Luna 专用（只有luna模型）",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
+     "name": "Claude |  AWS Q 福利（推荐mac电脑使用）",
      "platform": "anthropic",
      "ratio": 0.1
     },
     {
-     "name": "AWS Q 稳定（推荐mac电脑使用）",
+     "name": "Claude |  AWS Q 稳定（推荐mac电脑使用）",
      "platform": "anthropic",
      "ratio": 0.2
     },
     {
-     "name": "Claude 特价分组（0注入高缓存纯血号池，禁止蒸馏破限）",
+     "name": "Claude |  max 特价号池（满血可溯源）",
      "platform": "anthropic",
-     "ratio": 0.6
+     "ratio": 0.85
     },
     {
-     "name": "Claude  稳定分组（只推荐使用客户端，纯血号池透明可溯源，禁止探针）",
+     "name": "Claude |  max  满血号池（满血可溯源）",
      "platform": "anthropic",
-     "ratio": 1.35
+     "ratio": 1.0
     },
     {
-     "name": "ccmax 0注入满血现签 禁止蒸馏破限",
-     "platform": "anthropic",
-     "ratio": 1.4
-    },
-    {
-     "name": "Claude kiro （高智商，能力比超级Kiro稍弱）",
+     "name": "Claude |  kiro 满血号池（高智商不降智）",
      "platform": "anthropic",
      "ratio": 0.65
     },
@@ -15755,11 +15839,6 @@
      "ratio": 0.08
     },
     {
-     "name": "deepseek满血特价",
-     "platform": "deepseek",
-     "ratio": 0.12
-    },
-    {
      "name": "deepseek（新开会话自带大雄破甲，严禁攻击政府网站）",
      "platform": "deepseek",
      "ratio": 0.18
@@ -15770,19 +15849,19 @@
      "ratio": 0.25
     },
     {
-     "name": "国模官key全家桶（DS/GLM/KIMI）",
+     "name": "国模官key全家桶（DS/KIMI/GLM）包含5.4",
      "platform": "openai",
      "ratio": 0.35
+    },
+    {
+     "name": "minimax官key",
+     "platform": "openai",
+     "ratio": 0.4
     },
     {
      "name": "gemini特价（4a、4h、4n、4c）",
      "platform": "gemini",
      "ratio": 0.6
-    },
-    {
-     "name": "gemini（4a、4h、4n、4c）",
-     "platform": "gemini",
-     "ratio": 1.2
     },
     {
      "name": "AWS直出 nana banaba 2.1（124k均0.05/张）",
@@ -15815,9 +15894,9 @@
      "ratio": 1.0
     },
     {
-     "name": "测试",
+     "name": "GPT测试1",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.25
     },
     {
      "name": "GPT测试2",
@@ -15836,7 +15915,7 @@
    "system": "sub2api"
   },
   "duo000-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:30:48+00:00",
+   "collected_at": "2026-12-11T09:18:11+00:00",
    "domain": "duo000-new-api.hf.space",
    "families": [],
    "groups": [
@@ -15855,7 +15934,7 @@
    "system": "new-api"
   },
   "ego12253588-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:30:47+00:00",
+   "collected_at": "2026-12-11T09:18:11+00:00",
    "domain": "ego12253588-new-api.hf.space",
    "families": [],
    "groups": [
@@ -16091,7 +16170,7 @@
    "system": "sub2api"
   },
   "ericecek-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:46+00:00",
+   "collected_at": "2026-12-11T09:18:11+00:00",
    "domain": "ericecek-newapi.hf.space",
    "families": [],
    "groups": [
@@ -16110,7 +16189,7 @@
    "system": "new-api"
   },
   "ericecek-oneapi1.hf.space": {
-   "collected_at": "2026-12-04T08:30:44+00:00",
+   "collected_at": "2026-12-11T09:18:11+00:00",
    "domain": "ericecek-oneapi1.hf.space",
    "families": [],
    "groups": [
@@ -16124,7 +16203,7 @@
    "system": "new-api"
   },
   "f-api.com": {
-   "collected_at": "2026-12-04T08:55:35+00:00",
+   "collected_at": "2026-12-11T09:17:39+00:00",
    "domain": "f-api.com",
    "families": [],
    "groups": [
@@ -16190,7 +16269,7 @@
    "system": "sub2api"
   },
   "facedanny-one-api-test.hf.space": {
-   "collected_at": "2026-12-04T08:30:45+00:00",
+   "collected_at": "2026-12-11T09:18:11+00:00",
    "domain": "facedanny-one-api-test.hf.space",
    "families": [],
    "groups": [
@@ -16204,14 +16283,14 @@
    "system": "new-api"
   },
   "fanstapi.vip": {
-   "collected_at": "2026-12-04T08:55:19+00:00",
+   "collected_at": "2026-12-11T09:17:19+00:00",
    "domain": "fanstapi.vip",
    "families": [],
    "groups": [
     {
      "name": "Codex",
      "platform": "openai",
-     "ratio": 0.65
+     "ratio": 0.75
     },
     {
      "name": "claude",
@@ -16235,7 +16314,7 @@
    "system": "sub2api"
   },
   "fast.12345xyx.com": {
-   "collected_at": "2026-12-04T08:55:18+00:00",
+   "collected_at": "2026-12-11T09:16:31+00:00",
    "domain": "fast.12345xyx.com",
    "families": [],
    "groups": [
@@ -16368,7 +16447,7 @@
    "system": "sub2api"
   },
   "fastaigo.com": {
-   "collected_at": "2026-12-04T08:55:26+00:00",
+   "collected_at": "2026-12-11T09:17:40+00:00",
    "domain": "fastaigo.com",
    "families": [],
    "groups": [
@@ -16378,8 +16457,23 @@
      "ratio": 1.0
     },
     {
-     "name": "grok-rea",
-     "platform": "grok",
+     "name": "gemini-vt",
+     "platform": "gemini",
+     "ratio": 2.8
+    },
+    {
+     "name": "gemini-as",
+     "platform": "gemini",
+     "ratio": 2.8
+    },
+    {
+     "name": "gemini-ultra",
+     "platform": "gemini",
+     "ratio": 0.7
+    },
+    {
+     "name": "jev",
+     "platform": "typesafe",
      "ratio": 1.0
     },
     {
@@ -16394,7 +16488,7 @@
    "system": "sub2api"
   },
   "fatality.cloud": {
-   "collected_at": "2026-12-04T08:55:22+00:00",
+   "collected_at": "2026-12-11T09:17:37+00:00",
    "domain": "fatality.cloud",
    "families": [],
    "groups": [
@@ -16417,6 +16511,11 @@
      "name": "GLM DeepSeek组",
      "platform": "openai",
      "ratio": 0.08
+    },
+    {
+     "name": "超低价6.1solgpt炸弹降智",
+     "platform": "openai",
+     "ratio": 0.01
     }
    ],
    "model_count": 0,
@@ -16425,7 +16524,7 @@
    "system": "sub2api"
   },
   "fcapi.xyz": {
-   "collected_at": "2026-12-04T08:55:24+00:00",
+   "collected_at": "2026-12-11T09:17:46+00:00",
    "domain": "fcapi.xyz",
    "families": [],
    "groups": [
@@ -16501,7 +16600,7 @@
    "system": "sub2api"
   },
   "fengapi.top": {
-   "collected_at": "2026-12-04T08:55:40+00:00",
+   "collected_at": "2026-12-11T09:17:26+00:00",
    "domain": "fengapi.top",
    "families": [],
    "groups": [
@@ -16518,7 +16617,7 @@
     {
      "name": "gemini",
      "platform": "gemini",
-     "ratio": 0.25
+     "ratio": 0.45
     },
     {
      "name": "生图",
@@ -16548,7 +16647,7 @@
     {
      "name": "kiro 正价企业号",
      "platform": "anthropic",
-     "ratio": 0.35
+     "ratio": 0.45
     },
     {
      "name": "特惠不降智",
@@ -16569,6 +16668,11 @@
      "name": "Ultra Fast",
      "platform": "openai",
      "ratio": 0.25
+    },
+    {
+     "name": "测试分组",
+     "platform": "anthropic",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -16577,7 +16681,7 @@
    "system": "sub2api"
   },
   "fhwork-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:48+00:00",
+   "collected_at": "2026-12-11T09:18:12+00:00",
    "domain": "fhwork-newapi.hf.space",
    "families": [],
    "groups": [
@@ -16596,7 +16700,7 @@
    "system": "new-api"
   },
   "fly.12345xyy.com": {
-   "collected_at": "2026-12-04T08:55:19+00:00",
+   "collected_at": "2026-12-11T09:17:04+00:00",
    "domain": "fly.12345xyy.com",
    "families": [],
    "groups": [
@@ -16622,7 +16726,7 @@
    "system": "sub2api"
   },
   "flyapi.ai": {
-   "collected_at": "2026-12-04T08:55:35+00:00",
+   "collected_at": "2026-12-11T09:17:41+00:00",
    "domain": "flyapi.ai",
    "families": [],
    "groups": [
@@ -16658,7 +16762,7 @@
    "system": "sub2api"
   },
   "fuzzywang.com": {
-   "collected_at": "2026-12-04T08:55:24+00:00",
+   "collected_at": "2026-12-11T09:17:44+00:00",
    "domain": "fuzzywang.com",
    "families": [],
    "groups": [
@@ -16666,6 +16770,11 @@
      "name": "CC-速刷",
      "platform": "anthropic",
      "ratio": 0.45
+    },
+    {
+     "name": "CC-0注入蒸馏特价组0.85倍率现签",
+     "platform": "anthropic",
+     "ratio": 0.85
     },
     {
      "name": "CC-满智商0注入",
@@ -16709,7 +16818,7 @@
    "system": "sub2api"
   },
   "gang-gang.uk": {
-   "collected_at": "2026-12-04T08:55:13+00:00",
+   "collected_at": "2026-12-11T09:17:14+00:00",
    "domain": "gang-gang.uk",
    "families": [],
    "groups": [
@@ -16725,7 +16834,7 @@
    "system": "sub2api"
   },
   "gateway.nb4.fun": {
-   "collected_at": "2026-12-04T08:31:06+00:00",
+   "collected_at": "2026-12-11T09:18:05+00:00",
    "domain": "gateway.nb4.fun",
    "families": [],
    "groups": [
@@ -16744,7 +16853,7 @@
    "system": "new-api"
   },
   "gateway.zwenn.dpdns.org": {
-   "collected_at": "2026-12-04T08:30:55+00:00",
+   "collected_at": "2026-12-11T09:18:17+00:00",
    "domain": "gateway.zwenn.dpdns.org",
    "families": [
     "openai"
@@ -16781,7 +16890,7 @@
    "system": "new-api"
   },
   "geek.tm2.xin": {
-   "collected_at": "2026-12-04T08:30:50+00:00",
+   "collected_at": "2026-12-11T09:17:57+00:00",
    "domain": "geek.tm2.xin",
    "families": [],
    "groups": [
@@ -16808,7 +16917,7 @@
    "system": "new-api"
   },
   "geekai.live": {
-   "collected_at": "2026-12-04T08:55:26+00:00",
+   "collected_at": "2026-12-11T09:16:43+00:00",
    "domain": "geekai.live",
    "families": [],
    "groups": [
@@ -16844,7 +16953,7 @@
    "system": "sub2api"
   },
   "geekspace.cloud": {
-   "collected_at": "2026-12-04T08:30:54+00:00",
+   "collected_at": "2026-12-11T09:17:59+00:00",
    "domain": "geekspace.cloud",
    "families": [],
    "groups": [
@@ -16871,7 +16980,7 @@
    "system": "new-api"
   },
   "getrich888.shop": {
-   "collected_at": "2026-12-04T08:55:39+00:00",
+   "collected_at": "2026-12-11T09:17:11+00:00",
    "domain": "getrich888.shop",
    "families": [],
    "groups": [
@@ -16947,7 +17056,7 @@
    "system": "sub2api"
   },
   "gettoken.pro": {
-   "collected_at": "2026-12-04T08:55:26+00:00",
+   "collected_at": "2026-12-11T09:17:21+00:00",
    "domain": "gettoken.pro",
    "families": [],
    "groups": [
@@ -16988,7 +17097,7 @@
    "system": "sub2api"
   },
   "ggbond666.online": {
-   "collected_at": "2026-12-04T08:55:31+00:00",
+   "collected_at": "2026-12-11T09:17:11+00:00",
    "domain": "ggbond666.online",
    "families": [],
    "groups": [
@@ -17000,7 +17109,7 @@
     {
      "name": "kiro 反代",
      "platform": "anthropic",
-     "ratio": 0.08
+     "ratio": 0.06
     },
     {
      "name": "国模",
@@ -17028,11 +17137,6 @@
      "ratio": 0.3
     },
     {
-     "name": "华强北",
-     "platform": "anthropic",
-     "ratio": 0.35
-    },
-    {
      "name": "gemini  ultra",
      "platform": "gemini",
      "ratio": 0.45
@@ -17043,12 +17147,7 @@
      "ratio": 0.25
     },
     {
-     "name": "cc-cursor",
-     "platform": "anthropic",
-     "ratio": 0.5
-    },
-    {
-     "name": "ccmax-3 0注入 coding",
+     "name": "ccmax-3 0注入 coding 可外接 不限制客户端",
      "platform": "anthropic",
      "ratio": 1.6
     },
@@ -17073,9 +17172,19 @@
      "ratio": 0.1
     },
     {
-     "name": "Claude team",
+     "name": "ccmax-4 0注入 现签 coding 限制客户端",
      "platform": "anthropic",
-     "ratio": 0.65
+     "ratio": 1.3
+    },
+    {
+     "name": "ccmax-5 500token注入 现签 fable5.2二倍计费",
+     "platform": "anthropic",
+     "ratio": 1.2
+    },
+    {
+     "name": "awsb  全模型",
+     "platform": "anthropic",
+     "ratio": 3.5
     }
    ],
    "model_count": 0,
@@ -17084,7 +17193,7 @@
    "system": "sub2api"
   },
   "ggboom.cc": {
-   "collected_at": "2026-12-04T08:55:33+00:00",
+   "collected_at": "2026-12-11T09:17:27+00:00",
    "domain": "ggboom.cc",
    "families": [],
    "groups": [
@@ -17186,7 +17295,7 @@
     {
      "name": "Codex · Official （满血不降智）",
      "platform": "openai",
-     "ratio": 0.12
+     "ratio": 0.1
     },
     {
      "name": "Claude · Max（0注入）",
@@ -17242,6 +17351,11 @@
      "name": "官Oai高价官key-Image生图（按量）",
      "platform": "openai",
      "ratio": 3.8
+    },
+    {
+     "name": "Gemini · ANTI",
+     "platform": "gemini",
+     "ratio": 0.3
     }
    ],
    "model_count": 0,
@@ -17250,7 +17364,7 @@
    "system": "sub2api"
   },
   "go2api.cc": {
-   "collected_at": "2026-12-04T08:55:42+00:00",
+   "collected_at": "2026-12-11T09:16:50+00:00",
    "domain": "go2api.cc",
    "families": [],
    "groups": [
@@ -17286,7 +17400,7 @@
    "system": "sub2api"
   },
   "goodapi.fun": {
-   "collected_at": "2026-12-04T08:55:38+00:00",
+   "collected_at": "2026-12-11T09:17:21+00:00",
    "domain": "goodapi.fun",
    "families": [],
    "groups": [
@@ -17317,21 +17431,25 @@
    "system": "sub2api"
   },
   "gordonchan365-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:49+00:00",
+   "collected_at": "2026-12-11T09:18:12+00:00",
    "domain": "gordonchan365-oneapi.hf.space",
-   "families": [],
+   "families": [
+    "openai"
+   ],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "goxyapi.com": {
-   "collected_at": "2026-12-04T08:31:00+00:00",
+   "collected_at": "2026-12-11T09:18:02+00:00",
    "domain": "goxyapi.com",
    "families": [],
    "groups": [
@@ -17386,7 +17504,7 @@
    "system": "sub2api"
   },
   "gsykj.com": {
-   "collected_at": "2026-12-04T08:55:33+00:00",
+   "collected_at": "2026-12-11T09:16:28+00:00",
    "domain": "gsykj.com",
    "families": [],
    "groups": [
@@ -17417,7 +17535,7 @@
    "system": "sub2api"
   },
   "haiyawan.cn": {
-   "collected_at": "2026-12-04T08:55:40+00:00",
+   "collected_at": "2026-12-11T09:16:36+00:00",
    "domain": "haiyawan.cn",
    "families": [],
    "groups": [
@@ -17458,7 +17576,7 @@
    "system": "sub2api"
   },
   "hanabiai.cn": {
-   "collected_at": "2026-12-04T06:59:41+00:00",
+   "collected_at": "2026-12-11T09:17:48+00:00",
    "domain": "hanabiai.cn",
    "families": [],
    "groups": [
@@ -17468,9 +17586,24 @@
      "ratio": 0.03
     },
     {
-     "name": "DeepSeek/GLM/Qwen/KIMI 国模自营满血池子",
+     "name": "DeepSeek-B300 400-500tps",
+     "platform": "deepseek",
+     "ratio": 0.25
+    },
+    {
+     "name": "OPEN Go官方订阅账号",
+     "platform": "deepseek",
+     "ratio": 0.1
+    },
+    {
+     "name": "DeepSeek/GLM/KIMI 国模自营满血池子  高缓存",
      "platform": "openai",
-     "ratio": 0.05
+     "ratio": 0.04
+    },
+    {
+     "name": "DeepSeek/GLM/Qwen/KIMI/MINIMAX  全国模",
+     "platform": "openai",
+     "ratio": 0.06
     },
     {
      "name": "ChatGPT-Plus  焚绝不降智  先测后用",
@@ -17485,32 +17618,42 @@
     {
      "name": "GPT满血订阅号 禁止破甲 封号不退款  Ultra Fast x6倍 干活速度",
      "platform": "openai",
-     "ratio": 0.05
+     "ratio": 0.04
     },
     {
      "name": "GPT满血订阅号 禁止破甲 封号不退款 Ultra Fast 全模型免费速度x8",
      "platform": "openai",
-     "ratio": 0.238
+     "ratio": 0.18
     },
     {
-     "name": "GPT-不降智障通道②  禁止破甲  封号不退款  缓存95+",
+     "name": "GPT-不降智通道②  禁止破甲  封号不退款  缓存95+",
      "platform": "openai",
      "ratio": 0.138
     },
     {
-     "name": "GPT-不降智障通道④ 禁止破甲 封号不退款 缓存95+",
+     "name": "GPT-不降智通道④ 禁止破甲 封号不退款 缓存95+",
      "platform": "openai",
      "ratio": 0.128
     },
     {
-     "name": "Gemini Ultra 高缓存",
+     "name": "GPT-不降智通道⑤禁止破甲 封号不退款 缓存95+",
      "platform": "openai",
-     "ratio": 0.38
+     "ratio": 0.2
+    },
+    {
+     "name": "Gemini Ultra",
+     "platform": "openai",
+     "ratio": 0.45
     },
     {
      "name": "6-Luna 5.6 Luna 高并发",
      "platform": "openai",
      "ratio": 0.25
+    },
+    {
+     "name": "MiniMax   顶级大模型",
+     "platform": "minimax",
+     "ratio": 0.1
     },
     {
      "name": "Kimi  顶级大模型",
@@ -17525,7 +17668,7 @@
     {
      "name": "DeepSeek  顶级大模型",
      "platform": "deepseek",
-     "ratio": 0.068
+     "ratio": 0.07
     },
     {
      "name": "Grok-Ultra [高并发-稳定通道]",
@@ -17646,7 +17789,7 @@
    "system": "sub2api"
   },
   "heyeyyds-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:53+00:00",
+   "collected_at": "2026-12-11T09:18:13+00:00",
    "domain": "heyeyyds-newapi.hf.space",
    "families": [],
    "groups": [
@@ -17757,7 +17900,7 @@
    "system": "new-api"
   },
   "hk.ccplus.site": {
-   "collected_at": "2026-12-04T08:55:44+00:00",
+   "collected_at": "2026-12-11T09:16:38+00:00",
    "domain": "hk.ccplus.site",
    "families": [],
    "groups": [
@@ -18058,7 +18201,7 @@
    "system": "sub2api"
   },
   "hk.xje96.com": {
-   "collected_at": "2026-12-04T08:56:07+00:00",
+   "collected_at": "2026-12-11T09:17:31+00:00",
    "domain": "hk.xje96.com",
    "families": [],
    "groups": [
@@ -18099,7 +18242,7 @@
    "system": "sub2api"
   },
   "hub.sunshinew2.top": {
-   "collected_at": "2026-12-04T08:55:43+00:00",
+   "collected_at": "2026-12-11T09:17:50+00:00",
    "domain": "hub.sunshinew2.top",
    "families": [],
    "groups": [
@@ -18111,7 +18254,7 @@
     {
      "name": "pro",
      "platform": "openai",
-     "ratio": 2.2
+     "ratio": 0.18
     },
     {
      "name": "kiro",
@@ -18140,7 +18283,7 @@
    "system": "sub2api"
   },
   "hxk.rstqxq.com": {
-   "collected_at": "2026-12-04T08:55:44+00:00",
+   "collected_at": "2026-12-11T09:16:35+00:00",
    "domain": "hxk.rstqxq.com",
    "families": [],
    "groups": [
@@ -18162,7 +18305,7 @@
     {
      "name": "ccmax可外接",
      "platform": "anthropic",
-     "ratio": 1.1
+     "ratio": 1.2
     },
     {
      "name": "Lenink",
@@ -18176,7 +18319,7 @@
    "system": "sub2api"
   },
   "icecola.xyz": {
-   "collected_at": "2026-12-04T08:55:45+00:00",
+   "collected_at": "2026-12-11T09:17:21+00:00",
    "domain": "icecola.xyz",
    "families": [],
    "groups": [
@@ -18184,6 +18327,11 @@
      "name": "GPT-生图",
      "platform": "openai",
      "ratio": 1.0
+    },
+    {
+     "name": "GLM-0.2",
+     "platform": "zhipu",
+     "ratio": 0.2
     },
     {
      "name": "Gpt-特惠-005",
@@ -18227,7 +18375,7 @@
    "system": "sub2api"
   },
   "ikun.life": {
-   "collected_at": "2026-12-04T08:55:44+00:00",
+   "collected_at": "2026-12-11T09:17:05+00:00",
    "domain": "ikun.life",
    "families": [],
    "groups": [
@@ -18248,33 +18396,30 @@
    "system": "sub2api"
   },
   "irade2000-my-one-api.hf.space": {
-   "collected_at": "2026-12-04T08:30:53+00:00",
+   "collected_at": "2026-12-11T09:18:12+00:00",
    "domain": "irade2000-my-one-api.hf.space",
-   "families": [],
+   "families": [
+    "openai"
+   ],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "itspn7.com": {
-   "collected_at": "2026-12-04T08:55:36+00:00",
+   "collected_at": "2026-12-11T09:17:24+00:00",
    "domain": "itspn7.com",
    "families": [
-    "openai",
     "claude"
    ],
    "groups": [
-    {
-     "models_count": 4,
-     "name": "CHATGPT",
-     "platform": "openai",
-     "ratio": 1.0
-    },
     {
      "models_count": 3,
      "name": "CLAUDE",
@@ -18282,21 +18427,17 @@
      "ratio": 1.0
     }
    ],
-   "model_count": 7,
+   "model_count": 3,
    "models": [
     "claude-fable-5-1",
     "claude-fable-5-2",
-    "claude-opus-5-5",
-    "gpt-6-astra",
-    "gpt-6.1-sol",
-    "gpt-6.2-astra",
-    "gpt-6.2-sol"
+    "claude-opus-5-5"
    ],
    "source": "authenticated_sub2api_v1_models",
    "system": "sub2api"
   },
   "jackbuddy.space": {
-   "collected_at": "2026-12-04T08:55:46+00:00",
+   "collected_at": "2026-12-11T09:17:35+00:00",
    "domain": "jackbuddy.space",
    "families": [],
    "groups": [
@@ -18317,7 +18458,7 @@
    "system": "sub2api"
   },
   "jackbuddy.xin": {
-   "collected_at": "2026-12-04T08:55:50+00:00",
+   "collected_at": "2026-12-11T09:17:39+00:00",
    "domain": "jackbuddy.xin",
    "families": [],
    "groups": [
@@ -18343,7 +18484,7 @@
    "system": "sub2api"
   },
   "jinzhi.space": {
-   "collected_at": "2026-12-04T08:55:47+00:00",
+   "collected_at": "2026-12-11T09:17:16+00:00",
    "domain": "jinzhi.space",
    "families": [],
    "groups": [
@@ -18379,7 +18520,7 @@
    "system": "sub2api"
   },
   "jjhd.cloud": {
-   "collected_at": "2026-12-04T08:55:44+00:00",
+   "collected_at": "2026-12-11T09:17:14+00:00",
    "domain": "jjhd.cloud",
    "families": [],
    "groups": [
@@ -18405,7 +18546,7 @@
    "system": "sub2api"
   },
   "jlgateway.easyncloud.com": {
-   "collected_at": "2026-12-04T08:30:58+00:00",
+   "collected_at": "2026-12-11T09:18:05+00:00",
    "domain": "jlgateway.easyncloud.com",
    "families": [],
    "groups": [
@@ -18420,7 +18561,7 @@
    "system": "new-api"
   },
   "jmax.cc": {
-   "collected_at": "2026-12-04T07:18:20+00:00",
+   "collected_at": "2026-12-11T09:17:31+00:00",
    "domain": "jmax.cc",
    "families": [
     "claude",
@@ -18631,7 +18772,7 @@
    "system": "sub2api"
   },
   "jxhxapi.zumengzhu.com": {
-   "collected_at": "2026-12-04T08:56:02+00:00",
+   "collected_at": "2026-12-11T09:17:09+00:00",
    "domain": "jxhxapi.zumengzhu.com",
    "families": [],
    "groups": [
@@ -18667,7 +18808,7 @@
    "system": "sub2api"
   },
   "kg8970-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:58+00:00",
+   "collected_at": "2026-12-11T09:18:14+00:00",
    "domain": "kg8970-newapi.hf.space",
    "families": [],
    "groups": [
@@ -18686,7 +18827,7 @@
    "system": "new-api"
   },
   "kldai.cc": {
-   "collected_at": "2026-12-04T08:55:58+00:00",
+   "collected_at": "2026-12-11T09:17:03+00:00",
    "domain": "kldai.cc",
    "families": [],
    "groups": [
@@ -18707,11 +18848,6 @@
     },
     {
      "name": "gpt破甲满血-推荐",
-     "platform": "openai",
-     "ratio": 4.5
-    },
-    {
-     "name": "gpt黑化破甲",
      "platform": "openai",
      "ratio": 4.5
     },
@@ -18747,7 +18883,7 @@
    "system": "sub2api"
   },
   "kldai.vip": {
-   "collected_at": "2026-12-04T08:55:59+00:00",
+   "collected_at": "2026-12-11T09:17:03+00:00",
    "domain": "kldai.vip",
    "families": [],
    "groups": [
@@ -18768,11 +18904,6 @@
     },
     {
      "name": "gpt破甲满血-推荐",
-     "platform": "openai",
-     "ratio": 4.5
-    },
-    {
-     "name": "gpt黑化破甲",
      "platform": "openai",
      "ratio": 4.5
     },
@@ -19020,7 +19151,7 @@
    "system": "sub2api"
   },
   "krelayai.com": {
-   "collected_at": "2026-12-04T08:55:51+00:00",
+   "collected_at": "2026-12-11T09:16:50+00:00",
    "domain": "krelayai.com",
    "families": [],
    "groups": [
@@ -19033,6 +19164,11 @@
      "name": "Gemini-备选",
      "platform": "openai",
      "ratio": 10.0
+    },
+    {
+     "name": "视频模型",
+     "platform": "openai",
+     "ratio": 1.0
     },
     {
      "name": "Gpt-首选1",
@@ -19066,25 +19202,21 @@
    "system": "sub2api"
   },
   "kuangfei123-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:53+00:00",
+   "collected_at": "2026-12-11T09:18:14+00:00",
    "domain": "kuangfei123-oneapi.hf.space",
-   "families": [
-    "gemini"
-   ],
+   "families": [],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 1,
-   "models": [
-    "gemini-3.1-pro-preview-vertex"
-   ],
-   "source": "authenticated_v1_models",
+   "model_count": 0,
+   "models": [],
+   "source": "authenticated_pricing",
    "system": "new-api"
   },
   "kunkun666.com": {
-   "collected_at": "2026-12-04T08:55:53+00:00",
+   "collected_at": "2026-12-11T09:17:27+00:00",
    "domain": "kunkun666.com",
    "families": [],
    "groups": [
@@ -19094,19 +19226,14 @@
      "ratio": 1.3
     },
     {
-     "name": "kiro95%高缓",
+     "name": "kiro企业",
      "platform": "anthropic",
-     "ratio": 0.08
+     "ratio": 0.06
     },
     {
-     "name": "plus福利",
+     "name": "plus福利不降智",
      "platform": "openai",
      "ratio": 0.08
-    },
-    {
-     "name": "kiro90%高缓",
-     "platform": "anthropic",
-     "ratio": 0.07
     },
     {
      "name": "pro企业不降智",
@@ -19156,7 +19283,7 @@
     {
      "name": "bugteam福利不降智",
      "platform": "openai",
-     "ratio": 0.04
+     "ratio": 0.06
     },
     {
      "name": "grok-heavy",
@@ -19167,11 +19294,6 @@
      "name": "plus企业不降智",
      "platform": "openai",
      "ratio": 0.1
-    },
-    {
-     "name": "bugkiro",
-     "platform": "anthropic",
-     "ratio": 0.03
     }
    ],
    "model_count": 0,
@@ -19180,7 +19302,7 @@
    "system": "sub2api"
   },
   "kunkun666.xyz": {
-   "collected_at": "2026-12-04T08:55:54+00:00",
+   "collected_at": "2026-12-11T09:17:50+00:00",
    "domain": "kunkun666.xyz",
    "families": [],
    "groups": [
@@ -19190,19 +19312,14 @@
      "ratio": 1.3
     },
     {
-     "name": "kiro95%高缓",
+     "name": "kiro企业",
      "platform": "anthropic",
-     "ratio": 0.08
+     "ratio": 0.06
     },
     {
-     "name": "plus福利",
+     "name": "plus福利不降智",
      "platform": "openai",
      "ratio": 0.08
-    },
-    {
-     "name": "kiro90%高缓",
-     "platform": "anthropic",
-     "ratio": 0.07
     },
     {
      "name": "pro企业不降智",
@@ -19252,7 +19369,7 @@
     {
      "name": "bugteam福利不降智",
      "platform": "openai",
-     "ratio": 0.04
+     "ratio": 0.06
     },
     {
      "name": "grok-heavy",
@@ -19263,11 +19380,6 @@
      "name": "plus企业不降智",
      "platform": "openai",
      "ratio": 0.1
-    },
-    {
-     "name": "bugkiro",
-     "platform": "anthropic",
-     "ratio": 0.03
     }
    ],
    "model_count": 0,
@@ -19276,7 +19388,7 @@
    "system": "sub2api"
   },
   "l1256-new-api-02.hf.space": {
-   "collected_at": "2026-12-04T08:30:58+00:00",
+   "collected_at": "2026-12-11T09:18:15+00:00",
    "domain": "l1256-new-api-02.hf.space",
    "families": [],
    "groups": [
@@ -19295,10 +19407,15 @@
    "system": "new-api"
   },
   "lave8.com": {
-   "collected_at": "2026-12-04T08:56:01+00:00",
+   "collected_at": "2026-12-11T09:17:13+00:00",
    "domain": "lave8.com",
    "families": [],
    "groups": [
+    {
+     "name": "正价pro500",
+     "platform": "openai",
+     "ratio": 0.35
+    },
     {
      "name": "测试【勿用】",
      "platform": "openai",
@@ -19308,6 +19425,11 @@
      "name": "Gemini Ultra 可用4全系类",
      "platform": "gemini",
      "ratio": 0.8
+    },
+    {
+     "name": "香蕉生图as渠道0..08/张",
+     "platform": "gemini",
+     "ratio": 1.0
     },
     {
      "name": "MiniMax H3 视频 · 0.15/秒｜超分2k 0.20/秒",
@@ -19350,9 +19472,9 @@
      "ratio": 0.03
     },
     {
-     "name": "GPT-UtraFast",
+     "name": "GPT-免费UtraFast",
      "platform": "openai",
-     "ratio": 0.25
+     "ratio": 0.18
     },
     {
      "name": "免费 Fast 0.1",
@@ -19388,11 +19510,6 @@
      "name": "企业级【官转全模型不降智分组】",
      "platform": "openai",
      "ratio": 0.2
-    },
-    {
-     "name": "GPT-Cyber",
-     "platform": "openai",
-     "ratio": 0.3
     },
     {
      "name": "宝宝巴士 6-a ，6-sol 强化版",
@@ -19547,7 +19664,7 @@
    "system": "sub2api"
   },
   "lin1728-one-api.hf.space": {
-   "collected_at": "2026-12-04T08:30:53+00:00",
+   "collected_at": "2026-12-11T09:18:13+00:00",
    "domain": "lin1728-one-api.hf.space",
    "families": [
     "deepseek"
@@ -19566,14 +19683,14 @@
    "system": "new-api"
   },
   "lingshuai.cc": {
-   "collected_at": "2026-12-04T08:56:03+00:00",
+   "collected_at": "2026-12-11T09:16:42+00:00",
    "domain": "lingshuai.cc",
    "families": [],
    "groups": [
     {
      "name": "claude-反代",
      "platform": "anthropic",
-     "ratio": 0.38
+     "ratio": 0.2
     },
     {
      "name": "image生图分组",
@@ -19581,7 +19698,7 @@
      "ratio": 1.0
     },
     {
-     "name": "国产模型企业API",
+     "name": "国产模型官方API",
      "platform": "deepseek",
      "ratio": 0.5
     },
@@ -19608,7 +19725,7 @@
     {
      "name": "Gemini-ultra",
      "platform": "gemini",
-     "ratio": 0.7
+     "ratio": 0.4
     },
     {
      "name": "claude-MAX特价满血（满血仅CC用）",
@@ -19647,7 +19764,7 @@
    "system": "sub2api"
   },
   "lingxuapi.com": {
-   "collected_at": "2026-12-04T08:56:00+00:00",
+   "collected_at": "2026-12-11T09:16:30+00:00",
    "domain": "lingxuapi.com",
    "families": [],
    "groups": [
@@ -19743,21 +19860,25 @@
    "system": "sub2api"
   },
   "liqingyou-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:30:58+00:00",
+   "collected_at": "2026-12-11T09:18:14+00:00",
    "domain": "liqingyou-oneapi.hf.space",
-   "families": [],
+   "families": [
+    "openai"
+   ],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "liyoulinme-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:00+00:00",
+   "collected_at": "2026-12-11T09:18:15+00:00",
    "domain": "liyoulinme-new-api.hf.space",
    "families": [],
    "groups": [
@@ -20104,7 +20225,7 @@
    "system": "new-api"
   },
   "longxiadev.store": {
-   "collected_at": "2026-12-04T08:55:54+00:00",
+   "collected_at": "2026-12-11T09:16:28+00:00",
    "domain": "longxiadev.store",
    "families": [],
    "groups": [
@@ -20112,6 +20233,11 @@
      "name": "Pro分组",
      "platform": "openai",
      "ratio": 0.168
+    },
+    {
+     "name": "没用的挂名",
+     "platform": "openai",
+     "ratio": 1.0
     },
     {
      "name": "Pro分组-无敌级稳定",
@@ -20125,7 +20251,7 @@
    "system": "sub2api"
   },
   "lqlq.xyz": {
-   "collected_at": "2026-12-04T08:55:57+00:00",
+   "collected_at": "2026-12-11T09:17:56+00:00",
    "domain": "lqlq.xyz",
    "families": [],
    "groups": [
@@ -20175,7 +20301,7 @@
    "system": "new-api"
   },
   "lsgyl.xyz": {
-   "collected_at": "2026-12-04T08:56:19+00:00",
+   "collected_at": "2026-12-11T09:17:23+00:00",
    "domain": "lsgyl.xyz",
    "families": [],
    "groups": [
@@ -20190,7 +20316,7 @@
      "ratio": 0.6
     },
     {
-     "name": "claude 8折",
+     "name": "claude 8折/做逆向清退",
      "platform": "anthropic",
      "ratio": 0.8
     },
@@ -20238,6 +20364,16 @@
      "name": "企业CC/Fable系列 1.8倍率",
      "platform": "anthropic",
      "ratio": 1.8
+    },
+    {
+     "name": "反重力",
+     "platform": "antigravity",
+     "ratio": 1.4
+    },
+    {
+     "name": "jev-latest（股票/数据分析/判断）",
+     "platform": "typesafe",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -20311,7 +20447,7 @@
    "system": "sub2api"
   },
   "mailcjk.com": {
-   "collected_at": "2026-12-04T08:55:53+00:00",
+   "collected_at": "2026-12-11T09:17:27+00:00",
    "domain": "mailcjk.com",
    "families": [],
    "groups": [
@@ -20553,7 +20689,7 @@
    "system": "sub2api"
   },
   "miimapi.cc": {
-   "collected_at": "2026-12-04T08:55:59+00:00",
+   "collected_at": "2026-12-11T09:17:09+00:00",
    "domain": "miimapi.cc",
    "families": [],
    "groups": [
@@ -20574,7 +20710,7 @@
    "system": "sub2api"
   },
   "mlf123-my-api-proxy.hf.space": {
-   "collected_at": "2026-12-04T08:31:00+00:00",
+   "collected_at": "2026-12-11T09:18:15+00:00",
    "domain": "mlf123-my-api-proxy.hf.space",
    "families": [],
    "groups": [
@@ -20943,7 +21079,7 @@
    "system": "new-api"
   },
   "modelspub.com": {
-   "collected_at": "2026-12-04T08:56:06+00:00",
+   "collected_at": "2026-12-11T09:16:55+00:00",
    "domain": "modelspub.com",
    "families": [],
    "groups": [
@@ -20974,7 +21110,7 @@
    "system": "sub2api"
   },
   "moistpower-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:03+00:00",
+   "collected_at": "2026-12-11T09:18:16+00:00",
    "domain": "moistpower-new-api.hf.space",
    "families": [],
    "groups": [
@@ -21158,7 +21294,7 @@
    "system": "sub2api"
   },
   "motoapi.cc": {
-   "collected_at": "2026-12-04T08:56:12+00:00",
+   "collected_at": "2026-12-11T09:17:40+00:00",
    "domain": "motoapi.cc",
    "families": [],
    "groups": [
@@ -21195,7 +21331,7 @@
     {
      "name": "ccmax 纯净0",
      "platform": "anthropic",
-     "ratio": 2.0
+     "ratio": 2.2
     },
     {
      "name": "awsb-f",
@@ -21290,7 +21426,7 @@
    "system": "sub2api"
   },
   "myapi.fun": {
-   "collected_at": "2026-12-04T08:56:08+00:00",
+   "collected_at": "2026-12-11T09:16:58+00:00",
    "domain": "myapi.fun",
    "families": [],
    "groups": [
@@ -21609,7 +21745,7 @@
    "system": "sub2api"
   },
   "new-api-f.wending6.shop": {
-   "collected_at": "2026-12-04T08:31:06+00:00",
+   "collected_at": "2026-12-11T09:18:16+00:00",
    "domain": "new-api-f.wending6.shop",
    "families": [],
    "groups": [
@@ -21628,12 +21764,12 @@
    "system": "new-api"
   },
   "new-sub2api.haqiuhaqiu.xyz": {
-   "collected_at": "2026-12-04T08:56:13+00:00",
+   "collected_at": "2026-12-11T09:17:51+00:00",
    "domain": "new-sub2api.haqiuhaqiu.xyz",
    "families": [],
    "groups": [
     {
-     "name": "ccmax  不限制客户端 可蒸馏 全透传  支持高并发",
+     "name": "ccmax  不限制客户端 全透传  支持高并发",
      "platform": "anthropic",
      "ratio": 0.9
     },
@@ -21777,7 +21913,7 @@
    "system": "new-api"
   },
   "newtransfer.site": {
-   "collected_at": "2026-12-04T08:56:12+00:00",
+   "collected_at": "2026-12-11T09:16:55+00:00",
    "domain": "newtransfer.site",
    "families": [],
    "groups": [
@@ -21874,7 +22010,7 @@
    "system": "sub2api"
   },
   "nexusapi.pro": {
-   "collected_at": "2026-12-04T08:31:13+00:00",
+   "collected_at": "2026-12-11T09:18:08+00:00",
    "domain": "nexusapi.pro",
    "families": [
     "doubao",
@@ -21908,7 +22044,7 @@
    "system": "new-api"
   },
   "nexusapi.vip": {
-   "collected_at": "2026-12-04T08:31:14+00:00",
+   "collected_at": "2026-12-11T09:18:05+00:00",
    "domain": "nexusapi.vip",
    "families": [
     "doubao",
@@ -22098,7 +22234,7 @@
    "system": "new-api"
   },
   "nskeven.uk": {
-   "collected_at": "2026-12-04T08:56:11+00:00",
+   "collected_at": "2026-12-11T09:17:17+00:00",
    "domain": "nskeven.uk",
    "families": [],
    "groups": [
@@ -22111,6 +22247,11 @@
      "name": "企业级超级稳定分组",
      "platform": "openai",
      "ratio": 3.5
+    },
+    {
+     "name": "国模福利分组0.02",
+     "platform": "openai",
+     "ratio": 0.2
     },
     {
      "name": "GPT-PLUS 稳定渠道",
@@ -22154,7 +22295,7 @@
    "system": "sub2api"
   },
   "nsyt1.top": {
-   "collected_at": "2026-12-04T08:56:13+00:00",
+   "collected_at": "2026-12-11T09:17:29+00:00",
    "domain": "nsyt1.top",
    "families": [],
    "groups": [
@@ -22176,7 +22317,7 @@
     {
      "name": "不降智可破甲",
      "platform": "openai",
-     "ratio": 0.36
+     "ratio": 0.26
     }
    ],
    "model_count": 0,
@@ -22563,7 +22704,7 @@
    "system": "sub2api"
   },
   "okcodex.cn": {
-   "collected_at": "2026-12-04T08:56:25+00:00",
+   "collected_at": "2026-12-11T09:16:57+00:00",
    "domain": "okcodex.cn",
    "families": [],
    "groups": [
@@ -22595,7 +22736,7 @@
     {
      "name": "DeepSeek",
      "platform": "deepseek",
-     "ratio": 0.3
+     "ratio": 0.25
     },
     {
      "name": "Kimi",
@@ -22619,7 +22760,7 @@
    "system": "sub2api"
   },
   "okcodex.top": {
-   "collected_at": "2026-12-04T08:56:27+00:00",
+   "collected_at": "2026-12-11T09:16:56+00:00",
    "domain": "okcodex.top",
    "families": [],
    "groups": [
@@ -22651,7 +22792,7 @@
     {
      "name": "DeepSeek",
      "platform": "deepseek",
-     "ratio": 0.3
+     "ratio": 0.25
     },
     {
      "name": "Kimi",
@@ -22675,7 +22816,7 @@
    "system": "sub2api"
   },
   "open.codexcn.cn": {
-   "collected_at": "2026-12-04T08:31:07+00:00",
+   "collected_at": "2026-12-11T09:17:59+00:00",
    "domain": "open.codexcn.cn",
    "families": [
     "openai"
@@ -22715,7 +22856,7 @@
    "system": "new-api"
   },
   "open.codexcn.org": {
-   "collected_at": "2026-12-04T08:31:09+00:00",
+   "collected_at": "2026-12-11T09:17:59+00:00",
    "domain": "open.codexcn.org",
    "families": [
     "openai"
@@ -22832,7 +22973,7 @@
    "system": "new-api"
   },
   "owoeoor-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:12+00:00",
+   "collected_at": "2026-12-11T09:18:17+00:00",
    "domain": "owoeoor-new-api.hf.space",
    "families": [],
    "groups": [
@@ -22851,7 +22992,7 @@
    "system": "new-api"
   },
   "paidax.in": {
-   "collected_at": "2026-12-04T08:56:21+00:00",
+   "collected_at": "2026-12-11T09:17:20+00:00",
    "domain": "paidax.in",
    "families": [],
    "groups": [
@@ -22887,7 +23028,7 @@
    "system": "sub2api"
   },
   "pay.pscly.cc": {
-   "collected_at": "2026-12-04T08:56:20+00:00",
+   "collected_at": "2026-12-11T09:16:36+00:00",
    "domain": "pay.pscly.cc",
    "families": [],
    "groups": [
@@ -22904,11 +23045,11 @@
     {
      "name": "-用户-",
      "platform": "composite",
-     "ratio": 6.7
+     "ratio": 6.67
     },
     {
-     "name": "GPT巡检",
-     "platform": "openai",
+     "name": "penguin签到池(测试)",
+     "platform": "composite",
      "ratio": 1.0
     }
    ],
@@ -22918,7 +23059,7 @@
    "system": "sub2api"
   },
   "pay.svpai.net": {
-   "collected_at": "2026-12-04T08:56:20+00:00",
+   "collected_at": "2026-12-11T09:17:43+00:00",
    "domain": "pay.svpai.net",
    "families": [],
    "groups": [
@@ -22935,11 +23076,11 @@
     {
      "name": "-用户-",
      "platform": "composite",
-     "ratio": 6.7
+     "ratio": 6.67
     },
     {
-     "name": "GPT巡检",
-     "platform": "openai",
+     "name": "penguin签到池(测试)",
+     "platform": "composite",
      "ratio": 1.0
     }
    ],
@@ -22949,7 +23090,7 @@
    "system": "sub2api"
   },
   "peiqian.xyz": {
-   "collected_at": "2026-12-04T08:56:24+00:00",
+   "collected_at": "2026-12-11T09:17:06+00:00",
    "domain": "peiqian.xyz",
    "families": [],
    "groups": [
@@ -22990,7 +23131,7 @@
    "system": "sub2api"
   },
   "pinai.pro": {
-   "collected_at": "2026-12-04T08:56:16+00:00",
+   "collected_at": "2026-12-11T09:17:10+00:00",
    "domain": "pinai.pro",
    "families": [],
    "groups": [
@@ -23090,54 +23231,54 @@
    "system": "sub2api"
   },
   "pp.dog": {
-   "collected_at": "2026-12-04T08:56:28+00:00",
+   "collected_at": "2026-12-11T09:16:25+00:00",
    "domain": "pp.dog",
    "families": [],
    "groups": [
     {
      "name": "【长期稳定】[Special Offer Group] (90%不降智)",
      "platform": "openai",
-     "ratio": 0.055
+     "ratio": 0.07
     },
     {
-     "name": "限时特价【GPT】 0.02x",
-     "platform": "openai",
-     "ratio": 0.02
-    },
-    {
-     "name": "【稳定】 仅支持:gpt-6.2-astra, gpt-6-astra,gpt-",
+     "name": "限时特价【GPT】 0.035x",
      "platform": "openai",
      "ratio": 0.035
     },
     {
+     "name": "【稳定】 仅支持:gpt-6.2-astra, gpt-6-astra,gpt-",
+     "platform": "openai",
+     "ratio": 0.05
+    },
+    {
      "name": "GPT PLUS【高并发-特惠通道】High Concurrency - Spe",
      "platform": "openai",
-     "ratio": 0.075
+     "ratio": 0.09
     },
     {
      "name": "GPT PLUS 稳定通道(GPT PLUS Stable Channel)",
      "platform": "openai",
-     "ratio": 0.1
+     "ratio": 0.115
     },
     {
      "name": "【特惠GPT Pro 不降智】随时拉闸",
      "platform": "openai",
-     "ratio": 0.12
+     "ratio": 0.17
     },
     {
      "name": "GPT Pro 企业稳定通道（GPT Model Pro Account Poo",
      "platform": "openai",
-     "ratio": 0.155
+     "ratio": 0.195
     },
     {
      "name": "GPT Pro 20x正价兜底通道(Official full-price GP",
      "platform": "openai",
-     "ratio": 0.25
+     "ratio": 0.29
     },
     {
      "name": "【GPT满血不降智】自动检测并移除降智账号(5分钟/次)",
      "platform": "openai",
-     "ratio": 0.25
+     "ratio": 0.29
     },
     {
      "name": "gpt-image-2,gpt-image-2.5，gpt-image-2.6系",
@@ -23147,7 +23288,7 @@
     {
      "name": "🌙luna分组",
      "platform": "openai",
-     "ratio": 0.25
+     "ratio": 0.29
     },
     {
      "name": "ClaudeKiro 高缓存 ( High Cache )",
@@ -23171,7 +23312,7 @@
    "system": "sub2api"
   },
   "ppkey.cc": {
-   "collected_at": "2026-12-04T08:56:32+00:00",
+   "collected_at": "2026-12-11T09:16:50+00:00",
    "domain": "ppkey.cc",
    "families": [],
    "groups": [
@@ -23179,6 +23320,11 @@
      "name": "OpenAi 按量计费  0.258x倍率【pro号】",
      "platform": "openai",
      "ratio": 0.258
+    },
+    {
+     "name": "🌏Gemini 套餐 | 防封公测中 | 支持gemini-4系列",
+     "platform": "gemini",
+     "ratio": 0.88
     },
     {
      "name": "📶【不降智通道】自动检测智商并移除降智账号(10分钟/次)(内测中)",
@@ -23221,9 +23367,9 @@
      "ratio": 2.6
     },
     {
-     "name": "谷歌Gemini (支持4系列)",
+     "name": "🌐Gemini 官Key | Gemini 4系列 (约等于官方2折)",
      "platform": "gemini",
-     "ratio": 0.88
+     "ratio": 2.0
     },
     {
      "name": "(官转) Grok0.15x倍率 (保本价，支持生图)",
@@ -23343,7 +23489,7 @@
    "system": "new-api"
   },
   "ppx-ai.com": {
-   "collected_at": "2026-12-04T08:56:26+00:00",
+   "collected_at": "2026-12-11T09:16:52+00:00",
    "domain": "ppx-ai.com",
    "families": [],
    "groups": [
@@ -23434,7 +23580,7 @@
    "system": "sub2api"
   },
   "proapi.vip": {
-   "collected_at": "2026-12-04T08:56:30+00:00",
+   "collected_at": "2026-12-11T09:17:31+00:00",
    "domain": "proapi.vip",
    "families": [],
    "groups": [
@@ -23507,6 +23653,11 @@
      "name": "0.08不降智Pro",
      "platform": "openai",
      "ratio": 0.08
+    },
+    {
+     "name": "Ultra Fast",
+     "platform": "openai",
+     "ratio": 0.15
     }
    ],
    "model_count": 0,
@@ -23515,7 +23666,7 @@
    "system": "sub2api"
   },
   "proapi.vivijane.pro": {
-   "collected_at": "2026-12-04T08:56:29+00:00",
+   "collected_at": "2026-12-11T09:16:39+00:00",
    "domain": "proapi.vivijane.pro",
    "families": [],
    "groups": [
@@ -23566,7 +23717,7 @@
    "system": "sub2api"
   },
   "psydo.top": {
-   "collected_at": "2026-12-04T08:56:27+00:00",
+   "collected_at": "2026-12-11T09:16:30+00:00",
    "domain": "psydo.top",
    "families": [],
    "groups": [
@@ -23657,7 +23808,7 @@
    "system": "sub2api"
   },
   "q1600822305-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:07+00:00",
+   "collected_at": "2026-12-11T09:18:16+00:00",
    "domain": "q1600822305-oneapi.hf.space",
    "families": [],
    "groups": [
@@ -23671,7 +23822,7 @@
    "system": "new-api"
   },
   "q947676047-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:10+00:00",
+   "collected_at": "2026-12-11T09:18:17+00:00",
    "domain": "q947676047-new-api.hf.space",
    "families": [],
    "groups": [
@@ -23690,7 +23841,7 @@
    "system": "new-api"
   },
   "qhhengxin.top": {
-   "collected_at": "2026-12-04T08:28:18+00:00",
+   "collected_at": "2026-12-11T09:17:05+00:00",
    "domain": "qhhengxin.top",
    "families": [],
    "groups": [
@@ -23925,7 +24076,7 @@
    "system": "sub2api"
   },
   "randomomo-onehub.hf.space": {
-   "collected_at": "2026-12-04T08:31:11+00:00",
+   "collected_at": "2026-12-11T09:18:17+00:00",
    "domain": "randomomo-onehub.hf.space",
    "families": [],
    "groups": [
@@ -23939,27 +24090,31 @@
    "system": "new-api"
   },
   "raojl3-one-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:07+00:00",
+   "collected_at": "2026-12-11T09:18:16+00:00",
    "domain": "raojl3-one-api.hf.space",
-   "families": [
-    "gemini"
-   ],
+   "families": [],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 1,
-   "models": [
-    "gemini-3.1-pro-preview-vertex"
-   ],
-   "source": "authenticated_v1_models",
+   "model_count": 0,
+   "models": [],
+   "source": "authenticated_pricing",
    "system": "new-api"
   },
   "rehdasu.cn": {
-   "collected_at": "2026-12-04T08:28:14+00:00",
+   "collected_at": "2026-12-11T09:16:30+00:00",
    "domain": "rehdasu.cn",
-   "families": [],
+   "families": [
+    "openai",
+    "claude",
+    "deepseek",
+    "gemini",
+    "qwen",
+    "glm",
+    "kimi"
+   ],
    "groups": [
     {
      "name": "OpenAI 余额",
@@ -23997,13 +24152,194 @@
      "ratio": 1.5
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_sub2api_v1_models",
+   "model_count": 196,
+   "models": [
+    "claude-3-5-haiku-20241022",
+    "claude-3-7-sonnet-20250219",
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-opus-4-1-20250805",
+    "claude-opus-4-20250514",
+    "claude-opus-4-5",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-4-20250514",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "codex-auto-review",
+    "deepseek-r1",
+    "deepseek-r1-0528",
+    "deepseek-r1-250528",
+    "deepseek-v3",
+    "deepseek-v3-0324",
+    "deepseek-v3-250324",
+    "deepseek-v3.2",
+    "deepseek-v3.2-think",
+    "deepseek-v4-1-flash",
+    "deepseek-v4-1-flash-0910",
+    "deepseek-v4-1-flash-260910",
+    "deepseek-v4-1-flash-261017",
+    "deepseek-v4-flash",
+    "deepseek-v4-flash-0731",
+    "deepseek-v4-pro",
+    "deepseek-v4-pro-0813",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-0910",
+    "deepseek-v4.1-flash-1017",
+    "gemini-2.5-flash",
+    "gemini-3-flash",
+    "gemini-3-flash-preview",
+    "gemini-3-pro-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-pro",
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "glm-5.2",
+    "glm-5.3",
+    "gpt-3.5-turbo",
+    "gpt-3.5-turbo-0125",
+    "gpt-3.5-turbo-0613",
+    "gpt-3.5-turbo-1106",
+    "gpt-3.5-turbo-16k",
+    "gpt-3.5-turbo-16k-0613",
+    "gpt-4-all",
+    "gpt-4-dalle",
+    "gpt-4-turbo",
+    "gpt-4-turbo-2024-04-09",
+    "gpt-4.1",
+    "gpt-4.1-2025-04-14",
+    "gpt-4.1-mini",
+    "gpt-4.1-mini-2025-04-14",
+    "gpt-4.1-nano",
+    "gpt-4.1-nano-2025-04-14",
+    "gpt-4o",
+    "gpt-4o-2024-05-13",
+    "gpt-4o-2024-08-06",
+    "gpt-4o-2024-11-20",
+    "gpt-4o-all",
+    "gpt-4o-mini",
+    "gpt-4o-mini-2024-07-18",
+    "gpt-5",
+    "gpt-5-2025-08-07",
+    "gpt-5-all",
+    "gpt-5-codex",
+    "gpt-5-codex-high",
+    "gpt-5-codex-low",
+    "gpt-5-codex-medium",
+    "gpt-5-high",
+    "gpt-5-low",
+    "gpt-5-medium",
+    "gpt-5-mini",
+    "gpt-5-mini-2025-08-07",
+    "gpt-5-minimal",
+    "gpt-5-nano",
+    "gpt-5-nano-2025-08-07",
+    "gpt-5-pro",
+    "gpt-5-pro-2025-10-06",
+    "gpt-5-thinking-all",
+    "gpt-5.1",
+    "gpt-5.1-2025-11-13",
+    "gpt-5.1-all",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-high",
+    "gpt-5.1-codex-medium",
+    "gpt-5.1-thinking-all",
+    "gpt-5.2",
+    "gpt-5.2-2025-12-11",
+    "gpt-5.2-codex",
+    "gpt-5.2-codex-xhigh",
+    "gpt-5.2-xhigh",
+    "gpt-5.3-codex",
+    "gpt-5.3-codex-spark",
+    "gpt-5.3-codex-xhigh",
+    "gpt-5.4",
+    "gpt-5.4-2026-03-05",
+    "gpt-5.4-mini",
+    "gpt-5.4-mini-2026-03-17",
+    "gpt-5.4-nano",
+    "gpt-5.4-nano-2026-03-17",
+    "gpt-5.4-pro",
+    "gpt-5.4-pro-2026-03-05",
+    "gpt-5.5",
+    "gpt-5.5-2026-04-23",
+    "gpt-5.5-2026-04-24",
+    "gpt-5.5-instant",
+    "gpt-5.6",
+    "gpt-5.6-luna",
+    "gpt-5.6-luna-2026-07-09",
+    "gpt-5.6-sol",
+    "gpt-5.6-sol-2026-07-09",
+    "gpt-5.6-terra",
+    "gpt-5.6-terra-2026-07-09",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-oss-120b",
+    "kimi-k3",
+    "o1",
+    "o1-2024-12-17",
+    "o1-all",
+    "o1-mini",
+    "o1-mini-2024-09-12",
+    "o1-mini-all",
+    "o1-preview",
+    "o1-preview-2024-09-12",
+    "o1-preview-all",
+    "o1-pro-all",
+    "o3",
+    "o3-2025-04-16",
+    "o3-2025-04-16-high",
+    "o3-2025-04-16-low",
+    "o3-2025-04-16-medium",
+    "o3-high",
+    "o3-low",
+    "o3-medium",
+    "o3-mini",
+    "o3-mini-2025-01-31",
+    "o3-mini-2025-01-31-high",
+    "o3-mini-2025-01-31-low",
+    "o3-mini-2025-01-31-medium",
+    "o3-mini-all",
+    "o3-mini-high",
+    "o3-mini-high-all",
+    "o3-mini-low",
+    "o3-mini-medium",
+    "o3-pro-all",
+    "o4-mini",
+    "o4-mini-2025-04-16",
+    "qwen3.5-plus",
+    "qwen3.6-flash",
+    "qwen3.6-max-preview",
+    "qwen3.6-plus",
+    "qwen3.7-max"
+   ],
+   "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "relaycat.top": {
-   "collected_at": "2026-12-04T08:28:13+00:00",
+   "collected_at": "2026-12-11T09:17:50+00:00",
    "domain": "relaycat.top",
    "families": [],
    "groups": [
@@ -24129,7 +24465,7 @@
    "system": "sub2api"
   },
   "righttoken.ai": {
-   "collected_at": "2026-12-04T08:28:28+00:00",
+   "collected_at": "2026-12-11T09:17:03+00:00",
    "domain": "righttoken.ai",
    "families": [],
    "groups": [
@@ -24165,7 +24501,7 @@
    "system": "sub2api"
   },
   "safeapi.my": {
-   "collected_at": "2026-12-04T08:28:22+00:00",
+   "collected_at": "2026-12-11T09:16:52+00:00",
    "domain": "safeapi.my",
    "families": [],
    "groups": [
@@ -24196,10 +24532,20 @@
    "system": "sub2api"
   },
   "safeapi.vip": {
-   "collected_at": "2026-12-04T08:28:21+00:00",
+   "collected_at": "2026-12-11T09:16:30+00:00",
    "domain": "safeapi.vip",
    "families": [],
    "groups": [
+    {
+     "name": "【企业官key】Gemini AS渠道",
+     "platform": "gemini",
+     "ratio": 2.6
+    },
+    {
+     "name": "【企业官key】Gemini VT渠道",
+     "platform": "gemini",
+     "ratio": 2.7
+    },
     {
      "name": "Deepseek-V4.1【超算中心-满血版-国模合集】",
      "platform": "openai",
@@ -24211,12 +24557,12 @@
      "ratio": 0.07
     },
     {
-     "name": "GPT【性价比首选-鹈鹕-满智商】",
+     "name": "GPT【下游首选-鹈鹕-满智商】",
      "platform": "openai",
      "ratio": 0.12
     },
     {
-     "name": "GPT-满血企业级【不降智-随意画鹈鹕】",
+     "name": "GPT-满血企业级Pro50X【不降智-随意画鹈鹕】",
      "platform": "openai",
      "ratio": 0.18
     },
@@ -24231,7 +24577,7 @@
      "ratio": 0.25
     },
     {
-     "name": "AZure-gpt【企业专线-官key全模型】",
+     "name": "【企业专线-官key全模型】AZure-gpt",
      "platform": "openai",
      "ratio": 2.5
     },
@@ -24251,9 +24597,14 @@
      "ratio": 2.0
     },
     {
+     "name": "【直连顶级3号池】Claude MAX-全模型0注入复签",
+     "platform": "anthropic",
+     "ratio": 1.8
+    },
+    {
      "name": "【直连微注入】Claude MAX-全模型-可外接",
      "platform": "anthropic",
-     "ratio": 1.4
+     "ratio": 1.6
     },
     {
      "name": "【可蒸馏微注入】Claude MAX-自营微注入大号池",
@@ -24580,7 +24931,7 @@
    "system": "sub2api"
   },
   "seamai725.com": {
-   "collected_at": "2026-12-04T08:28:22+00:00",
+   "collected_at": "2026-12-11T09:17:35+00:00",
    "domain": "seamai725.com",
    "families": [],
    "groups": [
@@ -24625,11 +24976,6 @@
      "ratio": 1.5
     },
     {
-     "name": "DeepSeek",
-     "platform": "deepseek",
-     "ratio": 1.0
-    },
-    {
      "name": "OpenAI-Codex pro号六",
      "platform": "openai",
      "ratio": 1.0
@@ -24668,6 +25014,11 @@
      "name": "Gemini Ultra",
      "platform": "gemini",
      "ratio": 3.6
+    },
+    {
+     "name": "MinMax",
+     "platform": "minimax",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -24676,7 +25027,7 @@
    "system": "sub2api"
   },
   "senzo.online": {
-   "collected_at": "2026-12-04T08:28:23+00:00",
+   "collected_at": "2026-12-11T09:16:39+00:00",
    "domain": "senzo.online",
    "families": [],
    "groups": [
@@ -24722,14 +25073,19 @@
    "system": "sub2api"
   },
   "sevnx.lol": {
-   "collected_at": "2026-12-04T08:28:18+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "sevnx.lol",
    "families": [],
    "groups": [
     {
      "name": "gemini-ultra",
      "platform": "gemini",
-     "ratio": 0.6
+     "ratio": 0.45
+    },
+    {
+     "name": "claude-sale",
+     "platform": "anthropic",
+     "ratio": 0.9
     },
     {
      "name": "aws",
@@ -24803,14 +25159,19 @@
    "system": "sub2api"
   },
   "sevnx.one": {
-   "collected_at": "2026-12-04T08:28:19+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "sevnx.one",
    "families": [],
    "groups": [
     {
      "name": "gemini-ultra",
      "platform": "gemini",
-     "ratio": 0.6
+     "ratio": 0.45
+    },
+    {
+     "name": "claude-sale",
+     "platform": "anthropic",
+     "ratio": 0.9
     },
     {
      "name": "aws",
@@ -24884,7 +25245,7 @@
    "system": "sub2api"
   },
   "sg.ai982.com": {
-   "collected_at": "2026-12-04T08:28:33+00:00",
+   "collected_at": "2026-12-11T09:16:45+00:00",
    "domain": "sg.ai982.com",
    "families": [],
    "groups": [
@@ -24925,7 +25286,7 @@
    "system": "sub2api"
   },
   "sha13300-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:13+00:00",
+   "collected_at": "2026-12-11T09:18:17+00:00",
    "domain": "sha13300-newapi.hf.space",
    "families": [],
    "groups": [
@@ -25053,7 +25414,7 @@
    "system": "sub2api"
   },
   "sjapi.net": {
-   "collected_at": "2026-12-04T08:28:21+00:00",
+   "collected_at": "2026-12-11T09:17:32+00:00",
    "domain": "sjapi.net",
    "families": [],
    "groups": [
@@ -25068,9 +25429,9 @@
      "ratio": 0.15
     },
     {
-     "name": "OpenAI",
+     "name": "0045 极致福利区  不质保智商",
      "platform": "openai",
-     "ratio": 1.0
+     "ratio": 0.045
     }
    ],
    "model_count": 0,
@@ -25079,19 +25440,19 @@
    "system": "sub2api"
   },
   "skybridge-api.com": {
-   "collected_at": "2026-12-04T08:28:28+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "skybridge-api.com",
    "families": [],
    "groups": [
     {
      "name": "Codex-Pro",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.25
     },
     {
      "name": "Codex-Pro（企业）",
      "platform": "openai",
-     "ratio": 0.3
+     "ratio": 0.35
     },
     {
      "name": "Codex-Pro（UltraFast）",
@@ -25130,7 +25491,7 @@
    "system": "sub2api"
   },
   "sparkapi.top": {
-   "collected_at": "2026-12-04T08:28:25+00:00",
+   "collected_at": "2026-12-11T09:17:56+00:00",
    "domain": "sparkapi.top",
    "families": [],
    "groups": [
@@ -25156,7 +25517,7 @@
    "system": "sub2api"
   },
   "ssstoken.net": {
-   "collected_at": "2026-12-04T08:28:23+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "ssstoken.net",
    "families": [],
    "groups": [
@@ -25446,12 +25807,12 @@
    "system": "sub2api"
   },
   "sub-coco.com": {
-   "collected_at": "2026-12-04T07:01:11+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "sub-coco.com",
    "families": [],
    "groups": [
     {
-     "name": "040-gemini-ultra-满血",
+     "name": "040-gemini-ultra",
      "platform": "gemini",
      "ratio": 0.4
     },
@@ -25472,11 +25833,6 @@
     },
     {
      "name": "Glm-5.3-flash 专线",
-     "platform": "openai",
-     "ratio": 0.09
-    },
-    {
-     "name": "009kimi-k3.1-pro专线",
      "platform": "openai",
      "ratio": 0.09
     },
@@ -25526,12 +25882,17 @@
      "ratio": 1.35
     },
     {
-     "name": "0035Team/Plus（特价组）",
+     "name": "140-CCMAX-0注入现签蒸馏组",
+     "platform": "anthropic",
+     "ratio": 1.4
+    },
+    {
+     "name": "0035特价Gpt分组-Plus",
      "platform": "openai",
      "ratio": 0.035
     },
     {
-     "name": "004不降智焚决（特惠！）",
+     "name": "004不降智焚决-Plus（稳定特惠不降智！80-95缓，已开免费fast！）",
      "platform": "openai",
      "ratio": 0.04
     },
@@ -25546,7 +25907,7 @@
      "ratio": 0.09
     },
     {
-     "name": "010-不降智",
+     "name": "010不降智-Max组（稳定95缓不降智稳定组！已开免费fast！）",
      "platform": "openai",
      "ratio": 0.1
     },
@@ -25592,12 +25953,12 @@
    "system": "sub2api"
   },
   "sub-coco.org": {
-   "collected_at": "2026-12-04T07:01:09+00:00",
+   "collected_at": "2026-12-11T09:16:24+00:00",
    "domain": "sub-coco.org",
    "families": [],
    "groups": [
     {
-     "name": "040-gemini-ultra-满血",
+     "name": "040-gemini-ultra",
      "platform": "gemini",
      "ratio": 0.4
     },
@@ -25618,11 +25979,6 @@
     },
     {
      "name": "Glm-5.3-flash 专线",
-     "platform": "openai",
-     "ratio": 0.09
-    },
-    {
-     "name": "009kimi-k3.1-pro专线",
      "platform": "openai",
      "ratio": 0.09
     },
@@ -25672,12 +26028,17 @@
      "ratio": 1.35
     },
     {
-     "name": "0035Team/Plus（特价组）",
+     "name": "140-CCMAX-0注入现签蒸馏组",
+     "platform": "anthropic",
+     "ratio": 1.4
+    },
+    {
+     "name": "0035特价Gpt分组-Plus",
      "platform": "openai",
      "ratio": 0.035
     },
     {
-     "name": "004不降智焚决（特惠！）",
+     "name": "004不降智焚决-Plus（稳定特惠不降智！80-95缓，已开免费fast！）",
      "platform": "openai",
      "ratio": 0.04
     },
@@ -25692,7 +26053,7 @@
      "ratio": 0.09
     },
     {
-     "name": "010-不降智",
+     "name": "010不降智-Max组（稳定95缓不降智稳定组！已开免费fast！）",
      "platform": "openai",
      "ratio": 0.1
     },
@@ -25780,7 +26141,7 @@
    "system": "sub2api"
   },
   "sub.apivip.cc": {
-   "collected_at": "2026-12-04T08:28:33+00:00",
+   "collected_at": "2026-12-11T09:17:28+00:00",
    "domain": "sub.apivip.cc",
    "families": [],
    "groups": [
@@ -26068,7 +26429,7 @@
    "system": "sub2api"
   },
   "sub.cilicili.club": {
-   "collected_at": "2026-12-04T07:19:25+00:00",
+   "collected_at": "2026-12-11T09:16:34+00:00",
    "domain": "sub.cilicili.club",
    "families": [
     "claude",
@@ -26131,14 +26492,14 @@
    "system": "sub2api"
   },
   "sub.codezhongzhuan.com": {
-   "collected_at": "2026-12-04T08:28:32+00:00",
+   "collected_at": "2026-12-11T09:17:16+00:00",
    "domain": "sub.codezhongzhuan.com",
    "families": [],
    "groups": [
     {
      "name": "pro",
      "platform": "openai",
-     "ratio": 0.1
+     "ratio": 0.12
     },
     {
      "name": "gpt-fast免费",
@@ -26183,7 +26544,7 @@
     {
      "name": "krio",
      "platform": "anthropic",
-     "ratio": 0.45
+     "ratio": 0.3
     },
     {
      "name": "ccmax",
@@ -26197,7 +26558,7 @@
    "system": "sub2api"
   },
   "sub.g-aisc.com": {
-   "collected_at": "2026-12-04T08:29:49+00:00",
+   "collected_at": "2026-12-11T09:16:49+00:00",
    "domain": "sub.g-aisc.com",
    "families": [],
    "groups": [
@@ -26242,7 +26603,7 @@
      "ratio": 0.3
     },
     {
-     "name": "香蕉pro（低价）",
+     "name": "香蕉pro/3（低价）",
      "platform": "gemini",
      "ratio": 1.0
     },
@@ -26469,7 +26830,7 @@
    "system": "sub2api"
   },
   "sub.k-star.net": {
-   "collected_at": "2026-12-04T08:28:35+00:00",
+   "collected_at": "2026-12-11T09:16:31+00:00",
    "domain": "sub.k-star.net",
    "families": [],
    "groups": [
@@ -26489,9 +26850,9 @@
      "ratio": 0.2
     },
     {
-     "name": "argon",
+     "name": "genimi-ultra",
      "platform": "gemini",
-     "ratio": 0.5
+     "ratio": 0.8
     },
     {
      "name": "CC MAX",
@@ -26501,7 +26862,17 @@
     {
      "name": "kiro 高智商",
      "platform": "anthropic",
-     "ratio": 0.5
+     "ratio": 0.4
+    },
+    {
+     "name": "pro-ultrafast",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
+     "name": "deepseek 官Key",
+     "platform": "deepseek",
+     "ratio": 0.6
     }
    ],
    "model_count": 0,
@@ -26510,7 +26881,7 @@
    "system": "sub2api"
   },
   "sub.mintapi.us": {
-   "collected_at": "2026-12-04T08:28:36+00:00",
+   "collected_at": "2026-12-11T09:17:17+00:00",
    "domain": "sub.mintapi.us",
    "families": [],
    "groups": [
@@ -27241,7 +27612,7 @@
    "system": "sub2api"
   },
   "sub.xxsyun.site": {
-   "collected_at": "2026-12-04T08:28:27+00:00",
+   "collected_at": "2026-12-11T09:17:10+00:00",
    "domain": "sub.xxsyun.site",
    "families": [],
    "groups": [
@@ -27249,6 +27620,11 @@
      "name": "GPT稳定号池",
      "platform": "openai",
      "ratio": 0.15
+    },
+    {
+     "name": "生图",
+     "platform": "openai",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -27257,7 +27633,7 @@
    "system": "sub2api"
   },
   "sub.yyaizh.com": {
-   "collected_at": "2026-12-04T08:29:48+00:00",
+   "collected_at": "2026-12-11T09:17:38+00:00",
    "domain": "sub.yyaizh.com",
    "families": [],
    "groups": [
@@ -27521,7 +27897,7 @@
    "system": "sub2api"
   },
   "sub2.aiawa.xyz": {
-   "collected_at": "2026-12-04T08:29:44+00:00",
+   "collected_at": "2026-12-11T09:17:11+00:00",
    "domain": "sub2.aiawa.xyz",
    "families": [
     "openai",
@@ -27607,7 +27983,7 @@
    "system": "sub2api"
   },
   "sub2.hongliantina.xyz": {
-   "collected_at": "2026-12-04T08:29:43+00:00",
+   "collected_at": "2026-12-11T09:17:51+00:00",
    "domain": "sub2.hongliantina.xyz",
    "families": [],
    "groups": [
@@ -27718,7 +28094,7 @@
    "system": "sub2api"
   },
   "sub2.wu010920.com": {
-   "collected_at": "2026-12-04T08:28:38+00:00",
+   "collected_at": "2026-12-11T09:16:47+00:00",
    "domain": "sub2.wu010920.com",
    "families": [],
    "groups": [
@@ -27744,9 +28120,15 @@
    "system": "sub2api"
   },
   "sub2api.0x0.fan": {
-   "collected_at": "2026-12-04T08:29:41+00:00",
+   "collected_at": "2026-12-11T09:16:41+00:00",
    "domain": "sub2api.0x0.fan",
-   "families": [],
+   "families": [
+    "openai",
+    "claude",
+    "deepseek",
+    "gemini",
+    "minimax"
+   ],
    "groups": [
     {
      "name": "按量付费纯pro（随你糟蹋）",
@@ -27769,6 +28151,7 @@
      "ratio": 2.0
     },
     {
+     "models_count": 8,
      "name": "【可用】Vertex Gemini Text",
      "platform": "gemini",
      "ratio": 0.1
@@ -27784,6 +28167,7 @@
      "ratio": 0.29
     },
     {
+     "models_count": 1,
      "name": "Minimax H3稳定",
      "platform": "minimax h3",
      "ratio": 1.0
@@ -27794,11 +28178,13 @@
      "ratio": 1.0
     },
     {
+     "models_count": 4,
      "name": "【限时】【可用】官转二eedance2.5 720p 限时特惠分组！",
      "platform": "官转渠道二",
      "ratio": 1.0
     },
     {
+     "models_count": 16,
      "name": "deepseek乖巧",
      "platform": "deepseek",
      "ratio": 0.19
@@ -27809,11 +28195,13 @@
      "ratio": 1.0
     },
     {
+     "models_count": 24,
      "name": "【不可用】Kiro自用分组（Claude）",
      "platform": "anthropic",
      "ratio": 0.09
     },
     {
+     "models_count": 32,
      "name": "特价pro（禁止破甲，非要的话去旁边随便糟蹋的分组）",
      "platform": "openai",
      "ratio": 0.12
@@ -27824,13 +28212,99 @@
      "ratio": 0.24
     }
    ],
-   "model_count": 0,
-   "models": [],
+   "model_count": 85,
+   "models": [
+    "claude-fable-5-1",
+    "claude-fable-5-1-thinking",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-4-5-20251001-thinking",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-5-20251101-thinking",
+    "claude-opus-4-6",
+    "claude-opus-4-6-thinking",
+    "claude-opus-4-7",
+    "claude-opus-4-7-thinking",
+    "claude-opus-4-8",
+    "claude-opus-4-8-thinking",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-opus-5-5-thinking",
+    "claude-opus-5-thinking",
+    "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4-5-20250929-thinking",
+    "claude-sonnet-4-6",
+    "claude-sonnet-4-6-thinking",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5-5-thinking",
+    "claude-sonnet-5-thinking",
+    "codex-auto-review",
+    "deepseek-coder",
+    "deepseek-flash",
+    "deepseek-r1",
+    "deepseek-r1-0528",
+    "deepseek-r1-distill-llama-70b",
+    "deepseek-r1-distill-llama-8b",
+    "deepseek-r1-distill-qwen-14b",
+    "deepseek-r1-distill-qwen-32b",
+    "deepseek-r1-distill-qwen-7b",
+    "deepseek-v3",
+    "deepseek-v3-0324",
+    "deepseek-v4-flash",
+    "deepseek-v4-flash-vision-exp",
+    "deepseek-v4-pro",
+    "deepseek-v4.1-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
+    "gemini-4-argon",
+    "gpt-5.2",
+    "gpt-5.2-2025-12-11",
+    "gpt-5.2-chat-latest",
+    "gpt-5.2-pro",
+    "gpt-5.2-pro-2025-12-11",
+    "gpt-5.3-codex-spark",
+    "gpt-5.4",
+    "gpt-5.4-2026-03-05",
+    "gpt-5.4-mini",
+    "gpt-5.5",
+    "gpt-5.6",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "minimax-h3",
+    "step-5-preview",
+    "dreamina-seedance-2.5",
+    "dreamina-seedance-2.5-flash",
+    "dreamina-seedance-2.5-flash-shared",
+    "dreamina-seedance-2.5-shared",
+    "gpt-4o-audio-preview",
+    "gpt-4o-realtime-preview",
+    "gpt-image-1",
+    "gpt-image-1.5",
+    "gpt-image-2",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst"
+   ],
    "source": "authenticated_sub2api_v1_models",
    "system": "sub2api"
   },
   "sub2api.43ever.me": {
-   "collected_at": "2026-12-04T08:29:49+00:00",
+   "collected_at": "2026-12-11T09:16:49+00:00",
    "domain": "sub2api.43ever.me",
    "families": [],
    "groups": [
@@ -27876,7 +28350,7 @@
    "system": "sub2api"
   },
   "sub2api.aigogogo.org": {
-   "collected_at": "2026-12-04T08:29:35+00:00",
+   "collected_at": "2026-12-11T09:16:51+00:00",
    "domain": "sub2api.aigogogo.org",
    "families": [],
    "groups": [
@@ -27902,7 +28376,7 @@
    "system": "sub2api"
   },
   "sub2api.izhe.top": {
-   "collected_at": "2026-12-04T08:29:41+00:00",
+   "collected_at": "2026-12-11T09:16:57+00:00",
    "domain": "sub2api.izhe.top",
    "families": [],
    "groups": [
@@ -27912,7 +28386,7 @@
      "ratio": 0.18
     },
     {
-     "name": "Pro号池",
+     "name": "Pro分组",
      "platform": "openai",
      "ratio": 0.2
     },
@@ -27975,6 +28449,11 @@
      "name": "官key分组",
      "platform": "openai",
      "ratio": 0.3
+    },
+    {
+     "name": "kimi官k",
+     "platform": "kimi",
+     "ratio": 0.45
     }
    ],
    "model_count": 0,
@@ -27983,7 +28462,7 @@
    "system": "sub2api"
   },
   "sub2api.jxstudio.men": {
-   "collected_at": "2026-12-04T08:29:44+00:00",
+   "collected_at": "2026-12-11T09:16:59+00:00",
    "domain": "sub2api.jxstudio.men",
    "families": [],
    "groups": [
@@ -28113,7 +28592,7 @@
    "system": "sub2api"
   },
   "sub2api.trumpai.love": {
-   "collected_at": "2026-12-04T08:29:48+00:00",
+   "collected_at": "2026-12-11T09:17:21+00:00",
    "domain": "sub2api.trumpai.love",
    "families": [],
    "groups": [
@@ -28150,7 +28629,7 @@
     {
      "name": "国模",
      "platform": "openai",
-     "ratio": 0.15
+     "ratio": 0.9
     },
     {
      "name": "Claude kiro",
@@ -28174,7 +28653,7 @@
    "system": "sub2api"
   },
   "sub2api.trumpai.shop": {
-   "collected_at": "2026-12-04T08:29:49+00:00",
+   "collected_at": "2026-12-11T09:17:57+00:00",
    "domain": "sub2api.trumpai.shop",
    "families": [],
    "groups": [
@@ -28211,7 +28690,7 @@
     {
      "name": "国模",
      "platform": "openai",
-     "ratio": 0.15
+     "ratio": 0.9
     },
     {
      "name": "Claude kiro",
@@ -28235,7 +28714,7 @@
    "system": "sub2api"
   },
   "sub2api.xxgeticloud.tech": {
-   "collected_at": "2026-12-04T08:29:49+00:00",
+   "collected_at": "2026-12-11T09:19:04+00:00",
    "domain": "sub2api.xxgeticloud.tech",
    "families": [],
    "groups": [
@@ -28263,6 +28742,21 @@
      "name": "0.16倍率---低智",
      "platform": "anthropic",
      "ratio": 1.15
+    },
+    {
+     "name": "ccmax--0.85倍率--可用fable",
+     "platform": "anthropic",
+     "ratio": 5.05
+    },
+    {
+     "name": "ds",
+     "platform": "deepseek",
+     "ratio": 0.698
+    },
+    {
+     "name": "free-2卡",
+     "platform": "openai",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -28302,7 +28796,7 @@
    "system": "sub2api"
   },
   "subapi.huangxuanqi.top": {
-   "collected_at": "2026-12-04T08:29:44+00:00",
+   "collected_at": "2026-12-11T09:16:34+00:00",
    "domain": "subapi.huangxuanqi.top",
    "families": [],
    "groups": [
@@ -28580,7 +29074,7 @@
    "system": "sub2api"
   },
   "szmapi.online": {
-   "collected_at": "2026-12-04T08:29:56+00:00",
+   "collected_at": "2026-12-11T09:17:03+00:00",
    "domain": "szmapi.online",
    "families": [],
    "groups": [
@@ -28598,11 +29092,6 @@
      "name": "gemini-2.5-image",
      "platform": "gemini",
      "ratio": 1.5
-    },
-    {
-     "name": "GPT-image-2-高质",
-     "platform": "openai",
-     "ratio": 1.0
     },
     {
      "name": "Codex-GPT-个人开发者",
@@ -28623,11 +29112,6 @@
      "name": "Codex-满血astra",
      "platform": "openai",
      "ratio": 0.18
-    },
-    {
-     "name": "GPT-image-2-备用",
-     "platform": "openai",
-     "ratio": 1.0
     },
     {
      "name": "Codex-企业专享（极速响应）",
@@ -28678,6 +29162,31 @@
      "name": "Claude max",
      "platform": "anthropic",
      "ratio": 1.2
+    },
+    {
+     "name": "GPT-不降智-高缓存",
+     "platform": "openai",
+     "ratio": 0.08
+    },
+    {
+     "name": "GPT-UltraFast（8倍速）",
+     "platform": "openai",
+     "ratio": 0.28
+    },
+    {
+     "name": "GPT-特价-福利-0.04倍率",
+     "platform": "openai",
+     "ratio": 0.04
+    },
+    {
+     "name": "创意生图",
+     "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "创意生图pro-支持gpt-image系列",
+     "platform": "openai",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -28686,7 +29195,7 @@
    "system": "sub2api"
   },
   "techgateway.top": {
-   "collected_at": "2026-12-04T08:29:37+00:00",
+   "collected_at": "2026-12-11T09:17:52+00:00",
    "domain": "techgateway.top",
    "families": [],
    "groups": [
@@ -28708,7 +29217,7 @@
     {
      "name": "pro 3.0x 倍率 (可生图)",
      "platform": "openai",
-     "ratio": 3.0
+     "ratio": 3.5
     }
    ],
    "model_count": 0,
@@ -28717,19 +29226,19 @@
    "system": "sub2api"
   },
   "test.skybridge-api.online": {
-   "collected_at": "2026-12-04T08:29:42+00:00",
+   "collected_at": "2026-12-11T09:16:53+00:00",
    "domain": "test.skybridge-api.online",
    "families": [],
    "groups": [
     {
      "name": "Codex-Pro",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.25
     },
     {
      "name": "Codex-Pro（企业）",
      "platform": "openai",
-     "ratio": 0.3
+     "ratio": 0.35
     },
     {
      "name": "Codex-Pro（UltraFast）",
@@ -28840,7 +29349,7 @@
    "system": "sub2api"
   },
   "tiantianai.co": {
-   "collected_at": "2026-12-04T08:29:45+00:00",
+   "collected_at": "2026-12-11T09:16:34+00:00",
    "domain": "tiantianai.co",
    "families": [],
    "groups": [
@@ -29052,7 +29561,7 @@
    "system": "new-api"
   },
   "token.kechuai.com": {
-   "collected_at": "2026-12-04T08:29:47+00:00",
+   "collected_at": "2026-12-11T09:16:55+00:00",
    "domain": "token.kechuai.com",
    "families": [],
    "groups": [
@@ -29133,7 +29642,7 @@
    "system": "sub2api"
   },
   "token.secure-skill.com": {
-   "collected_at": "2026-12-04T08:29:52+00:00",
+   "collected_at": "2026-12-11T09:16:38+00:00",
    "domain": "token.secure-skill.com",
    "families": [],
    "groups": [
@@ -29141,11 +29650,6 @@
      "name": "gpt",
      "platform": "openai",
      "ratio": 0.3
-    },
-    {
-     "name": "adobe-image2-mid",
-     "platform": "openai",
-     "ratio": 1.0
     },
     {
      "name": "image-2-1k",
@@ -29173,7 +29677,7 @@
      "ratio": 0.08
     },
     {
-     "name": "grok视频特价",
+     "name": "grok视频按条计费",
      "platform": "grok2api",
      "ratio": 1.0
     },
@@ -29190,11 +29694,6 @@
     {
      "name": "banana-pro统一价格",
      "platform": "leo",
-     "ratio": 1.0
-    },
-    {
-     "name": "gpt-image-2.5/2.6",
-     "platform": "openai",
      "ratio": 1.0
     },
     {
@@ -29220,11 +29719,6 @@
     {
      "name": "海外sd-fast/mini",
      "platform": "4stoken",
-     "ratio": 1.0
-    },
-    {
-     "name": "gpt-image-2.5特价",
-     "platform": "openai",
      "ratio": 1.0
     },
     {
@@ -29281,6 +29775,16 @@
      "name": "magi-2官转8折",
      "platform": "vipprompt",
      "ratio": 1.0
+    },
+    {
+     "name": "gpt-image图片分组",
+     "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "Kling 视频专线",
+     "platform": "vipprompt",
+     "ratio": 1.0
     }
    ],
    "model_count": 23,
@@ -29293,29 +29797,37 @@
     "27",
     "33",
     "36",
-    "4",
-    "44",
+    "43",
     "48",
     "56",
     "57",
     "58",
     "60",
-    "62",
     "65",
     "68",
     "69",
     "71",
     "74",
     "75",
+    "76",
+    "77",
     "9"
    ],
    "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "tokenadvent.com": {
-   "collected_at": "2026-12-04T08:29:54+00:00",
+   "collected_at": "2026-12-11T09:16:34+00:00",
    "domain": "tokenadvent.com",
-   "families": [],
+   "families": [
+    "openai",
+    "claude",
+    "deepseek",
+    "gemini",
+    "qwen",
+    "glm",
+    "kimi"
+   ],
    "groups": [
     {
      "name": "OpenAI 余额",
@@ -29353,9 +29865,190 @@
      "ratio": 1.5
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_sub2api_v1_models",
+   "model_count": 196,
+   "models": [
+    "claude-3-5-haiku-20241022",
+    "claude-3-7-sonnet-20250219",
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-opus-4-1-20250805",
+    "claude-opus-4-20250514",
+    "claude-opus-4-5",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-4-20250514",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "codex-auto-review",
+    "deepseek-r1",
+    "deepseek-r1-0528",
+    "deepseek-r1-250528",
+    "deepseek-v3",
+    "deepseek-v3-0324",
+    "deepseek-v3-250324",
+    "deepseek-v3.2",
+    "deepseek-v3.2-think",
+    "deepseek-v4-1-flash",
+    "deepseek-v4-1-flash-0910",
+    "deepseek-v4-1-flash-260910",
+    "deepseek-v4-1-flash-261017",
+    "deepseek-v4-flash",
+    "deepseek-v4-flash-0731",
+    "deepseek-v4-pro",
+    "deepseek-v4-pro-0813",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-0910",
+    "deepseek-v4.1-flash-1017",
+    "gemini-2.5-flash",
+    "gemini-3-flash",
+    "gemini-3-flash-preview",
+    "gemini-3-pro-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-pro",
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "glm-5.2",
+    "glm-5.3",
+    "gpt-3.5-turbo",
+    "gpt-3.5-turbo-0125",
+    "gpt-3.5-turbo-0613",
+    "gpt-3.5-turbo-1106",
+    "gpt-3.5-turbo-16k",
+    "gpt-3.5-turbo-16k-0613",
+    "gpt-4-all",
+    "gpt-4-dalle",
+    "gpt-4-turbo",
+    "gpt-4-turbo-2024-04-09",
+    "gpt-4.1",
+    "gpt-4.1-2025-04-14",
+    "gpt-4.1-mini",
+    "gpt-4.1-mini-2025-04-14",
+    "gpt-4.1-nano",
+    "gpt-4.1-nano-2025-04-14",
+    "gpt-4o",
+    "gpt-4o-2024-05-13",
+    "gpt-4o-2024-08-06",
+    "gpt-4o-2024-11-20",
+    "gpt-4o-all",
+    "gpt-4o-mini",
+    "gpt-4o-mini-2024-07-18",
+    "gpt-5",
+    "gpt-5-2025-08-07",
+    "gpt-5-all",
+    "gpt-5-codex",
+    "gpt-5-codex-high",
+    "gpt-5-codex-low",
+    "gpt-5-codex-medium",
+    "gpt-5-high",
+    "gpt-5-low",
+    "gpt-5-medium",
+    "gpt-5-mini",
+    "gpt-5-mini-2025-08-07",
+    "gpt-5-minimal",
+    "gpt-5-nano",
+    "gpt-5-nano-2025-08-07",
+    "gpt-5-pro",
+    "gpt-5-pro-2025-10-06",
+    "gpt-5-thinking-all",
+    "gpt-5.1",
+    "gpt-5.1-2025-11-13",
+    "gpt-5.1-all",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-high",
+    "gpt-5.1-codex-medium",
+    "gpt-5.1-thinking-all",
+    "gpt-5.2",
+    "gpt-5.2-2025-12-11",
+    "gpt-5.2-codex",
+    "gpt-5.2-codex-xhigh",
+    "gpt-5.2-xhigh",
+    "gpt-5.3-codex",
+    "gpt-5.3-codex-spark",
+    "gpt-5.3-codex-xhigh",
+    "gpt-5.4",
+    "gpt-5.4-2026-03-05",
+    "gpt-5.4-mini",
+    "gpt-5.4-mini-2026-03-17",
+    "gpt-5.4-nano",
+    "gpt-5.4-nano-2026-03-17",
+    "gpt-5.4-pro",
+    "gpt-5.4-pro-2026-03-05",
+    "gpt-5.5",
+    "gpt-5.5-2026-04-23",
+    "gpt-5.5-2026-04-24",
+    "gpt-5.5-instant",
+    "gpt-5.6",
+    "gpt-5.6-luna",
+    "gpt-5.6-luna-2026-07-09",
+    "gpt-5.6-sol",
+    "gpt-5.6-sol-2026-07-09",
+    "gpt-5.6-terra",
+    "gpt-5.6-terra-2026-07-09",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-oss-120b",
+    "kimi-k3",
+    "o1",
+    "o1-2024-12-17",
+    "o1-all",
+    "o1-mini",
+    "o1-mini-2024-09-12",
+    "o1-mini-all",
+    "o1-preview",
+    "o1-preview-2024-09-12",
+    "o1-preview-all",
+    "o1-pro-all",
+    "o3",
+    "o3-2025-04-16",
+    "o3-2025-04-16-high",
+    "o3-2025-04-16-low",
+    "o3-2025-04-16-medium",
+    "o3-high",
+    "o3-low",
+    "o3-medium",
+    "o3-mini",
+    "o3-mini-2025-01-31",
+    "o3-mini-2025-01-31-high",
+    "o3-mini-2025-01-31-low",
+    "o3-mini-2025-01-31-medium",
+    "o3-mini-all",
+    "o3-mini-high",
+    "o3-mini-high-all",
+    "o3-mini-low",
+    "o3-mini-medium",
+    "o3-pro-all",
+    "o4-mini",
+    "o4-mini-2025-04-16",
+    "qwen3.5-plus",
+    "qwen3.6-flash",
+    "qwen3.6-max-preview",
+    "qwen3.6-plus",
+    "qwen3.7-max"
+   ],
+   "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "tokenapi.rest": {
@@ -29610,12 +30303,12 @@
    "system": "new-api"
   },
   "tokenfree.shop": {
-   "collected_at": "2026-12-04T08:29:46+00:00",
+   "collected_at": "2026-12-11T09:16:27+00:00",
    "domain": "tokenfree.shop",
    "families": [],
    "groups": [
     {
-     "name": "CODEX PLUS（满血）",
+     "name": "CODEX PLUS（全模型满血）",
      "platform": "openai",
      "ratio": 1.5
     },
@@ -29653,6 +30346,11 @@
      "name": "IMAGE2 生图 - 官方反代生图",
      "platform": "openai",
      "ratio": 0.01
+    },
+    {
+     "name": "CODEX MAX（全模型满血）",
+     "platform": "openai",
+     "ratio": 2.0
     }
    ],
    "model_count": 0,
@@ -29661,7 +30359,7 @@
    "system": "sub2api"
   },
   "tokenrelayapi.com": {
-   "collected_at": "2026-12-04T08:29:46+00:00",
+   "collected_at": "2026-12-11T09:16:53+00:00",
    "domain": "tokenrelayapi.com",
    "families": [],
    "groups": [
@@ -29702,7 +30400,7 @@
    "system": "sub2api"
   },
   "tokenrhythm.org": {
-   "collected_at": "2026-12-04T08:29:42+00:00",
+   "collected_at": "2026-12-11T09:17:32+00:00",
    "domain": "tokenrhythm.org",
    "families": [],
    "groups": [
@@ -29748,7 +30446,7 @@
    "system": "sub2api"
   },
   "tokenrouter.shop": {
-   "collected_at": "2026-12-04T08:29:42+00:00",
+   "collected_at": "2026-12-11T09:16:42+00:00",
    "domain": "tokenrouter.shop",
    "families": [],
    "groups": [
@@ -29804,7 +30502,7 @@
    "system": "sub2api"
   },
   "tokenrun.top": {
-   "collected_at": "2026-12-04T08:29:36+00:00",
+   "collected_at": "2026-12-11T09:17:52+00:00",
    "domain": "tokenrun.top",
    "families": [],
    "groups": [
@@ -29922,7 +30620,7 @@
    "system": "new-api"
   },
   "totkn.com": {
-   "collected_at": "2026-12-04T09:03:37+00:00",
+   "collected_at": "2026-12-11T09:17:35+00:00",
    "domain": "totkn.com",
    "families": [],
    "groups": [
@@ -29949,21 +30647,25 @@
    "system": "sub2api"
   },
   "treterter-one-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:13+00:00",
+   "collected_at": "2026-12-11T09:18:18+00:00",
    "domain": "treterter-one-api.hf.space",
-   "families": [],
+   "families": [
+    "openai"
+   ],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "treterter-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:12+00:00",
+   "collected_at": "2026-12-11T09:18:18+00:00",
    "domain": "treterter-oneapi.hf.space",
    "families": [],
    "groups": [
@@ -29977,7 +30679,7 @@
    "system": "new-api"
   },
   "tyapi.top": {
-   "collected_at": "2026-12-04T08:30:09+00:00",
+   "collected_at": "2026-12-11T09:17:53+00:00",
    "domain": "tyapi.top",
    "families": [],
    "groups": [
@@ -30038,7 +30740,7 @@
    "system": "sub2api"
   },
   "tygzs.cn": {
-   "collected_at": "2026-12-04T09:03:27+00:00",
+   "collected_at": "2026-12-11T09:16:31+00:00",
    "domain": "tygzs.cn",
    "families": [],
    "groups": [
@@ -30453,7 +31155,7 @@
    "system": "sub2api"
   },
   "vai666.com": {
-   "collected_at": "2026-12-04T08:30:03+00:00",
+   "collected_at": "2026-12-11T09:17:32+00:00",
    "domain": "vai666.com",
    "families": [],
    "groups": [
@@ -30484,7 +31186,7 @@
    "system": "sub2api"
   },
   "vibers.cc": {
-   "collected_at": "2026-12-04T08:30:08+00:00",
+   "collected_at": "2026-12-11T09:17:29+00:00",
    "domain": "vibers.cc",
    "families": [],
    "groups": [
@@ -30506,7 +31208,7 @@
     {
      "name": "ccmax可外接",
      "platform": "anthropic",
-     "ratio": 1.1
+     "ratio": 1.2
     },
     {
      "name": "Lenink",
@@ -30520,7 +31222,7 @@
    "system": "sub2api"
   },
   "vip.j3gb.com": {
-   "collected_at": "2026-12-04T08:29:56+00:00",
+   "collected_at": "2026-12-11T09:16:29+00:00",
    "domain": "vip.j3gb.com",
    "families": [],
    "groups": [
@@ -30536,7 +31238,7 @@
    "system": "sub2api"
   },
   "vip1129.cc": {
-   "collected_at": "2026-12-04T08:30:10+00:00",
+   "collected_at": "2026-12-11T09:16:31+00:00",
    "domain": "vip1129.cc",
    "families": [],
    "groups": [
@@ -30569,6 +31271,11 @@
      "name": "Claude Code 渠道满血【支持跑分测评】",
      "platform": "anthropic",
      "ratio": 8.0
+    },
+    {
+     "name": "image 生图分组",
+     "platform": "openai",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -30577,7 +31284,7 @@
    "system": "sub2api"
   },
   "viptoken.vip": {
-   "collected_at": "2026-12-04T08:30:15+00:00",
+   "collected_at": "2026-12-11T09:17:25+00:00",
    "domain": "viptoken.vip",
    "families": [],
    "groups": [
@@ -30613,7 +31320,7 @@
    "system": "sub2api"
   },
   "vlo007-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:17+00:00",
+   "collected_at": "2026-12-11T09:18:19+00:00",
    "domain": "vlo007-newapi.hf.space",
    "families": [],
    "groups": [
@@ -30684,7 +31391,7 @@
    "system": "sub2api"
   },
   "wangshu-api.com": {
-   "collected_at": "2026-12-04T08:30:15+00:00",
+   "collected_at": "2026-12-11T09:17:13+00:00",
    "domain": "wangshu-api.com",
    "families": [],
    "groups": [
@@ -30701,7 +31408,7 @@
     {
      "name": "claude满血",
      "platform": "anthropic",
-     "ratio": 14.0
+     "ratio": 14.5
     },
     {
      "name": "gpt生图",
@@ -30752,6 +31459,26 @@
      "name": "gpt八倍",
      "platform": "openai",
      "ratio": 5.0
+    },
+    {
+     "name": "minimax",
+     "platform": "minimax",
+     "ratio": 3.5
+    },
+    {
+     "name": "gpt-cyber蓝队",
+     "platform": "openai",
+     "ratio": 20.0
+    },
+    {
+     "name": "gpt-cyber红队",
+     "platform": "openai",
+     "ratio": 50.0
+    },
+    {
+     "name": "glm",
+     "platform": "openai",
+     "ratio": 2.0
     }
    ],
    "model_count": 0,
@@ -30817,7 +31544,7 @@
    "system": "sub2api"
   },
   "whatcc-new-api.hf.space": {
-   "collected_at": "2026-12-04T08:31:17+00:00",
+   "collected_at": "2026-12-11T09:18:19+00:00",
    "domain": "whatcc-new-api.hf.space",
    "families": [],
    "groups": [
@@ -30836,7 +31563,7 @@
    "system": "new-api"
   },
   "whitebear25980-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:15+00:00",
+   "collected_at": "2026-12-11T09:18:19+00:00",
    "domain": "whitebear25980-oneapi.hf.space",
    "families": [],
    "groups": [
@@ -30850,7 +31577,7 @@
    "system": "new-api"
   },
   "wlzxapi.com": {
-   "collected_at": "2026-12-04T08:30:27+00:00",
+   "collected_at": "2026-12-11T09:17:45+00:00",
    "domain": "wlzxapi.com",
    "families": [],
    "groups": [
@@ -30865,7 +31592,7 @@
      "ratio": 0.6
     },
     {
-     "name": "claude 8折",
+     "name": "claude 8折/做逆向清退",
      "platform": "anthropic",
      "ratio": 0.8
     },
@@ -30913,6 +31640,16 @@
      "name": "企业CC/Fable系列 1.8倍率",
      "platform": "anthropic",
      "ratio": 1.8
+    },
+    {
+     "name": "反重力",
+     "platform": "antigravity",
+     "ratio": 1.4
+    },
+    {
+     "name": "jev-latest（股票/数据分析/判断）",
+     "platform": "typesafe",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -30921,7 +31658,7 @@
    "system": "sub2api"
   },
   "wmqi.ccapi.store": {
-   "collected_at": "2026-12-04T08:30:08+00:00",
+   "collected_at": "2026-12-11T09:17:38+00:00",
    "domain": "wmqi.ccapi.store",
    "families": [],
    "groups": [
@@ -30944,11 +31681,6 @@
      "name": "claude",
      "platform": "anthropic",
      "ratio": 0.95
-    },
-    {
-     "name": "测试",
-     "platform": "anthropic",
-     "ratio": 8.0
     }
    ],
    "model_count": 0,
@@ -31611,7 +32343,7 @@
    "system": "sub2api"
   },
   "wusuge.com": {
-   "collected_at": "2026-12-04T08:30:09+00:00",
+   "collected_at": "2026-12-11T09:16:43+00:00",
    "domain": "wusuge.com",
    "families": [],
    "groups": [
@@ -31647,7 +32379,7 @@
    "system": "sub2api"
   },
   "x9ad1.my": {
-   "collected_at": "2026-12-04T08:30:00+00:00",
+   "collected_at": "2026-12-11T09:16:40+00:00",
    "domain": "x9ad1.my",
    "families": [
     "openai",
@@ -31655,7 +32387,7 @@
    ],
    "groups": [
     {
-     "models_count": 31,
+     "models_count": 32,
      "name": "Gpt team",
      "platform": "openai",
      "ratio": 1.0
@@ -31667,7 +32399,7 @@
      "ratio": 1.0
     }
    ],
-   "model_count": 47,
+   "model_count": 48,
    "models": [
     "claude-fable-5",
     "claude-fable-5-1",
@@ -31707,6 +32439,7 @@
     "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-reserve",
     "gpt-4o-audio-preview",
     "gpt-4o-realtime-preview",
     "gpt-image-1",
@@ -31721,7 +32454,7 @@
    "system": "sub2api"
   },
   "xff.ccwu.cc": {
-   "collected_at": "2026-12-04T08:30:11+00:00",
+   "collected_at": "2026-12-11T09:17:53+00:00",
    "domain": "xff.ccwu.cc",
    "families": [],
    "groups": [
@@ -32330,7 +33063,7 @@
    "system": "sub2api"
   },
   "xje96.uk": {
-   "collected_at": "2026-12-04T08:30:15+00:00",
+   "collected_at": "2026-12-11T09:16:44+00:00",
    "domain": "xje96.uk",
    "families": [],
    "groups": [
@@ -32371,7 +33104,7 @@
    "system": "sub2api"
   },
   "xlabapi.com": {
-   "collected_at": "2026-12-04T08:30:11+00:00",
+   "collected_at": "2026-12-11T09:16:42+00:00",
    "domain": "xlabapi.com",
    "families": [
     "openai",
@@ -32518,7 +33251,7 @@
    "system": "sub2api"
   },
   "xlabapi.space": {
-   "collected_at": "2026-12-04T08:30:10+00:00",
+   "collected_at": "2026-12-11T09:16:53+00:00",
    "domain": "xlabapi.space",
    "families": [
     "openai",
@@ -32665,7 +33398,7 @@
    "system": "sub2api"
   },
   "xlabapi.top": {
-   "collected_at": "2026-12-04T08:30:11+00:00",
+   "collected_at": "2026-12-11T09:17:55+00:00",
    "domain": "xlabapi.top",
    "families": [
     "openai",
@@ -32812,7 +33545,7 @@
    "system": "sub2api"
   },
   "xn--lbr707ayot.cn": {
-   "collected_at": "2026-12-04T08:31:25+00:00",
+   "collected_at": "2026-12-11T09:18:03+00:00",
    "domain": "xn--lbr707ayot.cn",
    "families": [
     "deepseek",
@@ -32858,7 +33591,7 @@
    "system": "new-api"
   },
   "xrouter.vip": {
-   "collected_at": "2026-12-04T08:30:03+00:00",
+   "collected_at": "2026-12-11T09:17:08+00:00",
    "domain": "xrouter.vip",
    "families": [],
    "groups": [
@@ -33066,7 +33799,7 @@
    "system": "sub2api"
   },
   "xx.1-i.cn": {
-   "collected_at": "2026-12-04T08:30:26+00:00",
+   "collected_at": "2026-12-11T09:16:40+00:00",
    "domain": "xx.1-i.cn",
    "families": [],
    "groups": [
@@ -33127,7 +33860,7 @@
    "system": "sub2api"
   },
   "xxapi.czapi.win": {
-   "collected_at": "2026-12-04T08:30:17+00:00",
+   "collected_at": "2026-12-11T09:17:48+00:00",
    "domain": "xxapi.czapi.win",
    "families": [
     "claude"
@@ -33140,7 +33873,7 @@
      "ratio": 0.02
     },
     {
-     "models_count": 16,
+     "models_count": 14,
      "name": "kiro正价",
      "platform": "anthropic",
      "ratio": 0.25
@@ -33152,7 +33885,7 @@
      "ratio": 0.03
     },
     {
-     "models_count": 14,
+     "models_count": 18,
      "name": "kiro 95缓存",
      "platform": "anthropic",
      "ratio": 0.04
@@ -33197,23 +33930,107 @@
    "system": "sub2api"
   },
   "yangyangapi.shop": {
-   "collected_at": "2026-12-04T08:30:08+00:00",
+   "collected_at": "2026-12-11T09:17:54+00:00",
    "domain": "yangyangapi.shop",
-   "families": [],
+   "families": [
+    "claude",
+    "openai",
+    "deepseek",
+    "grok",
+    "kimi",
+    "gemini"
+   ],
    "groups": [
     {
+     "models_count": 75,
      "name": "多模型余额",
      "platform": "composite",
      "ratio": 1.0
     }
    ],
-   "model_count": 0,
-   "models": [],
+   "model_count": 75,
+   "models": [
+    "auto",
+    "claude-3-5-haiku-20241022",
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-4.5",
+    "claude-haiku-4.5-thinking",
+    "claude-haiku-5-5",
+    "claude-opus-4-8",
+    "claude-opus-4-8-max",
+    "claude-opus-4-8-thinking",
+    "claude-opus-4.8",
+    "claude-opus-4.8-thinking",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-opus-5-thinking",
+    "claude-sonnet-4-8",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5-5-medium",
+    "claude-sonnet-5-thinking",
+    "codex-auto-review",
+    "composer-2.5",
+    "deepseek-coder",
+    "deepseek-flash",
+    "deepseek-r1",
+    "deepseek-r1-0528",
+    "deepseek-r1-distill-llama-70b",
+    "deepseek-r1-distill-llama-8b",
+    "deepseek-r1-distill-qwen-14b",
+    "deepseek-r1-distill-qwen-32b",
+    "deepseek-r1-distill-qwen-7b",
+    "deepseek-v3",
+    "deepseek-v3-0324",
+    "deepseek-v4-flash",
+    "deepseek-v4-flash-vision-exp",
+    "deepseek-v4-pro",
+    "deepseek-v4.1-flash",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gpt-6",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "grok-4.20-non-reasoning",
+    "grok-4.20-reasoning",
+    "grok-4.5-latest",
+    "grok-4.6",
+    "grok-4.7",
+    "grok-build",
+    "grok-build-latest",
+    "grok-composer",
+    "grok-latest",
+    "kimi-k2.6",
+    "kimi-k2.7-code",
+    "kimi-k2.7-code-highspeed",
+    "kimi-k3",
+    "gpt-image-1.5",
+    "gpt-image-2",
+    "gpt-image-2-1.5k",
+    "gpt-image-2-4k",
+    "gpt-image-2-w",
+    "gpt-image-2.5",
+    "gpt-image-2.5-4k",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+    "grok-imagine",
+    "grok-imagine-edit",
+    "grok-imagine-video-1.5"
+   ],
    "source": "authenticated_sub2api_v1_models",
    "system": "sub2api"
   },
   "yeduhantan-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:38+00:00",
+   "collected_at": "2026-12-11T09:18:36+00:00",
    "domain": "yeduhantan-newapi.hf.space",
    "families": [],
    "groups": [
@@ -33232,52 +34049,28 @@
    "system": "new-api"
   },
   "yh.m7ai.com": {
-   "collected_at": "2026-12-04T08:31:18+00:00",
+   "collected_at": "2026-12-11T09:17:57+00:00",
    "domain": "yh.m7ai.com",
    "families": [
-    "claude",
     "openai"
    ],
    "groups": [
     {
      "name": "default",
      "ratio": 0.5
-    },
-    {
-     "name": "Claude code",
-     "ratio": 1.5
-    },
-    {
-     "name": "AZ-Codex",
-     "ratio": 5.5
     }
    ],
-   "model_count": 26,
+   "model_count": 11,
    "models": [
-    "claude-fable-5",
-    "claude-fable-5-1",
-    "claude-haiku-4-5-20251001",
-    "claude-haiku-5-5",
-    "claude-opus-4-1-20250805",
-    "claude-opus-4-20250514",
-    "claude-opus-4-5-20251101",
-    "claude-opus-4-6",
-    "claude-opus-4-7",
-    "claude-opus-4-8",
-    "claude-opus-5",
-    "claude-opus-5-5",
-    "claude-sonnet-4-20250514",
-    "claude-sonnet-4-5-20250929",
-    "claude-sonnet-4-6",
-    "claude-sonnet-5",
-    "claude-sonnet-5-5",
     "codex-auto-review",
-    "gpt-5.5",
+    "gpt-5.4",
     "gpt-5.6-sol",
     "gpt-5.6-terra",
     "gpt-6-astra",
+    "gpt-6-luna",
     "gpt-6-sol",
     "gpt-6.1-sol",
+    "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol"
    ],
@@ -33285,7 +34078,7 @@
    "system": "new-api"
   },
   "yh.shiyi11.xyz": {
-   "collected_at": "2026-12-04T08:30:22+00:00",
+   "collected_at": "2026-12-11T09:17:55+00:00",
    "domain": "yh.shiyi11.xyz",
    "families": [],
    "groups": [
@@ -33312,22 +34105,22 @@
     {
      "name": "不降智-a",
      "platform": "openai",
-     "ratio": 0.15
+     "ratio": 0.16
     },
     {
      "name": "不降智-b",
      "platform": "openai",
-     "ratio": 0.15
+     "ratio": 0.16
     },
     {
      "name": "不降智-fast免费",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.18
     },
     {
      "name": "kiro-企业号",
      "platform": "anthropic",
-     "ratio": 0.3
+     "ratio": 0.45
     },
     {
      "name": "cc max 满血",
@@ -33381,7 +34174,7 @@
    "system": "sub2api"
   },
   "yidianaichat.com": {
-   "collected_at": "2026-12-04T08:30:24+00:00",
+   "collected_at": "2026-12-11T09:16:55+00:00",
    "domain": "yidianaichat.com",
    "families": [],
    "groups": [
@@ -33646,17 +34439,21 @@
    "system": "sub2api"
   },
   "yqkm-oneapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:19+00:00",
+   "collected_at": "2026-12-11T09:18:19+00:00",
    "domain": "yqkm-oneapi.hf.space",
-   "families": [],
+   "families": [
+    "openai"
+   ],
    "groups": [
     {
      "name": "default"
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_pricing",
+   "model_count": 1,
+   "models": [
+    "gpt-3.5-turbo"
+   ],
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "yuesub.qxy.one": {
@@ -33676,7 +34473,7 @@
    "system": "sub2api"
   },
   "yukino.vip": {
-   "collected_at": "2026-12-04T08:30:17+00:00",
+   "collected_at": "2026-12-11T09:16:41+00:00",
    "domain": "yukino.vip",
    "families": [],
    "groups": [
@@ -33702,7 +34499,7 @@
    "system": "sub2api"
   },
   "yun.feng.xx.kg": {
-   "collected_at": "2026-12-04T08:30:29+00:00",
+   "collected_at": "2026-12-11T09:17:58+00:00",
    "domain": "yun.feng.xx.kg",
    "families": [],
    "groups": [
@@ -33897,14 +34694,34 @@
    "system": "sub2api"
   },
   "yunjingapi.top": {
-   "collected_at": "2026-12-04T08:30:31+00:00",
+   "collected_at": "2026-12-11T09:18:06+00:00",
    "domain": "yunjingapi.top",
    "families": [],
    "groups": [
     {
+     "name": "GPT破甲内部蓝队账户{推荐}",
+     "platform": "openai",
+     "ratio": 0.65
+    },
+    {
      "name": "新deep破甲（猫）",
      "platform": "deepseek",
-     "ratio": 0.25
+     "ratio": 0.2
+    },
+    {
+     "name": "Qwen一自部署去审查版本",
+     "platform": "openai",
+     "ratio": 1.0
+    },
+    {
+     "name": "特惠deep自部署无审查满血版",
+     "platform": "deepseek",
+     "ratio": 0.45
+    },
+    {
+     "name": "deepseek自部署（无审查版本）满血",
+     "platform": "deepseek",
+     "ratio": 0.65
     },
     {
      "name": "Deepseek自部署破甲无审查版",
@@ -33912,9 +34729,9 @@
      "ratio": 0.85
     },
     {
-     "name": "deepseek自部署（无审查版本）满血",
-     "platform": "deepseek",
-     "ratio": 1.2
+     "name": "GPT破甲超级黑化",
+     "platform": "openai",
+     "ratio": 0.3
     },
     {
      "name": "GPT破甲满血过云审（推荐）",
@@ -33922,14 +34739,19 @@
      "ratio": 0.45
     },
     {
+     "name": "GPT破甲满血超强版",
+     "platform": "openai",
+     "ratio": 0.45
+    },
+    {
      "name": "GPT官key[推荐]",
      "platform": "openai",
-     "ratio": 0.35
+     "ratio": 0.32
     },
     {
      "name": "GPT不降智utral fast x1单价",
      "platform": "openai",
-     "ratio": 0.26
+     "ratio": 0.23
     },
     {
      "name": "ChatGPT-plus(福利)",
@@ -33939,7 +34761,7 @@
     {
      "name": "ChatGPT-Pro满血（特惠）",
      "platform": "openai",
-     "ratio": 0.15
+     "ratio": 0.12
     },
     {
      "name": "ChatGPT-Pro满血[推荐]",
@@ -33955,16 +34777,6 @@
      "name": "ChatGPT-pro企业级高并发通道[推荐]",
      "platform": "openai",
      "ratio": 0.3
-    },
-    {
-     "name": "GPT破甲超级黑化",
-     "platform": "openai",
-     "ratio": 0.42
-    },
-    {
-     "name": "GPT破甲满血超强版",
-     "platform": "openai",
-     "ratio": 0.45
     },
     {
      "name": "GPT最强破甲【最新版】",
@@ -34024,42 +34836,27 @@
     {
      "name": "Claude Max 满血",
      "platform": "anthropic",
-     "ratio": 1.8
-    },
-    {
-     "name": "grok heavy 高智商满血版",
-     "platform": "grok",
-     "ratio": 0.3
-    },
-    {
-     "name": "grok视频",
-     "platform": "grok",
-     "ratio": 1.0
-    },
-    {
-     "name": "Banana-As原生-Pro",
-     "platform": "gemini",
-     "ratio": 1.0
+     "ratio": 1.7
     },
     {
      "name": "富江 Deepseek破甲",
      "platform": "deepseek",
-     "ratio": 0.25
-    },
-    {
-     "name": "自研Deepseek破甲",
-     "platform": "deepseek",
-     "ratio": 0.25
+     "ratio": 0.2
     },
     {
      "name": "Deepseek已破甲 狂野无限制",
      "platform": "deepseek",
-     "ratio": 0.25
+     "ratio": 0.2
     },
     {
      "name": "deepseek",
      "platform": "deepseek",
      "ratio": 0.15
+    },
+    {
+     "name": "kimi自部署无审查",
+     "platform": "kimi",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -34068,7 +34865,7 @@
    "system": "sub2api"
   },
   "yunshuapi.online": {
-   "collected_at": "2026-12-04T08:31:21+00:00",
+   "collected_at": "2026-12-11T09:17:59+00:00",
    "domain": "yunshuapi.online",
    "families": [
     "openai"
@@ -34108,7 +34905,7 @@
    "system": "new-api"
   },
   "yyikuapi.top": {
-   "collected_at": "2026-12-04T08:30:32+00:00",
+   "collected_at": "2026-12-11T09:17:56+00:00",
    "domain": "yyikuapi.top",
    "families": [],
    "groups": [
@@ -34149,14 +34946,14 @@
    "system": "sub2api"
   },
   "zhituan.club": {
-   "collected_at": "2026-12-04T08:30:30+00:00",
+   "collected_at": "2026-12-11T09:17:33+00:00",
    "domain": "zhituan.club",
    "families": [],
    "groups": [
     {
      "name": "企业稳定不降智分组（官key）",
      "platform": "openai",
-     "ratio": 0.5
+     "ratio": 0.6
     },
     {
      "name": "grok",
@@ -34166,7 +34963,7 @@
     {
      "name": "企业稳定不降智分组（稳定）",
      "platform": "openai",
-     "ratio": 0.5
+     "ratio": 0.6
     },
     {
      "name": "luna专用",
@@ -34245,7 +35042,7 @@
    "system": "sub2api"
   },
   "zhixueapi.com": {
-   "collected_at": "2026-12-04T08:30:36+00:00",
+   "collected_at": "2026-12-11T09:16:26+00:00",
    "domain": "zhixueapi.com",
    "families": [],
    "groups": [
@@ -34273,11 +35070,6 @@
      "name": "kiro 华强北",
      "platform": "anthropic",
      "ratio": 0.05
-    },
-    {
-     "name": "kiro 华强北 按次008",
-     "platform": "anthropic",
-     "ratio": 1.0
     },
     {
      "name": "claude 0注现签coding",
@@ -34315,12 +35107,12 @@
      "ratio": 0.7
     },
     {
-     "name": "Aws quick 只有opus5.5",
+     "name": "cc0注入现签蒸馏 可过大厂严格检测",
      "platform": "anthropic",
-     "ratio": 0.2
+     "ratio": 2.3
     },
     {
-     "name": "混签0注入蒸馏分组 1.6",
+     "name": "xx",
      "platform": "anthropic",
      "ratio": 1.6
     },
@@ -34328,6 +35120,11 @@
      "name": "现签0注入蒸馏分组 1.6",
      "platform": "anthropic",
      "ratio": 1.6
+    },
+    {
+     "name": "0注入蒸馏特价组 0.8倍率 现签",
+     "platform": "anthropic",
+     "ratio": 0.8
     }
    ],
    "model_count": 0,
@@ -34336,7 +35133,7 @@
    "system": "sub2api"
   },
   "zhongyiapi.com": {
-   "collected_at": "2026-12-04T08:31:37+00:00",
+   "collected_at": "2026-12-11T09:18:07+00:00",
    "domain": "zhongyiapi.com",
    "families": [
     "claude",
@@ -34393,7 +35190,7 @@
    "system": "new-api"
   },
   "zleeee-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:25+00:00",
+   "collected_at": "2026-12-11T09:18:21+00:00",
    "domain": "zleeee-newapi.hf.space",
    "families": [],
    "groups": [
@@ -34412,7 +35209,7 @@
    "system": "new-api"
   },
   "zqhuner-newapi.hf.space": {
-   "collected_at": "2026-12-04T08:31:28+00:00",
+   "collected_at": "2026-12-11T09:18:21+00:00",
    "domain": "zqhuner-newapi.hf.space",
    "families": [],
    "groups": [
@@ -34431,14 +35228,22 @@
    "system": "new-api"
   },
   "zyuou.com": {
-   "collected_at": "2026-12-04T08:30:31+00:00",
+   "collected_at": "2026-12-11T09:16:28+00:00",
    "domain": "zyuou.com",
-   "families": [],
+   "families": [
+    "claude",
+    "openai",
+    "gemini",
+    "deepseek",
+    "glm",
+    "grok",
+    "kimi"
+   ],
    "groups": [
     {
      "name": "ChatGPT【高并发 高缓存 兜底分组 不降智】",
      "platform": "openai",
-     "ratio": 0.14
+     "ratio": 0.15
     },
     {
      "name": "ChatGPT PRO 【懒人首选  纯血分组  高缓存  高并发  不降智】",
@@ -34453,7 +35258,7 @@
     {
      "name": "ChatGPT 【稳定分组 高缓存 高并发  不降智 】",
      "platform": "openai",
-     "ratio": 0.11
+     "ratio": 0.12
     },
     {
      "name": "GROK heavy",
@@ -34498,7 +35303,7 @@
     {
      "name": "ChatGPT-UltraFast【强制开启Ultra Fast】",
      "platform": "openai",
-     "ratio": 0.2
+     "ratio": 0.25
     },
     {
      "name": "正价Kiro 企业",
@@ -34506,7 +35311,7 @@
      "ratio": 0.35
     },
     {
-     "name": "GPT PRO退款流",
+     "name": "Pro福利分组",
      "platform": "openai",
      "ratio": 0.06
     },
@@ -34534,11 +35339,71 @@
      "name": "DeepSeek 自部署  无审查",
      "platform": "deepseek",
      "ratio": 0.8
+    },
+    {
+     "name": "测试分组",
+     "platform": "anthropic",
+     "ratio": 1.0
     }
    ],
-   "model_count": 0,
-   "models": [],
-   "source": "authenticated_sub2api_v1_models",
+   "model_count": 54,
+   "models": [
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-mythos-5-2",
+    "claude-opus-4-5",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "codex-auto-review",
+    "deepseek-flash",
+    "deepseek-v4-pro",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-1017",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "glm-5.1",
+    "glm-5.2",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "gpt-5.6",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "grok-4.5",
+    "grok-4.6",
+    "grok-4.7",
+    "kimi-k3",
+    "kimi-k3.1-pro",
+    "gpt-image-2",
+    "gpt-image-2.5",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.6",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst"
+   ],
+   "source": "authenticated_sub2api_plaza",
    "system": "sub2api"
   },
   "zyzy111.xyz": {
@@ -34766,7 +35631,7 @@
    "system": "sub2api"
   },
   "zz.liulianggu.com.cn": {
-   "collected_at": "2026-12-04T08:30:37+00:00",
+   "collected_at": "2026-12-11T09:16:34+00:00",
    "domain": "zz.liulianggu.com.cn",
    "families": [],
    "groups": [
@@ -34809,6 +35674,11 @@
      "name": "kimi",
      "platform": "kimi",
      "ratio": 1.0
+    },
+    {
+     "name": "gemini",
+     "platform": "antigravity",
+     "ratio": 1.0
     }
    ],
    "model_count": 0,
@@ -34817,5 +35687,5 @@
    "system": "sub2api"
   }
  },
- "updated_at": "2026-12-09T19:10:53+00:00"
+ "updated_at": "2026-12-11T09:19:15+00:00"
 }
