@@ -246,15 +246,21 @@ def _select_model_roles(
     in_m, out_m, cache_m = _model_monthly_volume_m(model_spec)
     quotes = bundle.market_quotes.get(slug, [])
 
-    candidates_with_quote: list[tuple[dict[str, Any], dict[str, Any], float]] = []
+    candidates_with_quote: list[tuple[dict[str, Any], dict[str, Any], float | None]] = []
     for st in pool:
         q = _best_quote_for_domain(quotes, st["domain"])
         if q is None:
             continue
         m_cost = _quote_monthly_cny(q, in_m, out_m, cache_m)
-        candidates_with_quote.append((st, q, m_cost if m_cost is not None else 1e9))
+        candidates_with_quote.append((st, q, m_cost))
 
-    candidates_with_quote.sort(key=lambda item: (item[0]["stage1_rank"], item[2], item[0]["domain"]))
+    candidates_with_quote.sort(
+        key=lambda item: (
+            item[0]["stage1_rank"],
+            item[2] if item[2] is not None else 1e9,
+            item[0]["domain"],
+        )
+    )
 
     official_map = _extract_official_map(bundle)
     if not candidates_with_quote:
@@ -280,8 +286,8 @@ def _select_model_roles(
 
     p_st, p_q, p_cost = candidates_with_quote[0]
 
-    hot_backup_tuple: tuple[dict[str, Any], dict[str, Any], float, dict[str, Any]] | None = None
-    fallback_passed: tuple[dict[str, Any], dict[str, Any], float, dict[str, Any]] | None = None
+    hot_backup_tuple: tuple[dict[str, Any], dict[str, Any], float | None, dict[str, Any]] | None = None
+    fallback_passed: tuple[dict[str, Any], dict[str, Any], float | None, dict[str, Any]] | None = None
     rejected_same_origin: list[dict[str, Any]] = []
 
     for st, q, m_cost in candidates_with_quote[1:]:
@@ -304,7 +310,7 @@ def _select_model_roles(
     if hot_backup_tuple is not None:
         used_domains.add(hot_backup_tuple[0]["domain"])
 
-    overflow_tuple: tuple[dict[str, Any], dict[str, Any], float, dict[str, Any]] | None = None
+    overflow_tuple: tuple[dict[str, Any], dict[str, Any], float | None, dict[str, Any]] | None = None
     for st, q, m_cost in candidates_with_quote[1:]:
         if st["domain"] in used_domains:
             continue
@@ -313,7 +319,7 @@ def _select_model_roles(
             overflow_tuple = (st, q, m_cost, div)
             break
 
-    def pack_role(st: dict[str, Any], q: dict[str, Any], m_cost: float, div: dict[str, Any] | None = None) -> dict[str, Any]:
+    def pack_role(st: dict[str, Any], q: dict[str, Any], m_cost: float | None, div: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
             "domain": st["domain"],
             "name": st.get("name"),
@@ -329,7 +335,7 @@ def _select_model_roles(
             "input_cny": q.get("input_cny"),
             "output_cny": q.get("output_cny"),
             "cache_cny": q.get("cache_cny"),
-            "estimated_monthly_cny": round(m_cost, 4),
+            "estimated_monthly_cny": round(m_cost, 4) if m_cost is not None else None,
             **({"diversity_checks": div} if div is not None else {}),
         }
 
@@ -337,14 +343,16 @@ def _select_model_roles(
     backup_rec = pack_role(*hot_backup_tuple) if hot_backup_tuple is not None else None
     overflow_rec = pack_role(*overflow_tuple) if overflow_tuple is not None else None
 
-    weighted_cny = (
-        round(p_cost * PRIMARY_TRAFFIC_SHARE + hot_backup_tuple[2] * BACKUP_TRAFFIC_SHARE, 4)
-        if hot_backup_tuple is not None
-        else round(p_cost, 4)
-    )
+    b_cost = hot_backup_tuple[2] if hot_backup_tuple is not None else None
+    if p_cost is not None and b_cost is not None:
+        weighted_cny: float | None = round(p_cost * PRIMARY_TRAFFIC_SHARE + b_cost * BACKUP_TRAFFIC_SHARE, 4)
+    elif p_cost is not None:
+        weighted_cny = round(p_cost, 4)
+    else:
+        weighted_cny = None
     off_cny = _official_monthly_cny(official_map.get(slug), in_m, out_m, cache_m, fx_usd_to_cny)
-    savings_cny = round(off_cny - weighted_cny, 4) if off_cny is not None else None
-    discount_pct = round((weighted_cny / off_cny) * 100.0, 2) if (off_cny and off_cny > 0) else None
+    savings_cny = round(off_cny - weighted_cny, 4) if (off_cny is not None and weighted_cny is not None) else None
+    discount_pct = round((weighted_cny / off_cny) * 100.0, 2) if (off_cny and off_cny > 0 and weighted_cny is not None) else None
 
     return {
         "model": slug,
@@ -357,8 +365,8 @@ def _select_model_roles(
         "rejected_same_origin_candidates": rejected_same_origin,
         "tco": {
             "official_monthly_cny": off_cny,
-            "primary_monthly_cny": round(p_cost, 4),
-            "hot_backup_monthly_cny": round(hot_backup_tuple[2], 4) if hot_backup_tuple is not None else None,
+            "primary_monthly_cny": round(p_cost, 4) if p_cost is not None else None,
+            "hot_backup_monthly_cny": round(b_cost, 4) if b_cost is not None else None,
             "weighted_monthly_cny": weighted_cny,
             "monthly_savings_cny": savings_cny,
             "discount_vs_official_pct": discount_pct,
@@ -429,9 +437,14 @@ def _render_decision_pack_md(manifest: dict[str, Any]) -> str:
         "- **财务团队**: 核对「三流一致」闭环（资金支付流 + 发票主体流 + 业务充值额度与 Bill X-Ray 三单哈希流）。",
         "",
         "## 2. 组合加权 TCO 对比",
-        f"- 组合月度预估总支出: **¥{tco['portfolio_monthly_cny']}**",
-        f"- 官方直连月度基准: **¥{tco['official_monthly_cny']}**",
-        f"- 预计月度节省: **¥{tco['monthly_savings_cny']}**（相对官网折率: `{tco['overall_discount_pct']}%`）",
+        f"- 组合月度预估总支出（仅已报价模型）: **¥{tco['portfolio_monthly_cny']}**",
+        f"- 官方直连可比基准（已报价模型）: **¥{tco.get('official_priced_monthly_cny', tco['official_monthly_cny'])}**（全清单官方基准 ¥{tco['official_monthly_cny']}）",
+        f"- 预计月度节省（可比模型）: **¥{tco['monthly_savings_cny']}**（相对官网折率: `{tco['overall_discount_pct']}%`）",
+        *(
+            [f"- 待核价模型（当前快照缺明码单价，未纳入合计）: `{'`, `'.join(tco['unpriced_models'])}`"]
+            if tco.get("unpriced_models")
+            else []
+        ),
         "",
         "| 模型 | Primary | Hot Backup | Overflow | 官网月费(CNY) | 组合月费(CNY) | 月节省(CNY) | SPOF 警告 |",
         "| --- | --- | --- | --- | ---: | ---: | ---: | --- |",
@@ -443,9 +456,11 @@ def _render_decision_pack_md(manifest: dict[str, Any]) -> str:
         o = (alloc.get("overflow") or {}).get("domain") or "无"
         mt = alloc["tco"]
         spof = "⚠️ YES" if alloc["single_point_of_failure_warning"] else "NO"
+        w_str = f"{mt['weighted_monthly_cny']}" if mt["weighted_monthly_cny"] is not None else "待核价"
+        sav_str = f"{mt['monthly_savings_cny']}" if mt["monthly_savings_cny"] is not None else "待核价"
         lines.append(
             f"| `{alloc['model']}` | {p} | {b} | {o} | {mt['official_monthly_cny']} | "
-            f"{mt['weighted_monthly_cny']} | {mt['monthly_savings_cny']} | {spof} |"
+            f"{w_str} | {sav_str} | {spof} |"
         )
 
     lines.extend(
@@ -532,15 +547,24 @@ def run_stage4_portfolio(run_dir: Path, require_gate3: bool = False) -> dict[str
         if isinstance(m, dict) and str(m.get("slug") or "").strip()
     ]
 
+    priced_allocs = [a for a in allocations if a["tco"]["weighted_monthly_cny"] is not None]
+    unpriced_models = [a["model"] for a in allocations if a["tco"]["weighted_monthly_cny"] is None]
     total_portfolio_cny = round(
-        sum(float(a["tco"]["weighted_monthly_cny"] or 0.0) for a in allocations), 4
+        sum(float(a["tco"]["weighted_monthly_cny"]) for a in priced_allocs), 4
+    )
+    total_official_priced_cny = round(
+        sum(float(a["tco"]["official_monthly_cny"] or 0.0) for a in priced_allocs), 4
     )
     total_official_cny = round(
         sum(float(a["tco"]["official_monthly_cny"] or 0.0) for a in allocations), 4
     )
-    total_savings_cny = round(total_official_cny - total_portfolio_cny, 4) if total_official_cny > 0 else 0.0
+    total_savings_cny = (
+        round(total_official_priced_cny - total_portfolio_cny, 4) if total_official_priced_cny > 0 else 0.0
+    )
     overall_discount_pct = (
-        round((total_portfolio_cny / total_official_cny) * 100.0, 2) if total_official_cny > 0 else None
+        round((total_portfolio_cny / total_official_priced_cny) * 100.0, 2)
+        if total_official_priced_cny > 0
+        else None
     )
 
     selected_domains = sorted(
@@ -565,9 +589,12 @@ def run_stage4_portfolio(run_dir: Path, require_gate3: bool = False) -> dict[str
         "any_spof_warning": any(bool(a["single_point_of_failure_warning"]) for a in allocations),
         "tco_summary": {
             "portfolio_monthly_cny": total_portfolio_cny,
+            "official_priced_monthly_cny": total_official_priced_cny,
             "official_monthly_cny": total_official_cny,
             "monthly_savings_cny": total_savings_cny,
             "overall_discount_pct": overall_discount_pct,
+            "priced_models_count": len(priced_allocs),
+            "unpriced_models": unpriced_models,
         },
         "allocations": allocations,
     }
