@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-14T08:59:58Z",
+  "generated_at": "2026-12-15T14:31:47Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -108,10 +108,10 @@
     },
     "full_corpus": {
       "DISCOVERED": 0,
-      "ACTIVE_LIGHT": 495,
+      "ACTIVE_LIGHT": 3,
       "ACTIVE_ENRICHED": 7642,
       "ACTIVE_VERIFIED": 151,
-      "DEGRADED": 15077,
+      "DEGRADED": 15569,
       "ISOLATED": 0,
       "ARCHIVED": 0,
       "FLAGGED": 56
