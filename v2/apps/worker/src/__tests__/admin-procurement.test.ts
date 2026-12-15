@@ -385,4 +385,67 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     );
     expect(nonAdminProcRes.status).toBe(401);
   });
+
+  it("stores and serves sanitized admin inspect-cache snapshots while rejecting secrets", async () => {
+    const { env } = buildEnv();
+    const headers = {
+      Authorization: `Bearer ${ADMIN_SECRET}`,
+      "Content-Type": "application/json",
+    };
+
+    // Unauthenticated rejected
+    const unauth = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement/inspect-cache/allapilink.com"),
+      env,
+    );
+    expect(unauth.status).toBe(401);
+
+    // Raw secret rejected
+    const badPut = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement/inspect-cache/allapilink.com", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ loginOk: true, note: "sk-1234567890abcdef1234567890" }),
+      }),
+      env,
+    );
+    expect(badPut.status).toBe(400);
+
+    // Sanitized payload stored and read back
+    const goodPut = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement/inspect-cache/allapilink.com", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          loginOk: true,
+          systemName: "Allapilink",
+          usableGroups: [{ group: "GPT-pro", description: "主力", ratio: 0.06 }],
+          matchedModels: [{ modelName: "gpt-6.3-astra", kind: "token", bestGroup: "GPT-pro" }],
+          tokens: [{ id: 1, name: "test", group: "GPT-pro", status: 1, unlimitedQuota: false, remainQuotaCny: 5, keyMasked: "sk-ab***cd" }],
+        }),
+      }),
+      env,
+    );
+    expect(goodPut.status).toBe(200);
+
+    const getCache = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement/inspect-cache/allapilink.com?modelSlug=gpt-6.3-astra", {
+        headers,
+      }),
+      env,
+    );
+    expect(getCache.status).toBe(200);
+    const cacheBody = (await getCache.json()) as {
+      ok: boolean;
+      loginOk: boolean;
+      source: string;
+      matchedModels: Array<{ modelName: string }>;
+      tokens: Array<{ keyMasked: string }>;
+    };
+    expect(cacheBody.ok).toBe(true);
+    expect(cacheBody.loginOk).toBe(true);
+    expect(cacheBody.source).toBe("cloud_admin_cache");
+    expect(cacheBody.matchedModels[0]?.modelName).toBe("gpt-6.3-astra");
+    expect(cacheBody.tokens[0]?.keyMasked).toBe("sk-ab***cd");
+  });
 });

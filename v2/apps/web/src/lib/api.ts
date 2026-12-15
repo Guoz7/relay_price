@@ -2516,6 +2516,32 @@ export interface LivePostLoginInspectResponse {
   screenshots?: LivePostLoginScreenshotItem[];
 }
 
+const LOCAL_PROC_BRIDGE_ORIGIN = "http://127.0.0.1:8791";
+
+function isLocalDevHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1";
+}
+
+function localProcUrl(path: string): string {
+  return isLocalDevHost() ? path : `${LOCAL_PROC_BRIDGE_ORIGIN}${path}`;
+}
+
+async function localProcFetch(
+  adminSecret: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const tok = adminSecret.trim();
+  if (tok) {
+    if (!headers.has("Authorization")) headers.set("Authorization", `Bearer ${tok}`);
+    if (!headers.has("X-RP-Auth")) headers.set("X-RP-Auth", tok);
+  }
+  return fetch(localProcUrl(path), { ...init, headers });
+}
+
 export async function inspectProcurementCandidateLive(
   adminSecret: string,
   payload: {
@@ -2526,20 +2552,59 @@ export async function inspectProcurementCandidateLive(
     password?: string;
   },
 ): Promise<LivePostLoginInspectResponse> {
-  const res = await fetch("/api/local-proc/live-inspect", {
-    method: "POST",
-    headers: adminHeaders(adminSecret),
-    body: JSON.stringify(payload),
-  });
-  const ct = res.headers.get("content-type") || "";
-  if (!ct.includes("application/json")) {
-    throw new Error("本地登录探针桥未启动（请确认 tools/procurement_live_bridge.py 运行在 8791 端口）");
+  try {
+    const res = await localProcFetch(adminSecret, "/api/local-proc/live-inspect", {
+      method: "POST",
+      headers: adminHeaders(adminSecret),
+      body: JSON.stringify(payload),
+    });
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {
+      const data = (await res.json()) as LivePostLoginInspectResponse & { error?: string };
+      if (res.ok && data.ok) {
+        if (data.loginOk && !isLocalDevHost()) {
+          // Best-effort sync sanitized snapshot (no password/cookie/raw key) to cloud admin KV
+          void fetch(
+            `${API_BASE}/admin/procurement/inspect-cache/${encodeURIComponent(payload.domain.trim().toLowerCase())}`,
+            {
+              method: "PUT",
+              headers: adminHeaders(adminSecret),
+              body: JSON.stringify({
+                ...data,
+                screenshots: [],
+              }),
+            },
+          ).catch(() => {});
+        }
+        return data;
+      }
+      if (res.status !== 404) {
+        throw new Error(data.error || data.reason || `HTTP ${res.status}`);
+      }
+    }
+  } catch (err) {
+    // Only fall back to cloud cache on network/bridge-offline errors unless manual login was explicitly submitted
+    if (payload.username) {
+      throw err instanceof Error ? err : new Error("本地登录探针桥未启动（请确认 tools/procurement_live_bridge.py 运行在 8791 端口）");
+    }
   }
-  const data = (await res.json()) as LivePostLoginInspectResponse & { error?: string };
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error || data.reason || `HTTP ${res.status}`);
+
+  // Cloud admin cache / D1 L1 fallback (works from any device when local bridge is offline)
+  const qs = new URLSearchParams();
+  if (payload.modelSlug) qs.set("modelSlug", payload.modelSlug);
+  const cloudRes = await fetch(
+    `${API_BASE}/admin/procurement/inspect-cache/${encodeURIComponent(payload.domain.trim().toLowerCase())}${qs.toString() ? `?${qs.toString()}` : ""}`,
+    { headers: adminHeaders(adminSecret) },
+  );
+  const cloudCt = cloudRes.headers.get("content-type") || "";
+  if (!cloudCt.includes("application/json")) {
+    throw new Error("本地 8791 探针桥离线且云端缓存不可用");
   }
-  return data;
+  const cloudData = (await cloudRes.json()) as LivePostLoginInspectResponse & { error?: string };
+  if (!cloudRes.ok || !cloudData.ok) {
+    throw new Error(cloudData.error || cloudData.reason || `HTTP ${cloudRes.status}`);
+  }
+  return cloudData;
 }
 
 export async function openProcurementLoggedInBrowser(
@@ -2547,7 +2612,7 @@ export async function openProcurementLoggedInBrowser(
   domain: string,
   targetView: "pricing" | "topup" | "token" | "overview" = "pricing",
 ): Promise<{ ok: boolean; launched?: boolean; message?: string }> {
-  const res = await fetch("/api/local-proc/open-browser", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/open-browser", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify({ domain, targetView }),
@@ -2647,7 +2712,7 @@ export async function createProcurementStationToken(
     unlimitedQuota?: boolean;
   },
 ): Promise<LiveCreateTokenResponse> {
-  const res = await fetch("/api/local-proc/create-token", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/create-token", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),
@@ -2669,7 +2734,7 @@ export async function exportProcurementNewApiChannel(
     channelType?: number;
   },
 ): Promise<LiveExportChannelResponse> {
-  const res = await fetch("/api/local-proc/export-channel", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/export-channel", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),
@@ -2692,7 +2757,7 @@ export async function probeProcurementStationModel(
     protocol?: "auto" | "openai" | "anthropic";
   },
 ): Promise<LiveProbeModelResponse> {
-  const res = await fetch("/api/local-proc/probe-model", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/probe-model", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),
@@ -2715,9 +2780,7 @@ export async function fetchProcurementScreenshotBlobUrl(
     subdir: shot.subdir,
     file: shot.file,
   });
-  const res = await fetch(`/api/local-proc/screenshot?${qs.toString()}`, {
-    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
-  });
+  const res = await localProcFetch(adminSecret, `/api/local-proc/screenshot?${qs.toString()}`);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -2741,9 +2804,7 @@ export async function searchRelayCompareModels(
   query: string,
 ): Promise<{ ok: boolean; items: RelayCompareModelSearchHit[] }> {
   const qs = new URLSearchParams({ q: query });
-  const res = await fetch(`/api/local-proc/search-models?${qs.toString()}`, {
-    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
-  });
+  const res = await localProcFetch(adminSecret, `/api/local-proc/search-models?${qs.toString()}`);
   const ct = res.headers.get("content-type") || "";
   if (!ct.includes("application/json")) {
     throw new Error("local_bridge_offline");
@@ -2778,7 +2839,7 @@ export async function createDynamicModelProcurement(
   shortlistedCount: number;
   seedRows: Array<Record<string, unknown>>;
 }> {
-  const res = await fetch("/api/local-proc/create-model-project", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/create-model-project", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),
@@ -2816,7 +2877,7 @@ export async function importExistingProcurementAccounts(
   loggedInCount: number;
   results: Array<{ domain: string; status: string; detail?: string }>;
 }> {
-  const res = await fetch("/api/local-proc/import-accounts", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/import-accounts", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),
@@ -2872,9 +2933,7 @@ export async function fetchAssistedOnboardingQueue(
   const qs = new URLSearchParams();
   if (params?.domains?.length) qs.set("domains", params.domains.join(","));
   if (params?.email) qs.set("email", params.email);
-  const res = await fetch(`/api/local-proc/assisted-queue?${qs.toString()}`, {
-    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
-  });
+  const res = await localProcFetch(adminSecret, `/api/local-proc/assisted-queue?${qs.toString()}`);
   const ct = res.headers.get("content-type") || "";
   if (!ct.includes("application/json")) {
     throw new Error("local_bridge_offline");
@@ -2906,7 +2965,7 @@ export async function startAssistedOnboardingQueue(
   queueState: AssistedQueueStatus;
   message: string;
 }> {
-  const res = await fetch("/api/local-proc/start-assisted-queue", {
+  const res = await localProcFetch(adminSecret, "/api/local-proc/start-assisted-queue", {
     method: "POST",
     headers: adminHeaders(adminSecret),
     body: JSON.stringify(payload),

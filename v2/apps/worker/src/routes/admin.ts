@@ -1940,3 +1940,198 @@ adminRoutes.delete("/admin/procurement/decisions/:projectId/:domain", async (c) 
   const workspace = await loadProcurementWorkspace(c.env, pid);
   return c.json({ ok: true as const, removed: res.removed, ...workspace });
 });
+
+const KV_PROC_INSPECT_PREFIX = "proc:inspect:v1:";
+const INSPECT_SECRET_RE = /(?:sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|"(?:password|cookie|cookies|access_token|refresh_token|session|secret|raw_key|api_key)"\s*:)/i;
+
+adminRoutes.put("/admin/procurement/inspect-cache/:domain", async (c) => {
+  const dom = normalizeDomainToken(decodeURIComponent(c.req.param("domain")));
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  if (!c.env.AUTH_KV) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+  const rawBody = await c.req.text().catch(() => "");
+  if (!rawBody || rawBody.length > 260_000) {
+    return c.json({ ok: false, error: "invalid_payload_size" }, 400);
+  }
+  if (INSPECT_SECRET_RE.test(rawBody)) {
+    return c.json({ ok: false, error: "secret_rejected" }, 400);
+  }
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    return c.json({ ok: false, error: "invalid_json" }, 400);
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+  const cleanTokens = Array.isArray(parsed.tokens)
+    ? parsed.tokens.slice(0, 50).map((t) => {
+        const rec = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
+        return {
+          id: rec.id ?? null,
+          name: String(rec.name ?? "").slice(0, 80),
+          group: String(rec.group ?? "").slice(0, 80),
+          status: Number(rec.status ?? 1),
+          unlimitedQuota: Boolean(rec.unlimitedQuota),
+          remainQuotaCny: Number(rec.remainQuotaCny ?? 0),
+          keyMasked: String(rec.keyMasked ?? "").slice(0, 32),
+        };
+      })
+    : [];
+  const sanitized = {
+    ok: true,
+    domain: dom,
+    effectiveOrigin: typeof parsed.effectiveOrigin === "string" ? parsed.effectiveOrigin.slice(0, 200) : `https://${dom}`,
+    systemName: typeof parsed.systemName === "string" ? parsed.systemName.slice(0, 120) : dom,
+    loginOk: Boolean(parsed.loginOk),
+    hasVaultAccount: Boolean(parsed.hasVaultAccount ?? parsed.loginOk),
+    usernameHint: typeof parsed.usernameHint === "string" ? parsed.usernameHint.slice(0, 80) : null,
+    reason: typeof parsed.reason === "string" ? parsed.reason.slice(0, 240) : undefined,
+    fetchedAt: typeof parsed.fetchedAt === "string" ? parsed.fetchedAt.slice(0, 40) : new Date().toISOString(),
+    loginUrl: typeof parsed.loginUrl === "string" ? parsed.loginUrl.slice(0, 240) : `https://${dom}/login`,
+    account: parsed.account && typeof parsed.account === "object" ? parsed.account : undefined,
+    wallet: parsed.wallet && typeof parsed.wallet === "object" ? parsed.wallet : undefined,
+    usableGroups: Array.isArray(parsed.usableGroups) ? parsed.usableGroups.slice(0, 80) : [],
+    totalModelsCount: typeof parsed.totalModelsCount === "number" ? parsed.totalModelsCount : 0,
+    matchedModels: Array.isArray(parsed.matchedModels) ? parsed.matchedModels.slice(0, 120) : [],
+    catalogModels: Array.isArray(parsed.catalogModels) ? parsed.catalogModels.slice(0, 300) : [],
+    tokens: cleanTokens,
+    screenshots: [],
+    cachedAt: new Date().toISOString(),
+    source: "cloud_admin_cache",
+  };
+  const serialized = JSON.stringify(sanitized);
+  if (INSPECT_SECRET_RE.test(serialized) || serialized.length > 260_000) {
+    return c.json({ ok: false, error: "secret_or_size_rejected" }, 400);
+  }
+  await c.env.AUTH_KV.put(`${KV_PROC_INSPECT_PREFIX}${dom}`, serialized);
+  return c.json({ ok: true as const, domain: dom, cachedAt: sanitized.cachedAt });
+});
+
+adminRoutes.get("/admin/procurement/inspect-cache/:domain", async (c) => {
+  const dom = normalizeDomainToken(decodeURIComponent(c.req.param("domain")));
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
+  }
+  const modelSlug = (c.req.query("modelSlug") || "").trim().toLowerCase();
+  if (c.env.AUTH_KV) {
+    try {
+      const cached = await c.env.AUTH_KV.get<Record<string, unknown>>(`${KV_PROC_INSPECT_PREFIX}${dom}`, "json");
+      if (cached && typeof cached === "object") {
+        const allCatalog = Array.isArray(cached.catalogModels) ? (cached.catalogModels as Array<Record<string, unknown>>) : [];
+        const cachedMatched = Array.isArray(cached.matchedModels) ? cached.matchedModels : [];
+        const matched =
+          modelSlug && allCatalog.length > 0
+            ? allCatalog.filter((m) => String(m.modelName || "").toLowerCase().includes(modelSlug))
+            : cachedMatched;
+        return c.json({
+          ...cached,
+          ok: true,
+          matchedModels: matched.length > 0 ? matched : cachedMatched,
+          source: "cloud_admin_cache",
+        });
+      }
+    } catch {
+      // fall through to D1 L1/L3 synthesis
+    }
+  }
+
+  // Fallback synthesis from D1 0009 observation tables so online admin always has visibility
+  let l1Row: Record<string, unknown> | null = null;
+  let channels: Array<Record<string, unknown>> = [];
+  let ledgerRow: Record<string, unknown> | null = null;
+  try {
+    l1Row = await c.env.DB.prepare(
+      `SELECT domain, observed_at, source_type, auth_state, balance_visible, concurrency, usd_to_cny_rate, groups_json
+       FROM station_postlogin_l1 WHERE domain = ? LIMIT 1`,
+    )
+      .bind(dom)
+      .first<Record<string, unknown>>();
+    const chRes = await c.env.DB.prepare(
+      `SELECT channel_name, primary_model, availability_7d, primary_latency_ms, status
+       FROM channel_monitors WHERE domain = ? ORDER BY channel_name LIMIT 50`,
+    )
+      .bind(dom)
+      .all<Record<string, unknown>>();
+    channels = chRes.results ?? [];
+    ledgerRow = await c.env.DB.prepare(
+      `SELECT stage, status, group_name, effective_cny_rate, updated_at
+       FROM procurement_ledger WHERE domain = ? ORDER BY updated_at DESC LIMIT 1`,
+    )
+      .bind(dom)
+      .first<Record<string, unknown>>();
+  } catch {
+    // non-fatal
+  }
+
+  let parsedGroups: Array<{ group: string; description: string; ratio: number }> = [];
+  if (l1Row && typeof l1Row.groups_json === "string") {
+    try {
+      const g = JSON.parse(l1Row.groups_json);
+      if (Array.isArray(g)) {
+        parsedGroups = g.slice(0, 50).map((item: unknown) => {
+          if (typeof item === "string") return { group: item, description: "D1 L1 同步分组", ratio: 1 };
+          const obj = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+          return {
+            group: String(obj.group || obj.name || "default"),
+            description: String(obj.description || obj.desc || "D1 L1 同步分组"),
+            ratio: Number(obj.ratio ?? 1) || 1,
+          };
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (parsedGroups.length === 0 && channels.length > 0) {
+    parsedGroups = channels.map((ch) => ({
+      group: String(ch.channel_name || "channel"),
+      description: `L1 监控通道 · 主模型 ${String(ch.primary_model || "-")} · 7d ${ch.availability_7d ?? "-"}%`,
+      ratio: 1,
+    }));
+  }
+
+  return c.json({
+    ok: true,
+    domain: dom,
+    effectiveOrigin: `https://${dom}`,
+    systemName: dom,
+    loginOk: Boolean(l1Row || ledgerRow),
+    hasVaultAccount: Boolean(l1Row || ledgerRow),
+    reason: l1Row
+      ? "当前展示已上传云端的 D1 L1/台账观测快照；如需实时建 Key 或弹窗登录，请保持本机 8791 桥接运行。"
+      : "云端暂无该站登录后后台快照；请在本机启动 tools/procurement_live_bridge.py 后点「重新登录拉取」自动同步上云。",
+    fetchedAt: String(l1Row?.observed_at || ledgerRow?.updated_at || new Date().toISOString()),
+    loginUrl: `https://${dom}/login`,
+    account: l1Row
+      ? {
+          username: "已同步云端脱敏快照",
+          userId: null,
+          assignedGroup: String(ledgerRow?.group_name || "default"),
+          balanceCny: Number(l1Row.balance_visible ?? 0) || 0,
+          usedCny: 0,
+          requestCount: 0,
+        }
+      : undefined,
+    wallet: l1Row
+      ? {
+          walletRateCnyPerUsd: Number(l1Row.usd_to_cny_rate ?? ledgerRow?.effective_cny_rate ?? 1) || 1,
+          quotaPerUnit: 500000,
+          topUpLink: `https://${dom}/topup`,
+          turnstileCheck: false,
+          emailVerification: false,
+        }
+      : undefined,
+    usableGroups: parsedGroups,
+    totalModelsCount: 0,
+    matchedModels: [],
+    catalogModels: [],
+    tokens: [],
+    screenshots: [],
+    source: l1Row ? "d1_l1_cloud_fallback" : "cloud_empty",
+  });
+});
