@@ -460,8 +460,12 @@ def score_probe(probe: dict[str, Any] | None) -> tuple[Dim, int, str]:
         return Dim("probe", p_score, "，".join(parts), known=True), 2, reason
     if veto_reasons:
         return Dim("probe", p_score, "，".join(parts), known=True), 2, "；".join(veto_reasons) + "，触发降级封顶 C 级"
-    if not probe.get("passed_stage2", samples >= 20):
-        return Dim("probe", p_score, "，".join(parts) + "（实测样本未满 20 次，暂按未实测规则最高 B 级）", known=True), 1, "实测样本不足，暂封顶 B 级"
+    if (not isinstance(drift, (float, int)) or isinstance(drift, bool)
+            or not math.isfinite(drift) or type(probe.get("billing_samples")) is not int
+            or not 0 < probe["billing_samples"] <= samples):
+        return Dim("probe", p_score, "，".join(parts), known=True), 1, "缺少有效账单样本，暂封顶 B 级"
+    if samples < 20 or not probe.get("passed_stage2", samples >= 20):
+        return Dim("probe", p_score, "，".join(parts) + "（未达到单路线实测门槛，最高 B 级）", known=True), 1, "单路线证据不足，暂封顶 B 级"
     return Dim("probe", p_score, "，".join(parts), known=True), 2, ""
 
 
@@ -516,7 +520,7 @@ def station_score(
         stage=stage,
         raw_total=raw_total,
         cap_reason=cap_reason,
-        probe=probe if probe_dim.known else None,
+        probe=probe,  # Preserve spot telemetry even when the scoring gate is closed.
         linear_total=round(linear, 1),
         penalty=round(penalty, 1),
         penalized=penalized,

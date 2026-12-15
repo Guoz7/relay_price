@@ -117,7 +117,7 @@ def make_event(
         "event_id": eid,
         "domain": dom,
         "model": canon_m,
-        "group": group.strip()[:48],
+        "group": group.strip(),
         "verdict": v,
         "source_type": st,
         "source_name": sn,
@@ -217,10 +217,10 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
     for dom, evs in sorted(by_dom.items()):
         # Sort newest first
         ordered = sorted(evs, key=_rank_newest, reverse=True)
-        # Latest per (source_type, source_name, model) — same source updates supersede older records
-        by_src_model: dict[tuple[str, str, str], dict[str, Any]] = {}
+        # Latest per source, model and group. Keep unknown groups isolated.
+        by_src_model: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         for ev in ordered:
-            k = (ev["source_type"], ev["source_name"], ev.get("model") or "")
+            k = (ev["source_type"], ev["source_name"], ev.get("model") or "", ev.get("group") or "")
             if k not in by_src_model:
                 by_src_model[k] = ev
 
@@ -231,31 +231,31 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
             if sn not in by_source:
                 by_source[sn] = ev
 
-        # Latest per model across all sources (latest-wins per canonical model!), plus latest domain-level record if newer
+        # Legacy model-only summary. Group-specific evidence is retained below.
         by_model: dict[str, dict[str, Any]] = {}
-        latest_dom_ev: dict[str, Any] | None = None
         for ev in ordered:
             m = ev.get("model") or ""
             if m:
                 if m not in by_model:
                     by_model[m] = ev
-            elif latest_dom_ev is None:
-                latest_dom_ev = ev
 
         latest_self = next((ev for ev in ordered if ev["source_type"] == "self_probe"), None)
         latest_ext = [ev for ev in by_source.values() if ev["source_type"] == "external_attestation"]
         latest_ext.sort(key=_rank_newest, reverse=True)
 
-        # Current active records: per-model latest-wins + latest domain-level check
-        active_records = list(by_model.values()) + ([latest_dom_ev] if latest_dom_ev else [])
+        # Current active records, including unscoped legacy evidence.
+        group_models: dict[str, dict[str, Any]] = {}
+        for ev in ordered:
+            group_models.setdefault(ev.get("group") or "", {}).setdefault(ev.get("model") or "", ev)
+        active_records = [ev for models in group_models.values() for ev in models.values()]
         bad_sev = {"fake": 3, "downgraded": 2, "suspect": 1}
         active_bad = sorted(
             [ev for ev in active_records if ev["verdict"] in bad_sev],
             key=lambda ev: (bad_sev[ev["verdict"]], _rank_newest(ev)),
             reverse=True,
         )
-        # If a newer self_probe cleared the domain, let self_probe win; otherwise surface worst active un-cleared model flag
-        if active_bad and not (latest_self and latest_self["verdict"] in ("authentic", "verified_live") and _rank_newest(latest_self) > _rank_newest(active_bad[0])):
+        # Only a newer observation in the same group/model can clear an active flag.
+        if active_bad:
             latest_overall = active_bad[0]
         else:
             latest_overall = ordered[0]
@@ -290,14 +290,15 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
                 met.get("tps"),
             ])
         recent_events: list[dict[str, Any]] = []
-        seen_recent: set[tuple[str, str, str, str]] = set()
+        seen_recent: set[tuple[str, ...]] = set()
         for ev in ordered:
-            rk = (ev["source_name"], ev.get("model") or "", str(ev.get("verified_at") or "")[:16], ev["verdict"])
+            rk = (ev["source_name"], ev.get("group") or "", ev.get("model") or "", str(ev.get("verified_at") or "")[:16], ev["verdict"])
             if rk in seen_recent:
                 continue
             seen_recent.add(rk)
             met = ev.get("metrics") or {}
             recent_events.append({
+                "group": ev.get("group") or "",
                 "model": ev.get("model") or "",
                 "verdict": ev["verdict"],
                 "source_type": ev["source_type"],
@@ -323,9 +324,12 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
             "proof_url": latest_overall.get("proof_url") or "",
             "has_self_probe": latest_self is not None,
             "latest_self": latest_self,
+            "group_models": group_models,
+            "self_routes": [ev for ev in by_src_model.values() if ev["source_type"] == "self_probe"],
             "latest_external": latest_ext[:6],
             "models": {
                 m: {
+                    "group": ev.get("group") or "",
                     "verdict": ev["verdict"],
                     "source_type": ev["source_type"],
                     "source_name": ev["source_name"],
@@ -1107,7 +1111,20 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
     except ValueError:
         return []
     out: list[dict[str, Any]] = []
-    for dom, pr in (doc.get("stations") or doc if isinstance(doc, dict) else {}).items():
+
+    def observations():
+        for dom, station in (doc.get("stations", doc) if isinstance(doc, dict) else {}).items():
+            if not isinstance(station, dict):
+                continue
+            groups = station.get("group_routes") or {}
+            if groups:
+                for group, models in groups.items():
+                    for model, summary in models.items():
+                        yield dom, group, model, summary
+            else:
+                yield dom, station.get("group") or "", station.get("canonical") or station.get("model") or "", station
+
+    for dom, group, model, pr in observations():
         if not isinstance(pr, dict) or not pr.get("total_samples"):
             continue
         total = int(pr.get("total_samples") or 0)
@@ -1177,6 +1194,10 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
         tool_r = _fin_num(pr.get("tool_call_pass_rate"))
         canvas_12: list[list[Any]] = []
         daily = pr.get("daily")
+        if isinstance(daily, list):
+            daily = {row[0]: {"ok": row[1], "total": row[2]} for row in daily
+                     if isinstance(row, list) and len(row) >= 3 and isinstance(row[0], str)
+                     and all(type(x) is int and x >= 0 for x in row[1:3])}
         if isinstance(daily, dict):
             for day_k in sorted(daily.keys())[-12:]:
                 dv = daily.get(day_k) or {}
@@ -1187,6 +1208,11 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
                 canvas_12.append([st_c, str(day_k)[:10], int(round(dtt)) if dtt is not None and dtt > 0 else None, None])
 
         self_metrics: dict[str, Any] = {
+            "window_days": pr.get("window_days"),
+            "billing_samples": billing_n,
+            "passed_stage2": pr.get("passed_stage2"),
+            "reasoning_tokens": pr.get("reasoning_tokens", pr.get("rt")),
+            "iq_score": pr.get("iq_score"),
             "success_rate": pr.get("success_rate"),
             "auth_pass_rate": auth_r,
             "iq_pass_rate": iq_r,
@@ -1207,6 +1233,7 @@ def import_self_probes(data_dir: Path | None = None) -> list[dict[str, Any]]:
             domain=dom,
             verdict=verdict,
             source_type="self_probe",
+            group=group, model=model,
             source_name="agentied",
             verified_at=str(pr.get("last_probed_at") or R.now_iso()),
             tier=str(pr.get("verified_tier") or "L1"),

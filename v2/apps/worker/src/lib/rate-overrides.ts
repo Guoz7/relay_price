@@ -258,6 +258,15 @@ export async function upsertLiveRateOverride(
     return { ok: false, version: "" };
   }
 
+  // Admin L-A edits must carry a non-empty evidenceRef
+  if (
+    input.grade === "L-A" &&
+    input.source !== "crowd_consensus" &&
+    !normalizeEvidenceRef(input.evidenceRef ?? null)
+  ) {
+    return { ok: false, version: "" };
+  }
+
   // Bypass memo to read latest KV state before writing
   memoStore = null;
   const current = await loadLiveRateOverrides(env);

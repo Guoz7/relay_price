@@ -1,3 +1,6 @@
+import { KV_PROCUREMENT_STATE_KEY, loadProcurementWorkspace } from "./lib/procurement-store.js";
+import { ingestRoutes } from "./routes/ingest.js";
+import { siteRoutes } from "./routes/sites.js";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "./env.js";
@@ -971,6 +974,112 @@ describe("Community Telemetry Anti-Poisoning Engine", () => {
       });
       expect(secretRes.status).toBe(400);
       expect(await secretRes.json()).toMatchObject({ ok: false, error: "sensitive_field_rejected" });
+    }
+  });
+});
+
+// The production TS config intentionally exposes Worker globals only. Load Node's
+// built-in SQLite dynamically in the test process, without adding a native dependency.
+describe("D1 observation sidecars", () => {
+  const dom = "healthy-relay.example";
+  const stamp = "2026-12-14T16:00:00Z";
+  const app = new Hono<{ Bindings: Env }>().route("/api", ingestRoutes).route("/api/v1", siteRoutes);
+  const post = (env: Env, body: unknown) => app.request("https://agentied.work/api/internal/ingest", {
+    method: "POST", headers: { Authorization: "Bearer local-test", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }, env);
+  const get = (env: Env, d = dom) => app.request("https://agentied.work/api/v1/sites/" + d, {}, env);
+  const profile = [dom, "ok", "site_self_monitor", 3, 1, 1, '["g"]', "0a", stamp];
+  const channel = [dom, "line", "m", "channel", 90, 93, 200, 40, '[{"latency_ms":200}]', stamp, null, null, null];
+  const ledger = ["r", dom, "m", "g", "pilot_testing", "L4", 1, 1, 1, "pass", stamp];
+
+  beforeEach(() => {
+    resetSnapshotCacheForTests();
+    invalidatePriceShieldCache();
+  });
+
+  it("rejects nested secrets, malformed JSON, and unsupported L4 claims before preparing writes", async () => {
+    const env = { ...buildTestEnv(createMemoryKv().kv), INGEST_SECRET: "local-test" };
+    const prepare = vi.spyOn(env.DB, "prepare");
+    for (const bad of ["sk-x", "bearer x", "access_token", "password", "cookie", "name@example.test", "api_key"]) {
+      const row = [...profile];
+      row[6] = JSON.stringify([bad]);
+      expect((await post(env, { kind: "postlogin_l1", rows: [profile, row] })).status).toBe(400);
+    }
+    for (const json of ['[{"payload":"unknown"}]', '["\\u0073k-test"]', "invalid"]) {
+      const row = [...channel];
+      row[8] = json;
+      expect((await post(env, { kind: "postlogin_l1", monitors: [row] })).status).toBe(400);
+    }
+    const invalid = [...ledger];
+    invalid[7] = 0;
+    expect((await post(env, { kind: "procurement_ledger", rows: [invalid] })).status).toBe(400);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("keeps snapshot and PriceShield behaviour without the migration", async () => {
+    const env = buildTestEnv(createMemoryKv({
+      [PRICE_SHIELD_KV_KEY]: JSON.stringify({ ...DEFAULT_PRICE_SHIELD_POLICY, blacklistDomains: ["shielded-low.example"] }),
+    }).kv);
+    const detail = await (await get(env)).json() as { ok: boolean; observations?: unknown };
+    expect(detail.ok).toBe(true);
+    expect(detail.observations).toBeUndefined();
+    expect((await get(env, "shielded-low.example")).status).toBe(403);
+  });
+
+  it("applies Worker SQL to real SQLite and joins D1 to the masked snapshot without promotion", async () => {
+    const sqliteModule = "node:sqlite";
+    const fsModule = "node:fs";
+    const { DatabaseSync } = await import(/* @vite-ignore */ sqliteModule);
+    const { readFileSync } = await import(/* @vite-ignore */ fsModule);
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(readFileSync(new URL("../migrations/0009_postlogin_telemetry_and_procurement.sql", import.meta.url), "utf8"));
+      const env = { ...buildTestEnv(createMemoryKv().kv), INGEST_SECRET: "local-test" };
+      env.DB = {
+        prepare(sql: string) {
+          return { bind: (...args: unknown[]) => ({
+            first() { throw new Error("D1_ERROR: snapshot fallback"); },
+            all() { return { results: db.prepare(sql).all(...args) }; },
+          }) };
+        },
+        async batch(stmts: Array<{ all: () => unknown }>) { return stmts.map(s => s.all()); },
+      } as unknown as D1Database;
+      expect((await post(env, { kind: "postlogin_l1", rows: [profile], monitors: [channel] })).status).toBe(200);
+      expect((await post(env, { kind: "postlogin_l1", rows: [[...profile.slice(0, 3), 9, ...profile.slice(4)]] })).status).toBe(200);
+      const spot = [dom, "g", "m", "stream", stamp, "L3", 90, null, 42, 140, 1, null];
+      expect((await post(env, { kind: "spot_verifications", rows: [spot, spot] })).status).toBe(200);
+      expect((await post(env, { kind: "procurement_ledger", rows: [ledger] })).status).toBe(200);
+      const res = await get(env);
+      expect(res.status).toBe(200);
+      const body = await res.json() as { observations: unknown };
+      expect(body).toMatchObject({
+        station: { score: 88 },
+        observations: {
+          affectsScore: false,
+          l1: { concurrency: 3, logged_in_groups: ["g"], channels: [{ timeline: [{ latency_ms: 200 }] }] },
+          spots: [{ tier: "L3", ttft_ms: 140 }],
+          procurement: [{ tier: "L4", receipt_tri_match_ok: 1 }],
+        },
+      });
+      expect(JSON.stringify(body.observations)).not.toContain(dom);
+      expect(JSON.stringify(body.observations)).not.toContain("run_id");
+      const candidate = { domain: dom, group: "g", kind: "token", score: 60, loggedIn: false };
+      const projects = {
+        match: { modelSlug: "m", runId: "r", seedRows: [candidate] },
+        wrongRun: { modelSlug: "m", runId: "different", seedRows: [candidate] },
+        wrongGroup: { modelSlug: "m", runId: "r", seedRows: [{ ...candidate, group: "other" }] },
+      };
+      await env.AUTH_KV!.put(KV_PROCUREMENT_STATE_KEY, JSON.stringify({ projectOverrides: projects }));
+      const matched = await loadProcurementWorkspace(env, "match");
+      expect(matched.rows[0]).toMatchObject({ score: 60, stage: "shortlisted", ledgerEvidence: { tier: "L4" } });
+      for (const id of ["wrongRun", "wrongGroup"]) {
+        const other = await loadProcurementWorkspace(env, id);
+        expect(other.rows).toHaveLength(1);
+        expect(other.rows[0]?.ledgerEvidence).toBeUndefined();
+      }
+    } finally {
+      db.close();
     }
   });
 });

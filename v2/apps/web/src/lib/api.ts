@@ -1314,6 +1314,7 @@ export interface AuthUserProfile {
   vaultVersion: number;
   siteCount: number;
   updatedAt: string;
+  isAdmin?: boolean;
 }
 
 export interface AuthVaultBlob {
@@ -2203,4 +2204,727 @@ export interface QualitySloResponse {
 
 export function fetchQualitySlo(): Promise<QualitySloResponse> {
   return fetchJson<QualitySloResponse>(`${API_BASE}/quality/slo`);
+}
+
+// ---------- Admin Enterprise Procurement Workbench ----------
+
+export type ProcurementCategory = "image" | "video" | "text";
+
+export type ProcurementStage =
+  | "shortlisted"
+  | "stage25_verified"
+  | "gate2_approved"
+  | "pilot_testing"
+  | "gate3_primary"
+  | "gate3_backup"
+  | "trap_rejected";
+
+export interface ProcurementTrapItem {
+  domain: string;
+  surfaceQuote: string;
+  realFinding: string;
+  action: string;
+}
+
+export interface ProcurementProjectSummary {
+  id: string;
+  modelSlug: string;
+  title: string;
+  category: ProcurementCategory;
+  runId: string;
+  unitLabel: string;
+  officialCallCny: number | null;
+  officialInputCny: number | null;
+  officialOutputCny: number | null;
+  maxCallCny: number | null;
+  maxInputCny: number | null;
+  maxOutputCny: number | null;
+  monthlyVolume: number;
+  agentiedStatus: string;
+  retailPriceNote: string;
+  notes: string;
+  activeStationsCount: number;
+  traps: ProcurementTrapItem[];
+  isCustom?: boolean;
+  updatedAt: string;
+  counts: {
+    total: number;
+    verified: number;
+    gate2Approved: number;
+    primary: number;
+    backup: number;
+    rejected: number;
+  };
+  lowestUnitCny: number | null;
+  lowestVerifiedUnitCny: number | null;
+}
+
+export interface ProcurementCandidateRow {
+  domain: string;
+  rank: number;
+  score: number;
+  tier: string;
+  kind: "call" | "token";
+  group: string;
+  rawModel: string;
+  callCny: number | null;
+  inCny: number | null;
+  outCny: number | null;
+  cacheCny: number | null;
+  rateGrade: string;
+  walletRate: number | null;
+  loggedIn: boolean;
+  modelMissingPostLogin: boolean;
+  testKeyReady: boolean;
+  testKeyGroup: string;
+  shotsCaptured: number;
+  verifiedNote: string;
+  uptime30d: number | null;
+  medianMs: number | null;
+  domainAgeDays: number | null;
+  modelCount: number | null;
+  trafficRank: number | null;
+  clusterId: string;
+  onboardingGate: string;
+  minTopupCny: number | null;
+  payMethods: string;
+  contact: string;
+  notice: string;
+  stage: ProcurementStage;
+  effectiveUnitCny: number | null;
+  effectiveOutputCny: number | null;
+  discountPct: number | null;
+  pilotBudgetCny: number | null;
+  billDriftPct: number | null;
+  billVerdict: "PASS" | "CONDITIONAL" | "FAIL" | null;
+  productionChannelId: string;
+  adminNote: string;
+  hasOverride: boolean;
+  isManualEntry: boolean;
+  loginUrl: string;
+  topupUrl: string;
+  pricingUrl: string;
+  updatedAt: string | null;
+}
+
+export interface AdminProcurementWorkspaceResponse {
+  ok: true;
+  generatedAt: string;
+  stateUpdatedAt: string;
+  projects: ProcurementProjectSummary[];
+  activeProject: ProcurementProjectSummary | null;
+  rows: ProcurementCandidateRow[];
+}
+
+export function fetchAdminProcurement(adminSecret: string, projectId?: string) {
+  const qs = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
+  return fetchJson<AdminProcurementWorkspaceResponse>(`${API_BASE}/admin/procurement${qs}`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+}
+
+export function upsertAdminProcurementProject(
+  adminSecret: string,
+  projectId: string,
+  payload: Partial<{
+    modelSlug: string;
+    title: string;
+    category: ProcurementCategory;
+    unitLabel: string;
+    officialCallCny: number | null;
+    officialInputCny: number | null;
+    officialOutputCny: number | null;
+    maxCallCny: number | null;
+    maxInputCny: number | null;
+    maxOutputCny: number | null;
+    monthlyVolume: number;
+    agentiedStatus: string;
+    retailPriceNote: string;
+    notes: string;
+    runId: string;
+    activeStationsCount: number;
+    seedRows: Array<Record<string, unknown>>;
+  }>,
+) {
+  return fetchJson<AdminProcurementWorkspaceResponse>(
+    `${API_BASE}/admin/procurement/projects/${encodeURIComponent(projectId)}`,
+    {
+      method: "PUT",
+      headers: adminHeaders(adminSecret),
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deleteAdminProcurementProject(adminSecret: string, projectId: string) {
+  return fetchJson<AdminProcurementWorkspaceResponse>(
+    `${API_BASE}/admin/procurement/projects/${encodeURIComponent(projectId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+    },
+  );
+}
+
+export function upsertAdminProcurementDecision(
+  adminSecret: string,
+  projectId: string,
+  domain: string,
+  payload: Partial<{
+    stage: ProcurementStage;
+    groupOverride: string | null;
+    rawModelOverride: string | null;
+    kindOverride: "call" | "token";
+    verifiedUnitCny: number | null;
+    verifiedOutputCny: number | null;
+    verifiedRateCny: number | null;
+    minTopupCny: number | null;
+    payMethods: string | null;
+    testKeyReady: boolean;
+    testKeyGroup: string | null;
+    pilotBudgetCny: number | null;
+    billDriftPct: number | null;
+    productionChannelId: string | null;
+    contactOverride: string | null;
+    adminNote: string | null;
+    syncLiveRateOverride: boolean;
+  }>,
+) {
+  return fetchJson<AdminProcurementWorkspaceResponse>(
+    `${API_BASE}/admin/procurement/decisions/${encodeURIComponent(projectId)}/${encodeURIComponent(domain)}`,
+    {
+      method: "PUT",
+      headers: adminHeaders(adminSecret),
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function batchAdminProcurementStage(
+  adminSecret: string,
+  payload: {
+    projectId: string;
+    domains: string[];
+    stage: ProcurementStage;
+    pilotBudgetCny?: number | null;
+    adminNote?: string;
+  },
+) {
+  return fetchJson<AdminProcurementWorkspaceResponse & { updatedCount: number }>(
+    `${API_BASE}/admin/procurement/batch-stage`,
+    {
+      method: "POST",
+      headers: adminHeaders(adminSecret),
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deleteAdminProcurementDecision(adminSecret: string, projectId: string, domain: string) {
+  return fetchJson<AdminProcurementWorkspaceResponse>(
+    `${API_BASE}/admin/procurement/decisions/${encodeURIComponent(projectId)}/${encodeURIComponent(domain)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+    },
+  );
+}
+
+export interface LivePostLoginGroupPrice {
+  group: string;
+  ratio: number;
+  effectiveCallCny: number | null;
+  effectiveInCny: number | null;
+  effectiveOutCny: number | null;
+  cacheReadCny?: number | null;
+}
+
+export interface LivePostLoginPricingRow {
+  modelName: string;
+  kind: "call" | "token";
+  quotaType: number;
+  enableGroups: string[];
+  usableInAccount: boolean;
+  bestGroup: string;
+  groupRatio: number;
+  modelPriceUsd: number | null;
+  modelRatio: number | null;
+  completionRatio: number | null;
+  billingExpr: string;
+  isDefault375Trap: boolean;
+  effectiveCallCny: number | null;
+  effectiveInCny: number | null;
+  effectiveOutCny: number | null;
+  cacheReadCny?: number | null;
+  longContextNote?: string;
+  groupPrices?: LivePostLoginGroupPrice[];
+}
+
+export interface LivePostLoginScreenshotItem {
+  runId: string;
+  subdir: "shots" | "root";
+  file: string;
+  label: string;
+  sizeKb: number;
+}
+
+export interface LivePostLoginInspectResponse {
+  ok: boolean;
+  domain: string;
+  effectiveOrigin?: string;
+  systemName?: string;
+  loginOk: boolean;
+  autoRegistered?: boolean;
+  captchaRequired?: boolean;
+  hasVaultAccount?: boolean;
+  usernameHint?: string | null;
+  reason?: string;
+  fetchedAt?: string;
+  loginUrl: string;
+  account?: {
+    username: string;
+    userId: number | string | null;
+    assignedGroup: string;
+    balanceCny: number;
+    usedCny: number;
+    requestCount: number;
+  };
+  wallet?: {
+    walletRateCnyPerUsd: number;
+    quotaPerUnit: number;
+    topUpLink: string | null;
+    turnstileCheck: boolean;
+    emailVerification: boolean;
+  };
+  usableGroups?: Array<{
+    group: string;
+    description: string;
+    ratio: number;
+  }>;
+  totalModelsCount?: number;
+  matchedModels?: LivePostLoginPricingRow[];
+  catalogModels?: LivePostLoginPricingRow[];
+  tokens?: Array<{
+    id: number | string | null;
+    name: string;
+    group: string;
+    status: number;
+    unlimitedQuota: boolean;
+    remainQuotaCny: number;
+    keyMasked: string;
+  }>;
+  screenshots?: LivePostLoginScreenshotItem[];
+}
+
+export async function inspectProcurementCandidateLive(
+  adminSecret: string,
+  payload: {
+    domain: string;
+    projectId: string;
+    modelSlug: string;
+    username?: string;
+    password?: string;
+  },
+): Promise<LivePostLoginInspectResponse> {
+  const res = await fetch("/api/local-proc/live-inspect", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("本地登录探针桥未启动（请确认 tools/procurement_live_bridge.py 运行在 8791 端口）");
+  }
+  const data = (await res.json()) as LivePostLoginInspectResponse & { error?: string };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || data.reason || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function openProcurementLoggedInBrowser(
+  adminSecret: string,
+  domain: string,
+  targetView: "pricing" | "topup" | "token" | "overview" = "pricing",
+): Promise<{ ok: boolean; launched?: boolean; message?: string }> {
+  const res = await fetch("/api/local-proc/open-browser", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify({ domain, targetView }),
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("local_bridge_offline");
+  }
+  const data = (await res.json()) as { ok: boolean; launched?: boolean; message?: string; error?: string };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export interface LiveCreateTokenResponse {
+  ok: boolean;
+  domain?: string;
+  effectiveOrigin?: string;
+  token?: {
+    id: number | string | null;
+    name: string;
+    group: string;
+    status: number;
+    unlimitedQuota: boolean;
+    remainQuotaCny: number;
+    keyMasked: string;
+    savedToVault?: boolean;
+  };
+  error?: string;
+}
+
+export interface LiveExportChannelResponse {
+  ok: boolean;
+  domain?: string;
+  upstreamGroup?: string;
+  keyMasked?: string;
+  channelJson?: Record<string, unknown>;
+  error?: string;
+}
+
+export interface LiveProbeModelResponse {
+  ok: boolean;
+  domain?: string;
+  model?: string;
+  protocol?: string;
+  upstreamGroup?: string;
+  keyMasked?: string;
+  runsAttempted?: number;
+  successCount?: number;
+  successRatePct?: number;
+  avgTtftMs?: number | null;
+  avgTotalMs?: number | null;
+  avgTps?: number | null;
+  returnedModels?: string[];
+  attempts?: Array<{
+    index: number;
+    ok: boolean;
+    httpStatus: number;
+    ttftMs: number | null;
+    totalMs: number;
+    tps: number | null;
+    returnedModel: string | null;
+    promptTokens: number;
+    completionTokens: number;
+    preview: string;
+    error: string | null;
+  }>;
+  billingCheck?: {
+    walletRateCnyPerUsd: number;
+    matchedLogCount: number;
+    totalPromptTokens: number;
+    totalCompletionTokens: number;
+    totalBilledCny: number;
+    logs: Array<{
+      createdAt: number;
+      modelName: string;
+      group: string;
+      promptTokens: number;
+      completionTokens: number;
+      quota: number;
+      billedCny: number;
+      useTimeSec: number | null;
+      isStream: boolean;
+    }>;
+  };
+  error?: string;
+}
+
+export async function createProcurementStationToken(
+  adminSecret: string,
+  payload: {
+    domain: string;
+    group: string;
+    name?: string;
+    quotaCny?: number;
+    unlimitedQuota?: boolean;
+  },
+): Promise<LiveCreateTokenResponse> {
+  const res = await fetch("/api/local-proc/create-token", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as LiveCreateTokenResponse;
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function exportProcurementNewApiChannel(
+  adminSecret: string,
+  payload: {
+    domain: string;
+    tokenId?: number | string | null;
+    group?: string;
+    models?: string[];
+    channelType?: number;
+  },
+): Promise<LiveExportChannelResponse> {
+  const res = await fetch("/api/local-proc/export-channel", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as LiveExportChannelResponse;
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function probeProcurementStationModel(
+  adminSecret: string,
+  payload: {
+    domain: string;
+    model: string;
+    group?: string;
+    tokenId?: number | string | null;
+    runs?: number;
+    protocol?: "auto" | "openai" | "anthropic";
+  },
+): Promise<LiveProbeModelResponse> {
+  const res = await fetch("/api/local-proc/probe-model", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as LiveProbeModelResponse;
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function fetchProcurementScreenshotBlobUrl(
+  adminSecret: string,
+  shot: LivePostLoginScreenshotItem,
+  domain: string,
+): Promise<string> {
+  const qs = new URLSearchParams({
+    run: shot.runId,
+    domain,
+    subdir: shot.subdir,
+    file: shot.file,
+  });
+  const res = await fetch(`/api/local-proc/screenshot?${qs.toString()}`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export interface RelayCompareModelSearchHit {
+  slug: string;
+  displayName: string;
+  family: string;
+  stationCount: number;
+  officialInCny: number | null;
+  officialOutCny: number | null;
+  medianMonthlyCny: number | null;
+  hasMarketSnap: boolean;
+}
+
+export async function searchRelayCompareModels(
+  adminSecret: string,
+  query: string,
+): Promise<{ ok: boolean; items: RelayCompareModelSearchHit[] }> {
+  const qs = new URLSearchParams({ q: query });
+  const res = await fetch(`/api/local-proc/search-models?${qs.toString()}`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("local_bridge_offline");
+  }
+  const data = (await res.json()) as { ok: boolean; items: RelayCompareModelSearchHit[]; error?: string };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function createDynamicModelProcurement(
+  adminSecret: string,
+  payload: {
+    slug: string;
+    title: string;
+    category: ProcurementCategory;
+    officialCallCny?: number | null;
+    officialInputCny?: number | null;
+    officialOutputCny?: number | null;
+    maxCallCny?: number | null;
+    maxInputCny?: number | null;
+    maxOutputCny?: number | null;
+    monthlyVolume?: number;
+    liveSweep?: boolean;
+  },
+): Promise<{
+  ok: boolean;
+  projectId: string;
+  runId: string;
+  activeStationsCount: number;
+  shortlistedCount: number;
+  seedRows: Array<Record<string, unknown>>;
+}> {
+  const res = await fetch("/api/local-proc/create-model-project", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("local_bridge_offline");
+  }
+  const data = (await res.json()) as {
+    ok: boolean;
+    projectId: string;
+    runId: string;
+    activeStationsCount: number;
+    shortlistedCount: number;
+    seedRows: Array<Record<string, unknown>>;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function importExistingProcurementAccounts(
+  adminSecret: string,
+  payload: {
+    linesText?: string;
+    commonUsername?: string;
+    commonPassword?: string;
+    targetDomains?: string[];
+  },
+): Promise<{
+  ok: boolean;
+  attempted: number;
+  loggedInCount: number;
+  results: Array<{ domain: string; status: string; detail?: string }>;
+}> {
+  const res = await fetch("/api/local-proc/import-accounts", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("local_bridge_offline");
+  }
+  const data = (await res.json()) as {
+    ok: boolean;
+    attempted: number;
+    loggedInCount: number;
+    results: Array<{ domain: string; status: string; detail?: string }>;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export interface AssistedQueueCandidateItem {
+  domain: string;
+  category: string;
+  projects: number;
+  systemName: string;
+  loggedIn: boolean;
+  prepared: {
+    username: string;
+    password: string;
+    email: string;
+  };
+}
+
+export interface AssistedQueueStatus {
+  running: boolean;
+  total?: number;
+  activeIndex?: number;
+  currentDomain?: string | null;
+  savedCount?: number;
+  results?: Array<{ domain: string; status: string; username?: string; hasToken?: boolean }>;
+}
+
+export async function fetchAssistedOnboardingQueue(
+  adminSecret: string,
+  params?: { domains?: string[]; email?: string },
+): Promise<{
+  ok: boolean;
+  items: AssistedQueueCandidateItem[];
+  queueState: AssistedQueueStatus;
+  defaultEmail: string;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.domains?.length) qs.set("domains", params.domains.join(","));
+  if (params?.email) qs.set("email", params.email);
+  const res = await fetch(`/api/local-proc/assisted-queue?${qs.toString()}`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("local_bridge_offline");
+  }
+  const data = (await res.json()) as {
+    ok: boolean;
+    items: AssistedQueueCandidateItem[];
+    queueState: AssistedQueueStatus;
+    defaultEmail: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function startAssistedOnboardingQueue(
+  adminSecret: string,
+  payload: {
+    domains: string[];
+    customEmail?: string;
+    openGmail?: boolean;
+  },
+): Promise<{
+  ok: boolean;
+  started: boolean;
+  total: number;
+  queueState: AssistedQueueStatus;
+  message: string;
+}> {
+  const res = await fetch("/api/local-proc/start-assisted-queue", {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("local_bridge_offline");
+  }
+  const data = (await res.json()) as {
+    ok: boolean;
+    started: boolean;
+    total: number;
+    queueState: AssistedQueueStatus;
+    message: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
 }

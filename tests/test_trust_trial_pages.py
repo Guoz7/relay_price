@@ -65,8 +65,18 @@ class TrustTrialPagesTests(unittest.TestCase):
         m_unk, _ = _mk_station("unk.test", verified_topup=False, tp=None)
         self.assertEqual(P.topup_provenance(m_ver, stage=1)[0], "实充已核实")
         self.assertEqual(P.topup_provenance(m_dec, stage=1)[0], "站内标称")
-        self.assertEqual(P.topup_provenance(m_dec, stage=2)[0], "实充已核实")
+        self.assertEqual(P.topup_provenance(m_dec, stage=2)[0], "站内标称")
         self.assertEqual(P.topup_provenance(m_unk, stage=1)[0], "汇率未公开")
+
+    def test_station_index_uses_only_confirmed_topup(self):
+        import build
+        for verified in (False, True):
+            for reason in ("", "failed"):
+                station, quotes = _mk_station("amount.test", verified_topup=verified)
+                station["score"].stage = 2
+                station["score"].cap_reason = reason
+                index = build.build_station_index({"amount.test": station}, {"amount.test": quotes}, {}, {})
+                self.assertEqual(index["rows"][0]["tpv"], int(verified))
 
     def test_wizard_enforces_independent_roots_and_excludes_flagged_and_offline(self):
         s_a1, q_a1 = _mk_station("api.alpha.com", sc_val=90.0, off=20.0)

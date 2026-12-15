@@ -267,20 +267,139 @@ def _extract_layered_telemetry(
     probe: dict[str, Any] | None,
     verif: dict[str, Any] | None,
 ) -> dict[str, Any]:
+    """Keep independent, display-only observations alongside the primary card."""
+    verif = verif if isinstance(verif, dict) else {}
+    signals = []
+    seen = {}
+
+    def add(tel, route=""):
+        tel["route"] = route
+        key = (tel["tier"], route, tel["tier_sub"], tel["uptime_val"], tel["speed_val"], tel["feat_val"])
+        if key not in seen:
+            signals.append(tel)
+            seen[key] = tel
+        elif tel["canvas"] and not seen[key]["canvas"]:
+            seen[key]["canvas"] = tel["canvas"]
+
+    def own(pr, ev):
+        met = ev.get("metrics") or {}
+        if not isinstance(met, dict):
+            return
+        n = pr.get("total_samples") or met.get("samples") or 0
+        if not _fin(n) or n < 1:
+            return
+        n = int(n)
+        group = ev.get("group") or pr.get("group") or "分组未知"
+        model = ev.get("model") or pr.get("canonical") or pr.get("model") or "型号未知"
+        route = f"{group} · {model}"
+        days = pr.get("window_days") or met.get("window_days")
+        when = pr.get("last_probed_at") or ev.get("verified_at") or "时间未知"
+        window = f"近 {days} 天" if days else ("单轮" if ev.get("kind") or n == 1 else "窗口未知")
+        source = pr or met
+        if (n >= 20 and _fin(source.get("billing_drift_pct")) and type(source.get("billing_samples")) is int
+                and 0 < source["billing_samples"] <= n
+                and _fin(source.get("success_rate"))):
+            tel = _core_telemetry(checks, pr, {"latest_self": ev})
+            if tel["tier"] == "L4":
+                tel.update(title=window + "实测成功率", tier_sub=f"{n} 次实测 · {source['billing_samples']} 次核账 · {when}")
+                add(tel, route)
+                return
+        sr = source.get("success_rate")
+        ttft = pr.get("avg_ttft_ms") or source.get("ttft_ms")
+        tpot = pr.get("avg_tpot_ms")
+        tps = source.get("tps") or (1000 / tpot if _fin(tpot) and tpot > 0 else None)
+        speed = []
+        if _fin(ttft):
+            speed.append("首字 " + _fmt_sec(ttft))
+        if _fin(met.get("ttfb_ms")):
+            speed.append("首字节 " + _fmt_sec(met["ttfb_ms"]))
+        if _fin(tps):
+            speed.append(f"{tps:.1f} tok/s")
+        features = []
+        for k, label in (("iq_score", "防降智"), ("auth_score", "真伪评分"), ("reasoning_tokens", "推理 rt"),
+                         ("svg_elements", "SVG 元素")):
+            alias = {"reasoning_tokens": "rt", "iq_score": "iq"}.get(k, k)
+            val = source.get(k, source.get(alias))
+            if _fin(val):
+                features.append(f"{label} {val}")
+        for k, label in (("iq_pass_rate", "防降智通过"), ("auth_pass_rate", "真伪通过")):
+            if _fin(source.get(k)):
+                features.append(f"{label} {source[k]:.0%}")
+        if met.get("result") in ("pass", "warn", "fail"):
+            features.append(met["result"])
+        add(dict(tier="L3", tier_cls="t-l3", tier_label="L3 我方点测",
+                 tier_sub=f"仅 {n} 次点测 · 非长期 SLA · {window} {when} · {ev.get('kind') or '探针'}",
+                 title=window + "点测结果", uptime_val=f"{sr:.1%}" if _fin(sr) else "—",
+                 uptime_sub="点测成功率" if _fin(sr) else "未统计成功率", uptime_tone="",
+                 speed_val=" · ".join(speed) or "未记录测速", speed_sub=route,
+                 feat_val=" · ".join(features) or "待核验", feat_sub="本轮观察",
+                 canvas=met.get("canvas_12") or [], canvas_title="我方点测记录"), route)
+
+    if isinstance(probe, dict):
+        routes = probe.get("group_routes")
+        if routes:
+            for group, models in routes.items():
+                for model, pr in models.items():
+                    own(pr, {"group": group, "model": model})
+        else:
+            own(probe, {})
+    for ev in [verif.get("latest_self"), *(verif.get("self_routes") or []), *(verif.get("spots") or [])]:
+        if isinstance(ev, dict) and ev.get("source_type", "self_probe") == "self_probe":
+            own({}, ev)
+    for model, ev in (verif.get("models") or {}).items():
+        if isinstance(ev, dict) and (ev.get("source_type") == "self_probe" or ev.get("source_name") == "agentied"):
+            own({}, {**ev, "model": model})
+    external = _core_telemetry(checks, None, {**verif, "latest_self": None})
+    if external["tier"] == "L2":
+        add(external, external.get("route", ""))
+    site = verif.get("site_self_monitor") or {}
+    if site.get("source_type") == "site_self_monitor":
+        monitors = site.get("channel_monitors") or []
+        limit = site.get("concurrency")
+        for row in monitors or ([{}] if _fin(limit) else []):
+            up = row.get("availability_7d")
+            title = "近 7 天自报在线"
+            if not _fin(up):
+                up, title = row.get("availability_24h"), "近 24h 自报在线"
+            if not _fin(up):
+                title = "频道或站级状态"
+            route = " · ".join(str(row[k]) for k in ("category", "name", "group_name", "group", "primary_model", "model") if row.get(k))
+            n = row.get("samples")
+            sample = f"{n} 次" if _fin(n) else "样本量未知"
+            if _fin(row.get("availability_7d")) and _fin(row.get("availability_24h")):
+                sample += f" · 近 24h {row['availability_24h']:.2f}%"
+            if _fin(row.get("uptime")):
+                sample += f" · 原始 uptime {row['uptime']}（窗口未知）"
+            add(dict(tier="L1", tier_cls="t-l1", tier_label="L1 站方自报",
+                     tier_sub=f"{sample} · {site.get('observed_at') or '采集时间未知'} · 非独立拨测",
+                     title=title, uptime_val=f"{up:.2f}%" if _fin(up) else str(row.get("status", "—")),
+                     uptime_sub="频道或站级，非目标模型实测", uptime_tone="",
+                     speed_val="自报延迟 " + _fmt_sec(row.get("primary_latency_ms")),
+                     speed_sub=route or "未标明频道", feat_val=f"并发上限 {limit}" if _fin(limit) else "并发未知",
+                     feat_sub="站方声明", canvas=[], canvas_title="站方自报"), route)
+    add(_core_telemetry(checks, None, {}))
+    signals.sort(key=lambda item: item["tier"], reverse=True)
+    return {**signals[0], "other_signals": signals[1:]}
+
+
+def _core_telemetry(
+    checks: Sequence[tuple[Any, Any, Any]],
+    probe: dict[str, Any] | None,
+    verif: dict[str, Any] | None,
+) -> dict[str, Any]:
     """Resolve the highest available data tier (L4 self-probe > L2 external monitor > L0 control-plane) without inventing metrics."""
     verif = verif if isinstance(verif, dict) else {}
     lself = verif.get("latest_self") if isinstance(verif.get("latest_self"), dict) else None
     lexts = verif.get("latest_external") if isinstance(verif.get("latest_external"), list) else []
     models_map = verif.get("models") if isinstance(verif.get("models"), dict) else {}
 
-    # 1. L4: our own real-spend Stage 2 probe (requires Stage 2 maturity >= 20 samples or passed_stage2; never label 1-2 spot checks as L4!)
-    pr_raw = probe if isinstance(probe, dict) and int(probe.get("total_samples") or 0) > 0 else None
-    pr_samples = int(pr_raw.get("total_samples") or 0) if pr_raw else 0
-    pm = (lself.get("metrics") or {}) if (lself and isinstance(lself.get("metrics"), dict)) else {}
+    pr_raw = probe if isinstance(probe, dict) else {}
+    pm = (lself or {}).get("metrics") or {}
+    pr_samples = int(pr_raw.get("total_samples") or 0)
     pm_samples = int(pm.get("samples") or 0)
-    is_stage2_l4 = bool(pr_raw and (pr_raw.get("passed_stage2") or pr_samples >= 20)) or (
-        pm_samples >= 20 and any(_fin(pm.get(k)) for k in ("success_rate", "ttft_ms", "tps"))
-    )
+    source = pr_raw or pm
+    is_stage2_l4 = (max(pr_samples, pm_samples) >= 20 and _fin(source.get("billing_drift_pct"))
+                    and (source.get("billing_samples") or 0) > 0)
     if is_stage2_l4:
         pr = pr_raw
         sr = pr.get("success_rate") if pr and _fin(pr.get("success_rate")) else pm.get("success_rate")
@@ -302,27 +421,31 @@ def _extract_layered_telemetry(
             "uptime_tone": "ok" if (up_pct is not None and up_pct >= 95) else ("warn" if (up_pct is not None and up_pct >= 85) else "fail"),
             "speed_val": " · ".join(x for x in (f"首字 {_fmt_sec(ttft)}" if _fin(ttft) else "", f"{float(tps):.0f} tok/s" if _fin(tps) else "") if x) or "样本累积中",
             "speed_sub": "真实流式对话耗时",
-            "feat_val": " · ".join(x for x in (f"缓存 {float(cache_r):.0%}" if _fin(cache_r) else "", f"工具 {float(tool_r):.0%}" if _fin(tool_r) else "") if x) or "已核验真伪与计费",
+            "feat_val": " · ".join(x for x in (f"缓存 {float(cache_r):.0%}" if _fin(cache_r) else "", f"工具 {float(tool_r):.0%}" if _fin(tool_r) else "") if x) or "未记录工具与缓存",
             "feat_sub": "真缓存 / 工具调用",
             "canvas": canvas,
-            "canvas_title": "近 12 日本站实测画布",
+            "canvas_title": "最近本站实测记录",
         }
 
     # 2. L2: external continuous probe attestation (requires real external metrics, never empty {} or self_probe spot checks)
     _L2_KEYS = ("canvas_6h", "ttft_ms", "tps", "uptime_24h", "cache_hit_rate", "iq_total", "pass_rate", "uptime_7d", "latency_ms")
     cand_mets: list[tuple[str, str, dict[str, Any]]] = []
     for ev in lexts:
-        met = ev.get("metrics") if isinstance(ev, dict) else None
+        if (not isinstance(ev, dict) or ev.get("source_type", "external_attestation") != "external_attestation"
+                or ev.get("source_name") == "agentied"):
+            continue
+        met = ev.get("metrics")
         if isinstance(met, dict) and any(met.get(k) is not None for k in _L2_KEYS):
+            met = {**met, "group": ev.get("group")}
             cand_mets.append((str(ev.get("source_name") or ""), str(ev.get("model") or ""), met))
     for m_id, m_rec in models_map.items():
         if not isinstance(m_rec, dict):
             continue
-        if str(m_rec.get("source_type") or "") == "self_probe" or str(m_rec.get("source_name") or "") == "agentied":
+        if m_rec.get("source_type") != "external_attestation" or str(m_rec.get("source_name") or "") == "agentied":
             continue
         met = m_rec.get("metrics")
         if isinstance(met, dict) and any(met.get(k) is not None for k in _L2_KEYS):
-            cand_mets.append((str(m_rec.get("source_name") or ""), str(m_id), met))
+            cand_mets.append((str(m_rec.get("source_name") or ""), str(m_id), {**met, "group": m_rec.get("group")}))
     if cand_mets:
         # Pick richest metrics record (aiapipk with canvas_6h/tps > hvoyai > routerhubs)
         def _rich(item: tuple[str, str, dict[str, Any]]) -> tuple[int, int, int]:
@@ -330,9 +453,9 @@ def _extract_layered_telemetry(
             score_r = sum(1 for k in ("canvas_6h", "ttft_ms", "tps", "uptime_24h", "cache_hit_rate", "iq_total", "pass_rate", "uptime_7d", "latency_ms") if met.get(k) is not None)
             return (1 if sn == "aiapipk" else 0, score_r, 1 if met.get("ttft_ms") or met.get("tps") else 0)
         sn, mod, met = max(cand_mets, key=_rich)
-        src_names = list(dict.fromkeys(_SRC_LBL.get(x[0], x[0]) for x in cand_mets if x[0]))[:3]
+        src_names = [_SRC_LBL.get(sn, sn)] if sn else []
         up_v = met.get("uptime_24h")
-        up_sub = "24h 第三方拨测"
+        up_sub = "24h 第三方拨测" if _fin(up_v) else "窗口未知"
         if not _fin(up_v) and _fin(met.get("uptime_7d")):
             up_v = met.get("uptime_7d")
             up_sub = "7d 第三方拨测"
@@ -351,12 +474,14 @@ def _extract_layered_telemetry(
         elif met.get("tools_status"):
             feat_bits.append(f"工具 {met['tools_status']}")
         canvas = met.get("canvas_6h") if isinstance(met.get("canvas_6h"), list) else []
-        speed_bits = [x for x in (f"首字 {_fmt_sec(ttft)}" if _fin(ttft) else "", f"{float(tps):.0f} tok/s" if _fin(tps) else "") if x]
+        speed_bits = [x for x in ((("首字 " if _fin(met.get("ttft_ms")) else "延迟 ") + _fmt_sec(ttft)) if _fin(ttft) else "", f"{float(tps):.0f} tok/s" if _fin(tps) else "") if x]
         return {
             "tier": "L2",
             "tier_cls": "t-l2",
             "tier_label": "L2 第三方持续拨测",
-            "tier_sub": " · ".join(src_names) or "外部公开测评",
+            "route": f"{met.get('group') or '分组未知'} · {mod or '型号未知'}",
+            "tier_sub": (" · ".join(src_names) or "外部公开测评") + (f" · {met['samples']} 次" if met.get("samples") else " · 样本量未知"),
+            "title": {"24h 第三方拨测": "近 24h 在线", "7d 第三方拨测": "近 7 天在线"}.get(up_sub, "第三方观测"),
             "uptime_val": f"{float(up_v):.1f}%" if _fin(up_v) else "—",
             "uptime_sub": up_sub,
             "uptime_tone": "ok" if (_fin(up_v) and float(up_v) >= 95) else ("warn" if (_fin(up_v) and float(up_v) >= 80) else ("fail" if _fin(up_v) else "")),
@@ -378,7 +503,7 @@ def _extract_layered_telemetry(
         "tier": "L0",
         "tier_cls": "t-l0",
         "tier_label": "L0 仅控制面探活",
-        "tier_sub": "每 6 小时自动检查接口能否打开",
+        "tier_sub": f"近 30 天 {n} 次巡检 · 每 6 小时检查接口能否打开",
         "uptime_val": f"{up_pct:.0f}%" if up_pct is not None else "累积中",
         "uptime_sub": f"近30天在线（{n_ok}/{n}次）" if n else "等待首次巡检",
         "uptime_tone": "ok" if (up_pct is not None and up_pct >= 95) else ("warn" if (up_pct is not None and up_pct >= 80) else ""),
@@ -440,7 +565,7 @@ def heartbeat_card(
     checks = [(p[0], p[1], p[2]) for p in series if len(p) > 2 and p[1] in (0, 1)]
     n = len(checks)
     tel = _extract_layered_telemetry(checks, probe, verif)
-    plain_tier = {"L0": "自动巡检", "L2": "外部实测", "L4": "本站实测"}.get(tel["tier"], tel["tier_label"])
+    plain_tier = {"L1": "站方自报", "L3": "我方点测", "L0": "自动巡检", "L2": "外部实测", "L4": "本站实测"}.get(tel["tier"], tel["tier_label"])
     tier_tip = f'{tel["tier_label"]}：{tel["tier_sub"]}'
     head = (
         '<div class="dash-h">'
@@ -453,12 +578,23 @@ def heartbeat_card(
         '</div>'
     )
     caps_html = _capsule_strip(tel["canvas"], checks, tel["canvas_title"])
+    def caption(item):
+        return " · ".join(str(v) for v in (item.get("route"), item["tier_sub"]) if v)
+
+    details = [f'<p class="dash-note">{E(caption(tel))}</p>']
+    for item in tel["other_signals"]:
+        desc = " · ".join(str(x) for x in (caption(item), item.get("title", "近 30 天在线"),
+                           item["uptime_val"], item["uptime_sub"], item["speed_sub"] if item["tier"] == "L0" else item["speed_val"], item["feat_val"]) if x)
+        details.append(f'<p class="dash-note"><span class="tel-tier {item["tier_cls"]}">{E(item["tier_label"])}</span> {E(desc)}</p>')
+        if item["canvas"]:
+            details.append(_capsule_strip(item["canvas"], [], item["canvas_title"]))
+    caps_html += "".join(details)
     host_attr = f' data-tel-host="{E(dom)}" data-tel-level="{E(tel["tier"])}"' if dom else ""
     tiles = (
         f'<div class="tel-grid tel-grid-3"{host_attr}>'
-        f'<div class="tel-tile"><span class="tel-k">近 30 天在线</span><b class="tel-v {tel["uptime_tone"]}" data-tel-up>{E(tel["uptime_val"])}</b><small data-tel-up-sub>{E(tel["uptime_sub"])}</small></div>'
-        f'<div class="tel-tile"><span class="tel-k">对话实测速度</span><b class="tel-v" data-tel-spd>{E(tel["speed_val"])}</b><small data-tel-spd-sub>{E(tel["speed_sub"])}</small></div>'
-        f'<div class="tel-tile"><span class="tel-k">真伪 / 缓存</span><b class="tel-v" data-tel-feat>{E(tel["feat_val"])}</b><small data-tel-feat-sub>{E(tel["feat_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k" data-tel-window>{E(tel.get("title", "近 30 天在线"))}</span><b class="tel-v {tel["uptime_tone"]}" data-tel-up>{E(tel["uptime_val"])}</b><small data-tel-up-sub>{E(tel["uptime_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">{"站方延迟" if tel["tier"] == "L1" else "对话实测速度"}</span><b class="tel-v" data-tel-spd>{E(tel["speed_val"])}</b><small data-tel-spd-sub>{E(tel["speed_sub"])}</small></div>'
+        f'<div class="tel-tile"><span class="tel-k">{"账号限制" if tel["tier"] == "L1" else "真伪 / 缓存"}</span><b class="tel-v" data-tel-feat>{E(tel["feat_val"])}</b><small data-tel-feat-sub>{E(tel["feat_sub"])}</small></div>'
         '</div>'
     )
     cta = ""

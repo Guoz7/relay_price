@@ -26,6 +26,7 @@ import {
   sanitizePassportForPublic,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
+import { loadSiteObservations, summarizeSanitizedSupplyPool } from "../lib/procurement-store.js";
 import {
   buildStationDossier,
   evaluateStationPassport,
@@ -181,6 +182,8 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .bind(dom)
         .first<StationRow>();
       if (!st) {
+        const snapshot = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx);
+        if (snapshot?.ok) return { ...snapshot, observations: await loadSiteObservations(c.env, dom) };
         return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
       }
 
@@ -388,9 +391,13 @@ siteRoutes.get("/sites/:domain", async (c) => {
       }),
     );
 
-    const [siteToken, steadyAlternatives] = await Promise.all([
+    const [observations, siteToken, steadyAlternatives, supplyPool] = await Promise.all([
+      loadSiteObservations(c.env, dom),
       encodeSiteToken(st.domain, c.env),
       buildSteadyAlternatives(c.env, st.domain, primaryModelSlug, shieldCtx, partnerMap),
+      gov.isSelfOperated
+        ? summarizeSanitizedSupplyPool(c.env).catch(() => undefined)
+        : Promise.resolve(undefined),
     ]);
     const maskedDomain = maskDomain(st.domain);
 
@@ -448,6 +455,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         channelTags: stationChannelTags,
         dossier,
       },
+      observations,
       steadyAlternatives,
       flagshipQuotes: resolvedFlagshipQuotes,
       latestVerification: (() => {
@@ -499,6 +507,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         avg: reviewAgg?.avg_rating != null ? Math.round(reviewAgg.avg_rating * 10) / 10 : null,
       },
       passport,
+      ...(supplyPool ? { supplyPool } : {}),
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
@@ -508,6 +517,14 @@ siteRoutes.get("/sites/:domain", async (c) => {
             const evStations = await loadEvidenceStations(c.env);
             const evSt = evStations.byDomain.get(dom.trim().toLowerCase()) ?? null;
             schedulePassiveDemandEnrich(c, dom, evSt);
+          }
+          if (snapDetail.ok) snapDetail.observations = await loadSiteObservations(c.env, dom);
+          const snapSelfGov = resolveStationGovernanceMeta(dom, await loadPartnerRegistry(c.env));
+          if (snapSelfGov.isSelfOperated) {
+            const snapSupplyPool = await summarizeSanitizedSupplyPool(c.env).catch(() => undefined);
+            if (snapSupplyPool) {
+              return { ...snapDetail, supplyPool: snapSupplyPool };
+            }
           }
           return snapDetail;
         }

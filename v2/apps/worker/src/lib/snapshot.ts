@@ -3,7 +3,6 @@ import {
   classifyPriceZone,
   extractChannelTagsFromText,
   getSelfOperatedProfile,
-  isSelfOperatedDomain,
   monthlyEstimateCny,
   savingsPct,
   calcOfficialMonthlyCny,
@@ -29,6 +28,7 @@ import {
   type ShieldRequestContext,
 } from "./price-shield.js";
 import { loadPartnerRegistry, lookupPartnerInMap, type PartnerEntry } from "./partners.js";
+import { scoreModelMatch } from "./model-search.js";
 import { computeValueScore, countHeartbeatSamples } from "./value.js";
 import {
   buildCurationSummary,
@@ -567,8 +567,7 @@ export interface SteadyAlternativeItem {
   name: string;
   isSelfOperated: boolean;
   /**
-   * True only for the dedicated self-operated recommendation slot (rendered separately from the
-   * organic recommendation). Both slots use the same comparator and never affect any ranking/sort.
+   * Display-only marker for a self-operated station that ranks first. It never affects ranking/sort.
    */
   isSelfOpPlacement?: boolean;
   uptime30d: number | null;
@@ -697,9 +696,8 @@ function resolvePolicyFloorBasis(policy: PriceShieldPolicy): "market_median" | "
 }
 
 /**
- * Builds strictly balanced steady alternatives for `GET /sites/:domain`:
- * up to 1 top self-operated station + up to 1 top organic non-self-operated third-party station
- * with real snapshot metrics (`uptime30d >= 99`, `!isFlagged`, `domain !== currentDomain`).
+ * Builds the top steady alternatives for `GET /sites/:domain` from one neutral candidate pool.
+ * Candidates need real snapshot metrics (`uptime30d >= 99`, `!isFlagged`, `domain !== currentDomain`).
  */
 export async function buildSteadyAlternatives(
   env: Env,
@@ -748,8 +746,7 @@ export async function buildSteadyAlternatives(
     return { modelSlug: null, monthlyCny: null };
   };
 
-  const selfCandidates: SnapStation[] = [];
-  const organicCandidates: SnapStation[] = [];
+  const allCandidates: SnapStation[] = [];
 
   for (const st of stations.list) {
     if (st.status !== "active" || st.isFlagged) continue;
@@ -761,17 +758,13 @@ export async function buildSteadyAlternatives(
       continue;
     }
 
-    if (isSelfOperatedDomain(st.domain)) {
-      selfCandidates.push(st);
-    } else {
-      const q = pickRealQuote(st);
-      if (q.modelSlug && q.monthlyCny != null) {
-        const med = medianBySlug.get(q.modelSlug) ?? null;
-        const zone = classifyPriceZone(q.monthlyCny, med, { isFree: q.monthlyCny === 0, kind: "token" });
-        if (zone === "extreme-low-risk") continue;
-      }
-      organicCandidates.push(st);
+    const q = pickRealQuote(st);
+    if (q.modelSlug && q.monthlyCny != null) {
+      const med = medianBySlug.get(q.modelSlug) ?? null;
+      const zone = classifyPriceZone(q.monthlyCny, med, { isFree: q.monthlyCny === 0, kind: "token" });
+      if (zone === "extreme-low-risk") continue;
     }
+    allCandidates.push(st);
   }
 
   const cmpSteady = (a: SnapStation, b: SnapStation) =>
@@ -780,13 +773,8 @@ export async function buildSteadyAlternatives(
     (a.medianMs ?? 999999) - (b.medianMs ?? 999999) ||
     a.domain.localeCompare(b.domain);
 
-  selfCandidates.sort(cmpSteady);
-  organicCandidates.sort(cmpSteady);
-
-  const picked: SnapStation[] = [];
-  if (selfCandidates[0]) picked.push(selfCandidates[0]);
-  if (organicCandidates[0]) picked.push(organicCandidates[0]);
-  const selfSlotPick = selfCandidates[0] ?? null;
+  allCandidates.sort(cmpSteady);
+  const picked = allCandidates.slice(0, 2);
 
   return Promise.all(
     picked.map(async (st) => {
@@ -797,7 +785,7 @@ export async function buildSteadyAlternatives(
         siteToken: await encodeSiteToken(st.domain, env),
         name: st.name,
         isSelfOperated: gov.isSelfOperated,
-        isSelfOpPlacement: st === selfSlotPick,
+        isSelfOpPlacement: gov.isSelfOperated && picked.indexOf(st) === 0,
         uptime30d: st.uptime30d,
         medianMs: st.medianMs,
         score: st.score,
@@ -2087,10 +2075,13 @@ export async function queryModelsFromSnapshot(
   const maxMonthly = parseOptNum(query.maxMonthly);
   const minStations = parseOptNum(query.minStations);
 
+  const modelScores = new Map<string, number>();
   const filtered = mSnap.list.filter((m) => {
     if (family !== "all" && m.family !== family) return false;
-    if (q && !m.canonicalLower.includes(q) && !m.displayNameLower.includes(q) && !m.slug.toLowerCase().includes(q)) {
-      return false;
+    if (q) {
+      const s = scoreModelMatch(m, q);
+      if (s <= 0) return false;
+      modelScores.set(m.slug, s);
     }
     if (maxMonthly !== null) {
       const ref = m.medianMonthlyCny ?? m.cheapestMonthlyCny;
@@ -2102,6 +2093,10 @@ export async function queryModelsFromSnapshot(
 
   filtered.sort((a, b) => {
     const tie = () => b.stationCount - a.stationCount || a.canonical.localeCompare(b.canonical);
+    if (q && sort === "popular") {
+      const scoreDiff = (modelScores.get(b.slug) ?? 0) - (modelScores.get(a.slug) ?? 0);
+      if (scoreDiff !== 0) return scoreDiff;
+    }
     if (sort === "cheapest") return cmpNumNullsLast(a.cheapestMonthlyCny, b.cheapestMonthlyCny, "ASC") || tie();
     if (sort === "median_asc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "ASC") || tie();
     if (sort === "median_desc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "DESC") || tie();
@@ -2633,9 +2628,17 @@ export async function querySearchFromSnapshot(
         median_monthly_cny: m.medianMonthlyCny,
       }))
     : models.list
-        .filter((m) => m.canonicalLower.includes(clean) || m.displayNameLower.includes(clean))
+        .map((m) => ({ model: m, matchScore: scoreModelMatch(m, clean) }))
+        .filter((x) => x.matchScore > 0)
+        .sort(
+          (a, b) =>
+            b.matchScore - a.matchScore ||
+            b.model.isFlagship - a.model.isFlagship ||
+            b.model.stationCount - a.model.stationCount ||
+            a.model.canonical.localeCompare(b.model.canonical),
+        )
         .slice(0, 10)
-        .map((m) => ({
+        .map(({ model: m }) => ({
           slug: m.slug,
           canonical: m.canonical,
           display_name: m.displayName,

@@ -194,6 +194,7 @@ describe("Live KV Rate Overrides, Crowd Consensus & Admin Rate Queue", () => {
       grade: "L-A",
       source: "admin_free_account",
       verifiedBy: "admin",
+      evidenceRef: "test-intel-ref-001",
     });
     const rAfterAdmin = await recordCrowdRateVote(env, "packyapi.com", {
       username: "vet2@example.com",

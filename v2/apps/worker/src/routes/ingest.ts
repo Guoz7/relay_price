@@ -1,7 +1,65 @@
+import { z } from "zod";
 import { Hono } from "hono";
 import { type Env, timingSafeEqual } from "../env.js";
 
 export const ingestRoutes = new Hono<{ Bindings: Env }>();
+
+// Wire tuples match tools/ingest_d1.py. The two JSON cells have closed schemas too.
+const unsafe = /sk-|bearer\s+|access[_-]?token|refresh[_-]?token|api[_-]?key|password|cookie|@|\btoken\b\s*[:=]|eyJ[\w-]+\.[\w-]+\.|[a-z0-9_-]{48,}/i;
+const label = z.string().trim().max(160).refine(s => !unsafe.test(s));
+const required = label.refine(Boolean);
+const domain = z.string().max(253).regex(/^(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$/);
+const num = z.number().finite();
+const metric = num.nullable();
+const bit = z.union([z.literal(0), z.literal(1)]);
+const timestamp = z.string().datetime({ offset: true }).transform(s => new Date(s).toISOString());
+const eventLabel = z.union([num, label]);
+const point = z.object({
+  status: eventLabel, ts: eventLabel, time: eventLabel, timestamp: eventLabel, checked_at: eventLabel,
+  latency_ms: num, ping_latency_ms: num, availability: num, availability_7d: num, availability_24h: num,
+  primary_latency_ms: num, primary_ping_latency_ms: num, error_rate: num, cache_rate: num, uptime: num, samples: num,
+}).partial().strict();
+
+function jsonCell(schema: z.ZodTypeAny) {
+  return z.string().max(100_000).transform((s, ctx) => {
+    try {
+      return JSON.stringify(schema.parse(JSON.parse(s)));
+    } catch {
+      ctx.addIssue({ code: "custom", message: "invalid public JSON" });
+      return z.NEVER;
+    }
+  });
+}
+
+const observations = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("postlogin_l1"),
+    rows: z.array(z.tuple([domain, required, z.literal("site_self_monitor"), metric, metric, bit.nullable(),
+      jsonCell(z.array(label)), label.nullable(), timestamp])).default([]),
+    monitors: z.array(z.tuple([domain, required, label.nullable(), required, metric, metric, metric, metric,
+      jsonCell(z.array(z.union([num, point])).max(168)), timestamp, metric, label.nullable(), metric])).default([]),
+  }).strict(),
+  z.object({
+    kind: z.literal("spot_verifications"),
+    rows: z.array(z.tuple([domain, label, label, required, z.union([timestamp, z.literal("")]), z.literal("L3"), metric, metric,
+      metric, metric, bit.nullable(), bit.nullable()])),
+  }).strict(),
+  z.object({
+    kind: z.literal("procurement_ledger"),
+    rows: z.array(z.tuple([required, domain, required, label, required, z.enum(["L0","L1","L2","L3","L4"]),
+      bit, bit, metric, required, timestamp]).refine(r => r[5] !== "L4" || (r[6] === 1 && r[7] === 1))),
+  }).strict(),
+]);
+
+// Identifiers come exclusively from the constants below. Replayed and older shards are no-ops.
+function upsert(db: D1Database, table: string, columns: string, keyCount: number, stamp?: string) {
+  const cols = columns.split(" ");
+  const keys = cols.slice(0, keyCount).join(",");
+  const updates = cols.slice(keyCount).map(k => `${k}=excluded.${k}`).join(",");
+  const action = stamp ? `UPDATE SET ${updates} WHERE excluded.${stamp}>${table}.${stamp}` : "NOTHING";
+  return db.prepare(`INSERT INTO ${table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})
+    ON CONFLICT (${keys}) DO ${action}`);
+}
 
 async function authorizeIngest(authHeader: string | undefined, secret: string | undefined): Promise<boolean> {
   if (!secret || !authHeader) return false;
@@ -35,7 +93,30 @@ ingestRoutes.post("/internal/ingest", async (c) => {
   const db = c.env.DB;
   const stmts: D1PreparedStatement[] = [];
 
-  if (body.kind === "models" && Array.isArray(body.rows)) {
+  if (["postlogin_l1", "spot_verifications", "procurement_ledger"].includes(body.kind)) {
+    const parsed = observations.safeParse(body);
+    if (!parsed.success || unsafe.test(JSON.stringify(body))) {
+      return c.json({ ok: false, error: "invalid_observations" }, 400);
+    }
+    const data = parsed.data;
+    if (data.kind === "postlogin_l1") {
+      const station = upsert(db, "station_postlogin_l1",
+        "domain auth_state source_type concurrency usd_to_cny_rate balance_visible logged_in_groups_json shard_id observed_at", 1, "observed_at");
+      const monitor = upsert(db, "channel_monitors",
+        "domain channel_name primary_model scope availability_24h availability_7d primary_latency_ms ping_latency_ms timeline_json observed_at uptime status cache_rate", 2, "observed_at");
+      for (const row of data.rows) stmts.push(station.bind(...row));
+      for (const row of data.monitors) stmts.push(monitor.bind(...row));
+    } else if (data.kind === "spot_verifications") {
+      const spot = upsert(db, "spot_verifications",
+        "domain group_name model_slug source_kind observed_at tier iq_score authenticity_score reasoning_tokens ttft_ms ok passed", 5);
+      for (const row of data.rows) stmts.push(spot.bind(...row));
+    } else {
+      const ledger = upsert(db, "procurement_ledger",
+        "run_id domain model_slug group_name stage tier samples_20plus_ok receipt_tri_match_ok effective_cny_rate status updated_at", 4, "updated_at");
+      for (const row of data.rows) stmts.push(ledger.bind(...row));
+    }
+    if (!stmts.length || stmts.length > 200) return c.json({ ok: false, error: "invalid_batch_size" }, 400);
+  } else if (body.kind === "models" && Array.isArray(body.rows)) {
     const q = db.prepare(
       `INSERT OR REPLACE INTO models (
         slug, canonical, display_name, family, is_flagship, flagship_order,

@@ -16,6 +16,7 @@ import {
   resolveStationGovernanceMeta,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
+import { buildSqlModelSearchPredicate, scoreModelMatch } from "../lib/model-search.js";
 import {
   buildPublicShieldMeta,
   computeModelFloor,
@@ -77,8 +78,14 @@ modelRoutes.get("/models", async (c) => {
       params.push(family);
     }
     if (q) {
-      where.push("(LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ? OR LOWER(slug) LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      const pred = buildSqlModelSearchPredicate(q);
+      if (pred) {
+        where.push(pred.clause);
+        params.push(...pred.params);
+      } else {
+        where.push("(LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ? OR LOWER(slug) LIKE ?)");
+        params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      }
     }
     if (maxMonthly !== null) {
       where.push("COALESCE(median_monthly_cny, cheapest_monthly_cny) IS NOT NULL AND COALESCE(median_monthly_cny, cheapest_monthly_cny) <= ?");
@@ -516,14 +523,17 @@ modelRoutes.get("/search", async (c) => {
       ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
       : { domains: new Set<string>(), reasons: new Map<string, string>() };
     const like = `%${q}%`;
+    const pred = buildSqlModelSearchPredicate(q);
+    const modelWhere = pred ? pred.clause : "(LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ?)";
+    const modelBind = pred ? pred.params : [like, like];
     const [models, stations] = await Promise.all([
       c.env.DB.prepare(
-        `SELECT slug, canonical, display_name, family, station_count, median_monthly_cny
+        `SELECT slug, canonical, display_name, family, is_flagship, station_count, median_monthly_cny
          FROM models
-         WHERE LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ?
-         ORDER BY is_flagship DESC, station_count DESC LIMIT 10`,
+         WHERE ${modelWhere}
+         ORDER BY is_flagship DESC, station_count DESC LIMIT 30`,
       )
-        .bind(like, like)
+        .bind(...modelBind)
         .all(),
       c.env.DB.prepare(
         `SELECT domain, name, grade, score, uptime_30d, traffic_rank
@@ -534,9 +544,41 @@ modelRoutes.get("/search", async (c) => {
         .bind(like, like)
         .all(),
     ]);
+    const sortedModels = ((models.results ?? []) as Array<{
+      slug: string;
+      canonical: string;
+      display_name: string;
+      family: string;
+      is_flagship?: number;
+      station_count: number;
+      median_monthly_cny: number | null;
+    }>)
+      .map((m) => ({
+        row: m,
+        ms: scoreModelMatch(
+          {
+            slug: m.slug,
+            canonical: m.canonical,
+            displayName: m.display_name,
+            isFlagship: m.is_flagship ?? 0,
+            stationCount: m.station_count,
+          },
+          q,
+        ),
+      }))
+      .sort((a, b) => b.ms - a.ms || b.row.station_count - a.row.station_count)
+      .slice(0, 10)
+      .map((x) => ({
+        slug: x.row.slug,
+        canonical: x.row.canonical,
+        display_name: x.row.display_name,
+        family: x.row.family,
+        station_count: x.row.station_count,
+        median_monthly_cny: x.row.median_monthly_cny,
+      }));
     return {
       ok: true as const,
-      models: models.results ?? [],
+      models: sortedModels,
       stations: (
         await maskStations(
           (stations.results ?? []) as Array<Record<string, unknown>>,

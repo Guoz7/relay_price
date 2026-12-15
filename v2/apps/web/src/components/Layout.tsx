@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Camera, Menu, Moon, Scale, Search, Sun, X } from "lucide-react";
+import { ArrowRight, Camera, Menu, Moon, Scale, Search, ShoppingCart, Sun, X } from "lucide-react";
 import { FOOTER_LINKS, MOBILE_EXTRA_LINKS, PRIMARY_NAV } from "../lib/nav";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
@@ -13,7 +13,7 @@ import { RealShowcaseModal } from "./RealShowcaseModal";
 
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { compare } = useAppStore();
+  const { compare, authUser } = useAppStore();
   const [dark, setDark] = useState(isDarkTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -89,6 +89,21 @@ export function Layout({ children }: { children: ReactNode }) {
                 ⌘K
               </kbd>
             </button>
+
+            {authUser?.isAdmin && (
+              <Link
+                href="/admin?tab=procurement"
+                className={`hidden md:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors ${
+                  location.startsWith("/admin")
+                    ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300"
+                    : "border-indigo-200/90 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                }`}
+                title="进入管理员企业进货采购工作台"
+              >
+                <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+                <span>采购工作台</span>
+              </Link>
+            )}
 
             <AccountMenu />
 

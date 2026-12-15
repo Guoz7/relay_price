@@ -670,8 +670,8 @@ describe("Market scene filters, priceZoneCounts, governance metadata, and SiteDe
     expect(selfAlts[0]!.modelSlug).toBe("claude-sonnet-5-5");
     expect(selfAlts[0]!.supportsInvoice).toBe(true);
     expect(selfAlts[0]!.siteToken).toMatch(/^rp_/);
-    // Frontend splits the two slots: the dedicated self-operated placement vs the organic recommendation.
-    expect(selfAlts[0]!.isSelfOpPlacement).toBe(true);
+    // Neutral ranking: isSelfOpPlacement is only true when self-operated ranks #1; here Certified Corp (score 92) leads.
+    expect(selfAlts[0]!.isSelfOpPlacement).toBe(false);
     expect(organicAlts[0]!.isSelfOpPlacement).toBe(false);
 
     expect(organicAlts[0]!.name).toBe("Certified Corp");

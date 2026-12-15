@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   AlertTriangle,
   ArrowDown,
@@ -28,6 +28,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  ShoppingCart,
   Tag,
   Trash2,
   Unlink,
@@ -61,13 +62,48 @@ import {
   type PartnerRegistryTier,
 } from "../lib/api";
 import { downloadCsvFile } from "../lib/csv";
+import { appStore, useAppStore } from "../lib/store";
 
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
+import { AdminProcurementTab } from "../components/AdminProcurementTab";
 import { AdminRateQueueTab } from "../components/AdminRateQueueTab";
 
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
-type AdminTab = "stations" | "rate_queue" | "clusters" | "anomalies" | "ads" | "partners" | "govlog" | "shield";
+type AdminTab =
+  | "stations"
+  | "procurement"
+  | "rate_queue"
+  | "clusters"
+  | "anomalies"
+  | "ads"
+  | "partners"
+  | "govlog"
+  | "shield";
+
+const VALID_ADMIN_TABS = new Set<AdminTab>([
+  "stations",
+  "procurement",
+  "rate_queue",
+  "clusters",
+  "anomalies",
+  "ads",
+  "partners",
+  "govlog",
+  "shield",
+]);
+
+function readInitialAdminTab(): AdminTab {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("tab");
+    if (raw && VALID_ADMIN_TABS.has(raw as AdminTab)) {
+      return raw as AdminTab;
+    }
+  } catch {
+    // ignore SSR or restricted location environments
+  }
+  return "stations";
+}
 
 interface PartnerDraftForm {
   domain: string;
@@ -854,9 +890,13 @@ function anomalyKey(r: { station_domain: string; model_slug: string; group_name:
 
 export function AdminDataPage() {
   const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  const { authToken, authUser } = useAppStore();
 
-  // Auth Gate State (sessionStorage only)
-  const [secret, setSecret] = useState<string>(readSessionSecret);
+  // Auth Gate State (sessionStorage fallback or direct admin account session)
+  const [manualSecret, setManualSecret] = useState<string>(readSessionSecret);
+  const isAccountAdmin = Boolean(authUser?.isAdmin && authToken);
+  const secret = manualSecret || (isAccountAdmin ? authToken! : "");
   const [secretInput, setSecretInput] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -875,8 +915,8 @@ export function AdminDataPage() {
 
   const notify = (tone: "ok" | "err", text: string) => setToast({ tone, text });
 
-  // Active Tab
-  const [activeTab, setActiveTab] = useState<AdminTab>("stations");
+  // Active Tab (supports ?tab=procurement deep link)
+  const [activeTab, setActiveTab] = useState<AdminTab>(readInitialAdminTab);
 
   // Tab 1: Stations Filter & Pagination
   const [tier, setTier] = useState<StationTier>("all");
@@ -988,12 +1028,12 @@ export function AdminDataPage() {
     if (overviewQ.isError && secret) {
       const classified = classifyAuthError(overviewQ.error);
       setGateError(classified);
-      if (classified.kind === "unauthorized" || classified.kind === "not_configured") {
+      if (manualSecret && (classified.kind === "unauthorized" || classified.kind === "not_configured")) {
         writeSessionSecret("");
-        setSecret("");
+        setManualSecret("");
       }
     }
-  }, [overviewQ.isError, overviewQ.error, secret]);
+  }, [overviewQ.isError, overviewQ.error, secret, manualSecret]);
 
   const handleUnlock = async (e: FormEvent) => {
     e.preventDefault();
@@ -1005,7 +1045,7 @@ export function AdminDataPage() {
       const res = await fetchAdminOverview(candidate);
       writeSessionSecret(candidate);
       queryClient.setQueryData(["admin-overview", candidate], res);
-      setSecret(candidate);
+      setManualSecret(candidate);
       setSecretInput("");
     } catch (err) {
       setGateError(classifyAuthError(err));
@@ -1016,7 +1056,7 @@ export function AdminDataPage() {
 
   const handleLockExit = () => {
     writeSessionSecret("");
-    setSecret("");
+    setManualSecret("");
     setSecretInput("");
     setEditingRow(null);
     setIsCreatingAd(false);
@@ -1026,6 +1066,9 @@ export function AdminDataPage() {
     queryClient.removeQueries({
       predicate: (q) => Array.isArray(q.queryKey) && String(q.queryKey[0] || "").startsWith("admin-"),
     });
+    if (isAccountAdmin && !manualSecret) {
+      setLocation("/");
+    }
   };
 
   // Tab 1 Query
@@ -1475,7 +1518,27 @@ export function AdminDataPage() {
             </div>
           )}
 
-          <form onSubmit={handleUnlock} className="mt-5 space-y-4">
+          <div className="mt-5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 p-4 dark:border-indigo-900/70 dark:bg-indigo-950/40">
+            <div className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+              {authUser && !authUser.isAdmin
+                ? `当前登录账号（${authUser.username}）暂无后台管理员权限`
+                : "管理员账号一键免口令进入"}
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-indigo-700/90 dark:text-indigo-300/90">
+              {authUser && !authUser.isAdmin
+                ? "请切换登录为管理员账号（如 admin@agentied.work），登录成功后自动免口令直达采购工作台。"
+                : "登录管理员账号（如 admin@agentied.work）后，右上角会显示「采购工作台」专属入口，访问 /admin 自动免口令进入。"}
+            </p>
+            <button
+              type="button"
+              onClick={() => appStore.setAuthModalOpen(true)}
+              className="mt-3 w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
+            >
+              {authUser ? "切换为管理员账号" : "登录管理员账号"}
+            </button>
+          </div>
+
+          <form onSubmit={handleUnlock} className="mt-5 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 管理员口令（ADMIN_SECRET 或 INGEST_SECRET）
@@ -1832,6 +1895,19 @@ export function AdminDataPage() {
         >
           <AlertTriangle className="h-4 w-4" />
           待核倍率队列
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("procurement")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "procurement"
+              ? "bg-indigo-600 text-white shadow-xs"
+              : "border border-indigo-200 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100/70 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-300"
+          }`}
+        >
+          <ShoppingCart className="h-4 w-4" />
+          企业进货采购台
         </button>
       </div>
 
@@ -3004,6 +3080,9 @@ export function AdminDataPage() {
 
       {/* ================= TAB 8: PRIORITY UNVERIFIED RATE QUEUE & LIVE OVERRIDES ================= */}
       {activeTab === "rate_queue" && <AdminRateQueueTab secret={secret} />}
+
+      {/* ================= TAB 9: ENTERPRISE AI API PROCUREMENT MAINTENANCE CENTER ================= */}
+      {activeTab === "procurement" && <AdminProcurementTab secret={secret} />}
 
       {/* ================= TAB 4: COMMERCIAL AD SLOTS MANAGEMENT ================= */}
       {activeTab === "ads" && (

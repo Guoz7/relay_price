@@ -127,7 +127,7 @@ class VerificationLedgerTests(unittest.TestCase):
         self.assertEqual(reduced["good.test"]["verdict"], "authentic")
         # If claude-opus-5-5 later passes a newer test, it supersedes fake and domain clears
         fixed = V.make_event(
-            domain="bad.test", model="claude-opus-5-5", verdict="authentic",
+            domain="bad.test", model="claude-opus-5-5", group="default", verdict="authentic",
             source_type="external_attestation", source_name="aiapipk", verified_at="2026-11-30T01:00:00Z",
         )
         cleared = V.reduce_ledger(evs + [fixed])["stations"]["bad.test"]

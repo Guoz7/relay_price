@@ -432,6 +432,46 @@ export type PriceShieldMeta = NonNullable<z.infer<typeof MarketResponseSchema>["
 export type MaskedPreviewRow = NonNullable<z.infer<typeof MarketResponseSchema>["maskedPreviewRows"]>[number];
 export type MarketResponse = z.infer<typeof MarketResponseSchema>;
 
+export const SanitizedSupplyPoolSchema = z.object({
+  projectCount: z.number(),
+  evaluatedSuppliersCount: z.number(),
+  verifiedSuppliersCount: z.number(),
+  onlineLinesCount: z.number(),
+  rejectedTrapsCount: z.number(),
+  tracks: z.array(
+    z.object({
+      id: z.string(),
+      modelSlug: z.string(),
+      title: z.string(),
+      category: z.enum(["image", "video", "text"]),
+      unitLabel: z.string(),
+      officialBenchmarkCny: z.number().nullable(),
+      lowestVerifiedUnitCny: z.number().nullable(),
+      verifiedCount: z.number(),
+      primaryCount: z.number(),
+      backupCount: z.number(),
+      rejectedCount: z.number(),
+    }),
+  ),
+  anonymizedNodes: z.array(
+    z.object({
+      alias: z.string(),
+      category: z.enum(["image", "video", "text"]),
+      modelSlug: z.string(),
+      stageLabel: z.string(),
+      stageKind: z.enum(["primary", "backup", "pilot", "verified"]),
+      effectiveUnitCny: z.number().nullable(),
+      unitLabel: z.string(),
+      uptime30d: z.number().nullable(),
+      medianMs: z.number().nullable(),
+      rateGrade: z.string(),
+      billVerdict: z.string().nullable(),
+    }),
+  ),
+});
+
+export type SanitizedSupplyPool = z.infer<typeof SanitizedSupplyPoolSchema>;
+
 export const SiteDetailResponseSchema = z.object({
   ok: z.literal(true),
   station: z.object({
@@ -566,6 +606,7 @@ export const SiteDetailResponseSchema = z.object({
     avg: z.number().nullable(),
   }),
   passport: SevenGatePassportSchema.optional(),
+  supplyPool: SanitizedSupplyPoolSchema.optional(),
 });
 
 export type SiteDetailResponse = z.infer<typeof SiteDetailResponseSchema>;

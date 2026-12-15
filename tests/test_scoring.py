@@ -113,7 +113,7 @@ class ScoringTests(unittest.TestCase):
         self.assertGreater(clean.total, hiked.total)
 
     def test_stage2_veto_still_caps_seven_dim_station(self):
-        bad_probe = {"window_days": 7, "total_samples": 30, "success_rate": 0.72, "billing_drift_pct": 28.5, "passed_stage2": False}
+        bad_probe = {"window_days": 7, "total_samples": 30, "success_rate": 0.72, "billing_samples": 1, "billing_drift_pct": 28.5, "passed_stage2": False}
         sc = S.station_score(self._seven(stability=99, reputation=99), attempts=12, probe=bad_probe)
         self.assertEqual(sc.stage, 2)
         self.assertLessEqual(sc.total, S.STAGE2_FAIL_CAP)
@@ -165,7 +165,7 @@ class ScoringTests(unittest.TestCase):
         good_probe = {
             "window_days": 7, "total_samples": 40, "success_rate": 0.99,
             "avg_ttft_ms": 750.0, "tool_call_pass_rate": 1.0, "cache_hit_rate": 1.0,
-            "billing_drift_pct": 1.2, "passed_stage2": True,
+            "billing_samples": 1, "billing_drift_pct": 1.2, "passed_stage2": True,
         }
         sc = S.station_score(dims, S.DEFAULT_STATION_WEIGHTS, attempts=12, probe=good_probe)
         self.assertEqual(sc.stage, 2)
@@ -178,7 +178,7 @@ class ScoringTests(unittest.TestCase):
                 S.Dim("reputation", 90, ""), S.Dim("latency", 95, "")]
         bad_probe = {
             "window_days": 7, "total_samples": 30, "success_rate": 0.72,
-            "avg_ttft_ms": 4000.0, "billing_drift_pct": 28.5, "passed_stage2": False,
+            "avg_ttft_ms": 4000.0, "billing_samples": 1, "billing_drift_pct": 28.5, "passed_stage2": False,
         }
         sc = S.station_score(dims, S.DEFAULT_STATION_WEIGHTS, attempts=12, probe=bad_probe)
         self.assertEqual(sc.stage, 2)
@@ -194,7 +194,7 @@ class ScoringTests(unittest.TestCase):
     @staticmethod
     def _perfect_probe(**kw):
         probe = {"window_days": 7, "total_samples": 60, "success_rate": 1.0, "avg_ttft_ms": 200.0,
-                 "tool_call_pass_rate": 1.0, "cache_hit_rate": 1.0, "billing_drift_pct": 0.0, "passed_stage2": True,
+                 "tool_call_pass_rate": 1.0, "cache_hit_rate": 1.0, "billing_samples": 1, "billing_drift_pct": 0.0, "passed_stage2": True,
                  "auth_pass_rate": 1.0, "iq_pass_rate": 1.0, "context_pass_rate": 1.0, "tamper_accepted_count": 0,
                  "verified_tier": "L3"}
         probe.update(kw)
@@ -232,7 +232,7 @@ class ScoringTests(unittest.TestCase):
         fast_downgraded = S.score_probe(self._perfect_probe(iq_pass_rate=0.7, auth_pass_rate=0.86))[0].score
         self.assertGreater(slow_honest, fast_downgraded)
         legacy = S.score_probe({"window_days": 7, "total_samples": 40, "success_rate": 0.99, "avg_ttft_ms": 750.0,
-                                "tool_call_pass_rate": 1.0, "cache_hit_rate": 1.0, "billing_drift_pct": 1.2,
+                                "tool_call_pass_rate": 1.0, "cache_hit_rate": 1.0, "billing_samples": 1, "billing_drift_pct": 1.2,
                                 "passed_stage2": True})
         self.assertNotIn("真伪", legacy[0].evidence)
         self.assertEqual(legacy[2], "")

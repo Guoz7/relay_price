@@ -11,7 +11,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { fmtSecZh, formatRelativeTime } from "@relay/shared";
-import { ApiError, fetchSiteTelemetry, type SiteTelemetryResponse } from "../lib/api";
+import { useAppStore } from "../lib/store";
+import { ApiError, fetchSiteDetail, fetchSiteTelemetry, type SiteTelemetryResponse } from "../lib/api";
 
 export interface SiteCommunityTelemetryCardProps {
   domainParam: string;
@@ -59,7 +60,96 @@ function fmtPct(val: number | null): string {
   return `${Number.isInteger(val) ? val : val.toFixed(1)}%`;
 }
 
+interface Evidence {
+  l1: {
+    observed_at: string; auth_state: string; concurrency: number | null; usd_to_cny_rate: number | null;
+    logged_in_groups: string[];
+    channels: Array<{
+      channel_name: string; primary_model: string | null; availability_24h: number | null; availability_7d: number | null;
+      primary_latency_ms: number | null; ping_latency_ms: number | null; timeline: unknown[]; uptime: number | null;
+    }>;
+  } | null;
+  spots: Array<{
+    model_slug: string; group_name: string; source_kind: string; observed_at: string;
+    ttft_ms: number | null; passed: number | null; ok: number | null; iq_score: number | null;
+    authenticity_score: number | null; reasoning_tokens: number | null;
+  }>;
+  procurement: Array<{
+    model_slug: string; group_name: string; tier: string; stage: string; status: string; updated_at: string;
+    samples_20plus_ok: number; receipt_tri_match_ok: number; effective_cny_rate: number | null;
+  }>;
+}
+
+function ObservationPanel({ data }: { data: Evidence }) {
+  const { l1, spots, procurement } = data;
+  return (
+    <section aria-label="站点观测来源" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs leading-5 text-slate-600 shadow-xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+      <header>
+        <h2 className="text-sm font-bold text-slate-900 dark:text-white">站点观测来源</h2>
+        <p>L0 公开探活与 L2 外部拨测单独统计。以下观测不参与评分，也不代表长期可用性承诺。</p>
+      </header>
+      {l1 && <div>
+        <h3 className="font-bold text-blue-700 dark:text-blue-300">L1 站方自报 · {formatRelativeTime(l1.observed_at)}</h3>
+        <p>并发 {l1.concurrency ?? "未知"} · 站方美元折算率 {l1.usd_to_cny_rate ?? "未知"} · 登录状态 {l1.auth_state === "unknown" ? "未知" : l1.auth_state}</p>
+        {l1.logged_in_groups.length > 0 && <p className="break-words">可见分组 {l1.logged_in_groups.join("、")}</p>}
+        {l1.channels.length > 0 && <div className="mt-2 max-h-72 overflow-auto">
+          <table className="w-full whitespace-nowrap text-right tabular-nums">
+            <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800"><tr>
+              <th className="p-2 text-left">频道 / 主模型</th>
+              {["24h 可用率", "7 天可用率", "主模型 / Ping (ms)", "时间点数"].map(t => <th key={t} className="px-2">{t}</th>)}
+            </tr></thead>
+            <tbody>{l1.channels.map((m, i) => <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
+              <td className="p-2 text-left">{m.channel_name} · {m.primary_model || "未标型号"}
+                {m.uptime != null && <div>在线率 {fmtPct(m.uptime * 100)}（周期未知）</div>}
+              </td>
+              <td className="px-2">{fmtPct(m.availability_24h)}</td>
+              <td className="px-2">{fmtPct(m.availability_7d)}</td>
+              <td className="px-2">{m.primary_latency_ms ?? "—"} / {m.ping_latency_ms ?? "—"}</td>
+              <td className="px-2">{m.timeline.length}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+      </div>}
+      {spots.length > 0 && <div>
+        <h3 className="font-bold text-blue-700 dark:text-blue-300">L3 我方点测</h3>
+        {spots.map((s, i) => <p key={i} className="break-words py-1">
+          {s.model_slug || "型号未知"} / {s.group_name || "组未知"} · {s.source_kind} · {s.observed_at ? formatRelativeTime(s.observed_at) : "时间未知"}
+          {" · "}{s.ok === 0 ? "请求失败" : s.passed === 1 ? "通过" : s.passed === 0 ? "未通过" : s.ok === 1 ? "请求成功" : "待判定"}
+          {s.ttft_ms != null && ` · 首字 ${s.ttft_ms} ms`}
+          {s.iq_score != null && ` · IQ ${s.iq_score}`}
+          {s.authenticity_score != null && ` · 真实性 ${s.authenticity_score}`}
+          {s.reasoning_tokens != null && ` · 推理 ${s.reasoning_tokens} tokens`}
+        </p>)}
+      </div>}
+      {procurement.length > 0 && <div>
+        <h3 className="font-bold text-blue-700 dark:text-blue-300">采购核账</h3>
+        {procurement.map((r, i) => <p key={i} className="break-words py-1">
+          {r.model_slug} / {r.group_name || "组未知"} · {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "未闭环"}
+          {" · "}{r.stage} · {r.status} · 20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
+          {r.effective_cny_rate != null && ` · 人民币折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
+        </p>)}
+      </div>}
+    </section>
+  );
+}
+
 export function SiteCommunityTelemetryCard({ domainParam }: SiteCommunityTelemetryCardProps) {
+  const { authToken } = useAppStore();
+  const detail = useQuery({
+    queryKey: ["site-detail", domainParam, Boolean(authToken)],
+    queryFn: () => fetchSiteDetail(domainParam),
+    staleTime: 30_000,
+    enabled: Boolean(domainParam),
+    retry: false,
+  });
+  const data = (detail.data as { observations?: Evidence } | undefined)?.observations;
+  return <>
+    {detail.isSuccess && detail.data.ok && data && <ObservationPanel data={data} />}
+    <CommunityTelemetry domainParam={domainParam} />
+  </>;
+}
+
+function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
   const cleanParam = (domainParam || "").trim();
 
   const telQ = useQuery<SiteTelemetryResponse>({

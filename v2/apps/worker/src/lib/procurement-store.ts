@@ -1,0 +1,986 @@
+import { sanitizeSupplyTrackTitle, type SanitizedSupplyPool } from "@relay/shared";
+import type { Env } from "../env.js";
+import { loadEvidenceStations } from "./curation.js";
+import { loadLiveRateOverrides, normalizeOverrideDomain } from "./rate-overrides.js";
+import { loadStationsSnapshot, type SnapQuoteTuple } from "./snapshot.js";
+
+export const KV_PROCUREMENT_STATE_KEY = "procurement:admin:state:v1";
+const INTERNAL_ORIGIN = "https://internal.local";
+
+export type ProcurementCategory = "image" | "video" | "text";
+
+export type ProcurementStage =
+  | "shortlisted"
+  | "stage25_verified"
+  | "gate2_approved"
+  | "pilot_testing"
+  | "gate3_primary"
+  | "gate3_backup"
+  | "trap_rejected";
+
+export const VALID_PROCUREMENT_CATEGORIES = new Set<ProcurementCategory>(["image", "video", "text"]);
+export const VALID_PROCUREMENT_STAGES = new Set<ProcurementStage>([
+  "shortlisted",
+  "stage25_verified",
+  "gate2_approved",
+  "pilot_testing",
+  "gate3_primary",
+  "gate3_backup",
+  "trap_rejected",
+]);
+
+export interface ProcurementTrapItem {
+  domain: string;
+  surfaceQuote: string;
+  realFinding: string;
+  action: string;
+}
+
+export interface ProcurementProjectMeta {
+  id: string;
+  modelSlug: string;
+  title: string;
+  category: ProcurementCategory;
+  runId: string;
+  unitLabel: string; // e.g. "元/张" | "元/次" | "元/M token"
+  officialCallCny: number | null;
+  officialInputCny: number | null;
+  officialOutputCny: number | null;
+  maxCallCny: number | null;
+  maxInputCny: number | null;
+  maxOutputCny: number | null;
+  monthlyVolume: number;
+  agentiedStatus: string;
+  retailPriceNote: string;
+  notes: string;
+  activeStationsCount: number;
+  traps: ProcurementTrapItem[];
+  isCustom?: boolean;
+  updatedAt: string;
+}
+
+export interface ProcurementBaseRow {
+  domain: string;
+  rank: number;
+  score: number;
+  tier: string;
+  kind: "call" | "token";
+  group: string;
+  rawModel: string;
+  callCny: number | null;
+  inCny: number | null;
+  outCny: number | null;
+  cacheCny: number | null;
+  rateGrade: string;
+  walletRate: number | null;
+  loggedIn: boolean;
+  modelMissingPostLogin: boolean;
+  testKeyReady: boolean;
+  testKeyGroup: string;
+  shotsCaptured: number;
+  verifiedNote: string;
+  uptime30d: number | null;
+  medianMs: number | null;
+  domainAgeDays: number | null;
+  modelCount: number | null;
+  trafficRank: number | null;
+  clusterId: string;
+  onboardingGate: string;
+  minTopupCny: number | null;
+  payMethods: string;
+  contact: string;
+  notice: string;
+}
+
+export interface ProcurementDecisionOverride {
+  domain: string;
+  stage: ProcurementStage;
+  groupOverride?: string | null;
+  rawModelOverride?: string | null;
+  kindOverride?: "call" | "token" | null;
+  verifiedUnitCny?: number | null;
+  verifiedOutputCny?: number | null;
+  verifiedRateCny?: number | null;
+  minTopupCny?: number | null;
+  payMethods?: string | null;
+  testKeyReady?: boolean | null;
+  testKeyGroup?: string | null;
+  pilotBudgetCny?: number | null;
+  billDriftPct?: number | null;
+  productionChannelId?: string | null;
+  contactOverride?: string | null;
+  adminNote?: string | null;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface ProcurementCandidateRow extends ProcurementBaseRow {
+  ledgerEvidence?: LedgerEvidence;
+  stage: ProcurementStage;
+  effectiveUnitCny: number | null;
+  effectiveOutputCny: number | null;
+  discountPct: number | null;
+  pilotBudgetCny: number | null;
+  billDriftPct: number | null;
+  billVerdict: "PASS" | "CONDITIONAL" | "FAIL" | null;
+  productionChannelId: string;
+  adminNote: string;
+  hasOverride: boolean;
+  isManualEntry: boolean;
+  loginUrl: string;
+  topupUrl: string;
+  pricingUrl: string;
+  updatedAt: string | null;
+}
+
+export interface ProcurementProjectSummary extends ProcurementProjectMeta {
+  counts: {
+    total: number;
+    verified: number;
+    gate2Approved: number;
+    primary: number;
+    backup: number;
+    rejected: number;
+  };
+  lowestUnitCny: number | null;
+  lowestVerifiedUnitCny: number | null;
+}
+
+interface ProcurementCatalogSnapshot {
+  schema: number;
+  generatedAt: string;
+  projects: Array<{
+    meta: ProcurementProjectMeta;
+    rows: ProcurementBaseRow[];
+  }>;
+}
+
+interface ProcurementAdminKvState {
+  version: string;
+  updatedAt: string;
+  projectOverrides: Record<string, Partial<ProcurementProjectMeta> & { seedRows?: ProcurementBaseRow[] }>;
+  deletedProjects: string[];
+  decisions: Record<string, Record<string, ProcurementDecisionOverride>>;
+}
+
+const EMPTY_KV_STATE: ProcurementAdminKvState = {
+  version: "1",
+  updatedAt: "",
+  projectOverrides: {},
+  deletedProjects: [],
+  decisions: {},
+};
+
+let catalogMemo: { data: ProcurementCatalogSnapshot; loadedAt: number } | null = null;
+
+export function resetProcurementCacheForTests(): void {
+  catalogMemo = null;
+}
+
+export function sanitizeProjectId(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return clean.length >= 2 && clean.length <= 64 ? clean : "";
+}
+
+async function loadCatalogSnapshot(env: Env): Promise<ProcurementCatalogSnapshot> {
+  if (catalogMemo && Date.now() - catalogMemo.loadedAt < 30_000) {
+    return catalogMemo.data;
+  }
+  const fallback: ProcurementCatalogSnapshot = {
+    schema: 1,
+    generatedAt: new Date().toISOString(),
+    projects: [],
+  };
+  if (!env.ASSETS) return fallback;
+  try {
+    const res = await env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/procurement-catalog.json`));
+    if (!res.ok) {
+      console.error("[procurement-store] ASSETS status:", res.status);
+      return fallback;
+    }
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct.includes("text/html")) {
+      console.error("[procurement-store] ASSETS returned text/html instead of JSON");
+      return fallback;
+    }
+    const parsed = (await res.json()) as ProcurementCatalogSnapshot;
+    if (!parsed || !Array.isArray(parsed.projects)) {
+      console.error("[procurement-store] invalid catalog structure");
+      return fallback;
+    }
+    catalogMemo = { data: parsed, loadedAt: Date.now() };
+    return parsed;
+  } catch (err) {
+    console.error("[procurement-store] catalog load failed:", err instanceof Error ? err.message : String(err));
+    return fallback;
+  }
+}
+
+async function loadKvState(env: Env): Promise<ProcurementAdminKvState> {
+  if (!env.AUTH_KV) return { ...EMPTY_KV_STATE, projectOverrides: {}, deletedProjects: [], decisions: {} };
+  try {
+    const raw = await env.AUTH_KV.get<ProcurementAdminKvState>(KV_PROCUREMENT_STATE_KEY, "json");
+    if (!raw || typeof raw !== "object") {
+      return { ...EMPTY_KV_STATE, projectOverrides: {}, deletedProjects: [], decisions: {} };
+    }
+    return {
+      version: String(raw.version || "1"),
+      updatedAt: String(raw.updatedAt || ""),
+      projectOverrides: raw.projectOverrides && typeof raw.projectOverrides === "object" ? raw.projectOverrides : {},
+      deletedProjects: Array.isArray(raw.deletedProjects) ? raw.deletedProjects : [],
+      decisions: raw.decisions && typeof raw.decisions === "object" ? raw.decisions : {},
+    };
+  } catch {
+    return { ...EMPTY_KV_STATE, projectOverrides: {}, deletedProjects: [], decisions: {} };
+  }
+}
+
+async function saveKvState(env: Env, state: ProcurementAdminKvState): Promise<boolean> {
+  if (!env.AUTH_KV) return false;
+  state.updatedAt = new Date().toISOString();
+  state.version = state.updatedAt.replace(/[-:.]/g, "").slice(0, 15);
+  await env.AUTH_KV.put(KV_PROCUREMENT_STATE_KEY, JSON.stringify(state));
+  return true;
+}
+
+/**
+ * Dynamically hydrates candidate rows from `_internal_snap/market-<slug>.json`
+ * when an admin creates a custom procurement project for any model in the comparison engine.
+ */
+async function hydrateDynamicRowsFromMarketSnap(
+  env: Env,
+  meta: ProcurementProjectMeta,
+): Promise<ProcurementBaseRow[]> {
+  if (!env.ASSETS || !meta.modelSlug) return [];
+  try {
+    const mqRes = await env.ASSETS.fetch(
+      new Request(`${INTERNAL_ORIGIN}/_internal_snap/market-${encodeURIComponent(meta.modelSlug)}.json`),
+    );
+    if (!mqRes.ok) return [];
+    const mqDoc = (await mqRes.json()) as { rows?: SnapQuoteTuple[] };
+    if (!mqDoc || !Array.isArray(mqDoc.rows)) return [];
+
+    const [stationsSnap, evStations] = await Promise.all([
+      loadStationsSnapshot(env),
+      loadEvidenceStations(env),
+    ]);
+    if (!stationsSnap) return [];
+
+    const byDomain = new Map<string, ProcurementBaseRow>();
+    for (const tuple of mqDoc.rows) {
+      if (!Array.isArray(tuple) || tuple.length < 12) continue;
+      const st = stationsSnap.list[tuple[0]];
+      if (!st || st.isFlagged || st.status !== "active") continue;
+      if ((st.uptime30d ?? 100) < 90) continue;
+      const isFree = tuple[11] === 1;
+      if (isFree) continue;
+
+      const kind: "call" | "token" = tuple[4] === 1 ? "call" : "token";
+      const inCny = tuple[5];
+      const outCny = tuple[6];
+      const cacheCny = tuple[7];
+      const callCny = tuple[8];
+
+      if (kind === "call" && meta.maxCallCny != null && callCny != null && callCny > meta.maxCallCny) continue;
+      if (kind === "token" && meta.maxInputCny != null && inCny != null && inCny > meta.maxInputCny) continue;
+
+      const dom = st.domainLower;
+      const prev = byDomain.get(dom);
+      const currMetric = kind === "call" ? (callCny ?? 999999) : (inCny ?? 999999);
+      const prevMetric = prev ? (prev.kind === "call" ? (prev.callCny ?? 999999) : (prev.inCny ?? 999999)) : 999999;
+      if (prev && currMetric >= prevMetric) continue;
+
+      const ev = evStations?.byDomain.get(dom);
+      const payList = ev?.payMethods ?? [];
+      const badges = ev?.contactBadges ?? [];
+
+      byDomain.set(dom, {
+        domain: dom,
+        rank: 0,
+        score: st.score,
+        tier: "动态快照入围",
+        kind,
+        group: String(tuple[1] || "default"),
+        rawModel: meta.modelSlug,
+        callCny,
+        inCny,
+        outCny,
+        cacheCny,
+        rateGrade: ev?.rateFlag === "VERIFIED" ? "L-A" : "L-B",
+        walletRate: st.topupPrice,
+        loggedIn: false,
+        modelMissingPostLogin: false,
+        testKeyReady: false,
+        testKeyGroup: "",
+        shotsCaptured: 0,
+        verifiedNote: "",
+        uptime30d: st.uptime30d,
+        medianMs: st.medianMs,
+        domainAgeDays: st.domainAgeDays,
+        modelCount: st.modelCount,
+        trafficRank: st.trafficRank,
+        clusterId: st.brandCluster || "",
+        onboardingGate: ev?.turnstile ? "TURNSTILE" : ev?.emailVerify ? "EMAIL_CODE" : "AUTO",
+        minTopupCny: ev?.minTopupCny ?? null,
+        payMethods: payList.join(", ") || "待核",
+        contact: badges.join(" · "),
+        notice: ev?.noticeExcerpt || "",
+      });
+    }
+
+    const sorted = [...byDomain.values()].sort((a, b) => {
+      const ma = a.kind === "call" ? (a.callCny ?? 999999) : (a.inCny ?? 999999);
+      const mb = b.kind === "call" ? (b.callCny ?? 999999) : (b.inCny ?? 999999);
+      return ma - mb;
+    });
+    sorted.forEach((r, idx) => {
+      r.rank = idx + 1;
+    });
+    return sorted.slice(0, 120);
+  } catch {
+    return [];
+  }
+}
+
+function deriveDefaultStage(base: ProcurementBaseRow): ProcurementStage {
+  if (base.modelMissingPostLogin) return "trap_rejected";
+  if (base.loggedIn) return "stage25_verified";
+  return "shortlisted";
+}
+
+function computeBillVerdict(driftPct: number | null | undefined): "PASS" | "CONDITIONAL" | "FAIL" | null {
+  if (driftPct == null || !Number.isFinite(driftPct)) return null;
+  const abs = Math.abs(driftPct);
+  if (abs <= 15) return "PASS";
+  if (abs <= 30) return "CONDITIONAL";
+  return "FAIL";
+}
+
+function mergeCandidateRows(
+  meta: ProcurementProjectMeta,
+  baseRows: ProcurementBaseRow[],
+  decisionsMap: Record<string, ProcurementDecisionOverride>,
+  liveRates: Record<string, { rateCny: number; minTopupCny: number | null; payments: string[]; grade: "L-A" | "L-B" }>,
+): ProcurementCandidateRow[] {
+  const seenDomains = new Set<string>();
+  const out: ProcurementCandidateRow[] = [];
+
+  const refBaseline =
+    meta.officialCallCny != null && meta.officialCallCny > 0
+      ? meta.officialCallCny
+      : meta.officialInputCny != null && meta.officialInputCny > 0
+        ? meta.officialInputCny
+        : null;
+
+  for (const b of baseRows) {
+    const dom = b.domain.toLowerCase();
+    seenDomains.add(dom);
+    const ov = decisionsMap[dom];
+    const lr = liveRates[dom];
+
+    const stage: ProcurementStage = ov?.stage ?? deriveDefaultStage(b);
+    const kind = ov?.kindOverride ?? b.kind;
+    const rawBaseUnit = kind === "call" ? b.callCny : b.inCny;
+    const effectiveUnitCny =
+      ov?.verifiedUnitCny !== undefined && ov?.verifiedUnitCny !== null ? ov.verifiedUnitCny : rawBaseUnit;
+    const effectiveOutputCny =
+      ov?.verifiedOutputCny !== undefined && ov?.verifiedOutputCny !== null ? ov.verifiedOutputCny : b.outCny;
+
+    const discountPct =
+      refBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
+        ? Math.round((1 - effectiveUnitCny / refBaseline) * 1000) / 10
+        : null;
+
+    const walletRate =
+      ov?.verifiedRateCny ?? lr?.rateCny ?? b.walletRate ?? null;
+    const rateGrade =
+      ov?.verifiedRateCny != null
+        ? "L-A(采购核定)"
+        : lr
+          ? `${lr.grade}(全站核定)`
+          : b.rateGrade;
+
+    const minTopupCny =
+      ov?.minTopupCny !== undefined && ov?.minTopupCny !== null
+        ? ov.minTopupCny
+        : lr?.minTopupCny ?? b.minTopupCny;
+    const payMethods =
+      ov?.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : b.payMethods);
+
+    const billDriftPct = ov?.billDriftPct ?? null;
+
+    out.push({
+      ...b,
+      kind,
+      group: ov?.groupOverride || b.group,
+      rawModel: ov?.rawModelOverride || b.rawModel,
+      rateGrade,
+      walletRate,
+      loggedIn: b.loggedIn || stage !== "shortlisted",
+      testKeyReady: ov?.testKeyReady ?? b.testKeyReady,
+      testKeyGroup: ov?.testKeyGroup ?? b.testKeyGroup,
+      minTopupCny,
+      payMethods,
+      contact: ov?.contactOverride ?? b.contact,
+      stage,
+      effectiveUnitCny,
+      effectiveOutputCny,
+      discountPct,
+      pilotBudgetCny: ov?.pilotBudgetCny ?? null,
+      billDriftPct,
+      billVerdict: computeBillVerdict(billDriftPct),
+      productionChannelId: ov?.productionChannelId || "",
+      adminNote: ov?.adminNote || b.verifiedNote || "",
+      hasOverride: Boolean(ov),
+      isManualEntry: false,
+      loginUrl: `https://${dom}/login`,
+      topupUrl: `https://${dom}/topup`,
+      pricingUrl: `https://${dom}/pricing`,
+      updatedAt: ov?.updatedAt ?? null,
+    });
+  }
+
+  // Append manually added off-catalog B2B suppliers
+  for (const [dom, ov] of Object.entries(decisionsMap)) {
+    if (seenDomains.has(dom)) continue;
+    const lr = liveRates[dom];
+    const kind: "call" | "token" = ov.kindOverride ?? (meta.category === "text" ? "token" : "call");
+    const effectiveUnitCny = ov.verifiedUnitCny ?? null;
+    const effectiveOutputCny = ov.verifiedOutputCny ?? null;
+    const discountPct =
+      refBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
+        ? Math.round((1 - effectiveUnitCny / refBaseline) * 1000) / 10
+        : null;
+    const billDriftPct = ov.billDriftPct ?? null;
+
+    out.push({
+      domain: dom,
+      rank: 0,
+      score: 80,
+      tier: "管理员手动录入",
+      kind,
+      group: ov.groupOverride || "default",
+      rawModel: ov.rawModelOverride || meta.modelSlug,
+      callCny: kind === "call" ? effectiveUnitCny : null,
+      inCny: kind === "token" ? effectiveUnitCny : null,
+      outCny: kind === "token" ? effectiveOutputCny : null,
+      cacheCny: null,
+      rateGrade: ov.verifiedRateCny != null ? "L-A(采购核定)" : lr ? lr.grade : "手动录入",
+      walletRate: ov.verifiedRateCny ?? lr?.rateCny ?? 1.0,
+      loggedIn: ov.stage !== "shortlisted",
+      modelMissingPostLogin: ov.stage === "trap_rejected",
+      testKeyReady: Boolean(ov.testKeyReady),
+      testKeyGroup: ov.testKeyGroup || ov.groupOverride || "",
+      shotsCaptured: 0,
+      verifiedNote: ov.adminNote || "",
+      uptime30d: null,
+      medianMs: null,
+      domainAgeDays: null,
+      modelCount: null,
+      trafficRank: null,
+      clusterId: "",
+      onboardingGate: "MANUAL",
+      minTopupCny: ov.minTopupCny ?? lr?.minTopupCny ?? null,
+      payMethods: ov.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : "人工录入"),
+      contact: ov.contactOverride || "",
+      notice: "",
+      stage: ov.stage,
+      effectiveUnitCny,
+      effectiveOutputCny,
+      discountPct,
+      pilotBudgetCny: ov.pilotBudgetCny ?? null,
+      billDriftPct,
+      billVerdict: computeBillVerdict(billDriftPct),
+      productionChannelId: ov.productionChannelId || "",
+      adminNote: ov.adminNote || "",
+      hasOverride: true,
+      isManualEntry: true,
+      loginUrl: `https://${dom}/login`,
+      topupUrl: `https://${dom}/topup`,
+      pricingUrl: `https://${dom}/pricing`,
+      updatedAt: ov.updatedAt,
+    });
+  }
+
+  const stagePriority: Record<ProcurementStage, number> = {
+    gate3_primary: 0,
+    gate3_backup: 1,
+    pilot_testing: 2,
+    gate2_approved: 3,
+    stage25_verified: 4,
+    shortlisted: 5,
+    trap_rejected: 6,
+  };
+
+  out.sort((a, b) => {
+    const sp = stagePriority[a.stage] - stagePriority[b.stage];
+    if (sp !== 0) return sp;
+    const ua = a.effectiveUnitCny ?? 999999;
+    const ub = b.effectiveUnitCny ?? 999999;
+    if (ua !== ub) return ua - ub;
+    return (a.rank || 999) - (b.rank || 999);
+  });
+
+  return out;
+}
+
+function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandidateRow[]): ProcurementProjectSummary {
+  let verified = 0;
+  let gate2Approved = 0;
+  let primary = 0;
+  let backup = 0;
+  let rejected = 0;
+  let lowestUnit: number | null = null;
+  let lowestVerified: number | null = null;
+
+  for (const r of rows) {
+    if (r.stage === "trap_rejected") {
+      rejected += 1;
+      continue;
+    }
+    if (r.loggedIn || r.stage !== "shortlisted") verified += 1;
+    if (r.stage === "gate2_approved" || r.stage === "pilot_testing") gate2Approved += 1;
+    if (r.stage === "gate3_primary") primary += 1;
+    if (r.stage === "gate3_backup") backup += 1;
+
+    if (r.effectiveUnitCny != null && r.effectiveUnitCny > 0) {
+      if (lowestUnit == null || r.effectiveUnitCny < lowestUnit) lowestUnit = r.effectiveUnitCny;
+      if (r.loggedIn && (lowestVerified == null || r.effectiveUnitCny < lowestVerified)) {
+        lowestVerified = r.effectiveUnitCny;
+      }
+    }
+  }
+
+  return {
+    ...meta,
+    counts: {
+      total: rows.length,
+      verified,
+      gate2Approved,
+      primary,
+      backup,
+      rejected,
+    },
+    lowestUnitCny: lowestUnit,
+    lowestVerifiedUnitCny: lowestVerified,
+  };
+}
+
+async function loadAllMergedProjects(env: Env): Promise<{
+  generatedAt: string;
+  stateUpdatedAt: string;
+  summaries: ProcurementProjectSummary[];
+  mergedRowsById: Map<string, ProcurementCandidateRow[]>;
+}> {
+  const [catalog, kvState, rateStore] = await Promise.all([
+    loadCatalogSnapshot(env),
+    loadKvState(env),
+    loadLiveRateOverrides(env),
+  ]);
+
+  const deletedSet = new Set(kvState.deletedProjects);
+  const liveRates = rateStore.entries || {};
+  const baseById = new Map<string, { meta: ProcurementProjectMeta; rows: ProcurementBaseRow[] }>();
+
+  for (const p of catalog.projects) {
+    if (!p?.meta?.id || deletedSet.has(p.meta.id)) continue;
+    const ov = kvState.projectOverrides[p.meta.id];
+    const mergedMeta: ProcurementProjectMeta = ov ? { ...p.meta, ...ov, id: p.meta.id } : p.meta;
+    baseById.set(p.meta.id, { meta: mergedMeta, rows: Array.isArray(p.rows) ? p.rows : [] });
+  }
+
+  // Add custom admin-created projects not in static catalog
+  for (const [pid, ov] of Object.entries(kvState.projectOverrides)) {
+    if (baseById.has(pid) || deletedSet.has(pid)) continue;
+    const { seedRows, ...cleanOv } = ov;
+    const customMeta: ProcurementProjectMeta = {
+      id: pid,
+      modelSlug: cleanOv.modelSlug || pid,
+      title: cleanOv.title || pid,
+      category: cleanOv.category && VALID_PROCUREMENT_CATEGORIES.has(cleanOv.category) ? cleanOv.category : "image",
+      runId: cleanOv.runId || "admin-live-snap",
+      unitLabel: cleanOv.unitLabel || (cleanOv.category === "text" ? "元/M token" : "元/次"),
+      officialCallCny: cleanOv.officialCallCny ?? null,
+      officialInputCny: cleanOv.officialInputCny ?? null,
+      officialOutputCny: cleanOv.officialOutputCny ?? null,
+      maxCallCny: cleanOv.maxCallCny ?? null,
+      maxInputCny: cleanOv.maxInputCny ?? null,
+      maxOutputCny: cleanOv.maxOutputCny ?? null,
+      monthlyVolume: cleanOv.monthlyVolume ?? 10000,
+      agentiedStatus: cleanOv.agentiedStatus || "管理员自定义采购立项",
+      retailPriceNote: cleanOv.retailPriceNote || "",
+      notes: cleanOv.notes || "",
+      activeStationsCount: cleanOv.activeStationsCount ?? 0,
+      traps: Array.isArray(cleanOv.traps) ? cleanOv.traps : [],
+      isCustom: true,
+      updatedAt: cleanOv.updatedAt || kvState.updatedAt || new Date().toISOString(),
+    };
+    const providedRows = Array.isArray(seedRows) && seedRows.length > 0 ? seedRows : null;
+    const dynRows = providedRows ?? (await hydrateDynamicRowsFromMarketSnap(env, customMeta));
+    if (!customMeta.activeStationsCount) {
+      customMeta.activeStationsCount = dynRows.length;
+    }
+    baseById.set(pid, { meta: customMeta, rows: dynRows });
+  }
+
+  const summaries: ProcurementProjectSummary[] = [];
+  const mergedRowsById = new Map<string, ProcurementCandidateRow[]>();
+
+  for (const [pid, bundle] of baseById.entries()) {
+    const decMap = kvState.decisions[pid] || {};
+    const merged = mergeCandidateRows(bundle.meta, bundle.rows, decMap, liveRates);
+    mergedRowsById.set(pid, merged);
+    summaries.push(summarizeProject(bundle.meta, merged));
+  }
+
+  return {
+    generatedAt: catalog.generatedAt,
+    stateUpdatedAt: kvState.updatedAt,
+    summaries,
+    mergedRowsById,
+  };
+}
+
+// Optional sidecars only: no score, gate, wallet or routing decisions depend on them.
+const ledgerFields = "model_slug,group_name,stage,tier,samples_20plus_ok,receipt_tri_match_ok,effective_cny_rate,status,updated_at";
+export interface LedgerEvidence {
+  model_slug: string;
+  group_name: string;
+  stage: string;
+  tier: string;
+  samples_20plus_ok: number;
+  receipt_tri_match_ok: number;
+  effective_cny_rate: number | null;
+  status: string;
+  updated_at: string;
+}
+
+export async function loadSiteObservations(env: Env, domain: string) {
+  try {
+    const query = (sql: string) => env.DB.prepare(sql).bind(domain);
+    const [profile, channels, spots, ledger] = await env.DB.batch<Record<string, unknown>>([
+      query(`SELECT auth_state,source_type,concurrency,usd_to_cny_rate,balance_visible,logged_in_groups_json,observed_at
+             FROM station_postlogin_l1 WHERE domain=?`),
+      query(`SELECT channel_name,primary_model,scope,availability_24h,availability_7d,primary_latency_ms,ping_latency_ms,
+                    timeline_json,observed_at,uptime,status,cache_rate
+             FROM channel_monitors c WHERE c.domain=? AND c.observed_at=(
+               SELECT observed_at FROM station_postlogin_l1 WHERE domain=c.domain
+             ) ORDER BY channel_name LIMIT 100`),
+      query(`SELECT group_name,model_slug,source_kind,observed_at,tier,iq_score,authenticity_score,reasoning_tokens,ttft_ms,ok,passed
+             FROM spot_verifications WHERE domain=? ORDER BY observed_at DESC LIMIT 20`),
+      query(`SELECT ${ledgerFields} FROM procurement_ledger WHERE domain=? ORDER BY updated_at DESC LIMIT 20`),
+    ]);
+    const row = profile?.results[0];
+    const l1 = row ? (() => {
+      const { logged_in_groups_json, ...fields } = row;
+      return {
+        ...fields, tier: "L1", logged_in_groups: JSON.parse(String(logged_in_groups_json)),
+        channels: (channels?.results ?? []).map(({ timeline_json, ...c }) => ({ ...c, timeline: JSON.parse(String(timeline_json)) })),
+      };
+    })() : null;
+    if (!l1 && !spots?.results.length && !ledger?.results.length) return undefined;
+    const evidence = {
+      provenance: { L0: "公开探活", L1: "站方自报", L2: "外部拨测", L3: "我方点测", L4: "实扣闭环" },
+      affectsScore: false, l1, spots: spots?.results ?? [], procurement: ledger?.results ?? [],
+    };
+    // A channel/group name may itself contain a domain. Preserve public masking.
+    const serialized = JSON.stringify(evidence, (_, v) =>
+      typeof v === "string" && v.toLowerCase().includes(domain.toLowerCase()) ? "已隐藏" : v);
+    return JSON.parse(serialized) as typeof evidence;
+  } catch {
+    // Snapshot-only dev, pre-0008 DB, or exhausted D1 quota.
+    return undefined;
+  }
+}
+
+async function attachLedger(env: Env, project: ProcurementProjectSummary, rows: ProcurementCandidateRow[]) {
+  if (!rows.length || !project.runId) return;
+  try {
+    const res = await env.DB.prepare(
+      `SELECT domain,${ledgerFields} FROM procurement_ledger WHERE model_slug=? AND run_id=?`,
+    ).bind(project.modelSlug, project.runId).all<LedgerEvidence & { domain: string }>();
+    const lookup = new Map((res.results ?? []).map(({ domain, ...entry }) => [JSON.stringify([domain, entry.group_name]), entry]));
+    for (const row of rows) {
+      const entry = lookup.get(JSON.stringify([row.domain.toLowerCase(), row.group]));
+      if (entry) row.ledgerEvidence = entry;
+    }
+  } catch {
+    // Preserve the existing KV/snapshot workspace when D1 is unavailable.
+  }
+}
+
+export async function loadProcurementWorkspace(
+  env: Env,
+  selectedProjectId?: string,
+): Promise<{
+  generatedAt: string;
+  stateUpdatedAt: string;
+  projects: ProcurementProjectSummary[];
+  activeProject: ProcurementProjectSummary | null;
+  rows: ProcurementCandidateRow[];
+}> {
+  const { generatedAt, stateUpdatedAt, summaries, mergedRowsById } = await loadAllMergedProjects(env);
+
+  const targetId =
+    selectedProjectId && mergedRowsById.has(selectedProjectId)
+      ? selectedProjectId
+      : summaries[0]?.id ?? null;
+
+  const activeProject = summaries.find(s => s.id === targetId) ?? null;
+  const rows = targetId ? mergedRowsById.get(targetId) ?? [] : [];
+  if (activeProject) await attachLedger(env, activeProject, rows);
+  return { generatedAt, stateUpdatedAt, projects: summaries, activeProject, rows };
+}
+
+/**
+ * Public read-only summary for the self-operated gateway page: exposes distinct anonymized supplier counts,
+ * track-level procurement vs official benchmarks, and sanitized node tiers without any upstream domains, keys, or notes.
+ */
+export async function summarizeSanitizedSupplyPool(env: Env): Promise<SanitizedSupplyPool> {
+  const { summaries, mergedRowsById } = await loadAllMergedProjects(env);
+
+  const evaluatedDomains = new Set<string>();
+  const verifiedDomains = new Set<string>();
+  const rejectedDomains = new Set<string>();
+  let onlineLinesCount = 0;
+
+  type NodeCandidate = {
+    domain: string;
+    rankScore: number;
+    category: ProcurementCategory;
+    modelSlug: string;
+    stageLabel: string;
+    stageKind: "primary" | "backup" | "pilot" | "verified";
+    effectiveUnitCny: number | null;
+    unitLabel: string;
+    uptime30d: number | null;
+    medianMs: number | null;
+    rateGrade: string;
+    billVerdict: string | null;
+  };
+  const nodeByDomain = new Map<string, NodeCandidate>();
+
+  for (const proj of summaries) {
+    for (const trap of proj.traps ?? []) {
+      const dom = normalizeOverrideDomain(trap.domain);
+      if (dom) {
+        evaluatedDomains.add(dom);
+        rejectedDomains.add(dom);
+      }
+    }
+    const rows = mergedRowsById.get(proj.id) ?? [];
+    for (const r of rows) {
+      evaluatedDomains.add(r.domain);
+      if (r.stage === "trap_rejected") {
+        rejectedDomains.add(r.domain);
+        continue;
+      }
+      if (r.loggedIn || r.stage !== "shortlisted") {
+        verifiedDomains.add(r.domain);
+      }
+      const isOnline = r.stage === "gate3_primary" || r.stage === "gate3_backup" || r.stage === "pilot_testing";
+      if (isOnline) onlineLinesCount += 1;
+
+      if (isOnline || r.stage === "stage25_verified" || r.stage === "gate2_approved") {
+        const stageKind: NodeCandidate["stageKind"] =
+          r.stage === "gate3_primary"
+            ? "primary"
+            : r.stage === "gate3_backup"
+              ? "backup"
+              : r.stage === "pilot_testing"
+                ? "pilot"
+                : "verified";
+        const stageLabel =
+          stageKind === "primary"
+            ? "主力直连"
+            : stageKind === "backup"
+              ? "异构热备"
+              : stageKind === "pilot"
+                ? "三单试跑中"
+                : "已登核价";
+        const stageWeight =
+          stageKind === "primary" ? 0 : stageKind === "backup" ? 1 : stageKind === "pilot" ? 2 : 3;
+        const cand: NodeCandidate = {
+          domain: r.domain,
+          rankScore: stageWeight * 1000 + (r.rank || 999),
+          category: proj.category,
+          modelSlug: proj.modelSlug,
+          stageLabel,
+          stageKind,
+          effectiveUnitCny: r.effectiveUnitCny,
+          unitLabel: proj.unitLabel,
+          uptime30d: r.uptime30d,
+          medianMs: r.medianMs,
+          rateGrade: r.rateGrade || "—",
+          billVerdict: r.billVerdict ?? null,
+        };
+        const prev = nodeByDomain.get(r.domain);
+        if (!prev || cand.rankScore < prev.rankScore) {
+          nodeByDomain.set(r.domain, cand);
+        }
+      }
+    }
+  }
+
+  const sortedNodes = [...nodeByDomain.values()].sort((a, b) => a.rankScore - b.rankScore).slice(0, 12);
+
+  return {
+    projectCount: summaries.length,
+    evaluatedSuppliersCount: evaluatedDomains.size,
+    verifiedSuppliersCount: verifiedDomains.size,
+    onlineLinesCount,
+    rejectedTrapsCount: rejectedDomains.size,
+    tracks: summaries.map((p) => ({
+      id: p.id,
+      modelSlug: p.modelSlug,
+      title: sanitizeSupplyTrackTitle(p.modelSlug, p.title),
+      category: p.category,
+      unitLabel: p.unitLabel,
+      officialBenchmarkCny:
+        p.category === "text" ? p.officialInputCny : p.officialCallCny,
+      lowestVerifiedUnitCny: p.lowestVerifiedUnitCny ?? p.lowestUnitCny,
+      verifiedCount: p.counts.verified,
+      primaryCount: p.counts.primary,
+      backupCount: p.counts.backup,
+      rejectedCount: p.counts.rejected,
+    })),
+    anonymizedNodes: sortedNodes.map((n, idx) => ({
+      alias: `严选节点 #${String(idx + 1).padStart(2, "0")}`,
+      category: n.category,
+      modelSlug: n.modelSlug,
+      stageLabel: n.stageLabel,
+      stageKind: n.stageKind,
+      effectiveUnitCny: n.effectiveUnitCny,
+      unitLabel: n.unitLabel,
+      uptime30d: n.uptime30d,
+      medianMs: n.medianMs,
+      rateGrade: n.rateGrade,
+      billVerdict: n.billVerdict,
+    })),
+  };
+}
+
+export async function upsertProcurementProject(
+  env: Env,
+  projectId: string,
+  patch: Partial<ProcurementProjectMeta> & { seedRows?: ProcurementBaseRow[] },
+): Promise<{ ok: boolean; projectId: string }> {
+  const pid = sanitizeProjectId(projectId);
+  if (!pid) return { ok: false, projectId: "" };
+  const state = await loadKvState(env);
+  state.deletedProjects = state.deletedProjects.filter((x) => x !== pid);
+  const existing = state.projectOverrides[pid] || {};
+  state.projectOverrides[pid] = {
+    ...existing,
+    ...patch,
+    id: pid,
+    updatedAt: new Date().toISOString(),
+  };
+  const saved = await saveKvState(env, state);
+  return { ok: saved, projectId: pid };
+}
+
+export async function deleteProcurementProject(
+  env: Env,
+  projectId: string,
+): Promise<{ ok: boolean; removed: boolean }> {
+  const pid = sanitizeProjectId(projectId);
+  if (!pid) return { ok: false, removed: false };
+  const state = await loadKvState(env);
+  const hadCustom = Boolean(state.projectOverrides[pid]);
+  delete state.projectOverrides[pid];
+  if (!state.deletedProjects.includes(pid)) {
+    state.deletedProjects.push(pid);
+  }
+  const saved = await saveKvState(env, state);
+  return { ok: saved, removed: hadCustom || true };
+}
+
+export async function upsertProcurementDecision(
+  env: Env,
+  projectId: string,
+  rawDomain: string,
+  patch: Partial<ProcurementDecisionOverride>,
+): Promise<{ ok: boolean; decision?: ProcurementDecisionOverride }> {
+  const pid = sanitizeProjectId(projectId);
+  const dom = normalizeOverrideDomain(rawDomain);
+  if (!pid || !dom) return { ok: false };
+
+  const state = await loadKvState(env);
+  const projDecs = state.decisions[pid] || {};
+  const prev = projDecs[dom];
+  const stage: ProcurementStage =
+    patch.stage && VALID_PROCUREMENT_STAGES.has(patch.stage)
+      ? patch.stage
+      : prev?.stage ?? "shortlisted";
+
+  const next: ProcurementDecisionOverride = {
+    ...prev,
+    ...patch,
+    domain: dom,
+    stage,
+    updatedBy: patch.updatedBy || "admin@agentied.work",
+    updatedAt: new Date().toISOString(),
+  };
+  projDecs[dom] = next;
+  state.decisions[pid] = projDecs;
+
+  const saved = await saveKvState(env, state);
+  return { ok: saved, decision: next };
+}
+
+export async function batchUpdateProcurementStage(
+  env: Env,
+  projectId: string,
+  domains: string[],
+  stage: ProcurementStage,
+  pilotBudgetCny?: number | null,
+  adminNote?: string | null,
+): Promise<{ ok: boolean; updatedCount: number }> {
+  const pid = sanitizeProjectId(projectId);
+  if (!pid || !VALID_PROCUREMENT_STAGES.has(stage)) return { ok: false, updatedCount: 0 };
+
+  const state = await loadKvState(env);
+  const projDecs = state.decisions[pid] || {};
+  const nowIso = new Date().toISOString();
+  let count = 0;
+
+  for (const rawDom of domains) {
+    const dom = normalizeOverrideDomain(rawDom);
+    if (!dom) continue;
+    const prev = projDecs[dom];
+    projDecs[dom] = {
+      ...prev,
+      domain: dom,
+      stage,
+      pilotBudgetCny: pilotBudgetCny !== undefined ? pilotBudgetCny : prev?.pilotBudgetCny ?? null,
+      adminNote: adminNote ? adminNote : prev?.adminNote ?? null,
+      updatedBy: "admin@agentied.work",
+      updatedAt: nowIso,
+    };
+    count += 1;
+  }
+
+  state.decisions[pid] = projDecs;
+  const saved = await saveKvState(env, state);
+  return { ok: saved, updatedCount: count };
+}
+
+export async function deleteProcurementDecision(
+  env: Env,
+  projectId: string,
+  rawDomain: string,
+): Promise<{ ok: boolean; removed: boolean }> {
+  const pid = sanitizeProjectId(projectId);
+  const dom = normalizeOverrideDomain(rawDomain);
+  if (!pid || !dom) return { ok: false, removed: false };
+
+  const state = await loadKvState(env);
+  const projDecs = state.decisions[pid];
+  if (!projDecs || !projDecs[dom]) return { ok: true, removed: false };
+
+  delete projDecs[dom];
+  const saved = await saveKvState(env, state);
+  return { ok: saved, removed: true };
+}

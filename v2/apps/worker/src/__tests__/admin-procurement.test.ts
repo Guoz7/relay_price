@@ -1,0 +1,388 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import app from "../index.js";
+import type { Env } from "../env.js";
+import { resetDataVersionCacheForTests } from "../cache.js";
+import { resetCurationCacheForTests } from "../lib/curation.js";
+import { resetProcurementCacheForTests } from "../lib/procurement-store.js";
+import { loadLiveRateOverrides, resetRateOverrideCacheForTests } from "../lib/rate-overrides.js";
+import { resetSnapshotCacheForTests } from "../lib/snapshot.js";
+
+function createMemoryKv(initial?: Record<string, string>) {
+  const store = new Map<string, string>(Object.entries(initial ?? {}));
+  const kv = {
+    async get(key: string, type?: string) {
+      const val = store.get(key) ?? null;
+      if (val === null) return null;
+      if (type === "json") return JSON.parse(val);
+      return val;
+    },
+    async put(key: string, value: string) {
+      store.set(key, String(value));
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+    async list() {
+      return { keys: [], list_complete: true, cacheStatus: null };
+    },
+    async getWithMetadata() {
+      return { value: null, metadata: null, cacheStatus: null };
+    },
+  } as unknown as KVNamespace;
+  return { kv, store };
+}
+
+function createMockDb(): D1Database {
+  const err = new Error("D1_ERROR: daily row read limit exceeded");
+  return {
+    prepare() {
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          throw err;
+        },
+        async all() {
+          throw err;
+        },
+        async run() {
+          throw err;
+        },
+      };
+    },
+  } as unknown as D1Database;
+}
+
+function createMockAssets(files: Record<string, unknown>): Fetcher {
+  return {
+    async fetch(req: Request | string) {
+      const url = typeof req === "string" ? req : req.url;
+      const pathname = new URL(url).pathname;
+      const name = pathname.replace(/^\/_internal_snap\//, "");
+      if (name in files) {
+        return new Response(JSON.stringify(files[name]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  } as unknown as Fetcher;
+}
+
+function makeStationRow(domain: string, name: string, score: number, topupPrice: number | null) {
+  const row: unknown[] = new Array(46).fill(null);
+  row[0] = domain;
+  row[1] = name;
+  row[2] = "A";
+  row[3] = score;
+  row[4] = 1;
+  row[5] = "active";
+  row[6] = 0;
+  row[8] = 99.7;
+  row[17] = topupPrice;
+  row[18] = "L0";
+  row[37] = "2026-12-14T00:00:00Z";
+  return row;
+}
+
+describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isolation", () => {
+  const ADMIN_SECRET = "test-admin-secret-proc-2026";
+
+  beforeEach(() => {
+    resetDataVersionCacheForTests();
+    resetCurationCacheForTests();
+    resetSnapshotCacheForTests();
+    resetRateOverrideCacheForTests();
+    resetProcurementCacheForTests();
+  });
+
+  function buildEnv() {
+    const { kv, store } = createMemoryKv();
+    const assets = createMockAssets({
+      "procurement-catalog.json": {
+        schema: 1,
+        generatedAt: "2026-12-14T01:00:00Z",
+        projects: [
+          {
+            meta: {
+              id: "seedream-5.5-uncensored",
+              modelSlug: "seedream-5.5-uncensored",
+              title: "Seedream 5.5 无审查版",
+              category: "image",
+              runId: "proc-20261213T145855Z-4f0486ef",
+              unitLabel: "元/次",
+              officialCallCny: 0.5,
+              officialInputCny: null,
+              officialOutputCny: null,
+              maxCallCny: 0.55,
+              maxInputCny: 30,
+              maxOutputCny: 90,
+              monthlyVolume: 10000,
+              agentiedStatus: "在售 ¥0.60/次（#162 503 故障）",
+              retailPriceNote: "零售 ¥0.60/次",
+              notes: "测试项目",
+              activeStationsCount: 22,
+              traps: [
+                {
+                  domain: "meinianda.top",
+                  surfaceQuote: "¥0.25/次",
+                  realFinding: "登录后已下架",
+                  action: "淘汰",
+                },
+              ],
+              updatedAt: "2026-12-14T01:00:00Z",
+            },
+            rows: [
+              {
+                domain: "wcf.coderapi.vip",
+                rank: 1,
+                score: 82.4,
+                tier: "Stage 2.5 已登核实",
+                kind: "call",
+                group: "图片模型-doubao-seedream",
+                rawModel: "doubao-seedream-5.5-nsfw",
+                callCny: 0.12,
+                inCny: null,
+                outCny: null,
+                cacheCny: null,
+                rateGrade: "L-A",
+                walletRate: 1.0,
+                loggedIn: true,
+                modelMissingPostLogin: false,
+                testKeyReady: true,
+                testKeyGroup: "图片模型-doubao-seedream",
+                shotsCaptured: 4,
+                verifiedNote: "登录实核 ¥0.12/次",
+                uptime30d: 99.5,
+                medianMs: 820,
+                domainAgeDays: 210,
+                modelCount: 185,
+                trafficRank: null,
+                clusterId: "independent",
+                onboardingGate: "AUTO",
+                minTopupCny: 1,
+                payMethods: "alipay",
+                contact: "QQ 123456",
+                notice: "支持无限制生图",
+              },
+              {
+                domain: "meinianda.top",
+                rank: 2,
+                score: 74.1,
+                tier: "登录后已下架",
+                kind: "call",
+                group: "default",
+                rawModel: "seedream-5.5-nsfw",
+                callCny: 0.25,
+                inCny: null,
+                outCny: null,
+                cacheCny: null,
+                rateGrade: "L-A",
+                walletRate: 1.0,
+                loggedIn: true,
+                modelMissingPostLogin: true,
+                testKeyReady: false,
+                testKeyGroup: "",
+                shotsCaptured: 4,
+                verifiedNote: "登录态未见该型号",
+                uptime30d: 98.2,
+                medianMs: 950,
+                domainAgeDays: 140,
+                modelCount: 95,
+                trafficRank: null,
+                clusterId: "independent",
+                onboardingGate: "AUTO",
+                minTopupCny: 5,
+                payMethods: "alipay",
+                contact: "",
+                notice: "",
+              },
+            ],
+          },
+        ],
+      },
+      "stations.json": {
+        schema: 1,
+        rows: [makeStationRow("hub.media.example", "MediaHub", 88.5, 1.0)],
+      },
+      "evidence-stations.json": {
+        stations: {
+          "hub.media.example": { rateGrade: "L-A" },
+        },
+      },
+      "market-veo-3.1.json": {
+        slug: "veo-3.1",
+        rows: [[0, "default", 0, 1, 1, null, null, null, 0.58, null, null, 0]],
+      },
+    });
+
+    const env: Env = {
+      DB: createMockDb(),
+      AUTH_KV: kv,
+      ASSETS: assets,
+      ADMIN_SECRET,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://relay.example",
+      USD_CNY_RATE: "7.3",
+      OFFICIAL_PLAN_CNY: "145",
+    };
+    return { env, store };
+  }
+
+  it("blocks external HTTP visitors from reading /_internal_snap/procurement-catalog.json with 403", async () => {
+    const { env } = buildEnv();
+    const res = await app.fetch(new Request("https://relay.example/_internal_snap/procurement-catalog.json"), env);
+    expect(res.status).toBe(403);
+  });
+
+  it("rejects unauthenticated requests to /api/v1/admin/procurement with 401", async () => {
+    const { env } = buildEnv();
+    const res = await app.fetch(new Request("https://relay.example/api/v1/admin/procurement"), env);
+    expect(res.status).toBe(401);
+  });
+
+  it("loads procurement workspace, persists supplier decisions, syncs L-A rate override, and creates custom projects", async () => {
+    const { env } = buildEnv();
+    const headers = {
+      Authorization: `Bearer ${ADMIN_SECRET}`,
+      "Content-Type": "application/json",
+    };
+
+    // 1. Load initial workspace
+    const getRes = await app.fetch(new Request("https://relay.example/api/v1/admin/procurement", { headers }), env);
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as {
+      ok: boolean;
+      projects: Array<{ id: string; counts: { verified: number; rejected: number } }>;
+      rows: Array<{ domain: string; stage: string; discountPct: number | null }>;
+    };
+    expect(getBody.ok).toBe(true);
+    expect(getBody.projects).toHaveLength(1);
+    expect(getBody.projects[0]?.counts.verified).toBe(1);
+    expect(getBody.projects[0]?.counts.rejected).toBe(1);
+
+    const wcfRow = getBody.rows.find((r) => r.domain === "wcf.coderapi.vip");
+    const mndRow = getBody.rows.find((r) => r.domain === "meinianda.top");
+    expect(wcfRow?.stage).toBe("stage25_verified");
+    expect(wcfRow?.discountPct).toBe(76);
+    expect(mndRow?.stage).toBe("trap_rejected");
+
+    // 2. Promote wcf.coderapi.vip to gate3_primary with Bill X-Ray drift & syncLiveRateOverride
+    const putDecRes = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement/decisions/seedream-5.5-uncensored/wcf.coderapi.vip", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          stage: "gate3_primary",
+          verifiedUnitCny: 0.12,
+          verifiedRateCny: 1.0,
+          minTopupCny: 1,
+          payMethods: "alipay",
+          pilotBudgetCny: 20,
+          billDriftPct: 0.4,
+          productionChannelId: "#168",
+          adminNote: "替代 503 故障的 #162 susu.wiki",
+          syncLiveRateOverride: true,
+        }),
+      }),
+      env,
+    );
+    expect(putDecRes.status).toBe(200);
+    const putDecBody = (await putDecRes.json()) as {
+      ok: boolean;
+      rows: Array<{
+        domain: string;
+        stage: string;
+        billVerdict: string | null;
+        productionChannelId: string;
+      }>;
+    };
+    const updatedWcf = putDecBody.rows.find((r) => r.domain === "wcf.coderapi.vip");
+    expect(updatedWcf?.stage).toBe("gate3_primary");
+    expect(updatedWcf?.billVerdict).toBe("PASS");
+    expect(updatedWcf?.productionChannelId).toBe("#168");
+
+    // Verify station-wide L-A live rate override was synced
+    const liveOverrides = await loadLiveRateOverrides(env);
+    expect(liveOverrides.entries["wcf.coderapi.vip"]?.rateCny).toBe(1.0);
+    expect(liveOverrides.entries["wcf.coderapi.vip"]?.grade).toBe("L-A");
+
+    // 3. Create a custom project dynamically hydrated from market-veo-3.1.json
+    const putProjRes = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement/projects/veo-3.1-custom", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          modelSlug: "veo-3.1",
+          title: "Veo 3.1 视频补源专项",
+          category: "video",
+          unitLabel: "元/次",
+          officialCallCny: 2.0,
+          maxCallCny: 1.5,
+          monthlyVolume: 2000,
+        }),
+      }),
+      env,
+    );
+    expect(putProjRes.status).toBe(200);
+    const putProjBody = (await putProjRes.json()) as {
+      ok: boolean;
+      activeProject: { id: string } | null;
+      rows: Array<{ domain: string; effectiveUnitCny: number | null }>;
+    };
+    expect(putProjBody.activeProject?.id).toBe("veo-3.1-custom");
+    expect(putProjBody.rows).toHaveLength(1);
+    expect(putProjBody.rows[0]?.domain).toBe("hub.media.example");
+    expect(putProjBody.rows[0]?.effectiveUnitCny).toBe(0.58);
+  });
+
+  it("allows authenticated admin account sessions (admin@agentied.work) without ADMIN_SECRET while rejecting non-admin accounts", async () => {
+    const { env } = buildEnv();
+    const proof = "a".repeat(64);
+    const reg = async (username: string) => {
+      const res = await app.fetch(
+        new Request("https://relay.example/api/v1/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, authProof: proof, vaultSalt: "s".repeat(32) }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as { token: string; user: { username: string; isAdmin?: boolean } };
+    };
+
+    const adminAuth = await reg("admin@agentied.work");
+    expect(adminAuth.user.isAdmin).toBe(true);
+
+    const meRes = await app.fetch(
+      new Request("https://relay.example/api/v1/auth/me", {
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      }),
+      env,
+    );
+    expect(meRes.status).toBe(200);
+    expect(((await meRes.json()) as { user: { isAdmin?: boolean } }).user.isAdmin).toBe(true);
+
+    const adminProcRes = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement", {
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      }),
+      env,
+    );
+    expect(adminProcRes.status).toBe(200);
+
+    const regularAuth = await reg("normal@gmail.com");
+    expect(regularAuth.user.isAdmin).toBe(false);
+
+    const nonAdminProcRes = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement", {
+        headers: { Authorization: `Bearer ${regularAuth.token}` },
+      }),
+      env,
+    );
+    expect(nonAdminProcRes.status).toBe(401);
+  });
+});

@@ -1646,6 +1646,7 @@ html[data-theme=dark] .home-zones .wiz-box,html[data-theme=dark] .home-zones .pl
 .tel-tier.t-l4{background:var(--ok-bg);color:var(--ok)}
 .tel-tier.t-l3{background:var(--accent-bg);color:var(--accent)}
 .tel-tier.t-l2{background:var(--info-bg);color:var(--info)}
+.tel-tier.t-l1{background:var(--surface2);color:var(--ink2);border:1px dashed var(--line2)}
 .tel-tier.t-l0{background:var(--surface2);color:var(--ink2);border:1px solid var(--line2)}
 .hb-caps-wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:9px 12px;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
 .hb-caps{display:inline-flex;align-items:center;gap:4px}

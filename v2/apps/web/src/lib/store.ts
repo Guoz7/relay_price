@@ -737,6 +737,11 @@ function upsertWorkspaceTabAndOpen(
   }
 }
 
+const IS_LOCAL_DEV_OPEN =
+  import.meta.env.DEV &&
+  typeof window !== "undefined" &&
+  (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
+
 export const appStore = {
   subscribe(listener: () => void) {
     listeners.add(listener);
@@ -764,7 +769,7 @@ export const appStore = {
     emit();
   },
   toggleCompare(domain: string) {
-    if (!state.authToken) {
+    if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可加入多站并排对比与预算测算", "register");
       return;
     }
@@ -795,14 +800,14 @@ export const appStore = {
     emit();
   },
   openMiniBrowser(domain: string, name: string, siteToken?: string) {
-    if (!state.authToken) {
+    if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可解锁真实网址并在站内小窗一键试水", "register");
       return;
     }
     upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken });
   },
   openMultiWorkspace(sites: Array<{ domain: string; name: string; siteToken?: string }>, layout?: WorkspaceLayout) {
-    if (!state.authToken) {
+    if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可一键 4 窗同屏试水多家高稳中转站", "register");
       return;
     }
@@ -953,7 +958,7 @@ export const appStore = {
   openKeyTester(domain: string, name: string, baseUrl?: string) {
     const resolved = resolveSiteTargetSync(domain);
     const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
-    if (!state.authToken && (resolved.needsReveal || !cleanBase)) {
+    if (!state.authToken && !IS_LOCAL_DEV_OPEN && (resolved.needsReveal || !cleanBase)) {
       appStore.openAuthGate("登录后即可解锁站点地址并一键测 Key 验真", "register");
       return;
     }
@@ -983,7 +988,7 @@ export const appStore = {
     emit();
   },
   setCmdOpen(open: boolean) {
-    if (open && !state.authToken) {
+    if (open && !state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可使用 ⌘K 全站模型与站点极速搜索", "register");
       return;
     }

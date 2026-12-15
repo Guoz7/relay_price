@@ -14,6 +14,7 @@ import { getAdsFromSnapshot, isD1QuotaError, loadStationsSnapshot, type SnapAdSl
 import { loadEvidenceModel, loadEvidenceStations } from "../lib/curation.js";
 import {
   deleteLiveRateOverride,
+  isAdminUsername,
   normalizeEvidenceRef,
   loadLiveRateOverrides,
   normalizePaymentCodes,
@@ -21,6 +22,19 @@ import {
   parseTopupActualToCny,
   upsertLiveRateOverride,
 } from "../lib/rate-overrides.js";
+import {
+  VALID_PROCUREMENT_CATEGORIES,
+  VALID_PROCUREMENT_STAGES,
+  batchUpdateProcurementStage,
+  deleteProcurementDecision,
+  deleteProcurementProject,
+  loadProcurementWorkspace,
+  sanitizeProjectId,
+  upsertProcurementDecision,
+  upsertProcurementProject,
+  type ProcurementCategory,
+  type ProcurementStage,
+} from "../lib/procurement-store.js";
 import {
   computeShieldImpactSummary,
   createActivationCodes,
@@ -386,16 +400,25 @@ async function bumpDataVersion(db: D1Database): Promise<void> {
 
 adminRoutes.use("/admin/*", async (c, next) => {
   const secret = (c.env.ADMIN_SECRET || c.env.INGEST_SECRET || "").trim();
+  const authHeader = c.req.header("Authorization") || "";
+  const m = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (secret && m?.[1] && (await timingSafeEqual(m[1].trim(), secret))) {
+    c.header("Cache-Control", "no-store");
+    await next();
+    return;
+  }
+
+  const username = await getAuthenticatedUsername(c);
+  if (username && isAdminUsername(username, c.env)) {
+    c.header("Cache-Control", "no-store");
+    await next();
+    return;
+  }
+
   if (!secret) {
     return c.json({ ok: false, error: "admin_secret_not_configured" }, 503);
   }
-  const authHeader = c.req.header("Authorization") || "";
-  const m = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
-  if (!m?.[1] || !(await timingSafeEqual(m[1].trim(), secret))) {
-    return c.json({ ok: false, error: "unauthorized" }, 401);
-  }
-  c.header("Cache-Control", "no-store");
-  await next();
+  return c.json({ ok: false, error: "unauthorized" }, 401);
 });
 
 adminRoutes.get("/admin/overview", async (c) => {
@@ -1698,4 +1721,222 @@ adminRoutes.delete("/admin/rate-overrides/:domain", async (c) => {
     }
   }
   return c.json({ ok: true as const, domain: dom, removed: res.removed, version: res.version });
+});
+
+// ================= ADMIN ENTERPRISE PROCUREMENT WORKBENCH =================
+
+function optFiniteNumber(raw: unknown, min = 0, max = 1_000_000): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return Math.round(n * 10000) / 10000;
+}
+
+adminRoutes.get("/admin/procurement", async (c) => {
+  const project = sanitizeProjectId(c.req.query("project") || "");
+  const data = await loadProcurementWorkspace(c.env, project || undefined);
+  return c.json({ ok: true as const, ...data });
+});
+
+adminRoutes.put("/admin/procurement/projects/:projectId", async (c) => {
+  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
+  if (!pid) {
+    return c.json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const rawCat = typeof body.category === "string" ? body.category.trim() : undefined;
+  const category =
+    rawCat && VALID_PROCUREMENT_CATEGORIES.has(rawCat as ProcurementCategory)
+      ? (rawCat as ProcurementCategory)
+      : undefined;
+
+  const patch = {
+    ...(typeof body.modelSlug === "string" && body.modelSlug.trim()
+      ? { modelSlug: body.modelSlug.trim().toLowerCase().slice(0, 64) }
+      : {}),
+    ...(typeof body.title === "string" && body.title.trim() ? { title: body.title.trim().slice(0, 120) } : {}),
+    ...(category ? { category } : {}),
+    ...(typeof body.unitLabel === "string" ? { unitLabel: body.unitLabel.trim().slice(0, 24) } : {}),
+    ...(optFiniteNumber(body.officialCallCny) !== undefined ? { officialCallCny: optFiniteNumber(body.officialCallCny) } : {}),
+    ...(optFiniteNumber(body.officialInputCny) !== undefined ? { officialInputCny: optFiniteNumber(body.officialInputCny) } : {}),
+    ...(optFiniteNumber(body.officialOutputCny) !== undefined ? { officialOutputCny: optFiniteNumber(body.officialOutputCny) } : {}),
+    ...(optFiniteNumber(body.maxCallCny) !== undefined ? { maxCallCny: optFiniteNumber(body.maxCallCny) } : {}),
+    ...(optFiniteNumber(body.maxInputCny) !== undefined ? { maxInputCny: optFiniteNumber(body.maxInputCny) } : {}),
+    ...(optFiniteNumber(body.maxOutputCny) !== undefined ? { maxOutputCny: optFiniteNumber(body.maxOutputCny) } : {}),
+    ...(optFiniteNumber(body.monthlyVolume, 0, 100_000_000) !== undefined &&
+    optFiniteNumber(body.monthlyVolume, 0, 100_000_000) !== null
+      ? { monthlyVolume: Math.round(Number(body.monthlyVolume)) }
+      : {}),
+    ...(typeof body.agentiedStatus === "string" ? { agentiedStatus: body.agentiedStatus.trim().slice(0, 200) } : {}),
+    ...(typeof body.retailPriceNote === "string" ? { retailPriceNote: body.retailPriceNote.trim().slice(0, 160) } : {}),
+    ...(typeof body.notes === "string" ? { notes: body.notes.trim().slice(0, 500) } : {}),
+    ...(typeof body.runId === "string" && body.runId.trim() ? { runId: body.runId.trim().slice(0, 64) } : {}),
+    ...(optFiniteNumber(body.activeStationsCount, 0, 100_000) != null
+      ? { activeStationsCount: Math.round(Number(body.activeStationsCount)) }
+      : {}),
+    ...(Array.isArray(body.seedRows) ? { seedRows: body.seedRows.slice(0, 60) } : {}),
+  };
+
+  const res = await upsertProcurementProject(c.env, pid, patch);
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+  const workspace = await loadProcurementWorkspace(c.env, pid);
+  return c.json({ ok: true as const, projectId: pid, ...workspace });
+});
+
+adminRoutes.delete("/admin/procurement/projects/:projectId", async (c) => {
+  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
+  if (!pid) {
+    return c.json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  const res = await deleteProcurementProject(c.env, pid);
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+  const workspace = await loadProcurementWorkspace(c.env);
+  return c.json({ ok: true as const, removed: res.removed, ...workspace });
+});
+
+adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", async (c) => {
+  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
+  const dom = normalizeDomainToken(decodeURIComponent(c.req.param("domain")));
+  if (!pid || !dom) {
+    return c.json({ ok: false, error: "invalid_params" }, 400);
+  }
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const rawStage = typeof body.stage === "string" ? body.stage.trim() : "";
+  const stage: ProcurementStage | undefined = VALID_PROCUREMENT_STAGES.has(rawStage as ProcurementStage)
+    ? (rawStage as ProcurementStage)
+    : undefined;
+
+  const verifiedRateCny = optFiniteNumber(body.verifiedRateCny, 0.05, 20);
+  const minTopupCny = optFiniteNumber(body.minTopupCny, 0, 50000);
+
+  const res = await upsertProcurementDecision(c.env, pid, dom, {
+    ...(stage ? { stage } : {}),
+    ...(typeof body.groupOverride === "string" ? { groupOverride: body.groupOverride.trim().slice(0, 80) || null } : {}),
+    ...(typeof body.rawModelOverride === "string"
+      ? { rawModelOverride: body.rawModelOverride.trim().slice(0, 80) || null }
+      : {}),
+    ...(body.kindOverride === "call" || body.kindOverride === "token" ? { kindOverride: body.kindOverride } : {}),
+    ...(optFiniteNumber(body.verifiedUnitCny) !== undefined
+      ? { verifiedUnitCny: optFiniteNumber(body.verifiedUnitCny) }
+      : {}),
+    ...(optFiniteNumber(body.verifiedOutputCny) !== undefined
+      ? { verifiedOutputCny: optFiniteNumber(body.verifiedOutputCny) }
+      : {}),
+    ...(verifiedRateCny !== undefined ? { verifiedRateCny } : {}),
+    ...(minTopupCny !== undefined ? { minTopupCny } : {}),
+    ...(typeof body.payMethods === "string" ? { payMethods: body.payMethods.trim().slice(0, 120) || null } : {}),
+    ...(typeof body.testKeyReady === "boolean" ? { testKeyReady: body.testKeyReady } : {}),
+    ...(typeof body.testKeyGroup === "string" ? { testKeyGroup: body.testKeyGroup.trim().slice(0, 80) || null } : {}),
+    ...(optFiniteNumber(body.pilotBudgetCny, 0, 50000) !== undefined
+      ? { pilotBudgetCny: optFiniteNumber(body.pilotBudgetCny, 0, 50000) }
+      : {}),
+    ...(optFiniteNumber(body.billDriftPct, -100, 1000) !== undefined
+      ? { billDriftPct: optFiniteNumber(body.billDriftPct, -100, 1000) }
+      : {}),
+    ...(typeof body.productionChannelId === "string"
+      ? { productionChannelId: body.productionChannelId.trim().slice(0, 48) || null }
+      : {}),
+    ...(typeof body.contactOverride === "string"
+      ? { contactOverride: body.contactOverride.trim().slice(0, 180) || null }
+      : {}),
+    ...(typeof body.adminNote === "string" ? { adminNote: body.adminNote.trim().slice(0, 400) || null } : {}),
+  });
+
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+
+  // Optional one-click sync to station-wide L-A live rate override
+  if (body.syncLiveRateOverride === true && typeof verifiedRateCny === "number" && verifiedRateCny > 0) {
+    try {
+      await upsertLiveRateOverride(c.env, dom, {
+        rateCny: verifiedRateCny,
+        minTopupCny: minTopupCny ?? null,
+        payments: typeof body.payMethods === "string" ? normalizePaymentCodes(body.payMethods.split(/[,\s]+/)) : [],
+        trialBonus: null,
+        grade: "L-A",
+        source: "admin_panel",
+        verifiedBy: "admin",
+        note: `采购台(${pid})核定实付汇率 ¥${verifiedRateCny}=$1`,
+        evidenceRef: `proc-${pid}`,
+        actor: "admin@agentied.work",
+      });
+    } catch {
+      // non-fatal
+    }
+  }
+
+  try {
+    await appendGovernanceLog(c.env, {
+      action: "policy_change",
+      targetDomain: dom,
+      reason: `采购台维护 [${pid}] 状态=${res.decision?.stage}${res.decision?.verifiedUnitCny != null ? ` 实价=¥${res.decision.verifiedUnitCny}` : ""}`,
+      notifiedTarget: false,
+      actor: "admin",
+    });
+  } catch {
+    // non-fatal
+  }
+
+  const workspace = await loadProcurementWorkspace(c.env, pid);
+  return c.json({ ok: true as const, decision: res.decision, ...workspace });
+});
+
+adminRoutes.post("/admin/procurement/batch-stage", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+  const pid = sanitizeProjectId(body.projectId);
+  const rawStage = typeof body.stage === "string" ? body.stage.trim() : "";
+  const domains = Array.isArray(body.domains)
+    ? body.domains.map((d) => String(d || "").trim()).filter(Boolean)
+    : [];
+
+  if (!pid || !VALID_PROCUREMENT_STAGES.has(rawStage as ProcurementStage) || domains.length === 0) {
+    return c.json({ ok: false, error: "invalid_batch_params" }, 400);
+  }
+  const pilotBudgetCny = optFiniteNumber(body.pilotBudgetCny, 0, 50000);
+  const adminNote = typeof body.adminNote === "string" ? body.adminNote.trim().slice(0, 300) : undefined;
+
+  const res = await batchUpdateProcurementStage(
+    c.env,
+    pid,
+    domains,
+    rawStage as ProcurementStage,
+    pilotBudgetCny,
+    adminNote,
+  );
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+  const workspace = await loadProcurementWorkspace(c.env, pid);
+  return c.json({ ok: true as const, updatedCount: res.updatedCount, ...workspace });
+});
+
+adminRoutes.delete("/admin/procurement/decisions/:projectId/:domain", async (c) => {
+  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
+  const dom = normalizeDomainToken(decodeURIComponent(c.req.param("domain")));
+  if (!pid || !dom) {
+    return c.json({ ok: false, error: "invalid_params" }, 400);
+  }
+  const res = await deleteProcurementDecision(c.env, pid, dom);
+  if (!res.ok) {
+    return c.json({ ok: false, error: "kv_unavailable" }, 503);
+  }
+  const workspace = await loadProcurementWorkspace(c.env, pid);
+  return c.json({ ok: true as const, removed: res.removed, ...workspace });
 });

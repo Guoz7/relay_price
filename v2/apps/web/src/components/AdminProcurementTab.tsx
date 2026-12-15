@@ -1,0 +1,2102 @@
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  Download,
+  Edit3,
+  Eye,
+  ExternalLink,
+  KeyRound,
+  MonitorUp,
+  Plus,
+  RefreshCw,
+   RotateCcw,
+  Search,
+  ShieldAlert,
+  ShoppingCart,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  batchAdminProcurementStage,
+  createDynamicModelProcurement,
+  deleteAdminProcurementDecision,
+  deleteAdminProcurementProject,
+  fetchAdminProcurement,
+  fetchAssistedOnboardingQueue,
+  importExistingProcurementAccounts,
+  openProcurementLoggedInBrowser,
+  searchRelayCompareModels,
+  startAssistedOnboardingQueue,
+  upsertAdminProcurementDecision,
+  upsertAdminProcurementProject,
+  type AssistedQueueCandidateItem,
+  type AssistedQueueStatus,
+  type ProcurementCandidateRow,
+  type ProcurementCategory,
+  type ProcurementProjectSummary,
+  type ProcurementStage,
+  type RelayCompareModelSearchHit,
+} from "../lib/api";
+import { ProcurementLiveConsoleModal } from "./ProcurementLiveConsoleModal";
+
+const STAGE_META: Record<
+  ProcurementStage,
+  { label: string; badgeCls: string }
+> = {
+  shortlisted: {
+    label: "SOP 入围待核",
+    badgeCls:
+      "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+  },
+  stage25_verified: {
+    label: "Stage 2.5 已登核价",
+    badgeCls:
+      "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800",
+  },
+  gate2_approved: {
+    label: "Gate 2 批准试充",
+    badgeCls:
+      "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800",
+  },
+  pilot_testing: {
+    label: "Stage 3 试跑对账中",
+    badgeCls:
+      "bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:ring-purple-800",
+  },
+  gate3_primary: {
+    label: "✅ 主力供货已上线",
+    badgeCls:
+      "bg-emerald-100 text-emerald-800 ring-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-200 dark:ring-emerald-700",
+  },
+  gate3_backup: {
+    label: "🛡️ 异构热备已上线",
+    badgeCls:
+      "bg-teal-50 text-teal-800 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-200 dark:ring-teal-800",
+  },
+  trap_rejected: {
+    label: "🚫 排雷淘汰/下架",
+    badgeCls:
+      "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800",
+  },
+};
+
+const CATEGORY_LABELS: Record<ProcurementCategory | "all", string> = {
+  all: "全部采购立项",
+  image: "🖼️ 顶级图片模型",
+  video: "🎬 顶级视频模型",
+  text: "🧠 旗舰文本模型",
+};
+
+function downloadTextFile(filename: string, content: string) {
+  const url = URL.createObjectURL(new Blob(["\ufeff", content], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildInquiryDraft(proj: ProcurementProjectSummary, r: ProcurementCandidateRow, volume: number): string {
+  const priceDesc =
+    r.kind === "call" && r.effectiveUnitCny != null
+      ? `按次 ¥${r.effectiveUnitCny} (${proj.unitLabel})`
+      : `按量 ¥${r.effectiveUnitCny ?? "?"} / ¥${r.effectiveOutputCny ?? "?"} 每百万 token`;
+  return [
+    `您好，我们在评估「${proj.title}」（目标型号：${r.rawModel}）的企业级批量 API 采购，预计月采购规模约 ${volume.toLocaleString()}（${proj.unitLabel}口径），用于商业网关长期主备接入。`,
+    `目前看到贵站「${r.group}」分组报价为 ${priceDesc}。烦请协助确认：`,
+    `1. 真实充值人民币兑率（1 美元额度对应实付人民币）、大额充值阶梯折扣及最低试充门槛；`,
+    `2. 不同分辨率/时长/参考图编辑场景是否存在额外 billing_expr 阶梯加价；`,
+    `3. 支持的原生接口协议、单客并发/RPM 保底容量及下游商业转售条款；`,
+    `4. 确认无误后我们先做 ¥10–¥20 微额试充与三单账单对账，验收通过即切入生产主备流量。`,
+  ].join("\n");
+}
+
+interface DecisionFormState {
+  domain: string;
+  isNewManual: boolean;
+  stage: ProcurementStage;
+  kindOverride: "call" | "token";
+  groupOverride: string;
+  rawModelOverride: string;
+  verifiedUnitCny: string;
+  verifiedOutputCny: string;
+  verifiedRateCny: string;
+  minTopupCny: string;
+  payMethods: string;
+  testKeyReady: boolean;
+  testKeyGroup: string;
+  pilotBudgetCny: string;
+  billDriftPct: string;
+  productionChannelId: string;
+  contactOverride: string;
+  adminNote: string;
+  syncLiveRateOverride: boolean;
+}
+
+interface ProjectFormState {
+  id: string;
+  isNew: boolean;
+  modelSlug: string;
+  title: string;
+  category: ProcurementCategory;
+  unitLabel: string;
+  officialCallCny: string;
+  officialInputCny: string;
+  officialOutputCny: string;
+  maxCallCny: string;
+  maxInputCny: string;
+  maxOutputCny: string;
+  monthlyVolume: string;
+  agentiedStatus: string;
+  retailPriceNote: string;
+  notes: string;
+}
+
+export function AdminProcurementTab({ secret }: { secret: string }) {
+  const qc = useQueryClient();
+  const [catFilter, setCatFilter] = useState<ProcurementCategory | "all">("all");
+  const [projectSearch, setProjectSearch] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [stageFilter, setStageFilter] = useState<string>("active");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [volumeOverride, setVolumeOverride] = useState<string>("");
+  const [checkedDomains, setCheckedDomains] = useState<string[]>([]);
+  const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [editingDecision, setEditingDecision] = useState<DecisionFormState | null>(null);
+  const [editingProject, setEditingProject] = useState<ProjectFormState | null>(null);
+  const [inspectingRow, setInspectingRow] = useState<ProcurementCandidateRow | null>(null);
+  const [showImportAccountsModal, setShowImportAccountsModal] = useState(false);
+  const [importLinesText, setImportLinesText] = useState("");
+  const [commonAccUser, setCommonAccUser] = useState("");
+  const [commonAccPass, setCommonAccPass] = useState("");
+  const [importingAccs, setImportingAccs] = useState(false);
+  const [importAccResults, setImportAccResults] = useState<Array<{ domain: string; status: string; detail?: string }> | null>(null);
+  const [showAssistedQueueModal, setShowAssistedQueueModal] = useState(false);
+  const [assistedScope, setAssistedScope] = useState<"project" | "turnstile" | "email">("project");
+  const [assistedEmail, setAssistedEmail] = useState("");
+  const [assistedOpenGmail, setAssistedOpenGmail] = useState(true);
+  const [assistedItems, setAssistedItems] = useState<AssistedQueueCandidateItem[]>([]);
+  const [assistedSelected, setAssistedSelected] = useState<Record<string, boolean>>({});
+  const [assistedStatus, setAssistedStatus] = useState<AssistedQueueStatus | null>(null);
+  const [assistedLoading, setAssistedLoading] = useState(false);
+  const [copiedDom, setCopiedDom] = useState<string>("");
+  const [modelPickQ, setModelPickQ] = useState("");
+  const [modelPickHits, setModelPickHits] = useState<RelayCompareModelSearchHit[]>([]);
+  const [liveSweepNew, setLiveSweepNew] = useState(false);
+  const [creatingDynamic, setCreatingDynamic] = useState(false);
+
+  useEffect(() => {
+    if (!editingProject?.isNew) {
+      setModelPickHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      searchRelayCompareModels(secret, modelPickQ)
+        .then((res) => setModelPickHits(res.items || []))
+        .catch(() => setModelPickHits([]));
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [editingProject?.isNew, modelPickQ, secret]);
+
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["admin-procurement", selectedProjectId],
+    queryFn: () => fetchAdminProcurement(secret, selectedProjectId || undefined),
+    enabled: Boolean(secret),
+    staleTime: 10_000,
+  });
+
+  const activeProject = data?.activeProject ?? null;
+
+  useEffect(() => {
+    if (activeProject && !selectedProjectId) {
+      setSelectedProjectId(activeProject.id);
+    }
+  }, [activeProject, selectedProjectId]);
+
+  useEffect(() => {
+    if (activeProject) {
+      setVolumeOverride(String(activeProject.monthlyVolume || 10000));
+      setCheckedDomains([]);
+      setPage(0);
+    }
+  }, [activeProject?.id]);
+
+  const visibleProjects = useMemo(() => {
+    const list = data?.projects ?? [];
+    const byCat = catFilter === "all" ? list : list.filter((p) => p.category === catFilter);
+    const pq = projectSearch.trim().toLowerCase();
+    if (!pq) return byCat;
+    return byCat.filter(
+      (p) =>
+        p.id.toLowerCase().includes(pq) ||
+        p.modelSlug.toLowerCase().includes(pq) ||
+        p.title.toLowerCase().includes(pq) ||
+        p.agentiedStatus.toLowerCase().includes(pq),
+    );
+  }, [data?.projects, catFilter, projectSearch]);
+
+  const filteredRows = useMemo(() => {
+    const rows = data?.rows ?? [];
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (
+        q &&
+        ![
+          r.domain,
+          r.group,
+          r.rawModel,
+          r.tier,
+          r.contact,
+          r.payMethods,
+          r.adminNote,
+          r.productionChannelId,
+          r.clusterId,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      switch (stageFilter) {
+        case "active":
+          return r.stage !== "trap_rejected";
+        case "sop_only":
+          return r.stage !== "trap_rejected" && r.rank > 0;
+        case "verified":
+          return r.loggedIn || r.stage !== "shortlisted";
+        case "gate2":
+          return r.stage === "gate2_approved" || r.stage === "pilot_testing";
+        case "online":
+          return r.stage === "gate3_primary" || r.stage === "gate3_backup";
+        case "contact":
+          return Boolean(r.contact) && r.stage !== "trap_rejected";
+        case "rejected":
+          return r.stage === "trap_rejected";
+        default:
+          return true;
+      }
+    });
+  }, [data?.rows, search, stageFilter]);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-procurement"] });
+    qc.invalidateQueries({ queryKey: ["admin-rate-queue"] });
+  };
+
+  const projectMut = useMutation({
+    mutationFn: (f: ProjectFormState) =>
+      upsertAdminProcurementProject(secret, f.id, {
+        modelSlug: f.modelSlug.trim(),
+        title: f.title.trim(),
+        category: f.category,
+        unitLabel: f.unitLabel.trim(),
+        officialCallCny: f.officialCallCny ? Number(f.officialCallCny) : null,
+        officialInputCny: f.officialInputCny ? Number(f.officialInputCny) : null,
+        officialOutputCny: f.officialOutputCny ? Number(f.officialOutputCny) : null,
+        maxCallCny: f.maxCallCny ? Number(f.maxCallCny) : null,
+        maxInputCny: f.maxInputCny ? Number(f.maxInputCny) : null,
+        maxOutputCny: f.maxOutputCny ? Number(f.maxOutputCny) : null,
+        monthlyVolume: Math.max(1, Number(f.monthlyVolume) || 10000),
+        agentiedStatus: f.agentiedStatus.trim(),
+        retailPriceNote: f.retailPriceNote.trim(),
+        notes: f.notes.trim(),
+      }),
+    onSuccess: (res) => {
+      setToast({ kind: "ok", text: `已保存采购立项「${res.activeProject?.title ?? ""}」` });
+      if (res.activeProject) setSelectedProjectId(res.activeProject.id);
+      setEditingProject(null);
+      invalidate();
+    },
+    onError: (e: unknown) => {
+      setToast({ kind: "err", text: e instanceof Error ? e.message : "保存立项失败" });
+    },
+  });
+
+  const deleteProjectMut = useMutation({
+    mutationFn: (pid: string) => deleteAdminProcurementProject(secret, pid),
+    onSuccess: (res) => {
+      setToast({ kind: "ok", text: "已移除该采购立项" });
+      setSelectedProjectId(res.activeProject?.id ?? "");
+      setEditingProject(null);
+      invalidate();
+    },
+  });
+
+  const decisionMut = useMutation({
+    mutationFn: (f: DecisionFormState) =>
+      upsertAdminProcurementDecision(secret, activeProject!.id, f.domain, {
+        stage: f.stage,
+        kindOverride: f.kindOverride,
+        groupOverride: f.groupOverride.trim() || null,
+        rawModelOverride: f.rawModelOverride.trim() || null,
+        verifiedUnitCny: f.verifiedUnitCny !== "" ? Number(f.verifiedUnitCny) : null,
+        verifiedOutputCny: f.verifiedOutputCny !== "" ? Number(f.verifiedOutputCny) : null,
+        verifiedRateCny: f.verifiedRateCny !== "" ? Number(f.verifiedRateCny) : null,
+        minTopupCny: f.minTopupCny !== "" ? Number(f.minTopupCny) : null,
+        payMethods: f.payMethods.trim() || null,
+        testKeyReady: f.testKeyReady,
+        testKeyGroup: f.testKeyGroup.trim() || null,
+        pilotBudgetCny: f.pilotBudgetCny !== "" ? Number(f.pilotBudgetCny) : null,
+        billDriftPct: f.billDriftPct !== "" ? Number(f.billDriftPct) : null,
+        productionChannelId: f.productionChannelId.trim() || null,
+        contactOverride: f.contactOverride.trim() || null,
+        adminNote: f.adminNote.trim() || null,
+        syncLiveRateOverride: f.syncLiveRateOverride,
+      }),
+    onSuccess: (_, f) => {
+      setToast({
+        kind: "ok",
+        text: `已更新供应商 ${f.domain} 采购状态为「${STAGE_META[f.stage].label}」${f.syncLiveRateOverride ? "（已同步全站 L-A 实时汇率）" : ""}`,
+      });
+      setEditingDecision(null);
+      invalidate();
+    },
+    onError: (e: unknown) => {
+      setToast({ kind: "err", text: e instanceof Error ? e.message : "保存供应商状态失败" });
+    },
+  });
+
+  const resetDecisionMut = useMutation({
+    mutationFn: (domain: string) => deleteAdminProcurementDecision(secret, activeProject!.id, domain),
+    onSuccess: (_, dom) => {
+      setToast({ kind: "ok", text: `已重置 ${dom} 至 SOP 原始基线` });
+      setEditingDecision(null);
+      invalidate();
+    },
+  });
+
+  const batchMut = useMutation({
+    mutationFn: (p: { stage: ProcurementStage; pilotBudgetCny?: number }) =>
+      batchAdminProcurementStage(secret, {
+        projectId: activeProject!.id,
+        domains: checkedDomains,
+        stage: p.stage,
+        pilotBudgetCny: p.pilotBudgetCny,
+      }),
+    onSuccess: (res) => {
+      setToast({ kind: "ok", text: `已批量更新 ${res.updatedCount} 家供应商状态` });
+      setCheckedDomains([]);
+      invalidate();
+    },
+    onError: (e: unknown) => {
+      setToast({ kind: "err", text: e instanceof Error ? e.message : "批量操作失败" });
+    },
+  });
+
+  const simVolume = Math.max(0, Number(volumeOverride) || activeProject?.monthlyVolume || 0);
+  const selectedRows = useMemo(
+    () => (data?.rows ?? []).filter((r) => checkedDomains.includes(r.domain)),
+    [data?.rows, checkedDomains],
+  );
+
+  const openEditDecision = (r: ProcurementCandidateRow) => {
+    setEditingDecision({
+      domain: r.domain,
+      isNewManual: false,
+      stage: r.stage,
+      kindOverride: r.kind,
+      groupOverride: r.group,
+      rawModelOverride: r.rawModel,
+      verifiedUnitCny: r.effectiveUnitCny != null ? String(r.effectiveUnitCny) : "",
+      verifiedOutputCny: r.effectiveOutputCny != null ? String(r.effectiveOutputCny) : "",
+      verifiedRateCny: r.walletRate != null ? String(r.walletRate) : "",
+      minTopupCny: r.minTopupCny != null ? String(r.minTopupCny) : "",
+      payMethods: r.payMethods === "待核" ? "" : r.payMethods,
+      testKeyReady: r.testKeyReady,
+      testKeyGroup: r.testKeyGroup,
+      pilotBudgetCny: r.pilotBudgetCny != null ? String(r.pilotBudgetCny) : "20",
+      billDriftPct: r.billDriftPct != null ? String(r.billDriftPct) : "",
+      productionChannelId: r.productionChannelId,
+      contactOverride: r.contact,
+      adminNote: r.adminNote,
+      syncLiveRateOverride: false,
+    });
+  };
+
+  const openNewManualDecision = () => {
+    setEditingDecision({
+      domain: "",
+      isNewManual: true,
+      stage: "stage25_verified",
+      kindOverride: activeProject?.category === "text" ? "token" : "call",
+      groupOverride: "default",
+      rawModelOverride: activeProject?.modelSlug || "",
+      verifiedUnitCny: "",
+      verifiedOutputCny: "",
+      verifiedRateCny: "1",
+      minTopupCny: "10",
+      payMethods: "alipay, wechat",
+      testKeyReady: false,
+      testKeyGroup: "",
+      pilotBudgetCny: "20",
+      billDriftPct: "",
+      productionChannelId: "",
+      contactOverride: "",
+      adminNote: "",
+      syncLiveRateOverride: false,
+    });
+  };
+
+  const openProjectEditor = (proj: ProcurementProjectSummary | null) => {
+    if (!proj) {
+      setEditingProject({
+        id: "",
+        isNew: true,
+        modelSlug: "",
+        title: "",
+        category: "image",
+        unitLabel: "元/张",
+        officialCallCny: "",
+        officialInputCny: "",
+        officialOutputCny: "",
+        maxCallCny: "",
+        maxInputCny: "",
+        maxOutputCny: "",
+        monthlyVolume: "20000",
+        agentiedStatus: "待上新评估",
+        retailPriceNote: "",
+        notes: "",
+      });
+    } else {
+      setEditingProject({
+        id: proj.id,
+        isNew: false,
+        modelSlug: proj.modelSlug,
+        title: proj.title,
+        category: proj.category,
+        unitLabel: proj.unitLabel,
+        officialCallCny: proj.officialCallCny != null ? String(proj.officialCallCny) : "",
+        officialInputCny: proj.officialInputCny != null ? String(proj.officialInputCny) : "",
+        officialOutputCny: proj.officialOutputCny != null ? String(proj.officialOutputCny) : "",
+        maxCallCny: proj.maxCallCny != null ? String(proj.maxCallCny) : "",
+        maxInputCny: proj.maxInputCny != null ? String(proj.maxInputCny) : "",
+        maxOutputCny: proj.maxOutputCny != null ? String(proj.maxOutputCny) : "",
+        monthlyVolume: String(proj.monthlyVolume),
+        agentiedStatus: proj.agentiedStatus,
+        retailPriceNote: proj.retailPriceNote,
+        notes: proj.notes,
+      });
+    }
+  };
+
+  const exportGate2Yaml = () => {
+    if (!activeProject) return;
+    const targets =
+      selectedRows.length > 0
+        ? selectedRows
+        : (data?.rows ?? []).filter((r) => r.stage === "gate2_approved" || r.stage === "stage25_verified");
+    const totalBudget = targets.reduce((acc, r) => acc + (r.pilotBudgetCny ?? 20), 0);
+    const yaml = [
+      `# Enterprise AI API Procurement - Gate 2 Pilot Authorization`,
+      `gate: 2`,
+      `gate_name: "pilot_recharge_authorization"`,
+      `project_id: "${activeProject.id}"`,
+      `run_id: "${activeProject.runId}"`,
+      `approved: true`,
+      `approver: "admin@agentied.work"`,
+      `approved_at: "${new Date().toISOString()}"`,
+      `authorized_pilot_budget_cny: ${totalBudget.toFixed(1)}`,
+      `approved_domains:`,
+      ...targets.map((r) => `  - "${r.domain}"`),
+      `notes: "Exported from RelayPrice Admin Procurement Center (${activeProject.title})"`,
+    ].join("\n");
+    downloadTextFile(`gate-2-${activeProject.id}.yaml`, yaml);
+  };
+
+  const exportBatchInquiries = () => {
+    if (!activeProject || !selectedRows.length) return;
+    const txt = selectedRows
+      .map(
+        (r) =>
+          `=== ${r.domain} (${r.contact || "站内工单"}) ===\n${buildInquiryDraft(activeProject, r, simVolume || 10000)}`,
+      )
+      .join("\n\n");
+    downloadTextFile(`${activeProject.id}-采购询价草稿.txt`, txt);
+  };
+
+  const exportBillXrayCsv = () => {
+    if (!activeProject) return;
+    const targets = selectedRows.length > 0 ? selectedRows : filteredRows.slice(0, 20);
+    const header =
+      "站点,当前状态,目标分组,上游型号,核定单价,实付充值(元),到账额度,测试接口,实测输出规格/像素,耗时ms,扣前额度,扣后额度,单次实扣(元),三单漂移率(%),本站渠道号,备注";
+    const lines = targets.map((r) =>
+      [
+        r.domain,
+        STAGE_META[r.stage].label,
+        r.group,
+        r.rawModel,
+        r.effectiveUnitCny ?? "",
+        r.pilotBudgetCny ?? "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        r.billDriftPct ?? "",
+        r.productionChannelId,
+        (r.adminNote || "").replace(/,/g, "；"),
+      ].join(","),
+    );
+    downloadTextFile(`${activeProject.id}-BillXRay三单对账表.csv`, [header, ...lines].join("\r\n"));
+  };
+
+  return (
+    <div className="space-y-4">
+      {toast && (
+        <div
+          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-medium ${
+            toast.kind === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+              : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+          }`}
+        >
+          <span>{toast.text}</span>
+          <button type="button" onClick={() => setToast(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Top Category Bar & Unified Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+          {(["all", "image", "video", "text"] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCatFilter(cat)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                catFilter === cat
+                  ? "bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+              }`}
+            >
+              {CATEGORY_LABELS[cat]}
+              <span className="ml-1.5 font-mono text-[11px] opacity-75 tnum">
+                {cat === "all"
+                  ? (data?.projects.length ?? 0)
+                  : (data?.projects.filter((p) => p.category === cat).length ?? 0)}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={projectSearch}
+              onChange={(e) => setProjectSearch(e.target.value)}
+              placeholder="筛选立项 (claude / deepseek / wan)..."
+              className="w-52 rounded-xl border border-slate-200 bg-slate-50/80 py-1.5 pr-3 pl-8 text-xs focus:border-blue-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => openProjectEditor(null)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            新建模型采购立项
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              setShowAssistedQueueModal(true);
+              setAssistedLoading(true);
+              try {
+                const projUnlogged = (data?.rows ?? []).filter((r) => !r.loggedIn).slice(0, 40).map((r) => r.domain);
+                const res = await fetchAssistedOnboardingQueue(secret, {
+                  domains: assistedScope === "project" && projUnlogged.length > 0 ? projUnlogged : undefined,
+                  email: assistedEmail,
+                });
+                const filtered = res.items.filter((it) => {
+                  if (assistedScope === "turnstile") return it.category.startsWith("TURNSTILE");
+                  if (assistedScope === "email") return it.category === "EMAIL_ONLY";
+                  return !it.loggedIn;
+                });
+                setAssistedItems(filtered);
+                const sel: Record<string, boolean> = {};
+                filtered.slice(0, 12).forEach((it) => {
+                  sel[it.domain] = true;
+                });
+                setAssistedSelected(sel);
+                setAssistedStatus(res.queueState);
+                if (res.defaultEmail) setAssistedEmail(res.defaultEmail);
+              } catch (e: unknown) {
+                setToast({
+                  kind: "err",
+                  text: e instanceof Error ? e.message : "加载半自动队列失败（请确认 8791 本地桥接运行中）",
+                });
+              } finally {
+                setAssistedLoading(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100/80 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+            title="我准备好全部账号/邮箱/密码并自动填表+保存+建Key，你只需在弹出窗里点一下人机验证和注册"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            半自动合作开户队列
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImportAccResults(null);
+              setShowImportAccountsModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            title="导入你在各站点已注册好的账号密码，自动批量登录并同步报价后台"
+          >
+            <KeyRound className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            导入 / 试登已有账号
+          </button>
+          {activeProject && (
+            <button
+              type="button"
+              onClick={() => openProjectEditor(activeProject)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Edit3 className="h-3.5 w-3.5 text-slate-500" />
+              维护立项参数
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
+            刷新
+          </button>
+        </div>
+      </div>
+
+      {/* Project Cards Selector */}
+      {isLoading ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+          正在加载全品类 SOP 采购立项与候选池...
+        </div>
+      ) : (
+        <div className="grid max-h-[300px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 xl:grid-cols-4">
+          {visibleProjects.map((p) => {
+            const isSel = activeProject?.id === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedProjectId(p.id)}
+                className={`rounded-xl border p-3.5 text-left transition-all ${
+                  isSel
+                    ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-500/30 dark:border-blue-400 dark:bg-blue-950/30"
+                    : "border-slate-200/85 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {p.category === "image" ? "生图" : p.category === "video" ? "视频" : "文本"} · {p.modelSlug}
+                  </span>
+                  {(p.counts.primary > 0 || p.counts.backup > 0) && (
+                    <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      线上 {p.counts.primary}主/{p.counts.backup}备
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1.5 line-clamp-1 text-[13.5px] font-bold text-slate-900 dark:text-slate-100">
+                  {p.title}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-1 text-xs tabular-nums">
+                  <span>
+                    最低入围{" "}
+                    <strong className="text-blue-600 dark:text-blue-400">
+                      {p.lowestUnitCny != null ? `¥${p.lowestUnitCny}` : "待核"}
+                    </strong>{" "}
+                    <span className="text-[11px] text-slate-400">{p.unitLabel}</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    入围 <b>{p.counts.total}</b> · 已核 <b>{p.counts.verified}</b>
+                  </span>
+                </div>
+                <div className="mt-1 line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {p.agentiedStatus}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Active Project Detail & Workbench */}
+      {activeProject && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          {/* Header & TCO Simulator */}
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">{activeProject.title}</h2>
+                <a
+                  href={`/model/${encodeURIComponent(activeProject.modelSlug)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 hover:underline dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                >
+                  查看比价网公开页 <ExternalLink className="h-3 w-3" />
+                </a>
+                <span className="text-xs text-slate-400">SOP Run: {activeProject.runId}</span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                <b>现网状态：</b>
+                {activeProject.agentiedStatus}
+                {activeProject.retailPriceNote ? ` · ${activeProject.retailPriceNote}` : ""}
+                {activeProject.notes ? ` · 备注：${activeProject.notes}` : ""}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs dark:bg-slate-800/70">
+              <label className="flex items-center gap-1.5 font-medium">
+                月采购量模拟：
+                <input
+                  type="number"
+                  min="0"
+                  value={volumeOverride}
+                  onChange={(e) => setVolumeOverride(e.target.value)}
+                  className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 tabular-nums dark:border-slate-700 dark:bg-slate-900"
+                />
+                <span className="opacity-70">({activeProject.unitLabel.replace("元/", "")})</span>
+              </label>
+              {activeProject.officialCallCny != null && (
+                <span>
+                  官方/现网基准：<b>¥{activeProject.officialCallCny}</b>（月{" "}
+                  <b>¥{(simVolume * activeProject.officialCallCny).toFixed(0)}</b>）
+                </span>
+              )}
+              {activeProject.lowestUnitCny != null && activeProject.category !== "text" && (
+                <span className="text-emerald-700 dark:text-emerald-300">
+                  最低候选月费：<b>¥{(simVolume * activeProject.lowestUnitCny).toFixed(0)}</b>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Traps Alert Collapsible */}
+          {activeProject.traps && activeProject.traps.length > 0 && (
+            <details className="rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs dark:border-rose-900/60 dark:bg-rose-950/20">
+              <summary className="cursor-pointer font-semibold text-rose-700 dark:text-rose-300">
+                <ShieldAlert className="mr-1 inline h-4 w-4" />
+                已拦截价格/目录陷阱（{activeProject.traps.length} 项）— 点击展开核查详情
+              </summary>
+              <div className="mt-2 grid gap-2 md:grid-cols-2">
+                {activeProject.traps.map((t) => (
+                  <div key={t.domain} className="rounded-lg border border-rose-200/70 bg-white p-2.5 dark:border-rose-900/40 dark:bg-slate-900">
+                    <div className="font-bold">{t.domain} · 表面：{t.surfaceQuote}</div>
+                    <div className="mt-0.5 text-slate-600 dark:text-slate-300">{t.realFinding}</div>
+                    <div className="mt-0.5 font-semibold text-rose-600">{t.action}</div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+
+          {/* Filter Bar & Batch Operations */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                ["active", `全部有效候选 (${activeProject.counts.total - activeProject.counts.rejected})`],
+                ["sop_only", `SOP 严选 (${(data?.rows ?? []).filter((x) => x.rank > 0 && x.stage !== "trap_rejected").length})`],
+                ["verified", `已登/已核 (${activeProject.counts.verified})`],
+                ["gate2", `Gate 2 试充 (${activeProject.counts.gate2Approved})`],
+                ["online", `已上线主备 (${activeProject.counts.primary + activeProject.counts.backup})`],
+                ["contact", "有商务联系"],
+                ["rejected", `排雷淘汰 (${activeProject.counts.rejected})`],
+                ["all", `全部 (${activeProject.counts.total})`],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setStageFilter(id!);
+                    setPage(0);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    stageFilter === id
+                      ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                      : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+
+              <div className="relative ml-1">
+                <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(0);
+                  }}
+                  placeholder="搜域名 / 分组 / 渠道号 / QQ群 / 备注..."
+                  className="w-60 rounded-lg border border-slate-200 bg-transparent py-1.5 pr-3 pl-8 text-xs dark:border-slate-700"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={openNewManualDecision}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                录入供应商
+              </button>
+              <button
+                type="button"
+                disabled={!checkedDomains.length || batchMut.isPending}
+                onClick={() => batchMut.mutate({ stage: "gate2_approved", pilotBudgetCny: 20 })}
+                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+              >
+                批准试充 ({checkedDomains.length})
+              </button>
+              <button
+                type="button"
+                disabled={!checkedDomains.length || batchMut.isPending}
+                onClick={() => batchMut.mutate({ stage: "trap_rejected" })}
+                className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 dark:border-rose-800 dark:text-rose-300"
+              >
+                批量淘汰
+              </button>
+              <button
+                type="button"
+                onClick={exportGate2Yaml}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                gate-2.yaml
+              </button>
+              <button
+                type="button"
+                disabled={!checkedDomains.length}
+                onClick={exportBatchInquiries}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700"
+              >
+                询价稿 ({checkedDomains.length})
+              </button>
+              <button
+                type="button"
+                onClick={exportBillXrayCsv}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700"
+              >
+                对账表.csv
+              </button>
+            </div>
+          </div>
+
+          {/* Suppliers Table */}
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full min-w-[1080px] text-left text-xs leading-5 [&_td]:p-3 [&_th]:p-3">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+                  <th className="w-8">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredRows.slice(page * 20, page * 20 + 20).length > 0 &&
+                        filteredRows
+                          .slice(page * 20, page * 20 + 20)
+                          .every((r) => checkedDomains.includes(r.domain))
+                      }
+                      onChange={(e) => {
+                        const pageDoms = filteredRows.slice(page * 20, page * 20 + 20).map((r) => r.domain);
+                        if (e.target.checked) {
+                          setCheckedDomains((prev) => [...new Set([...prev, ...pageDoms])]);
+                        } else {
+                          setCheckedDomains((prev) => prev.filter((d) => !pageDoms.includes(d)));
+                        }
+                      }}
+                    />
+                  </th>
+                  <th>供应商 / 采购状态</th>
+                  <th>核定单价 · 分组与型号</th>
+                  <th>月费测算 ({simVolume.toLocaleString()})</th>
+                  <th>汇率实证 · 起充与对账</th>
+                  <th>稳定性 & 规模</th>
+                  <th>联系线索 & 管理员维护</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.slice(page * 20, page * 20 + 20).map((r) => {
+                  const stMeta = STAGE_META[r.stage] || STAGE_META.shortlisted;
+                  const estMonth =
+                    r.kind === "call" && r.effectiveUnitCny != null
+                      ? r.effectiveUnitCny * simVolume
+                      : r.kind === "token" && r.effectiveUnitCny != null
+                        ? (r.effectiveUnitCny * 0.8 + (r.effectiveOutputCny ?? r.effectiveUnitCny) * 0.2) * simVolume
+                        : null;
+
+                  return (
+                    <tr
+                      key={r.domain}
+                      className={`border-t border-slate-100 align-top dark:border-slate-800 ${
+                        r.stage === "trap_rejected" ? "opacity-55 bg-rose-50/30 dark:bg-rose-950/15" : ""
+                      }`}
+                    >
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={checkedDomains.includes(r.domain)}
+                          onChange={() =>
+                            setCheckedDomains((prev) =>
+                              prev.includes(r.domain) ? prev.filter((d) => d !== r.domain) : [...prev, r.domain],
+                            )
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={`/site/${encodeURIComponent(r.domain)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[13px] font-bold text-blue-600 hover:underline dark:text-blue-300"
+                          >
+                            {r.domain}
+                          </a>
+                          {r.productionChannelId && (
+                            <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-bold text-white">
+                              {r.productionChannelId}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1">
+                          <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ${stMeta.badgeCls}`}>
+                            {stMeta.label}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          {r.rank > 0
+                            ? `SOP 严选 #${r.rank}`
+                            : r.isManualEntry
+                              ? "手动录入"
+                              : "全库扩展备选"}
+                          {r.clusterId ? ` · 簇 ${r.clusterId}` : ""}
+                        </div>
+                      </td>
+
+                      <td className="tabular-nums">
+                        {r.kind === "call" ? (
+                          <strong className="text-[13.5px] text-slate-900 dark:text-white">
+                            {r.effectiveUnitCny != null ? `¥${r.effectiveUnitCny}` : "待核"}{" "}
+                            <span className="text-[11px] font-normal opacity-75">{activeProject.unitLabel}</span>
+                          </strong>
+                        ) : (
+                          <strong className="text-[13px] text-slate-900 dark:text-white">
+                            ¥{r.effectiveUnitCny ?? "?"} / ¥{r.effectiveOutputCny ?? "?"}{" "}
+                            <span className="text-[11px] font-normal opacity-75">每M</span>
+                          </strong>
+                        )}
+                        <div>
+                          分组：<code className="rounded bg-slate-100 px-1 dark:bg-slate-800">{r.group}</code>
+                        </div>
+                        <div className="opacity-75">
+                          型号：<code>{r.rawModel}</code>
+                        </div>
+                        {r.discountPct != null && (
+                          <div
+                            className={
+                              r.discountPct >= 0
+                                ? "font-medium text-emerald-700 dark:text-emerald-300"
+                                : "text-amber-700 dark:text-amber-300"
+                            }
+                          >
+                            {r.discountPct >= 0 ? `较基准省 ${r.discountPct}%` : `高于基准 ${Math.abs(r.discountPct)}%`}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="tabular-nums">
+                        {estMonth != null ? (
+                          <strong className="text-[13px]">¥{estMonth.toFixed(0)} / 月</strong>
+                        ) : (
+                          <span className="opacity-60">—</span>
+                        )}
+                        {r.pilotBudgetCny != null && (
+                          <div className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                            试充预算：¥{r.pilotBudgetCny}
+                          </div>
+                        )}
+                        {r.billVerdict && (
+                          <div
+                            className={`mt-0.5 text-[11px] font-bold ${
+                              r.billVerdict === "PASS"
+                                ? "text-emerald-600"
+                                : r.billVerdict === "CONDITIONAL"
+                                  ? "text-amber-600"
+                                  : "text-rose-600"
+                            }`}
+                          >
+                            三单对账：{r.billVerdict} ({r.billDriftPct}%)
+                          </div>
+                        )}
+                      </td>
+
+                      <td>
+                        <div className="font-semibold">
+                          {r.walletRate != null ? `¥${r.walletRate} = $1` : "汇率待核"} ·{" "}
+                          <span className="text-[11px] opacity-80">{r.rateGrade}</span>
+                        </div>
+                        <div>
+                          起充：{r.minTopupCny != null ? `¥${r.minTopupCny}` : "待核"} · {r.payMethods}
+                        </div>
+                        <div className="text-[11px]">
+                          测试 Key：{r.testKeyReady ? `✅ 已建 (${r.testKeyGroup || "default"})` : `门槛 ${r.onboardingGate || "EMAIL"}`}
+                          {r.shotsCaptured > 0 ? ` · ${r.shotsCaptured}/4图` : ""}
+                        </div>
+                      </td>
+
+                      <td className="tabular-nums">
+                        <div>
+                          30d 在线：<b>{r.uptime30d != null ? `${r.uptime30d}%` : "—"}</b>
+                          {r.medianMs != null ? ` · ${r.medianMs}ms` : ""}
+                        </div>
+                        <div>
+                          域龄：{r.domainAgeDays != null ? `${r.domainAgeDays}天` : "—"} · 模型：{r.modelCount ?? "—"}
+                        </div>
+                        {r.trafficRank != null && <div>Tranco #{r.trafficRank.toLocaleString()}</div>}
+                      </td>
+
+                      <td className="max-w-xs space-y-1.5">
+                        {r.contact && <div className="font-medium break-words">{r.contact}</div>}
+                        {r.verifiedNote && r.verifiedNote !== r.adminNote && (
+                          <div className="rounded bg-slate-100 px-2 py-1 text-[10.5px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {r.verifiedNote}
+                          </div>
+                        )}
+                        {r.adminNote && (
+                          <div className="rounded bg-amber-50/80 px-2 py-1 text-[11px] text-slate-700 dark:bg-amber-950/30 dark:text-slate-200">
+                            {r.adminNote}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setInspectingRow(r)}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-bold shadow-2xs ${
+                              r.loggedIn
+                                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                : "border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
+                            }`}
+                            title="实时登录候选站账号并查看后台价格表、充值汇率、分组、令牌与截图"
+                          >
+                            <Eye className="h-3 w-3" />
+                            登录看后台
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await openProcurementLoggedInBrowser(secret, r.domain, "pricing");
+                                setToast({ kind: "ok", text: res.message || `已弹出 ${r.domain} 登录窗口` });
+                              } catch {
+                                window.open(r.loginUrl, "_blank", "noopener,noreferrer");
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+                            title="在桌面弹出已自动登录该账号的浏览器后台窗口"
+                          >
+                            <MonitorUp className="h-3 w-3" />
+                            开窗登录
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditDecision(r)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-blue-700"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            维护/核价
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(
+                                  buildInquiryDraft(activeProject, r, simVolume || 10000),
+                                );
+                                setCopiedDom(r.domain);
+                              } catch {
+                                setCopiedDom("");
+                              }
+                            }}
+                            className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50 dark:border-slate-700"
+                          >
+                            {copiedDom === r.domain ? "已复制询价" : "复制询价"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredRows.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                      当前筛选条件下暂无候选供应商，可调整筛选或点击右上角「录入供应商」。
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          {filteredRows.length > 20 && (
+            <div className="flex items-center justify-between text-xs">
+              <span>
+                共 <b>{filteredRows.length}</b> 家 · 第 {page + 1} / {Math.ceil(filteredRows.length / 20)} 页
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => p - 1)}
+                  className="rounded-lg border px-3 py-1.5 disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  disabled={(page + 1) * 20 >= filteredRows.length}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="rounded-lg border px-3 py-1.5 disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= MODAL 1: SUPPLIER DECISION MAINTENANCE ================= */}
+      {editingDecision && activeProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b pb-3 dark:border-slate-800">
+              <h3 className="text-base font-bold">
+                {editingDecision.isNewManual
+                  ? `手动录入供应商 · ${activeProject.title}`
+                  : `维护供应商采购状态 · ${editingDecision.domain}`}
+              </h3>
+              <button type="button" onClick={() => setEditingDecision(null)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              {editingDecision.isNewManual && (
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-semibold">供应商域名 *</span>
+                  <input
+                    value={editingDecision.domain}
+                    onChange={(e) => setEditingDecision({ ...editingDecision, domain: e.target.value })}
+                    placeholder="如 api.example.com"
+                    className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </label>
+              )}
+
+              <label className="space-y-1">
+                <span className="font-semibold">采购流程阶段 (SOP Stage)</span>
+                <select
+                  value={editingDecision.stage}
+                  onChange={(e) =>
+                    setEditingDecision({ ...editingDecision, stage: e.target.value as ProcurementStage })
+                  }
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {(Object.keys(STAGE_META) as ProcurementStage[]).map((st) => (
+                    <option key={st} value={st}>
+                      {STAGE_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">计费方式</span>
+                <select
+                  value={editingDecision.kindOverride}
+                  onChange={(e) =>
+                    setEditingDecision({ ...editingDecision, kindOverride: e.target.value as "call" | "token" })
+                  }
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="call">按次/按张 (call)</option>
+                  <option value="token">按量 Token (token)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">
+                  核定采购单价 ({editingDecision.kindOverride === "call" ? activeProject.unitLabel : "输入 元/M"})
+                </span>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={editingDecision.verifiedUnitCny}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, verifiedUnitCny: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              {editingDecision.kindOverride === "token" && (
+                <label className="space-y-1">
+                  <span className="font-semibold">核定输出单价 (元/M)</span>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    value={editingDecision.verifiedOutputCny}
+                    onChange={(e) => setEditingDecision({ ...editingDecision, verifiedOutputCny: e.target.value })}
+                    className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </label>
+              )}
+
+              <label className="space-y-1">
+                <span className="font-semibold">目标分组名 (Group)</span>
+                <input
+                  value={editingDecision.groupOverride}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, groupOverride: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">上游原始型号名</span>
+                <input
+                  value={editingDecision.rawModelOverride}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, rawModelOverride: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">实付充值汇率 (¥ / $1 额度)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingDecision.verifiedRateCny}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, verifiedRateCny: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">最低起充 (¥) & 支付方式</span>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    placeholder="起充¥"
+                    value={editingDecision.minTopupCny}
+                    onChange={(e) => setEditingDecision({ ...editingDecision, minTopupCny: e.target.value })}
+                    className="w-24 rounded-lg border px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                  <input
+                    placeholder="alipay, wechat..."
+                    value={editingDecision.payMethods}
+                    onChange={(e) => setEditingDecision({ ...editingDecision, payMethods: e.target.value })}
+                    className="flex-1 rounded-lg border px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">Gate 2 批准试充预算 (¥)</span>
+                <input
+                  type="number"
+                  value={editingDecision.pilotBudgetCny}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, pilotBudgetCny: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">Bill X-Ray 三单对账漂移率 (%)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  placeholder="<=15% 自动判 PASS"
+                  value={editingDecision.billDriftPct}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, billDriftPct: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">本站生产渠道编号 (如 #139 / #162)</span>
+                <input
+                  placeholder="上线后填写如 #162"
+                  value={editingDecision.productionChannelId}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, productionChannelId: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">商务联系方式 (QQ / 群 / TG / 微信)</span>
+                <input
+                  value={editingDecision.contactOverride}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, contactOverride: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 sm:col-span-2">
+                <label className="inline-flex items-center gap-1.5 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={editingDecision.testKeyReady}
+                    onChange={(e) => setEditingDecision({ ...editingDecision, testKeyReady: e.target.checked })}
+                  />
+                  隔离测试 Key 已就绪（禁止在此填写明文 Key）
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                  <input
+                    type="checkbox"
+                    checked={editingDecision.syncLiveRateOverride}
+                    onChange={(e) =>
+                      setEditingDecision({ ...editingDecision, syncLiveRateOverride: e.target.checked })
+                    }
+                  />
+                  同步将实付汇率写入全站 L-A 实时汇率覆盖表
+                </label>
+              </div>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold">验收 / 排雷备注（严禁填入密码或 sk- 密钥）</span>
+                <textarea
+                  rows={3}
+                  value={editingDecision.adminNote}
+                  onChange={(e) => setEditingDecision({ ...editingDecision, adminNote: e.target.value })}
+                  placeholder="记录登录后实测结论、分辨率/流式表现、下架或隐藏表达式排雷原因..."
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 dark:border-slate-800">
+              {!editingDecision.isNewManual ? (
+                <button
+                  type="button"
+                  onClick={() => resetDecisionMut.mutate(editingDecision.domain)}
+                  disabled={resetDecisionMut.isPending}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复 SOP 原始基线
+                </button>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingDecision(null)}
+                  className="rounded-lg border px-4 py-2 text-xs"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={!editingDecision.domain.trim() || decisionMut.isPending}
+                  onClick={() => decisionMut.mutate(editingDecision)}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+                >
+                  {decisionMut.isPending ? "保存中..." : "保存维护记录"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL 2: PROJECT CREATE / EDIT ================= */}
+      {editingProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b pb-3 dark:border-slate-800">
+              <h3 className="text-base font-bold">
+                {editingProject.isNew ? "新建模型企业采购立项（支持全网 19,000+ 型号实时扫描）" : `维护立项参数 · ${editingProject.title}`}
+              </h3>
+              <button type="button" onClick={() => setEditingProject(null)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {editingProject.isNew && (
+              <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs dark:border-indigo-900 dark:bg-indigo-950/30">
+                <div className="font-bold text-indigo-900 dark:text-indigo-200">
+                  1. 从比价网全站型号库检索并自动填入（或直接填新型号如 gpt-6.3-astra）
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <input
+                    value={modelPickQ}
+                    onChange={(e) => setModelPickQ(e.target.value)}
+                    placeholder="搜索 19,251 个型号，如 glm-5.4 / ds-v3.2 / deepseek / wan..."
+                    className="min-w-[240px] flex-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 dark:border-indigo-800 dark:bg-slate-900"
+                  />
+                  <label className="inline-flex items-center gap-1.5 font-medium text-indigo-800 dark:text-indigo-200">
+                    <input
+                      type="checkbox"
+                      checked={liveSweepNew}
+                      onChange={(e) => setLiveSweepNew(e.target.checked)}
+                    />
+                    同时实时探扫头部大站最新报价
+                  </label>
+                </div>
+                {modelPickHits.length > 0 && (
+                  <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                    {modelPickHits.slice(0, 18).map((m) => (
+                      <button
+                        key={m.slug}
+                        type="button"
+                        onClick={() => {
+                          const guessCat: ProcurementCategory =
+                            /image|seedream|banana|flux|midjourney|mj_|z-image/i.test(m.slug)
+                              ? "image"
+                              : /video|seedance|veo|sora|vidu|kling|hailuo|minimax-h|suno/i.test(m.slug)
+                                ? "video"
+                                : "text";
+                          setEditingProject({
+                            ...editingProject,
+                            id: m.slug,
+                            modelSlug: m.slug,
+                            title: `${m.displayName}（全网 ${m.stationCount} 站企业进货）`,
+                            category: guessCat,
+                            unitLabel: guessCat === "text" ? "元/M token" : guessCat === "image" ? "元/张" : "元/次",
+                            officialCallCny: "",
+                            maxCallCny: guessCat === "text" ? "5" : "2",
+                            monthlyVolume: guessCat === "text" ? "150" : "10000",
+                            agentiedStatus: `全网 ${m.stationCount} 站有报价 (${m.family})`,
+                          });
+                        }}
+                        className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium hover:bg-indigo-100 dark:border-indigo-800 dark:bg-slate-900"
+                      >
+                        <span className="font-mono font-bold">{m.slug}</span>{" "}
+                        <span className="text-slate-500">({m.stationCount}站)</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              <label className="space-y-1">
+                <span className="font-semibold">立项 ID (英文标识) *</span>
+                <input
+                  disabled={!editingProject.isNew}
+                  value={editingProject.id}
+                  onChange={(e) => setEditingProject({ ...editingProject, id: e.target.value })}
+                  placeholder="如 kling-v2.6 或 deepseek-v4"
+                  className="w-full rounded-lg border px-3 py-2 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">比价网快照模型 Slug *</span>
+                <input
+                  value={editingProject.modelSlug}
+                  onChange={(e) =>
+                    setEditingProject({
+                      ...editingProject,
+                      modelSlug: e.target.value,
+                      id: editingProject.isNew && !editingProject.id ? e.target.value : editingProject.id,
+                    })
+                  }
+                  placeholder="自动关联 market-<slug>.json"
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold">立项标题 *</span>
+                <input
+                  value={editingProject.title}
+                  onChange={(e) => setEditingProject({ ...editingProject, title: e.target.value })}
+                  placeholder="如 Seedream 5.5 标准版主力生图采购"
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">模型品类</span>
+                <select
+                  value={editingProject.category}
+                  onChange={(e) => {
+                    const cat = e.target.value as ProcurementCategory;
+                    setEditingProject({
+                      ...editingProject,
+                      category: cat,
+                      unitLabel: cat === "text" ? "元/M token" : cat === "image" ? "元/张" : "元/次",
+                    });
+                  }}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="image">顶级图片 (image)</option>
+                  <option value="video">顶级视频 (video)</option>
+                  <option value="text">旗舰文本 (text)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">计价单位说明</span>
+                <input
+                  value={editingProject.unitLabel}
+                  onChange={(e) => setEditingProject({ ...editingProject, unitLabel: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">官方/现网基准按次单价 (¥)</span>
+                <input
+                  type="number"
+                  step="0.001"
+                  value={editingProject.officialCallCny}
+                  onChange={(e) => setEditingProject({ ...editingProject, officialCallCny: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">进货最高限价上限 (¥)</span>
+                <input
+                  type="number"
+                  step="0.001"
+                  value={editingProject.maxCallCny}
+                  onChange={(e) => setEditingProject({ ...editingProject, maxCallCny: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">预计月采购量</span>
+                <input
+                  type="number"
+                  value={editingProject.monthlyVolume}
+                  onChange={(e) => setEditingProject({ ...editingProject, monthlyVolume: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">本站零售定价说明</span>
+                <input
+                  value={editingProject.retailPriceNote}
+                  onChange={(e) => setEditingProject({ ...editingProject, retailPriceNote: e.target.value })}
+                  placeholder="如 本站售价 ¥0.15/张"
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold">现网渠道状态 / 缺口说明</span>
+                <input
+                  value={editingProject.agentiedStatus}
+                  onChange={(e) => setEditingProject({ ...editingProject, agentiedStatus: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold">立项补充备注</span>
+                <textarea
+                  rows={2}
+                  value={editingProject.notes}
+                  onChange={(e) => setEditingProject({ ...editingProject, notes: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between border-t pt-3 dark:border-slate-800">
+              {!editingProject.isNew ? (
+                <button
+                  type="button"
+                  onClick={() => deleteProjectMut.mutate(editingProject.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-700 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  移除立项
+                </button>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProject(null)}
+                  className="rounded-lg border px-4 py-2 text-xs"
+                >
+                  取消
+                </button>
+                {editingProject.isNew && (
+                  <button
+                    type="button"
+                    disabled={
+                      !editingProject.id.trim() ||
+                      !editingProject.modelSlug.trim() ||
+                      !editingProject.title.trim() ||
+                      creatingDynamic
+                    }
+                    onClick={async () => {
+                      setCreatingDynamic(true);
+                      try {
+                        const res = await createDynamicModelProcurement(secret, {
+                          slug: editingProject.modelSlug.trim(),
+                          title: editingProject.title.trim(),
+                          category: editingProject.category,
+                          officialCallCny: editingProject.officialCallCny ? Number(editingProject.officialCallCny) : null,
+                          maxCallCny: editingProject.maxCallCny ? Number(editingProject.maxCallCny) : null,
+                          monthlyVolume: Math.max(1, Number(editingProject.monthlyVolume) || 10000),
+                          liveSweep: liveSweepNew,
+                        });
+                        await upsertAdminProcurementProject(secret, res.projectId, {
+                          modelSlug: editingProject.modelSlug.trim(),
+                          title: editingProject.title.trim(),
+                          category: editingProject.category,
+                          unitLabel: editingProject.unitLabel.trim(),
+                          officialCallCny: editingProject.officialCallCny ? Number(editingProject.officialCallCny) : null,
+                          maxCallCny: editingProject.maxCallCny ? Number(editingProject.maxCallCny) : null,
+                          monthlyVolume: Math.max(1, Number(editingProject.monthlyVolume) || 10000),
+                          agentiedStatus:
+                            editingProject.agentiedStatus.trim() ||
+                            `全网 ${res.activeStationsCount} 站有报价 · SOP 入围 ${res.shortlistedCount} 站`,
+                          retailPriceNote: editingProject.retailPriceNote.trim(),
+                          notes: editingProject.notes.trim(),
+                          runId: res.runId,
+                          activeStationsCount: res.activeStationsCount,
+                          seedRows: res.seedRows,
+                        });
+                        setToast({
+                          kind: "ok",
+                          text: `已扫描全网并生成「${editingProject.title}」SOP 立项（发现 ${res.activeStationsCount} 站 · 入围 ${res.shortlistedCount} 站）`,
+                        });
+                        setSelectedProjectId(res.projectId);
+                        setEditingProject(null);
+                        invalidate();
+                      } catch (e: unknown) {
+                        setToast({
+                          kind: "err",
+                          text: e instanceof Error ? e.message : "全网扫描立项失败（请确认 8791 桥接已运行）",
+                        });
+                      } finally {
+                        setCreatingDynamic(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {creatingDynamic ? "正在全网扫描跑 SOP..." : "一键全网扫描 + 跑 SOP 立项"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    !editingProject.id.trim() ||
+                    !editingProject.modelSlug.trim() ||
+                    !editingProject.title.trim() ||
+                    projectMut.isPending
+                  }
+                  onClick={() => projectMut.mutate(editingProject)}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+                >
+                  {projectMut.isPending ? "保存中..." : "仅保存配置"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {showAssistedQueueModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b pb-3 dark:border-slate-800">
+              <h3 className="flex items-center gap-2 text-base font-bold">
+                <Sparkles className="h-4 w-4 text-amber-500" />
+                半自动合作开户工作台（我准备填表建 Key 存库 · 你只管点验证提交）
+              </h3>
+              <button type="button" onClick={() => setShowAssistedQueueModal(false)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                <b>接力分工：</b>我会在同一浏览器窗口依次打开所选站点的注册页并填好「用户名 + 邮箱别名 + 强密码」；你只需<b>勾一下 Turnstile / 填下邮箱验证码并点注册</b>（若已有账号点浮窗「改用登录页」）。只要登录成功，我立刻自动抓取 Cookie、创建探测 Key 并切到下一家！
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["project", "当前项目未登录"],
+                      ["turnstile", "全库 Turnstile 待点站 (50)"],
+                      ["email", "全库仅邮箱验证站 (128)"],
+                    ] as const
+                  ).map(([scopeKey, label]) => (
+                    <button
+                      key={scopeKey}
+                      type="button"
+                      onClick={async () => {
+                        setAssistedScope(scopeKey);
+                        setAssistedLoading(true);
+                        try {
+                          const projUnlogged = (data?.rows ?? []).filter((r) => !r.loggedIn).slice(0, 40).map((r) => r.domain);
+                          const res = await fetchAssistedOnboardingQueue(secret, {
+                            domains: scopeKey === "project" && projUnlogged.length > 0 ? projUnlogged : undefined,
+                            email: assistedEmail,
+                          });
+                          const filtered = res.items.filter((it) => {
+                            if (scopeKey === "turnstile") return it.category.startsWith("TURNSTILE");
+                            if (scopeKey === "email") return it.category === "EMAIL_ONLY";
+                            return !it.loggedIn;
+                          });
+                          setAssistedItems(filtered);
+                          const sel: Record<string, boolean> = {};
+                          filtered.slice(0, 12).forEach((it) => {
+                            sel[it.domain] = true;
+                          });
+                          setAssistedSelected(sel);
+                          setAssistedStatus(res.queueState);
+                        } finally {
+                          setAssistedLoading(false);
+                        }
+                      }}
+                      className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                        assistedScope === scopeKey
+                          ? "bg-amber-500 text-white"
+                          : "border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="flex items-center gap-2">
+                  <span>接收别名邮箱：</span>
+                  <input
+                    value={assistedEmail}
+                    onChange={(e) => setAssistedEmail(e.target.value)}
+                    className="w-48 rounded-lg border px-2.5 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={assistedOpenGmail}
+                  onChange={(e) => setAssistedOpenGmail(e.target.checked)}
+                />
+                <span>同窗口左侧顺便打开 Gmail 收件箱标签页（方便需邮箱验证的站点直接复制验证码）</span>
+              </label>
+
+              {assistedStatus?.running && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-800 dark:bg-indigo-950/40">
+                  <div className="flex items-center justify-between font-semibold text-indigo-800 dark:text-indigo-200">
+                    <span>
+                      队列进行中：第 {(assistedStatus.activeIndex ?? 0) + 1} / {assistedStatus.total ?? 0} 站 ·{" "}
+                      <span className="font-mono">{assistedStatus.currentDomain || "-"}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetchAssistedOnboardingQueue(secret, { email: assistedEmail });
+                        setAssistedStatus(res.queueState);
+                        if ((res.queueState.savedCount ?? 0) > 0) invalidate();
+                      }}
+                      className="rounded border border-indigo-300 px-2 py-0.5 text-[11px]"
+                    >
+                      刷新进度 (已入库 {assistedStatus.savedCount ?? 0})
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50 dark:bg-slate-800">
+                    <tr>
+                      <th className="p-2">选</th>
+                      <th className="p-2">站点域名</th>
+                      <th className="p-2">类型</th>
+                      <th className="p-2">已准备账号 / 邮箱 / 密码（自动预填）</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assistedItems.map((it) => (
+                      <tr key={it.domain} className="border-t dark:border-slate-800">
+                        <td className="p-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(assistedSelected[it.domain])}
+                            onChange={(e) =>
+                              setAssistedSelected({ ...assistedSelected, [it.domain]: e.target.checked })
+                            }
+                          />
+                        </td>
+                        <td className="p-2 font-mono font-semibold">{it.domain}</td>
+                        <td className="p-2">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
+                            {it.category === "TURNSTILE_ONLY"
+                              ? "人机验证"
+                              : it.category === "TURNSTILE_PLUS_EMAIL"
+                                ? "人机+邮箱"
+                                : it.category === "EMAIL_ONLY"
+                                  ? "邮箱验证"
+                                  : it.category}
+                          </span>
+                        </td>
+                        <td className="p-2 font-mono text-[10.5px] text-slate-600 dark:text-slate-300">
+                          {it.prepared.username} · {it.prepared.email} · {it.prepared.password}
+                        </td>
+                      </tr>
+                    ))}
+                    {!assistedLoading && assistedItems.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="p-6 text-center text-slate-400">
+                          当前筛选下暂无未登录站点
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-between border-t pt-3 dark:border-slate-800">
+                <span className="text-slate-500">
+                  已选中 <b>{Object.values(assistedSelected).filter(Boolean).length}</b> 家站（单轮最多 50 家）
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAssistedQueueModal(false)}
+                    className="rounded-lg border px-4 py-2"
+                  >
+                    关闭
+                  </button>
+                  <button
+                    type="button"
+                    disabled={assistedLoading || Object.values(assistedSelected).filter(Boolean).length === 0}
+                    onClick={async () => {
+                      const picked = assistedItems.filter((it) => assistedSelected[it.domain]).map((it) => it.domain);
+                      try {
+                        const res = await startAssistedOnboardingQueue(secret, {
+                          domains: picked,
+                          customEmail: assistedEmail.trim() || undefined,
+                          openGmail: assistedOpenGmail,
+                        });
+                        setAssistedStatus(res.queueState);
+                        setToast({ kind: "ok", text: res.message });
+                      } catch (e: unknown) {
+                        setToast({
+                          kind: "err",
+                          text: e instanceof Error ? e.message : "启动半自动队列失败",
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 font-semibold text-white hover:bg-amber-600 disabled:opacity-40"
+                  >
+                    <MonitorUp className="h-3.5 w-3.5" />
+                    启动半自动合作开户窗口
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {showImportAccountsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b pb-3 dark:border-slate-800">
+              <h3 className="flex items-center gap-2 text-base font-bold">
+                <KeyRound className="h-4 w-4 text-emerald-600" />
+                批量导入 / 自动试登已有供应商账号
+              </h3>
+              <button type="button" onClick={() => setShowImportAccountsModal(false)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                如果你在各个独立中转站<b>已经注册好账号</b>，在这里贴一次或填常用账密，后台会自动并行登录、拉取并创建测试令牌、同步标注为「已登录 ✓」（不会触碰任何 Turnstile 验证码）。
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-semibold">方式一：按行贴入「域名 用户名/邮箱 密码」（支持空格、逗号或制表符分隔）</span>
+                <textarea
+                  rows={5}
+                  value={importLinesText}
+                  onChange={(e) => setImportLinesText(e.target.value)}
+                  placeholder={"example1.com myuser1 mypass123\nexample2.top ops@example.com mypass456"}
+                  className="w-full rounded-lg border px-3 py-2 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-2">
+                <div className="font-semibold sm:col-span-2">
+                  方式二：常用账号批量试登（自动在当前项目未登录候选中尝试你常用的那套账号/密码）
+                </div>
+                <label className="space-y-1">
+                  <span>常用用户名 / 邮箱</span>
+                  <input
+                    value={commonAccUser}
+                    onChange={(e) => setCommonAccUser(e.target.value)}
+                    placeholder="如 ops@example.com 或常用用户名"
+                    className="w-full rounded-lg border px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span>常用密码</span>
+                  <input
+                    type="password"
+                    value={commonAccPass}
+                    onChange={(e) => setCommonAccPass(e.target.value)}
+                    placeholder="常用测试密码"
+                    className="w-full rounded-lg border px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </label>
+              </div>
+
+              {importAccResults && (
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
+                  {importAccResults.map((item) => (
+                    <div key={item.domain} className="flex items-center justify-between text-[11px]">
+                      <span className="font-mono font-semibold">{item.domain}</span>
+                      <span
+                        className={
+                          item.status === "logged_in"
+                            ? "font-semibold text-emerald-600"
+                            : item.status === "captcha_required"
+                              ? "text-amber-600"
+                              : "text-slate-500"
+                        }
+                      >
+                        {item.status === "logged_in"
+                          ? `✓ 已登录入库 (${item.detail || ""})`
+                          : item.status === "captcha_required"
+                            ? "⚠ 登录接口需 Turnstile 验证（请点该行开窗登录）"
+                            : `${item.status}${item.detail ? ` (${item.detail})` : ""}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 border-t pt-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowImportAccountsModal(false)}
+                  className="rounded-lg border px-4 py-2"
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  disabled={importingAccs || (!importLinesText.trim() && !(commonAccUser.trim() && commonAccPass.trim()))}
+                  onClick={async () => {
+                    setImportingAccs(true);
+                    setImportAccResults(null);
+                    try {
+                      const targetDomains =
+                        commonAccUser.trim() && commonAccPass.trim()
+                          ? (data?.rows ?? []).filter((r) => !r.loggedIn).slice(0, 60).map((r) => r.domain)
+                          : undefined;
+                      const res = await importExistingProcurementAccounts(secret, {
+                        linesText: importLinesText.trim() || undefined,
+                        commonUsername: commonAccUser.trim() || undefined,
+                        commonPassword: commonAccPass.trim() || undefined,
+                        targetDomains,
+                      });
+                      setImportAccResults(res.results);
+                      setToast({
+                        kind: res.loggedInCount > 0 ? "ok" : "err",
+                        text: `共尝试 ${res.attempted} 家站，成功自动登录入库 ${res.loggedInCount} 家。`,
+                      });
+                      if (res.loggedInCount > 0) invalidate();
+                    } catch (e: unknown) {
+                      setToast({
+                        kind: "err",
+                        text: e instanceof Error ? e.message : "导入尝试失败（请确认 8791 本地桥接运行中）",
+                      });
+                    } finally {
+                      setImportingAccs(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  {importingAccs ? "正在并行登录校验..." : "立即批量自动登录并入库"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {inspectingRow && activeProject && (
+        <ProcurementLiveConsoleModal
+          secret={secret}
+          project={activeProject}
+          candidate={inspectingRow}
+          onClose={() => setInspectingRow(null)}
+          onApplyVerifiedToDecision={(v) => {
+            upsertAdminProcurementDecision(secret, activeProject.id, v.domain, {
+              stage: v.modelMissing ? "trap_rejected" : "stage25_verified",
+              kindOverride: v.kind,
+              groupOverride: v.group,
+              rawModelOverride: v.rawModel,
+              verifiedUnitCny: v.unitCny,
+              verifiedOutputCny: v.outputCny,
+              verifiedRateCny: v.rateCny,
+              testKeyReady: v.testKeyReady,
+              testKeyGroup: v.testKeyGroup,
+              adminNote: v.modelMissing
+                ? `登录态实拉核实后台无该型号 (汇率 ¥${v.rateCny}=$1)`
+                : `登录态实拉核实：${v.rawModel} (${v.group}) 单价 ¥${v.unitCny ?? "?"}，汇率 ¥${v.rateCny}=$1`,
+            })
+              .then(() => {
+                setToast({
+                  kind: "ok",
+                  text: `已将 ${v.domain} 的登录实核数据回填至采购台`,
+                });
+                setInspectingRow(null);
+                invalidate();
+              })
+              .catch((e: unknown) => {
+                setToast({
+                  kind: "err",
+                  text: e instanceof Error ? e.message : "回填保存失败",
+                });
+              });
+          }}
+        />
+      )}
+    </div>
+  );
+}

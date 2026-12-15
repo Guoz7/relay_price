@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { ChevronDown, Cloud, KeyRound, Lock, LogIn, Sparkles, User } from "lucide-react";
+import { ChevronDown, Cloud, Database, KeyRound, Lock, LogIn, ShoppingCart, Sparkles, User } from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
 
 /**
@@ -113,6 +113,29 @@ export function AccountMenu() {
             <Sparkles className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
             <span className="min-w-0 flex-1 font-medium">实测广场</span>
           </Link>
+
+          {authUser?.isAdmin && (
+            <>
+              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              <div className="px-2.5 pt-1 pb-0.5 text-[10.5px] font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+                管理员专属工作台
+              </div>
+              <Link href="/admin?tab=procurement" role="menuitem" className={itemCls} onClick={() => setOpen(false)}>
+                <ShoppingCart className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">企业进货采购台</span>
+                  <span className="block text-[11px] text-slate-400">单模型寻源与主备控制台</span>
+                </span>
+              </Link>
+              <Link href="/admin" role="menuitem" className={itemCls} onClick={() => setOpen(false)}>
+                <Database className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">数据治理后台</span>
+                  <span className="block text-[11px] text-slate-400">全库站点、汇率队列与广告位</span>
+                </span>
+              </Link>
+            </>
+          )}
 
           <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
 

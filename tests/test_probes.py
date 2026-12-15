@@ -198,7 +198,7 @@ class ProbeTests(unittest.TestCase):
                 rows.append(json.dumps({"ts": ts, "domain": dom, "canonical": "claude-sonnet-5-5", "mode": mode, "ok": True, **kw}))
 
             for i in range(20):
-                add("honest.api", "2026-11-25T10:00:00+00:00", "check", ttft_ms=900)
+                add("honest.api", "2026-11-25T10:00:00+00:00", "check", ttft_ms=900, billing_drift_pct=1.0)
                 add("swap.api", "2026-11-22T10:00:00+00:00", "check", ttft_ms=200)
             for i in range(6):
                 add("honest.api", "2026-11-26T20:00:00+00:00", "auth", auth_pass=True, tamper_accepted=False)

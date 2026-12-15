@@ -30,6 +30,7 @@ import copy
 import os
 import gzip
 import json
+import math
 import random
 import re
 import statistics
@@ -954,7 +955,8 @@ def _summarize_bucket(rows: list[dict[str, Any]], window_days: int, now: datetim
     tpots = sorted(float(r["tpot_ms"]) for r in rows if isinstance(r.get("tpot_ms"), (int, float)))
     tools = [bool(r.get("tool_call_ok")) for r in rows if r.get("mode") == "tool" and r.get("ok")]
     caches = [bool(r.get("cache_hit")) for r in rows if r.get("mode") == "cache" and r.get("ok")]
-    drifts = [float(r["billing_drift_pct"]) for r in rows if isinstance(r.get("billing_drift_pct"), (int, float))]
+    drifts = [float(r["billing_drift_pct"]) for r in rows if type(r.get("billing_drift_pct")) in (int, float)
+              and math.isfinite(r["billing_drift_pct"])]
 
     by_day: dict[str, list[bool]] = defaultdict(list)
     for r in rows:
@@ -998,7 +1000,7 @@ def _summarize_bucket(rows: list[dict[str, Any]], window_days: int, now: datetim
     passed = (
         total >= STAGE2_MIN_SAMPLES
         and sr >= STAGE2_MIN_SUCCESS
-        and (med_drift is None or abs(med_drift) <= STAGE2_MAX_DRIFT_PCT)
+        and med_drift is not None and abs(med_drift) <= STAGE2_MAX_DRIFT_PCT
         and fidelity_ok
     )
     return {
@@ -1031,8 +1033,8 @@ def aggregate_runs(runs_dir: Path | None = None, out_path: Path | None = None, w
     now = now or datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=window_days)).isoformat()
     by_station: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    by_route: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-
+    by_route = defaultdict(lambda: defaultdict(list))
+    by_group = defaultdict(lambda: defaultdict(list))
     if rdir.exists():
         for f in sorted(rdir.glob("*.jsonl")):
             for line in f.read_text(encoding="utf-8").splitlines():
@@ -1051,15 +1053,25 @@ def aggregate_runs(runs_dir: Path | None = None, out_path: Path | None = None, w
                     continue
                 by_station[dom].append(rec)
                 if canon:
-                    by_route[(dom, canon)].append(rec)
+                    by_route[dom][canon].append(rec)
+                    by_group[dom][str(rec.get("group") or "").strip(), canon].append(rec)
 
     stations_out: dict[str, Any] = {}
     for dom, rows in sorted(by_station.items()):
         s_sum = _summarize_bucket(rows, window_days, now)
         routes_out = {}
-        for (d, canon), r_rows in sorted(by_route.items()):
-            if d == dom:
-                routes_out[canon] = _summarize_bucket(r_rows, window_days, now)
+        for canon, r_rows in sorted(by_route[dom].items()):
+            routes_out[canon] = _summarize_bucket(r_rows, window_days, now)
+        # Keep legacy model totals, but never certify a mixture of different routes.
+        grouped: dict[str, dict[str, Any]] = {}
+        for (group, model), bucket in sorted(by_group[dom].items()):
+            grouped.setdefault(group, {})[model] = _summarize_bucket(bucket, window_days, now)
+        for model, summary in routes_out.items():
+            if sum(model in models for models in grouped.values()) > 1:
+                summary["passed_stage2"] = False
+        if len(by_group[dom]) != 1 or sum(map(len, by_group[dom].values())) != len(rows):
+            s_sum["passed_stage2"] = False
+        s_sum["group_routes"] = grouped
         s_sum["routes"] = routes_out
         stations_out[dom] = s_sum
 

@@ -15,6 +15,8 @@ import gzip
 import hashlib
 import json
 import math
+import os
+import re
 import sqlite3
 import statistics
 import sys
@@ -32,6 +34,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import build as B  # noqa: E402
+from collect_postlogin_telemetry import shard_id  # noqa: E402
 import consumer as CM  # noqa: E402
 import contacts as CT  # noqa: E402
 import model_benchmarks as MB  # noqa: E402
@@ -852,8 +855,203 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
     }
 
 
+# Tuple order is the wire contract with routes/ingest.ts. Evidence never enters pricing/scoring.
+_OBSERVATIONS = {
+    "station_postlogin_l1": ("domain auth_state source_type concurrency usd_to_cny_rate balance_visible "
+                             "logged_in_groups_json shard_id observed_at", 1),
+    "channel_monitors": ("domain channel_name primary_model scope availability_24h availability_7d "
+                         "primary_latency_ms ping_latency_ms timeline_json observed_at uptime status cache_rate", 2),
+    "spot_verifications": ("domain group_name model_slug source_kind observed_at tier iq_score "
+                           "authenticity_score reasoning_tokens ttft_ms ok passed", 5),
+    "procurement_ledger": ("run_id domain model_slug group_name stage tier samples_20plus_ok "
+                           "receipt_tri_match_ok effective_cny_rate status updated_at", 4),
+}
+_SECRET = re.compile(r"(?i)sk-|bearer\s+|access[_-]?token|refresh[_-]?token|(?:api[_-]key|\bapikey\b)|password|cookie|@|"
+                     r"\btoken\b\s*[:=]|eyJ[\w-]+\.[\w-]+\.|[a-z0-9_-]{48,}")
+_POINT_FIELDS = {"status", "ts", "time", "timestamp", "checked_at", "latency_ms", "ping_latency_ms",
+                 "availability", "availability_7d", "availability_24h", "primary_latency_ms",
+                 "primary_ping_latency_ms", "error_rate", "cache_rate", "uptime", "samples"}
+
+
+def _public_json(value):
+    raw = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if _SECRET.search(raw) or re.search(r'(?i)"(?:token|secret|authorization|session|email)"\s*:', raw):
+        raise ValueError("unsafe observation blocked")
+    return raw
+
+
+def _label(value, default=""):
+    if value is None:
+        return default
+    if type(value) not in (str, int, float, bool) or len(str(value)) > 160 or _SECRET.search(str(value)):
+        raise ValueError("invalid observation label")
+    return str(value).strip() or default
+
+
+def _stamp(value):
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        raise ValueError("observation requires timezone")
+    return dt.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _flag(value):
+    return int(value) if isinstance(value, (bool, int)) and value in (0, 1) else None
+
+
+def _metric(row, *keys):
+    return next((row[k] for k in keys if _fin(row.get(k))), None)
+
+
+def _records(doc, name):
+    if isinstance(doc, list):
+        return doc
+    rows = doc.get(name, doc.get("rows", doc.get("results", doc.get("stations"))))
+    if isinstance(rows, dict):
+        return [dict(row, domain=d) for d, row in rows.items()]
+    if isinstance(rows, list):
+        return rows
+    if "domain" in doc:
+        return [doc]
+    raise ValueError("invalid observation document")
+
+
+def _domain(row):
+    domain = _label(row.get("domain")).lower()
+    if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}", domain):
+        raise ValueError("invalid observation domain")
+    return domain
+
+
+def _l1_rows(row, shard, observed):
+    dom = _domain(row)
+    if row.get("source_type", "site_self_monitor") != "site_self_monitor" or row.get("tier", "L1") != "L1":
+        raise ValueError("unexpected L1 source")
+    groups = row.get("logged_in_groups") or row.get("allowed_groups") or []
+    if not isinstance(groups, list):
+        raise ValueError("invalid group list")
+    names = [_label(g.get("group_name") or g.get("name") if isinstance(g, dict) else g) for g in groups]
+    l1 = (dom, _label(row.get("auth_state") or row.get("session_state"), "unknown"), "site_self_monitor",
+          _metric(row, "concurrency"), _metric(row, "usd_to_cny_rate"), _flag(row.get("balance_visible")),
+          _public_json([g for g in names if g]), _label(row.get("shard_id", shard), None), observed)
+    monitors = []
+    seen_ch: set[str] = set()
+    for idx, m in enumerate(row.get("channel_monitors") or []):
+        raw_name = (m.get("name") or m.get("channel_name") or m.get("group_name")
+                    or m.get("group") or m.get("primary_model") or m.get("model") or f"channel#{idx + 1}")
+        name = _label(raw_name)
+        if not name:
+            name = f"channel#{idx + 1}"
+        if name in seen_ch:
+            name = _label(f"{name}#{idx + 1}")
+        seen_ch.add(name)
+        points = []
+        for event in (m.get("timeline") or [])[-168:]:
+            if _fin(event):
+                points.append(event)
+            elif isinstance(event, dict):
+                points.append({k: v for k, v in event.items() if k in _POINT_FIELDS
+                               and (_fin(v) or (k in {"status", "ts", "time", "timestamp", "checked_at"}
+                                                and isinstance(v, str) and len(v) <= 64))})
+        monitors.append((dom, name, _label(m.get("primary_model") or m.get("model"), None),
+                         _label(m.get("scope"), "channel"), _metric(m, "availability_24h"),
+                         _metric(m, "availability_7d"), _metric(m, "primary_latency_ms"),
+                         _metric(m, "ping_latency_ms", "primary_ping_latency_ms"), _public_json(points),
+                         observed, _metric(m, "uptime"), _label(m.get("status"), None), _metric(m, "cache_rate")))
+    return l1, monitors
+
+
+def build_observations(data_dir: Path | None = None) -> dict[str, list]:
+    """Read only public projections. Prefer the latest complete per-domain snapshot."""
+    data_dir = data_dir or DATA
+    tables = {name: [] for name in _OBSERVATIONS}
+    latest = {}
+    paths = [data_dir / "postlogin-l1.json"]
+    for directory in ("postlogin-l1-shards", "l1-shards"):
+        paths.extend(sorted((data_dir / directory).glob("*.json")))
+    for path in paths:
+        if not path.is_file() or path.name.endswith(".index.json") or path.name == "index.json":
+            continue
+        doc = json.loads(path.read_bytes())
+        _public_json(doc)
+        shard = doc.get("shard_id", path.stem if path.parent != data_dir else None)
+        for row in _records(doc, "stations"):
+            dom = _domain(row)
+            observed = _stamp(row.get("observed_at") or doc.get("generated_at"))
+            if dom not in latest or observed >= latest[dom][0][-1]:
+                latest[dom] = _l1_rows(row, shard if shard is not None else shard_id(dom), observed)
+    for l1, monitors in latest.values():
+        tables["station_postlogin_l1"].append(l1)
+        tables["channel_monitors"].extend(monitors)
+
+    for name, env, filename in (("spot_verifications", "RELAY_SPOT_FILES", "spot-verifications.json"),
+                                ("procurement_ledger", "RELAY_PROCUREMENT_FILES", "procurement-ledger.json")):
+        files = [Path(p) for p in os.environ.get(env, "").split(os.pathsep) if p]
+        if (data_dir / filename).is_file():
+            files.insert(0, data_dir / filename)
+        if name == "procurement_ledger":
+            # Pick up only purpose-built public exports. Never walk vaults or raw receipts.
+            files.extend(sorted((data_dir / "procurement-ledger").glob("*.json")))
+        for path in files:
+            doc = json.loads(path.read_bytes())
+            _public_json(doc)
+            header = doc if isinstance(doc, dict) else {}
+            for r in _records(doc, name):
+                dom = _domain(r)
+                group = _label(r.get("group_name") or r.get("group"))
+                model = _label(r.get("model_slug") or r.get("model") or header.get("model_slug") or header.get("model"))
+                when = (r.get("updated_at") or r.get("observed_at") or r.get("verified_at")
+                        or r.get("probed_at") or header.get("generated_at") or header.get("updated_at"))
+                if name == "spot_verifications":
+                    # Legacy offline spot lists omit time. Unknown sorts last and is never stamped "now".
+                    stamp = _stamp(when) if when else ""
+                    pelican = "svg_elements" in r or "svg_chars" in r or path.name == "pelican-results.json"
+                    kind = ("stream" if "stream_attempts" in r else "pelican" if pelican
+                            else "l2_iq" if "iq" in r or "iq_score" in r else "self_probe")
+                    ok = _flag(r.get("ok"))
+                    if ok is None and _fin(r.get("stream_attempts")) and r["stream_attempts"] > 0 and _fin(r.get("stream_ok")):
+                        ok = int(r["stream_ok"] == r["stream_attempts"])
+                    passed = _flag(r.get("passed", {"pass": True, "fail": False}.get(r.get("level"))))
+                    tables[name].append((dom, group, model, _label(r.get("source_kind") or r.get("kind"), kind),
+                                         stamp, "L3", _metric(r, "iq_score", "iq"),
+                                         _metric(r, "authenticity_score", "auth_score", "auth"),
+                                         _metric(r, "reasoning_tokens", "rt"), _metric(r, "ttft_ms", "ttft_p50_ms"),
+                                         ok, passed))
+                else:
+                    stamp = _stamp(when)
+                    run = _label(r.get("run_id") or header.get("run_id"))
+                    samples, match = (_flag(r.get(k)) or 0 for k in ("samples_20plus_ok", "receipt_tri_match_ok"))
+                    tier = _label(r.get("tier"), "L0")
+                    if not model or not run or tier not in ("L0", "L1", "L2", "L3", "L4") or (
+                            tier == "L4" and not (samples and match)):
+                        raise ValueError("invalid procurement evidence")
+                    tables[name].append((run, dom, model, group, _label(r.get("stage"), "unknown"), tier,
+                                         samples, match, _metric(r, "effective_cny_rate"),
+                                         _label(r.get("status"), "unknown"), stamp))
+    return tables
+
+
+def _write_observations(con, tables):
+    changes = {}
+    for name, (columns, key_len) in _OBSERVATIONS.items():
+        cols = columns.split()
+        keys, values = cols[:key_len], cols[key_len:]
+        sql = f"INSERT INTO {name} ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)}) "
+        sql += f"ON CONFLICT ({','.join(keys)}) "
+        if name == "spot_verifications":
+            sql += "DO NOTHING"
+        else:
+            stamp = "updated_at" if name == "procurement_ledger" else "observed_at"
+            sql += "DO UPDATE SET " + ",".join(f"{c}=excluded.{c}" for c in values)
+            sql += f" WHERE excluded.{stamp}>{name}.{stamp}"
+        changes[name] = con.executemany(sql, tables.get(name, [])).rowcount
+    return changes
+
+
 def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     t0 = time.perf_counter()
+    tables = dataset.get("observations", {})
+    _public_json(tables)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(db_path))
     con.execute("PRAGMA journal_mode = WAL;")
@@ -862,6 +1060,12 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     con.execute("PRAGMA cache_size = -512000;")
     for mig in sorted(SCHEMA_SQL_PATH.parent.glob("*.sql")):
         con.executescript(mig.read_text(encoding="utf-8"))
+
+    with con:
+        changes = _write_observations(con, tables)
+    if "stations" not in dataset:
+        con.close()
+        return {"db_path": str(db_path), "db_bytes": db_path.stat().st_size, "observations_written": changes}
 
     # Read existing price_hash map for true delta diffing!
     existing_hashes = dict(con.execute("SELECT domain, price_hash FROM stations").fetchall())
@@ -976,6 +1180,7 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     size_mb = round(db_path.stat().st_size / (1024 * 1024), 2)
     con.close()
     return {
+        "observations_written": changes,
         "db_path": str(db_path),
         "db_size_mb": size_mb,
         "write_sec": round(time.perf_counter() - t0, 2),
@@ -992,6 +1197,32 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _observation_batches(tables):
+    # Publish each domain with its channels in one atomic D1 batch. If a station
+    # alone exceeds the D1 batch limit, fail explicitly before any network writes.
+    monitors = defaultdict(list)
+    for row in tables.get("channel_monitors", []):
+        monitors[row[0]].append(row)
+    profiles, channels = [], []
+    for profile in tables.get("station_postlogin_l1", []):
+        group = monitors.pop(profile[0], [])
+        if len(group) >= 200:
+            raise ValueError("station exceeds the 200-statement observation batch limit")
+        if profiles and len(profiles) + len(channels) + len(group) + 1 > 40:
+            yield {"kind": "postlogin_l1", "rows": profiles, "monitors": channels}
+            profiles, channels = [], []
+        profiles.append(profile)
+        channels.extend(group)
+    if profiles:
+        yield {"kind": "postlogin_l1", "rows": profiles, "monitors": channels}
+    if monitors:
+        raise ValueError("missing L1 profile for channel observations")
+    for kind in ("spot_verifications", "procurement_ledger"):
+        rows = tables.get(kind, [])
+        for i in range(0, len(rows), 40):
+            yield {"kind": kind, "rows": rows[i:i + 40]}
+
+
 def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: int = 20, max_quotes_per_req: int = 750) -> dict[str, Any]:
     """Send delta batches over HTTPS to POST /api/internal/ingest (chunked safely for Cloudflare Workers)."""
     endpoint = url.rstrip("/") + "/api/internal/ingest"
@@ -1002,6 +1233,17 @@ def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: i
         with urllib.request.urlopen(req, timeout=60) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
+    tables = dataset.get("observations", {})
+    _public_json(tables)
+    sent_batches = 0
+    for payload in list(_observation_batches(tables)):
+        reply = _post(payload)
+        if reply.get("ok") is not True:
+            raise RuntimeError("observation ingest rejected")
+        sent_batches += 1
+    if "stations" not in dataset:
+        return {"endpoint": endpoint, "batches_sent": sent_batches}
+
     # 1. Fetch existing hashes from remote so we only push changed quotes!
     hash_req = urllib.request.Request(url.rstrip("/") + "/api/internal/hashes", headers=headers)
     existing_hashes: dict[str, str] = {}
@@ -1011,7 +1253,6 @@ def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: i
     except Exception:
         pass
 
-    sent_batches = 0
     for i in range(0, len(dataset["models"]), 250):
         _post({"kind": "models", "rows": dataset["models"][i : i + 250]})
         sent_batches += 1
@@ -1066,23 +1307,27 @@ def main() -> None:
     ap.add_argument("--secret", type=str, default="", help="Bearer secret for /api/internal/ingest")
     ap.add_argument("--limit-stations", type=int, default=0, help="Optional cap for fast dev seeding (0 = all)")
     ap.add_argument("--verify-delta", action="store_true", help="Run a second sync immediately to verify 0-quote delta diff")
+    ap.add_argument("--telemetry-only", action="store_true",
+                    help="Only sync postlogin-l1, l1-shards, spots and procurement ledger without rebuilding quotes")
     args = ap.parse_args()
 
-    cfg = B.load_json(ROOT / "config.json", None)
-    if not cfg:
-        sys.exit("config.json missing")
-    dataset = build_relational_dataset(cfg, limit_stations=args.limit_stations)
-    summary: dict[str, Any] = {
-        "extract_sec": dataset["elapsed_sec"],
-        "extracted_stations": len(dataset["stations"]),
-        "extracted_models": len(dataset["models"]),
-        "extracted_quotes": dataset["quotes_count"],
-    }
+    tables = build_observations()
+    summary: dict[str, Any] = {"observation_rows": {k: len(v) for k, v in tables.items()}}
+    dataset = {}
+    if not args.telemetry_only:
+        cfg = B.load_json(ROOT / "config.json", None)
+        if not cfg:
+            sys.exit("config.json missing")
+        dataset = build_relational_dataset(cfg, limit_stations=args.limit_stations)
+        summary.update(extract_sec=dataset["elapsed_sec"], extracted_stations=len(dataset["stations"]),
+                       extracted_models=len(dataset["models"]), extracted_quotes=dataset["quotes_count"])
+    dataset["observations"] = tables
     if args.sqlite:
         summary["sqlite"] = sync_to_sqlite(args.sqlite, dataset)
         if args.verify_delta:
             summary["sqlite_delta_check"] = sync_to_sqlite(args.sqlite, dataset)
     if args.remote_url:
+        args.secret = args.secret or os.environ.get("INGEST_SECRET")
         if not args.secret:
             sys.exit("--secret is required with --remote-url")
         summary["remote"] = push_to_remote(args.remote_url, args.secret, dataset)

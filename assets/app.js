@@ -2642,6 +2642,8 @@
             tierEl.textContent = "用户实测点亮";
             tierEl.setAttribute("data-tip", "L3 社区众测点亮：由真实用户带 Key 匿名测速聚合");
           }
+          var windowEl = telGrid.querySelector("[data-tel-window]");
+          if (windowEl && okRate != null) windowEl.textContent = "近 14 日众测";
           var upEl = telGrid.querySelector("[data-tel-up]");
           var upSub = telGrid.querySelector("[data-tel-up-sub]");
           if (upEl && okRate != null) {

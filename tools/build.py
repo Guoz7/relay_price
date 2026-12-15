@@ -20,6 +20,7 @@ import gzip
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
 import statistics
@@ -34,6 +35,7 @@ from urllib.parse import quote
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
+import collect_postlogin_telemetry as postlogin  # noqa: E402
 import calc_page  # noqa: E402
 import charts as CH  # noqa: E402
 import community as CMTY  # noqa: E402
@@ -874,7 +876,7 @@ def build_station_index(
         tp = st.get("topup_price")
         if isinstance(tp, (int, float)):
             entry["tp"] = round(float(tp), 4)
-        entry["tpv"] = 1 if (st.get("verified_topup_cny") or sc.stage == 2) else 0
+        entry["tpv"] = 1 if st.get("verified_topup_cny") is True else 0
         if vr and vr.get("verdict"):
             entry["ver"] = str(vr["verdict"])
             if vr.get("source_name"):
@@ -1595,7 +1597,11 @@ def probe_panel(sc: S.StationScore) -> str:
     if not pr:
         return ""
     bars = []
-    for day, ok_n, tot in pr.get("daily") or []:
+    daily = pr.get("daily") or []
+    if isinstance(daily, dict):
+        daily = [(day, row.get("ok", 0), row.get("total", 0)) for day, row in sorted(daily.items())
+                 if isinstance(row, dict)]
+    for day, ok_n, tot in daily:
         rate = ok_n / tot if tot else 0
         h = max(4, int(rate * 26))
         cls = "bad" if rate < 0.8 else ("warn" if rate < 0.95 else "")
@@ -1869,6 +1875,8 @@ def build(cfg: dict[str, Any]) -> dict[str, Any]:
         ledger = TS.empty_ledger()
     cx = consumer_context(stations, by_station, specs, cfg, changes, ledger=ledger, intel=intel, run_stats=run_stats,
                           stability_map=stability_map, monitored=monitored)
+    cx["display_observations"] = postlogin.display_observations(
+        DATA, [p for p in os.environ.get("RELAY_SPOT_FILES", "").split(os.pathsep) if p])
     _log(f"consumer context ready ({len(ledger['s'])} stations in 30-day ledger)")
 
     def dedupe_per_lane(qs: list[P.Quote]) -> list[P.Quote]:
@@ -2998,7 +3006,8 @@ def consumer_layer1(
         telemetry_html=telemetry_html, goods_html=goods_html,
     )
     aliases = list(st.get("aliases") or [])
-    dash = DB.dashboard(DB.heartbeat_card(ledger_series(cx["ledger"], dom, aliases), dom=dom, probe=sc.probe, verif=verif),
+    display = {**(verif or {}), **cx.get("display_observations", {}).get(dom, {})}
+    dash = DB.dashboard(DB.heartbeat_card(ledger_series(cx["ledger"], dom, aliases), dom=dom, probe=sc.probe, verif=display),
                         DB.price_trend_card(_trend_models(dom, cx, peers, aliases), TS.LABELS.values()))
     bars = DB.price_bars(_bar_rows(dom, cx, peers))
     mine_idx = m.get("mkt_idx")

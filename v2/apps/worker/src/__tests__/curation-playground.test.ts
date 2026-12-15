@@ -383,6 +383,7 @@ describe("Track 1 — Neutral Curation Engine (`evaluateRowCuration` & `/api/v1/
       priceZone: "mainstream",
       minTopupCny: 5,
       fetchedAt: "2026-12-10T04:00:00Z",
+      nowMs: Date.parse("2026-12-10T05:00:00Z"),
       rawModelName: "DeepSeek-V4.1-Flash",
       defaultGroupAvail: 1,
       protocols: ["openai"],

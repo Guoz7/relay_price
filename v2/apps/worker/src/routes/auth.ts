@@ -8,6 +8,7 @@ import {
   verifyTurnstileToken,
 } from "../lib/email-guard.js";
 import { hashClientIp } from "../lib/shield.js";
+import { isAdminUsername } from "../lib/rate-overrides.js";
 import { getUserSubscription, loadPriceShieldPolicy, redeemActivationCode } from "../lib/price-shield.js";
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
@@ -127,7 +128,7 @@ interface KvSessionRecord {
   created_at: string;
 }
 
-function serializeUser(u: UserRecord) {
+function serializeUser(u: UserRecord, env?: Env) {
   return {
     username: u.username,
     displayName: u.display_name,
@@ -135,6 +136,7 @@ function serializeUser(u: UserRecord) {
     vaultVersion: u.vault_version,
     siteCount: u.site_count,
     updatedAt: u.updated_at,
+    isAdmin: isAdminUsername(u.username, env),
   };
 }
 
@@ -469,7 +471,7 @@ authRoutes.post("/auth/register", async (c) => {
     return c.json({
       ok: true,
       token,
-      user: serializeUser(user),
+      user: serializeUser(user, c.env),
       vault: {
         cipher: vaultCipher,
         iv: vaultIv,
@@ -541,7 +543,7 @@ authRoutes.post("/auth/login", async (c) => {
     return c.json({
       ok: true,
       token,
-      user: serializeUser(user),
+      user: serializeUser(user, c.env),
       vault: {
         cipher: user.vault_cipher,
         iv: user.vault_iv,
@@ -566,7 +568,7 @@ authRoutes.get("/auth/me", async (c) => {
   const { user } = authed;
   return c.json({
     ok: true,
-    user: serializeUser(user),
+    user: serializeUser(user, c.env),
     vault: {
       cipher: user.vault_cipher,
       iv: user.vault_iv,
