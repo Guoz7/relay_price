@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T14:51:57+00:00",
+  "updated_at": "2026-12-16T09:05:22+00:00",
   "stations": {
     "logitstoken.com": {
-      "captured_at": "2026-12-15T14:45:42+00:00",
+      "captured_at": "2026-12-16T08:59:02+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -14,7 +14,7 @@
           "bytes": 38018,
           "auth_mode": "public",
           "source_url": "https://logitstoken.com/pricing",
-          "captured_at": "2026-12-15T14:45:42+00:00",
+          "captured_at": "2026-12-16T08:59:02+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -41,7 +41,7 @@
       "notice_excerpt": "平台定价说明 1. 汇率换算 本平台采用 1 美元 = 1 元人民币 的统一换算标准。 模型费用以官方美元定价为基础，平台会将价格单位直接换算为平台余额，具体扣费不再按照实时汇率折算。 2. 分组费率倍率 平台会根据不同分组设置相应的费率倍率。例如： - 0.33x 表示平台费率为模型官方价格的 0.33 倍； - 当模型按照官方定价消耗 1 美元 时，平台将扣除 0.33 元平台余额 ； - 按照 1 美元 ≈ 6.8 元人民币 的汇率粗略换算，0.33 元约相当于官方价…"
     },
     "starlinkaisite.com": {
-      "captured_at": "2026-12-15T14:45:49+00:00",
+      "captured_at": "2026-12-16T08:59:07+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -49,10 +49,10 @@
           "file": "starlinkaisite.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 41278,
+          "bytes": 43060,
           "auth_mode": "public",
           "source_url": "https://starlinkaisite.com/pricing",
-          "captured_at": "2026-12-15T14:45:49+00:00",
+          "captured_at": "2026-12-16T08:59:07+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -79,7 +79,7 @@
       "notice_excerpt": "开票进群找群主 售后&技术讨论群：点击链接加入群聊【StarAI 2群】： 本站已发布自研软件StarAI，首页即可下载。 内置所有站内模型 无需配置！！告别来回切软件！！登录即可使用！！ 欢迎下载使用，使用过程中有问题可找群主反馈"
     },
     "poloai.top": {
-      "captured_at": "2026-12-15T14:46:13+00:00",
+      "captured_at": "2026-12-16T08:59:34+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -87,10 +87,10 @@
           "file": "poloai.top/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 57228,
+          "bytes": 56954,
           "auth_mode": "public",
           "source_url": "https://poloai.top/pricing",
-          "captured_at": "2026-12-15T14:46:13+00:00",
+          "captured_at": "2026-12-16T08:59:34+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -117,7 +117,7 @@
       "notice_excerpt": "本站点所有产品均为官方折扣供应，为非含税价，对公开票需支付额外税费（从平台积分划扣）。 客服团队微信： 19128075282 （务必先注册，添加好友时备注用户名）。 公告：访问策略调整通知 尊敬的用户： 为配合网站运营及访问策略调整，本站将于 下周一，即 6 月 15 日 24:00 起 调整访问范围。 届时， 中国大陆地区访问将关闭 ， 本站将仅支持 海外地区网络访问 。 后续使用安排（三选一，所有迁移/退款均需提交工单按序处理）： 1. 继续使用本站海外模型：全程需使…"
     },
     "api.kksj.org": {
-      "captured_at": "2026-12-15T14:46:17+00:00",
+      "captured_at": "2026-12-16T08:59:38+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -125,10 +125,10 @@
           "file": "api.kksj.org/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 46848,
+          "bytes": 46642,
           "auth_mode": "public",
           "source_url": "https://api.kksj.org/pricing",
-          "captured_at": "2026-12-15T14:46:17+00:00",
+          "captured_at": "2026-12-16T08:59:38+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -155,7 +155,7 @@
       "notice_excerpt": "系统已完成V2升级（接口状态，日常公告，常见问题已迁移至控制台），目前V3已在开发中，将会带来更强大的功能，更快的响应速度和更低的使用成本，敬请期待 🌍 1 Brand 大模型全链路API聚合高端品牌 恭喜你！找到了全网最稳定的Enterprise企业级大模型API分发系统， 本站不惜一切成本100%保证渠道质量 非低价智商阉割或逆向渠道（支持官方Function calling，N参数，response format等结构化输出验证），已触达美国、印度、巴西、英国、加拿大…"
     },
     "chatapi.nloli.xyz": {
-      "captured_at": "2026-12-15T14:46:22+00:00",
+      "captured_at": "2026-12-16T08:59:44+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -163,10 +163,10 @@
           "file": "chatapi.nloli.xyz/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 51878,
+          "bytes": 51910,
           "auth_mode": "public",
           "source_url": "https://chatapi.nloli.xyz/pricing",
-          "captured_at": "2026-12-15T14:46:22+00:00",
+          "captured_at": "2026-12-16T08:59:44+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -174,7 +174,7 @@
       "notice_excerpt": "$$$$$$$$$$$$$$$@@@@@@@@@@@@ 1cny = 1$ 默认地址： 部分app需要加上v1： 备用: 部分app需要加上v1:"
     },
     "aixyushi.com": {
-      "captured_at": "2026-12-15T14:46:29+00:00",
+      "captured_at": "2026-12-16T08:59:50+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -182,10 +182,10 @@
           "file": "aixyushi.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 58184,
+          "bytes": 58204,
           "auth_mode": "public",
           "source_url": "https://aixyushi.com/pricing",
-          "captured_at": "2026-12-15T14:46:29+00:00",
+          "captured_at": "2026-12-16T08:59:50+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -212,7 +212,7 @@
       "notice_excerpt": "欢迎使用余时 API 中转服务！ GPT6.2系列模型已上线 遇到问题，请加 QQ群 ：1124312790 价格随着号池难易程度实时波动，最新价格会在Q群同步 本站因仅自营GPT号池，所以仅保证GPT系列模型的稳定性，其他模型为渠道货，不能保证稳定性请酌情调用 📢 2026-11-06 上线 余时画布，可生图、生视频"
     },
     "api.nyxos.shop": {
-      "captured_at": "2026-12-15T14:46:41+00:00",
+      "captured_at": "2026-12-16T09:00:03+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -220,37 +220,37 @@
           "file": "api.nyxos.shop/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 60068,
+          "bytes": 60436,
           "auth_mode": "public",
           "source_url": "https://api.nyxos.shop/pricing",
-          "captured_at": "2026-12-15T14:46:41+00:00",
+          "captured_at": "2026-12-16T09:00:03+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
       "announcements": [
         {
+          "date": "2026-12-16",
+          "title": "⚡ API Changelog • Dec 16, 2026 🎬 Video Generatio",
+          "excerpt": "⚡ API Changelog • Dec 16, 2026 🎬 Video Generation Restored - Service Reactivated : Video generation models are back online and ready for use ( gemini-omni-1.1-flash , grok-imagine…",
+          "type": "info"
+        },
+        {
+          "date": "2026-12-16",
+          "title": "⚡ API Changelog • Dec 16, 2026 🟢 New Models Adde",
+          "excerpt": "⚡ API Changelog • Dec 16, 2026 🟢 New Models Added ( Gemini-B ) - gemini-3.5-flash & gemini-3.6-flash : Added to the Gemini-B routing group by customer request—both models are now…",
+          "type": "info"
+        },
+        {
           "date": "2026-12-15",
           "title": "⚡ API Changelog • Dec 15, 2026 🟢 New Model Added",
           "excerpt": "⚡ API Changelog • Dec 15, 2026 🟢 New Model Added ( DeepSeek-B ) - deepseek-v4.1-flash-1214 : DeepSeek's latest update—featuring parallel tool calling, long-horizon desktop compute…",
-          "type": "info"
-        },
-        {
-          "date": "2026-12-12",
-          "title": "⚡ API Changelog • Dec 11, 2026 🟢 New Flagship Mo",
-          "excerpt": "⚡ API Changelog • Dec 11, 2026 🟢 New Flagship Model Added ( AUTO-V2 ) - gpt-6.3-astra : OpenAI's new flagship frontier reasoning model (up to 1.05M context window, native audio/vi…",
-          "type": "info"
-        },
-        {
-          "date": "2026-12-11",
-          "title": "⚡ API Status & Changelog • Dec 11, 2026 🟢 Models",
-          "excerpt": "⚡ API Status & Changelog • Dec 11, 2026 🟢 Models Restored - Maintenance Models : All models previously under maintenance have been restored and are now back online and fully opera…",
           "type": "info"
         }
       ],
       "notice_excerpt": ".nyxos-card { font-family: system-ui, sans-serif; padding: 16px; border-radius: 12px; max-width: 440px; box-sizing: border-box; background-color: ffffff; color: 1e1b4b; border: 1px solid e0e7ff; box-shadow: 0 10px 25px rgba(79, 70, 229, 0.…"
     },
     "allgpt.xianyuw.cn": {
-      "captured_at": "2026-12-15T14:46:35+00:00",
+      "captured_at": "2026-12-16T08:59:55+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -258,15 +258,34 @@
           "file": "allgpt.xianyuw.cn/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 62410,
+          "bytes": 62290,
           "auth_mode": "public",
           "source_url": "https://allgpt.xianyuw.cn/pricing",
-          "captured_at": "2026-12-15T14:46:35+00:00",
+          "captured_at": "2026-12-16T08:59:55+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
-      "announcements": [],
-      "notice_excerpt": ""
+      "announcements": [
+        {
+          "date": "2026-12-15",
+          "title": "国模分组倍率调整至0.25",
+          "excerpt": "国模分组倍率调整至0.25",
+          "type": "info"
+        },
+        {
+          "date": "2026-12-12",
+          "title": "gpt分组调整，fastgpt改为codex lite、codex改为codex plus、co",
+          "excerpt": "gpt分组调整，fastgpt改为codex lite、codex改为codex plus、codex满血改为codex pro； 分组倍率均已下调。",
+          "type": "info"
+        },
+        {
+          "date": "2026-12-12",
+          "title": "新增 gpt-6.3-astra 模型",
+          "excerpt": "新增 gpt-6.3-astra 模型",
+          "type": "info"
+        }
+      ],
+      "notice_excerpt": "咸鱼AI对话 本站是咸鱼AI对话插件官方中转站，为您提供插件所需的ai服务。 注册请使用qq数字邮箱 咸鱼ai交流群：983905784 服务内容 - 中转服务 ：我们提供插件所需的中转服务，让您的对话插件能够正常运行。 - 插件下载 ：您可以在网站 获取插件下载。 - 授权购买 ：需要qq机器人插件授权？请访问 进行购买。 新用户须知 - 本站有免费模型，但仍然需要你充值一笔余额才能使用，使用不消耗余额，可以留着用其他模型，不能接受就当本站没有免费（免费模型分组选free…"
     },
     "cloud.yiyongai.cn": {
       "captured_at": "2026-12-12T10:13:00+00:00",
@@ -275,7 +294,7 @@
       "notice_excerpt": "公告备份 / ===== Semi Design Modal 全局覆盖 ===== / .semi-modal-content{background: ffffff!important} .semi-modal-header{background: ffffff!important;border-bottom:1px solid f0f0f0!important} .semi-modal-title{color: 1d1d1f!important} .semi-modal-…"
     },
     "yomiapi.com": {
-      "captured_at": "2026-12-15T14:46:42+00:00",
+      "captured_at": "2026-12-16T09:00:05+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -283,10 +302,10 @@
           "file": "yomiapi.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 51356,
+          "bytes": 51594,
           "auth_mode": "public",
           "source_url": "https://yomiapi.com/models.html",
-          "captured_at": "2026-12-15T14:46:42+00:00",
+          "captured_at": "2026-12-16T09:00:05+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -313,7 +332,7 @@
       "notice_excerpt": ""
     },
     "origin.modelflare.dev": {
-      "captured_at": "2026-12-15T14:46:53+00:00",
+      "captured_at": "2026-12-16T09:00:16+00:00",
       "shots": [],
       "announcements": [
         {
@@ -338,7 +357,7 @@
       "notice_excerpt": "Welcome to Modelflare Modelflare focuses on stable, cost-effective access to global SOTA text models and APIs. Credits are denominated in US dollars: top up US$1 and US$1 is added to your credit balance. New users receive US$0.25 automatic…"
     },
     "moeapi.cloud": {
-      "captured_at": "2026-12-15T14:47:03+00:00",
+      "captured_at": "2026-12-16T09:00:22+00:00",
       "shots": [],
       "announcements": [
         {
@@ -363,9 +382,15 @@
       "notice_excerpt": "服务与售后 - 货源说明： 除明确标注为第三方的货源外，本站提供的货源均为正价自营。第三方货源会在对应分组或服务说明中清晰标注，方便您按需选择。 - 使用帮助： 遇到常见的接入配置、接口调用、模型使用或错误码问题，请先查看使用文档；文档未能解决时，再加入 QQ 技术交流群： 1045237768 。 - 支付宝充值： 若支付宝支付页面无法打开或付款失败，可先关闭 VPN 或代理后重新尝试。若已经扣款但余额未到账，请勿重复支付，请保留订单号和支付截图并联系管理员。 - 账户与…"
     },
     "foxrouter.org": {
-      "captured_at": "2026-12-15T14:47:05+00:00",
+      "captured_at": "2026-12-16T09:00:26+00:00",
       "shots": [],
       "announcements": [
+        {
+          "date": "2026-12-15",
+          "title": "🔥国模svip分组：新增deepseek-v4.1-flash-1214 🔥国模特惠分组：新增d",
+          "excerpt": "🔥国模svip分组：新增deepseek-v4.1-flash-1214 🔥国模特惠分组：新增deepseek-v4.1-flash-1214、qwen4-max",
+          "type": "success"
+        },
         {
           "date": "2026-12-12",
           "title": "🔥gpt特惠分组： 新增gpt-6.3-astra模型 📉gpt特惠分组降至0.04倍率，全天稳",
@@ -377,18 +402,12 @@
           "title": "💡绘图&视频分组： 新增模型： 🔥gemini-nano-banana-3：0.05/次（全参4",
           "excerpt": "💡绘图&视频分组： 新增模型： 🔥gemini-nano-banana-3：0.05/次（全参4k同价） 🔥gemini-nano-banana-3-preview：0.05/次（全参4k同价） 价格下调： 📉gemini-nano-banana-2.1、gemini-3.1-flash-image：0.05/次（全参4k同价） 🟢全天稳定，欢迎上量！",
           "type": "success"
-        },
-        {
-          "date": "2026-12-07",
-          "title": "💡新增as按量分组： 🔥支持3代、4代全系列gemini模型 📉全部0.3倍率 🟢源头直供，全天",
-          "excerpt": "💡新增as按量分组： 🔥支持3代、4代全系列gemini模型 📉全部0.3倍率 🟢源头直供，全天稳定，欢迎上量！",
-          "type": "success"
         }
       ],
-      "notice_excerpt": "🦊FoxRouter｜AI源头中转 🤝招募下游，合作共赢🤝 ⚡新用户赠送测试额度，可联系客服申请更多额度 💡新用户自动加入svip分组，享低价倍率 🟢国模全系列 0.04x 倍率，国外模型 0.045x 倍率起🎉🎉🎉 💡国模全系只按 低谷价 计费，不分高峰、低谷 💵全站模型价格均以人民币为货币单位， 1rmb=1刀 💵充值 免手续费 ，充值满500起 赠送余额 ，充多少送多少 ⚡不掺水、不限速、不跑路，打造性价比模型💪 🔥 保持更新 前沿模型，有新模型会第一时间上新 🤝诚信…"
+      "notice_excerpt": "🦊FoxRouter｜AI源头中转 🤝招募下游，合作共赢🤝 ⚡新用户赠送测试额度，可联系客服申请更多额度 🟢国模全系列 0.04x 倍率，国外模型 0.045x 倍率起🎉🎉🎉 💡国模全系只按 低谷价 计费，不分高峰、低谷 💵全站模型价格均以人民币为货币单位， 1rmb=1刀 💵充值 免手续费 ，充值满500起 赠送余额 ，充多少送多少 ⚡不掺水、不限速、不跑路，打造性价比模型💪 🔥 保持更新 前沿模型，有新模型会第一时间上新 🤝诚信经营，利润微薄，欢迎下游企业对接，可开发票…"
     },
     "9527.codes": {
-      "captured_at": "2026-12-15T14:47:07+00:00",
+      "captured_at": "2026-12-16T09:00:27+00:00",
       "shots": [],
       "announcements": [
         {
@@ -413,7 +432,7 @@
       "notice_excerpt": "9527 CODE 长期稳定 专属分组 低价合作 PARTNER PROGRAM · 合作招募 承接大客户 重点对接 代理下游 承接 生图、模型蒸馏 及大批量稳定调用。面向长期合作伙伴，提供专属分组、独立管理与专属低价。 NEW 添加官方群，联系群主领取测试额度 加入官方 QQ 群 → 群号 314125024 · 入群后请直接联系群主 IMAGE 批量生图 MODEL 模型蒸馏 GROUP 专属分组 PRICE 专属低价 PRICE 退款扣除3%手续费 LONG-TERM…"
     },
     "zz.ai-wx.cn": {
-      "captured_at": "2026-12-15T14:47:08+00:00",
+      "captured_at": "2026-12-16T09:00:27+00:00",
       "shots": [],
       "announcements": [
         {
@@ -438,7 +457,7 @@
       "notice_excerpt": "🚀 API 一站式服务管理平台 专业合规，前瞻赋能 源头直连供应： 作为大模型API源头供应商，保障服务链路纯净性与响应时效性，彻底杜绝中转链路带来的延迟与故障风险。 企业合规保障： 支持签订标准化商务合同，可开具增值税专用/普通发票，全面满足企业财务入账、法务合规等全流程商务需求。 高并发从容应对： 采用云原生分布式架构，深度适配企业级高并发场景，确保业务高峰期服务稳定不卡顿。 前瞻应用拓展： 平台将持续上新多场景AI应用，覆盖智能文案、视觉生成等多元领域，为企业提供更丰…"
     },
     "api.nekoapi.com": {
-      "captured_at": "2026-12-15T14:47:13+00:00",
+      "captured_at": "2026-12-16T09:00:33+00:00",
       "shots": [],
       "announcements": [
         {
@@ -451,7 +470,7 @@
       "notice_excerpt": "服务使用限制与合规声明 / Terms of Service & Compliance Statement 本服务不面向中国大陆地区用户提供，也不面向任何法律、监管、组织政策或合同义务禁止使用跨境 AI 服务的用户提供。如果你位于受限制地区，或你无权使用跨境 AI、境外 AI 模型或第三方 AI API 服务，请立即停止访问和使用本服务。本服务严禁用于任何违法或非法行为，一经发现，我们将立即封禁账号并终止提供服务，同时保留追究相关法律责任的权利。 This service…"
     },
     "kfcv50.link": {
-      "captured_at": "2026-12-15T14:47:15+00:00",
+      "captured_at": "2026-12-16T09:00:33+00:00",
       "shots": [],
       "announcements": [
         {
@@ -501,7 +520,7 @@
       "notice_excerpt": "SKY小站 使用说明 - 自助充值 ：支持支付宝在线自动到账， ¥0.1 起充 ，按量计费（建议小额试充、按需使用）。 - 协议与模型 ：兼容 OpenAI / Anthropic 协议，主推 DeepSeek V4 Pro （ DSv4pro0813 ）与 DeepSeek V4.1 Flash （ deepseekv4.1f / deepseekv4.1f-fast / Token Plan ），另有 GPT-1/2/3 、 生图 、 grok 等分组，完整价目见价格页…"
     },
     "555aiapi.com": {
-      "captured_at": "2026-12-15T14:43:55+00:00",
+      "captured_at": "2026-12-16T08:57:31+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -509,10 +528,10 @@
           "file": "555aiapi.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 45136,
+          "bytes": 45776,
           "auth_mode": "public",
           "source_url": "https://555aiapi.com/pricing",
-          "captured_at": "2026-12-15T14:43:55+00:00",
+          "captured_at": "2026-12-16T08:57:31+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -708,7 +727,7 @@
       "notice_excerpt": "售后微信：zhiyun8858，其他教程查看文档"
     },
     "api.lingyaai.cn": {
-      "captured_at": "2026-12-15T14:46:40+00:00",
+      "captured_at": "2026-12-16T08:59:58+00:00",
       "shots": [],
       "announcements": [
         {
@@ -1028,7 +1047,7 @@
       "notice_excerpt": "建议使用 auto 分组; 陆续更新模型中; 欢迎加入 QQ 群 1121231675， 包括售后/优惠/技术支持/技术讨论(AI / Agent/ Coding 等."
     },
     "arcaiapi.com": {
-      "captured_at": "2026-12-15T14:45:18+00:00",
+      "captured_at": "2026-12-16T08:58:46+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -1039,7 +1058,7 @@
           "bytes": 62152,
           "auth_mode": "public",
           "source_url": "https://arcaiapi.com/model-plaza",
-          "captured_at": "2026-12-15T14:45:18+00:00",
+          "captured_at": "2026-12-16T08:58:46+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2073,7 +2092,7 @@
       "notice_excerpt": "需要中转站的。还有各类会员代充的可以来找我 vx：bot1052 codex plus 135 codex pro100 650 codex pro200 1150 codex pro500 3300 claude pro 135 5x 620 20x 1000 有需要的可以来找我"
     },
     "4sapi.com": {
-      "captured_at": "2026-12-15T14:43:55+00:00",
+      "captured_at": "2026-12-16T08:57:31+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2081,10 +2100,10 @@
           "file": "4sapi.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 62646,
+          "bytes": 62544,
           "auth_mode": "public",
           "source_url": "https://4sapi.com/pricing",
-          "captured_at": "2026-12-15T14:43:55+00:00",
+          "captured_at": "2026-12-16T08:57:31+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2111,7 +2130,7 @@
       "notice_excerpt": "【公告】关于近期 Claude「降智」及安全拦截问题的说明 各位用户您好， 近期不少用户反馈 Claude Code 变笨、频繁触发安全拦截，给大家的使用带来了困扰，非常抱歉。我们跟进了官方信息，也检查了平台这边，说明如下。 一、平台没有换模型，也没有拦截请求 您请求的是哪个模型，我们就转发到哪个模型，不替换、不降级。stop reason 为 refusal 的拦截，是 Anthropic 官方模型的安全机制返回的，平台原样透传。 二、官方没有承认降智 Anthropic…"
     },
     "aicodemirror.com": {
-      "captured_at": "2026-12-15T14:44:20+00:00",
+      "captured_at": "2026-12-16T08:57:49+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2122,7 +2141,7 @@
           "bytes": 45346,
           "auth_mode": "public",
           "source_url": "https://www.aicodemirror.ai/pricing",
-          "captured_at": "2026-12-15T14:44:20+00:00",
+          "captured_at": "2026-12-16T08:57:49+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2130,7 +2149,7 @@
       "notice_excerpt": ""
     },
     "aicoding.sh": {
-      "captured_at": "2026-12-15T14:44:33+00:00",
+      "captured_at": "2026-12-16T08:58:01+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2138,10 +2157,10 @@
           "file": "aicoding.sh/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 45038,
+          "bytes": 45006,
           "auth_mode": "public",
           "source_url": "https://aicoding.inc/zh/pricing",
-          "captured_at": "2026-12-15T14:44:33+00:00",
+          "captured_at": "2026-12-16T08:58:01+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2149,7 +2168,7 @@
       "notice_excerpt": ""
     },
     "aifast.site": {
-      "captured_at": "2026-12-15T14:44:35+00:00",
+      "captured_at": "2026-12-16T08:58:09+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2157,10 +2176,10 @@
           "file": "aifast.site/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 66530,
+          "bytes": 67126,
           "auth_mode": "public",
           "source_url": "https://aifast.site/pricing",
-          "captured_at": "2026-12-15T14:44:35+00:00",
+          "captured_at": "2026-12-16T08:58:09+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2187,7 +2206,7 @@
       "notice_excerpt": "本站后续关闭注册，可以换其他站点"
     },
     "aigocode.com": {
-      "captured_at": "2026-12-15T14:44:41+00:00",
+      "captured_at": "2026-12-16T08:58:10+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2198,7 +2217,7 @@
           "bytes": 42226,
           "auth_mode": "public",
           "source_url": "https://aigocode.com/#pricing",
-          "captured_at": "2026-12-15T14:44:41+00:00",
+          "captured_at": "2026-12-16T08:58:10+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2206,7 +2225,7 @@
       "notice_excerpt": ""
     },
     "aihubmix.com": {
-      "captured_at": "2026-12-15T14:44:42+00:00",
+      "captured_at": "2026-12-16T08:58:14+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2214,10 +2233,10 @@
           "file": "aihubmix.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 66422,
+          "bytes": 68020,
           "auth_mode": "public",
           "source_url": "https://aihubmix.com/models",
-          "captured_at": "2026-12-15T14:44:42+00:00",
+          "captured_at": "2026-12-16T08:58:14+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2225,7 +2244,7 @@
       "notice_excerpt": ""
     },
     "1xm.ai": {
-      "captured_at": "2026-12-15T14:43:55+00:00",
+      "captured_at": "2026-12-16T08:57:31+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2250,7 +2269,7 @@
       "notice_excerpt": "1XM.AI 新定价 让利长期用户，本站VIP / S-VIP 专属优惠价已更新 最高 38% 优惠 分组 单位 Default VIP VIP优惠 S-VIP S-VIP优惠 cc-official 倍率 7.5 7.5 0% 7.5 0% cc-official-sp 倍率 6 6 0% 6 0% cc-aws 倍率 3.5 3.2 9% 2.8 20% cc-max 倍率 2 1.8 10% 1.6 20% cc-windsurf 倍率 1.5 1.4 7% 1.3…"
     },
     "api.v3.cm": {
-      "captured_at": "2026-12-15T14:45:00+00:00",
+      "captured_at": "2026-12-16T08:58:28+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2258,10 +2277,10 @@
           "file": "api.v3.cm/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 61652,
+          "bytes": 61700,
           "auth_mode": "public",
           "source_url": "https://api.v3.cm/models",
-          "captured_at": "2026-12-15T14:45:00+00:00",
+          "captured_at": "2026-12-16T08:58:28+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2269,7 +2288,7 @@
       "notice_excerpt": ""
     },
     "api.yomiapi.com": {
-      "captured_at": "2026-12-15T14:45:05+00:00",
+      "captured_at": "2026-12-16T08:58:34+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2294,7 +2313,7 @@
       "notice_excerpt": ""
     },
     "api.yisama.asia": {
-      "captured_at": "2026-12-15T14:45:05+00:00",
+      "captured_at": "2026-12-16T08:58:33+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2302,10 +2321,10 @@
           "file": "api.yisama.asia/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 37344,
+          "bytes": 34818,
           "auth_mode": "public",
           "source_url": "https://api.yisama.asia/pricing",
-          "captured_at": "2026-12-15T14:45:05+00:00",
+          "captured_at": "2026-12-16T08:58:33+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2332,7 +2351,7 @@
       "notice_excerpt": "欢迎来到Yisama的自用站 我们只做稳定，速度快的站 注册方式：目前只支持qq注册 api调用地址： 我的小铺： 招代理，招代理，进群联系群客服 qq群：1125690897 有任何问题可以在群里回复，有改进想法，想法好的话，或许群管理会送你点额度 邀请有额度领取，默认邀请别人后，被邀请人如果充值，返利充值的10个点 不允许小号拉小号，有自动检测。 一个月不调用api，会自动删除该账号，请尽量去使用"
     },
     "api.vectorengine.ai": {
-      "captured_at": "2026-12-15T14:45:00+00:00",
+      "captured_at": "2026-12-16T08:58:29+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2357,7 +2376,7 @@
       "notice_excerpt": "/ CSS变量定义 - 便于主题定制和维护 / :root { --color-primary: 3B82F6; --color-primary-dark: 2563EB; --color-text: 374151; --color-heading: 111827; --color-border: E5E7EB; --color-bg-main: F9FAFB; --color-bg-card: FFFFFF; --color-promo-from: EFF6FF; --c…"
     },
     "apimart.ai": {
-      "captured_at": "2026-12-15T14:45:12+00:00",
+      "captured_at": "2026-12-16T08:58:39+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2368,7 +2387,7 @@
           "bytes": 47212,
           "auth_mode": "public",
           "source_url": "https://apimart.ai/zh/pricing",
-          "captured_at": "2026-12-15T14:45:12+00:00",
+          "captured_at": "2026-12-16T08:58:39+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2376,7 +2395,7 @@
       "notice_excerpt": "gemini-3-pro-preview 上线"
     },
     "cheapai.info": {
-      "captured_at": "2026-12-15T14:45:28+00:00",
+      "captured_at": "2026-12-16T08:58:57+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2384,10 +2403,10 @@
           "file": "cheapai.info/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 49760,
+          "bytes": 50076,
           "auth_mode": "public",
           "source_url": "https://cheapai.info/pricing",
-          "captured_at": "2026-12-15T14:45:28+00:00",
+          "captured_at": "2026-12-16T08:58:57+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2414,7 +2433,7 @@
       "notice_excerpt": ""
     },
     "router.xiu.ai": {
-      "captured_at": "2026-12-15T14:45:50+00:00",
+      "captured_at": "2026-12-16T08:59:14+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2425,7 +2444,7 @@
           "bytes": 53530,
           "auth_mode": "public",
           "source_url": "https://xiu.ai/pricing",
-          "captured_at": "2026-12-15T14:45:50+00:00",
+          "captured_at": "2026-12-16T08:59:14+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2433,7 +2452,7 @@
       "notice_excerpt": ""
     },
     "aiberm.com": {
-      "captured_at": "2026-12-15T14:45:57+00:00",
+      "captured_at": "2026-12-16T08:59:15+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2444,7 +2463,7 @@
           "bytes": 41484,
           "auth_mode": "public",
           "source_url": "https://aiberm.com/pricing",
-          "captured_at": "2026-12-15T14:45:57+00:00",
+          "captured_at": "2026-12-16T08:59:15+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2477,13 +2496,13 @@
       "notice_excerpt": "各位，各位， 即使您因为一时的妥协，选择了其他中转，但终有一天，您也会拥有一个属于您的清衍中转站账号。 终有一天， 您也可以听到属于您的一句：深情不及久伴，厚爱无需多言，接入只是开始，服务没有终点，恭喜您成为尊贵的清衍中转站用户！ 愿我们的清衍专线， 照亮您的前程、一稳线路，二稳并发，三稳不断连。星光不问赶路人，算力不负有心人，愿您归来仍是少年。 愿您在清衍中转站的岁月里，一路清畅，衍化无限，何以清衍，唯有清衍！ ❤️售后Q群：1138664772 ✅本站充值比例 1人民币…"
     },
     "zzai.app": {
-      "captured_at": "2026-12-15T14:47:59+00:00",
+      "captured_at": "2026-12-16T09:01:11+00:00",
       "shots": [],
       "announcements": [],
       "notice_excerpt": "本站是贞贞的AI工坊国内站，所有模型均为官方渠道，已seedance2.5！价格为贞贞的AI工坊海外站的5-7.5折（不同模型折扣不同），举例海外站seedance2.0宽审核720P 1秒大概1.35元，本站1秒不到1元，不定时针对单模型做限时活动，以系统公告为准，网站上方有comfyui节点（comfyui-seedance以及comfyui-zhenzhen均支持）和调用文档，目前已支持贞贞的无限画布v2.5.3及后续版本，贞贞的便携整合包V4.7A及后续版本，由于毛…"
     },
     "ztokapi.cn": {
-      "captured_at": "2026-12-15T14:47:55+00:00",
+      "captured_at": "2026-12-16T09:01:07+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2508,7 +2527,7 @@
       "notice_excerpt": "充值在：左下角钱包--购买兑换码--回填兑换码 充值站点: 本站无限画布地址： 支持生图、视频，作品存在浏览器本地,清除浏览器缓存会丢失。 建议完成后及时导出/下载素材。"
     },
     "zzzzz.dpdns.org": {
-      "captured_at": "2026-12-15T14:48:14+00:00",
+      "captured_at": "2026-12-16T09:01:27+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2533,7 +2552,7 @@
       "notice_excerpt": "网站服务器升级完毕，打不开的可以刷新DNS缓存： 网站域名更新为 备用网站地址 充值请联系VX：Vaz-21 🎁充值赠送福利 • 实付20元 → 到账22余额（赠送2） • 实付50元 → 到账58余额（赠送8） • 实付100元 → 到账120余额（赠送20） • 实付300元 → 到账400余额（赠送100） • 实付500元 → 到账700余额（赠送200） 🔥实付1000元 → 到账1500余额（赠送500） 活动备注： 1.赠送余额仅用于平台接口消费，不可提现、不…"
     },
     "zzone.cc.cd": {
-      "captured_at": "2026-12-15T14:48:33+00:00",
+      "captured_at": "2026-12-16T09:01:44+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2558,7 +2577,7 @@
       "notice_excerpt": "Service availability and billing are subject to our Terms of Service. This service is not offered to users located in restricted regions. Users are responsible for complying with applicable local laws and platform rules."
     },
     "zz1cc.cc.cd": {
-      "captured_at": "2026-12-15T14:47:56+00:00",
+      "captured_at": "2026-12-16T09:01:09+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2583,7 +2602,7 @@
       "notice_excerpt": "Service availability and billing are subject to our Terms of Service. This service is not offered to users located in restricted regions. Users are responsible for complying with applicable local laws and platform rules."
     },
     "zzapi.cc.cd": {
-      "captured_at": "2026-12-15T14:48:27+00:00",
+      "captured_at": "2026-12-16T09:01:41+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2608,7 +2627,7 @@
       "notice_excerpt": "服务可用性和计费受我们的服务条款约束。本服务不向位于受限地区的用户提供。用户有责任遵守适用的当地法律和平台规则。"
     },
     "zzolk.com": {
-      "captured_at": "2026-12-15T14:48:10+00:00",
+      "captured_at": "2026-12-16T09:01:22+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2633,7 +2652,7 @@
       "notice_excerpt": "欢迎使用 ZZOLK API 。快速了解接入方式、平台功能、模型渠道与售后保障，点击下方按钮添加好友，领体验算力。 微信 QQ ▣ 新手教程 💎 纯净原生，拒绝套壳 ZZOLK API 坚持稳定、透明、可用的模型服务体验，拒绝用「国内AI」通过提示词冒充海外模型。 🛡️ 售后无忧，随时退款 承诺提供全天候售后支持与合理退款服务，ZZOLK API 用稳定服务给您安心体验。"
     },
     "zzshu.cc": {
-      "captured_at": "2026-12-15T14:48:35+00:00",
+      "captured_at": "2026-12-16T09:01:46+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2652,7 +2671,7 @@
       "notice_excerpt": "🌍 系统公告 ⚠️ 重要声明 本平台仅作为内部技术研究、模型接口测试、系统联调及数据验证用途。 本服务当前不向中国大陆地区用户提供服务。 平台不面向公众开放注册、充值、购买、代充、转售或任何商业化使用。 非授权人员请立即停止访问。 🔬 内部科研用途 本系统用于内部大模型接口兼容性测试、模型能力验证、请求日志分析、计费规则模拟及技术架构研究。 🔐 权限使用说明 平台账号仅限授权人员本人使用，不得转借、共享、出租、出售或提供给任何第三方使用。 📌 使用协议 一、使用范围： 本平…"
     },
     "zzzrouter.com": {
-      "captured_at": "2026-12-15T14:48:13+00:00",
+      "captured_at": "2026-12-16T09:01:25+00:00",
       "shots": [],
       "announcements": [],
       "notice_excerpt": "本站已开通加密货币在线充值（钱包页面） 自助充值网站"
@@ -2683,7 +2702,7 @@
       "notice_excerpt": "官网地址： url： 国内直连url： 目前只支持QQ邮箱注册登录（收不到验证码的话看看垃圾箱里），注册立得100额度，邀请新人注册双方再得100！ 空回可以自助补额度： 模型状态监测： QQ交流群：575814584，欢迎进群交流、获取最新通知，每周会在群内抽奖 禁言通知群：1055020270 充值方式：点击下方按钮跳转"
     },
     "zx1.deepwl.net": {
-      "captured_at": "2026-12-15T14:48:51+00:00",
+      "captured_at": "2026-12-16T09:02:12+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2708,7 +2727,7 @@
       "notice_excerpt": "adobe的image-2资源暂缺，各位用户可用codex-4k分组替代"
     },
     "ztokapi.uk": {
-      "captured_at": "2026-12-15T14:47:19+00:00",
+      "captured_at": "2026-12-16T09:00:39+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2733,7 +2752,7 @@
       "notice_excerpt": "充值在：左下角钱包--购买兑换码--回填兑换码 充值站点: 本站无限画布地址： 支持生图、视频，作品存在浏览器本地,清除浏览器缓存会丢失。 建议完成后及时导出/下载素材。"
     },
     "zygapi.com": {
-      "captured_at": "2026-12-15T14:48:57+00:00",
+      "captured_at": "2026-12-16T09:02:23+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2755,7 +2774,7 @@
           "type": "ongoing"
         }
       ],
-      "notice_excerpt": "muse 视频生成当前官方出现故障，请等待恢复！"
+      "notice_excerpt": "📢 MiniMax H3 更新公告 1. 新增极速版 minimax-h3-fast - 480p：¥0.034/秒 - 768p：¥0.075/秒 以上为原价，VIP、SVIP 享对应折扣。 2. 生成时长升级 Fast、标准版、Plus 均支持 4–25 秒视频生成。 （Plus 使用视频参考时最长 15 秒） 3. 视频参考计费 12 月 17 日中午 12 点起，MiniMax H3 全系列模型的视频参考均按实际使用时长收费，与对应模型生成单价一致。"
     },
     "yushou.xyz": {
       "captured_at": "2026-12-12T10:16:53+00:00",
@@ -2783,7 +2802,7 @@
       "notice_excerpt": "【重要通知】全模型禁破限 绝大部分模型禁蒸馏 因此导致封号后果自负 本站不对中国大陆地区用户提供服务。 【重要告知 充值折扣调整】 关于充值折扣调整的重要公告： 目前本平台30元以上充值折扣为9折（10%）（需选择特定档位）部分兑换码渠道不享受充值折扣 但本平台很快将结束引流期 且本站已事先声明此活动并非常驻而是限时 且本站已提前一个月以上提醒此事。 届时充值折扣会迎来调整 以进行更高成本空间的正式运营 望各位谅解！ 本平台将在2027年1月3日24时后调整现有充值折扣和充…"
     },
     "zovelox.com": {
-      "captured_at": "2026-12-15T14:49:27+00:00",
+      "captured_at": "2026-12-16T09:02:56+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2808,7 +2827,7 @@
       "notice_excerpt": "📢 平台最新动态 新模型上线： ClaudeCode 4.8、GPT5.6 ，更快、更稳、更智能。 特惠套餐： 只需 29.9元 即享 160刀额度， 49.9元 重置套餐 320刀额度。需要更高额度可联系客服。 新增线路： ClaudeCode HK（均衡） ，该线路为 Claude 模型专属备用线路，目前使用人数较少、负载更低，有需要的用户可自行切换使用。 问题反馈： Bug / 问题反馈请联系 QQ： 2843773959 注：高峰期下午 14:00～18:00（UT…"
     },
     "zynk.top": {
-      "captured_at": "2026-12-15T14:48:19+00:00",
+      "captured_at": "2026-12-16T09:01:36+00:00",
       "shots": [],
       "announcements": [
         {
@@ -2833,7 +2852,7 @@
       "notice_excerpt": "须知 1. QQ 群: 966214724 倍率通知优先在群内 2. LINUX SB 来的佬请使用梨饼社区登录 3. 服务状态在上栏，含缓存率检测（直达） 4. 如充值未到账，联系 QQ 群！ 一定要联系 QQ 群。 公告栏 1. 为防止未经授权的网络行为，现通知如下： 如果您的 API Key 界面出现“[您已被限制]prohibited”分组，说明您因未经申请的破限等操作已被限制。部分分组的倍率将会升高，另有部分分组将不再对您开放。如果您并未未经申请进行破限，请进入我…"
     },
     "anyaigc.ai": {
-      "captured_at": "2026-12-15T14:44:47+00:00",
+      "captured_at": "2026-12-16T08:58:19+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2841,10 +2860,10 @@
           "file": "anyaigc.ai/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 109340,
+          "bytes": 111072,
           "auth_mode": "public",
           "source_url": "https://anyaigc.ai/pricing",
-          "captured_at": "2026-12-15T14:44:47+00:00",
+          "captured_at": "2026-12-16T08:58:19+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2852,7 +2871,7 @@
       "notice_excerpt": "@keyframes danger-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } 50% { box-shadow: 0 0 0 5px rgba(239,68,68,0.12); } } .ac-danger-card { background: linear-gradient(135deg, FFF5F5 0%, FEE2E2 100%) !important; border: 2px solid…"
     },
     "api.dzzi.ai": {
-      "captured_at": "2026-12-15T14:46:48+00:00",
+      "captured_at": "2026-12-16T09:00:14+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2860,10 +2879,10 @@
           "file": "api.dzzi.ai/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 50694,
+          "bytes": 51392,
           "auth_mode": "public",
           "source_url": "https://api.dzzi.ai/pricing",
-          "captured_at": "2026-12-15T14:46:48+00:00",
+          "captured_at": "2026-12-16T09:00:14+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2890,7 +2909,7 @@
       "notice_excerpt": "DZZI.AI 📢 目前注册仅限 QQ 注册！ ⚠️ 站方不支持无理由退款，请按需充值，理性消费 💡 虚线框内容：手机 长按 → 全选 → 复制 ，电脑点击后 Ctrl+A → Ctrl+C —— 💬 QQ 群 —— 聊天&售后 3群 · 加群 → 禁言通知群 · 加群 → —— 🔗 API 接口 —— ⚠️ 无法连接时请在地址末尾加 /v1 ，如 /v1 🌐 主接口 推荐 · 跳转 → 🇺🇸 美国接口（小懿首选）· 跳转 → 🇨🇳 国内接口（免魔法）· 跳转 → ⚡ CF…"
     },
     "91token.com": {
-      "captured_at": "2026-12-15T14:44:02+00:00",
+      "captured_at": "2026-12-16T08:57:37+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2898,10 +2917,10 @@
           "file": "91token.com/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 61128,
+          "bytes": 61008,
           "auth_mode": "public",
           "source_url": "https://91token.com/pricing",
-          "captured_at": "2026-12-15T14:44:02+00:00",
+          "captured_at": "2026-12-16T08:57:37+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2953,7 +2972,7 @@
       "notice_excerpt": "⚠️ 地区限制 / Region Restriction 本服务不对中国大陆地区开放，请合规使用。 This service is not available in mainland China. 网站域名一： 网站域名二： 若出现任一域名无非访问的情况，可以切换另一域名进行尝试。（两个域名均支持作为BaseURL进行api请求）"
     },
     "ai.musecz.xyz": {
-      "captured_at": "2026-12-15T14:44:11+00:00",
+      "captured_at": "2026-12-16T08:57:44+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2961,10 +2980,10 @@
           "file": "ai.musecz.xyz/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 48548,
+          "bytes": 53778,
           "auth_mode": "public",
           "source_url": "https://ai.musecz.xyz/pricing",
-          "captured_at": "2026-12-15T14:44:11+00:00",
+          "captured_at": "2026-12-16T08:57:44+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -2985,7 +3004,7 @@
       "notice_excerpt": "欢迎使用星流 AI API 网关！全站支持 1:1 实付按量（¥10 起充、余额永久有效）与全系旗舰月卡（星轨/星云/星海，取消 5h 窗口、不限并发）。 公益轻体验请加官方 QQ 群：671775222；售后与账单核对请联系客服 QQ：1755403982。"
     },
     "buddycode.cloud": {
-      "captured_at": "2026-12-15T14:45:22+00:00",
+      "captured_at": "2026-12-16T08:58:49+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -2996,7 +3015,7 @@
           "bytes": 39646,
           "auth_mode": "public",
           "source_url": "https://buddycode.cloud/pricing",
-          "captured_at": "2026-12-15T14:45:22+00:00",
+          "captured_at": "2026-12-16T08:58:49+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -3004,7 +3023,7 @@
       "notice_excerpt": ""
     },
     "cf.aikun.uk": {
-      "captured_at": "2026-12-15T14:45:25+00:00",
+      "captured_at": "2026-12-16T08:58:57+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -3012,10 +3031,10 @@
           "file": "cf.aikun.uk/pricing.webp",
           "width": 1280,
           "height": 800,
-          "bytes": 54816,
+          "bytes": 54704,
           "auth_mode": "public",
           "source_url": "https://cf.aikun.uk/pricing",
-          "captured_at": "2026-12-15T14:45:25+00:00",
+          "captured_at": "2026-12-16T08:58:57+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
@@ -3036,7 +3055,7 @@
       "notice_excerpt": "【通用通知】注册收不到验证码用户，请前往邮件垃圾箱查看。 【友商提醒】 请勿进群进行宣传行为，同等质量你价格比不过我。你顶多拉到低价需低质量模型用户，你无法有效获利。 其次，你会遭到各种不明攻击。请勿尝试在本站宣传！ GPT-PRO-Plus 0.07 GPT-PRO-满血 0.18 让你全天候高速、0阻塞的畅享满血GPT！ GPT-Astra-满血 0.13 让你低价享受，仅支持 Only gpt-6-astra模型 【OpenAI GPT-6系列降智说明】 统一说下：O…"
     },
     "cheaprouter.cc": {
-      "captured_at": "2026-12-15T14:45:34+00:00",
+      "captured_at": "2026-12-16T08:59:02+00:00",
       "shots": [
         {
           "kind": "pricing",
@@ -3047,12 +3066,37 @@
           "bytes": 54060,
           "auth_mode": "public",
           "source_url": "https://cheaprouter.cc/models-marketplace",
-          "captured_at": "2026-12-15T14:45:34+00:00",
+          "captured_at": "2026-12-16T08:59:02+00:00",
           "note": "公开定价 / 模型广场页面实拍（免登录预览）"
         }
       ],
       "announcements": [],
       "notice_excerpt": ""
+    },
+    "zzzxin.xin": {
+      "captured_at": "2026-12-16T09:00:34+00:00",
+      "shots": [],
+      "announcements": [
+        {
+          "date": "2026-12-16",
+          "title": "【谷歌 Gemini 4 系列上线】 各位用户： Google Gemini 4 系列已上线，本",
+          "excerpt": "【谷歌 Gemini 4 系列上线】 各位用户： Google Gemini 4 系列已上线，本次与 GLM-5.4 同步上线。 · 模型：gemini-4-hydrogen、gemini-4-neon、gemini-4-carbon · 计费：仅支持按量计费（按 token 计费），不参与按次计费 · 价格：官方价 0.6 倍，整体单价相对较高，请按需使…",
+          "type": "info"
+        },
+        {
+          "date": "2026-12-16",
+          "title": "【新模型上线｜GLM-5.4】 各位用户： GLM-5.4 已在本站上线，即日起可直接调用。 ·",
+          "excerpt": "【新模型上线｜GLM-5.4】 各位用户： GLM-5.4 已在本站上线，即日起可直接调用。 · 模型名：glm-5.4 · 计费：¥0.0125 / 次（按次计费） · 可用分组：默认分组、高级订阅 · 接入方式：OpenAI 兼容接口（/v1/chat/completions） · 使用方式：客户端模型名直接填 glm-5.4 即可，无需其他配置 感谢…",
+          "type": "info"
+        },
+        {
+          "date": "2026-12-16",
+          "title": "【✅ GPT 恢复正常通知】 GPT 系列模型（gpt-6-sol / gpt-6.1-sol ",
+          "excerpt": "【✅ GPT 恢复正常通知】 GPT 系列模型（gpt-6-sol / gpt-6.1-sol / gpt-6.2-sol / gpt-6.3-astra 等）已恢复正常，可以正常调用。 故障期间（12-15 21:00 12-16 09:10）因上游波动导致部分请求失败，未成功计费的请求已自动返还，无需另行申请。 目前已切换至稳定线路，如仍遇到偶发失败请…",
+          "type": "success"
+        }
+      ],
+      "notice_excerpt": "【模型上线】GLM-5.4 已上线：¥0.0125/次，默认分组/高级订阅；谷歌 Gemini 4 系列已上线：仅按量计费、官方价 0.6 倍，单价略高，请按需使用。"
     }
   }
 }
