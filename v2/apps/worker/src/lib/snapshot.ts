@@ -164,10 +164,13 @@ export interface CoreSnapshot {
     totalIndexed: number;
     activeGateways: number;
     pricedStations: number;
+    gatewayOnly?: number;
+    closedStations?: number;
     totalModels: number;
     verifiedStations: number;
     flaggedStations: number;
     freeStations: number;
+    anomalyQuotes?: number;
   };
   flagships: SnapFlagshipModel[];
   families: Array<{ id: string; count: number }>;

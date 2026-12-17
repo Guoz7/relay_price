@@ -81,6 +81,27 @@ ingestRoutes.get("/internal/hashes", async (c) => {
   return c.json({ ok: true, count: Object.keys(hashes).length, hashes });
 });
 
+ingestRoutes.get("/internal/state", async (c) => {
+  if (!(await authorizeIngest(c.req.header("authorization"), c.env.INGEST_SECRET))) {
+    return c.json({ ok: false, error: "unauthorized" }, 401);
+  }
+  const [stRes, mdlRes] = await Promise.all([
+    c.env.DB.prepare("SELECT domain, price_hash FROM stations").all<{
+      domain: string;
+      price_hash: string;
+    }>(),
+    c.env.DB.prepare("SELECT slug FROM models WHERE station_count > 0").all<{ slug: string }>(),
+  ]);
+  const hashes: Record<string, string> = {};
+  const stations: string[] = [];
+  for (const r of stRes.results ?? []) {
+    stations.push(r.domain);
+    if (r.price_hash) hashes[r.domain] = r.price_hash;
+  }
+  const modelsGt0 = (mdlRes.results ?? []).map((r) => r.slug);
+  return c.json({ ok: true, hashes, stations, modelsGt0 });
+});
+
 ingestRoutes.post("/internal/ingest", async (c) => {
   if (!(await authorizeIngest(c.req.header("authorization"), c.env.INGEST_SECRET))) {
     return c.json({ ok: false, error: "unauthorized" }, 401);
@@ -194,6 +215,52 @@ ingestRoutes.post("/internal/ingest", async (c) => {
       db.prepare("INSERT OR REPLACE INTO meta(key, value, updated_at) VALUES ('data_version', ?, ?)").bind(ver, nowIso),
       db.prepare("INSERT OR REPLACE INTO meta(key, value, updated_at) VALUES ('last_ingest_at', ?, ?)").bind(nowIso, nowIso),
     );
+  } else if (body.kind === "reconcile") {
+    const pruneDomains = Array.isArray(body.pruneDomains)
+      ? (body.pruneDomains as unknown[]).filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 80)
+      : [];
+    const zeroModelSlugs = Array.isArray(body.zeroModelSlugs)
+      ? (body.zeroModelSlugs as unknown[]).filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 80)
+      : [];
+    if (pruneDomains.length > 0) {
+      const ph = pruneDomains.map(() => "?").join(",");
+      stmts.push(
+        db.prepare(`DELETE FROM quotes WHERE station_domain IN (${ph})`).bind(...pruneDomains),
+        db
+          .prepare(
+            `UPDATE stations
+             SET status = 'closed', model_count = 0, claude_mon = NULL, claude_in = NULL, claude_out = NULL,
+                 gpt_mon = NULL, gpt_in = NULL, gpt_out = NULL, ds_mon = NULL, ds_in = NULL, ds_out = NULL, price_hash = ''
+             WHERE domain IN (${ph}) AND domain IN (SELECT domain FROM station_governance)`,
+          )
+          .bind(...pruneDomains),
+        db
+          .prepare(
+            `DELETE FROM station_details
+             WHERE domain IN (${ph}) AND domain NOT IN (SELECT domain FROM station_governance)`,
+          )
+          .bind(...pruneDomains),
+        db
+          .prepare(
+            `DELETE FROM stations
+             WHERE domain IN (${ph}) AND domain NOT IN (SELECT domain FROM station_governance)`,
+          )
+          .bind(...pruneDomains),
+      );
+    }
+    if (zeroModelSlugs.length > 0) {
+      const ph = zeroModelSlugs.map(() => "?").join(",");
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE models
+             SET station_count = 0, median_monthly_cny = NULL, cheapest_monthly_cny = NULL,
+                 cheapest_domain = NULL, recommended_domain = NULL
+             WHERE slug IN (${ph})`,
+          )
+          .bind(...zeroModelSlugs),
+      );
+    }
   } else {
     return c.json({ ok: false, error: "unsupported_kind" }, 400);
   }

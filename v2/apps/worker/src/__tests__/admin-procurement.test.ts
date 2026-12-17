@@ -448,4 +448,102 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     expect(cacheBody.matchedModels[0]?.modelName).toBe("gpt-6.3-astra");
     expect(cacheBody.tokens[0]?.keyMasked).toBe("sk-ab***cd");
   });
+
+  it("aligns /api/v1/admin/overview corpus metrics with live core snapshot when D1 is stale/drifted", async () => {
+    const { kv } = createMemoryKv();
+    const staleDb = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return this;
+          },
+          async first() {
+            if (sql.includes("FROM stations")) {
+              return {
+                total_indexed: 24341,
+                priced_active: 9579,
+                gateway_only: 14695,
+                closed_or_hidden: 0,
+                flagged_count: 67,
+                verified_count: 286,
+              };
+            }
+            if (sql.includes("FROM models")) return { cnt: 17736 };
+            if (sql.includes("FROM quotes")) return { cnt: 6241 };
+            if (sql.includes("FROM station_governance")) return { governance_overrides: 3, unbound_mirrors: 1 };
+            if (sql.includes("FROM outbound_clicks")) return { cnt: 42 };
+            return null;
+          },
+          async all() {
+            if (sql.includes("FROM meta")) {
+              return {
+                results: [
+                  { key: "last_ingest_at", value: "2026-12-16T07:58:00Z" },
+                  { key: "data_version", value: "20261216T075927Z" },
+                ],
+              };
+            }
+            return { results: [] };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const env = {
+      DB: staleDb,
+      AUTH_KV: kv,
+      ASSETS: createMockAssets({
+        "core.json": {
+          schema: 1,
+          dataVersion: "20261216T123850Z",
+          updatedAt: "2026-12-16T12:38:50Z",
+          corpus: {
+            totalIndexed: 30515,
+            activeGateways: 30430,
+            pricedStations: 5404,
+            gatewayOnly: 25026,
+            closedStations: 0,
+            totalModels: 13550,
+            verifiedStations: 306,
+            flaggedStations: 85,
+            freeStations: 2131,
+            anomalyQuotes: 1120,
+          },
+          flagships: [],
+          families: [],
+          adSlots: [],
+          changes: [],
+          verifications: {},
+        },
+      }),
+      ADMIN_SECRET: "test-admin-secret-999",
+    } as unknown as Env;
+
+    const res = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/overview", {
+        headers: { Authorization: "Bearer test-admin-secret-999" },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      source: string;
+      counts: Record<string, number>;
+      dataVersion: string;
+      lastIngestAt: string;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.source).toBe("snapshot");
+    expect(body.counts.totalIndexed).toBe(30515);
+    expect(body.counts.pricedActive).toBe(5404);
+    expect(body.counts.gatewayOnly).toBe(25026);
+    expect(body.counts.flaggedCount).toBe(85);
+    expect(body.counts.verifiedCount).toBe(306);
+    expect(body.counts.totalModels).toBe(13550);
+    expect(body.counts.anomalyQuotes).toBe(1120);
+    expect(body.counts.governanceOverrides).toBe(3);
+    expect(body.counts.unboundMirrors).toBe(1);
+    expect(body.dataVersion).toBe("20261216T123850Z");
+  });
 });

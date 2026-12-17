@@ -507,19 +507,22 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 r["key"]: r["value"] for r in cur.execute("SELECT key, value FROM meta").fetchall()
             }
 
-            # Corpus stats
+            # Corpus stats (single source of truth shared across homepage and admin overview)
             corpus_row = cur.execute(
                 """
                 SELECT
                   COUNT(*) AS total_indexed,
                   SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
                   SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (model_count > 0 OR claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
+                  SUM(CASE WHEN is_flagged = 0 AND (status = 'gateway' OR (status = 'active' AND COALESCE(model_count, 0) <= 0 AND claude_mon IS NULL AND gpt_mon IS NULL AND ds_mon IS NULL)) THEN 1 ELSE 0 END) AS gateway_only,
+                  SUM(CASE WHEN status NOT IN ('active', 'gateway') THEN 1 ELSE 0 END) AS closed_or_hidden,
                   SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
                   SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations,
                   SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND has_free = 1 THEN 1 ELSE 0 END) AS free_stations
                 FROM stations
                 """
             ).fetchone()
+            anom_row = cur.execute("SELECT COUNT(*) AS cnt FROM quotes WHERE is_anomaly = 1").fetchone()
 
             # Models (all station_count > 0)
             model_rows = cur.execute(
@@ -819,10 +822,13 @@ def build_snapshots(args: argparse.Namespace) -> None:
                     "totalIndexed": int(corpus_row["total_indexed"] or 0),
                     "activeGateways": int(corpus_row["active_gateways"] or 0),
                     "pricedStations": int(corpus_row["priced_stations"] or 0),
+                    "gatewayOnly": int(corpus_row["gateway_only"] or 0),
+                    "closedStations": int(corpus_row["closed_or_hidden"] or 0),
                     "totalModels": total_models,
                     "verifiedStations": int(corpus_row["verified_stations"] or 0),
                     "flaggedStations": int(corpus_row["flagged_stations"] or 0),
                     "freeStations": int(corpus_row["free_stations"] or 0),
+                    "anomalyQuotes": int(anom_row["cnt"] or 0) if anom_row else 0,
                 },
                 "flagships": flagships,
                 "families": families_sorted,

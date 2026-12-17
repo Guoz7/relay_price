@@ -843,6 +843,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
     return {
         "generated_at": now_iso,
         "elapsed_sec": round(elapsed, 2),
+        "is_full": limit_stations == 0,
         "stations": stations_rows,
         "station_details": station_details_rows,
         "models": models_rows,
@@ -866,7 +867,7 @@ _OBSERVATIONS = {
     "procurement_ledger": ("run_id domain model_slug group_name stage tier samples_20plus_ok "
                            "receipt_tri_match_ok effective_cny_rate status updated_at", 4),
 }
-_SECRET = re.compile(r"(?i)sk-|bearer\s+|access[_-]?token|refresh[_-]?token|(?:api[_-]key|\bapikey\b)|password|cookie|@|"
+_SECRET = re.compile(r'(?i)sk-|bearer\s+|access[_-]?token|refresh[_-]?token|(?:api[_-]key|\bapikey\b"?\s*[:=])|password|cookie|@|'
                      r"\btoken\b\s*[:=]|eyJ[\w-]+\.[\w-]+\.|[a-z0-9_-]{48,}")
 _POINT_FIELDS = {"status", "ts", "time", "timestamp", "checked_at", "latency_ms", "ping_latency_ms",
                  "availability", "availability_7d", "availability_24h", "primary_latency_ms",
@@ -961,9 +962,8 @@ def _l1_rows(row, shard, observed):
     return l1, monitors
 
 
-def build_observations(data_dir: Path | None = None) -> dict[str, list]:
+def build_observations(data_dir: Path = DATA) -> dict[str, list]:
     """Read only public projections. Prefer the latest complete per-domain snapshot."""
-    data_dir = data_dir or DATA
     tables = {name: [] for name in _OBSERVATIONS}
     latest = {}
     paths = [data_dir / "postlogin-l1.json"]
@@ -1109,6 +1109,13 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
             dom = st_row[0]
             new_hash = st_row[39]
             if not new_hash:
+                # Station dropped off priced quotes (e.g. turned gateway-only): purge any stale quotes!
+                if existing_hashes.get(dom) or (
+                    dom in existing_hashes
+                    and con.execute("SELECT 1 FROM quotes WHERE station_domain = ? LIMIT 1", (dom,)).fetchone()
+                ):
+                    changed_doms += 1
+                    con.execute("DELETE FROM quotes WHERE station_domain = ?", (dom,))
                 continue
             if existing_hashes.get(dom) == new_hash:
                 unchanged_doms += 1
@@ -1126,6 +1133,44 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
                     q_rows,
                 )
                 quotes_written += len(q_rows)
+
+        pruned_stations = 0
+        zeroed_models = 0
+        if dataset.get("is_full"):
+            con.execute("CREATE TEMP TABLE IF NOT EXISTS _live_domains (domain TEXT PRIMARY KEY)")
+            con.execute("DELETE FROM _live_domains")
+            con.executemany("INSERT OR IGNORE INTO _live_domains(domain) VALUES (?)", [(r[0],) for r in dataset["stations"]])
+            con.execute("DELETE FROM quotes WHERE station_domain NOT IN (SELECT domain FROM _live_domains)")
+            con.execute(
+                """UPDATE stations
+                   SET status = 'closed', model_count = 0, claude_mon = NULL, claude_in = NULL, claude_out = NULL,
+                       gpt_mon = NULL, gpt_in = NULL, gpt_out = NULL, ds_mon = NULL, ds_in = NULL, ds_out = NULL, price_hash = ''
+                   WHERE domain NOT IN (SELECT domain FROM _live_domains)
+                     AND domain IN (SELECT domain FROM station_governance)"""
+            )
+            con.execute(
+                """DELETE FROM station_details
+                   WHERE domain NOT IN (SELECT domain FROM _live_domains)
+                     AND domain NOT IN (SELECT domain FROM station_governance)"""
+            )
+            pruned_stations = con.execute(
+                """DELETE FROM stations
+                   WHERE domain NOT IN (SELECT domain FROM _live_domains)
+                     AND domain NOT IN (SELECT domain FROM station_governance)"""
+            ).rowcount
+
+            con.execute("CREATE TEMP TABLE IF NOT EXISTS _live_models (slug TEXT PRIMARY KEY)")
+            con.execute("DELETE FROM _live_models")
+            con.executemany(
+                "INSERT OR IGNORE INTO _live_models(slug) VALUES (?)",
+                [(r[0],) for r in dataset["models"] if (r[9] or 0) > 0],
+            )
+            zeroed_models = con.execute(
+                """UPDATE models
+                   SET station_count = 0, median_monthly_cny = NULL, cheapest_monthly_cny = NULL,
+                       cheapest_domain = NULL, recommended_domain = NULL
+                   WHERE station_count > 0 AND slug NOT IN (SELECT slug FROM _live_models)"""
+            ).rowcount
 
         con.executemany(
             """INSERT OR REPLACE INTO station_daily_health (
@@ -1188,6 +1233,8 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
         "models": len(dataset["models"]),
         "changed_stations": changed_doms,
         "unchanged_stations": unchanged_doms,
+        "pruned_stations": pruned_stations,
+        "zeroed_models": zeroed_models,
         "quotes_written": quotes_written,
         "health_rows": len(dataset["health"]),
         "price_history_rows": len(dataset["price_history"]),
@@ -1244,14 +1291,24 @@ def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: i
     if "stations" not in dataset:
         return {"endpoint": endpoint, "batches_sent": sent_batches}
 
-    # 1. Fetch existing hashes from remote so we only push changed quotes!
-    hash_req = urllib.request.Request(url.rstrip("/") + "/api/internal/hashes", headers=headers)
+    # 1. Fetch remote state/hashes so we only push changed quotes AND prune stale zombie stations/models
     existing_hashes: dict[str, str] = {}
+    remote_stations: list[str] = []
+    remote_models_gt0: list[str] = []
     try:
-        with urllib.request.urlopen(hash_req, timeout=30) as resp:
-            existing_hashes = (json.loads(resp.read().decode("utf-8")) or {}).get("hashes") or {}
+        state_req = urllib.request.Request(url.rstrip("/") + "/api/internal/state", headers=headers)
+        with urllib.request.urlopen(state_req, timeout=30) as resp:
+            st_doc = json.loads(resp.read().decode("utf-8")) or {}
+            existing_hashes = st_doc.get("hashes") or {}
+            remote_stations = st_doc.get("stations") or []
+            remote_models_gt0 = st_doc.get("modelsGt0") or []
     except Exception:
-        pass
+        try:
+            hash_req = urllib.request.Request(url.rstrip("/") + "/api/internal/hashes", headers=headers)
+            with urllib.request.urlopen(hash_req, timeout=30) as resp:
+                existing_hashes = (json.loads(resp.read().decode("utf-8")) or {}).get("hashes") or {}
+        except Exception:
+            pass
 
     for i in range(0, len(dataset["models"]), 250):
         _post({"kind": "models", "rows": dataset["models"][i : i + 250]})
@@ -1278,16 +1335,30 @@ def push_to_remote(url: str, secret: str, dataset: dict[str, Any], batch_size: i
 
     for st_row in dataset["stations"]:
         dom, p_hash = st_row[0], st_row[39]
-        qs = (dataset["quotes_by_dom"].get(dom) or []) if (p_hash and existing_hashes.get(dom) != p_hash) else []
+        hash_changed = bool(p_hash and existing_hashes.get(dom) != p_hash)
+        dropped_quotes = (not p_hash) and bool(existing_hashes.get(dom))
+        qs = (dataset["quotes_by_dom"].get(dom) or []) if hash_changed else []
         if cur_st and (len(cur_st) >= batch_size or len(cur_quotes) + len(qs) > max_quotes_per_req):
             _flush_st()
         cur_st.append(st_row)
         if dom in det_by_dom:
             cur_det.append(det_by_dom[dom])
-        if qs:
+        if qs or dropped_quotes:
             cur_doms.append(dom)
             cur_quotes.extend(qs)
     _flush_st()
+
+    if dataset.get("is_full") and (remote_stations or remote_models_gt0):
+        live_dom_set = {r[0] for r in dataset["stations"]}
+        live_mdl_set = {r[0] for r in dataset["models"] if (r[9] or 0) > 0}
+        stale_doms = [d for d in remote_stations if d not in live_dom_set]
+        stale_mdls = [m for m in remote_models_gt0 if m not in live_mdl_set]
+        for i in range(0, len(stale_doms), 80):
+            _post({"kind": "reconcile", "pruneDomains": stale_doms[i : i + 80]})
+            sent_batches += 1
+        for i in range(0, len(stale_mdls), 80):
+            _post({"kind": "reconcile", "zeroModelSlugs": stale_mdls[i : i + 80]})
+            sent_batches += 1
 
     for i in range(0, len(dataset["health"]), 500):
         _post({"kind": "health", "rows": dataset["health"][i : i + 500]})

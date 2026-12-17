@@ -10,7 +10,7 @@ import {
   upsertPartnerEntry,
   type GovernanceLogAction,
 } from "../lib/partners.js";
-import { getAdsFromSnapshot, isD1QuotaError, loadStationsSnapshot, type SnapAdSlot } from "../lib/snapshot.js";
+import { getAdsFromSnapshot, isD1QuotaError, loadCoreSnapshot, loadStationsSnapshot, type SnapAdSlot } from "../lib/snapshot.js";
 import { loadEvidenceModel, loadEvidenceStations } from "../lib/curation.js";
 import {
   deleteLiveRateOverride,
@@ -430,7 +430,8 @@ adminRoutes.use("/admin/*", async (c, next) => {
 adminRoutes.get("/admin/overview", async (c) => {
   const db = c.env.DB;
   const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const [stRow, mdlRow, anomRow, govRow, clicksRow, metaRes] = await Promise.all([
+  const [core, stRow, mdlRow, anomRow, govRow, clicksRow, metaRes] = await Promise.all([
+    loadCoreSnapshot(c.env).catch(() => null),
     db
       .prepare(
         `SELECT
@@ -472,23 +473,70 @@ adminRoutes.get("/admin/overview", async (c) => {
   ]);
 
   const metaMap = new Map((metaRes.results ?? []).map((r) => [r.key, r.value]));
+  const d1IngestAt = metaMap.get("last_ingest_at") ?? null;
+  const d1Version = metaMap.get("data_version") ?? null;
+  const d1TotalIndexed = stRow?.total_indexed ?? 0;
+  const d1TotalModels = mdlRow?.cnt ?? 0;
+  const d1Counts = {
+    totalIndexed: d1TotalIndexed,
+    pricedActive: stRow?.priced_active ?? 0,
+    gatewayOnly: stRow?.gateway_only ?? 0,
+    closedOrHidden: stRow?.closed_or_hidden ?? 0,
+    flaggedCount: stRow?.flagged_count ?? 0,
+    verifiedCount: stRow?.verified_count ?? 0,
+    totalModels: d1TotalModels,
+    anomalyQuotes: anomRow?.cnt ?? 0,
+  };
+
+  // Keep Admin overview strictly aligned with the same live snapshot corpus shown on homepage (`/`)
+  // whenever snapshot is newer than D1 or D1 has stale/missing stations/models.
+  const snapNewer = Boolean(core?.updatedAt && (!d1IngestAt || core.updatedAt > d1IngestAt));
+  const d1Drifted = Boolean(
+    core &&
+      core.corpus.totalIndexed > 0 &&
+      (core.corpus.totalIndexed !== d1TotalIndexed ||
+        core.corpus.pricedStations !== (stRow?.priced_active ?? 0) ||
+        core.corpus.totalModels !== d1TotalModels),
+  );
+  const useSnapshotCorpus = Boolean(core && core.corpus && (snapNewer || d1Drifted || d1TotalIndexed === 0));
+
+  const snapGatewayOnly = core
+    ? core.corpus.gatewayOnly ?? Math.max(0, core.corpus.activeGateways - core.corpus.pricedStations)
+    : 0;
+  const snapClosed = core
+    ? core.corpus.closedStations ??
+      Math.max(0, core.corpus.totalIndexed - core.corpus.activeGateways - core.corpus.flaggedStations)
+    : 0;
+
   return c.json({
     ok: true as const,
+    source: useSnapshotCorpus ? ("snapshot" as const) : ("d1" as const),
+    d1Counts,
+    d1LastIngestAt: d1IngestAt,
     counts: {
-      totalIndexed: stRow?.total_indexed ?? 0,
-      pricedActive: stRow?.priced_active ?? 0,
-      gatewayOnly: stRow?.gateway_only ?? 0,
-      closedOrHidden: stRow?.closed_or_hidden ?? 0,
-      flaggedCount: stRow?.flagged_count ?? 0,
-      verifiedCount: stRow?.verified_count ?? 0,
-      totalModels: mdlRow?.cnt ?? 0,
-      anomalyQuotes: anomRow?.cnt ?? 0,
+      totalIndexed: useSnapshotCorpus && core ? core.corpus.totalIndexed : d1Counts.totalIndexed,
+      pricedActive: useSnapshotCorpus && core ? core.corpus.pricedStations : d1Counts.pricedActive,
+      gatewayOnly: useSnapshotCorpus && core ? snapGatewayOnly : d1Counts.gatewayOnly,
+      closedOrHidden: useSnapshotCorpus && core ? snapClosed : d1Counts.closedOrHidden,
+      flaggedCount: useSnapshotCorpus && core ? core.corpus.flaggedStations : d1Counts.flaggedCount,
+      verifiedCount: useSnapshotCorpus && core ? core.corpus.verifiedStations : d1Counts.verifiedCount,
+      totalModels: useSnapshotCorpus && core ? core.corpus.totalModels : d1Counts.totalModels,
+      anomalyQuotes:
+        useSnapshotCorpus && core && core.corpus.anomalyQuotes != null
+          ? core.corpus.anomalyQuotes
+          : d1Counts.anomalyQuotes,
       governanceOverrides: govRow?.governance_overrides ?? 0,
       unboundMirrors: govRow?.unbound_mirrors ?? 0,
       clicks24h: clicksRow?.cnt ?? 0,
     },
-    lastIngestAt: metaMap.get("last_ingest_at") ?? null,
-    dataVersion: metaMap.get("data_version") ?? null,
+    lastIngestAt:
+      useSnapshotCorpus && core?.updatedAt
+        ? core.updatedAt
+        : d1IngestAt ?? core?.updatedAt ?? null,
+    dataVersion:
+      useSnapshotCorpus && core?.dataVersion
+        ? core.dataVersion
+        : d1Version ?? core?.dataVersion ?? null,
   });
 });
 
