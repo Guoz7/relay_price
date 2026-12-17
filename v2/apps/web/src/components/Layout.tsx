@@ -8,6 +8,7 @@ import { isDarkTheme, toggleTheme } from "../lib/theme";
 import { AccountMenu } from "./AccountMenu";
 import { AuthModal } from "./AuthModal";
 import { CommandSearch } from "./CommandSearch";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { KeyTesterDrawer } from "./KeyTesterDrawer";
 import { MiniBrowserModal } from "./MiniBrowserModal";
 import { RealShowcaseModal } from "./RealShowcaseModal";
@@ -301,11 +302,21 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <CommandSearch />
-      <MiniBrowserModal />
-      <KeyTesterDrawer />
-      <RealShowcaseModal />
-      <AuthModal />
+      <ErrorBoundary scopeLabel="全站搜索" compact onReset={() => appStore.setCmdOpen(false)}>
+        <CommandSearch />
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="站内开窗" compact onReset={() => appStore.closeAllWorkspace()}>
+        <MiniBrowserModal />
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="Key 验真抽屉" compact onReset={() => appStore.closeKeyTester()}>
+        <KeyTesterDrawer />
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="实机截图" compact onReset={() => appStore.closeRealShowcase()}>
+        <RealShowcaseModal />
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="账号登录" compact onReset={() => appStore.setAuthModalOpen(false)}>
+        <AuthModal />
+      </ErrorBoundary>
     </div>
   );
 }

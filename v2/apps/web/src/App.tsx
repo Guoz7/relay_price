@@ -1,6 +1,7 @@
 import { Redirect, Route, Switch, useSearch } from "wouter";
 import { BusinessInquiryModal } from "./components/BusinessInquiryModal";
 import { ClientConfigModal } from "./components/ClientConfigModal";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { AboutPage } from "./pages/AboutPage";
 import { AdminDataPage } from "./pages/AdminDataPage";
@@ -32,8 +33,10 @@ function LegacyRedirect({ to }: { to: string }) {
 
 export function App() {
   return (
-    <Layout>
-      {import.meta.env.DEV && (
+    <ErrorBoundary scopeLabel="RelayPrice 页面">
+      <Layout>
+        <ErrorBoundary scopeLabel="主视图">
+          {import.meta.env.DEV && (
         <Route path="/compare">
           <div className="mb-3 flex flex-wrap gap-4 text-sm font-bold">
             <a className="text-blue-600 hover:underline" href="/procurement/gemini">Gemini 采购对比 →</a>
@@ -92,9 +95,15 @@ export function App() {
         <Route path="/advertise/" component={AdvertisePage} />
         <Route path="/admin" component={AdminDataPage} />
         <Route>{() => <MarketPage />}</Route>
-      </Switch>
-      <BusinessInquiryModal />
-      <ClientConfigModal />
-    </Layout>
+          </Switch>
+        </ErrorBoundary>
+        <ErrorBoundary scopeLabel="商务询价" compact onReset={() => {}}>
+          <BusinessInquiryModal />
+        </ErrorBoundary>
+        <ErrorBoundary scopeLabel="配置生成器" compact onReset={() => {}}>
+          <ClientConfigModal />
+        </ErrorBoundary>
+      </Layout>
+    </ErrorBoundary>
   );
 }

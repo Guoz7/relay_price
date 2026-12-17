@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -15,6 +15,7 @@ import {
   type SiteDetailResponse,
 } from "@relay/shared";
 import { SevenGateDetailCard, SevenGateStrip } from "../components/SevenGateStrip";
+import { SideDrawer as Drawer, DRAWER_SCROLL_AREA as scrollArea } from "../components/SideDrawer";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { TOOL_INTENT_PRESETS, type ToolIntentId } from "../lib/scenePresets";
 import { ApiError, fetchModelDetail, fetchModelsCatalog, fetchSiteDetail, fetchSiteQuotes, type ModelsCatalogRow, type SiteQuotesResponse } from "../lib/api";
@@ -991,43 +992,7 @@ function Overview({ routes, query, row, choose, station, unit, change, close, be
 }
 
 // 原生模态层负责焦点限制和 Escape，内容单独滚动，关闭后保留目录位置。
-function Drawer({ title, subtitle, close, tabs, footer, children }: {
-  title: string; subtitle: ReactNode; close: () => void; tabs?: ReactNode; footer?: ReactNode; children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const overflow = document.body.style.overflow;
-    dialog.showModal();
-    document.body.style.overflow = "hidden";
-    return () => {
-      dialog.close();
-      document.body.style.overflow = overflow;
-    };
-  }, []);
-  return (
-    <dialog ref={ref} aria-labelledby="self-api-title" onCancel={e => { e.preventDefault(); close(); }}
-      onClick={e => { if (e.target === e.currentTarget) close(); }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-[620px] overflow-hidden border-0 bg-white p-0 text-slate-700 shadow-2xl backdrop:bg-slate-950/30 backdrop:backdrop-blur-[2px] dark:bg-slate-900 dark:text-slate-200">
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="shrink-0 border-b border-slate-200/80 bg-linear-to-b from-blue-50/60 to-transparent dark:border-slate-800 dark:from-blue-950/35">
-          <div className="flex items-start justify-between gap-3 px-4 py-5 sm:px-6">
-            <div className="min-w-0">
-              <h2 id="self-api-title" className={`text-lg tracking-tight [overflow-wrap:anywhere] sm:text-xl ${ink}`}>{title}</h2>
-              <div className={`mt-1.5 text-xs leading-5 [overflow-wrap:anywhere] ${muted}`}>{subtitle}</div>
-            </div>
-            <button type="button" aria-label="关闭详情" className="grid size-9 shrink-0 place-items-center rounded-full border border-slate-200/80 bg-white text-slate-500 shadow-2xs transition-colors hover:border-blue-200 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-blue-400" onClick={close}><X className="size-4" /></button>
-          </div>
-          {tabs}
-        </div>
-        {children}
-        {footer && <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 px-4 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-xs shadow-[0_-4px_16px_rgba(15,23,42,0.03)] sm:px-6 dark:border-slate-800 [&>*]:min-h-9 sm:[&>*]:px-4">{footer}</div>}
-      </div>
-    </dialog>
-  );
-}
-const scrollArea = "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 [overflow-wrap:anywhere] [scrollbar-width:thin]";
+// Drawer & scrollArea now imported directly from ../components/SideDrawer for unified UI consistency.
 
 function SupplyMetrics({ pool }: { pool: SupplyPool }) {
   const metrics = [

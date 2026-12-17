@@ -2674,6 +2674,7 @@ export function MiniBrowserModal() {
     const isUnstable = (st.uptime30d != null && st.uptime30d < 95) || st.stabilityScore < 80;
     const isSlow = st.medianMs != null && st.medianMs > 3000;
 
+    const endpointsList = Array.isArray(st.endpoints) ? st.endpoints : [];
     const dp = (st.deepProfile || {}) as Record<string, any>;
     const bil = dp.billing || {};
     const cap = dp.capabilities || {};
@@ -2681,9 +2682,10 @@ export function MiniBrowserModal() {
     const sup = dp.support || {};
 
     // Top 3 plain-Chinese consumer checklist items
+    const topupNum = st.topupPrice != null ? Number(st.topupPrice) : NaN;
     const priceCheck =
-      st.topupPrice != null
-        ? `参考价：官网标称充 ¥${Number(st.topupPrice.toFixed(2))} = $1，进充值页核对实际付款是否一致`
+      Number.isFinite(topupNum) && topupNum > 0
+        ? `参考价：官网标称充 ¥${Number(topupNum.toFixed(2))} = $1，进充值页核对实际付款是否一致`
         : "参考价：暂未公开充值比例，请参考上方旗舰月估并进官网充值页确认";
 
     const speedDesc = st.verifTtftMs
@@ -2713,7 +2715,7 @@ export function MiniBrowserModal() {
     // Technical / Ops details tucked neatly into collapsed <details>
     const techDetails: string[] = [];
     techDetails.push(
-      `协议接口：${st.endpoints.includes("anthropic") ? "支持原生 Anthropic 协议（可直接用于 Claude Code / Cursor）" : "仅标注 OpenAI 兼容端点，用于 Claude Code 建议先测 1 条对话"}`,
+      `协议接口：${endpointsList.includes("anthropic") ? "支持原生 Anthropic 协议（可直接用于 Claude Code / Cursor）" : "仅标注 OpenAI 兼容端点，用于 Claude Code 建议先测 1 条对话"}`,
     );
     techDetails.push(
       st.hasCaveatGroups
@@ -3566,7 +3568,7 @@ export function MiniBrowserModal() {
                         </span>
                         {st && (
                           <span className="font-mono text-[11px] opacity-80">
-                            {st.grade}级 · {st.score.toFixed(1)}分
+                            {st.grade}级 · {typeof st.score === "number" && Number.isFinite(st.score) ? st.score.toFixed(1) : "—"}分
                           </span>
                         )}
                       </div>
@@ -3574,7 +3576,7 @@ export function MiniBrowserModal() {
                     </div>
 
                     {/* Key Flagship Prices Quick Glance */}
-                    {siteDetail && siteDetail.flagshipQuotes.length > 0 && (
+                    {siteDetail && Array.isArray(siteDetail.flagshipQuotes) && siteDetail.flagshipQuotes.length > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
                         <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500">
                           <span>本站旗舰实付参考</span>
@@ -4117,12 +4119,12 @@ export function MiniBrowserModal() {
                                   体验金 {it.trialBonus}
                                 </span>
                               )}
-                              {it.payments.map((p) => (
+                              {(Array.isArray(it.payments) ? it.payments : []).map((p) => (
                                 <span key={p} className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                                   {p}
                                 </span>
                               ))}
-                              {it.lineTags.map((t) => (
+                              {(Array.isArray(it.lineTags) ? it.lineTags : []).map((t) => (
                                 <span key={t} className="rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                                   {t}
                                 </span>
@@ -4240,8 +4242,8 @@ export function MiniBrowserModal() {
                         const isUnresolvedTab = Boolean(t.revealing || t.domain.startsWith("rp_") || isMaskedDomain(t.domain));
                         const derivedPwd = !isUnresolvedTab ? resolveManagedSitePassword(unifiedProfile, t.domain) : "";
                         const effectivePwd = d.accountSecret || saved?.accountSecret || derivedPwd;
-                        const usableGroups = saved?.usableGroups ?? [];
-                        const savedKeys = saved?.keys ?? [];
+                        const usableGroups = Array.isArray(saved?.usableGroups) ? saved.usableGroups : [];
+                        const savedKeys = Array.isArray(saved?.keys) ? saved.keys : [];
                         const todayDate = getLocalDateStr();
                         const tabCheckinTracked = Boolean(
                           saved &&
@@ -4249,8 +4251,9 @@ export function MiniBrowserModal() {
                               (saved.checkinSupported !== false && saved.tag === "免费试")),
                         );
                         const tabCheckedInToday = Boolean(saved && saved.lastCheckinDate === todayDate);
-                        const ccSnippet = buildClaudeCodeQuickEnv(`https://${t.domain}`, d.apiKey.trim() || "sk-你的Key", d.model);
-                        const envSnippet = buildOpenAiQuickEnv(`https://${t.domain}`, d.apiKey.trim() || "sk-你的Key", d.model);
+                        const draftApiKey = String(d.apiKey ?? "").trim();
+                        const ccSnippet = buildClaudeCodeQuickEnv(`https://${t.domain}`, draftApiKey || "sk-你的Key", d.model);
+                        const envSnippet = buildOpenAiQuickEnv(`https://${t.domain}`, draftApiKey || "sk-你的Key", d.model);
 
                         return (
                           <div
@@ -4708,7 +4711,9 @@ export function MiniBrowserModal() {
                                   {ev.ok ? "● 正常" : "● 异常"}
                                 </span>
                                 <span className="font-mono text-[10.5px] text-slate-400">
-                                  {new Date(ev.ts).toLocaleTimeString("zh-CN", { hour12: false })}
+                                  {ev.ts && Number.isFinite(Date.parse(ev.ts))
+                                    ? new Date(ev.ts).toLocaleTimeString("zh-CN", { hour12: false })
+                                    : "—"}
                                 </span>
                               </div>
                               <div className="mt-0.5 text-slate-600 dark:text-slate-300">{ev.detail}</div>

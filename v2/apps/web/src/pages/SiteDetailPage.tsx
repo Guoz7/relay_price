@@ -910,7 +910,7 @@ export function SiteDetailPage() {
           title="检测到该模型实测未通过、疑似降智或套壳异常"
         >
           <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-          <span>{proof.verdict === "fake" ? "疑似套壳" : proof.verdict === "downgraded" ? "疑似降智" : "实测异常"}</span>
+          <span>{proof.verdict === "fake" ? "✕ 疑似套壳" : proof.verdict === "downgraded" ? "✕ 疑似降智" : "✕ 验真未通过"}</span>
         </span>
       );
     }
@@ -921,7 +921,7 @@ export function SiteDetailPage() {
           title="仅接口请求返回正常，尚未通过智商或真伪指纹核验"
         >
           <KeyRound className="h-2.5 w-2.5 shrink-0" />
-          <span>仅连通·待验真</span>
+          <span>○ 仅HTTP连通·待验真</span>
         </span>
       );
     }
@@ -941,10 +941,10 @@ export function SiteDetailPage() {
         <KeyRound className="h-2.5 w-2.5 shrink-0" />
         <span>
           {isCrossGroup
-            ? `他组已验(${proof.groupName})`
+            ? `他组真模型(${proof.groupName})`
             : iqTxt
-              ? `Key已验·${iqTxt}`
-              : "Key已验"}
+              ? `✓ 真模型 · ${iqTxt}`
+              : "✓ 真模型 · 指纹已验"}
         </span>
       </span>
     );

@@ -650,6 +650,47 @@ function VerifReportCard({
       {/* Body: Real Reports OR Honest Empty State */}
       {hasReports ? (
         <div className="mt-3 space-y-2.5">
+          {(() => {
+            const bestIq = reports.find((r) => r.iqPassed != null && r.iqTotal != null && r.iqTotal > 0);
+            const bestCache = reports.find((r) => r.cacheHitRate != null && Number.isFinite(r.cacheHitRate));
+            const bestTtft = reports.find((r) => r.ttftMs != null && Number.isFinite(r.ttftMs) && r.ttftMs > 0);
+            return (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/75 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="text-[10px] text-slate-400">真伪结论</div>
+                  <div
+                    className={`mt-0.5 text-[11.5px] font-bold ${
+                      shieldState.isAlert
+                        ? "text-rose-600 dark:text-rose-400"
+                        : shieldState.tone === "model_verified"
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : "text-slate-700 dark:text-slate-200"
+                    }`}
+                  >
+                    {shieldState.isAlert ? "✕ 疑似套壳/降智" : shieldState.tone === "model_verified" ? "✓ 真模型通过" : shieldState.label}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/75 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="text-[10px] text-slate-400">防降智 IQ</div>
+                  <div className="mt-0.5 font-mono text-[11.5px] font-bold text-slate-800 tnum dark:text-slate-100">
+                    {bestIq ? `${bestIq.iqPassed}/${bestIq.iqTotal} 题过` : "暂缺 IQ 记录"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/75 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="text-[10px] text-slate-400">缓存指纹</div>
+                  <div className="mt-0.5 font-mono text-[11.5px] font-bold text-slate-800 tnum dark:text-slate-100">
+                    {bestCache?.cacheHitRate != null ? `${Math.round(bestCache.cacheHitRate * 100)}% 命中` : "无字段"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/75 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="text-[10px] text-slate-400">实测首字</div>
+                  <div className="mt-0.5 font-mono text-[11.5px] font-bold text-slate-800 tnum dark:text-slate-100">
+                    {bestTtft ? fmtVerifSec(bestTtft.ttftMs) || "—" : "—"}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
           {reports.map((rep, idx) => {
             const vb = getVerdictBadgeMeta(rep.verdict);
             const repSlug = (rep.modelSlug || "").trim();
@@ -4378,10 +4419,34 @@ export function MarketPage({
                             />
                             {(isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) ||
                               row.modelVerif?.level === "model_verified" ||
+                              Boolean(row.verifReports?.some((rep) => rep.verdict === "fake" || rep.verdict === "downgraded" || rep.verdict === "failed")) ||
                               (toolIntent === "codex" &&
                                 (!row.quote.protocols || row.quote.protocols.length === 0))) && (
                               <div className="mt-0.5 flex flex-wrap items-center gap-1 pl-[34px]">
-                                {row.modelVerif?.level === "model_verified" && (() => {
+                                {(() => {
+                                  const badRep = row.verifReports?.find(
+                                    (rep) => rep.verdict === "fake" || rep.verdict === "downgraded" || rep.verdict === "failed",
+                                  );
+                                  if (badRep) {
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleExpand(siteId, "verif")}
+                                        className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0 text-[10px] font-bold text-rose-700 ring-1 ring-rose-300/85 transition-colors hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80"
+                                        title="检测到疑似套壳/降智或实测未通过，点击查看核验详情"
+                                      >
+                                        <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                                        <span>
+                                          {badRep.verdict === "fake"
+                                            ? "✕ 疑似套壳"
+                                            : badRep.verdict === "downgraded"
+                                              ? "✕ 疑似降智"
+                                              : "✕ 验真未通过"}
+                                        </span>
+                                      </button>
+                                    );
+                                  }
+                                  if (row.modelVerif?.level !== "model_verified") return null;
                                   const mv = row.modelVerif;
                                   const iqRep = row.verifReports?.find(
                                     (rep) => rep.iqPassed != null && rep.iqTotal != null && rep.iqTotal > 0,
@@ -4407,7 +4472,7 @@ export function MarketPage({
                                     >
                                       <KeyRound className="h-2.5 w-2.5 shrink-0" />
                                       <span>
-                                        Key智商/指纹已验{iqBadge}
+                                        ✓ 真模型{iqBadge || " · 指纹已验"}
                                         {cacheBadge}
                                         {spdBadge}
                                       </span>

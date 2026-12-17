@@ -427,12 +427,12 @@ export function SiteModelShowcaseGrid({
                     >
                       <KeyRound className="h-2.5 w-2.5" />
                       {spotCrossGroup
-                        ? `他组已验(${sameGroupSpot?.group_name})`
+                        ? `他组真模型(${sameGroupSpot?.group_name})`
                         : probe?.iqPassed != null && probe?.iqTotal
-                          ? `验真 ${probe.iqPassed}/${probe.iqTotal}`
+                          ? `✓ 真模型 IQ ${probe.iqPassed}/${probe.iqTotal}`
                           : sameGroupSpot?.iq_score != null
-                            ? `IQ ${sameGroupSpot.iq_score}`
-                            : "验真通过"}
+                            ? `✓ 真模型 IQ ${sameGroupSpot.iq_score}`
+                            : "✓ 真模型 · 指纹已验"}
                     </span>
                   )}
                   {proofStatus === "failed" && (
@@ -442,20 +442,20 @@ export function SiteModelShowcaseGrid({
                     >
                       <ShieldAlert className="h-2.5 w-2.5" />
                       {probeVerdict === "fake"
-                        ? "疑似套壳"
+                        ? "✕ 疑似套壳"
                         : probeVerdict === "downgraded"
-                          ? "疑似降智"
-                          : "实测异常"}
+                          ? "✕ 疑似降智"
+                          : "✕ 验真未通过"}
                     </span>
                   )}
                   {proofStatus === "http_only" && (
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      仅请求成功·待验真
+                      ○ 仅HTTP连通·待验真
                     </span>
                   )}
                   {proofStatus === "none" && (
                     <span className="rounded bg-slate-100/80 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800/80 dark:text-slate-400">
-                      未单独验真
+                      未测真假
                     </span>
                   )}
                 </div>

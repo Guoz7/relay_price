@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -11,7 +11,6 @@ import {
   Lock,
   ShieldCheck,
   Wrench,
-  X,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -26,6 +25,16 @@ import {
   verifyApiKey,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import {
+  DRAWER_CARD,
+  DRAWER_INK,
+  DRAWER_MUTED,
+  DRAWER_PRIMARY,
+  DRAWER_SCROLL_AREA,
+  DRAWER_SECONDARY,
+  SideDrawer,
+  SideDrawerTabs,
+} from "./SideDrawer";
 
 const MODEL_PRESETS = [
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
@@ -118,11 +127,82 @@ function pickReturnedModelFromDeep(out: DeepVerifyResponse): string | null {
   return null;
 }
 
+type FingerprintStatus = "exact" | "family" | "mismatch" | "missing";
+
+interface FingerprintAssessment {
+  status: FingerprintStatus;
+  badge: string;
+  headline: string;
+  detail: string;
+  cls: string;
+}
+
+function normalizeModelToken(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^[^/]+\//, "")
+    .replace(/-\d{8}$|-latest$/g, "")
+    .replace(/[\s_]+/g, "-");
+}
+
+function extractModelFamily(raw: string): string | null {
+  const norm = normalizeModelToken(raw);
+  const prefixes = ["claude", "deepseek", "gpt", "o1", "o3", "o4", "gemini", "qwen", "glm", "kimi", "moonshot", "minimax", "grok", "doubao", "llama"];
+  for (const p of prefixes) {
+    if (norm.startsWith(p)) return p;
+  }
+  return norm.split("-")[0] || null;
+}
+
+function evaluateModelFingerprint(requested: string, returned: string | null | undefined): FingerprintAssessment {
+  const reqTrim = (requested || "").trim();
+  const retTrim = (returned || "").trim();
+  if (!retTrim) {
+    return {
+      status: "missing",
+      badge: "未回传 model 指纹",
+      headline: "服务端响应体未返回 model 字段",
+      detail: "无法仅凭返回体字段核对真实底层模型，建议结合防降智 IQ / Tool 深度体检结果判断。",
+      cls: "border-slate-300 bg-slate-100/80 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
+    };
+  }
+  const reqNorm = normalizeModelToken(reqTrim);
+  const retNorm = normalizeModelToken(retTrim);
+  if (reqNorm === retNorm || retNorm.startsWith(`${reqNorm}-`) || reqNorm.startsWith(`${retNorm}-`)) {
+    return {
+      status: "exact",
+      badge: "✓ 指纹一致",
+      headline: "返回模型指纹与请求型号匹配",
+      detail: reqTrim === retTrim ? `请求与响应均为 ${retTrim}` : `版本后缀规范化一致（请求 ${reqTrim} → 返回 ${retTrim}）`,
+      cls: "border-emerald-300 bg-emerald-100/80 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200",
+    };
+  }
+  const reqFam = extractModelFamily(reqTrim);
+  const retFam = extractModelFamily(retTrim);
+  if (reqFam && retFam && reqFam === retFam) {
+    return {
+      status: "family",
+      badge: "≈ 同系版本差异",
+      headline: "返回指纹同属一族但子版本不同",
+      detail: `请求 ${reqTrim}，实际返回 ${retTrim}（常见于上游路由到同系日期版或小版本，请核对下方防降智 IQ）`,
+      cls: "border-amber-300 bg-amber-100/80 text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200",
+    };
+  }
+  return {
+    status: "mismatch",
+    badge: "✕ 指纹不符 · 疑似偷换",
+    headline: `疑似套壳/偷换模型：请求 ${reqTrim} 却返回 ${retTrim}`,
+    detail: "返回模型名与请求不属于同一模型族，存在中转混切廉价模型的高度嫌疑。",
+    cls: "border-rose-300 bg-rose-100/85 text-rose-800 dark:border-rose-800 dark:bg-rose-950/75 dark:text-rose-200",
+  };
+}
+
 export function KeyTesterDrawer() {
   const { keyTester, vault, authToken, authUnlocked } = useAppStore();
   const qc = useQueryClient();
 
-  const [mode, setMode] = useState<VerifyMode>("quick");
+  const [mode, setMode] = useState<VerifyMode>("deep");
   const [selectedChecks, setSelectedChecks] = useState<DeepVerifyCheckId[]>([...ALL_DEEP_CHECKS]);
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -135,6 +215,15 @@ export function KeyTesterDrawer() {
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<KeyVerifyResult | null>(null);
   const [deepRes, setDeepRes] = useState<DeepVerifyResponse | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!res && !deepRes) return;
+    const t = setTimeout(() => {
+      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [res, deepRes]);
 
   useEffect(() => {
     if (!keyTester) return;
@@ -347,10 +436,9 @@ export function KeyTesterDrawer() {
       });
   };
 
-  const handleRun = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runVerification = async (targetMode: VerifyMode) => {
     if (!baseUrl.trim() || !apiKey.trim() || !model.trim()) return;
-    if (mode === "deep" && selectedChecks.length === 0) return;
+    if (targetMode === "deep" && selectedChecks.length === 0) return;
 
     setLoading(true);
     setRes(null);
@@ -358,7 +446,7 @@ export function KeyTesterDrawer() {
     setSavedConfirmed(false);
     setTelemetrySent(false);
 
-    if (mode === "deep") {
+    if (targetMode === "deep") {
       try {
         const out = await deepVerifyApiKey({
           baseUrl: baseUrl.trim(),
@@ -437,143 +525,164 @@ export function KeyTesterDrawer() {
     }
   };
 
+  const handleRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runVerification(mode);
+  };
+
   const deepReturnedModel = deepRes ? pickReturnedModelFromDeep(deepRes) : null;
 
+  const MODE_TABS = [
+    ["deep", "深度验真（真假 / 指纹 / 防降智）"],
+    ["quick", "快速连通（1s）"],
+  ] as const;
+
+  const activeOk = mode === "deep" ? Boolean(deepRes?.ok) : Boolean(res?.ok);
+  const formId = "key-tester-form";
+
+  const formatMetricSummary = (id: DeepVerifyCheckId, item: DeepVerifyCheckItem) => {
+    if (id === "ttft") {
+      const a = item.ttftMs != null ? `${item.ttftMs}ms` : "—";
+      const b = item.tps != null ? `${item.tps} tok/s` : fmtSecZh(item.elapsedMs);
+      return `${a} · ${b}`;
+    }
+    if (id === "tool") {
+      return item.toolCalled ? `✓ ${item.toolName || "已触发"}` : "未触发 tool_calls";
+    }
+    if (id === "cache") {
+      const hit = item.cacheReadTokens != null ? `${item.cacheReadTokens.toLocaleString()} tok` : "无字段";
+      const total = item.promptTokens != null ? ` / ${item.promptTokens.toLocaleString()}` : "";
+      return `${hit}${total}`;
+    }
+    return item.status === "pass" ? "算术+JSON 命中" : item.status === "warn" ? "格式偏差" : "未通过";
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-blue-600" />
-            <div>
-              <h3 className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
-                <span>现场测 Key · {keyTester.name}</span>
-                {keyTester.group && (
-                  <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                    分组: {keyTester.group}
-                  </span>
-                )}
-              </h3>
-              <p className="text-[11.5px] text-slate-500">支持快速连通测速与深度 4 项无日志验真体检</p>
-            </div>
+    <SideDrawer
+      title={`现场测 Key · ${keyTester.name}`}
+      close={() => appStore.closeKeyTester()}
+      maxWidthClass="max-w-[540px]"
+      subtitle={
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {keyTester.group && (
+            <span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+              当前分组 · {keyTester.group}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1">
+            <Lock className="size-3 text-emerald-600 dark:text-emerald-400" />
+            无日志内存代理 · Key 绝不落盘
+          </span>
+        </span>
+      }
+      tabs={
+        <SideDrawerTabs
+          items={MODE_TABS}
+          active={mode}
+          onChange={setMode}
+          ariaLabel="测 Key 模式"
+          idPrefix="keytest-tab"
+        />
+      }
+      footer={
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeOk && !savedConfirmed && (
+              <button
+                type="button"
+                className={DRAWER_SECONDARY}
+                onClick={() => {
+                  if (mode === "deep" && deepRes) persistWorkingDeepKey(deepRes);
+                  else if (res) persistWorkingKey(res);
+                }}
+              >
+                <BookmarkPlus className="size-3.5" />
+                {authToken && authUnlocked ? "存加密密码本" : "暂存本机"}
+              </button>
+            )}
+            {activeOk && savedConfirmed && (
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                ✓ 已{authToken && authUnlocked ? "加密云同步" : "暂存本机"}
+              </span>
+            )}
+            {activeOk ? (
+              <button
+                type="button"
+                className={DRAWER_SECONDARY}
+                onClick={() => {
+                  appStore.openConfigGenerator({
+                    name: keyTester.name,
+                    baseUrl: baseUrl.trim(),
+                    apiKey: apiKey.trim(),
+                    model: model.trim(),
+                    group: keyTester.group,
+                  });
+                  appStore.closeKeyTester();
+                }}
+              >
+                <Wrench className="size-3.5" />
+                配客户端 →
+              </button>
+            ) : (
+              <span className={`text-[11px] ${DRAWER_MUTED}`}>
+                {mode === "deep" ? `已选 ${selectedChecks.length}/4 项验真` : "仅验证接口连通与返回指纹"}
+              </span>
+            )}
           </div>
           <button
-            type="button"
-            onClick={() => appStore.closeKeyTester()}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            type="submit"
+            form={formId}
+            disabled={loading || (mode === "deep" && selectedChecks.length === 0)}
+            className={DRAWER_PRIMARY}
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleRun} className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-5">
-          {/* Mode Switcher */}
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-950">
-              <button
-                type="button"
-                onClick={() => setMode("quick")}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all ${
-                  mode === "quick"
-                    ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5" />
-                快速连通（1s）
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("deep")}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all ${
-                  mode === "deep"
-                    ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                深度 4 项验真
-              </button>
-            </div>
-
-            {mode === "deep" && (
-              <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 dark:border-blue-900/70 dark:bg-blue-950/30">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[11.5px] font-bold text-blue-900 dark:text-blue-200">
-                    选择深度体检项目（TTFT / Tool / 缓存 / 防降智）
-                  </span>
-                  <span className="font-mono text-[11px] text-blue-600 dark:text-blue-300">
-                    已选 {selectedChecks.length}/4
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {ALL_DEEP_CHECKS.map((id) => {
-                    const meta = DEEP_CHECK_META[id];
-                    const checked = selectedChecks.includes(id);
-                    const Icon = meta.Icon;
-                    return (
-                      <label
-                        key={id}
-                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11.5px] transition-colors ${
-                          checked
-                            ? "border-blue-400 bg-white text-slate-900 shadow-2xs dark:border-blue-600 dark:bg-slate-900 dark:text-slate-100"
-                            : "border-slate-200 bg-white/50 text-slate-500 hover:bg-white dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleCheck(id)}
-                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-                        <Icon className={`h-3.5 w-3.5 shrink-0 ${checked ? "text-blue-600 dark:text-blue-400" : "text-slate-400"}`} />
-                        <div className="min-w-0 leading-tight">
-                          <div className="truncate font-semibold">{meta.shortLabel}</div>
-                          <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">{meta.hint}</div>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : mode === "deep" ? (
+              <ShieldCheck className="size-3.5" />
+            ) : (
+              <Zap className="size-3.5" />
             )}
-
-            {/* Zero-log privacy notice */}
-            <div className="flex items-start gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-[11px] leading-relaxed text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-200">
-              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>通过无日志内存代理绕开浏览器 CORS 限制，API Key 仅用于本次探测，绝不落盘、绝不记录日志。</span>
+            {loading
+              ? mode === "deep"
+                ? `验真中 (${selectedChecks.length}项)…`
+                : "测速中…"
+              : mode === "deep"
+                ? `启动深度验真（${selectedChecks.length} 项）`
+                : "立即测速"}
+          </button>
+        </>
+      }
+    >
+      <div className={`${DRAWER_SCROLL_AREA} space-y-4 text-xs`}>
+        <form id={formId} onSubmit={handleRun} className={`${DRAWER_CARD} space-y-3 p-3.5`}>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div>
+              <label className={`block text-[11px] ${DRAWER_MUTED}`}>接口地址 (Base URL)</label>
+              <input
+                type="url"
+                required
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+              />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">接口地址 (Base URL)</label>
-            <input
-              type="url"
-              required
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">API Key</label>
-            <input
-              type="password"
-              required
-              placeholder="sk-..."
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-            />
+            <div>
+              <label className={`block text-[11px] ${DRAWER_MUTED}`}>API Key</label>
+              <input
+                type="password"
+                required
+                placeholder="sk-..."
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                测试模型（点选常用或手动输入）
-              </label>
-              <span className="text-[11px] text-slate-400">按该站实际售卖模型选择</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[11px] ${DRAWER_MUTED}`}>测试模型</span>
+              <span className="text-[10.5px] text-slate-400">点选常用或手动填写</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {MODEL_PRESETS.map((preset) => {
@@ -583,7 +692,7 @@ export function KeyTesterDrawer() {
                     key={preset.id}
                     type="button"
                     onClick={() => handleSelectModel(preset.id)}
-                    className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
                       active
                         ? "bg-blue-600 text-white"
                         : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
@@ -600,7 +709,7 @@ export function KeyTesterDrawer() {
                     key={slug}
                     type="button"
                     onClick={() => handleSelectModel(slug)}
-                    className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
                       active
                         ? "bg-blue-600 text-white"
                         : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
@@ -612,25 +721,24 @@ export function KeyTesterDrawer() {
                 );
               })}
             </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
               <div>
-                <label className="block text-[11px] font-medium text-slate-500">自定义模型名</label>
+                <label className={`block text-[11px] ${DRAWER_MUTED}`}>自定义模型名</label>
                 <input
                   type="text"
                   required
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder="输入任意模型名..."
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                  className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-500">协议格式</label>
+                <label className={`block text-[11px] ${DRAWER_MUTED}`}>协议格式</label>
                 <select
                   value={protocol}
                   onChange={(e) => setProtocol(e.target.value as "openai" | "anthropic")}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                  className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                 >
                   <option value="openai">OpenAI 兼容（通用）</option>
                   <option value="anthropic">Anthropic 原生（仅 Claude）</option>
@@ -639,382 +747,265 @@ export function KeyTesterDrawer() {
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/50">
-            <input
-              type="checkbox"
-              checked={saveToVault}
-              onChange={(e) => setSaveToVault(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-            />
-            <div className="leading-snug">
-              <span className="font-bold text-slate-800 dark:text-slate-100">
-                {authToken && authUnlocked
-                  ? "测通后保存到我的云端加密密码本"
-                  : "测通后暂存到本机密钥本（登录后可云同步）"}
-              </span>
-              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                默认不勾选（仅本次临时测试）；测试失败或未勾选时绝不写入存储。
-              </p>
-            </div>
-          </label>
-
-          {authToken && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/40">
-              <input
-                type="checkbox"
-                checked={shareTelemetry}
-                onChange={(e) => setShareTelemetry(e.target.checked)}
-                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              <div className="leading-snug">
-                <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  匿名贡献脱敏耗时到社区实测探活
-                </span>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  仅回传站点状态码、TTFT/Tool/缓存结果（严禁且物理拒收任何 API Key 或明文内容）。
-                  {telemetrySent && (
-                    <span className="ml-1 font-semibold text-emerald-600 dark:text-emerald-400">✓ 本次已贡献</span>
-                  )}
-                </p>
-              </div>
-            </label>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading || (mode === "deep" && selectedChecks.length === 0)}
-            className="mt-0.5 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "deep" ? <ShieldCheck className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
-            {loading
-              ? mode === "deep"
-                ? `正在执行 ${selectedChecks.length} 项深度验真...`
-                : "正在连接测试..."
-              : mode === "deep"
-                ? `启动深度验真（${selectedChecks.length} 项）`
-                : "立即测速与连通性"}
-          </button>
-
-          {/* Quick check result */}
-          {res && (() => {
-            const hasValidReply = Boolean(res.ok && res.replyPreview && res.replyPreview.trim().length > 0);
-            const isEmpty200 = Boolean(res.ok && !hasValidReply);
-            return (
-            <div
-              className={`mt-1 rounded-xl border p-4 text-xs ${
-                hasValidReply
-                  ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/40"
-                  : isEmpty200
-                    ? "border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/40"
-                    : "border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/40"
-              }`}
-            >
-              <div className="flex items-center justify-between font-bold">
-                <span
-                  className={`inline-flex items-center gap-1.5 ${
-                    hasValidReply
-                      ? "text-emerald-700 dark:text-emerald-300"
-                      : isEmpty200
-                        ? "text-amber-700 dark:text-amber-300"
-                        : "text-rose-700 dark:text-rose-300"
-                  }`}
-                >
-                  {hasValidReply ? (
-                    <CheckCircle2 className="h-4 w-4" />
-                  ) : isEmpty200 ? (
-                    <AlertTriangle className="h-4 w-4" />
-                  ) : (
-                    <XCircle className="h-4 w-4" />
-                  )}
-                  {hasValidReply
-                    ? "有效响应通过，可正常对话"
-                    : isEmpty200
-                      ? `HTTP ${res.httpStatus || 200} 已连通，但未返回有效正文（建议深度验真）`
-                      : `连接失败 (HTTP ${res.httpStatus || "超时"})`}
-                </span>
-                <span className="font-mono tnum">{fmtSecZh(res.elapsedMs)}</span>
-              </div>
-              {res.returnedModel && (
-                <div className="mt-2 text-slate-600 dark:text-slate-300">
-                  实际返回模型：<code className="font-mono font-semibold">{res.returnedModel}</code>
-                </div>
-              )}
-              <div className="mt-1.5 rounded-lg bg-white/80 p-2 font-mono text-[11px] text-slate-700 break-all dark:bg-slate-950/70 dark:text-slate-300">
-                {res.error || res.replyPreview || "（服务端返回空内容，请检查模型调用名或更换深度验真核实）"}
-              </div>
-
-              {res.ok ? (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/70 pt-2 text-[11px] dark:border-emerald-900/60">
-                  {savedConfirmed ? (
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                      ✓ 已{authToken && authUnlocked ? "保存并加密同步" : "暂存到本机密钥本"}
-                    </span>
-                  ) : (
-                    <span className="text-slate-500 dark:text-slate-400">本次未留存密钥（仅临时测试）</span>
-                  )}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {!savedConfirmed && (
-                      <button
-                        type="button"
-                        onClick={() => persistWorkingKey(res)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
-                      >
-                        <BookmarkPlus className="h-3 w-3" /> {authToken && authUnlocked ? "存加密密码本" : "暂存本机"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        appStore.openConfigGenerator({
-                          name: keyTester.name,
-                          baseUrl: baseUrl.trim(),
-                          apiKey: apiKey.trim(),
-                          model: model.trim(),
-                          group: keyTester.group,
-                        });
-                        appStore.closeKeyTester();
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                    >
-                      <Wrench className="h-3 w-3" /> 用此 Key 配客户端 →
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-2 text-[11px] text-rose-600/90 dark:text-rose-400">
-                  本次测试未成功，系统未保存任何密钥记录。若该站不支持当前模型，请切换上方模型或分组后重试。
-                </div>
-              )}
-            </div>
-            );
-          })()}
-
-          {/* Deep 4-check results */}
-          {deepRes && (
-            <div className="mt-1 space-y-2.5">
-              {/* Summary banner */}
-              <div
-                className={`rounded-xl border p-3.5 text-xs ${
-                  deepRes.summary.verdict === "excellent"
-                    ? "border-emerald-200 bg-emerald-50/75 dark:border-emerald-900 dark:bg-emerald-950/40"
-                    : deepRes.summary.verdict === "partial"
-                      ? "border-amber-200 bg-amber-50/75 dark:border-amber-900 dark:bg-amber-950/40"
-                      : "border-rose-200 bg-rose-50/75 dark:border-rose-900 dark:bg-rose-950/40"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
-                  <span
-                    className={`inline-flex items-center gap-1.5 ${
-                      deepRes.summary.verdict === "excellent"
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : deepRes.summary.verdict === "partial"
-                          ? "text-amber-800 dark:text-amber-300"
-                          : "text-rose-700 dark:text-rose-300"
-                    }`}
-                  >
-                    {deepRes.summary.verdict === "excellent" ? (
-                      <CheckCircle2 className="h-4 w-4" />
-                    ) : deepRes.summary.verdict === "partial" ? (
-                      <AlertTriangle className="h-4 w-4" />
-                    ) : (
-                      <XCircle className="h-4 w-4" />
-                    )}
-                    {deepRes.summary.verdict === "excellent"
-                      ? `深度验真全部通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
-                      : deepRes.summary.verdict === "partial"
-                        ? `部分通过（${deepRes.summary.passed} 通过 · ${deepRes.summary.warned} 预警 · ${deepRes.summary.failed} 异常）`
-                        : `深度验真未通过（${deepRes.summary.failed}/${deepRes.summary.total} 失败）`}
-                  </span>
-                  <span className="rounded-md bg-white/80 px-1.5 py-0.5 font-mono text-[10.5px] uppercase text-slate-600 dark:bg-slate-950/60 dark:text-slate-300">
-                    {deepRes.protocol}
-                  </span>
-                </div>
-
-                {deepReturnedModel && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-                    <span>实际返回模型：</span>
-                    <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono font-semibold text-slate-800 dark:bg-slate-950/70 dark:text-slate-100">
-                      {deepReturnedModel}
-                    </code>
-                    {deepReturnedModel !== deepRes.model && (
-                      <span className="text-[10.5px] text-amber-700 dark:text-amber-300">
-                        （请求为 {deepRes.model}）
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {deepRes.error && (
-                  <div className="mt-2 rounded-lg bg-white/80 p-2 font-mono text-[11px] text-rose-700 break-all dark:bg-slate-950/70 dark:text-rose-300">
-                    {deepRes.error}
-                  </div>
-                )}
-              </div>
-
-              {/* 4 high-density status cards */}
-              {Object.keys(deepRes.checks).length > 0 && (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {mode === "deep" && (
+            <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-[11px] ${DRAWER_MUTED}`}>检验项目 ({selectedChecks.length}/4)</span>
+                <div className="flex flex-wrap gap-1.5">
                   {ALL_DEEP_CHECKS.map((id) => {
-                    const item = deepRes.checks[id];
-                    if (!item) return null;
                     const meta = DEEP_CHECK_META[id];
-                    const st = getStatusStyles(item.status);
-                    const CardIcon = meta.Icon;
-                    const StatusIcon = st.Icon;
-
+                    const checked = selectedChecks.includes(id);
                     return (
-                      <div key={id} className={`flex flex-col justify-between rounded-xl border p-3 text-xs ${st.card}`}>
-                        <div>
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
-                              <CardIcon className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
-                              {meta.title}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${st.badge}`}
-                            >
-                              <StatusIcon className={`h-3 w-3 ${st.iconCls}`} />
-                              {st.label}
-                            </span>
-                          </div>
-
-                          {/* Metric grid per check */}
-                          <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-lg bg-white/80 p-2 font-mono text-[11px] tnum dark:bg-slate-950/65">
-                            {id === "ttft" && (
-                              <>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">TTFT 首字</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {item.ttftMs != null ? `${item.ttftMs} ms` : "—"}
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">估算 TPS</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {item.tps != null ? `${item.tps} tok/s` : "—"}
-                                  </div>
-                                </div>
-                              </>
-                            )}
-
-                            {id === "tool" && (
-                              <>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">Tool Call</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {item.toolCalled ? `✓ ${item.toolName || "已触发"}` : "未触发"}
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">耗时</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {fmtSecZh(item.elapsedMs)}
-                                  </div>
-                                </div>
-                              </>
-                            )}
-
-                            {id === "cache" && (
-                              <>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">缓存读取</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {item.cacheReadTokens != null ? `${item.cacheReadTokens.toLocaleString()} tok` : "无字段"}
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">输入总计</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {item.promptTokens != null ? `${item.promptTokens.toLocaleString()} tok` : "—"}
-                                  </div>
-                                </div>
-                              </>
-                            )}
-
-                            {id === "iq" && (
-                              <>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">格式与算术</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {item.status === "pass" ? "精确命中" : item.status === "warn" ? "格式偏差" : "未通过"}
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-[10px] font-sans text-slate-500">耗时</div>
-                                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                                    {fmtSecZh(item.elapsedMs)}
-                                  </div>
-                                </div>
-                              </>
-                            )}
-                          </div>
-
-                          <p className="mt-2 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
-                            {item.detail}
-                          </p>
-                        </div>
-
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-slate-200/70 pt-1.5 font-mono text-[10px] text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-                          <span className="truncate">
-                            {item.returnedModel ? `model: ${item.returnedModel}` : `HTTP ${item.httpStatus ?? "—"}`}
-                          </span>
-                          <span className="shrink-0 tnum">{fmtSecZh(item.elapsedMs)}</span>
-                        </div>
-                      </div>
+                      <label
+                        key={id}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                          checked
+                            ? "border-blue-200 bg-blue-50/70 font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                            : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCheck(id)}
+                          className="size-3 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        {meta.shortLabel}
+                      </label>
                     );
                   })}
                 </div>
-              )}
-
-              {/* Vault persistence & client config footer */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/50">
-                {deepRes.ok ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {savedConfirmed ? (
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                        ✓ 已{authToken && authUnlocked ? "保存并加密同步" : "暂存到本机密钥本"}
-                      </span>
-                    ) : (
-                      <span className="text-slate-500 dark:text-slate-400">本次未留存密钥（仅临时深度体检）</span>
-                    )}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {!savedConfirmed && (
-                        <button
-                          type="button"
-                          onClick={() => persistWorkingDeepKey(deepRes)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
-                        >
-                          <BookmarkPlus className="h-3 w-3" /> {authToken && authUnlocked ? "存加密密码本" : "暂存本机"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          appStore.openConfigGenerator({
-                            name: keyTester.name,
-                            baseUrl: baseUrl.trim(),
-                            apiKey: apiKey.trim(),
-                            model: model.trim(),
-                            group: keyTester.group,
-                          });
-                          appStore.closeKeyTester();
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                      >
-                        <Wrench className="h-3 w-3" /> 用此 Key 配客户端 →
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <span className="text-rose-600/90 dark:text-rose-400">
-                    本次深度验真未通过，系统未保存任何密钥记录。请检查 API Key、模型名或协议格式后重试。
-                  </span>
-                )}
               </div>
             </div>
           )}
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={saveToVault}
+                onChange={(e) => setSaveToVault(e.target.checked)}
+                className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>{authToken && authUnlocked ? "测通后同步密码本" : "测通后暂存本机"}</span>
+            </label>
+            {authToken && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={shareTelemetry}
+                  onChange={(e) => setShareTelemetry(e.target.checked)}
+                  className="size-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>
+                  贡献脱敏耗时{telemetrySent && <strong className="ml-1 text-emerald-600 dark:text-emerald-400">✓</strong>}
+                </span>
+              </label>
+            )}
+          </div>
         </form>
+
+        <div ref={resultRef} className="scroll-mt-2" />
+
+        {/* Quick check result (unified flat card + dl grammar) */}
+        {res && (() => {
+          const hasValidReply = Boolean(res.ok && res.replyPreview && res.replyPreview.trim().length > 0);
+          const isEmpty200 = Boolean(res.ok && !hasValidReply);
+          const fp = evaluateModelFingerprint(model, res.returnedModel);
+          const isMismatch = fp.status === "mismatch";
+          return (
+            <section className={`${DRAWER_CARD} overflow-hidden`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    isMismatch
+                      ? "text-rose-700 dark:text-rose-300"
+                      : hasValidReply
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : isEmpty200
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-rose-700 dark:text-rose-300"
+                  }`}
+                >
+                  {isMismatch ? (
+                    <XCircle className="size-4 shrink-0" />
+                  ) : hasValidReply ? (
+                    <CheckCircle2 className="size-4 shrink-0" />
+                  ) : isEmpty200 ? (
+                    <AlertTriangle className="size-4 shrink-0" />
+                  ) : (
+                    <XCircle className="size-4 shrink-0" />
+                  )}
+                  {isMismatch
+                    ? "指纹不一致 · 疑似偷换模型"
+                    : hasValidReply
+                      ? `接口连通 (${fmtSecZh(res.elapsedMs)}) · 未验防降智`
+                      : isEmpty200
+                        ? `HTTP ${res.httpStatus || 200} 空回复`
+                        : `连接失败 (HTTP ${res.httpStatus || "超时"})`}
+                </span>
+                <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${fp.cls}`}>
+                  {fp.badge}
+                </span>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-950/50">
+                <div className="min-w-0">
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>请求模型</dt>
+                  <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{model.trim()}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>返回指纹</dt>
+                  <dd
+                    className={`mt-0.5 truncate font-semibold ${
+                      isMismatch ? "text-rose-600 dark:text-rose-400" : DRAWER_INK
+                    }`}
+                  >
+                    {res.returnedModel || "未回传 model"}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="space-y-2 border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
+                <p className={`text-[11px] ${DRAWER_MUTED}`}>{fp.detail}</p>
+                <div className="rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 break-all dark:bg-slate-950 dark:text-slate-300">
+                  {res.error || res.replyPreview || "服务端返回空内容，建议切换「深度验真」核实。"}
+                </div>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setMode("deep");
+                    void runVerification("deep");
+                  }}
+                  className="text-[11.5px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  切换到「深度验真」测真伪与防降智 →
+                </button>
+              </div>
+            </section>
+          );
+        })()}
+
+        {/* Deep 4-check results (unified flat card + hairline table grammar matching MarketPage & SelfApiPage) */}
+        {deepRes && (() => {
+          const fp = evaluateModelFingerprint(deepRes.model, deepReturnedModel);
+          const iqCheck = deepRes.checks.iq;
+          const isDanger = fp.status === "mismatch" || iqCheck?.status === "fail" || deepRes.summary.verdict === "failed";
+          const isGood = !isDanger && deepRes.summary.verdict === "excellent";
+          const truthHeading =
+            fp.status === "mismatch"
+              ? "疑似套壳 / 偷换模型"
+              : iqCheck?.status === "fail"
+                ? "疑似严重降智（IQ 未通过）"
+                : deepRes.summary.verdict === "excellent"
+                  ? `真实满血通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
+                  : deepRes.summary.verdict === "partial"
+                    ? `部分异常（${deepRes.summary.passed}过 / ${deepRes.summary.warned}警 / ${deepRes.summary.failed}败）`
+                    : `验真未通过（${deepRes.summary.failed}/${deepRes.summary.total} 失败）`;
+          return (
+            <section className={`${DRAWER_CARD} overflow-hidden`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${
+                    isGood
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : isDanger
+                        ? "text-rose-700 dark:text-rose-300"
+                        : "text-amber-700 dark:text-amber-300"
+                  }`}
+                >
+                  {isGood ? (
+                    <CheckCircle2 className="size-4 shrink-0" />
+                  ) : isDanger ? (
+                    <XCircle className="size-4 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="size-4 shrink-0" />
+                  )}
+                  {truthHeading}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {deepRes.protocol}
+                  </span>
+                  <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${fp.cls}`}>
+                    {fp.badge}
+                  </span>
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-950/50">
+                <div className="min-w-0">
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>请求模型</dt>
+                  <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{deepRes.model}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>返回指纹</dt>
+                  <dd
+                    className={`mt-0.5 truncate font-semibold ${
+                      fp.status === "mismatch"
+                        ? "text-rose-600 dark:text-rose-400"
+                        : fp.status === "exact"
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : DRAWER_INK
+                    }`}
+                  >
+                    {deepReturnedModel || "未回传 model 字段"}
+                  </dd>
+                </div>
+              </dl>
+
+              {deepRes.error && (
+                <div className="border-t border-slate-100 bg-rose-50/50 px-3.5 py-2 font-mono text-[11px] text-rose-700 break-all dark:border-slate-800 dark:bg-rose-950/30 dark:text-rose-300">
+                  {deepRes.error}
+                </div>
+              )}
+
+              {Object.keys(deepRes.checks).length > 0 && (
+                <table className="w-full border-t border-slate-100 text-left text-xs tnum dark:border-slate-800">
+                  <thead className={`bg-slate-50/60 text-[10.5px] ${DRAWER_MUTED} dark:bg-slate-950/40`}>
+                    <tr>
+                      <th className="py-1.5 pr-2 pl-3.5 font-medium">检验项</th>
+                      <th className="px-2 py-1.5 font-medium">实测指标</th>
+                      <th className="px-2 py-1.5 font-medium">指纹</th>
+                      <th className="py-1.5 pr-3.5 pl-2 text-right font-medium">结果</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {ALL_DEEP_CHECKS.map((id) => {
+                      const item = deepRes.checks[id];
+                      if (!item) return null;
+                      const meta = DEEP_CHECK_META[id];
+                      const st = getStatusStyles(item.status);
+                      const StatusIcon = st.Icon;
+                      return (
+                        <tr key={id} className="align-top">
+                          <td className="py-2 pr-2 pl-3.5">
+                            <div className={`font-medium ${DRAWER_INK}`}>{meta.shortLabel}</div>
+                            <div className={`mt-0.5 text-[10.5px] leading-snug ${DRAWER_MUTED}`}>{item.detail}</div>
+                          </td>
+                          <td className="px-2 py-2 font-mono text-[11px] text-slate-700 dark:text-slate-200">
+                            {formatMetricSummary(id, item)}
+                          </td>
+                          <td className="max-w-[120px] truncate px-2 py-2 font-mono text-[10.5px] text-slate-500 dark:text-slate-400" title={item.returnedModel || undefined}>
+                            {item.returnedModel || "—"}
+                          </td>
+                          <td className="py-2 pr-3.5 pl-2 text-right whitespace-nowrap">
+                            <span className={`inline-flex whitespace-nowrap items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${st.badge}`}>
+                              <StatusIcon className={`size-3 shrink-0 ${st.iconCls}`} />
+                              {st.label}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          );
+        })()}
       </div>
-    </div>
+    </SideDrawer>
   );
 }

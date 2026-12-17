@@ -254,11 +254,11 @@ const DEFAULT_UNIFIED: UnifiedRegProfile = {
  * - When perSiteDerived is true: deterministically derives a 14-char strong password per domain
  *   (anti-credential-stuffing while always reproducible and managed by RelayPrice).
  */
-export function resolveManagedSitePassword(profile: UnifiedRegProfile, domain: string): string {
-  const base = profile.masterPassword.trim();
+export function resolveManagedSitePassword(profile: UnifiedRegProfile | null | undefined, domain: string): string {
+  const base = (typeof profile?.masterPassword === "string" ? profile.masterPassword : "").trim();
   if (!base) return "";
-  if (!profile.perSiteDerived) return base;
-  const seed = `${base}::${domain.trim().toLowerCase()}::rp_site_v1`;
+  if (!profile?.perSiteDerived) return base;
+  const seed = `${base}::${String(domain ?? "").trim().toLowerCase()}::rp_site_v1`;
   // Deterministic non-empty mixing hash (FNV-1a 64-bit split across two lanes -> 14 chars mixed charset)
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -294,32 +294,36 @@ function readLs<T>(key: string, fallback: T): T {
 
 /** Ensures primary apiKey and keys[] array are always consistent and backwards-compatible */
 export function normalizeVaultEntry(raw: VaultEntry): VaultEntry {
-  const keys: VaultKeyItem[] = Array.isArray(raw.keys)
+  const rawDomain = typeof raw?.domain === "string" ? raw.domain.trim().toLowerCase() : "";
+  const rawName = (typeof raw?.name === "string" ? raw.name : rawDomain).trim() || rawDomain;
+  const rawBase = (typeof raw?.baseUrl === "string" && raw.baseUrl.trim()) || (rawDomain ? `https://${rawDomain}` : "");
+  const rawModel = typeof raw?.model === "string" ? raw.model : "";
+  const keys: VaultKeyItem[] = Array.isArray(raw?.keys)
     ? raw.keys
         .filter((k) => k && typeof k.apiKey === "string")
         .map((k, idx) => ({
           id: k.id || `k-${idx}-${Date.now()}`,
           label: k.label || (idx === 0 ? "默认 Key" : `备用 Key #${idx + 1}`),
           apiKey: k.apiKey.trim(),
-          groupName: k.groupName || "",
-          model: k.model || raw.model || "claude-sonnet-5-5",
+          groupName: typeof k.groupName === "string" ? k.groupName : "",
+          model: (typeof k.model === "string" && k.model) || rawModel || "claude-sonnet-5-5",
           protocol: k.protocol === "anthropic" ? "anthropic" : "openai",
           lastTest: k.lastTest ?? null,
-          createdAt: k.createdAt || raw.savedAt || new Date().toISOString(),
+          createdAt: k.createdAt || raw?.savedAt || new Date().toISOString(),
         }))
     : [];
 
-  const primaryTrimmed = (raw.apiKey || "").trim();
+  const primaryTrimmed = (typeof raw?.apiKey === "string" ? raw.apiKey : "").trim();
   if (keys.length === 0 && primaryTrimmed) {
     keys.push({
       id: "k-primary",
-      label: raw.tag ? `${raw.tag} Key` : "默认 Key",
+      label: raw?.tag ? `${raw.tag} Key` : "默认 Key",
       apiKey: primaryTrimmed,
       groupName: "",
-      model: raw.model || "claude-sonnet-5-5",
-      protocol: raw.protocol === "anthropic" ? "anthropic" : "openai",
-      lastTest: raw.lastTest ?? null,
-      createdAt: raw.savedAt || new Date().toISOString(),
+      model: rawModel || "claude-sonnet-5-5",
+      protocol: raw?.protocol === "anthropic" ? "anthropic" : "openai",
+      lastTest: raw?.lastTest ?? null,
+      createdAt: raw?.savedAt || new Date().toISOString(),
     });
   } else if (keys.length > 0 && primaryTrimmed && !keys.some((k) => k.apiKey === primaryTrimmed)) {
     keys.unshift({
@@ -327,27 +331,38 @@ export function normalizeVaultEntry(raw: VaultEntry): VaultEntry {
       label: "默认 Key",
       apiKey: primaryTrimmed,
       groupName: "",
-      model: raw.model || "claude-sonnet-5-5",
-      protocol: raw.protocol === "anthropic" ? "anthropic" : "openai",
-      lastTest: raw.lastTest ?? null,
-      createdAt: raw.savedAt || new Date().toISOString(),
+      model: rawModel || "claude-sonnet-5-5",
+      protocol: raw?.protocol === "anthropic" ? "anthropic" : "openai",
+      lastTest: raw?.lastTest ?? null,
+      createdAt: raw?.savedAt || new Date().toISOString(),
     });
   }
+
+  const usableGroups = Array.isArray(raw?.usableGroups)
+    ? raw.usableGroups
+        .filter((g) => g && typeof g.name === "string" && g.name.trim())
+        .map((g) => ({
+          name: g.name.trim(),
+          ratio: typeof g.ratio === "number" && Number.isFinite(g.ratio) ? g.ratio : null,
+          desc: typeof g.desc === "string" ? g.desc : "",
+        }))
+    : undefined;
 
   const head = keys[0];
   return {
     ...raw,
-    domain: raw.domain.trim().toLowerCase(),
-    name: (raw.name || raw.domain).trim(),
-    baseUrl: (raw.baseUrl || `https://${raw.domain}`).trim(),
+    domain: rawDomain,
+    name: rawName,
+    baseUrl: rawBase,
+    usableGroups,
     apiKey: head?.apiKey ?? primaryTrimmed,
-    model: head?.model ?? raw.model ?? "claude-sonnet-5-5",
-    protocol: head?.protocol ?? (raw.protocol === "anthropic" ? "anthropic" : "openai"),
-    lastTest: head?.lastTest ?? raw.lastTest ?? null,
-    status: raw.status ?? (head?.apiKey || primaryTrimmed ? "using" : "registered"),
-    loginMethod: raw.loginMethod ?? "email",
+    model: head?.model ?? (rawModel || "claude-sonnet-5-5"),
+    protocol: head?.protocol ?? (raw?.protocol === "anthropic" ? "anthropic" : "openai"),
+    lastTest: head?.lastTest ?? raw?.lastTest ?? null,
+    status: raw?.status ?? (head?.apiKey || primaryTrimmed ? "using" : "registered"),
+    loginMethod: raw?.loginMethod ?? "email",
     keys,
-    savedAt: raw.savedAt || new Date().toISOString(),
+    savedAt: raw?.savedAt || new Date().toISOString(),
   };
 }
 
@@ -356,11 +371,29 @@ let pendingCloudCipher: { cipher: string; iv: string } | null = null;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 const perDomainSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+function sanitizeUnifiedProfile(raw: Partial<UnifiedRegProfile> | null | undefined): UnifiedRegProfile {
+  return {
+    email: typeof raw?.email === "string" ? raw.email : "",
+    username: typeof raw?.username === "string" ? raw.username : "",
+    masterPassword: typeof raw?.masterPassword === "string" ? raw.masterPassword : "",
+    perSiteDerived: Boolean(raw?.perSiteDerived),
+  };
+}
+
 let state: AppLocalState = {
-  compare: readLs<string[]>(LS_CMP, []),
-  vault: readLs<VaultEntry[]>(LS_VAULT, []).map(normalizeVaultEntry),
-  unifiedProfile: { ...DEFAULT_UNIFIED, ...readLs<Partial<UnifiedRegProfile>>(LS_UNIFIED, {}) },
-  monitorLog: readLs<MonitorEvent[]>(LS_MON, []),
+  compare: (() => {
+    const raw = readLs<unknown>(LS_CMP, []);
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  })(),
+  vault: (() => {
+    const raw = readLs<unknown>(LS_VAULT, []);
+    return Array.isArray(raw) ? raw.filter((x): x is VaultEntry => Boolean(x && typeof x === "object")).map(normalizeVaultEntry) : [];
+  })(),
+  unifiedProfile: sanitizeUnifiedProfile(readLs<Partial<UnifiedRegProfile>>(LS_UNIFIED, {})),
+  monitorLog: (() => {
+    const raw = readLs<unknown>(LS_MON, []);
+    return Array.isArray(raw) ? (raw as MonitorEvent[]) : [];
+  })(),
   workspaceTabs: [],
   workspaceActive: null,
   workspaceOpen: false,
