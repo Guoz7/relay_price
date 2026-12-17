@@ -64,7 +64,7 @@ export function AccountMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={state === "unlocked" ? `账号菜单：${authUser?.displayName ?? "已同步"}` : state === "locked" ? "解锁云端同步与账号菜单" : "登录管理与 Key 工作台"}
+        aria-label={state === "unlocked" ? `账号菜单：${authUser?.displayName ?? "已同步"}` : state === "locked" ? "解锁云端同步与账号菜单" : "登录 / 免费注册与 Key 工作台"}
         onClick={() => setOpen((v) => !v)}
         className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2 sm:px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${triggerTone}`}
         title={triggerTitle}
@@ -82,7 +82,7 @@ export function AccountMenu() {
         ) : (
           <>
             <User className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <span className="hidden sm:inline whitespace-nowrap">登录管理</span>
+            <span className="hidden sm:inline whitespace-nowrap">登录 / 注册</span>
           </>
         )}
         {vault.length > 0 && (
@@ -140,26 +140,53 @@ export function AccountMenu() {
 
           <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
 
-          <button
-            type="button"
-            role="menuitem"
-            className={itemCls}
-            onClick={() => {
-              setOpen(false);
-              appStore.setAuthModalOpen(true);
-            }}
-          >
-            {state === "guest" ? (
-              <LogIn className="h-4 w-4 shrink-0 text-slate-500" />
-            ) : state === "locked" ? (
-              <Lock className="h-4 w-4 shrink-0 text-amber-600" />
-            ) : (
-              <Cloud className="h-4 w-4 shrink-0 text-emerald-600" />
-            )}
-            <span className="min-w-0 flex-1 font-medium">
-              {state === "guest" ? "登录账号 · 云端加密同步" : state === "locked" ? "输入密码解锁云端同步" : "云端加密同步"}
-            </span>
-          </button>
+          {state === "guest" ? (
+            <div className="grid grid-cols-2 gap-1.5 p-1">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  appStore.setAuthModalTab("register");
+                  appStore.setAuthModalOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                免费注册
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  appStore.setAuthModalTab("login");
+                  appStore.setAuthModalOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <LogIn className="h-3.5 w-3.5" /> 登录
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              onClick={() => {
+                setOpen(false);
+                appStore.setAuthModalOpen(true);
+              }}
+            >
+              {state === "locked" ? (
+                <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+              ) : (
+                <Cloud className="h-4 w-4 shrink-0 text-emerald-600" />
+              )}
+              <span className="min-w-0 flex-1 font-medium">
+                {state === "locked" ? "输入密码解锁云端同步" : "云端加密同步与账号设置"}
+              </span>
+            </button>
+          )}
         </div>
       )}
     </div>

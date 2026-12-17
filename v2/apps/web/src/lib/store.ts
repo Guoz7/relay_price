@@ -141,6 +141,29 @@ export interface LocalCapture {
   createdAt: string;
 }
 
+export type PendingAuthAction =
+  | {
+      kind: "keyTester";
+      domain: string;
+      name: string;
+      baseUrl?: string;
+      model?: string;
+      rawModel?: string;
+      group?: string;
+      protocol?: "openai" | "anthropic";
+    }
+  | { kind: "miniBrowser"; domain: string; name: string; siteToken?: string }
+  | { kind: "compare"; domain: string }
+  | {
+      kind: "vaultSave";
+      domain: string;
+      name: string;
+      siteToken?: string;
+      baseUrl?: string;
+      model?: string;
+      group?: string;
+    };
+
 export type SyncStatus = "idle" | "syncing" | "synced" | "locked" | "error";
 
 interface AppLocalState {
@@ -158,9 +181,14 @@ interface AppLocalState {
     name: string;
     baseUrl?: string;
     siteToken?: string;
+    model?: string;
+    rawModel?: string;
+    group?: string;
+    protocol?: "openai" | "anthropic";
     revealing?: boolean;
     revealError?: string;
   } | null;
+  pendingAuthAction: PendingAuthAction | null;
   realShowcase: RealShowcaseRequest | null;
   cmdOpen: boolean;
   companionExtVersion: string | null;
@@ -178,9 +206,31 @@ interface AppLocalState {
   inquiryModalContext: string | null;
   inquiryModalBudgetTier: "standard" | "quarter" | "custom" | null;
   configModalOpen: boolean;
-  configModalSite: { name?: string; baseUrl?: string; apiKey?: string; model?: string } | null;
+  configModalSite: { name?: string; baseUrl?: string; apiKey?: string; model?: string; rawModel?: string; group?: string } | null;
   syncStatus: SyncStatus;
   syncError: string | null;
+}
+
+/** Resolves whether a market/detail site is already saved in the user's vault (handles masked domains via siteTokenMap). */
+export function isSiteSavedInVault(
+  vault: VaultEntry[],
+  siteTokenMap: Record<string, string>,
+  domain?: string | null,
+  siteToken?: string | null,
+): boolean {
+  if (!vault || vault.length === 0) return false;
+  const targets = new Set<string>();
+  if (domain) {
+    const d = domain.trim().toLowerCase();
+    if (d && !isOpaqueOrMaskedSiteId(d)) targets.add(d);
+    if (d && siteTokenMap[d]) targets.add(siteTokenMap[d]!.trim().toLowerCase());
+  }
+  if (siteToken) {
+    const tok = siteToken.trim().toLowerCase();
+    if (tok && siteTokenMap[tok]) targets.add(siteTokenMap[tok]!.trim().toLowerCase());
+  }
+  if (targets.size === 0) return false;
+  return vault.some((v) => v.domain && targets.has(v.domain.trim().toLowerCase()));
 }
 
 const LS_CMP = "rc_v2_cmp";
@@ -317,6 +367,7 @@ let state: AppLocalState = {
   workspaceLayout: "single",
   localCaptures: readLs<LocalCapture[]>(LS_CAPS, []),
   keyTester: null,
+  pendingAuthAction: null,
   realShowcase: null,
   cmdOpen: false,
   companionExtVersion: null,
@@ -882,7 +933,8 @@ export const appStore = {
   },
   toggleCompare(domain: string) {
     if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
-      appStore.openAuthGate("登录后即可加入多站并排对比与预算测算", "register");
+      state = { ...state, pendingAuthAction: { kind: "compare", domain } };
+      appStore.openAuthGate("登录后即可加入多站并排对比与预算测算（登录后自动保留本次选中站点）", "register");
       return;
     }
     const norm = normalizeSiteId(domain);
@@ -913,7 +965,11 @@ export const appStore = {
   },
   openMiniBrowser(domain: string, name: string, siteToken?: string, bypassAuthGate = false) {
     if (!bypassAuthGate && !state.authToken && !IS_LOCAL_DEV_OPEN) {
-      appStore.openAuthGate("登录后即可解锁真实网址并在站内小窗一键试水", "register");
+      state = {
+        ...state,
+        pendingAuthAction: { kind: "miniBrowser", domain, name, siteToken },
+      };
+      appStore.openAuthGate("登录后即可解锁真实网址并在站内小窗一键试水（登录后自动打开）", "register");
       return;
     }
     upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken });
@@ -1071,9 +1127,27 @@ export const appStore = {
     persist();
     emit();
   },
-  openKeyTester(domain: string, name: string, baseUrl?: string) {
+  openKeyTester(
+    domain: string,
+    name: string,
+    baseUrl?: string,
+    ctx?: { model?: string; rawModel?: string; group?: string; protocol?: "openai" | "anthropic" },
+  ) {
     if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
-      appStore.openAuthGate("登录后即可解锁站点地址并一键测 Key 验真", "register");
+      state = {
+        ...state,
+        pendingAuthAction: {
+          kind: "keyTester",
+          domain,
+          name,
+          baseUrl,
+          model: ctx?.model,
+          rawModel: ctx?.rawModel,
+          group: ctx?.group,
+          protocol: ctx?.protocol,
+        },
+      };
+      appStore.openAuthGate("登录后即可解锁站点地址并一键测 Key 验真（登录后自动带入刚才选的模型）", "register");
       return;
     }
     const resolved = resolveSiteTargetSync(domain);
@@ -1090,6 +1164,10 @@ export const appStore = {
         name: (name || resolved.domain).trim(),
         baseUrl: resolved.needsReveal ? undefined : cleanBase,
         siteToken: resolved.siteToken,
+        model: ctx?.model?.trim() || undefined,
+        rawModel: ctx?.rawModel?.trim() || undefined,
+        group: ctx?.group?.trim() || undefined,
+        protocol: ctx?.protocol,
         revealing: resolved.needsReveal,
         revealError: undefined,
       },
@@ -1103,11 +1181,64 @@ export const appStore = {
     state = { ...state, keyTester: null };
     emit();
   },
-  setCmdOpen(open: boolean) {
-    if (open && !state.authToken && !IS_LOCAL_DEV_OPEN) {
-      appStore.openAuthGate("登录后即可使用 ⌘K 全站模型与站点极速搜索", "register");
-      return;
+  saveQuickSiteToVault(site: {
+    domain: string;
+    name: string;
+    siteToken?: string;
+    baseUrl?: string;
+    model?: string;
+    group?: string;
+  }) {
+    const resolved = resolveSiteTargetSync(site.domain, site.siteToken);
+    if (resolved.needsReveal && !state.authToken && !IS_LOCAL_DEV_OPEN) {
+      state = {
+        ...state,
+        pendingAuthAction: { kind: "vaultSave", ...site },
+      };
+      appStore.openAuthGate("免费登录后即可解锁真实域名并收藏到我的站点库（支持跨设备加密同步）", "register");
+      return false;
     }
+    const target = resolved.needsReveal ? resolved.domain : resolved.domain;
+    const noteParts = [site.group ? `关注分组: ${site.group}` : "", site.model ? `关注模型: ${site.model}` : ""].filter(
+      Boolean,
+    );
+    appStore.upsertVault({
+      domain: target,
+      name: site.name || target,
+      baseUrl: sanitizeBaseUrl(site.baseUrl, target) || (isOpaqueOrMaskedSiteId(target) ? "" : `https://${target}`),
+      apiKey: "",
+      model: site.model || undefined,
+      note: noteParts.length > 0 ? noteParts.join(" · ") : "已加入重点关注站",
+      status: "testing",
+    });
+    return true;
+  },
+  clearPendingAuthAction() {
+    if (!state.pendingAuthAction) return;
+    state = { ...state, pendingAuthAction: null };
+    emit();
+  },
+  resumePendingAuthAction() {
+    const act = state.pendingAuthAction;
+    if (!act) return;
+    state = { ...state, pendingAuthAction: null };
+    emit();
+    if (act.kind === "keyTester") {
+      appStore.openKeyTester(act.domain, act.name, act.baseUrl, {
+        model: act.model,
+        rawModel: act.rawModel,
+        group: act.group,
+        protocol: act.protocol,
+      });
+    } else if (act.kind === "miniBrowser") {
+      appStore.openMiniBrowser(act.domain, act.name, act.siteToken);
+    } else if (act.kind === "compare") {
+      appStore.toggleCompare(act.domain);
+    } else if (act.kind === "vaultSave") {
+      appStore.saveQuickSiteToVault(act);
+    }
+  },
+  setCmdOpen(open: boolean) {
     state = { ...state, cmdOpen: open };
     emit();
   },
@@ -1116,7 +1247,12 @@ export const appStore = {
       ...state,
       authModalOpen: open,
       authGateReason: open ? state.authGateReason : null,
+      pendingAuthAction: open ? state.pendingAuthAction : null,
     };
+    emit();
+  },
+  setAuthModalTab(tab: "login" | "register") {
+    state = { ...state, authModalDefaultTab: tab };
     emit();
   },
 
@@ -1724,6 +1860,7 @@ export const appStore = {
     };
     persist();
     emit();
+    appStore.resumePendingAuthAction();
     return resp.user;
   },
 
@@ -1774,6 +1911,7 @@ export const appStore = {
     if (merged.length > cloudEntries.length) {
       await appStore.syncCloudVaultNow();
     }
+    appStore.resumePendingAuthAction();
     return resp.user;
   },
 
@@ -1809,6 +1947,7 @@ export const appStore = {
     state = { ...state, authUnlocked: true, syncStatus: "synced", syncError: null };
     persist();
     emit();
+    appStore.resumePendingAuthAction();
   },
 
   async restoreAuthSession() {
@@ -2034,7 +2173,9 @@ export const appStore = {
     emit();
   },
 
-  openConfigGenerator(site?: { name?: string; baseUrl?: string; apiKey?: string; model?: string } | null) {
+  openConfigGenerator(
+    site?: { name?: string; baseUrl?: string; apiKey?: string; model?: string; rawModel?: string; group?: string } | null,
+  ) {
     state = { ...state, configModalOpen: true, configModalSite: site || null };
     emit();
   },

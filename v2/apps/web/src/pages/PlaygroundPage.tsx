@@ -305,6 +305,8 @@ function buildSetupLinkForResult(
   res: PlaygroundChannelResult,
   requestedModel: string,
   mode: "platform_pool" | "byok",
+  fullBaseUrl?: string,
+  groupName?: string,
 ): string {
   const qs = new URLSearchParams();
   if (res.isSelfOperated) {
@@ -312,7 +314,9 @@ function buildSetupLinkForResult(
   } else {
     qs.set("mode", "custom");
   }
-  if (res.domain && !res.domain.includes(" ")) {
+  if (fullBaseUrl && fullBaseUrl.trim()) {
+    qs.set("baseUrl", fullBaseUrl.trim());
+  } else if (res.domain && !res.domain.includes(" ")) {
     qs.set("baseUrl", res.domain.startsWith("http") ? res.domain : `https://${res.domain}`);
   }
   if (res.label) qs.set("name", res.label);
@@ -321,6 +325,9 @@ function buildSetupLinkForResult(
     qs.set("rawModel", res.rawModelEcho);
   } else if (mode === "platform_pool") {
     qs.set("rawModel", requestedModel);
+  }
+  if (groupName && groupName.trim().toLowerCase() !== "default") {
+    qs.set("group", groupName.trim());
   }
   return `/setup?${qs.toString()}`;
 }
@@ -351,6 +358,13 @@ export function PlaygroundPage() {
   const [snippetTouched, setSnippetTouched] = useState(false);
 
   const [selectedChannelIds, setSelectedChannelIds] = useState<string[]>([]);
+  const [sourceContext, setSourceContext] = useState<{
+    name?: string;
+    group?: string;
+    baseUrl?: string;
+    model?: string;
+    rawModel?: string;
+  } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
 
@@ -366,7 +380,7 @@ export function PlaygroundPage() {
   const [runResult, setRunResult] = useState<PlaygroundRunResponse | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Sync URL query params (?model=, ?mode=byok, ?baseUrl=, ?name=, ?rawModel=)
+  // Sync URL query params (?model=, ?mode=byok, ?baseUrl=, ?name=, ?rawModel=, ?group=)
   useEffect(() => {
     const qs = new URLSearchParams(searchStr);
     const qModel = qs.get("model")?.trim();
@@ -374,6 +388,19 @@ export function PlaygroundPage() {
     const qBaseUrl = qs.get("baseUrl")?.trim();
     const qName = qs.get("name")?.trim();
     const qRawModel = qs.get("rawModel")?.trim();
+    const qGroup = qs.get("group")?.trim();
+
+    if (qName || qBaseUrl || qGroup || qRawModel) {
+      setSourceContext({
+        name: qName || undefined,
+        group: qGroup || undefined,
+        baseUrl: qBaseUrl || undefined,
+        model: qModel || undefined,
+        rawModel: qRawModel || undefined,
+      });
+    } else {
+      setSourceContext(null);
+    }
 
     if (qModel) {
       const matched = models.find((m) => m.slug.toLowerCase() === qModel.toLowerCase());
@@ -403,12 +430,29 @@ export function PlaygroundPage() {
     }
 
     if (qBaseUrl || qName || qRawModel) {
+      // Auto-match existing station & group key from local/cloud vault if available
+      const normBase = qBaseUrl ? qBaseUrl.replace(/\/+$/, "").toLowerCase() : "";
+      const normName = qName ? qName.toLowerCase() : "";
+      const matchedVault = vault.find((v) => {
+        const vOrig = (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase();
+        if (normBase && vOrig === normBase) return true;
+        if (normName && v.name?.trim().toLowerCase() === normName) return true;
+        return false;
+      });
+      const normGrp = (qGroup || "").toLowerCase();
+      const matchedKey =
+        (normGrp && matchedVault?.keys?.find((k) => (k.groupName || "").trim().toLowerCase() === normGrp && k.apiKey?.trim())) ||
+        matchedVault?.keys?.find((k) => k.apiKey?.trim());
+      const prefillKey = matchedKey?.apiKey || matchedVault?.apiKey || "";
+      const prefillUrl = qBaseUrl ? normalizeUrlInput(qBaseUrl) : matchedVault?.baseUrl || "";
+
       setByokStations((prev) => {
         const first = prev[0] ?? makeDraftStation(0, qRawModel || qModel || "deepseek-v3.2");
         const updated: ByokStationDraft = {
           ...first,
-          baseUrl: qBaseUrl ? normalizeUrlInput(qBaseUrl) : first.baseUrl,
-          label: qName || first.label,
+          baseUrl: prefillUrl || first.baseUrl,
+          apiKey: prefillKey || first.apiKey,
+          label: qName ? (qGroup ? `${qName} (${qGroup})` : qName) : first.label,
           modelName: qRawModel || qModel || first.modelName,
         };
         return [updated, ...prev.slice(1)];
@@ -825,6 +869,50 @@ export function PlaygroundPage() {
           </Link>
         </div>
       </div>
+
+      {/* Contextual honesty banner when arriving from a specific market/detail row */}
+      {sourceContext && sourceContext.name && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-[11.5px] ${
+            activeTab === "platform"
+              ? "border-amber-200/90 bg-amber-50/75 text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-200"
+              : "border-emerald-200/90 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-200"
+          }`}
+        >
+          <div className="min-w-0 flex-1 leading-snug">
+            {activeTab === "platform" ? (
+              <>
+                <strong className="font-semibold">
+                  当前从「{sourceContext.name}
+                  {sourceContext.group ? ` · ${sourceContext.group}` : ""}」带入模型 {sourceContext.rawModel || selectedModel}：
+                </strong>
+                <span>下方为「平台体验样例池」公共对比通道，结果仅代表样例通道表现，不代表该站真实链路；验证目标站请切到「自带 Key 直连该站」。</span>
+              </>
+            ) : (
+              <>
+                <strong className="font-semibold">
+                  已锁定目标站「{sourceContext.name}
+                  {sourceContext.group ? ` · ${sourceContext.group}` : ""}」· 调用名 {sourceContext.rawModel || selectedModel}
+                </strong>
+                <span>（仅内存直连，填入该站 Key 即可实测真实首字延迟与输出）</span>
+              </>
+            )}
+          </div>
+          {activeTab === "platform" && (
+            <button
+              type="button"
+              onClick={() => {
+                userPickedTabRef.current = true;
+                setActiveTab("byok");
+                setRunError(null);
+              }}
+              className="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+            >
+              切到直连「{sourceContext.name}」→
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Main Single-Layer Terminal Container (100% aligned with MarketPage) */}
       <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
@@ -1513,15 +1601,26 @@ export function PlaygroundPage() {
                           </div>
                         </div>
 
-                        {item.ok && (
+                        {item.ok && (() => {
+                          const matchedDraft =
+                            runResult.mode === "byok"
+                              ? byokStations.find(
+                                  (st) =>
+                                    (st.label && item.label && st.label === item.label) ||
+                                    (st.baseUrl && item.domain && st.baseUrl.toLowerCase().includes(item.domain.toLowerCase())),
+                                )
+                              : undefined;
+                          return (
                           <div className="mt-2.5 flex items-center gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                             <button
                               type="button"
                               onClick={() =>
                                 appStore.openConfigGenerator({
                                   name: item.label,
-                                  baseUrl: item.domain.startsWith("http") ? item.domain : `https://${item.domain}`,
+                                  baseUrl: matchedDraft?.baseUrl || (item.domain.startsWith("http") ? item.domain : `https://${item.domain}`),
+                                  apiKey: matchedDraft?.apiKey || undefined,
                                   model: item.rawModelEcho || runResult.model,
+                                  group: sourceContext?.group,
                                 })
                               }
                               className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-blue-700 sm:min-h-0 sm:py-1 sm:text-[11px]"
@@ -1529,13 +1628,14 @@ export function PlaygroundPage() {
                               <Terminal className="h-3 w-3" /> 一键配客户端
                             </button>
                             <Link
-                              href={buildSetupLinkForResult(item, runResult.model, runResult.mode)}
+                              href={buildSetupLinkForResult(item, runResult.model, runResult.mode, matchedDraft?.baseUrl, sourceContext?.group)}
                               className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-slate-200 px-2.5 py-1.5 text-[11.5px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 sm:min-h-0 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:text-slate-300"
                             >
                               详细配置 →
                             </Link>
                           </div>
-                        )}
+                          );
+                        })()}
                       </article>
                     );
                   })}

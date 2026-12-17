@@ -119,7 +119,7 @@ function pickReturnedModelFromDeep(out: DeepVerifyResponse): string | null {
 }
 
 export function KeyTesterDrawer() {
-  const { keyTester, vault, authToken } = useAppStore();
+  const { keyTester, vault, authToken, authUnlocked } = useAppStore();
   const qc = useQueryClient();
 
   const [mode, setMode] = useState<VerifyMode>("quick");
@@ -141,11 +141,28 @@ export function KeyTesterDrawer() {
     const saved = vault.find((v) => v.domain === keyTester.domain);
     const cachedDetail = qc.getQueryData<SiteDetailResponse>(["site-detail", keyTester.domain.toLowerCase()]);
     const siteFirstModel = cachedDetail?.ok ? cachedDetail.flagshipQuotes[0]?.canonical : undefined;
+    const normGroup = (keyTester.group || "").trim().toLowerCase();
+    const matchedGroupKey =
+      normGroup && Array.isArray(saved?.keys)
+        ? saved.keys.find((k) => (k.groupName || "").trim().toLowerCase() === normGroup && k.apiKey?.trim())
+        : undefined;
+    const targetModel =
+      keyTester.rawModel ||
+      keyTester.model ||
+      matchedGroupKey?.model ||
+      saved?.model ||
+      siteFirstModel ||
+      "claude-sonnet-5-5";
+    const inferredProto: "openai" | "anthropic" =
+      keyTester.protocol ||
+      matchedGroupKey?.protocol ||
+      saved?.protocol ||
+      (targetModel.toLowerCase().includes("claude") ? "anthropic" : "openai");
 
     setBaseUrl(keyTester.baseUrl || saved?.baseUrl || `https://${keyTester.domain}`);
-    setApiKey(saved?.apiKey || "");
-    setModel(saved?.model || siteFirstModel || "claude-sonnet-5-5");
-    setProtocol(saved?.protocol || "openai");
+    setApiKey(matchedGroupKey?.apiKey || saved?.apiKey || "");
+    setModel(targetModel);
+    setProtocol(inferredProto);
     // Strictly default unchecked: never silently save keys without explicit user opt-in
     setSaveToVault(false);
     setShareTelemetry(Boolean(authToken));
@@ -184,14 +201,30 @@ export function KeyTesterDrawer() {
       testedAt: out.checkedAt || new Date().toISOString(),
     };
     const existing = vault.find((v) => v.domain === keyTester.domain);
+    const existingKeys = Array.isArray(existing?.keys) ? [...existing.keys] : [];
+    const cleanKey = apiKey.trim();
+    const groupLabel = (keyTester.group || "").trim();
+    if (cleanKey && !existingKeys.some((k) => k.apiKey.trim() === cleanKey)) {
+      existingKeys.unshift({
+        id: `test-${Date.now()}`,
+        label: groupLabel ? `${groupLabel} Key` : "已验真 Key",
+        apiKey: cleanKey,
+        groupName: groupLabel,
+        model: cleanModel,
+        protocol,
+        lastTest: snap,
+        createdAt: snap.testedAt || new Date().toISOString(),
+      });
+    }
     appStore.upsertVault({
       domain: keyTester.domain,
       name: keyTester.name,
       baseUrl: baseUrl.trim(),
-      apiKey: apiKey.trim(),
-      note: existing?.note || "",
+      apiKey: cleanKey,
+      note: existing?.note || (groupLabel ? `关注分组: ${groupLabel}` : ""),
       model: cleanModel,
       protocol,
+      ...(existingKeys.length > 0 ? { keys: existingKeys } : {}),
       lastTest: snap,
     });
     appStore.logMonitor({
@@ -224,14 +257,30 @@ export function KeyTesterDrawer() {
       testedAt: out.checkedAt || new Date().toISOString(),
     };
     const existing = vault.find((v) => v.domain === keyTester.domain);
+    const existingKeys = Array.isArray(existing?.keys) ? [...existing.keys] : [];
+    const cleanKey = apiKey.trim();
+    const groupLabel = (keyTester.group || "").trim();
+    if (cleanKey && !existingKeys.some((k) => k.apiKey.trim() === cleanKey)) {
+      existingKeys.unshift({
+        id: `deep-${Date.now()}`,
+        label: groupLabel ? `${groupLabel} 验真 Key` : "深度验真 Key",
+        apiKey: cleanKey,
+        groupName: groupLabel,
+        model: cleanModel,
+        protocol: out.protocol,
+        lastTest: snap,
+        createdAt: snap.testedAt || new Date().toISOString(),
+      });
+    }
     appStore.upsertVault({
       domain: keyTester.domain,
       name: keyTester.name,
       baseUrl: baseUrl.trim(),
-      apiKey: apiKey.trim(),
-      note: existing?.note || "",
+      apiKey: cleanKey,
+      note: existing?.note || (groupLabel ? `关注分组: ${groupLabel}` : ""),
       model: cleanModel,
       protocol: out.protocol,
+      ...(existingKeys.length > 0 ? { keys: existingKeys } : {}),
       lastTest: snap,
     });
     const ttftPart = out.checks.ttft?.ttftMs != null ? ` · TTFT ${out.checks.ttft.ttftMs}ms` : "";
@@ -397,7 +446,14 @@ export function KeyTesterDrawer() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-blue-600" />
             <div>
-              <h3 className="text-sm font-bold">现场测 Key · {keyTester.name}</h3>
+              <h3 className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
+                <span>现场测 Key · {keyTester.name}</span>
+                {keyTester.group && (
+                  <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                    分组: {keyTester.group}
+                  </span>
+                )}
+              </h3>
               <p className="text-[11.5px] text-slate-500">支持快速连通测速与深度 4 项无日志验真体检</p>
             </div>
           </div>
@@ -591,9 +647,13 @@ export function KeyTesterDrawer() {
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             />
             <div className="leading-snug">
-              <span className="font-bold text-slate-800 dark:text-slate-100">测通后保存到我的本机密钥本 (Vault)</span>
+              <span className="font-bold text-slate-800 dark:text-slate-100">
+                {authToken && authUnlocked
+                  ? "测通后保存到我的云端加密密码本"
+                  : "测通后暂存到本机密钥本（登录后可云同步）"}
+              </span>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                默认不勾选（仅临时探测）；测试失败或未勾选时绝不写入本机存储。
+                默认不勾选（仅本次临时测试）；测试失败或未勾选时绝不写入存储。
               </p>
             </div>
           </label>
@@ -636,22 +696,41 @@ export function KeyTesterDrawer() {
           </button>
 
           {/* Quick check result */}
-          {res && (
+          {res && (() => {
+            const hasValidReply = Boolean(res.ok && res.replyPreview && res.replyPreview.trim().length > 0);
+            const isEmpty200 = Boolean(res.ok && !hasValidReply);
+            return (
             <div
               className={`mt-1 rounded-xl border p-4 text-xs ${
-                res.ok
+                hasValidReply
                   ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/40"
-                  : "border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/40"
+                  : isEmpty200
+                    ? "border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/40"
+                    : "border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/40"
               }`}
             >
               <div className="flex items-center justify-between font-bold">
                 <span
                   className={`inline-flex items-center gap-1.5 ${
-                    res.ok ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"
+                    hasValidReply
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : isEmpty200
+                        ? "text-amber-700 dark:text-amber-300"
+                        : "text-rose-700 dark:text-rose-300"
                   }`}
                 >
-                  {res.ok ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-                  {res.ok ? "测试通过，可正常对话" : `连接失败 (HTTP ${res.httpStatus || "超时"})`}
+                  {hasValidReply ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : isEmpty200 ? (
+                    <AlertTriangle className="h-4 w-4" />
+                  ) : (
+                    <XCircle className="h-4 w-4" />
+                  )}
+                  {hasValidReply
+                    ? "有效响应通过，可正常对话"
+                    : isEmpty200
+                      ? `HTTP ${res.httpStatus || 200} 已连通，但未返回有效正文（建议深度验真）`
+                      : `连接失败 (HTTP ${res.httpStatus || "超时"})`}
                 </span>
                 <span className="font-mono tnum">{fmtSecZh(res.elapsedMs)}</span>
               </div>
@@ -661,35 +740,54 @@ export function KeyTesterDrawer() {
                 </div>
               )}
               <div className="mt-1.5 rounded-lg bg-white/80 p-2 font-mono text-[11px] text-slate-700 break-all dark:bg-slate-950/70 dark:text-slate-300">
-                {res.error || res.replyPreview}
+                {res.error || res.replyPreview || "（服务端返回空内容，请检查模型调用名或更换深度验真核实）"}
               </div>
 
               {res.ok ? (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/70 pt-2 text-[11px] dark:border-emerald-900/60">
                   {savedConfirmed ? (
                     <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                      ✓ 已按你的勾选保存到本机密钥本
+                      ✓ 已{authToken && authUnlocked ? "保存并加密同步" : "暂存到本机密钥本"}
                     </span>
                   ) : (
-                    <>
-                      <span className="text-slate-500 dark:text-slate-400">本次未留存密钥（纯临时测试）</span>
+                    <span className="text-slate-500 dark:text-slate-400">本次未留存密钥（仅临时测试）</span>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!savedConfirmed && (
                       <button
                         type="button"
                         onClick={() => persistWorkingKey(res)}
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
                       >
-                        <BookmarkPlus className="h-3 w-3" /> 存入本机密钥本
+                        <BookmarkPlus className="h-3 w-3" /> {authToken && authUnlocked ? "存加密密码本" : "暂存本机"}
                       </button>
-                    </>
-                  )}
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        appStore.openConfigGenerator({
+                          name: keyTester.name,
+                          baseUrl: baseUrl.trim(),
+                          apiKey: apiKey.trim(),
+                          model: model.trim(),
+                          group: keyTester.group,
+                        });
+                        appStore.closeKeyTester();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      <Wrench className="h-3 w-3" /> 用此 Key 配客户端 →
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="mt-2 text-[11px] text-rose-600/90 dark:text-rose-400">
-                  本次测试未成功，系统未保存任何密钥记录。若该站不支持当前模型，请切换上方模型重试。
+                  本次测试未成功，系统未保存任何密钥记录。若该站不支持当前模型，请切换上方模型或分组后重试。
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* Deep 4-check results */}
           {deepRes && (
@@ -868,26 +966,44 @@ export function KeyTesterDrawer() {
                 </div>
               )}
 
-              {/* Vault persistence footer */}
+              {/* Vault persistence & client config footer */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/50">
                 {deepRes.ok ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {savedConfirmed ? (
                       <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                        ✓ 已按你的勾选保存到本机密钥本 (Vault)
+                        ✓ 已{authToken && authUnlocked ? "保存并加密同步" : "暂存到本机密钥本"}
                       </span>
                     ) : (
-                      <>
-                        <span className="text-slate-500 dark:text-slate-400">本次未留存密钥（纯临时深度体检）</span>
+                      <span className="text-slate-500 dark:text-slate-400">本次未留存密钥（仅临时深度体检）</span>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!savedConfirmed && (
                         <button
                           type="button"
                           onClick={() => persistWorkingDeepKey(deepRes)}
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
                         >
-                          <BookmarkPlus className="h-3 w-3" /> 存入本机密钥本
+                          <BookmarkPlus className="h-3 w-3" /> {authToken && authUnlocked ? "存加密密码本" : "暂存本机"}
                         </button>
-                      </>
-                    )}
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          appStore.openConfigGenerator({
+                            name: keyTester.name,
+                            baseUrl: baseUrl.trim(),
+                            apiKey: apiKey.trim(),
+                            model: model.trim(),
+                            group: keyTester.group,
+                          });
+                          appStore.closeKeyTester();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                      >
+                        <Wrench className="h-3 w-3" /> 用此 Key 配客户端 →
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <span className="text-rose-600/90 dark:text-rose-400">

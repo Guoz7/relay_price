@@ -64,7 +64,7 @@ import {
   type SiteLivePriceCheckResponse,
   type SteadyAlternative,
 } from "../lib/api";
-import { appStore, useAppStore } from "../lib/store";
+import { appStore, isSiteSavedInVault, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 import { ChannelTagBadges } from "../components/ChannelTagBadges";
 import { SevenGateDetailCard, SevenGateStrip, SmartGateActionButton } from "../components/SevenGateStrip";
@@ -238,7 +238,7 @@ export function SiteDetailPage() {
   const urlGroupParam = (searchQs.get("group") || "").trim();
   const decodedParam = decodeURIComponent(params.domain || "").trim();
   const rawParam = decodedParam.startsWith("rp_") ? decodedParam : decodedParam.toLowerCase();
-  const { compare, siteTokenMap, authToken } = useAppStore();
+  const { compare, siteTokenMap, authToken, vault } = useAppStore();
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<"quotes" | "evidence" | "dossier" | "history">("quotes");
@@ -716,8 +716,22 @@ export function SiteDetailPage() {
     return `/setup?${qs.toString()}`;
   };
 
-  const buildSitePlaygroundHref = (modelSlug?: string) =>
-    modelSlug ? `/playground?model=${encodeURIComponent(modelSlug)}` : "/playground";
+  const buildSitePlaygroundHref = (modelSlug?: string, rawModel?: string | null, groupName?: string | null) => {
+    const qs = new URLSearchParams();
+    if (modelSlug) qs.set("model", modelSlug);
+    if (rawModel) qs.set("rawModel", rawModel);
+    if (station.name) qs.set("name", station.name);
+    if (groupName && groupName.trim().toLowerCase() !== "default") {
+      qs.set("group", groupName.trim());
+    }
+    if (!showMaskUnlock && !isMaskedDomain(baseUrl)) {
+      qs.set("baseUrl", baseUrl);
+    }
+    const query = qs.toString();
+    return query ? `/playground?${query}` : "/playground";
+  };
+
+  const isSavedInVault = isSiteSavedInVault(vault, siteTokenMap, effectiveDomain, station.siteToken);
 
   const handleCopyModelId = async (idKey: string, modelIdText: string) => {
     await writeClipboard(modelIdText);
@@ -1179,7 +1193,17 @@ export function SiteDetailPage() {
             />
             <button
               type="button"
-              onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
+              onClick={() =>
+                appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl, {
+                  model: primaryModelSlug || undefined,
+                  rawModel: primaryRawModel || undefined,
+                  group: selectedGroupName || undefined,
+                  protocol:
+                    primaryModelSlug && primaryModelSlug.toLowerCase().includes("claude") && cap.anthropicApi
+                      ? "anthropic"
+                      : "openai",
+                })
+              }
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <ShieldCheck className="h-3 w-3 shrink-0" /> 测 Key
@@ -1191,11 +1215,34 @@ export function SiteDetailPage() {
               <Wrench className="h-3 w-3 shrink-0" /> 配客户端
             </Link>
             <Link
-              href={buildSitePlaygroundHref(primaryModelSlug)}
+              href={buildSitePlaygroundHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
+              title={`带入「${station.name}」此线路到实测沙盒`}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <FlaskConical className="h-3 w-3 shrink-0" /> 实测
             </Link>
+            <button
+              type="button"
+              onClick={() =>
+                appStore.saveQuickSiteToVault({
+                  domain: siteId,
+                  name: station.name,
+                  siteToken: station.siteToken,
+                  baseUrl: showMaskUnlock || isMaskedDomain(baseUrl) ? undefined : baseUrl,
+                  model: primaryModelSlug || undefined,
+                  group: selectedGroupName || undefined,
+                })
+              }
+              title={isSavedInVault ? "已存入我的站点库（在「密码本与工具」管理账号与多 Key）" : "一键收藏到我的站点库，记住这家和当前关注分组"}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium ${
+                isSavedInVault
+                  ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                  : "border-slate-200/90 bg-white text-slate-700 hover:border-amber-300 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              }`}
+            >
+              <Star className={`h-3 w-3 shrink-0 ${isSavedInVault ? "fill-amber-500 text-amber-500" : ""}`} />{" "}
+              {isSavedInVault ? "已存" : "存这家"}
+            </button>
             <button
               type="button"
               onClick={handleToggleCompare}
@@ -1511,7 +1558,7 @@ export function SiteDetailPage() {
                   verifList={verifList}
                   onCopyId={(k, txt) => void handleCopyModelId(k, txt)}
                   buildSetupHref={(slug, raw) => buildSiteSetupHref(slug, raw, selectedGroupName)}
-                  buildPlaygroundHref={buildSitePlaygroundHref}
+                  buildPlaygroundHref={(slug, raw) => buildSitePlaygroundHref(slug, raw, selectedGroupName)}
                   onInspectRow={(item) => {
                     setQSearch(item.canonical);
                     setQPage(1);
@@ -1787,7 +1834,7 @@ export function SiteDetailPage() {
                         <Wrench className="h-3 w-3 shrink-0" /> 配端
                       </Link>
                       <Link
-                        href={buildSitePlaygroundHref(r.model_slug)}
+                        href={buildSitePlaygroundHref(r.model_slug, copyModelId, r.group_name)}
                         className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                       >
                         <FlaskConical className="h-3 w-3 shrink-0" /> 实测
@@ -1975,9 +2022,9 @@ export function SiteDetailPage() {
                               <Wrench className="h-2.5 w-2.5" /> 配客户端
                             </Link>
                             <Link
-                              href={buildSitePlaygroundHref(r.model_slug)}
+                              href={buildSitePlaygroundHref(r.model_slug, copyModelId, r.group_name)}
                               className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                              title={`在 L1 免费实测沙盒测试 ${r.canonical}`}
+                              title={`带入 ${station.name} (${r.group_name}) 到实测沙盒`}
                             >
                               <FlaskConical className="h-2.5 w-2.5" /> 实测
                             </Link>

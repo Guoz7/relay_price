@@ -75,9 +75,15 @@ export function ClientConfigModal() {
     if (!configModalOpen) return;
     if (configModalSite?.baseUrl) {
       setBaseUrl(normalizeOrigin(configModalSite.baseUrl));
-      setProviderName(configModalSite.name || configModalSite.baseUrl);
+      setProviderName(
+        configModalSite.group
+          ? `${configModalSite.name || configModalSite.baseUrl} (${configModalSite.group})`
+          : configModalSite.name || configModalSite.baseUrl,
+      );
       setApiKey(configModalSite.apiKey || "");
-      if (configModalSite.model) setModel(configModalSite.model);
+      if (configModalSite.rawModel || configModalSite.model) {
+        setModel(configModalSite.rawModel || configModalSite.model || "deepseek-v4.1-flash");
+      }
     } else {
       setBaseUrl("https://agentied.top");
       setProviderName("Agentied API");

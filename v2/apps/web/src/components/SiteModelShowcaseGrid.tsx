@@ -44,7 +44,7 @@ export interface SiteModelShowcaseGridProps {
   verifList: readonly SiteVerifItem[];
   onCopyId: (copyKey: string, modelIdText: string) => void;
   buildSetupHref: (modelSlug?: string, rawModel?: string | null) => string;
-  buildPlaygroundHref: (modelSlug?: string) => string;
+  buildPlaygroundHref: (modelSlug?: string, rawModel?: string | null) => string;
   onInspectRow: (item: NormalizedShowcaseItem) => void;
 }
 
@@ -482,7 +482,8 @@ export function SiteModelShowcaseGrid({
                     <Wrench className="h-2.5 w-2.5" /> 配客户端
                   </Link>
                   <Link
-                    href={buildPlaygroundHref(item.modelSlug)}
+                    href={buildPlaygroundHref(item.modelSlug, copyModelId)}
+                    title={`带入「${station.name}」此线路到实测沙盒`}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                   >
                     <FlaskConical className="h-2.5 w-2.5" /> 实测

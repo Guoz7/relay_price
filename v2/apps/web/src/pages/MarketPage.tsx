@@ -34,6 +34,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Terminal,
   TrendingDown,
   Wrench,
@@ -83,7 +84,7 @@ import {
   type SceneId,
   type ToolIntentId,
 } from "../lib/scenePresets";
-import { appStore, useAppStore } from "../lib/store";
+import { appStore, isSiteSavedInVault, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 import { AuthGateWall } from "../components/AuthGateWall";
 import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
@@ -851,6 +852,9 @@ function buildMarketSetupHref(
   if (row.quote.rawModelName) {
     qs.set("rawModel", row.quote.rawModelName);
   }
+  if (row.quote.groupName && row.quote.groupName.trim().toLowerCase() !== "default") {
+    qs.set("group", row.quote.groupName.trim());
+  }
   if (row.name) {
     qs.set("name", row.name);
   }
@@ -873,8 +877,22 @@ function buildMarketSetupHref(
 }
 
 function buildMarketPlaygroundHref(row: MarketRow, activeModelSlug: string): string {
+  const qs = new URLSearchParams();
   const slug = row.quote.modelSlug || activeModelSlug;
-  return `/playground?model=${encodeURIComponent(slug)}`;
+  qs.set("model", slug);
+  if (row.quote.rawModelName) {
+    qs.set("rawModel", row.quote.rawModelName);
+  }
+  if (row.name) {
+    qs.set("name", row.name);
+  }
+  if (row.quote.groupName && row.quote.groupName.trim().toLowerCase() !== "default") {
+    qs.set("group", row.quote.groupName.trim());
+  }
+  if (row.domain && !isMaskedDomain(row.domain)) {
+    qs.set("baseUrl", `https://${row.domain}`);
+  }
+  return `/playground?${qs.toString()}`;
 }
 
 /** True only when the site's call name for this model differs from the canonical model name. */
@@ -4358,7 +4376,7 @@ export function MarketPage({
                               domainSuffix={groupMeta}
                               detailQuery={detailSuffix}
                             />
-                            {(vaultDomainSet.has(row.domain.toLowerCase()) ||
+                            {(isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) ||
                               row.modelVerif?.level === "model_verified" ||
                               (toolIntent === "codex" &&
                                 (!row.quote.protocols || row.quote.protocols.length === 0))) && (
@@ -4396,7 +4414,7 @@ export function MarketPage({
                                     </button>
                                   );
                                 })()}
-                                {vaultDomainSet.has(row.domain.toLowerCase()) && (
+                                {isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) && (
                                   <span
                                     className="inline-flex items-center rounded bg-amber-100/90 px-1.5 py-0 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
                                     title="该站点已在你的本地加密账号/Key 库中，可直接与周边候选对比价格与在线率"
@@ -4535,16 +4553,60 @@ export function MarketPage({
                                 <Link
                                   href={buildMarketPlaygroundHref(row, data?.model.slug || model)}
                                   className="inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-transparent px-1.5 py-0.5 text-[10.5px] font-medium text-slate-400 transition-colors group-hover/row:text-slate-600 hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-700 dark:text-slate-500 dark:group-hover/row:text-slate-300 dark:hover:border-blue-800 dark:hover:bg-blue-950/50 dark:hover:text-blue-300"
-                                  title="进入 L1 免费实测沙盒横向对比 TTFT、吞吐与费用"
+                                  title="带入该站与当前模型进沙盒实测（可自带 Key 直连或用平台样例池对比）"
                                 >
                                   <FlaskConical className="h-2.5 w-2.5" /> 实测
                                 </Link>
                                 <button
                                   type="button"
-                                  onClick={() => appStore.openKeyTester(siteId, row.name)}
+                                  onClick={() =>
+                                    appStore.openKeyTester(
+                                      siteId,
+                                      row.name,
+                                      isMaskedDomain(row.domain) ? undefined : `https://${row.domain}`,
+                                      {
+                                        model: data?.model.slug || model,
+                                        rawModel: row.quote.rawModelName || undefined,
+                                        group: row.quote.groupName || undefined,
+                                        protocol:
+                                          (data?.model.slug || model).toLowerCase().includes("claude") && row.hasAnthropic
+                                            ? "anthropic"
+                                            : "openai",
+                                      },
+                                    )
+                                  }
                                   className="whitespace-nowrap rounded border border-transparent px-1.5 py-0.5 text-[10.5px] font-medium text-slate-400 transition-colors group-hover/row:text-slate-600 hover:border-slate-200 hover:bg-white hover:text-slate-800 dark:text-slate-500 dark:group-hover/row:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-900 dark:hover:text-slate-100"
+                                  title="带入当前模型与分组验真 Key 有效性"
                                 >
                                   测Key
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    appStore.saveQuickSiteToVault({
+                                      domain: siteId,
+                                      name: row.name,
+                                      siteToken: row.siteToken,
+                                      baseUrl: isMaskedDomain(row.domain) ? undefined : `https://${row.domain}`,
+                                      model: data?.model.slug || model,
+                                      group: row.quote.groupName || undefined,
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                                    isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken)
+                                      ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                                      : "border-transparent text-slate-400 group-hover/row:text-slate-600 hover:border-amber-200 hover:bg-amber-50/70 hover:text-amber-700 dark:text-slate-500 dark:group-hover/row:text-slate-300"
+                                  }`}
+                                  title="一键收藏这家站与当前报价分组到我的密码本"
+                                >
+                                  <Star
+                                    className={`h-2.5 w-2.5 ${
+                                      isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken)
+                                        ? "fill-amber-500 text-amber-500"
+                                        : ""
+                                    }`}
+                                  />
+                                  {isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) ? "已存" : "存这家"}
                                 </button>
                                 <button
                                   type="button"
@@ -4554,13 +4616,14 @@ export function MarketPage({
                                       ? "border-blue-500 bg-blue-600 text-white hover:bg-blue-700"
                                       : "border-transparent text-slate-400 group-hover/row:text-slate-600 hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-600 dark:text-slate-500 dark:group-hover/row:text-slate-300"
                                   }`}
+                                  title="加入多站横向对比矩阵（最多 4 家）"
                                 >
                                   {isCmp ? (
                                     <>
-                                      <Check className="h-2.5 w-2.5" /> PK
+                                      <Check className="h-2.5 w-2.5" /> 已对比
                                     </>
                                   ) : (
-                                    "+PK"
+                                    "+对比"
                                   )}
                                 </button>
                               </div>
@@ -4921,7 +4984,7 @@ export function MarketPage({
                                       可开票
                                     </span>
                                   )}
-                                  {vaultDomainSet.has(row.domain.toLowerCase()) && (
+                                  {isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) && (
                                     <span className="inline-flex shrink-0 items-center rounded bg-amber-100/90 px-1.5 py-[2px] font-semibold leading-none text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300">
                                       ★ 我在用
                                     </span>
@@ -5204,10 +5267,52 @@ export function MarketPage({
                               </Link>
                               <button
                                 type="button"
-                                onClick={() => appStore.openKeyTester(siteId, row.name)}
+                                onClick={() =>
+                                  appStore.openKeyTester(
+                                    siteId,
+                                    row.name,
+                                    isMaskedDomain(row.domain) ? undefined : `https://${row.domain}`,
+                                    {
+                                      model: data?.model.slug || model,
+                                      rawModel: row.quote.rawModelName || undefined,
+                                      group: row.quote.groupName || undefined,
+                                      protocol:
+                                        (data?.model.slug || model).toLowerCase().includes("claude") && row.hasAnthropic
+                                          ? "anthropic"
+                                          : "openai",
+                                    },
+                                  )
+                                }
                                 className="inline-flex min-h-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-slate-100/80 px-2 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-200/80 dark:bg-slate-800/80 dark:text-slate-300"
                               >
                                 测Key
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  appStore.saveQuickSiteToVault({
+                                    domain: siteId,
+                                    name: row.name,
+                                    siteToken: row.siteToken,
+                                    baseUrl: isMaskedDomain(row.domain) ? undefined : `https://${row.domain}`,
+                                    model: data?.model.slug || model,
+                                    group: row.quote.groupName || undefined,
+                                  })
+                                }
+                                className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors ${
+                                  isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken)
+                                    ? "bg-amber-50 text-amber-800 ring-1 ring-amber-300 dark:bg-amber-950/60 dark:text-amber-300"
+                                    : "bg-slate-100/80 text-slate-600 hover:bg-amber-50 hover:text-amber-700 dark:bg-slate-800/80 dark:text-slate-300"
+                                }`}
+                              >
+                                <Star
+                                  className={`h-3 w-3 ${
+                                    isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken)
+                                      ? "fill-amber-500 text-amber-500"
+                                      : ""
+                                  }`}
+                                />
+                                <span>{isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) ? "已存" : "存"}</span>
                               </button>
                               <button
                                 type="button"
@@ -5220,10 +5325,10 @@ export function MarketPage({
                               >
                                 {isCmp ? (
                                   <>
-                                    <Check className="h-3 w-3" /> PK
+                                    <Check className="h-3 w-3" /> 已对比
                                   </>
                                 ) : (
-                                  "+PK"
+                                  "+对比"
                                 )}
                               </button>
                             </div>
@@ -5578,7 +5683,7 @@ export function MarketPage({
                                     : "border-slate-200 bg-white text-slate-600 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                                 }`}
                               >
-                                {isCmp ? "✓PK" : "+PK"}
+                                {isCmp ? "✓已对比" : "+对比"}
                               </button>
                             </div>
                           </div>

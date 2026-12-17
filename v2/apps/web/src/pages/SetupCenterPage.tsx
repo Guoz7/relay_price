@@ -408,6 +408,7 @@ export function SetupCenterPage() {
   const [stationName, setStationName] = useState("");
   const [canonicalModel, setCanonicalModel] = useState("");
   const [rawModelName, setRawModelName] = useState("deepseek-v3.2");
+  const [groupName, setGroupName] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [protocolRaw, setProtocolRaw] = useState("");
@@ -419,7 +420,7 @@ export function SetupCenterPage() {
   const [showPitfalls, setShowPitfalls] = useState(false);
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
 
-  // Sync URL query params (`mode`, `baseUrl`, `name`, `model`, `rawModel`, `client`, `protocol`)
+  // Sync URL query params (`mode`, `baseUrl`, `name`, `model`, `rawModel`, `group`, `client`, `protocol`)
   useEffect(() => {
     const rawSearch = typeof window !== "undefined" ? window.location.search : wouterSearch;
     const sp = new URLSearchParams(rawSearch);
@@ -429,10 +430,11 @@ export function SetupCenterPage() {
     const qName = sp.get("name")?.trim() || "";
     const qModel = sp.get("model")?.trim() || "";
     const qRawModel = sp.get("rawModel")?.trim() || "";
+    const qGroup = sp.get("group")?.trim() || "";
     const qClient = sp.get("client")?.trim() || "";
     const qProtocol = sp.get("protocol")?.trim() || "";
 
-    const hasAnyParam = Boolean(qMode || qBaseUrl || qName || qModel || qRawModel || qClient || qProtocol);
+    const hasAnyParam = Boolean(qMode || qBaseUrl || qName || qModel || qRawModel || qGroup || qClient || qProtocol);
     if (!hasAnyParam) return;
 
     const isAgentiedUrl = /agentied\.top/i.test(qBaseUrl);
@@ -456,9 +458,34 @@ export function SetupCenterPage() {
     }
 
     setStationName(qName);
+    setGroupName(qGroup);
     if (qModel || qRawModel) {
       setCanonicalModel(qModel);
       setRawModelName(qRawModel || qModel);
+    }
+
+    // Auto-fill baseUrl or Key from local Vault if site matches and user hasn't typed a key yet
+    const normQBase = qBaseUrl ? qBaseUrl.replace(/\/+$/, "").toLowerCase() : "";
+    const normQName = qName.trim().toLowerCase();
+    const matchedVault = vault.find((v) => {
+      const vOrig = (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase();
+      if (normQBase && vOrig === normQBase) return true;
+      if (normQName && v.name?.trim().toLowerCase() === normQName) return true;
+      return false;
+    });
+    if (matchedVault) {
+      if (!qBaseUrl && matchedVault.baseUrl) {
+        setCustomBaseUrl(matchedVault.baseUrl);
+      }
+      const normGrp = qGroup.toLowerCase();
+      const matchedKey =
+        (normGrp && matchedVault.keys?.find((k) => (k.groupName || "").trim().toLowerCase() === normGrp && k.apiKey?.trim())) ||
+        matchedVault.keys?.find((k) => k.apiKey?.trim());
+      if (matchedKey?.apiKey) {
+        setApiKey(matchedKey.apiKey);
+      } else if (matchedVault.apiKey) {
+        setApiKey(matchedVault.apiKey);
+      }
     }
 
     const parsedClient = parseClientParam(qClient);
@@ -479,6 +506,9 @@ export function SetupCenterPage() {
       summaryParts.push(qName);
     } else if (qBaseUrl) {
       summaryParts.push(qBaseUrl);
+    }
+    if (qGroup) {
+      summaryParts.push(`分组 ${qGroup}`);
     }
     if (qRawModel && qModel && qRawModel.toLowerCase() !== qModel.toLowerCase()) {
       summaryParts.push(`原始调用名 ${qRawModel}（标准名 ${qModel}）`);
@@ -601,6 +631,7 @@ export function SetupCenterPage() {
     }
     if (canonicalModel.trim()) params.set("model", canonicalModel.trim());
     if (rawModelName.trim()) params.set("rawModel", rawModelName.trim());
+    if (groupName.trim()) params.set("group", groupName.trim());
     params.set("client", clientTab);
     if (protocolRaw.trim() && mode === "custom") params.set("protocol", protocolRaw.trim());
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -614,6 +645,7 @@ export function SetupCenterPage() {
     setStationName("");
     setCanonicalModel("");
     setRawModelName("deepseek-v3.2");
+    setGroupName("");
     setApiKey("");
     setProtocolRaw("");
     setPrefillBanner(null);
@@ -779,12 +811,17 @@ export function SetupCenterPage() {
       {/* Auto Pre-fill Notice from URL Query Params */}
       {prefillBanner && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200/80 bg-blue-50/75 px-3 py-1.5 text-[11.5px] text-blue-900 dark:border-blue-900/70 dark:bg-blue-950/40 dark:text-blue-200">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
             <span className="break-all">
               <strong className="font-semibold">已带入：</strong>
               {prefillBanner}
             </span>
+            {(urlInfo.isPlaceholder || !hasRealKey) && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                仅配置模板（{urlInfo.isPlaceholder ? "缺少真实地址，" : ""}请填入 {groupName ? `${groupName} 分组 ` : ""}API Key 后即可直用）
+              </span>
+            )}
           </div>
           <button
             type="button"

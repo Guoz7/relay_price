@@ -87,6 +87,7 @@ export function AuthModal() {
     setDangerOpen(false);
     setDeletePwd("");
     setDeleteClearLocal(false);
+    appStore.clearPendingAuthAction();
     appStore.setAuthModalOpen(false);
   };
 

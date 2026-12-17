@@ -15,7 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { fmtMoney, fmtTenBudget } from "@relay/shared";
-import { fetchModelsCatalog, isMaskedDomain, type ModelsCatalogRow } from "../lib/api";
+import { ApiError, fetchModelsCatalog, isMaskedDomain, type ModelsCatalogRow } from "../lib/api";
+import { AuthGateWall } from "../components/AuthGateWall";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 
 type CatalogSort = "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
@@ -468,18 +469,28 @@ export function ModelsCatalogPage() {
         {isLoading ? (
           <div className="py-20 text-center text-sm text-slate-400">正在加载全模型比价目录…</div>
         ) : isError ? (
-          <div className="p-10 text-center">
-            <p className="text-sm font-semibold text-rose-600">
-              加载模型库失败：{error instanceof Error ? error.message : "请稍后重试"}
-            </p>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="mt-3 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              重置条件重试
-            </button>
-          </div>
+          error instanceof ApiError && (error.status === 401 || error.code === "auth_required") ? (
+            <div className="p-6">
+              <AuthGateWall
+                compact
+                title="登录后继续查看第 6 页及全量模型目录"
+                subtitle="免费注册后自动恢复当前搜索词与筛选页码，支持查看全网比价与最低价站点。"
+              />
+            </div>
+          ) : (
+            <div className="p-10 text-center">
+              <p className="text-sm font-semibold text-rose-600">
+                加载模型库失败：{error instanceof Error ? error.message : "请稍后重试"}
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-3 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                重置条件重试
+              </button>
+            </div>
+          )
         ) : rows.length === 0 ? (
           <div className="py-16 text-center">
             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">没有找到符合当前筛选条件的模型</p>

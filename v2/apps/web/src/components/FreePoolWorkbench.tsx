@@ -50,6 +50,19 @@ interface PoolCandidate {
   defaultModel: string;
   defaultProtocol: "openai" | "anthropic";
   tag?: string;
+  isFreeTagged: boolean;
+}
+
+const FREE_HINT_RE = /(免费|公益|福利|签到|白嫖|0元|free|checkin|welfare|pool)/i;
+
+function looksFreeCandidate(v: VaultEntry, kLabel?: string, kGroup?: string): boolean {
+  if (v.checkinSupported) return true;
+  if (v.tag && FREE_HINT_RE.test(v.tag)) return true;
+  if (v.note && FREE_HINT_RE.test(v.note)) return true;
+  if (v.name && FREE_HINT_RE.test(v.name)) return true;
+  if (kLabel && FREE_HINT_RE.test(kLabel)) return true;
+  if (kGroup && FREE_HINT_RE.test(kGroup)) return true;
+  return false;
 }
 
 interface PoolStationStatus {
@@ -210,6 +223,7 @@ function extractCandidatesFromVault(vault: VaultEntry[]): PoolCandidate[] {
           defaultModel: (v.model || k.model || "deepseek-v4.1-flash").trim(),
           defaultProtocol: k.protocol === "anthropic" || v.protocol === "anthropic" ? "anthropic" : "openai",
           tag: v.tag,
+          isFreeTagged: looksFreeCandidate(v, k.label, k.groupName),
         });
       });
     } else if (v.apiKey && v.apiKey.trim()) {
@@ -226,6 +240,7 @@ function extractCandidatesFromVault(vault: VaultEntry[]): PoolCandidate[] {
         defaultModel: (v.model || "deepseek-v4.1-flash").trim(),
         defaultProtocol: v.protocol === "anthropic" ? "anthropic" : "openai",
         tag: v.tag,
+        isFreeTagged: looksFreeCandidate(v),
       });
     }
   }
@@ -431,7 +446,8 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
       let nextInit = prev.initialized;
 
       if (!prev.initialized && nextOrder.length > 0) {
-        nextEnabled = nextOrder.slice(0, MAX_ACTIVE_CHANNELS);
+        const freeIds = candidates.filter((c) => c.isFreeTagged).map((c) => c.id);
+        nextEnabled = (freeIds.length > 0 ? freeIds : []).slice(0, MAX_ACTIVE_CHANNELS);
         nextInit = true;
       }
 
@@ -1064,6 +1080,14 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
                         >
                           {item.label}
                         </span>
+                        {!item.isFreeTagged && (
+                          <span
+                            className="shrink-0 rounded bg-amber-50 px-1 py-px text-[9.5px] font-medium text-amber-700 ring-1 ring-amber-200/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
+                            title="该密钥来自你的密码本且未标记免费/公益，开启前请确认是否可能消耗付费余额"
+                          >
+                            未标免费
+                          </span>
+                        )}
                         {st && (
                           <span
                             className={`shrink-0 font-mono text-[10px] font-medium tnum ${
@@ -1504,11 +1528,32 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
             className="w-full resize-none rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-2 text-[16px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white sm:text-xs"
           />
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>Key 仅在当次请求内存转发，绝不落库或写日志</span>
-            </p>
+          <div className="space-y-1">
+            {activeChannels.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">本次将按序调用：</span>
+                {activeChannels.map(({ candidate, channel }, idx) => (
+                  <span
+                    key={candidate.id}
+                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono ${
+                      candidate.isFreeTagged
+                        ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        : "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800"
+                    }`}
+                  >
+                    <span>
+                      #{idx + 1} {channel.label} ({channel.modelName})
+                    </span>
+                    {!candidate.isFreeTagged && <span>[付费自核]</span>}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>Key 仅在当次请求内存转发，绝不落库或写日志</span>
+              </p>
 
             <div className="flex items-center gap-1.5">
               {chatEntries.length > 0 && (
@@ -1536,6 +1581,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
                 )}
                 <span>{sending ? "调度中…" : "发送调用"}</span>
               </button>
+            </div>
             </div>
           </div>
         </form>
