@@ -269,6 +269,48 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(qs_f[0].output_cny, 0.60)
         self.assertAlmostEqual(qs_f[0].cache_cny, 0.003)
 
+        # G: /api/v1/pricing/models billing catalog (and system_reference guard)
+        j_g = {
+            "code": 0,
+            "data": {
+                "currency": "USD",
+                "unit": "per_1m_tokens",
+                "pricing_basis": "billing",
+                "sellable_groups": [],
+                "catalog": [
+                    {
+                        "platform": "anthropic",
+                        "models": [
+                            {
+                                "model": "claude-sonnet-5-5",
+                                "input_per_m": 2,
+                                "output_per_m": 10,
+                                "price": {"input_per_m": 6, "output_per_m": 30, "cache_read_per_m": 0.3},
+                                "group_prices": {},
+                            }
+                        ],
+                    }
+                ],
+            },
+        }
+        pr_g, st_g, sys_g = A.adapt(j_g)
+        self.assertEqual(sys_g, "sub2api")
+        qs_g, _ = P.normalize_station("cat.test", pr_g, {"price": 1.0, **st_g})
+        self.assertAlmostEqual(qs_g[0].input_usd, 6.0)
+        self.assertAlmostEqual(qs_g[0].output_usd, 30.0)
+        self.assertAlmostEqual(qs_g[0].cache_usd, 0.3)
+
+        j_g_ref = {
+            "code": 0,
+            "data": {
+                "currency": "USD",
+                "pricing_basis": "system_reference",
+                "sellable_groups": [],
+                "catalog": j_g["data"]["catalog"],
+            },
+        }
+        self.assertIsNone(A.adapt(j_g_ref))
+
     def test_gateway_models_variants(self):
         j_cf = {"quotaPerUsd": 500000, "cnyPerUsd": 0.2, "models": [{"model": "claude-fable-5", "inputPricePerMillionTokens": 10, "outputPricePerMillionTokens": 50, "cachedInputPricePerMillionTokens": 1}]}
         pr, st, sysname = A.adapt(j_cf)

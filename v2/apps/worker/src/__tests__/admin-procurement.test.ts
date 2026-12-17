@@ -546,4 +546,134 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     expect(body.counts.unboundMirrors).toBe(1);
     expect(body.dataVersion).toBe("20261216T123850Z");
   });
+
+  it("hydrates built-in procurement projects directly from the 选站 market-<slug>.json base without 120-row truncation", async () => {
+    const { kv } = createMemoryKv();
+    const extraStations = Array.from({ length: 135 }, (_, i) =>
+      makeStationRow(`market-${i}.example`, `MarketSite ${i}`, 78 - (i % 15), 1.0),
+    );
+    const marketRows = extraStations.map((_, i) => [
+      i,
+      "default",
+      0,
+      1,
+      1,
+      null,
+      null,
+      null,
+      Number((0.4 + i * 0.01).toFixed(4)),
+      null,
+      null,
+      0,
+    ]);
+    const assets = createMockAssets({
+      "procurement-catalog.json": {
+        schema: 1,
+        generatedAt: "2026-12-17T00:00:00Z",
+        projects: [
+          {
+            meta: {
+              id: "veo-3.1",
+              modelSlug: "veo-3.1",
+              title: "Veo 3.1 Builtin",
+              category: "video",
+              runId: "proc-veo-test",
+              unitLabel: "元/次",
+              officialCallCny: 2.0,
+              officialInputCny: null,
+              officialOutputCny: null,
+              maxCallCny: 1.5,
+              maxInputCny: null,
+              maxOutputCny: null,
+              monthlyVolume: 2000,
+              agentiedStatus: "测试",
+              retailPriceNote: "测试",
+              notes: "测试",
+              activeStationsCount: 10,
+              traps: [],
+              updatedAt: "2026-12-17T00:00:00Z",
+            },
+            rows: [
+              {
+                domain: "market-0.example",
+                rank: 1,
+                score: 88,
+                tier: "Stage 2.5 已登核实",
+                kind: "call",
+                group: "default",
+                rawModel: "veo-3.1",
+                callCny: 0.4,
+                inCny: null,
+                outCny: null,
+                cacheCny: null,
+                rateGrade: "L-A",
+                walletRate: 1.0,
+                loggedIn: true,
+                modelMissingPostLogin: false,
+                testKeyReady: true,
+                testKeyGroup: "default",
+                shotsCaptured: 2,
+                verifiedNote: "Stage 2.5 核定",
+                uptime30d: 99.8,
+                medianMs: 600,
+                domainAgeDays: 200,
+                modelCount: 50,
+                trafficRank: null,
+                clusterId: "independent",
+                onboardingGate: "AUTO",
+                minTopupCny: 1,
+                payMethods: "alipay",
+                contact: "",
+                notice: "",
+              },
+            ],
+          },
+        ],
+      },
+      "stations.json": { schema: 1, rows: extraStations },
+      "models.json": {
+        schema: 1,
+        list: [{ slug: "veo-3.1", stationCount: 135 }],
+      },
+      "evidence-stations.json": { stations: {} },
+      "market-veo-3.1.json": { slug: "veo-3.1", rows: marketRows },
+    });
+
+    const env = {
+      DB: createMockDb(),
+      AUTH_KV: kv,
+      ASSETS: assets,
+      ADMIN_SECRET,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://relay.example",
+      USD_CNY_RATE: "7.3",
+      OFFICIAL_PLAN_CNY: "145",
+    } as unknown as Env;
+
+    const res = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement?project=veo-3.1", {
+        headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      activeProject: {
+        counts: { total: number; sopCore?: number; marketBase?: number };
+      } | null;
+      rows: Array<{ domain: string; sourceBase?: string; grade?: string | null; verifLevel?: string | null }>;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.rows.length).toBe(135);
+    expect(body.activeProject?.counts.total).toBe(135);
+    expect(body.activeProject?.counts.sopCore).toBe(1);
+    expect(body.activeProject?.counts.marketBase).toBe(134);
+    const first = body.rows.find((r) => r.domain === "market-0.example");
+    const last = body.rows.find((r) => r.domain === "market-134.example");
+    expect(first?.sourceBase).toBe("sop_verified");
+    expect(first?.grade).toBe("A");
+    expect(last?.sourceBase).toBe("market_base");
+    expect(last?.grade).toBe("A");
+  });
 });

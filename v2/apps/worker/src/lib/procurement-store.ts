@@ -2,7 +2,7 @@ import { sanitizeSupplyTrackTitle, type SanitizedSupplyPool } from "@relay/share
 import type { Env } from "../env.js";
 import { loadEvidenceStations } from "./curation.js";
 import { loadLiveRateOverrides, normalizeOverrideDomain } from "./rate-overrides.js";
-import { loadStationsSnapshot, type SnapQuoteTuple } from "./snapshot.js";
+import { loadModelsSnapshot, loadStationsSnapshot, type SnapQuoteTuple, type SnapStation } from "./snapshot.js";
 
 export const KV_PROCUREMENT_STATE_KEY = "procurement:admin:state:v1";
 const INTERNAL_ORIGIN = "https://internal.local";
@@ -61,6 +61,17 @@ export interface ProcurementProjectMeta {
 
 export interface ProcurementBaseRow {
   domain: string;
+  sourceBase?: "sop_verified" | "market_base" | "manual";
+  stationName?: string | null;
+  grade?: string | null;
+  verifLevel?: string | null;
+  verifTps?: number | null;
+  verifTtftMs?: number | null;
+  hasFree?: boolean;
+  hasAnthropic?: boolean;
+  cacheCoverage?: number | null;
+  offPct?: number | null;
+  cheaperPct?: number | null;
   rank: number;
   score: number;
   tier: string;
@@ -184,6 +195,8 @@ export interface ProcurementProjectSummary extends ProcurementProjectMeta {
     primary: number;
     backup: number;
     rejected: number;
+    marketBase?: number;
+    sopCore?: number;
   };
   lowestUnitCny: number | null;
   lowestVerifiedUnitCny: number | null;
@@ -381,33 +394,44 @@ async function saveKvState(env: Env, state: ProcurementAdminKvState): Promise<bo
 
 /**
  * Dynamically hydrates candidate rows from `_internal_snap/market-<slug>.json`
- * when an admin creates a custom procurement project for any model in the comparison engine.
+ * (the exact same full active base powering 选站 MarketPage) with zero artificial 120-row cutoff.
  */
 async function hydrateDynamicRowsFromMarketSnap(
   env: Env,
   meta: ProcurementProjectMeta,
+  existingStationsSnap?: Awaited<ReturnType<typeof loadStationsSnapshot>> | null,
+  existingEvStations?: Awaited<ReturnType<typeof loadEvidenceStations>> | null,
 ): Promise<ProcurementBaseRow[]> {
   if (!env.ASSETS || !meta.modelSlug) return [];
   try {
-    const mqRes = await env.ASSETS.fetch(
-      new Request(`${INTERNAL_ORIGIN}/_internal_snap/market-${encodeURIComponent(meta.modelSlug)}.json`),
-    );
-    if (!mqRes.ok) return [];
-    const mqDoc = (await mqRes.json()) as { rows?: SnapQuoteTuple[] };
-    if (!mqDoc || !Array.isArray(mqDoc.rows)) return [];
-
-    const [stationsSnap, evStations] = await Promise.all([
-      loadStationsSnapshot(env),
-      loadEvidenceStations(env),
+    const slugEnc = encodeURIComponent(meta.modelSlug);
+    const [mqRes, emRes, stationsSnap, evStations] = await Promise.all([
+      env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/market-${slugEnc}.json`)),
+      env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/evidence-m-${slugEnc}.json`)).catch(() => null),
+      existingStationsSnap ? Promise.resolve(existingStationsSnap) : loadStationsSnapshot(env),
+      existingEvStations ? Promise.resolve(existingEvStations) : loadEvidenceStations(env),
     ]);
-    if (!stationsSnap) return [];
+    if (!mqRes.ok) return [];
+    const mqCt = (mqRes.headers.get("content-type") || "").toLowerCase();
+    if (mqCt.includes("text/html")) return [];
+    const mqDoc = (await mqRes.json()) as { rows?: SnapQuoteTuple[] };
+    if (!mqDoc || !Array.isArray(mqDoc.rows) || !stationsSnap) return [];
 
+    let emMap: Record<string, string[]> = {};
+    if (emRes && emRes.ok && !(emRes.headers.get("content-type") || "").toLowerCase().includes("text/html")) {
+      try {
+        emMap = (await emRes.json()) as Record<string, string[]>;
+      } catch {
+        emMap = {};
+      }
+    }
+
+    const primaryKind: "call" | "token" = meta.category === "text" ? "token" : "call";
     const byDomain = new Map<string, ProcurementBaseRow>();
     for (const tuple of mqDoc.rows) {
       if (!Array.isArray(tuple) || tuple.length < 12) continue;
       const st = stationsSnap.list[tuple[0]];
       if (!st || st.isFlagged || st.status !== "active") continue;
-      if ((st.uptime30d ?? 100) < 90) continue;
       const isFree = tuple[11] === 1;
       if (isFree) continue;
 
@@ -417,62 +441,84 @@ async function hydrateDynamicRowsFromMarketSnap(
       const cacheCny = tuple[7];
       const callCny = tuple[8];
 
-      if (kind === "call" && meta.maxCallCny != null && callCny != null && callCny > meta.maxCallCny) continue;
-      if (kind === "token" && meta.maxInputCny != null && inCny != null && inCny > meta.maxInputCny) continue;
-
       const dom = st.domainLower;
       const prev = byDomain.get(dom);
+      const currPref = kind === primaryKind ? 0 : 1;
+      const prevPref = prev ? (prev.kind === primaryKind ? 0 : 1) : 2;
       const currMetric = kind === "call" ? (callCny ?? 999999) : (inCny ?? 999999);
       const prevMetric = prev ? (prev.kind === "call" ? (prev.callCny ?? 999999) : (prev.inCny ?? 999999)) : 999999;
-      if (prev && currMetric >= prevMetric) continue;
+      if (prev && (currPref > prevPref || (currPref === prevPref && currMetric >= prevMetric))) continue;
 
       const ev = evStations?.byDomain.get(dom);
       const payList = ev?.payMethods ?? [];
       const badges = ev?.contactBadges ?? [];
+      const rf = ev?.rateFlag;
+      const rateGrade =
+        rf === "VERIFIED"
+          ? "L-A"
+          : rf === "MULTI_SOURCE"
+            ? "L-B"
+            : rf === "CLAIMED" || rf === "NOTICE_EXPLICIT_RATE"
+              ? "L-C"
+              : "L-D";
+      const rawModels = emMap[dom];
+      const rawModel = Array.isArray(rawModels) && rawModels[0] ? String(rawModels[0]) : meta.modelSlug;
 
       byDomain.set(dom, {
         domain: dom,
+        sourceBase: "market_base",
+        stationName: st.name,
+        grade: st.grade,
+        verifLevel: st.verifLevel,
+        verifTps: st.verifTps,
+        verifTtftMs: st.verifTtftMs,
+        hasFree: st.hasFree,
+        hasAnthropic: st.hasAnthropic,
+        cacheCoverage: st.cacheCoverage,
+        offPct: st.offPct,
+        cheaperPct: st.cheaperPct,
         rank: 0,
         score: st.score,
-        tier: "动态快照入围",
+        tier: "选站全库同源",
         kind,
         group: String(tuple[1] || "default"),
-        rawModel: meta.modelSlug,
+        rawModel,
         callCny,
         inCny,
         outCny,
         cacheCny,
-        rateGrade: ev?.rateFlag === "VERIFIED" ? "L-A" : "L-B",
+        rateGrade,
         walletRate: st.topupPrice,
         loggedIn: false,
         modelMissingPostLogin: false,
         testKeyReady: false,
         testKeyGroup: "",
         shotsCaptured: 0,
-        verifiedNote: "",
+        verifiedNote: "选站全库同源活跃供货商（待登录核率）",
         uptime30d: st.uptime30d,
         medianMs: st.medianMs,
         domainAgeDays: st.domainAgeDays,
         modelCount: st.modelCount,
         trafficRank: st.trafficRank,
-        clusterId: st.brandCluster || "",
+        clusterId: st.brandCluster || "independent",
         onboardingGate: ev?.turnstile ? "TURNSTILE" : ev?.emailVerify ? "EMAIL_CODE" : "AUTO",
         minTopupCny: ev?.minTopupCny ?? null,
-        payMethods: payList.join(", ") || "待核",
+        payMethods: payList.join(", ") || "支付宝/微信(待核)",
         contact: badges.join(" · "),
         notice: ev?.noticeExcerpt || "",
       });
     }
 
     const sorted = [...byDomain.values()].sort((a, b) => {
+      const pa = a.kind === primaryKind ? 0 : 1;
+      const pb = b.kind === primaryKind ? 0 : 1;
+      if (pa !== pb) return pa - pb;
       const ma = a.kind === "call" ? (a.callCny ?? 999999) : (a.inCny ?? 999999);
       const mb = b.kind === "call" ? (b.callCny ?? 999999) : (b.inCny ?? 999999);
-      return ma - mb;
+      if (ma !== mb) return ma - mb;
+      return b.score - a.score;
     });
-    sorted.forEach((r, idx) => {
-      r.rank = idx + 1;
-    });
-    return sorted.slice(0, 120);
+    return sorted;
   } catch {
     return [];
   }
@@ -497,7 +543,7 @@ function mergeCandidateRows(
   baseRows: ProcurementBaseRow[],
   decisionsMap: Record<string, ProcurementDecisionOverride>,
   liveRates: Record<string, { rateCny: number; minTopupCny: number | null; payments: string[]; grade: "L-A" | "L-B" }>,
-  stationsByDomain?: Map<string, { uptime30d: number | null; medianMs: number | null; domainAgeDays: number | null; modelCount: number | null; trafficRank: number | null; brandCluster: string | null; score: number }>,
+  stationsByDomain?: Map<string, SnapStation>,
   evByDomain?: Map<string, { noticeExcerpt?: string | null; payMethods?: string[]; contactBadges?: string[]; minTopupCny?: number | null; turnstile?: boolean | null; emailVerify?: boolean | null }>,
   publicTelemetryByDomain?: Record<string, RawPublicTelemetryEntry>,
 ): ProcurementCandidateRow[] {
@@ -515,6 +561,7 @@ function mergeCandidateRows(
     seenDomains.add(dom);
     const ov = decisionsMap[dom];
     const lr = liveRates[dom];
+    const st = stationsByDomain?.get(dom);
 
     const stage: ProcurementStage = ov?.stage ?? deriveDefaultStage(b);
     const kind = ov?.kindOverride ?? b.kind;
@@ -550,6 +597,22 @@ function mergeCandidateRows(
 
     out.push({
       ...b,
+      sourceBase: b.sourceBase ?? "sop_verified",
+      stationName: b.stationName ?? st?.name ?? null,
+      grade: b.grade ?? st?.grade ?? null,
+      verifLevel: b.verifLevel ?? st?.verifLevel ?? null,
+      verifTps: b.verifTps ?? st?.verifTps ?? null,
+      verifTtftMs: b.verifTtftMs ?? st?.verifTtftMs ?? null,
+      hasFree: b.hasFree ?? st?.hasFree ?? false,
+      hasAnthropic: b.hasAnthropic ?? st?.hasAnthropic ?? false,
+      cacheCoverage: b.cacheCoverage ?? st?.cacheCoverage ?? null,
+      offPct: b.offPct ?? st?.offPct ?? null,
+      cheaperPct: b.cheaperPct ?? st?.cheaperPct ?? null,
+      uptime30d: b.uptime30d ?? st?.uptime30d ?? null,
+      medianMs: b.medianMs ?? st?.medianMs ?? null,
+      domainAgeDays: b.domainAgeDays ?? st?.domainAgeDays ?? null,
+      modelCount: b.modelCount ?? st?.modelCount ?? null,
+      trafficRank: b.trafficRank ?? st?.trafficRank ?? null,
       kind,
       group: ov?.groupOverride || b.group,
       rawModel: ov?.rawModelOverride || b.rawModel,
@@ -598,6 +661,17 @@ function mergeCandidateRows(
 
     out.push({
       domain: dom,
+      sourceBase: "manual",
+      stationName: st?.name ?? null,
+      grade: st?.grade ?? null,
+      verifLevel: st?.verifLevel ?? null,
+      verifTps: st?.verifTps ?? null,
+      verifTtftMs: st?.verifTtftMs ?? null,
+      hasFree: st?.hasFree ?? false,
+      hasAnthropic: st?.hasAnthropic ?? false,
+      cacheCoverage: st?.cacheCoverage ?? null,
+      offPct: st?.offPct ?? null,
+      cheaperPct: st?.cheaperPct ?? null,
       rank: 0,
       score: st?.score ?? 80,
       tier: "管理员手动录入",
@@ -659,6 +733,9 @@ function mergeCandidateRows(
   out.sort((a, b) => {
     const sp = stagePriority[a.stage] - stagePriority[b.stage];
     if (sp !== 0) return sp;
+    const saBase = a.sourceBase === "market_base" ? 1 : 0;
+    const sbBase = b.sourceBase === "market_base" ? 1 : 0;
+    if (saBase !== sbBase) return saBase - sbBase;
     const ka = a.kind === primaryKind ? 0 : 1;
     const kb = b.kind === primaryKind ? 0 : 1;
     if (ka !== kb) return ka - kb;
@@ -677,12 +754,16 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
   let primary = 0;
   let backup = 0;
   let rejected = 0;
+  let marketBase = 0;
+  let sopCore = 0;
   const primaryKind: "call" | "token" = meta.category === "text" ? "token" : "call";
   let lowestUnit: number | null = null;
   let lowestVerified: number | null = null;
   let lowestCallUnit: number | null = null;
 
   for (const r of rows) {
+    if (r.sourceBase === "market_base") marketBase += 1;
+    else sopCore += 1;
     if (r.stage === "trap_rejected") {
       rejected += 1;
       continue;
@@ -714,6 +795,8 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
       primary,
       backup,
       rejected,
+      marketBase,
+      sopCore,
     },
     lowestUnitCny: lowestUnit,
     lowestVerifiedUnitCny: lowestVerified,
@@ -721,17 +804,21 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
   };
 }
 
-async function loadAllMergedProjects(env: Env): Promise<{
+async function loadAllMergedProjects(
+  env: Env,
+  selectedProjectId?: string,
+): Promise<{
   generatedAt: string;
   stateUpdatedAt: string;
   summaries: ProcurementProjectSummary[];
   mergedRowsById: Map<string, ProcurementCandidateRow[]>;
 }> {
-  const [catalog, kvState, rateStore, stationsSnap, evStations, publicTelemetry] = await Promise.all([
+  const [catalog, kvState, rateStore, stationsSnap, modelsSnap, evStations, publicTelemetry] = await Promise.all([
     loadCatalogSnapshot(env),
     loadKvState(env),
     loadLiveRateOverrides(env),
     loadStationsSnapshot(env).catch(() => null),
+    loadModelsSnapshot(env).catch(() => null),
     loadEvidenceStations(env).catch(() => null),
     loadPublicTelemetrySnapshot(env),
   ]);
@@ -743,7 +830,11 @@ async function loadAllMergedProjects(env: Env): Promise<{
   for (const p of catalog.projects) {
     if (!p?.meta?.id || deletedSet.has(p.meta.id)) continue;
     const ov = kvState.projectOverrides[p.meta.id];
-    const mergedMeta: ProcurementProjectMeta = ov ? { ...p.meta, ...ov, id: p.meta.id } : p.meta;
+    const mergedMeta: ProcurementProjectMeta = ov ? { ...p.meta, ...ov, id: p.meta.id } : { ...p.meta };
+    const snapModelCount = modelsSnap?.bySlug.get(mergedMeta.modelSlug)?.stationCount ?? 0;
+    if (snapModelCount > (mergedMeta.activeStationsCount || 0)) {
+      mergedMeta.activeStationsCount = snapModelCount;
+    }
     baseById.set(p.meta.id, { meta: mergedMeta, rows: Array.isArray(p.rows) ? p.rows : [] });
   }
 
@@ -774,11 +865,38 @@ async function loadAllMergedProjects(env: Env): Promise<{
       updatedAt: cleanOv.updatedAt || kvState.updatedAt || new Date().toISOString(),
     };
     const providedRows = Array.isArray(seedRows) && seedRows.length > 0 ? seedRows : null;
-    const dynRows = providedRows ?? (await hydrateDynamicRowsFromMarketSnap(env, customMeta));
+    const dynRows =
+      providedRows ?? (await hydrateDynamicRowsFromMarketSnap(env, customMeta, stationsSnap, evStations));
     if (!customMeta.activeStationsCount) {
       customMeta.activeStationsCount = dynRows.length;
     }
     baseById.set(pid, { meta: customMeta, rows: dynRows });
+  }
+
+  // Always hydrate the active project with the full 选站 market-<slug>.json base (no 120-row cap)
+  const firstId = baseById.keys().next().value as string | undefined;
+  const activeTargetId =
+    selectedProjectId && baseById.has(selectedProjectId) ? selectedProjectId : firstId;
+  if (activeTargetId) {
+    const activeBundle = baseById.get(activeTargetId)!;
+    const marketRows = await hydrateDynamicRowsFromMarketSnap(env, activeBundle.meta, stationsSnap, evStations);
+    if (marketRows.length > 0) {
+      const seen = new Set(activeBundle.rows.map((r) => r.domain.toLowerCase()));
+      const mergedBase: ProcurementBaseRow[] = activeBundle.rows.map((r) => ({
+        ...r,
+        sourceBase: r.sourceBase ?? "sop_verified",
+      }));
+      for (const mr of marketRows) {
+        if (!seen.has(mr.domain.toLowerCase())) {
+          seen.add(mr.domain.toLowerCase());
+          mergedBase.push(mr);
+        }
+      }
+      activeBundle.rows = mergedBase;
+      if (mergedBase.length > (activeBundle.meta.activeStationsCount || 0)) {
+        activeBundle.meta.activeStationsCount = mergedBase.length;
+      }
+    }
   }
 
   const summaries: ProcurementProjectSummary[] = [];
@@ -885,7 +1003,10 @@ export async function loadProcurementWorkspace(
   activeProject: ProcurementProjectSummary | null;
   rows: ProcurementCandidateRow[];
 }> {
-  const { generatedAt, stateUpdatedAt, summaries, mergedRowsById } = await loadAllMergedProjects(env);
+  const { generatedAt, stateUpdatedAt, summaries, mergedRowsById } = await loadAllMergedProjects(
+    env,
+    selectedProjectId,
+  );
 
   const targetId =
     selectedProjectId && mergedRowsById.has(selectedProjectId)

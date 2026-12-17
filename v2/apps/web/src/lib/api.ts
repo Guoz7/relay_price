@@ -2241,6 +2241,8 @@ export interface ProcurementProjectSummary {
     primary: number;
     backup: number;
     rejected: number;
+    marketBase?: number;
+    sopCore?: number;
   };
   lowestUnitCny: number | null;
   lowestVerifiedUnitCny: number | null;
@@ -2273,6 +2275,17 @@ export interface PublicStationTelemetry {
 
 export interface ProcurementCandidateRow {
   domain: string;
+  sourceBase?: "sop_verified" | "market_base" | "manual";
+  stationName?: string | null;
+  grade?: string | null;
+  verifLevel?: string | null;
+  verifTps?: number | null;
+  verifTtftMs?: number | null;
+  hasFree?: boolean;
+  hasAnthropic?: boolean;
+  cacheCoverage?: number | null;
+  offPct?: number | null;
+  cheaperPct?: number | null;
   publicTelemetry?: PublicStationTelemetry | null;
   rank: number;
   score: number;
