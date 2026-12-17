@@ -185,6 +185,23 @@ export const ModelVerifSummarySchema = z.object({
 });
 export type ModelVerifSummary = z.infer<typeof ModelVerifSummarySchema>;
 
+export const VerifReportItemSchema = z.object({
+  tier: z.string().nullable(),
+  verdict: z.string(),
+  modelSlug: z.string().nullable(),
+  uptime24h: z.number().nullable(),
+  ttftMs: z.number().nullable(),
+  tps: z.number().nullable(),
+  cacheHitRate: z.number().nullable().optional(),
+  iqPassed: z.number().nullable().optional(),
+  iqTotal: z.number().nullable().optional(),
+  sourceName: z.string().nullable(),
+  summary: z.string().nullable(),
+  sourceUrl: z.string().nullable(),
+  verifiedAt: z.string().nullable(),
+});
+export type VerifReportItem = z.infer<typeof VerifReportItemSchema>;
+
 export const MarketRowSchema = z.object({
   domain: z.string(),
   siteToken: z.string().optional(),
@@ -218,6 +235,7 @@ export const MarketRowSchema = z.object({
   minTopupCny: z.number().nullable().optional(),
   trialBadge: TrialBadgeSchema.optional(),
   modelVerif: ModelVerifSummarySchema.optional(),
+  verifReports: z.array(VerifReportItemSchema).optional(),
   activity24h: Activity24hSchema.optional(),
   /** Website answered recently (scrape success + live heartbeat). NOT proof that this model works. */
   siteReachableRecent: z.boolean().optional(),

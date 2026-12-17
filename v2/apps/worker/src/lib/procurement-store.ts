@@ -939,42 +939,128 @@ export interface LedgerEvidence {
   updated_at: string;
 }
 
+function numListAvg(vals: Array<number | null | undefined>): number | null {
+  const valid = vals.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!valid.length) return null;
+  return Math.round((valid.reduce((a, b) => a + b, 0) / valid.length) * 10) / 10;
+}
+
 export async function loadSiteObservations(env: Env, domain: string) {
-  try {
-    const query = (sql: string) => env.DB.prepare(sql).bind(domain);
-    const [profile, channels, spots, ledger] = await env.DB.batch<Record<string, unknown>>([
-      query(`SELECT auth_state,source_type,concurrency,usd_to_cny_rate,balance_visible,logged_in_groups_json,observed_at
-             FROM station_postlogin_l1 WHERE domain=?`),
-      query(`SELECT channel_name,primary_model,scope,availability_24h,availability_7d,primary_latency_ms,ping_latency_ms,
-                    timeline_json,observed_at,uptime,status,cache_rate
-             FROM channel_monitors c WHERE c.domain=? AND c.observed_at=(
-               SELECT observed_at FROM station_postlogin_l1 WHERE domain=c.domain
-             ) ORDER BY channel_name LIMIT 100`),
-      query(`SELECT group_name,model_slug,source_kind,observed_at,tier,iq_score,authenticity_score,reasoning_tokens,ttft_ms,ok,passed
-             FROM spot_verifications WHERE domain=? ORDER BY observed_at DESC LIMIT 20`),
-      query(`SELECT ${ledgerFields} FROM procurement_ledger WHERE domain=? ORDER BY updated_at DESC LIMIT 20`),
-    ]);
-    const row = profile?.results[0];
-    const l1 = row ? (() => {
-      const { logged_in_groups_json, ...fields } = row;
-      return {
-        ...fields, tier: "L1", logged_in_groups: JSON.parse(String(logged_in_groups_json)),
-        channels: (channels?.results ?? []).map(({ timeline_json, ...c }) => ({ ...c, timeline: JSON.parse(String(timeline_json)) })),
-      };
-    })() : null;
-    if (!l1 && !spots?.results.length && !ledger?.results.length) return undefined;
-    const evidence = {
-      provenance: { L0: "公开探活", L1: "站方自报", L2: "外部拨测", L3: "我方点测", L4: "实扣闭环" },
-      affectsScore: false, l1, spots: spots?.results ?? [], procurement: ledger?.results ?? [],
-    };
-    // A channel/group name may itself contain a domain. Preserve public masking.
-    const serialized = JSON.stringify(evidence, (_, v) =>
-      typeof v === "string" && v.toLowerCase().includes(domain.toLowerCase()) ? "已隐藏" : v);
-    return JSON.parse(serialized) as typeof evidence;
-  } catch {
-    // Snapshot-only dev, pre-0008 DB, or exhausted D1 quota.
-    return undefined;
-  }
+  const domLower = domain.trim().toLowerCase();
+  const [teleMap, dbRes] = await Promise.all([
+    loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, RawPublicTelemetryEntry>)),
+    (async () => {
+      try {
+        const query = (sql: string) => env.DB.prepare(sql).bind(domain);
+        const [profile, channels, spots, ledger] = await env.DB.batch<Record<string, unknown>>([
+          query(`SELECT auth_state,source_type,concurrency,usd_to_cny_rate,balance_visible,logged_in_groups_json,observed_at
+                 FROM station_postlogin_l1 WHERE domain=?`),
+          query(`SELECT channel_name,primary_model,scope,availability_24h,availability_7d,primary_latency_ms,ping_latency_ms,
+                        timeline_json,observed_at,uptime,status,cache_rate
+                 FROM channel_monitors c WHERE c.domain=? AND c.observed_at=(
+                   SELECT observed_at FROM station_postlogin_l1 WHERE domain=c.domain
+                 ) ORDER BY channel_name LIMIT 100`),
+          query(`SELECT group_name,model_slug,source_kind,observed_at,tier,iq_score,authenticity_score,reasoning_tokens,ttft_ms,ok,passed
+                 FROM spot_verifications WHERE domain=? ORDER BY observed_at DESC LIMIT 20`),
+          query(`SELECT ${ledgerFields} FROM procurement_ledger WHERE domain=? ORDER BY updated_at DESC LIMIT 20`),
+        ]);
+        return { profile, channels, spots, ledger };
+      } catch {
+        // Snapshot-only dev, pre-0008 DB, or exhausted D1 quota.
+        return null;
+      }
+    })(),
+  ]);
+
+  const rawTele = teleMap[domLower] ?? teleMap[domain] ?? null;
+  const publicTelemetry = rawTele
+    ? {
+        weekTokens: rawTele.weekTokens ?? null,
+        dailyAvgTokens: rawTele.weekTokens != null ? Math.round(rawTele.weekTokens / 7) : null,
+        perf24hReqs: rawTele.perf24hReqs ?? null,
+        perf24hSr: rawTele.perf24hSr ?? null,
+        annCount: rawTele.annCount ?? null,
+        uptimeKuma: rawTele.uptimeKuma ?? null,
+        perfByModel: Object.entries(rawTele.perfByModel || {})
+          .map(([model, m]) => ({
+            model,
+            sr: m.sr ?? null,
+            ttftSec: m.latMs != null && Number.isFinite(m.latMs) && m.latMs > 0 ? Math.round((m.latMs / 1000) * 100) / 100 : null,
+            tps: m.tps ?? null,
+            reqs: m.reqs ?? null,
+            recentBars: m.recentBars ?? [],
+          }))
+          .sort((a, b) => (b.reqs ?? 0) - (a.reqs ?? 0))
+          .slice(0, 12),
+      }
+    : null;
+
+  const row = dbRes?.profile?.results[0];
+  const l1 = row
+    ? (() => {
+        const { logged_in_groups_json, concurrency, ...fields } = row;
+        return {
+          ...fields,
+          concurrency: typeof concurrency === "number" ? concurrency : null,
+          tier: "L1",
+          logged_in_groups: JSON.parse(String(logged_in_groups_json || "[]")) as string[],
+          channels: (dbRes?.channels?.results ?? []).map(({ timeline_json, ...c }) => ({
+            ...c,
+            timeline: JSON.parse(String(timeline_json || "[]")),
+          })),
+        };
+      })()
+    : null;
+  const spots = dbRes?.spots?.results ?? [];
+  const procurement = dbRes?.ledger?.results ?? [];
+
+  if (!l1 && !spots.length && !procurement.length && !publicTelemetry) return undefined;
+
+  const chanList = (l1?.channels ?? []) as Array<Record<string, unknown>>;
+  const latList = chanList
+    .map((c) => {
+      const p = c.primary_latency_ms;
+      const g = c.ping_latency_ms;
+      return typeof p === "number" && p > 0 ? p : typeof g === "number" && g > 0 ? g : null;
+    })
+    .filter((v): v is number => v != null)
+    .sort((a, b) => a - b);
+
+  const summary = {
+    hasL1: Boolean(l1),
+    loggedInGroupsCount: l1 ? l1.logged_in_groups.length : 0,
+    concurrency: typeof l1?.concurrency === "number" ? l1.concurrency : null,
+    channelsCount: chanList.length,
+    avgAvail24h: numListAvg(
+      chanList.map((c) => (typeof c.availability_24h === "number" ? c.availability_24h : null)),
+    ),
+    avgAvail7d: numListAvg(
+      chanList.map((c) => (typeof c.availability_7d === "number" ? c.availability_7d : null)),
+    ),
+    medianLatencyMs: latList.length > 0 ? latList[Math.floor(latList.length / 2)] : null,
+    spotCount: spots.length,
+    passedSpotCount: spots.filter((s) => s.passed === 1 || (s.ok === 1 && s.passed !== 0)).length,
+    latestSpotAt: typeof spots[0]?.observed_at === "string" ? spots[0].observed_at : null,
+    weekTokens: publicTelemetry?.weekTokens ?? null,
+    dailyAvgTokens: publicTelemetry?.dailyAvgTokens ?? null,
+    perf24hReqs: publicTelemetry?.perf24hReqs ?? null,
+    perf24hSr: publicTelemetry?.perf24hSr ?? null,
+  };
+
+  const evidence = {
+    provenance: { L0: "公开探活", L1: "站方自报", L2: "外部拨测", L3: "我方点测", L4: "实扣闭环" },
+    affectsScore: false,
+    l1,
+    spots,
+    procurement,
+    publicTelemetry,
+    summary,
+  };
+  // A channel/group name may itself contain a domain. Preserve public masking.
+  const serialized = JSON.stringify(evidence, (_, v) =>
+    typeof v === "string" && v.toLowerCase().includes(domain.toLowerCase()) ? "已隐藏" : v,
+  );
+  return JSON.parse(serialized) as typeof evidence;
 }
 
 async function attachLedger(env: Env, project: ProcurementProjectSummary, rows: ProcurementCandidateRow[]) {

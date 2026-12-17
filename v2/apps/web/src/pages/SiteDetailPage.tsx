@@ -12,6 +12,7 @@ import {
   FileCheck2,
   FlaskConical,
   Info,
+  KeyRound,
   MessageSquare,
   RefreshCw,
   Scale,
@@ -61,9 +62,16 @@ import { appStore, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 import { ChannelTagBadges } from "../components/ChannelTagBadges";
 import { SevenGateDetailCard, SmartGateActionButton } from "../components/SevenGateStrip";
-import { SiteCommunityTelemetryCard } from "../components/SiteCommunityTelemetryCard";
+import {
+  SiteCommunityTelemetryCard,
+  SiteLoginStabilityBanner,
+  type Evidence,
+  type SiteVerifItem,
+} from "../components/SiteCommunityTelemetryCard";
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
+import { AuthenticityShieldPill, resolveAuthenticityShield } from "../components/StabilityMeter";
+import { getUnifiedRating } from "../components/StationIdentity";
 import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
 const PAY_METHOD_ZH: Record<string, string> = {
@@ -702,17 +710,93 @@ export function SiteDetailPage() {
       }
     | null
     | undefined;
-  const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as Array<{
-    tier: string;
-    verdict: string;
-    sourceName: string;
-    summary: string | null;
-    proofUrl?: string | null;
-    uptime24h: number | null;
-    ttftMs: number | null;
-    tps: number | null;
-    verifiedAt: string;
-  }>;
+  const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as SiteVerifItem[];
+  const observations = (detailQ.data as { observations?: Evidence } | undefined)?.observations ?? null;
+  const unifiedRating = getUnifiedRating(station.score, station.verifLevel, station.grade);
+  const shieldState = resolveAuthenticityShield({
+    verifLevel: station.verifLevel,
+    verifReports: verifList.map((v) => ({
+      tier: v.tier,
+      verdict: v.verdict,
+      modelSlug: v.modelSlug ?? null,
+      uptime24h: v.uptime24h,
+      ttftMs: v.ttftMs,
+      tps: v.tps,
+      cacheHitRate: v.cacheHitRate ?? null,
+      iqPassed: v.iqPassed ?? null,
+      iqTotal: v.iqTotal ?? null,
+      sourceName: v.sourceName,
+      summary: v.summary,
+      sourceUrl: null,
+      verifiedAt: v.verifiedAt,
+    })),
+  });
+
+  type ModelKeyProof = {
+    passed: boolean;
+    iqPassed?: number | null;
+    iqTotal?: number | null;
+    iqScore?: number | null;
+    authScore?: number | null;
+    ttftMs?: number | null;
+    cachePct?: number | null;
+  };
+  const keyProofMap = new Map<string, ModelKeyProof>();
+  for (const s of observations?.spots ?? []) {
+    const key = (s.model_slug || "").trim().toLowerCase();
+    if (!key) continue;
+    const ok = s.ok === 0 ? false : s.passed === 1 || (s.ok === 1 && s.passed !== 0);
+    if (!keyProofMap.has(key)) {
+      keyProofMap.set(key, {
+        passed: ok,
+        iqScore: s.iq_score,
+        authScore: s.authenticity_score,
+        ttftMs: s.ttft_ms,
+      });
+    }
+  }
+  for (const v of verifList) {
+    const key = (v.modelSlug || "").trim().toLowerCase();
+    if (!key || key === "unknown") continue;
+    const ok = ["authentic", "verified_live", "pass"].includes((v.verdict || "").toLowerCase());
+    const prev = keyProofMap.get(key);
+    keyProofMap.set(key, {
+      passed: prev?.passed ?? ok,
+      iqPassed: v.iqPassed ?? prev?.iqPassed ?? null,
+      iqTotal: v.iqTotal ?? prev?.iqTotal ?? null,
+      iqScore: prev?.iqScore ?? null,
+      authScore: prev?.authScore ?? null,
+      ttftMs: v.ttftMs ?? prev?.ttftMs ?? null,
+      cachePct: v.cacheHitRate != null ? Math.round(v.cacheHitRate * 100) : prev?.cachePct ?? null,
+    });
+  }
+  const renderModelKeyBadge = (slug?: string | null, canonical?: string | null) => {
+    const k1 = (slug || "").trim().toLowerCase();
+    const k2 = (canonical || "").trim().toLowerCase();
+    const proof = (k1 && keyProofMap.get(k1)) || (k2 && keyProofMap.get(k2)) || null;
+    if (!proof) return null;
+    const iqTxt =
+      proof.iqPassed != null && proof.iqTotal != null && proof.iqTotal > 0
+        ? `IQ ${proof.iqPassed}/${proof.iqTotal}`
+        : proof.iqScore != null
+          ? `IQ ${proof.iqScore}`
+          : proof.authScore != null
+            ? `真实度 ${proof.authScore}`
+            : "";
+    return (
+      <span
+        className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-bold leading-tight ${
+          proof.passed
+            ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/85 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+            : "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
+        }`}
+        title={`已通过站外/站内 Key 智商与真伪指纹实测${iqTxt ? `（${iqTxt}）` : ""}`}
+      >
+        <KeyRound className="h-2.5 w-2.5 shrink-0" />
+        <span>{proof.passed ? (iqTxt ? `Key已验·${iqTxt}` : "Key指纹已验") : "Key异常"}</span>
+      </span>
+    );
+  };
   const verifSrcLabels: Record<string, string> = {
     agentied: "本站探针实测",
     tokenscanai: "TokenAPI Scan 红黑榜",
@@ -738,9 +822,29 @@ export function SiteDetailPage() {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <h1 className="max-w-full truncate text-[20px] sm:text-[22px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
+              <h1 className="max-w-full truncate text-[19px] sm:text-[21px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
                 {station.name}
               </h1>
+              <span
+                title={unifiedRating.tooltip}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold tnum ${
+                  unifiedRating.tone === "warn"
+                    ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300"
+                    : unifiedRating.tone === "verified"
+                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      : "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300"
+                }`}
+              >
+                {unifiedRating.badgeText} · {unifiedRating.label}
+              </span>
+              <AuthenticityShieldPill
+                state={shieldState}
+                compact
+                onClick={() => {
+                  const el = document.getElementById("site-login-stability");
+                  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              />
               <PartnerTierBadge tier={stationPartnerTier} />
               {supportsInvoice && (
                 <span
@@ -895,57 +999,58 @@ export function SiteDetailPage() {
           </div>
         </div>
 
-        {/* Crisp Action Group (Equal-Weight Outbound + 10s Setup + Playground) */}
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+        {/* Crisp Action Group (Unified MarketPage button geometry) */}
+        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           <SmartGateActionButton
             passport={passport}
             domain={effectiveDomain}
             siteToken={station.siteToken}
             name={station.name}
-            className="w-full justify-center min-h-[38px] sm:w-auto sm:min-h-0"
+            compact
+            className="w-full justify-center min-h-[34px] sm:w-auto sm:min-h-[28px] !rounded-lg !px-2.5 !py-1.5 !text-xs"
             onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
             onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
             onOpenOutbound={() => void handleOutboundVisit("visit")}
           />
           <Link
             href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
-            className="inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/85 px-3 py-2 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white"
+            className="inline-flex min-h-[34px] sm:min-h-0 items-center justify-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/85 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white"
             title="带入当前站点与主力模型，10 秒复制 Claude Code / Cherry Studio / Cursor 配置"
           >
-            <Wrench className="h-3.5 w-3.5 shrink-0" /> 10 秒配客户端
+            <Wrench className="h-3 w-3 shrink-0" /> 10 秒配端
           </Link>
           <Link
             href={buildSitePlaygroundHref(primaryModelSlug)}
-            className="inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl border border-indigo-200/90 bg-indigo-50/75 px-3 py-2 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:border-indigo-800/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-600 dark:hover:text-white"
+            className="inline-flex min-h-[34px] sm:min-h-0 items-center justify-center gap-1 rounded-lg border border-indigo-200/90 bg-indigo-50/75 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:border-indigo-800/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-600 dark:hover:text-white"
             title="进入 L1 免费实测沙盒横向对比 TTFT、吞吐与费用"
           >
-            <FlaskConical className="h-3.5 w-3.5 shrink-0" /> 实测沙盒
+            <FlaskConical className="h-3 w-3 shrink-0" /> 实测沙盒
           </Link>
           <button
             type="button"
             onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
-            className="inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+            className="inline-flex min-h-[34px] sm:min-h-0 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
           >
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" /> 测 Key
+            <ShieldCheck className="h-3 w-3 shrink-0" /> 测 Key
           </button>
           <button
             type="button"
             onClick={handleToggleCompare}
-            className={`inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
+            className={`inline-flex min-h-[34px] sm:min-h-0 items-center justify-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
               isCmp
                 ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             }`}
           >
-            <Scale className="h-3.5 w-3.5 shrink-0" /> {isCmp ? "已加对比" : "+对比"}
+            <Scale className="h-3 w-3 shrink-0" /> {isCmp ? "已加对比" : "+对比"}
           </button>
           <button
             type="button"
             disabled={revealing}
             onClick={() => void handleOutboundVisit("visit")}
-            className="inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex min-h-[34px] sm:min-h-0 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            去官网 <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            去官网 <ExternalLink className="h-3 w-3 shrink-0" />
           </button>
         </div>
       </div>
@@ -991,37 +1096,47 @@ export function SiteDetailPage() {
         }}
       />
 
-      {/* Prominent 7-Gate Deterministic Passport Card */}
-      {passport && <SevenGateDetailCard passport={passport} />}
+      {/* Compact 7-Gate Deterministic Passport Bar (click to expand full 7-row breakdown) */}
+      {passport && <SevenGateDetailCard passport={passport} defaultExpanded={false} />}
+
+      {/* High-Density L1/Token/Key Stability Strip (click to expand L2 channels, token models & Key reports) */}
+      <div id="site-login-stability">
+        <SiteLoginStabilityBanner
+          data={observations}
+          verifications={verifList}
+          defaultExpanded={false}
+          onOpenKeyTester={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
+        />
+      </div>
 
       {/* Executive 2-Card Bento Row: Left = "稳不稳", Right = "便不便宜 & 怎么买" */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {/* Card 1: Stability & Trust */}
-        <section className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <section className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0">
             <div className="flex items-start sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-lg font-black text-white tnum dark:bg-blue-600">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-sm font-black text-white tnum dark:bg-blue-600">
                   {station.grade}
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-2 flex-wrap">
-                    <span className="text-lg font-extrabold tnum">{station.score.toFixed(1)} 分</span>
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-base font-extrabold tnum">{station.score.toFixed(1)} 分</span>
+                    <span className="text-[11.5px] font-medium text-slate-500">
                       {isWarn ? "实测发现异常风险" : isProbed ? "已人工/实测核验" : "公开接口巡检（未人工实测）"}
                     </span>
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                     {station.trafficRank && (
                       <span className="font-semibold text-blue-600 dark:text-blue-400">热门 {fmtRank(station.trafficRank)}</span>
                     )}
                     <span>{fmtAgeShort(station.domainAgeDays)}</span>
-                    {reputationScore != null && <span>· 系统综合口碑分 {reputationScore}/100</span>}
+                    {reputationScore != null && <span>· 口碑 {reputationScore}/100</span>}
                   </div>
                 </div>
               </div>
               <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
                   isWarn
                     ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
                     : isProbed
@@ -1034,8 +1149,8 @@ export function SiteDetailPage() {
             </div>
 
             {/* Single Clean 12-Capsule Heartbeat Bar (Unified Green for 'o' & 'l') */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 sm:px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
-              <div className="flex items-center gap-1 sm:gap-1.5" title="绿柱=巡检/实测正常，黄柱=响应偏慢，红柱=超时或异常">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex items-center gap-1" title="绿柱=巡检/实测正常，黄柱=响应偏慢，红柱=超时或异常">
                 {strip.split("").map((ch, idx) => (
                   <span
                     key={idx}
@@ -1050,7 +1165,7 @@ export function SiteDetailPage() {
                               ? "请求失败或超时"
                               : "待巡检"
                     }
-                    className={`h-5 w-2 rounded-full ${
+                    className={`h-3.5 w-1.5 rounded-full ${
                       ch === "o"
                         ? "bg-emerald-500"
                         : ch === "l"
@@ -1064,43 +1179,43 @@ export function SiteDetailPage() {
                   />
                 ))}
               </div>
-              <span className="text-xs font-bold tnum text-slate-700 dark:text-slate-200 whitespace-nowrap">
+              <span className="text-[11.5px] font-bold tnum text-slate-700 dark:text-slate-200 whitespace-nowrap">
                 {station.uptime30d != null ? `${Math.round(station.uptime30d)}%` : "—"}
-                <span className="ml-1.5 font-normal text-slate-500">近 12 次连通</span>
+                <span className="ml-1 font-normal text-slate-500">近 12 次连通</span>
               </span>
             </div>
 
             {/* 3 Clean Horizontal Metrics (Zero Self-Contradiction!) */}
-            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 tnum">
-              <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-                <div className="text-[11px] text-slate-500">近 30 天在线</div>
-                <div className="mt-0.5 text-base font-extrabold text-emerald-700 dark:text-emerald-400">
+            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 tnum">
+              <div className="min-w-0 rounded-lg border border-slate-100 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[10.5px] text-slate-500">近 30 天在线</div>
+                <div className="mt-0.5 text-[14px] font-extrabold text-emerald-700 dark:text-emerald-400">
                   {station.uptime30d != null ? `${Math.round(station.uptime30d)}%` : "累积中"}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[10.5px] text-slate-400">
                   {totalChecks > 0 ? `${okChecks}/${totalChecks} 次正常` : "定时巡检中"}
                 </div>
               </div>
 
-              <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-                <div className="text-[11px] text-slate-500">对话 / 接口速度</div>
-                <div className="mt-0.5 text-base font-extrabold text-slate-900 dark:text-white">
+              <div className="min-w-0 rounded-lg border border-slate-100 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[10.5px] text-slate-500">对话 / 接口速度</div>
+                <div className="mt-0.5 text-[14px] font-extrabold text-slate-900 dark:text-white">
                   {latestVerification?.tps
                     ? `${latestVerification.tps} 字/秒`
                     : (station.verifTtftMs ?? latestVerification?.ttftMs ?? station.medianMs)
                       ? fmtSecZh(station.verifTtftMs ?? latestVerification?.ttftMs ?? station.medianMs)
                       : "待测"}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[10.5px] text-slate-400">
                   {(station.verifTtftMs ?? latestVerification?.ttftMs)
                     ? `首字 ${fmtSecZh(station.verifTtftMs ?? latestVerification?.ttftMs)}`
                     : "接口中位响应"}
                 </div>
               </div>
 
-              <div className="col-span-2 min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 sm:col-span-1 dark:border-slate-800 dark:bg-slate-950/40">
-                <div className="text-[11px] text-slate-500">核验与用户评价</div>
-                <div className="mt-0.5 text-[13px] leading-snug font-extrabold text-slate-900 dark:text-white">
+              <div className="col-span-2 min-w-0 rounded-lg border border-slate-100 bg-slate-50/70 p-2.5 sm:col-span-1 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="text-[10.5px] text-slate-500">核验与用户评价</div>
+                <div className="mt-0.5 text-[12px] leading-snug font-extrabold text-slate-900 dark:text-white">
                   {isWarn ? (
                     <span className="text-rose-600 dark:text-rose-400">实测异常预警</span>
                   ) : isProbed ? (
@@ -1110,7 +1225,7 @@ export function SiteDetailPage() {
                       </span>
                     ) : (
                       <span className="text-emerald-700 dark:text-emerald-400">
-                        已实测通过 · 暂缺用户评价
+                        已实测通过 · 暂缺评价
                       </span>
                     )
                   ) : reviewSummary.count > 0 ? (
@@ -1119,8 +1234,8 @@ export function SiteDetailPage() {
                     <span>公开巡检 · 暂缺评价</span>
                   )}
                 </div>
-                <div className="mt-0.5 text-[11px] text-slate-400">
-                  站内用户评价（{reviewSummary.count} 条）
+                <div className="mt-0.5 text-[10.5px] text-slate-400">
+                  站内评价 {reviewSummary.count} 条
                   {latestVerification?.cacheHitRate != null && ` · 缓存 ${Math.round(latestVerification.cacheHitRate * 100)}%`}
                 </div>
               </div>
@@ -1128,7 +1243,7 @@ export function SiteDetailPage() {
           </div>
 
           {/* On-Demand Progressive Disclosure for 7-Dim Breakdown */}
-          <details className="mt-3 rounded-xl border border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/30">
+          <details className="mt-2.5 rounded-lg border border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/30">
             <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
               <span>查看 7 项系统综合评分细项（区分系统口碑分与站内评论）</span>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
@@ -1172,11 +1287,11 @@ export function SiteDetailPage() {
         </section>
 
         {/* Card 2: Price, Perks/Payments & Live Group Simulator */}
-        <section className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <section className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0">
             <div className="flex items-start sm:items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                <h2 className="text-[15px] font-extrabold text-slate-900 dark:text-white">
                   {fmtDiscountZh(station.offPct)}
                   {station.cheaperPct != null && (
                     <span className="ml-2 inline-block text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -1184,7 +1299,7 @@ export function SiteDetailPage() {
                     </span>
                   )}
                 </h2>
-                <p className="text-xs text-slate-500">主力模型参考月费与按量单价（每百万 Token 输入 / 输出）</p>
+                <p className="text-[11px] text-slate-500">主力模型参考月费与按量单价（每百万 Token 输入 / 输出）</p>
               </div>
               <button
                 type="button"
@@ -1196,7 +1311,7 @@ export function SiteDetailPage() {
             </div>
 
             {/* Beginner-Friendly Perks & Translated Payment Strip (RMB-only, zero bare $) */}
-            <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 text-xs space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
+            <div className="mt-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-xs space-y-1 dark:border-slate-800 dark:bg-slate-950/40">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-semibold text-slate-500">充值方式：</span>
                 {payChips.length > 0 ? (
@@ -1291,6 +1406,7 @@ export function SiteDetailPage() {
                           >
                             {q.canonical}
                           </Link>
+                          {renderModelKeyBadge(q.modelSlug, q.canonical)}
                           <button
                             type="button"
                             onClick={() => void handleCopyModelId(copyKey, copyModelId)}
@@ -1402,6 +1518,7 @@ export function SiteDetailPage() {
                             <Link href={`/model/${encodeURIComponent(q.modelSlug)}`} className="hover:text-blue-600">
                               {q.canonical}
                             </Link>
+                            {renderModelKeyBadge(q.modelSlug, q.canonical)}
                             <button
                               type="button"
                               onClick={() => void handleCopyModelId(copyKey, copyModelId)}
@@ -1956,8 +2073,8 @@ export function SiteDetailPage() {
         </section>
       )}
 
-      {/* L2 Crowdsourced Community Telemetry + L0 Cross-Check */}
-      <SiteCommunityTelemetryCard domainParam={siteId} />
+      {/* Community Telemetry (top SiteLoginStabilityBanner already surfaces L1/channel/token/spot summaries) */}
+      <SiteCommunityTelemetryCard domainParam={siteId} hideObservations />
 
       {/* Authenticated web snapshot archive: free after login */}
       <div id="site-shots-section" className="space-y-2">
@@ -2449,11 +2566,14 @@ export function SiteDetailPage() {
                         >
                           {r.canonical}
                         </Link>
-                        {isAliasDiff && (
-                          <div className="mt-0.5 inline-flex max-w-full items-center rounded border border-amber-300/90 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                            <span className="truncate">改名/前缀: {copyModelId}</span>
-                          </div>
-                        )}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          {renderModelKeyBadge(r.model_slug, r.canonical)}
+                          {isAliasDiff && (
+                            <div className="inline-flex max-w-full items-center rounded border border-amber-300/90 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                              <span className="truncate">改名/前缀: {copyModelId}</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div className="shrink-0 text-right">
                         <div className="text-[13.5px] font-extrabold whitespace-nowrap text-rose-700 dark:text-rose-400">
@@ -2611,6 +2731,7 @@ export function SiteDetailPage() {
                             >
                               {r.canonical}
                             </Link>
+                            {renderModelKeyBadge(r.model_slug, r.canonical)}
                             <button
                               type="button"
                               onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}

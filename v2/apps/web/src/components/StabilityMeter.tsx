@@ -1,4 +1,4 @@
-import { Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import { KeyRound, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { MarketRow } from "@relay/shared";
 import type { RowTruth } from "../lib/api";
 
@@ -68,20 +68,34 @@ export function resolveAuthenticityShield(params: {
     };
   }
 
-  // 2. Model Verified
-  const hasPassingModelReport = reports.some((r) => {
+  // 2. Model Verified (highlight Key IQ / authenticity / fingerprint proof)
+  const matchingPassingReport = reports.find((r) => {
     const slug = (r.modelSlug || "").trim().toLowerCase();
     if (!slug || slug === "unknown") return false;
     if (!PASSING_VERDICTS.has(normVerdict(r.verdict))) return false;
     return !targetSlug || slug === targetSlug;
   });
+  const hasPassingModelReport = Boolean(matchingPassingReport);
   const isModelVerified =
     params.modelVerifLevel === "model_verified" || Boolean(params.hasModelProbedTtft) || hasPassingModelReport;
   if (isModelVerified) {
+    const iqTxt =
+      matchingPassingReport?.iqPassed != null &&
+      matchingPassingReport?.iqTotal != null &&
+      matchingPassingReport.iqTotal > 0
+        ? `Key智商 ${matchingPassingReport.iqPassed}/${matchingPassingReport.iqTotal}`
+        : null;
+    const cacheTxt =
+      matchingPassingReport?.cacheHitRate != null
+        ? `缓存 ${Math.round(matchingPassingReport.cacheHitRate * 100)}%`
+        : null;
+    const detailBits = [iqTxt, cacheTxt].filter(Boolean).join(" · ");
     return {
       tone: "model_verified",
-      label: "模型保真",
-      title: "本模型已通过真伪与可用性实测，点击展开详细报告",
+      label: iqTxt || "Key指纹已验",
+      title: detailBits
+        ? `本模型已通过真实 Key 智商与真伪指纹实测（${detailBits}），点击展开详细报告`
+        : "本模型已通过真实 Key 智商与真伪指纹实测，点击展开详细报告",
       isAlert: false,
       isVerified: true,
     };
@@ -97,8 +111,8 @@ export function resolveAuthenticityShield(params: {
   if (isStationVerif) {
     return {
       tone: "station_verified",
-      label: "站级保真",
-      title: "该站已通过站级真伪实测（当前模型暂未单独测速），点击展开详细报告",
+      label: "站级指纹已验",
+      title: "该站已通过站级真伪/智商实测（当前模型暂未单独测速），点击展开详细报告",
       isAlert: false,
       isVerified: true,
     };
@@ -148,7 +162,13 @@ export function AuthenticityShieldPill({
       : "border-slate-200/90 bg-slate-100/85 text-slate-500 hover:border-blue-300 hover:bg-blue-50/75 hover:text-blue-700 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-400 dark:hover:border-blue-700 dark:hover:text-blue-300";
   }
 
-  const Icon = state.isAlert ? ShieldAlert : state.isVerified ? ShieldCheck : Shield;
+  const Icon = state.isAlert
+    ? ShieldAlert
+    : state.tone === "model_verified"
+      ? KeyRound
+      : state.isVerified
+        ? ShieldCheck
+        : Shield;
   const sizeCls = compact
     ? "px-1.5 py-[1px] text-[10px] leading-[14px]"
     : "px-1.5 py-[1px] text-[10px] leading-[13.5px]";

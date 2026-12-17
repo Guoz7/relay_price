@@ -1,10 +1,16 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Cpu,
   DatabaseZap,
   Gauge,
+  KeyRound,
+  Lock,
+  Radio,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -16,6 +22,7 @@ import { ApiError, fetchSiteDetail, fetchSiteTelemetry, type SiteTelemetryRespon
 
 export interface SiteCommunityTelemetryCardProps {
   domainParam: string;
+  hideObservations?: boolean;
 }
 
 function l0StatusBadge(status: string): { label: string; className: string; dotClass: string } {
@@ -60,13 +67,30 @@ function fmtPct(val: number | null): string {
   return `${Number.isInteger(val) ? val : val.toFixed(1)}%`;
 }
 
-interface Evidence {
+export interface SiteVerifItem {
+  tier: string;
+  verdict: string;
+  modelSlug?: string;
+  uptime24h: number | null;
+  ttftMs: number | null;
+  tps: number | null;
+  cacheHitRate?: number | null;
+  iqPassed?: number | null;
+  iqTotal?: number | null;
+  sourceName: string;
+  summary: string | null;
+  proofUrl?: string | null;
+  verifiedAt: string;
+}
+
+export interface Evidence {
   l1: {
     observed_at: string; auth_state: string; concurrency: number | null; usd_to_cny_rate: number | null;
     logged_in_groups: string[];
     channels: Array<{
       channel_name: string; primary_model: string | null; availability_24h: number | null; availability_7d: number | null;
       primary_latency_ms: number | null; ping_latency_ms: number | null; timeline: unknown[]; uptime: number | null;
+      status?: string | number | null; cache_rate?: number | null;
     }>;
   } | null;
   spots: Array<{
@@ -78,73 +102,498 @@ interface Evidence {
     model_slug: string; group_name: string; tier: string; stage: string; status: string; updated_at: string;
     samples_20plus_ok: number; receipt_tri_match_ok: number; effective_cny_rate: number | null;
   }>;
+  publicTelemetry?: {
+    weekTokens: number | null;
+    dailyAvgTokens: number | null;
+    perf24hReqs: number | null;
+    perf24hSr: number | null;
+    annCount: number | null;
+    uptimeKuma: unknown;
+    perfByModel: Array<{
+      model: string;
+      sr: number | null;
+      ttftSec: number | null;
+      tps: number | null;
+      reqs: number | null;
+      recentBars?: number[];
+    }>;
+  } | null;
+  summary?: {
+    hasL1: boolean;
+    loggedInGroupsCount: number;
+    concurrency: number | null;
+    channelsCount: number;
+    avgAvail24h: number | null;
+    avgAvail7d: number | null;
+    medianLatencyMs: number | null;
+    spotCount: number;
+    passedSpotCount: number;
+    latestSpotAt: string | null;
+    weekTokens: number | null;
+    dailyAvgTokens: number | null;
+    perf24hReqs: number | null;
+    perf24hSr: number | null;
+  } | null;
 }
 
-function ObservationPanel({ data }: { data: Evidence }) {
-  const { l1, spots, procurement } = data;
+function fmtTokenShort(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1_000_000_000_000) return `${(n / 1_000_000_000_000).toFixed(2)}T`;
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+function computeAvg(vals: Array<number | null | undefined>): number | null {
+  const valid = vals.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!valid.length) return null;
+  return Math.round((valid.reduce((a, b) => a + b, 0) / valid.length) * 10) / 10;
+}
+
+export function SiteLoginStabilityBanner({
+  data,
+  verifications = [],
+  defaultExpanded = false,
+  onOpenKeyTester,
+}: {
+  data?: Evidence | null;
+  verifications?: SiteVerifItem[];
+  defaultExpanded?: boolean;
+  onOpenKeyTester?: () => void;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [activeTab, setActiveTab] = useState<"all" | "channels" | "tokens" | "spots">("all");
+
+  const l1 = data?.l1 ?? null;
+  const spots = data?.spots ?? [];
+  const procurement = data?.procurement ?? [];
+  const tele = data?.publicTelemetry ?? null;
+  const channels = l1?.channels ?? [];
+  const perfModels = tele?.perfByModel ?? [];
+
+  const avg24 = data?.summary?.avgAvail24h ?? computeAvg(channels.map((c) => c.availability_24h));
+  const avg7d = data?.summary?.avgAvail7d ?? computeAvg(channels.map((c) => c.availability_7d));
+  const medianChanLat = data?.summary?.medianLatencyMs ?? (() => {
+    const lats = channels
+      .map((c) => (c.primary_latency_ms && c.primary_latency_ms > 0 ? c.primary_latency_ms : c.ping_latency_ms))
+      .filter((v): v is number => typeof v === "number" && v > 0)
+      .sort((a, b) => a - b);
+    return lats.length > 0 ? lats[Math.floor(lats.length / 2)] : null;
+  })();
+
+  const totalKeyTests = spots.length + verifications.length;
+  const passedSpotCount = spots.filter((s) => s.passed === 1 || (s.ok === 1 && s.passed !== 0)).length;
+  const passedVerifCount = verifications.filter((v) =>
+    ["authentic", "verified_live", "pass"].includes((v.verdict || "").toLowerCase()),
+  ).length;
+  const bestIq = spots.reduce<number | null>(
+    (acc, s) => (s.iq_score != null && (acc == null || s.iq_score > acc) ? s.iq_score : acc),
+    null,
+  );
+  const bestAuth = spots.reduce<number | null>(
+    (acc, s) =>
+      s.authenticity_score != null && (acc == null || s.authenticity_score > acc)
+        ? s.authenticity_score
+        : acc,
+    null,
+  );
+  const hasAnyEvidence =
+    Boolean(l1) || channels.length > 0 || spots.length > 0 || verifications.length > 0 || perfModels.length > 0 || Boolean(tele) || procurement.length > 0;
+
   return (
-    <section aria-label="站点观测来源" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs leading-5 text-slate-600 shadow-xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-      <header>
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white">站点观测来源</h2>
-        <p>L0 公开探活与 L2 外部拨测单独统计。以下观测不参与评分，也不代表长期可用性承诺。</p>
-      </header>
-      {l1 && <div>
-        <h3 className="font-bold text-blue-700 dark:text-blue-300">L1 站方自报 · {formatRelativeTime(l1.observed_at)}</h3>
-        <p>并发 {l1.concurrency ?? "未知"} · 站方美元折算率 {l1.usd_to_cny_rate ?? "未知"} · 登录状态 {l1.auth_state === "unknown" ? "未知" : l1.auth_state}</p>
-        {l1.logged_in_groups.length > 0 && <p className="break-words">可见分组 {l1.logged_in_groups.join("、")}</p>}
-        {l1.channels.length > 0 && <div className="mt-2 max-h-72 overflow-auto">
-          <table className="w-full whitespace-nowrap text-right tabular-nums">
-            <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800"><tr>
-              <th className="p-2 text-left">频道 / 主模型</th>
-              {["24h 可用率", "7 天可用率", "主模型 / Ping (ms)", "时间点数"].map(t => <th key={t} className="px-2">{t}</th>)}
-            </tr></thead>
-            <tbody>{l1.channels.map((m, i) => <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
-              <td className="p-2 text-left">{m.channel_name} · {m.primary_model || "未标型号"}
-                {m.uptime != null && <div>在线率 {fmtPct(m.uptime * 100)}（周期未知）</div>}
-              </td>
-              <td className="px-2">{fmtPct(m.availability_24h)}</td>
-              <td className="px-2">{fmtPct(m.availability_7d)}</td>
-              <td className="px-2">{m.primary_latency_ms ?? "—"} / {m.ping_latency_ms ?? "—"}</td>
-              <td className="px-2">{m.timeline.length}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
-      </div>}
-      {spots.length > 0 && <div>
-        <h3 className="font-bold text-blue-700 dark:text-blue-300">L3 我方点测</h3>
-        {spots.map((s, i) => <p key={i} className="break-words py-1">
-          {s.model_slug || "型号未知"} / {s.group_name || "组未知"} · {s.source_kind} · {s.observed_at ? formatRelativeTime(s.observed_at) : "时间未知"}
-          {" · "}{s.ok === 0 ? "请求失败" : s.passed === 1 ? "通过" : s.passed === 0 ? "未通过" : s.ok === 1 ? "请求成功" : "待判定"}
-          {s.ttft_ms != null && ` · 首字 ${s.ttft_ms} ms`}
-          {s.iq_score != null && ` · IQ ${s.iq_score}`}
-          {s.authenticity_score != null && ` · 真实性 ${s.authenticity_score}`}
-          {s.reasoning_tokens != null && ` · 推理 ${s.reasoning_tokens} tokens`}
-        </p>)}
-      </div>}
-      {procurement.length > 0 && <div>
-        <h3 className="font-bold text-blue-700 dark:text-blue-300">采购核账</h3>
-        {procurement.map((r, i) => <p key={i} className="break-words py-1">
-          {r.model_slug} / {r.group_name || "组未知"} · {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "未闭环"}
-          {" · "}{r.stage} · {r.status} · 20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
-          {r.effective_cny_rate != null && ` · 人民币折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
-        </p>)}
-      </div>}
+    <section
+      aria-label="站内通道与Token稳定性实测"
+      className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+    >
+      {/* L1 Always-Visible Crisp Strip */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 bg-slate-50/75 px-3 py-2 dark:bg-slate-950/55 ${
+          expanded ? "border-b border-slate-200/80 dark:border-slate-800" : ""
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 text-[11.5px] tnum">
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+            <Radio className="h-3.5 w-3.5" />
+          </span>
+          <h2 className="text-[12.5px] font-bold text-slate-900 dark:text-white">
+            站内通道 &amp; Token 稳定性
+          </h2>
+          <span
+            className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+            title="已自动脱敏剔除账号密码、Cookies 与 Key 原文"
+          >
+            <Lock className="h-2.5 w-2.5" />
+            仅公开脱敏指标
+          </span>
+
+          {/* Key IQ / Fingerprint Verification Pill */}
+          {totalKeyTests > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("spots");
+                setExpanded(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-200/90 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <KeyRound className="h-3 w-3 shrink-0" />
+              <span>
+                Key 智商/指纹已验 {passedSpotCount + passedVerifCount}/{totalKeyTests}
+                {bestIq != null ? ` · IQ ${bestIq}` : ""}
+                {bestAuth != null ? ` · 真伪 ${bestAuth}` : ""}
+              </span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+              <KeyRound className="h-2.5 w-2.5" />
+              Key 智商指纹待测
+            </span>
+          )}
+
+          {/* Post-login L1 Channels Stability Pill */}
+          {(channels.length > 0 || l1) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("channels");
+                setExpanded(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-blue-200/80 bg-blue-50/75 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+            >
+              <span>
+                {channels.length > 0 ? `通道 ${channels.length} 路` : `已登分组 ${l1?.logged_in_groups.length ?? 0}`}
+                {avg24 != null ? ` · 24h ${fmtPct(avg24)}` : ""}
+                {avg7d != null ? ` · 7d ${fmtPct(avg7d)}` : ""}
+                {medianChanLat != null ? ` · ${medianChanLat}ms` : ""}
+              </span>
+            </button>
+          )}
+
+          {/* Token Throughput & 24h Request Success Pill */}
+          {(tele?.dailyAvgTokens != null || tele?.perf24hSr != null || l1?.concurrency != null) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("tokens");
+                setExpanded(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-teal-200/80 bg-teal-50/75 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100/80 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300"
+            >
+              <span>
+                {tele?.dailyAvgTokens != null ? `日均 ${fmtTokenShort(tele.dailyAvgTokens)} Token` : ""}
+                {tele?.dailyAvgTokens != null && tele?.perf24hSr != null ? " · " : ""}
+                {tele?.perf24hSr != null ? `24h成功率 ${fmtPct(tele.perf24hSr)}` : ""}
+                {tele?.perf24hReqs != null ? ` (${tele.perf24hReqs}次)` : ""}
+                {!tele?.dailyAvgTokens && l1?.concurrency != null ? `并发 ${l1.concurrency}` : ""}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onOpenKeyTester && (
+            <button
+              type="button"
+              onClick={onOpenKeyTester}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200/90 bg-emerald-50/70 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              测我的 Key
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <span>{expanded ? "收起明细" : "展开稳定性报告"}</span>
+            {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        </div>
+      </div>
+
+      {/* L2 Expandable Detailed Breakdown */}
+      {expanded && (
+        <div className="space-y-3 p-3.5 text-xs text-slate-600 dark:text-slate-300">
+          {!hasAnyEvidence ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-3 py-2.5 text-[11.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+              <span>该站暂未沉淀站内登录后通道/Token稳定性样本；你可以使用自己的 Key 进行 4 维智商指纹实时检测并共享脱敏状态。</span>
+              {onOpenKeyTester && (
+                <button
+                  type="button"
+                  onClick={onOpenKeyTester}
+                  className="rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600"
+                >
+                  立即 4 维测 Key →
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Filter Sub-Tabs */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
+                <div className="inline-flex rounded-full border border-slate-200/80 bg-slate-50 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-950">
+                  {(
+                    [
+                      ["all", "全部实证"],
+                      ["spots", `Key 智商/指纹 (${totalKeyTests})`],
+                      ["channels", `站内通道 (${channels.length})`],
+                      ["tokens", `模型 Token 稳态 (${perfModels.length})`],
+                    ] as const
+                  ).map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setActiveTab(id)}
+                      className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                        activeTab === id
+                          ? "bg-white text-blue-700 shadow-2xs dark:bg-slate-800 dark:text-blue-300"
+                          : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                {l1 && (
+                  <span className="text-[11px] text-slate-400 tnum">
+                    L1观测 {formatRelativeTime(l1.observed_at)} · 并发 {l1.concurrency ?? "—"} · 可见分组 {l1.logged_in_groups.length} 个
+                    {l1.usd_to_cny_rate != null ? ` · 站内折算 ¥${l1.usd_to_cny_rate}` : ""}
+                  </span>
+                )}
+              </div>
+
+              {/* 1. Key IQ & Authenticity Fingerprint Tests */}
+              {(activeTab === "all" || activeTab === "spots") && (spots.length > 0 || verifications.length > 0) && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
+                      🔑 Key 智商 / 真伪指纹与推理测试记录
+                    </h3>
+                    <span className="text-[10.5px] text-slate-400">
+                      覆盖协议指纹、Thinking 签名、Tool Call 与动态逻辑题实测
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 tnum">
+                    {spots.map((s, i) => {
+                      const passOk = s.ok === 0 ? false : s.passed === 1 || (s.ok === 1 && s.passed !== 0);
+                      return (
+                        <div
+                          key={`spot-${i}`}
+                          className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                            passOk
+                              ? "border-emerald-200/80 bg-emerald-50/45 dark:border-emerald-900/60 dark:bg-emerald-950/25"
+                              : "border-rose-200/80 bg-rose-50/45 dark:border-rose-900/60 dark:bg-rose-950/25"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-mono font-bold text-slate-900 dark:text-white truncate">
+                              {s.model_slug || "全站采样"} · {s.group_name || "default"}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                passOk
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-rose-600 text-white"
+                              }`}
+                            >
+                              {s.ok === 0 ? "请求失败" : s.passed === 1 ? "智商/指纹通过" : s.passed === 0 ? "未通过" : "请求成功"}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
+                            {s.iq_score != null && <b>IQ {s.iq_score}</b>}
+                            {s.authenticity_score != null && <b>真实性 {s.authenticity_score}</b>}
+                            {s.ttft_ms != null && <span>首字 {s.ttft_ms}ms</span>}
+                            {s.reasoning_tokens != null && <span>推理 {s.reasoning_tokens} tok</span>}
+                            <span className="text-slate-400">{s.source_kind} · {s.observed_at ? formatRelativeTime(s.observed_at) : ""}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {verifications.map((v, i) => {
+                      const isPass = ["authentic", "verified_live", "pass"].includes((v.verdict || "").toLowerCase());
+                      const isBad = ["fake", "downgraded", "suspect"].includes((v.verdict || "").toLowerCase());
+                      return (
+                        <div
+                          key={`verif-${i}`}
+                          className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                            isBad
+                              ? "border-rose-200/80 bg-rose-50/45 dark:border-rose-900/60 dark:bg-rose-950/25"
+                              : isPass
+                                ? "border-emerald-200/80 bg-emerald-50/45 dark:border-emerald-900/60 dark:bg-emerald-950/25"
+                                : "border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-mono font-bold text-slate-900 dark:text-white truncate">
+                              {v.modelSlug || "站级"} · {v.sourceName}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                isBad ? "bg-rose-600 text-white" : isPass ? "bg-emerald-600 text-white" : "bg-slate-600 text-white"
+                              }`}
+                            >
+                              {v.verdict} ({v.tier})
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
+                            {v.iqPassed != null && v.iqTotal != null && <b>IQ {v.iqPassed}/{v.iqTotal}</b>}
+                            {v.cacheHitRate != null && <span>缓存命中 {Math.round(v.cacheHitRate * 100)}%</span>}
+                            {v.ttftMs != null && <span>首字 {Math.round(v.ttftMs)}ms</span>}
+                            {v.tps != null && <span>{Math.round(v.tps)} tok/s</span>}
+                            {v.uptime24h != null && <span>24h {Math.round(v.uptime24h)}%</span>}
+                            <span className="text-slate-400">{formatRelativeTime(v.verifiedAt)}</span>
+                          </div>
+                          {v.summary && <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-500">{v.summary}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. L1 Station Channel Monitors Table */}
+              {(activeTab === "all" || activeTab === "channels") && l1 && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
+                      📡 站内通道稳定性明细 (L1 站方自报)
+                    </h3>
+                    {l1.logged_in_groups.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10.5px] text-slate-400">可见分组：</span>
+                        {l1.logged_in_groups.slice(0, 8).map((g) => (
+                          <span key={g} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {g}
+                          </span>
+                        ))}
+                        {l1.logged_in_groups.length > 8 && (
+                          <span className="text-[10px] text-slate-400">+{l1.logged_in_groups.length - 8}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {channels.length > 0 && (
+                    <div className="max-h-60 overflow-auto rounded-lg border border-slate-100 dark:border-slate-800">
+                      <table className="w-full whitespace-nowrap text-right text-[11px] tabular-nums">
+                        <thead className="sticky top-0 bg-slate-50 text-[10.5px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          <tr>
+                            <th className="px-2.5 py-1.5 text-left">频道 / 主模型</th>
+                            <th className="px-2 py-1.5">24h 可用率</th>
+                            <th className="px-2 py-1.5">7天可用率</th>
+                            <th className="px-2 py-1.5">主模型 / Ping (ms)</th>
+                            <th className="px-2 py-1.5">心跳脉冲</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {channels.map((m, i) => (
+                            <tr key={i} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
+                              <td className="px-2.5 py-1.5 text-left">
+                                <span className="font-semibold text-slate-800 dark:text-slate-100">{m.channel_name}</span>
+                                <span className="ml-1.5 font-mono text-[10.5px] text-slate-400">{m.primary_model || "未标型号"}</span>
+                              </td>
+                              <td className={`px-2 py-1.5 font-bold ${rateToneClass(m.availability_24h)}`}>{fmtPct(m.availability_24h)}</td>
+                              <td className={`px-2 py-1.5 font-semibold ${rateToneClass(m.availability_7d)}`}>{fmtPct(m.availability_7d)}</td>
+                              <td className="px-2 py-1.5 text-slate-600 dark:text-slate-300">
+                                {m.primary_latency_ms ?? "—"} / {m.ping_latency_ms ?? "—"}
+                              </td>
+                              <td className="px-2 py-1.5 text-slate-400">{m.timeline.length} 点</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 3. Public Telemetry Token Throughput & Per-Model Stability */}
+              {(activeTab === "all" || activeTab === "tokens") && perfModels.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
+                      🪙 24h 模型级 Token 稳定性与承载吞吐
+                    </h3>
+                    {tele?.weekTokens != null && (
+                      <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tnum">
+                        周吞吐 {fmtTokenShort(tele.weekTokens)} · 日均 {fmtTokenShort(tele.dailyAvgTokens)} Token
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3 tnum">
+                    {perfModels.map((m) => (
+                      <div
+                        key={m.model}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/75 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/40"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-mono text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                            {m.model}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {m.ttftSec != null ? `首字 ${m.ttftSec}s` : ""}
+                            {m.tps != null ? ` · ${m.tps} t/s` : ""}
+                            {m.reqs != null ? ` · ${m.reqs}次` : ""}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {m.recentBars && m.recentBars.length > 0 && (
+                            <span className="inline-flex items-center gap-[1.5px]">
+                              {m.recentBars.slice(-8).map((val, bi) => (
+                                <span
+                                  key={bi}
+                                  className={`h-3 w-1 rounded-full ${
+                                    val >= 90 ? "bg-emerald-500" : val >= 60 ? "bg-amber-400" : "bg-rose-500"
+                                  }`}
+                                  title={`${val}%`}
+                                />
+                              ))}
+                            </span>
+                          )}
+                          <span className={`font-bold ${rateToneClass(m.sr)}`}>{fmtPct(m.sr)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 4. L4 Procurement Tri-Match Audit Records */}
+              {activeTab === "all" && procurement.length > 0 && (
+                <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <h3 className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">🧾 采购实扣三单对账</h3>
+                  {procurement.map((r, i) => (
+                    <p key={i} className="break-words text-[11px] text-slate-500">
+                      {r.model_slug} / {r.group_name || "组未知"} ·{" "}
+                      {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "核验中"}
+                      {" · "}20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
+                      {r.effective_cny_rate != null && ` · 实付折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
-export function SiteCommunityTelemetryCard({ domainParam }: SiteCommunityTelemetryCardProps) {
+export function SiteCommunityTelemetryCard({ domainParam, hideObservations = false }: SiteCommunityTelemetryCardProps) {
   const { authToken } = useAppStore();
   const detail = useQuery({
     queryKey: ["site-detail", domainParam, Boolean(authToken)],
     queryFn: () => fetchSiteDetail(domainParam),
     staleTime: 30_000,
-    enabled: Boolean(domainParam),
+    enabled: Boolean(domainParam) && !hideObservations,
     retry: false,
   });
   const data = (detail.data as { observations?: Evidence } | undefined)?.observations;
   return <>
-    {detail.isSuccess && detail.data.ok && data && <ObservationPanel data={data} />}
+    {!hideObservations && detail.isSuccess && detail.data.ok && data && <SiteLoginStabilityBanner data={data} />}
     <CommunityTelemetry domainParam={domainParam} />
   </>;
 }
@@ -208,7 +657,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
   return (
     <section
       aria-label="社区实测遥测"
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
     >
       {/* Card Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">

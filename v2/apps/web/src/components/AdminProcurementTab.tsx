@@ -1085,7 +1085,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   }
                 >
                   <Grid2x2 className="h-3.5 w-3.5" />
-                  {checkedDomains.length > 0 ? `站内并行 (${Math.min(6, checkedDomains.length)})` : "4窗同屏"}
+                  {checkedDomains.length > 0 ? `站内同屏 (${Math.min(6, checkedDomains.length)}家)` : "前4家4窗同屏"}
                 </button>
                 <button
                   type="button"
@@ -1549,6 +1549,29 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               </button>
                               <button
                                 type="button"
+                                onClick={() => {
+                                  const isPicked = checkedDomains.includes(r.domain);
+                                  if (isPicked) {
+                                    setCheckedDomains((prev) => prev.filter((d) => d !== r.domain));
+                                  } else {
+                                    setCheckedDomains((prev) => [...prev, r.domain].slice(0, 6));
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                  checkedDomains.includes(r.domain)
+                                    ? "border-teal-600 bg-teal-600 text-white shadow-2xs"
+                                    : "border-teal-200 bg-teal-50/80 text-teal-700 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                                }`}
+                                title={
+                                  checkedDomains.includes(r.domain)
+                                    ? "已加入多窗队列，点击移出（可点底部浮动栏一键多窗同屏）"
+                                    : "加入多窗同屏对比队列（最多选 6 家，在站内 2/4 窗并排打开）"
+                                }
+                              >
+                                {checkedDomains.includes(r.domain) ? "✓ 同屏" : "+同屏"}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => openEditDecision(r)}
                                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                               >
@@ -1755,6 +1778,81 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Floating Multi-Window Procurement Dock (mirrors MarketPage bottom compare dock) */}
+      {checkedDomains.length > 0 && activeProject && (
+        <div
+          role="region"
+          aria-label="采购多窗同屏控制栏"
+          className="fixed bottom-4 left-1/2 z-40 flex max-w-[96vw] -translate-x-1/2 flex-wrap lg:flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-2xl border border-teal-300/90 bg-white/95 px-3 py-1.5 text-xs shadow-xl backdrop-blur dark:border-teal-800 dark:bg-slate-900/95"
+        >
+          <span className="inline-flex items-center gap-1 font-bold text-slate-900 dark:text-white tnum">
+            <Grid2x2 className="h-3.5 w-3.5 text-teal-600" />
+            已选 {Math.min(6, checkedDomains.length)}/6 家
+          </span>
+          <div className="hidden md:flex items-center gap-1">
+            {checkedDomains.slice(0, 4).map((dom) => (
+              <span
+                key={dom}
+                className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <span className="max-w-[110px] truncate">{dom}</span>
+                <button
+                  type="button"
+                  aria-label={`移除 ${dom}`}
+                  onClick={() => setCheckedDomains((prev) => prev.filter((d) => d !== dom))}
+                  className="text-slate-400 hover:text-rose-600"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {checkedDomains.length > 4 && (
+              <span className="text-[10.5px] text-slate-400">+{checkedDomains.length - 4}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const picked = checkedDomains.slice(0, 6).map((dom) => ({ domain: dom, name: dom }));
+              appStore.openMultiWorkspace(picked, picked.length <= 2 ? "split2" : "grid4", true);
+            }}
+            className="inline-flex items-center gap-1 rounded-xl bg-teal-600 px-3 py-1.5 font-bold text-white shadow-xs hover:bg-teal-700"
+          >
+            <Grid2x2 className="h-3.5 w-3.5" />
+            {checkedDomains.length === 1
+              ? "站内开窗 + 右侧密码本"
+              : `${Math.min(6, checkedDomains.length)}窗站内同屏 + 密码本`}
+          </button>
+          {checkedDomains.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                const picked = checkedDomains.slice(0, 2).map((dom) => ({ domain: dom, name: dom }));
+                appStore.openMultiWorkspace(picked, "split2", true);
+              }}
+              className="rounded-lg border border-teal-200 bg-teal-50/80 px-2.5 py-1 font-semibold text-teal-800 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+            >
+              2窗并排
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={batchMut.isPending}
+            onClick={() => batchMut.mutate({ stage: "gate2_approved", pilotBudgetCny: 20 })}
+            className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+          >
+            批量试充¥20
+          </button>
+          <button
+            type="button"
+            onClick={() => setCheckedDomains([])}
+            className="rounded-lg px-2 py-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            清空
+          </button>
         </div>
       )}
 

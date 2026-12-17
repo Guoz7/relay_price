@@ -5,6 +5,8 @@ import {
   AlertTriangle,
   AppWindow,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Globe,
@@ -534,9 +536,11 @@ export function SevenGateStrip({ passport, compact = false }: SevenGateStripProp
 
 export interface SevenGateDetailCardProps {
   passport: SevenGatePassport;
+  defaultExpanded?: boolean;
 }
 
-export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
+export function SevenGateDetailCard({ passport, defaultExpanded = true }: SevenGateDetailCardProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const ordered = resolveOrderedGates(passport);
   const payLabels = Array.from(
     new Set((passport.payMethods || []).map(translatePayMethod).filter(Boolean)),
@@ -554,8 +558,12 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
       aria-label="7 关确定性体检护照"
       className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
     >
-      {/* Ultra-Compact Single-Line Header + Inline Friction/Payment Facts */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/55">
+      {/* Ultra-Compact Single-Line Header + Inline Dots + Friction/Payment Facts */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 bg-slate-50/75 px-3 py-2 dark:bg-slate-950/55 ${
+          expanded ? "border-b border-slate-200/80 dark:border-slate-800" : ""
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span
             className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
@@ -586,6 +594,24 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
           {passport.strictVerified && (
             <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100/90 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
               <CheckCircle2 className="h-3 w-3" /> 严验通过
+            </span>
+          )}
+          {passport.supportGrade === "NONE" && !expanded && (
+            <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80">
+              <AlertTriangle className="h-2.5 w-2.5" /> 三无风险站
+            </span>
+          )}
+          {!expanded && (
+            <span
+              className="hidden md:inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-white/90 px-1.5 py-0.5 text-[10px] text-slate-500 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-400"
+              title="①开窗 ②模型 ③汇率 ④活跃 ⑤速度 ⑥试用 ⑦售后"
+            >
+              {ordered.map(({ meta, item }) => (
+                <span key={meta.key} className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                  <span className={`inline-block h-1.5 w-1.5 rounded-full ${getDotClass(item)}`} />
+                  <span>{meta.shortLabel}</span>
+                </span>
+              ))}
             </span>
           )}
 
@@ -642,17 +668,28 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
           )}
         </div>
 
-        <Link
-          href="/governance#evidence-constitution"
-          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-          title="按四级证据（L-A 实测 / L-B 交叉 / L-C 自报 / L-D 未知）与保鲜期 TTL 逐项核验，过期自动降级"
-        >
-          四级证据与 TTL 规则 →
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/governance#evidence-constitution"
+            className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            title="按四级证据（L-A 实测 / L-B 交叉 / L-C 自报 / L-D 未知）与保鲜期 TTL 逐项核验，过期自动降级"
+          >
+            证据规则 →
+          </Link>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            <span>{expanded ? "收起" : "展开 7 关明细"}</span>
+            {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        </div>
       </div>
 
       {/* Compact Mandatory Red Alert Strip when supportGrade === "NONE" */}
-      {passport.supportGrade === "NONE" && (
+      {expanded && passport.supportGrade === "NONE" && (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-rose-200/90 bg-rose-50/90 px-3 py-1.5 text-[11px] font-semibold text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/55 dark:text-rose-200"
@@ -670,7 +707,8 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
       )}
 
       {/* High-Density 7-Row Structured Audit Matrix (stacked cleanly on mobile, aligned 5-col on sm+) */}
-      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+      {expanded && (
+        <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
         {ordered.map(({ meta, item }) => {
           const gradeMeta = getGradeBadgeMeta(item.grade);
           const statusMeta = getStatusPillMeta(item.status);
@@ -755,7 +793,8 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

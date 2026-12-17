@@ -3,7 +3,7 @@ import app from "../index.js";
 import type { Env } from "../env.js";
 import { resetDataVersionCacheForTests } from "../cache.js";
 import { resetCurationCacheForTests } from "../lib/curation.js";
-import { resetProcurementCacheForTests } from "../lib/procurement-store.js";
+import { loadSiteObservations, resetProcurementCacheForTests } from "../lib/procurement-store.js";
 import { loadLiveRateOverrides, resetRateOverrideCacheForTests } from "../lib/rate-overrides.js";
 import { resetSnapshotCacheForTests } from "../lib/snapshot.js";
 
@@ -675,5 +675,94 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     expect(first?.grade).toBe("A");
     expect(last?.sourceBase).toBe("market_base");
     expect(last?.grade).toBe("A");
+  });
+
+  it("loadSiteObservations surfaces sanitized publicTelemetry and summary even without D1 rows and masks domains", async () => {
+    const assets = createMockAssets({
+      "public-telemetry.json": {
+        schema: 1,
+        byDomain: {
+          "secret-relay.example": {
+            weekTokens: 14_000_000,
+            perf24hReqs: 1200,
+            perf24hSr: 98.4,
+            annCount: 5,
+            uptimeKuma: true,
+            perfByModel: {
+              "deepseek-v4.1-flash": {
+                model: "deepseek-v4.1-flash",
+                sr: 99.1,
+                latMs: 720,
+                tps: 68,
+                reqs: 520,
+                recentBars: [100, 99, 98],
+              },
+            },
+          },
+        },
+      },
+    });
+    const mockDb = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => null,
+          all: async () => ({ results: [] }),
+        }),
+      }),
+      batch: async () => [
+        {
+          results: [
+            {
+              auth_state: "logged_in",
+              source_type: "newapi",
+              concurrency: 64,
+              usd_to_cny_rate: 1.0,
+              balance_visible: 1,
+              logged_in_groups_json: JSON.stringify(["default", "secret-relay.example-vip"]),
+              observed_at: "2026-12-17T05:00:00Z",
+            },
+          ],
+        },
+        {
+          results: [
+            {
+              channel_name: "secret-relay.example-main",
+              primary_model: "deepseek-v4.1-flash",
+              scope: "default",
+              availability_24h: 99.5,
+              availability_7d: 99.1,
+              primary_latency_ms: 420,
+              ping_latency_ms: 110,
+              timeline_json: JSON.stringify([1, 1, 1]),
+              observed_at: "2026-12-17T05:00:00Z",
+              uptime: 0.995,
+              status: "active",
+              cache_rate: 0.88,
+            },
+          ],
+        },
+        { results: [] },
+        { results: [] },
+      ],
+    };
+    const env = {
+      DB: mockDb,
+      AUTH_KV: createMemoryKv(),
+      ASSETS: assets,
+      ADMIN_SECRET,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://relay.example",
+      USD_CNY_RATE: "7.3",
+      OFFICIAL_PLAN_CNY: "145",
+    } as unknown as Env;
+
+    const obs = await loadSiteObservations(env, "secret-relay.example");
+    expect(obs).toBeDefined();
+    expect(obs?.summary?.channelsCount).toBe(1);
+    expect(obs?.summary?.avgAvail24h).toBe(99.5);
+    expect(obs?.summary?.dailyAvgTokens).toBe(2_000_000);
+    expect(obs?.summary?.perf24hSr).toBe(98.4);
+    expect(obs?.publicTelemetry?.perfByModel[0]?.model).toBe("deepseek-v4.1-flash");
+    expect(JSON.stringify(obs)).not.toContain("secret-relay.example");
   });
 });

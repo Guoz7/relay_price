@@ -20,6 +20,7 @@ import {
   GitBranch,
   HelpCircle,
   Image as ImageIcon,
+  KeyRound,
   Layers,
   LayoutGrid,
   List,
@@ -657,11 +658,21 @@ function VerifReportCard({
             const tpsTxt = rep.tps != null && Number.isFinite(rep.tps) && rep.tps > 0 ? `${Math.round(rep.tps)} tok/s` : "";
             const upTxt =
               rep.uptime24h != null && Number.isFinite(rep.uptime24h) ? `通过率 ${Math.round(rep.uptime24h)}%` : "";
+            const iqTxt =
+              rep.iqPassed != null && rep.iqTotal != null && rep.iqTotal > 0
+                ? `Key智商 ${rep.iqPassed}/${rep.iqTotal}`
+                : "";
+            const cacheTxt =
+              rep.cacheHitRate != null && Number.isFinite(rep.cacheHitRate)
+                ? `缓存命中 ${Math.round(rep.cacheHitRate * 100)}%`
+                : "";
             const timeTxt = rep.verifiedAt ? formatRelativeTime(rep.verifiedAt) : "";
             const safeSourceUrl =
               rep.sourceUrl && rep.sourceUrl.trim().startsWith("https://") ? rep.sourceUrl.trim() : null;
 
             const metrics = [
+              iqTxt,
+              cacheTxt,
               upTxt,
               ttftTxt ? `首字 ${ttftTxt}` : "",
               tpsTxt ? `速度 ${tpsTxt}` : "",
@@ -2275,7 +2286,7 @@ export function MarketPage({
     if (onlyModelVerified) {
       chips.push({
         key: "onlyModelVerified",
-        label: "单模型已实测",
+        label: "Key 智商/指纹已验",
         clear: () => {
           setOnlyModelVerified(false);
           resetPage();
@@ -2971,6 +2982,28 @@ export function MarketPage({
               />
             </div>
 
+            {/* Prominent 1-Click Key IQ & Fingerprint Filter Chip */}
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyModelVerified((v) => !v);
+                resetPage();
+              }}
+              aria-pressed={onlyModelVerified}
+              title="仅保留当前模型已通过真实 Key 智商（IQ）/协议指纹/工具调用实测的站点"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 sm:py-0.5 text-[11.5px] font-semibold transition-colors tnum ${
+                onlyModelVerified
+                  ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                  : "border-emerald-200/90 bg-emerald-50/75 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100/80 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300"
+              }`}
+            >
+              <KeyRound className="h-3 w-3 shrink-0" />
+              <span>Key智商已验</span>
+              {(data?.curationSummary?.modelVerifiedCount ?? 0) > 0 && (
+                <span className="text-[10px] opacity-85">{data!.curationSummary!.modelVerifiedCount}</span>
+              )}
+            </button>
+
             {/* Optional Partner Tier Filter Chip (never changes ranking order) */}
             <button
               type="button"
@@ -3432,7 +3465,7 @@ export function MarketPage({
                   ) : (
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500/70" />
                   )}
-                  <span>单模型已实测</span>
+                  <span>Key 智商/指纹已验</span>
                 </button>
 
                 <button
@@ -4319,9 +4352,43 @@ export function MarketPage({
                               domainSuffix={groupMeta}
                             />
                             {(vaultDomainSet.has(row.domain.toLowerCase()) ||
+                              row.modelVerif?.level === "model_verified" ||
                               (toolIntent === "codex" &&
                                 (!row.quote.protocols || row.quote.protocols.length === 0))) && (
                               <div className="mt-0.5 flex flex-wrap items-center gap-1 pl-[34px]">
+                                {row.modelVerif?.level === "model_verified" && (() => {
+                                  const mv = row.modelVerif;
+                                  const iqRep = row.verifReports?.find(
+                                    (rep) => rep.iqPassed != null && rep.iqTotal != null && rep.iqTotal > 0,
+                                  );
+                                  const cacheRep = row.verifReports?.find((rep) => rep.cacheHitRate != null);
+                                  const iqBadge = iqRep ? ` · IQ ${iqRep.iqPassed}/${iqRep.iqTotal}` : "";
+                                  const cacheBadge =
+                                    cacheRep?.cacheHitRate != null
+                                      ? ` · 缓存${Math.round(cacheRep.cacheHitRate * 100)}%`
+                                      : "";
+                                  const spdBadge =
+                                    mv?.ttftMs != null && mv.ttftMs > 0
+                                      ? ` · ${(mv.ttftMs / 1000).toFixed(1)}s`
+                                      : mv?.tps != null && mv.tps > 0
+                                        ? ` · ${Math.round(mv.tps)}t/s`
+                                        : "";
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleExpand(siteId, "verif")}
+                                      className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-300/80 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80"
+                                      title="本模型已通过真实 Key 智商与真伪指纹实测，点击展开测试报告"
+                                    >
+                                      <KeyRound className="h-2.5 w-2.5 shrink-0" />
+                                      <span>
+                                        Key智商/指纹已验{iqBadge}
+                                        {cacheBadge}
+                                        {spdBadge}
+                                      </span>
+                                    </button>
+                                  );
+                                })()}
                                 {vaultDomainSet.has(row.domain.toLowerCase()) && (
                                   <span
                                     className="inline-flex items-center rounded bg-amber-100/90 px-1.5 py-0 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
