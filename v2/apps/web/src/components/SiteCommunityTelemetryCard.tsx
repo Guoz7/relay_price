@@ -17,7 +17,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { fmtSecZh, formatRelativeTime } from "@relay/shared";
-import { appStore, useAppStore } from "../lib/store";
+import { useAppStore } from "../lib/store";
 import { ApiError, fetchSiteDetail, fetchSiteTelemetry, type SiteTelemetryResponse } from "../lib/api";
 
 export interface SiteCommunityTelemetryCardProps {
@@ -162,7 +162,6 @@ export function SiteLoginStabilityBanner({
   defaultExpanded?: boolean;
   onOpenKeyTester?: () => void;
 }) {
-  const { authToken } = useAppStore();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [activeTab, setActiveTab] = useState<"all" | "channels" | "tokens" | "spots">("all");
 
@@ -307,6 +306,18 @@ export function SiteLoginStabilityBanner({
                 {tele?.perf24hReqs != null ? ` (${tele.perf24hReqs}次)` : ""}
                 {!tele?.dailyAvgTokens && l1?.concurrency != null ? `并发 ${l1.concurrency}` : ""}
               </span>
+            </button>
+          )}
+          {procurement.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("channels");
+                setExpanded(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-amber-50/75 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100/80 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+            >
+              <span>L4 实扣 {procurement.length} 条</span>
             </button>
           )}
         </div>
@@ -474,14 +485,14 @@ export function SiteLoginStabilityBanner({
                 </div>
               )}
 
-              {/* 2. L1 Station Channel Monitors Table (Permission-layered: summary public, full table unlocks on free login) */}
+              {/* 2. L1 Station Channel Monitors Table (Sanitized public stats, no login wall) */}
               {(activeTab === "all" || activeTab === "channels") && l1 && (
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
                       📡 L1 站内通道稳定性明细 (仅公开脱敏统计)
                     </h3>
-                    {authToken && l1.logged_in_groups.length > 0 && (
+                    {l1.logged_in_groups.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[10.5px] text-slate-400">可见分组：</span>
                         {l1.logged_in_groups.slice(0, 8).map((g) => (
@@ -495,20 +506,7 @@ export function SiteLoginStabilityBanner({
                       </div>
                     )}
                   </div>
-                  {!authToken ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200/80 bg-blue-50/50 px-3 py-2 text-[11px] dark:border-blue-900/60 dark:bg-blue-950/30">
-                      <span>
-                        已公开摘要：<b>{channels.length}</b> 路通道 · 24h 平均可用率 <b>{fmtPct(avg24)}</b> · 并发 <b>{l1.concurrency ?? "—"}</b>（免费登录后可查看逐路通道延迟表格与可见分组清单）
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => appStore.openAuthGate("免费登录后解锁 L1 站内逐路通道与可见分组明细", "login")}
-                        className="shrink-0 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
-                      >
-                        免费登录解锁明细
-                      </button>
-                    </div>
-                  ) : channels.length > 0 ? (
+                  {channels.length > 0 ? (
                     <div className="max-h-60 overflow-auto rounded-lg border border-slate-100 dark:border-slate-800">
                       <table className="w-full whitespace-nowrap text-right text-[11px] tabular-nums">
                         <thead className="sticky top-0 bg-slate-50 text-[10.5px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
@@ -538,7 +536,11 @@ export function SiteLoginStabilityBanner({
                         </tbody>
                       </table>
                     </div>
-                  ) : null}
+                  ) : (
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+                      已采集 L1 登录后并发（{l1.concurrency ?? "—"}）与可见分组（{l1.logged_in_groups.length} 个），当前暂无公开逐路通道延时表。
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -593,33 +595,20 @@ export function SiteLoginStabilityBanner({
                 </div>
               )}
 
-              {/* 4. L4 Procurement Tri-Match Audit Records */}
+              {/* 4. L4 Procurement Tri-Match Audit Records (Sanitized summary, public) */}
               {(activeTab === "all" || activeTab === "channels") && procurement.length > 0 && (
                 <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
                   <h3 className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
-                    🧾 L4 采购实扣三单对账 ({procurement.length} 条)
+                    🧾 L4 采购实扣三单对账 ({procurement.length} 条 · 仅公开脱敏核账结论)
                   </h3>
-                  {!authToken ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/40">
-                      <span>已记录 {procurement.length} 条真实采购实扣闭环记录（免费登录后查看逐笔模型与实付折算率）</span>
-                      <button
-                        type="button"
-                        onClick={() => appStore.openAuthGate("免费登录后查看 L4 采购实扣三单核账记录", "login")}
-                        className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        登录查看 →
-                      </button>
-                    </div>
-                  ) : (
-                    procurement.map((r, i) => (
-                      <p key={i} className="break-words text-[11px] text-slate-500">
-                        {r.model_slug} / {r.group_name || "组未知"} ·{" "}
-                        {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "核验中"}
-                        {" · "}20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
-                        {r.effective_cny_rate != null && ` · 实付折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
-                      </p>
-                    ))
-                  )}
+                  {procurement.map((r, i) => (
+                    <p key={i} className="break-words text-[11px] text-slate-500">
+                      {r.model_slug} / {r.group_name || "组未知"} ·{" "}
+                      {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "核验中"}
+                      {" · "}20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
+                      {r.effective_cny_rate != null && ` · 实付折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
+                    </p>
+                  ))}
                 </div>
               )}
             </>
