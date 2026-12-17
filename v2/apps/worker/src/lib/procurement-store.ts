@@ -114,8 +114,51 @@ export interface ProcurementDecisionOverride {
   updatedAt: string;
 }
 
+export interface PublicModelPerf {
+  model: string;
+  sr: number;
+  reqs?: number | null;
+  latMs?: number | null;
+  tps?: number | null;
+  recentBars?: number[];
+}
+
+export interface PublicStationTelemetry {
+  observedAt?: string;
+  weekTokens?: number | null;
+  dailyAvgTokens?: number | null;
+  modelWeekTokens?: number | null;
+  perf24hReqs?: number | null;
+  perf24hSr?: number | null;
+  modelPerf24h?: PublicModelPerf | null;
+  annCount?: number | null;
+  latestAnnAt?: string | null;
+  uptimeKuma?: boolean | null;
+  capacityScore?: number | null;
+  capacityLabel?: string | null;
+}
+
+interface RawPublicTelemetryEntry {
+  observedAt?: string;
+  weekTokens?: number;
+  weekByModel?: Record<string, number>;
+  perf24hReqs?: number;
+  perf24hSr?: number;
+  perfByModel?: Record<string, PublicModelPerf>;
+  annCount?: number;
+  latestAnnAt?: string;
+  uptimeKuma?: boolean;
+}
+
+interface PublicTelemetrySnapshot {
+  schema: number;
+  generatedAt?: string;
+  byDomain: Record<string, RawPublicTelemetryEntry>;
+}
+
 export interface ProcurementCandidateRow extends ProcurementBaseRow {
   ledgerEvidence?: LedgerEvidence;
+  publicTelemetry?: PublicStationTelemetry | null;
   stage: ProcurementStage;
   effectiveUnitCny: number | null;
   effectiveOutputCny: number | null;
@@ -144,6 +187,7 @@ export interface ProcurementProjectSummary extends ProcurementProjectMeta {
   };
   lowestUnitCny: number | null;
   lowestVerifiedUnitCny: number | null;
+  lowestCallUnitCny?: number | null;
 }
 
 interface ProcurementCatalogSnapshot {
@@ -172,9 +216,100 @@ const EMPTY_KV_STATE: ProcurementAdminKvState = {
 };
 
 let catalogMemo: { data: ProcurementCatalogSnapshot; loadedAt: number } | null = null;
+let publicTelemetryMemo: { data: Record<string, RawPublicTelemetryEntry>; loadedAt: number } | null = null;
 
 export function resetProcurementCacheForTests(): void {
   catalogMemo = null;
+  publicTelemetryMemo = null;
+}
+
+export async function loadPublicTelemetrySnapshot(env: Env): Promise<Record<string, RawPublicTelemetryEntry>> {
+  if (publicTelemetryMemo && Date.now() - publicTelemetryMemo.loadedAt < 60_000) {
+    return publicTelemetryMemo.data;
+  }
+  if (!env.ASSETS) return {};
+  try {
+    const res = await env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/public-telemetry.json`));
+    if (!res.ok) return {};
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct.includes("text/html")) return {};
+    const parsed = (await res.json()) as PublicTelemetrySnapshot;
+    const byDomain = parsed && parsed.byDomain && typeof parsed.byDomain === "object" ? parsed.byDomain : {};
+    publicTelemetryMemo = { data: byDomain, loadedAt: Date.now() };
+    return byDomain;
+  } catch {
+    return {};
+  }
+}
+
+function computeCapacityScore(
+  dailyAvgTokens: number | null,
+  perf24hReqs: number | null,
+): { capacityScore: number | null; capacityLabel: string | null } {
+  if (dailyAvgTokens != null && dailyAvgTokens > 0) {
+    const dailyB = dailyAvgTokens / 1e9;
+    let score: number;
+    if (dailyB >= 10) {
+      score = Math.min(100, Math.max(65, Math.round(65 + 17.5 * Math.log10(dailyB / 10))));
+    } else {
+      score = Math.min(58, Math.max(5, Math.round(60 * Math.max(0, (Math.log10(Math.max(dailyB, 0.05)) + 1) / 2))));
+    }
+    const label =
+      dailyB >= 500
+        ? "超大盘 (T级)"
+        : dailyB >= 100
+          ? "头部大盘 (≥100B/日)"
+          : dailyB >= 10
+            ? "达标大盘 (≥10B/日)"
+            : dailyB >= 3
+              ? "偏小 (<10B/日 · 慎选)"
+              : "小盘 (<3B/日 · 扛不住量)";
+    return { capacityScore: score, capacityLabel: label };
+  }
+  if (perf24hReqs != null && perf24hReqs > 0) {
+    const score = Math.min(95, Math.max(10, Math.round(25 + 15 * Math.log10(Math.max(10, perf24hReqs) / 1000))));
+    const label =
+      perf24hReqs >= 1_000_000
+        ? "高并发大盘 (百万次/日)"
+        : perf24hReqs >= 100_000
+          ? "中大盘 (≥10万次/日)"
+          : perf24hReqs >= 10_000
+            ? "中盘 (万次/日)"
+            : "低请求量 (<1万次/日)";
+    return { capacityScore: score, capacityLabel: label };
+  }
+  return { capacityScore: null, capacityLabel: null };
+}
+
+function resolvePublicTelemetryForModel(
+  raw: RawPublicTelemetryEntry | undefined,
+  modelSlug: string,
+): PublicStationTelemetry | null {
+  if (!raw) return null;
+  const slug = (modelSlug || "").toLowerCase();
+  const weekTokens = typeof raw.weekTokens === "number" && raw.weekTokens > 0 ? raw.weekTokens : null;
+  const dailyAvgTokens = weekTokens != null ? Math.round(weekTokens / 7) : null;
+  const perf24hReqs = typeof raw.perf24hReqs === "number" && raw.perf24hReqs > 0 ? raw.perf24hReqs : null;
+  const modelWeekTokens =
+    raw.weekByModel && typeof raw.weekByModel[slug] === "number" && raw.weekByModel[slug]! > 0
+      ? raw.weekByModel[slug]!
+      : null;
+  const modelPerf24h = raw.perfByModel && raw.perfByModel[slug] ? raw.perfByModel[slug]! : null;
+  const { capacityScore, capacityLabel } = computeCapacityScore(dailyAvgTokens, perf24hReqs);
+  return {
+    observedAt: raw.observedAt,
+    weekTokens,
+    dailyAvgTokens,
+    modelWeekTokens,
+    perf24hReqs,
+    perf24hSr: typeof raw.perf24hSr === "number" ? raw.perf24hSr : null,
+    modelPerf24h,
+    annCount: typeof raw.annCount === "number" ? raw.annCount : null,
+    latestAnnAt: raw.latestAnnAt ?? null,
+    uptimeKuma: typeof raw.uptimeKuma === "boolean" ? raw.uptimeKuma : null,
+    capacityScore,
+    capacityLabel,
+  };
 }
 
 export function sanitizeProjectId(raw: unknown): string {
@@ -362,16 +497,18 @@ function mergeCandidateRows(
   baseRows: ProcurementBaseRow[],
   decisionsMap: Record<string, ProcurementDecisionOverride>,
   liveRates: Record<string, { rateCny: number; minTopupCny: number | null; payments: string[]; grade: "L-A" | "L-B" }>,
+  stationsByDomain?: Map<string, { uptime30d: number | null; medianMs: number | null; domainAgeDays: number | null; modelCount: number | null; trafficRank: number | null; brandCluster: string | null; score: number }>,
+  evByDomain?: Map<string, { noticeExcerpt?: string | null; payMethods?: string[]; contactBadges?: string[]; minTopupCny?: number | null; turnstile?: boolean | null; emailVerify?: boolean | null }>,
+  publicTelemetryByDomain?: Record<string, RawPublicTelemetryEntry>,
 ): ProcurementCandidateRow[] {
   const seenDomains = new Set<string>();
   const out: ProcurementCandidateRow[] = [];
 
-  const refBaseline =
-    meta.officialCallCny != null && meta.officialCallCny > 0
-      ? meta.officialCallCny
-      : meta.officialInputCny != null && meta.officialInputCny > 0
-        ? meta.officialInputCny
-        : null;
+  const callBaseline =
+    meta.officialCallCny != null && meta.officialCallCny > 0 ? meta.officialCallCny : null;
+  const tokenBaseline =
+    meta.officialInputCny != null && meta.officialInputCny > 0 ? meta.officialInputCny : null;
+  const primaryKind: "call" | "token" = meta.category === "text" ? "token" : "call";
 
   for (const b of baseRows) {
     const dom = b.domain.toLowerCase();
@@ -387,9 +524,10 @@ function mergeCandidateRows(
     const effectiveOutputCny =
       ov?.verifiedOutputCny !== undefined && ov?.verifiedOutputCny !== null ? ov.verifiedOutputCny : b.outCny;
 
+    const rowBaseline = kind === "call" ? callBaseline : tokenBaseline;
     const discountPct =
-      refBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
-        ? Math.round((1 - effectiveUnitCny / refBaseline) * 1000) / 10
+      rowBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
+        ? Math.round((1 - effectiveUnitCny / rowBaseline) * 1000) / 10
         : null;
 
     const walletRate =
@@ -438,26 +576,30 @@ function mergeCandidateRows(
       topupUrl: `https://${dom}/topup`,
       pricingUrl: `https://${dom}/pricing`,
       updatedAt: ov?.updatedAt ?? null,
+      publicTelemetry: resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug),
     });
   }
 
-  // Append manually added off-catalog B2B suppliers
+  // Append manually added off-catalog B2B suppliers (hydrated from stations + evidence + public telemetry)
   for (const [dom, ov] of Object.entries(decisionsMap)) {
     if (seenDomains.has(dom)) continue;
     const lr = liveRates[dom];
+    const st = stationsByDomain?.get(dom);
+    const ev = evByDomain?.get(dom);
     const kind: "call" | "token" = ov.kindOverride ?? (meta.category === "text" ? "token" : "call");
     const effectiveUnitCny = ov.verifiedUnitCny ?? null;
     const effectiveOutputCny = ov.verifiedOutputCny ?? null;
+    const rowBaseline = kind === "call" ? callBaseline : tokenBaseline;
     const discountPct =
-      refBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
-        ? Math.round((1 - effectiveUnitCny / refBaseline) * 1000) / 10
+      rowBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
+        ? Math.round((1 - effectiveUnitCny / rowBaseline) * 1000) / 10
         : null;
     const billDriftPct = ov.billDriftPct ?? null;
 
     out.push({
       domain: dom,
       rank: 0,
-      score: 80,
+      score: st?.score ?? 80,
       tier: "管理员手动录入",
       kind,
       group: ov.groupOverride || "default",
@@ -474,17 +616,17 @@ function mergeCandidateRows(
       testKeyGroup: ov.testKeyGroup || ov.groupOverride || "",
       shotsCaptured: 0,
       verifiedNote: ov.adminNote || "",
-      uptime30d: null,
-      medianMs: null,
-      domainAgeDays: null,
-      modelCount: null,
-      trafficRank: null,
-      clusterId: "",
-      onboardingGate: "MANUAL",
-      minTopupCny: ov.minTopupCny ?? lr?.minTopupCny ?? null,
-      payMethods: ov.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : "人工录入"),
-      contact: ov.contactOverride || "",
-      notice: "",
+      uptime30d: st?.uptime30d ?? null,
+      medianMs: st?.medianMs ?? null,
+      domainAgeDays: st?.domainAgeDays ?? null,
+      modelCount: st?.modelCount ?? null,
+      trafficRank: st?.trafficRank ?? null,
+      clusterId: st?.brandCluster || "",
+      onboardingGate: ev?.turnstile ? "TURNSTILE" : ev?.emailVerify ? "EMAIL_CODE" : "MANUAL",
+      minTopupCny: ov.minTopupCny ?? lr?.minTopupCny ?? ev?.minTopupCny ?? null,
+      payMethods: ov.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : ev?.payMethods?.length ? ev.payMethods.join(", ") : "人工录入"),
+      contact: ov.contactOverride || (ev?.contactBadges?.length ? ev.contactBadges.join(" · ") : ""),
+      notice: ev?.noticeExcerpt || "",
       stage: ov.stage,
       effectiveUnitCny,
       effectiveOutputCny,
@@ -500,6 +642,7 @@ function mergeCandidateRows(
       topupUrl: `https://${dom}/topup`,
       pricingUrl: `https://${dom}/pricing`,
       updatedAt: ov.updatedAt,
+      publicTelemetry: resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug),
     });
   }
 
@@ -516,6 +659,9 @@ function mergeCandidateRows(
   out.sort((a, b) => {
     const sp = stagePriority[a.stage] - stagePriority[b.stage];
     if (sp !== 0) return sp;
+    const ka = a.kind === primaryKind ? 0 : 1;
+    const kb = b.kind === primaryKind ? 0 : 1;
+    if (ka !== kb) return ka - kb;
     const ua = a.effectiveUnitCny ?? 999999;
     const ub = b.effectiveUnitCny ?? 999999;
     if (ua !== ub) return ua - ub;
@@ -531,8 +677,10 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
   let primary = 0;
   let backup = 0;
   let rejected = 0;
+  const primaryKind: "call" | "token" = meta.category === "text" ? "token" : "call";
   let lowestUnit: number | null = null;
   let lowestVerified: number | null = null;
+  let lowestCallUnit: number | null = null;
 
   for (const r of rows) {
     if (r.stage === "trap_rejected") {
@@ -545,9 +693,14 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
     if (r.stage === "gate3_backup") backup += 1;
 
     if (r.effectiveUnitCny != null && r.effectiveUnitCny > 0) {
-      if (lowestUnit == null || r.effectiveUnitCny < lowestUnit) lowestUnit = r.effectiveUnitCny;
-      if (r.loggedIn && (lowestVerified == null || r.effectiveUnitCny < lowestVerified)) {
-        lowestVerified = r.effectiveUnitCny;
+      if (r.kind === primaryKind) {
+        if (lowestUnit == null || r.effectiveUnitCny < lowestUnit) lowestUnit = r.effectiveUnitCny;
+        if (r.loggedIn && (lowestVerified == null || r.effectiveUnitCny < lowestVerified)) {
+          lowestVerified = r.effectiveUnitCny;
+        }
+      }
+      if (r.kind === "call") {
+        if (lowestCallUnit == null || r.effectiveUnitCny < lowestCallUnit) lowestCallUnit = r.effectiveUnitCny;
       }
     }
   }
@@ -564,6 +717,7 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
     },
     lowestUnitCny: lowestUnit,
     lowestVerifiedUnitCny: lowestVerified,
+    lowestCallUnitCny: primaryKind === "token" ? lowestCallUnit : null,
   };
 }
 
@@ -573,10 +727,13 @@ async function loadAllMergedProjects(env: Env): Promise<{
   summaries: ProcurementProjectSummary[];
   mergedRowsById: Map<string, ProcurementCandidateRow[]>;
 }> {
-  const [catalog, kvState, rateStore] = await Promise.all([
+  const [catalog, kvState, rateStore, stationsSnap, evStations, publicTelemetry] = await Promise.all([
     loadCatalogSnapshot(env),
     loadKvState(env),
     loadLiveRateOverrides(env),
+    loadStationsSnapshot(env).catch(() => null),
+    loadEvidenceStations(env).catch(() => null),
+    loadPublicTelemetrySnapshot(env),
   ]);
 
   const deletedSet = new Set(kvState.deletedProjects);
@@ -629,7 +786,15 @@ async function loadAllMergedProjects(env: Env): Promise<{
 
   for (const [pid, bundle] of baseById.entries()) {
     const decMap = kvState.decisions[pid] || {};
-    const merged = mergeCandidateRows(bundle.meta, bundle.rows, decMap, liveRates);
+    const merged = mergeCandidateRows(
+      bundle.meta,
+      bundle.rows,
+      decMap,
+      liveRates,
+      stationsSnap?.byDomain,
+      evStations?.byDomain,
+      publicTelemetry,
+    );
     mergedRowsById.set(pid, merged);
     summaries.push(summarizeProject(bundle.meta, merged));
   }
@@ -809,7 +974,12 @@ export async function summarizeSanitizedSupplyPool(env: Env): Promise<SanitizedS
           stageLabel,
           stageKind,
           effectiveUnitCny: r.effectiveUnitCny,
-          unitLabel: proj.unitLabel,
+          unitLabel:
+            r.kind === "call"
+              ? proj.category === "text"
+                ? "元/次"
+                : proj.unitLabel
+              : "元/M token",
           uptime30d: r.uptime30d,
           medianMs: r.medianMs,
           rateGrade: r.rateGrade || "—",
@@ -839,7 +1009,7 @@ export async function summarizeSanitizedSupplyPool(env: Env): Promise<SanitizedS
       unitLabel: p.unitLabel,
       officialBenchmarkCny:
         p.category === "text" ? p.officialInputCny : p.officialCallCny,
-      lowestVerifiedUnitCny: p.lowestVerifiedUnitCny ?? p.lowestUnitCny,
+      lowestVerifiedUnitCny: p.lowestVerifiedUnitCny ?? null,
       verifiedCount: p.counts.verified,
       primaryCount: p.counts.primary,
       backupCount: p.counts.backup,

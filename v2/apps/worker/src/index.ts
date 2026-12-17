@@ -1,7 +1,22 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env.js";
-import { isAllowedOrigin, isScraperUserAgent, verifySessionCookie } from "./lib/shield.js";
+import {
+  checkApiRateLimit,
+  checkSiteEnumerationLimit,
+  extractCfSignals,
+  getAuthenticatedUsername,
+  hashClientIp,
+  isAllowedOrigin,
+  isForbiddenInternalPath,
+  isKvBanned,
+  isScraperUserAgent,
+  isSuspiciousDatacenterSpoof,
+  normalizeSecurityPath,
+  recordStrikeAndMaybeBan,
+  verifySessionCookie,
+} from "./lib/shield.js";
+import { isAdminUsername } from "./lib/rate-overrides.js";
 import { loadCoreSnapshot } from "./lib/snapshot.js";
 import { adminRoutes, publicAdRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
@@ -31,7 +46,24 @@ import {
 
 const app = new Hono<{ Bindings: Env }>();
 
-// Strictly deny external HTTP access to internal read-replica snapshots.
+// Earliest global security barrier (runs BEFORE all routes & static asset fallback):
+// 1. Strictly deny ANY single/multi-slash, encoded, mixed-case, or traversal access to `_internal_snap` or dotfiles.
+// 2. Reject multi-slash path confusion on `/api/` so middleware prefixes can never be desynced from route handlers.
+app.use("*", async (c, next) => {
+  const rawPathname = new URL(c.req.url).pathname;
+  if (isForbiddenInternalPath(rawPathname) || isForbiddenInternalPath(c.req.path)) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "forbidden" }, 403);
+  }
+  const normPath = normalizeSecurityPath(rawPathname);
+  if ((rawPathname.includes("//") || rawPathname.includes("\\")) && normPath.toLowerCase().startsWith("/api/")) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "invalid_path" }, 400);
+  }
+  await next();
+});
+
+// Explicit route guard kept as second defense layer for `/_internal_snap/*`
 app.all("/_internal_snap/*", (c) => {
   c.header("Cache-Control", "no-store");
   return c.json({ ok: false, error: "forbidden" }, 403);
@@ -50,8 +82,21 @@ const SHIELD_PROTECTED_PREFIXES = [
   "/api/v1/probe-embed",
 ];
 
+// Public read-only data endpoints that don't require an edge session cookie (e.g. feeds/SLO),
+// but MUST still reject automated scraper user-agents (python-requests, curl, scrapy, GPTBot, etc.).
+const BOT_BLOCKED_PUBLIC_PREFIXES = [
+  "/api/v1/community",
+  "/api/v1/quality",
+  "/api/v1/governance/rate-audit-log",
+];
+
+function matchesAnyPrefix(path: string, prefixes: readonly string[]): boolean {
+  const norm = normalizeSecurityPath(path).toLowerCase();
+  return prefixes.some((prefix) => norm === prefix || norm.startsWith(`${prefix}/`));
+}
+
 function isShieldProtectedPath(path: string): boolean {
-  return SHIELD_PROTECTED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  return matchesAnyPrefix(path, SHIELD_PROTECTED_PREFIXES);
 }
 
 // Structured JSON observability & security headers
@@ -85,7 +130,32 @@ app.use(
 
 // Anti-scraping shield middleware on protected data & reveal endpoints
 app.use("/api/v1/*", async (c, next) => {
+  c.header("X-Robots-Tag", "noindex, nofollow");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "same-origin");
+
+  const cfSignals = extractCfSignals(c.req.raw);
+  const isBotBlockedPublic = matchesAnyPrefix(c.req.path, BOT_BLOCKED_PUBLIC_PREFIXES);
   if (!isShieldProtectedPath(c.req.path)) {
+    if (isBotBlockedPublic) {
+      const ua = c.req.header("user-agent");
+      if (ua && isScraperUserAgent(ua, { blockSearchBots: true })) {
+        c.header("Cache-Control", "no-store");
+        return c.json({ ok: false, error: "bot_blocked", message: "禁止自动化脚本直接抓取接口" }, 403);
+      }
+      const ipHash = await hashClientIp(c, c.env);
+      const rl = checkApiRateLimit(ipHash, cfSignals.isDatacenter ? "data_dc" : "data_anon");
+      if (!rl.allowed) {
+        await recordStrikeAndMaybeBan(c.env, `ip:${ipHash}`);
+        c.header("Cache-Control", "no-store");
+        c.header("Retry-After", String(rl.retryAfterSec));
+        return c.json(
+          { ok: false, error: "rate_limited", message: "请求过于频繁，请稍后再试" },
+          429,
+        );
+      }
+    }
     await next();
     return;
   }
@@ -94,6 +164,11 @@ app.use("/api/v1/*", async (c, next) => {
   if (isScraperUserAgent(ua, { blockSearchBots: true })) {
     c.header("Cache-Control", "no-store");
     return c.json({ ok: false, error: "bot_blocked", message: "禁止自动化脚本直接抓取接口" }, 403);
+  }
+
+  if (isSuspiciousDatacenterSpoof(c.req.raw, cfSignals)) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "suspicious_client", message: "请求头特征异常，已拦截" }, 403);
   }
 
   const secFetchSite = (c.req.header("sec-fetch-site") || "").trim().toLowerCase();
@@ -112,6 +187,93 @@ app.use("/api/v1/*", async (c, next) => {
   if (!sessionCheck.ok) {
     c.header("Cache-Control", "no-store");
     return c.json({ ok: false, error: sessionCheck.reason }, 403);
+  }
+
+  // Deep-pagination abuse guard (blocks page=99999 offset scanning)
+  const rawPageParam = c.req.query("page");
+  if (rawPageParam !== undefined) {
+    const pageNum = Number(rawPageParam);
+    if (Number.isFinite(pageNum) && pageNum > 200) {
+      c.header("Cache-Control", "no-store");
+      return c.json({ ok: false, error: "pagination_out_of_range", message: "页码超出允许范围，请使用关键词或价格筛选" }, 400);
+    }
+  }
+
+  // Multi-layer edge rate limit: IP + Datacenter ASN + Per-Account + Unique-Site Enumeration + Cross-PoP KV Ban
+  const authedUser = await getAuthenticatedUsername(c);
+  const isAdmin = Boolean(authedUser && isAdminUsername(authedUser, c.env));
+  if (!isAdmin) {
+    const ipHash = await hashClientIp(c, c.env);
+    const ipKey = `ip:${ipHash}`;
+    const userKey = authedUser ? `u:${authedUser}` : "";
+
+    // Check cross-PoP KV ban only for datacenter traffic or authenticated users (keeps KV reads near-zero on normal traffic)
+    if (cfSignals.isDatacenter && (await isKvBanned(c.env, ipKey))) {
+      c.header("Cache-Control", "no-store");
+      c.header("Retry-After", "600");
+      return c.json({ ok: false, error: "rate_limited", message: "触发高频防爬取冷却，请 10 分钟后再试" }, 429);
+    }
+    if (userKey && (await isKvBanned(c.env, userKey))) {
+      c.header("Cache-Control", "no-store");
+      c.header("Retry-After", "600");
+      return c.json({ ok: false, error: "rate_limited", message: "账号请求频率异常，已进入 10 分钟保护冷却" }, 429);
+    }
+
+    const ipBucket = authedUser ? "data_authed" : cfSignals.isDatacenter ? "data_dc" : "data_anon";
+    const ipRl = checkApiRateLimit(ipHash, ipBucket);
+    if (!ipRl.allowed) {
+      await recordStrikeAndMaybeBan(c.env, ipKey);
+      c.header("Cache-Control", "no-store");
+      c.header("Retry-After", String(ipRl.retryAfterSec));
+      return c.json(
+        { ok: false, error: "rate_limited", message: "请求频率过高，已触发防爬取保护，请稍后再试" },
+        429,
+      );
+    }
+
+    // Also check KV ban if residential IP is already sending elevated volume (>= 15 req/min)
+    if (!cfSignals.isDatacenter && ipRl.cntMin >= 15 && (await isKvBanned(c.env, ipKey))) {
+      c.header("Cache-Control", "no-store");
+      c.header("Retry-After", "600");
+      return c.json({ ok: false, error: "rate_limited", message: "触发高频防爬取冷却，请 10 分钟后再试" }, 429);
+    }
+
+    // Per-account rate limit (defeats single-account distributed residential proxy farms)
+    if (userKey) {
+      const userRl = checkApiRateLimit(userKey, "data_user");
+      if (!userRl.allowed) {
+        await recordStrikeAndMaybeBan(c.env, userKey);
+        c.header("Cache-Control", "no-store");
+        c.header("Retry-After", String(userRl.retryAfterSec));
+        return c.json(
+          { ok: false, error: "rate_limited", message: "账号访问频率过高，已触发防爬取保护，请稍后再试" },
+          429,
+        );
+      }
+    }
+
+    // Unique-site enumeration cap on /api/v1/sites/:domain* and /api/v1/market/row-detail
+    const normPath = normalizeSecurityPath(c.req.path).toLowerCase();
+    let siteEnumTarget = "";
+    if (normPath.startsWith("/api/v1/sites/")) {
+      siteEnumTarget = normPath.slice("/api/v1/sites/".length).split("/")[0] || "";
+    } else if (normPath === "/api/v1/market/row-detail") {
+      siteEnumTarget = (c.req.query("domain") || c.req.query("token") || "").trim().toLowerCase();
+    }
+    if (siteEnumTarget) {
+      const enumIdentity = userKey || ipKey;
+      const enumCap = authedUser ? 80 : cfSignals.isDatacenter ? 12 : 25;
+      const enumRes = checkSiteEnumerationLimit(enumIdentity, siteEnumTarget, enumCap);
+      if (!enumRes.allowed) {
+        await recordStrikeAndMaybeBan(c.env, enumIdentity);
+        c.header("Cache-Control", "no-store");
+        c.header("Retry-After", String(enumRes.retryAfterSec));
+        return c.json(
+          { ok: false, error: "enumeration_limited", message: "短时间浏览站点数过多，已触发防批量枚举保护，请稍后再试" },
+          429,
+        );
+      }
+    }
   }
 
   await next();
@@ -199,10 +361,19 @@ app.post("/api/verify", handleVerifyPost);
 app.all("/api/*", (c) => c.json({ ok: false, error: "not_found", path: c.req.path }, 404));
 
 // Dynamic SPA + Edge SEO for HTML document routes; static files served directly by ASSETS
-const STATIC_ASSET_RE = /\.(?:js|mjs|css|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|map|txt|xml|webmanifest|zip|crx)$/i;
+// Security: NEVER allow raw `.json` or `.map` or `_internal_snap` through the static fallback!
+const STATIC_ASSET_RE = /\.(?:js|mjs|css|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|txt|xml|webmanifest|zip|crx)$/i;
 app.get("*", async (c) => {
   const url = new URL(c.req.url);
-  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/downloads/") || STATIC_ASSET_RE.test(url.pathname)) {
+  if (isForbiddenInternalPath(url.pathname)) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: false, error: "forbidden" }, 403);
+  }
+  const norm = normalizeSecurityPath(url.pathname);
+  if (
+    !isForbiddenInternalPath(norm) &&
+    (norm.startsWith("/assets/") || norm.startsWith("/downloads/") || STATIC_ASSET_RE.test(norm))
+  ) {
     return c.env.ASSETS.fetch(c.req.raw);
   }
   return serveSpaWithSeo(c.req.raw, c.env);

@@ -254,13 +254,13 @@ export function StationZeroOpenDossier({
     <div
       className={
         isFull
-          ? "overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
-          : "overflow-hidden rounded-lg border border-slate-200/85 bg-white dark:border-slate-800 dark:bg-slate-950/75"
+          ? "min-w-0 overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+          : "min-w-0 overflow-hidden rounded-lg border border-slate-200/85 bg-white dark:border-slate-800 dark:bg-slate-950/75"
       }
     >
       {/* Ultra-Compact Single-Line Header */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
             <Sparkles className="h-3 w-3" />
             <span>免开站全量档案</span>
@@ -288,7 +288,7 @@ export function StationZeroOpenDossier({
             </button>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {effectiveTags.length > 0 && (
             <ChannelTagBadges tags={effectiveTags} max={6} compact onTagClick={onTagClick} />
           )}
@@ -321,23 +321,23 @@ export function StationZeroOpenDossier({
 
       {/* High-Density 12-Col Single Row Strip */}
       <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-slate-800/80">
-        {/* Col 1-5: Channel Groups & Exact Descriptions (tight 1-line per group) */}
-        <div className="p-2 lg:col-span-5">
-          <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
-            <span className="inline-flex items-center gap-1">
-              <Layers className="h-3 w-3 text-blue-500" />
-              <span>{modelGroups && modelGroups.length > 0 ? "模型可用分组与来源" : "站内主力渠道分组"}</span>
+        {/* Col 1-5: Channel Groups & Exact Descriptions (wraps cleanly on mobile, tight 1-line on sm+) */}
+        <div className="min-w-0 p-2.5 sm:p-2 lg:col-span-5">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <Layers className="h-3 w-3 shrink-0 text-blue-500" />
+              <span className="truncate">{modelGroups && modelGroups.length > 0 ? "模型可用分组与来源" : "站内主力渠道分组"}</span>
             </span>
-            <span className="text-[10px] font-normal text-slate-400">站方公开原话</span>
+            <span className="shrink-0 text-[10px] font-normal text-slate-400">站方公开原话</span>
           </div>
           {groups.length > 0 ? (
             <div className="space-y-1">
               {groups.map((g, idx) => (
                 <div
                   key={`${g.group}-${idx}`}
-                  className="flex items-center gap-1.5 rounded border border-slate-100 bg-slate-50/70 px-1.5 py-0.5 text-[10.5px] dark:border-slate-800 dark:bg-slate-900/60"
+                  className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 rounded border border-slate-100 bg-slate-50/70 px-2 py-1 text-[10.5px] sm:flex-nowrap sm:px-1.5 sm:py-0.5 dark:border-slate-800 dark:bg-slate-900/60"
                 >
-                  <span className="shrink-0 font-mono font-semibold text-slate-800 dark:text-slate-100">
+                  <span className="max-w-full break-all font-mono font-semibold text-slate-800 sm:shrink-0 sm:break-normal dark:text-slate-100">
                     {g.group}
                   </span>
                   {g.ratio != null && Number.isFinite(g.ratio) && (
@@ -347,7 +347,10 @@ export function StationZeroOpenDossier({
                   )}
                   <ChannelTagBadges tags={g.channelTags} max={2} compact onTagClick={onTagClick} />
                   {g.desc && g.desc !== g.group && (
-                    <span className="min-w-0 flex-1 truncate text-[10px] text-slate-500 dark:text-slate-400" title={g.desc}>
+                    <span
+                      className="w-full min-w-0 break-words text-[10px] leading-snug text-slate-500 sm:w-auto sm:flex-1 sm:truncate dark:text-slate-400"
+                      title={g.desc}
+                    >
                       {g.desc}
                     </span>
                   )}
@@ -360,7 +363,7 @@ export function StationZeroOpenDossier({
         </div>
 
         {/* Col 6-8: Registration, OAuth, Checkin & Payment Threshold */}
-        <div className="p-2 lg:col-span-3 space-y-1 text-[10.5px]">
+        <div className="min-w-0 p-2.5 sm:p-2 lg:col-span-3 space-y-1 text-[10.5px]">
           <div className="flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
             <CreditCard className="h-3 w-3 text-emerald-500" />
             <span>门槛 · 登录 · 支付</span>
@@ -443,14 +446,14 @@ export function StationZeroOpenDossier({
         </div>
 
         {/* Col 9-10: Support & Status */}
-        <div className="p-2 lg:col-span-2 space-y-1 text-[10.5px]">
-          <div className="flex items-center justify-between font-semibold text-slate-600 dark:text-slate-300">
+        <div className="min-w-0 p-2.5 sm:p-2 lg:col-span-2 space-y-1 text-[10.5px]">
+          <div className="flex items-center justify-between gap-2 font-semibold text-slate-600 dark:text-slate-300">
             <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="h-3 w-3 text-indigo-500" />
+              <ShieldCheck className="h-3 w-3 shrink-0 text-indigo-500" />
               <span>售后与文档</span>
             </span>
             {dossier?.supportGrade && (
-              <span className={`rounded border px-1 py-0 text-[9.5px] font-semibold ${supportTone(dossier.supportGrade)}`}>
+              <span className={`shrink-0 rounded border px-1 py-0 text-[9.5px] font-semibold ${supportTone(dossier.supportGrade)}`}>
                 {dossier.supportGrade === "FULL"
                   ? "完备"
                   : dossier.supportGrade === "BASIC"
@@ -466,14 +469,14 @@ export function StationZeroOpenDossier({
               {dossier.contactBadges.map((badge, i) => (
                 <span
                   key={`${badge}-${i}`}
-                  className="rounded border border-slate-200/85 bg-slate-50 px-1.5 py-0.2 font-mono text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="max-w-full break-all rounded border border-slate-200/85 bg-slate-50 px-1.5 py-0.2 font-mono text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {badge}
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-[10px] text-slate-400">{dossier?.supportSummary || "未探测到客服/文档"}</p>
+            <p className="break-words text-[10px] text-slate-400">{dossier?.supportSummary || "未探测到客服/文档"}</p>
           )}
           {dossier?.statusPageUrl && (
             <a
@@ -489,13 +492,13 @@ export function StationZeroOpenDossier({
         </div>
 
         {/* Col 11-12: Station Announcement Excerpt */}
-        <div className="p-2 lg:col-span-2 space-y-1 text-[10.5px]">
+        <div className="min-w-0 p-2.5 sm:p-2 lg:col-span-2 space-y-1 text-[10.5px]">
           <div className="flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
-            <MessageSquare className="h-3 w-3 text-amber-500" />
+            <MessageSquare className="h-3 w-3 shrink-0 text-amber-500" />
             <span>站方公告摘录</span>
           </div>
           {dossier?.noticeExcerpt ? (
-            <p className="line-clamp-4 leading-snug text-slate-600 dark:text-slate-300" title={dossier.noticeExcerpt}>
+            <p className="line-clamp-4 break-words leading-snug text-slate-600 dark:text-slate-300" title={dossier.noticeExcerpt}>
               {dossier.noticeExcerpt}
             </p>
           ) : (

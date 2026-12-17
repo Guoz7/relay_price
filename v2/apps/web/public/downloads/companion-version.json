@@ -1,6 +1,6 @@
 {
-  "version": "1.4.0",
+  "version": "1.6.0",
   "downloadUrl": "https://agentied.work/downloads/relayprice-companion-ext.zip",
-  "changelog": "新增「0元免费账号一键验活 + 一手资料闭环」：自动识别账号内严格¥0免费模型，纯本地内存完成1轮对话探活并回传脱敏TTFT遥测；同步新增「暂停注册」门禁识别与站内内置监控探针数读取（零上传密码、Cookie或API Key）",
-  "updatedAt": "2026-12-11"
+  "changelog": "新增全站统一端到端加密（E2EE）云端密码本支持：打开站点自动解密注入云端已存 Session Cookie 免登与账号密码/Key，并支持一键把当前登录态加密回写云端跨设备同步",
+  "updatedAt": "2026-12-16"
 }

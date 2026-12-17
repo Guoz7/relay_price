@@ -78,3 +78,151 @@ export function parseSceneId(raw: string | null | undefined): SceneId {
 export function getScenePreset(id: SceneId): ScenePreset {
   return SCENE_PRESETS.find((p) => p.id === id) ?? SCENE_PRESETS[0]!;
 }
+
+export type ToolIntentId = "claude-code" | "codex" | "cursor" | "openclaw" | "image" | "chat";
+export type GoalModeId = "stable" | "save" | "backup";
+
+export interface ToolIntentPreset {
+  id: ToolIntentId;
+  label: string;
+  shortDesc: string;
+  defaultModel: string;
+  kind: "token" | "call";
+  requireAnthropic: boolean;
+  protocolLabel: string;
+  setupClient: "claude-code" | "codex" | "cursor" | "openclaw" | "cherry" | "openai";
+  setupProtocol: "anthropic" | "responses" | "openai";
+}
+
+export const TOOL_INTENT_PRESETS: readonly ToolIntentPreset[] = [
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    shortDesc: "强制筛选原生 Anthropic Messages 协议，避免配好报错",
+    defaultModel: "claude-sonnet-5-5",
+    kind: "token",
+    requireAnthropic: true,
+    protocolLabel: "Anthropic Messages",
+    setupClient: "claude-code",
+    setupProtocol: "anthropic",
+  },
+  {
+    id: "codex",
+    label: "Codex CLI",
+    shortDesc: "优先 GPT-6.3 Astra 与 OpenAI Responses 兼容通道",
+    defaultModel: "gpt-6.3-astra",
+    kind: "token",
+    requireAnthropic: false,
+    protocolLabel: "OpenAI Responses",
+    setupClient: "codex",
+    setupProtocol: "responses",
+  },
+  {
+    id: "cursor",
+    label: "Cursor / IDE",
+    shortDesc: "通用 OpenAI 兼容编程接口，支持 Claude / GPT 主力切换",
+    defaultModel: "claude-sonnet-5-5",
+    kind: "token",
+    requireAnthropic: false,
+    protocolLabel: "OpenAI 兼容",
+    setupClient: "cursor",
+    setupProtocol: "openai",
+  },
+  {
+    id: "openclaw",
+    label: "OpenClaw / Agent",
+    shortDesc: "高性价比长上下文与工具调用，默认 DeepSeek 主力",
+    defaultModel: "deepseek-v4.1-flash",
+    kind: "token",
+    requireAnthropic: false,
+    protocolLabel: "OpenAI / 工具调用",
+    setupClient: "openclaw",
+    setupProtocol: "openai",
+  },
+  {
+    id: "image",
+    label: "AI 生图 (按张)",
+    shortDesc: "自动切按次/按张计费，默认 Seedream 5.5",
+    defaultModel: "seedream-5.5",
+    kind: "call",
+    requireAnthropic: false,
+    protocolLabel: "按张 / 按次",
+    setupClient: "openai",
+    setupProtocol: "openai",
+  },
+  {
+    id: "chat",
+    label: "日常聊天",
+    shortDesc: "DeepSeek / 轻量问答性价比优先",
+    defaultModel: "deepseek-v4.1-flash",
+    kind: "token",
+    requireAnthropic: false,
+    protocolLabel: "OpenAI Chat",
+    setupClient: "cherry",
+    setupProtocol: "openai",
+  },
+] as const;
+
+export interface GoalModePreset {
+  id: GoalModeId;
+  label: string;
+  desc: string;
+  scene: SceneId;
+  sort: "uptime" | "price" | "value";
+  dir: "desc" | "asc";
+  onlyClean: boolean;
+  onlyLowTrial: boolean;
+}
+
+export const GOAL_MODE_PRESETS: readonly GoalModePreset[] = [
+  {
+    id: "stable",
+    label: "求稳主力",
+    desc: "30天在线 ≥99%、干净默认组优先",
+    scene: "production",
+    sort: "uptime",
+    dir: "desc",
+    onlyClean: true,
+    onlyLowTrial: false,
+  },
+  {
+    id: "save",
+    label: "极致省钱",
+    desc: "同模型按实付单价由低到高",
+    scene: "personal",
+    sort: "price",
+    dir: "asc",
+    onlyClean: false,
+    onlyLowTrial: false,
+  },
+  {
+    id: "backup",
+    label: "补低门槛备线",
+    desc: "性价比排序 + 起充 ≤¥10/可免试，随时切备",
+    scene: "personal",
+    sort: "value",
+    dir: "desc",
+    onlyClean: false,
+    onlyLowTrial: true,
+  },
+] as const;
+
+export function parseToolIntentId(raw: string | null | undefined): ToolIntentId | null {
+  const clean = (raw || "").trim().toLowerCase() as ToolIntentId;
+  return TOOL_INTENT_PRESETS.some((t) => t.id === clean) ? clean : null;
+}
+
+export function getToolIntentPreset(id: ToolIntentId | null | undefined): ToolIntentPreset | null {
+  if (!id) return null;
+  return TOOL_INTENT_PRESETS.find((t) => t.id === id) ?? null;
+}
+
+export function parseGoalModeId(raw: string | null | undefined): GoalModeId | null {
+  const clean = (raw || "").trim().toLowerCase() as GoalModeId;
+  return GOAL_MODE_PRESETS.some((g) => g.id === clean) ? clean : null;
+}
+
+export function getGoalModePreset(id: GoalModeId | null | undefined): GoalModePreset | null {
+  if (!id) return null;
+  return GOAL_MODE_PRESETS.find((g) => g.id === id) ?? null;
+}

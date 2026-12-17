@@ -234,6 +234,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     }
   }
 
+  if (path === "/free") {
+    return {
+      title: `公益免费 AI API 专区（0元模型 / 注册体验金 / 每日签到） · ${siteName}`,
+      description:
+        "严选全网可 0 元起步、支持注册体验金与每日签到的活跃 AI API 公益站，内置站内密码本与 10 秒客户端配置，零门槛直接上手 Claude / GPT / DeepSeek / Gemini。",
+      canonical: `${origin}/free`,
+    };
+  }
   if (path === "/verify") {
     return {
       title: `一键测 Key 验真与站内实战舱 · ${siteName}`,
@@ -361,13 +369,28 @@ export const INDEXNOW_KEY = "e4b7c92a8d1f4063a5c81e90b3f2d746";
 
 export function handleRobotsTxt(req: Request, env: Env): Response {
   const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const blockedAiScrapers = [
+    "GPTBot",
+    "ClaudeBot",
+    "CCBot",
+    "Bytespider",
+    "PetalBot",
+    "AhrefsBot",
+    "SemrushBot",
+    "MJ12bot",
+    "DotBot",
+    "Scrapy",
+    "FirecrawlAgent",
+  ];
   const body = [
     "User-agent: *",
     "Allow: /",
+    "Disallow: /_internal_snap/",
     "Disallow: /api/",
     "Disallow: /go/",
     "Disallow: /admin",
     "",
+    ...blockedAiScrapers.flatMap((bot) => [`User-agent: ${bot}`, "Disallow: /", ""]),
     `Sitemap: ${origin}/sitemap.xml`,
     "",
   ].join("\n");
@@ -399,6 +422,7 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     "",
     "## 核心入口",
     `- 首页实时比价: ${origin}/`,
+    `- 公益免费专区（0元模型 / 体验金 / 每日签到）: ${origin}/free`,
     `- 三旗舰横评与排行榜: ${origin}/stations`,
     `- 全模型目录: ${origin}/models`,
     `- 多站并排对比: ${origin}/compare`,
@@ -429,6 +453,7 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
   const today = new Date().toISOString().slice(0, 10);
   const staticUrls: Array<{ loc: string; changefreq: string; priority: string }> = [
     { loc: "/", changefreq: "hourly", priority: "1.0" },
+    { loc: "/free", changefreq: "hourly", priority: "0.95" },
     { loc: "/stations", changefreq: "hourly", priority: "0.9" },
     { loc: "/models", changefreq: "hourly", priority: "0.9" },
     { loc: "/trust", changefreq: "hourly", priority: "0.8" },

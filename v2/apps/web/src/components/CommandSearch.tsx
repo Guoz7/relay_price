@@ -82,7 +82,37 @@ export function CommandSearch() {
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="搜任意模型或站点，如 claude / deepseek / 兔子API..."
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              if (isFetching) {
+                if (q.trim()) {
+                  e.preventDefault();
+                  go(`/models?q=${encodeURIComponent(q.trim())}`);
+                }
+                return;
+              }
+              const firstModel = data?.models?.[0];
+              if (firstModel) {
+                e.preventDefault();
+                go(`/model/${encodeURIComponent(firstModel.slug)}`);
+                return;
+              }
+              const firstStation = data?.stations?.[0];
+              if (firstStation) {
+                e.preventDefault();
+                go(
+                  firstStation.siteToken
+                    ? `/s/${encodeURIComponent(firstStation.siteToken)}`
+                    : `/site/${encodeURIComponent(firstStation.domain)}`,
+                );
+                return;
+              }
+              if (q.trim()) {
+                e.preventDefault();
+                go(`/models?q=${encodeURIComponent(q.trim())}`);
+              }
+            }}
+            placeholder="搜任意模型或站点，如 claude / deepseek / nano ban3 / 兔子API..."
             className="flex-1 bg-transparent text-sm focus:outline-none"
           />
           {isFetching && <span className="text-xs whitespace-nowrap text-slate-400">检索中…</span>}
@@ -203,7 +233,29 @@ export function CommandSearch() {
           )}
 
           {data && data.models.length === 0 && data.stations.length === 0 && (
-            <div className="py-8 text-center text-sm text-slate-400">没有找到匹配的模型或站点</div>
+            <div className="py-8 text-center text-sm text-slate-400">
+              <div>没有找到匹配的模型或站点</div>
+              {q.trim() && (
+                <button
+                  type="button"
+                  onClick={() => go(`/models?q=${encodeURIComponent(q.trim())}`)}
+                  className="mt-2 inline-flex items-center gap-1 rounded-md bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                >
+                  去全模型库搜索「{q.trim()}」 →
+                </button>
+              )}
+            </div>
+          )}
+          {q.trim() && (data?.models?.length || 0) > 0 && (
+            <div className="border-t border-slate-100 pt-2 text-right dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => go(`/models?q=${encodeURIComponent(q.trim())}`)}
+                className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+              >
+                去全模型库查看「{q.trim()}」全部结果 →
+              </button>
+            </div>
           )}
         </div>
       </div>

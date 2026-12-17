@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { ArrowRight, Camera, Menu, Moon, Scale, Search, ShoppingCart, Sun, X } from "lucide-react";
+import { isMaskedDomain } from "../lib/api";
 import { FOOTER_LINKS, MOBILE_EXTRA_LINKS, PRIMARY_NAV } from "../lib/nav";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
@@ -13,9 +14,16 @@ import { RealShowcaseModal } from "./RealShowcaseModal";
 
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { compare, authUser } = useAppStore();
+  const { compare, authUser, siteTokenMap } = useAppStore();
   const [dark, setDark] = useState(isDarkTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const resolveCompareLabel = (raw: string, idx: number): string => {
+    const mapped = siteTokenMap[raw];
+    if (mapped) return mapped;
+    if (raw.startsWith("rp_") || isMaskedDomain(raw)) return `候选站 #${idx + 1}`;
+    return raw;
+  };
 
   useEffect(() => {
     void appStore.restoreAuthSession();
@@ -39,19 +47,21 @@ export function Layout({ children }: { children: ReactNode }) {
     compare.length > 0 &&
     !location.startsWith("/compare") &&
     !location.startsWith("/verify") &&
+    !location.startsWith("/playground") &&
+    !location.startsWith("/setup") &&
     !location.startsWith("/advertise") &&
     !location.startsWith("/admin");
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-40 border-b border-slate-200/75 bg-white/92 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/92">
-        <div className="mx-auto flex h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-2 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5 lg:gap-3 xl:gap-4 min-w-0 shrink-0">
-            <Link href="/" className="flex items-center gap-2 whitespace-nowrap shrink-0">
+        <div className="mx-auto flex h-12 sm:h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6">
+          <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-3 xl:gap-4 min-w-0">
+            <Link href="/" className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-[12px] font-bold text-white shadow-xs">
                 RP
               </span>
-              <span className="text-[15.5px] font-semibold whitespace-nowrap text-slate-900 dark:text-white">
+              <span className="text-[15px] sm:text-[15.5px] font-semibold whitespace-nowrap text-slate-900 dark:text-white">
                 RelayPrice
               </span>
             </Link>
@@ -81,6 +91,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => appStore.setCmdOpen(true)}
+              aria-label="搜模型或站点"
               className="flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1.5 text-[12.5px] text-slate-500 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
             >
               <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -129,7 +140,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
 
         {/* Compact single-row horizontal scroll nav for <1024px */}
-        <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-2 dark:border-slate-900">
+        <div className="rp-no-scrollbar flex lg:hidden flex-nowrap items-center gap-1 overflow-x-auto border-t border-slate-100 px-2.5 sm:px-6 py-1 md:py-1.5 dark:border-slate-900">
           {PRIMARY_NAV.map((item) => {
             const active = item.isActive(location);
             return (
@@ -137,30 +148,32 @@ export function Layout({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-[13px] font-medium ${
+                className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 md:px-3 md:py-1.5 text-[12.5px] sm:text-[13px] font-medium transition-colors ${
                   active ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300" : "text-slate-600 dark:text-slate-300"
                 }`}
               >
                 {item.label}
               </Link>
             );
-          })}        </div>
+          })}
+        </div>
 
         {/* Full Mobile Drawer for <1024px (includes primary + governance/trust/merchant/about links) */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-200/80 bg-white px-4 py-3.5 shadow-lg dark:border-slate-800 dark:bg-slate-950">
+          <div className="lg:hidden max-h-[calc(100dvh-5.5rem)] overflow-y-auto border-t border-slate-200/80 bg-white px-3.5 py-3 shadow-lg transition-all dark:border-slate-800 dark:bg-slate-950">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
               核心入口
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {PRIMARY_NAV.map((item) => {
                 const active = item.isActive(location);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={active ? "page" : undefined}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold ${
+                    className={`flex min-h-[40px] items-center justify-between whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
                       active
                         ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
                         : "border-slate-200/80 bg-slate-50/70 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
@@ -169,38 +182,40 @@ export function Layout({ children }: { children: ReactNode }) {
                     <span>{item.label}</span>
                   </Link>
                 );
-              })}            </div>
+              })}
+            </div>
 
             <div className="mt-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              选站视图 · 工具 · 治理与合作
+              选站视图 · 工具 · 证据与合作
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-2">
               {MOBILE_EXTRA_LINKS.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                  className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                 >
                   {item.label}
                 </Link>
               ))}
             </div>
+            <div className="pb-safe" />
           </div>
         )}
       </header>
 
       <main
-        className={`mx-auto w-full max-w-[1380px] flex-1 px-4 sm:px-6 ${
-          showCompareBasket ? "pt-4 pb-24 sm:pt-5" : "py-4 sm:py-5"
+        className={`mx-auto w-full min-w-0 max-w-[1380px] flex-1 px-2.5 sm:px-5 lg:px-6 ${
+          showCompareBasket ? "pt-2.5 pb-24 sm:pt-4 lg:pt-5" : "pt-2.5 pb-4 sm:py-4 lg:py-5"
         }`}
       >
         {children}
       </main>
 
-      <footer className="border-t border-slate-200/75 bg-white py-5 text-[12.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
-        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex flex-wrap items-center gap-3">
+      <footer className="border-t border-slate-200/75 bg-white py-4 sm:py-5 pb-safe text-[12.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-2.5 sm:px-5 lg:px-6">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <span className="font-semibold text-slate-700 dark:text-slate-200">RelayPrice v2</span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -224,59 +239,65 @@ export function Layout({ children }: { children: ReactNode }) {
 
       {/* Floating Compare Basket */}
       {showCompareBasket && (
-        <div className="fixed bottom-4 left-1/2 z-40 flex max-w-[95vw] -translate-x-1/2 items-center gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95">
-          <Scale className="h-4 w-4 text-blue-600 shrink-0" />
-          <span className="text-xs font-semibold whitespace-nowrap shrink-0 tnum">已选 {compare.length}/4 站</span>
-          <div className="hidden lg:flex items-center gap-1 shrink-0">
-            {compare.map((d) => (
-              <span
-                key={d}
-                className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] dark:bg-slate-800"
-              >
-                <span className="max-w-[120px] truncate">{d}</span>
-                <button
-                  type="button"
-                  onClick={() => appStore.toggleCompare(d)}
-                  className="shrink-0 text-slate-400 hover:text-rose-500"
-                  aria-label={`移除 ${d}`}
+        <div className="fixed inset-x-2.5 bottom-2.5 z-40 pb-safe sm:inset-x-auto sm:bottom-4 sm:left-1/2 sm:-translate-x-1/2 sm:pb-0">
+          <div className="rp-no-scrollbar flex w-full max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-2 shadow-xl backdrop-blur-md sm:w-auto sm:max-w-[95vw] sm:gap-2 sm:px-3.5 sm:py-2.5 dark:border-slate-700 dark:bg-slate-900/95">
+            <Scale className="h-4 w-4 text-blue-600 shrink-0" />
+            <span className="text-xs font-semibold whitespace-nowrap shrink-0 tnum">已选 {compare.length}/4 站</span>
+            <div className="hidden lg:flex items-center gap-1 shrink-0">
+              {compare.map((d, idx) => {
+                const label = resolveCompareLabel(d, idx);
+                return (
+                <span
+                  key={d}
+                  title={label}
+                  className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] dark:bg-slate-800"
                 >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
+                  <span className="max-w-[120px] truncate">{label}</span>
+                  <button
+                    type="button"
+                    onClick={() => appStore.toggleCompare(d)}
+                    className="shrink-0 text-slate-400 hover:text-rose-500"
+                    aria-label={`移除 ${label}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                appStore.openMultiWorkspace(
+                  compare.map((d, idx) => ({ domain: siteTokenMap[d] || d, name: resolveCompareLabel(d, idx), siteToken: d.startsWith("rp_") ? d : undefined })),
+                  compare.length >= 3 ? "grid4" : compare.length === 2 ? "split2" : "single",
+                )
+              }
+              className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-slate-900 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+            >
+              同屏观察
+            </button>
+            <button
+              type="button"
+              onClick={handleBasketShowcase}
+              className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white hover:from-indigo-700 hover:to-blue-700"
+            >
+              <Camera className="h-3.5 w-3.5 shrink-0" /> 实机截图
+            </button>
+            <Link
+              href={`/compare?s=${encodeURIComponent(compare.join(","))}`}
+              className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-blue-600 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              立即 PK <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => appStore.clearCompare()}
+              className="min-h-[36px] sm:min-h-0 whitespace-nowrap shrink-0 px-1.5 sm:px-1 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              清空
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              appStore.openMultiWorkspace(
-                compare.map((d) => ({ domain: d, name: d })),
-                compare.length >= 3 ? "grid4" : compare.length === 2 ? "split2" : "single",
-              )
-            }
-            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
-          >
-            同屏观察
-          </button>
-          <button
-            type="button"
-            onClick={handleBasketShowcase}
-            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:from-indigo-700 hover:to-blue-700"
-          >
-            <Camera className="h-3.5 w-3.5 shrink-0" /> 实机截图
-          </button>
-          <Link
-            href={`/compare?s=${encodeURIComponent(compare.join(","))}`}
-            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-          >
-            立即 PK <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-          </Link>
-          <button
-            type="button"
-            onClick={() => appStore.clearCompare()}
-            className="whitespace-nowrap shrink-0 px-1 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-          >
-            清空
-          </button>
         </div>
       )}
 

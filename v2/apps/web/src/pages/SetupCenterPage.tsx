@@ -6,6 +6,8 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Copy,
   Eye,
@@ -26,6 +28,8 @@ import {
   Zap,
 } from "lucide-react";
 import { useAppStore } from "../lib/store";
+import { ToolsSubNav } from "../components/ToolsSubNav";
+import { buildAllClientConfigs } from "../lib/clientConfigTemplates";
 import { buildSelfOpUrl } from "../lib/utm";
 
 type ProviderMode = "custom" | "onekey";
@@ -277,12 +281,12 @@ function CodeSnippetCard({
 
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100 shadow-xs dark:border-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/80 px-3.5 py-2">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex flex-nowrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/80 px-3 py-2 sm:px-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <Code2 className="h-3.5 w-3.5 shrink-0 text-blue-400" />
           <span className="truncate font-mono text-[12px] font-medium text-slate-200">{title}</span>
           {badge && (
-            <span className="shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-300">
+            <span className="hidden sm:inline-block shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-300">
               {badge}
             </span>
           )}
@@ -290,7 +294,7 @@ function CodeSnippetCard({
         <button
           type="button"
           onClick={() => onCopy(id, code)}
-          className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition ${
+          className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition sm:min-h-0 ${
             isCopied
               ? "bg-emerald-600 text-white"
               : "bg-blue-600 text-white hover:bg-blue-500"
@@ -300,7 +304,7 @@ function CodeSnippetCard({
           {isCopied ? "已复制" : "一键复制"}
         </button>
       </div>
-      <pre className={`max-w-full overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed ${codeColor}`}>
+      <pre className={`max-w-full overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed sm:p-3.5 sm:text-[12px] ${codeColor}`}>
         {code}
       </pre>
     </div>
@@ -341,10 +345,10 @@ function CopyFieldCard({
         : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/70";
 
   return (
-    <div className={`flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border p-3.5 ${borderCls}`}>
+    <div className={`flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border p-3 sm:p-3.5 ${borderCls}`}>
       <div className="min-w-0 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-600/10 text-[11px] font-bold text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
               {step}
             </span>
@@ -353,7 +357,7 @@ function CopyFieldCard({
           <button
             type="button"
             onClick={() => onCopy(id, value)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition ${
+            className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition sm:min-h-0 ${
               isCopied
                 ? "bg-emerald-600 text-white"
                 : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500"
@@ -378,7 +382,7 @@ function CopyFieldCard({
                 key={ec.id}
                 type="button"
                 onClick={() => onCopy(ec.id, ec.value)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] transition ${
+                className={`inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] transition sm:min-h-0 ${
                   subCopied
                     ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
@@ -412,6 +416,7 @@ export function SetupCenterPage() {
   const [nodeSnippetMode, setNodeSnippetMode] = useState<NodeSnippetMode>("fetch");
   const [cursorChecks, setCursorChecks] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showPitfalls, setShowPitfalls] = useState(false);
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
 
   // Sync URL query params (`mode`, `baseUrl`, `name`, `model`, `rawModel`, `client`, `protocol`)
@@ -543,7 +548,24 @@ export function SetupCenterPage() {
   }, [mode, activeOneKeyRoute, protocolRaw]);
 
   const protocolWarning = useMemo(() => {
-    if (mode === "onekey" || protocolFlags.rawList.length === 0) return null;
+    if (mode === "onekey") return null;
+    if (protocolFlags.rawList.length === 0) {
+      if (clientTab === "claude_code") {
+        return {
+          title: "该站点尚未声明 Anthropic Messages 协议支持（协议未知）",
+          detail:
+            "Claude Code 依赖 /v1/messages 原生接口。建议先确认对方后台支持 Anthropic 协议或运行下方探活命令，避免配置后报 404。",
+        };
+      }
+      if (clientTab === "codex_cli") {
+        return {
+          title: "该站点尚未声明 Responses API 支持（协议未知）",
+          detail:
+            "Codex CLI 默认以 wire_api = \"responses\" 请求 /v1/responses。建议先运行下方 curl 探活验证。",
+        };
+      }
+      return null;
+    }
     if (clientTab === "claude_code" && !protocolFlags.hasAnthropic) {
       return {
         title: "当前站点带入的协议标签未包含 Anthropic Messages",
@@ -604,105 +626,28 @@ export function SetupCenterPage() {
     const m = effectiveModel;
     const pName = providerDisplayName;
 
-    // 1. Claude Code
-    const claudeJson = JSON.stringify(
-      {
-        env: {
-          ANTHROPIC_BASE_URL: origin,
-          ANTHROPIC_AUTH_TOKEN: key,
-          ANTHROPIC_MODEL: m,
-          ANTHROPIC_DEFAULT_SONNET_MODEL: m,
-          ANTHROPIC_DEFAULT_HAIKU_MODEL: m,
-        },
-      },
-      null,
-      2,
-    );
-    const claudeBash = `export ANTHROPIC_BASE_URL='${escBashSingle(origin)}' ANTHROPIC_AUTH_TOKEN='${escBashSingle(key)}' && claude --model '${escBashSingle(m)}'`;
-    const claudePs = `$env:ANTHROPIC_BASE_URL='${escPowerShellSingle(origin)}'; $env:ANTHROPIC_AUTH_TOKEN='${escPowerShellSingle(key)}'; claude --model '${escPowerShellSingle(m)}'`;
-
-    // 2. Cherry Studio
-    const cherryJson = JSON.stringify(
-      {
-        id: `relay-${pName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "custom"}`,
-        name: pName,
-        type: "openai",
-        apiHost: origin,
-        apiKey: key,
-        models: [
-          {
-            id: m,
-            name: m,
-            group: "default",
-          },
-        ],
-      },
-      null,
-      2,
-    );
-
-    // 3. Cursor
-    const cursorSummary = [
-      `# Cursor 自定义模型配置（${pName}）`,
-      `1. 打开 Cursor Settings → Models → OpenAI API Key`,
-      `2. OpenAI API Key: ${key}`,
-      `3. 开启 "Override OpenAI Base URL (when using key)" 填入:`,
-      `   ${v1Url}`,
-      `4. 关闭不需要/同名的内置模型开关，点击 "+ Add Model" 添加精确模型 ID:`,
-      `   ${m}`,
-      `5. 点击 Verify 确认出现绿色对勾，在聊天窗口切换至该模型即可。`,
-    ].join("\n");
-
-    // 4. Cline / Roo Code
-    const clineBaseUrl = clineProvider === "anthropic" ? origin : v1Url;
-    const clineJson = JSON.stringify(
-      clineProvider === "anthropic"
-        ? {
-            apiProvider: "anthropic",
-            anthropicBaseUrl: origin,
-            apiKey: key,
-            apiModelId: m,
-            enablePromptCaching: true,
-          }
-        : {
-            apiProvider: "openai",
-            openAiBaseUrl: v1Url,
-            openAiApiKey: key,
-            openAiModelId: m,
-            openAiModelInfo: {
-              supportsPromptCache: true,
-              supportsImages: false,
-              contextWindow: 128000,
-              maxTokens: 8192,
-            },
-          },
-      null,
-      2,
-    );
-
-    // 5. Codex CLI
-    const codexToml = [
-      `model_provider = "relay"`,
-      `model = ${JSON.stringify(m)}`,
-      `model_reasoning_effort = "high"`,
-      ``,
-      `[model_providers.relay]`,
-      `name = ${JSON.stringify(pName)}`,
-      `base_url = ${JSON.stringify(v1Url)}`,
-      `wire_api = "responses"`,
-      `env_key = "RELAY_API_KEY"`,
-    ].join("\n");
-    const codexBash = `export RELAY_API_KEY='${escBashSingle(key)}' && codex`;
-    const codexPs = `$env:RELAY_API_KEY='${escPowerShellSingle(key)}'; codex`;
-    const codexProbeCurl = `curl -sS '${escBashSingle(v1Url)}/responses' \\\n  -H 'Authorization: Bearer ${escBashSingle(key)}' \\\n  -H 'Content-Type: application/json' \\\n  -d '${escBashSingle(JSON.stringify({ model: m, input: "Reply OK" }))}'`;
-
-    // 6. OpenClaw / OpenAI SDK
-    const dotEnv = [
-      `# OpenClaw / OpenAI Compatible 通用环境变量`,
-      `OPENAI_BASE_URL=${v1Url}`,
-      `OPENAI_API_KEY=${key}`,
-      `OPENAI_MODEL=${m}`,
-    ].join("\n");
+    const unified = buildAllClientConfigs({
+      origin,
+      v1Url,
+      apiKey: key,
+      model: m,
+      providerName: pName,
+      clineProvider,
+    });
+    const {
+      claudeJson,
+      claudeBash,
+      claudePs,
+      cherryJson,
+      cursorSummary,
+      clineBaseUrl,
+      clineJson,
+      codexToml,
+      codexBash,
+      codexPs,
+      codexProbeCurl,
+      dotEnv,
+    } = unified;
 
     const pySdk = [
       `import time`,
@@ -795,191 +740,249 @@ export function SetupCenterPage() {
   );
 
   return (
-    <div className="space-y-5">
-      {/* Top Hero Banner — 100% Free & Zero-Registration */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-gradient-to-br from-blue-50/85 via-white to-emerald-50/60 p-5 shadow-xs sm:p-6 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/35">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[12px] font-semibold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
-                <Zap className="h-3.5 w-3.5 shrink-0" />
-                永久免费 · 无需注册登录 · 选好模型与通道 10 秒复制即用
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/85 px-2.5 py-1 text-[11.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                零知识本机拼接 · Key 绝不上传
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-                <Terminal className="h-5 w-5" />
-              </span>
-              <h1 className="text-[22px] font-bold tracking-tight text-slate-900 sm:text-[26px] dark:text-white">
-                10 秒客户端配置中心
-              </h1>
-            </div>
-
-            <p className="max-w-3xl text-[13.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-              一站生成 <strong className="font-semibold text-slate-900 dark:text-white">Claude Code、Cherry Studio、Cursor、Cline / Roo Code、Codex CLI、OpenClaw / OpenAI SDK</strong> 的实测可用配置。自动处理末尾{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">/v1</code>{" "}
-              规则与第三方站原始模型名（<code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">rawModelName</code>），支持全网任意第三方中转站与 RelayPrice 自营 API。
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCopyShareLink}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[12.5px] font-semibold transition ${
-                copiedId === "share_link"
-                  ? "border-emerald-500 bg-emerald-600 text-white"
-                  : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              }`}
-              title="复制带当前站点、模型与客户端参数的链接（绝不包含你的 API Key）"
-            >
-              {copiedId === "share_link" ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
-              {copiedId === "share_link" ? "已复制配置链接（不含 Key）" : "复制本页配置链接"}
-            </button>
-
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <Scale className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              去全市场比价
-            </Link>
-
-            <Link
-              href={`/playground?model=${encodeURIComponent(canonicalModel || effectiveModel)}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <FlaskConical className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              免费沙盒实测
-            </Link>
+    <div className="min-w-0 space-y-2 pb-10">
+      {/* Ultra-Compact Top Command Bar (100% aligned with MarketPage `/` ~48px density) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:gap-x-4 sm:gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-x-3 sm:gap-y-1">
+          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
+            10 秒客户端配置中心
+          </h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">零知识本机拼接</span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span>自动适配 <code className="font-mono text-[11px]">/v1</code> 与 <code className="font-mono text-[11px]">rawModelName</code></span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="max-w-full break-all font-mono text-slate-700 sm:truncate dark:text-slate-200">{providerDisplayName}</span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <code className="max-w-full break-all font-mono text-blue-700 dark:text-blue-400">{effectiveModel}</code>
           </div>
         </div>
 
-        {/* Auto Pre-fill Notice from URL Query Params */}
-        {prefillBanner && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/80 px-3.5 py-2.5 text-[12.5px] text-blue-900 dark:border-blue-900/70 dark:bg-blue-950/45 dark:text-blue-200">
-            <div className="flex min-w-0 items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-              <span className="break-all">
-                <strong className="font-semibold">已自动带入上下文：</strong>
-                {prefillBanner}
-              </span>
+        <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:w-auto sm:max-w-full sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+          <ToolsSubNav className="shrink-0" />
+          <button
+            type="button"
+            onClick={handleCopyShareLink}
+            className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors sm:min-h-0 ${
+              copiedId === "share_link"
+                ? "border-emerald-500 bg-emerald-600 text-white"
+                : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            }`}
+            title="复制带当前站点、模型与客户端参数的链接（绝不包含你的 API Key）"
+          >
+            {copiedId === "share_link" ? <Check className="h-3 w-3" /> : <Share2 className="h-3 w-3" />}
+            {copiedId === "share_link" ? "已复制链接" : "复制配置链接"}
+          </button>
+        </div>
+      </div>
+
+      {/* Auto Pre-fill Notice from URL Query Params */}
+      {prefillBanner && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200/80 bg-blue-50/75 px-3 py-1.5 text-[11.5px] text-blue-900 dark:border-blue-900/70 dark:bg-blue-950/40 dark:text-blue-200">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="break-all">
+              <strong className="font-semibold">已带入：</strong>
+              {prefillBanner}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex shrink-0 items-center gap-1 rounded bg-white/90 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:bg-slate-900/80 dark:text-slate-300"
+          >
+            <RotateCcw className="h-3 w-3" />
+            重置
+          </button>
+        </div>
+      )}
+
+      {/* Main Single-Layer Workbench Container (100% aligned with MarketPage) */}
+      <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        {/* Top Control Strip: Provider Mode Segmented Control + 6 Client Tabs + Pitfall Disclosure Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-3 py-2 sm:px-3.5 sm:py-1.5 dark:border-slate-800 dark:bg-slate-950/45">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
+            <div className="grid w-full grid-cols-2 rounded-md bg-slate-200/70 p-0.5 text-[11.5px] sm:inline-flex sm:w-auto dark:bg-slate-800" role="tablist" aria-label="通道来源">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "custom"}
+                onClick={() => setMode("custom")}
+                className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2.5 py-0.5 font-semibold transition-all sm:min-h-0 ${
+                  mode === "custom"
+                    ? "bg-white text-blue-700 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                <Globe className="h-3 w-3 shrink-0" />
+                <span>任意第三方站</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "onekey"}
+                onClick={() => setMode("onekey")}
+                className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2.5 py-0.5 font-semibold transition-all sm:min-h-0 ${
+                  mode === "onekey"
+                    ? "bg-white text-emerald-700 shadow-2xs dark:bg-slate-700 dark:text-emerald-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span>自营 agentied.top</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/90 px-2.5 py-1 text-[11.5px] font-medium text-slate-600 hover:text-slate-900 dark:bg-slate-900/80 dark:text-slate-300"
-            >
-              <RotateCcw className="h-3 w-3" />
-              清空重置
-            </button>
+
+            <span className="hidden lg:inline text-slate-200 dark:text-slate-700">|</span>
+
+            <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 md:mx-0 md:w-auto md:gap-1 md:px-0 md:pb-0" role="tablist" aria-label="选择客户端">
+              {CLIENT_TABS.map((tab) => {
+                const active = clientTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setClientTab(tab.id)}
+                    title={`${tab.label}（${tab.sub} · ${tab.protoTag}）`}
+                    className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors md:min-h-0 ${
+                      active
+                        ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
+                        : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className={`hidden xl:inline text-[9.5px] font-normal ${active ? "text-blue-100" : "text-slate-400"}`}>
+                      {tab.protoTag}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowPitfalls((v) => !v)}
+            aria-expanded={showPitfalls}
+            className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors sm:min-h-0 sm:px-2 ${
+              showPitfalls || aliasMismatch
+                ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <AlertTriangle className="h-3 w-3" />
+            <span>防坑自检 (4)</span>
+            {showPitfalls ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        </div>
+
+        {/* L1 Progressive Disclosure: Pitfalls Drawer (hidden by default to keep fold clean) */}
+        {showPitfalls && (
+          <div className="grid grid-cols-1 gap-2 border-b border-slate-100 bg-amber-50/35 p-3 md:grid-cols-2 lg:grid-cols-4 dark:border-slate-800 dark:bg-amber-950/15">
+            {PITFALL_CHECKLIST.map((item) => (
+              <div
+                key={item.num}
+                className="rounded-lg border border-slate-200/80 bg-white p-2.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  <span className="mr-1 text-blue-600">{item.num}</span>
+                  {item.title}
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{item.desc}</p>
+              </div>
+            ))}
           </div>
         )}
-      </section>
 
-      {/* Step 1: Equal-Weight Provider Mode Switcher + Config Form */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-[12px] font-bold text-white">
-              1
-            </span>
-            <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">
-              选择通道模式并确认 Base URL 与原始模型名
-            </h2>
-          </div>
-          <span className="text-[12px] text-slate-500 dark:text-slate-400">
-            第三方中转站与官方试运行通道权重对等，随时切换
-          </span>
-        </div>
-
-        {/* 2 Equal-Weight Mode Selector Cards */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => setMode("custom")}
-            className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
-              mode === "custom"
-                ? "border-blue-500 bg-blue-50/70 ring-1 ring-blue-500/30 dark:border-blue-500 dark:bg-blue-950/35"
-                : "border-slate-200 bg-slate-50/60 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/40"
-            }`}
-          >
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-900 dark:text-white">
-                <Globe className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                模式 A：使用任意第三方中转站
-              </span>
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800 dark:bg-blue-950/80 dark:text-blue-300">
-                自定义 Base URL &amp; 原始模型名
-              </span>
-            </div>
-            <p className="text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-400">
-              适配全网任意 New API / One API / OpenRouter 等第三方站点。填入对方域名、原始调用名与本地 Key，10 秒复制即走，零绑定。
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMode("onekey")}
-            className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
-              mode === "onekey"
-                ? "border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/30 dark:border-emerald-500 dark:bg-emerald-950/35"
-                : "border-slate-200 bg-slate-50/60 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/40"
-            }`}
-          >
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-900 dark:text-white">
-                <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                模式 B：官方试运行通道（agentied.top）
-              </span>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
-                仅保留已跑通线路
-              </span>
-            </div>
-            <p className="text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-400">
-              DeepSeek 按量 · 人民币 1:1 透明计费，价格以公开报价档案为准；完整多档位自营体系尚未达到验收，暂不对外包装。
-            </p>
-          </button>
-        </div>
-
-        {/* Mode A: Arbitrary Third-Party Station Form */}
+        {/* 5:7 Zero-Scroll Split Workbench (Left: Parameters, Right: Live Copyable Configs) */}
+        <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-slate-800">
+          {/* LEFT PANE (5 cols): Provider & Parameters */}
+          <div className="min-w-0 p-3 sm:p-3.5 lg:col-span-5">
         {mode === "custom" ? (
-          <div className="mt-4 space-y-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/40">
-            {vault.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200/70 pb-3 dark:border-slate-800">
-                <span className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
-                  从本机 Vault 快捷带入：
-                </span>
-                {vault.slice(0, 8).map((v) => (
-                  <button
-                    key={v.domain}
-                    type="button"
-                    onClick={() => {
-                      setCustomBaseUrl(v.baseUrl || `https://${v.domain}`);
-                      setStationName(v.name || v.domain);
-                      const firstKey = v.keys?.[0]?.apiKey || v.apiKey || "";
-                      if (firstKey) setApiKey(firstKey);
-                      if (v.model) {
-                        setRawModelName(v.model);
-                        setCanonicalModel("");
-                      }
-                    }}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                  >
-                    {v.name || v.domain}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="space-y-3">
+            {vault.length > 0 && (() => {
+              const curNormOrigin = urlInfo.origin.replace(/\/+$/, "").toLowerCase();
+              const matchedVault = vault.find(
+                (v) => (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase() === curNormOrigin,
+              );
+              const multiKeys = (matchedVault?.keys ?? []).filter((k) => k.apiKey?.trim());
+              return (
+                <div className="space-y-2 border-b border-slate-200/70 pb-3 dark:border-slate-800">
+                  <div className="space-y-1.5 sm:space-y-0">
+                    <span className="block text-[11.5px] font-medium text-slate-500 sm:hidden dark:text-slate-400">
+                      从加密站点库带入：
+                    </span>
+                    <div className="rp-no-scrollbar -mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+                      <span className="hidden text-[11.5px] font-medium text-slate-500 sm:inline dark:text-slate-400">
+                        从加密站点库带入：
+                      </span>
+                      {vault.slice(0, 8).map((v) => {
+                        const vOrig = (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase();
+                        const isSel = vOrig === curNormOrigin;
+                        return (
+                          <button
+                            key={v.domain}
+                            type="button"
+                            onClick={() => {
+                              setCustomBaseUrl(v.baseUrl || `https://${v.domain}`);
+                              setStationName(v.name || v.domain);
+                              const firstKey = v.keys?.[0]?.apiKey || v.apiKey || "";
+                              setApiKey(firstKey);
+                              if (v.model) {
+                                setRawModelName(v.model);
+                                setCanonicalModel("");
+                              }
+                            }}
+                            className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition sm:min-h-0 ${
+                              isSel
+                                ? "border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            }`}
+                          >
+                            {v.name || v.domain}
+                            {(v.keys?.length ?? 0) > 1 ? ` (${v.keys!.length} Key)` : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {multiKeys.length > 1 && (
+                    <div className="rp-no-scrollbar -mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 sm:pl-1">
+                      <span className="shrink-0 text-[11px] font-medium text-slate-400">选择该站 Key：</span>
+                      {multiKeys.map((k) => {
+                        const activeK = apiKey.trim() === k.apiKey.trim();
+                        return (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => {
+                              setApiKey(k.apiKey);
+                              if (k.model) {
+                                setRawModelName(k.model);
+                                setCanonicalModel("");
+                              }
+                            }}
+                            className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition sm:min-h-0 ${
+                              activeK
+                                ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            }`}
+                          >
+                            {k.label || k.groupName || "默认 Key"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5">
               <div className="min-w-0">
-                <label className="mb-1 flex items-center justify-between gap-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+                <label className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                   <span>中转站 Base URL</span>
                   <span className="font-mono text-[11px] font-normal text-slate-400">
                     带不带 /v1 都会自动适配
@@ -990,21 +993,21 @@ export function SetupCenterPage() {
                   value={customBaseUrl}
                   onChange={(e) => setCustomBaseUrl(e.target.value)}
                   placeholder="例如：https://api.example.com（或粘贴带 /v1 的地址）"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[12.5px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[16px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 sm:text-[12.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  <span className="truncate">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="max-w-full break-all sm:truncate">
                     Anthropic 根路径：<strong className="text-slate-700 dark:text-slate-200">{urlInfo.origin}</strong>
                   </span>
-                  <span className="text-slate-300 dark:text-slate-700">|</span>
-                  <span className="truncate">
+                  <span className="hidden text-slate-300 sm:inline dark:text-slate-700">|</span>
+                  <span className="max-w-full break-all sm:truncate">
                     OpenAI 路径：<strong className="text-slate-700 dark:text-slate-200">{urlInfo.v1Url}</strong>
                   </span>
                 </div>
               </div>
 
               <div className="min-w-0">
-                <label className="mb-1 flex items-center justify-between gap-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+                <label className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                   <span>原始模型调用名（rawModelName）</span>
                   {canonicalModel && (
                     <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
@@ -1017,7 +1020,7 @@ export function SetupCenterPage() {
                   value={rawModelName}
                   onChange={(e) => setRawModelName(e.target.value)}
                   placeholder="例如：deepseek-v3.2 或 deepseek-ai/DeepSeek-V3.2"
-                  className={`w-full rounded-xl border bg-white px-3 py-2 font-mono text-[12.5px] text-slate-900 outline-none focus:ring-2 dark:bg-slate-900 dark:text-white ${
+                  className={`w-full rounded-xl border bg-white px-3 py-2 font-mono text-[16px] text-slate-900 outline-none focus:ring-2 sm:text-[12.5px] dark:bg-slate-900 dark:text-white ${
                     aliasMismatch
                       ? "border-amber-400 focus:border-amber-500 focus:ring-amber-500/20 dark:border-amber-600"
                       : "border-slate-200 focus:border-blue-500 focus:ring-blue-500/15 dark:border-slate-700"
@@ -1062,12 +1065,12 @@ export function SetupCenterPage() {
                     placeholder="sk-...（可留空，先用占位符生成模板）"
                     autoComplete="off"
                     spellCheck={false}
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-10 pl-3 font-mono text-[12.5px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-10 pl-3 font-mono text-[16px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 sm:text-[12.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                   <button
                     type="button"
                     onClick={() => setShowKey((s) => !s)}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 sm:right-2.5 sm:p-1 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
                   >
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1076,7 +1079,7 @@ export function SetupCenterPage() {
               </div>
 
               <div className="min-w-0">
-                <label className="mb-1 flex items-center justify-between gap-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+                <label className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                   <span>站点备注名称（选填）</span>
                   <span className="text-[11px] font-normal text-slate-400">用于 TOML / Cherry 模板标识</span>
                 </label>
@@ -1085,39 +1088,46 @@ export function SetupCenterPage() {
                   value={stationName}
                   onChange={(e) => setStationName(e.target.value)}
                   placeholder="例如：XX 中转站"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[16px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 sm:text-[12.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
             </div>
 
             {/* Popular Model Presets */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[11.5px] font-semibold text-slate-500 dark:text-slate-400">常用模型快选：</span>
-              {MODEL_PRESETS.map((mp) => {
-                const active = rawModelName.trim() === mp.id;
-                return (
-                  <button
-                    key={mp.id}
-                    type="button"
-                    onClick={() => {
-                      setRawModelName(mp.id);
-                      setCanonicalModel(mp.id);
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11.5px] transition ${
-                      active
-                        ? "border-blue-500 bg-blue-600 font-semibold text-white"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    }`}
-                  >
-                    {mp.label}
-                  </button>
-                );
-              })}
+            <div className="space-y-1.5 pt-1 sm:space-y-0">
+              <span className="block text-[11.5px] font-semibold text-slate-500 sm:hidden dark:text-slate-400">
+                常用模型快选：
+              </span>
+              <div className="rp-no-scrollbar -mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+                <span className="hidden text-[11.5px] font-semibold text-slate-500 sm:inline dark:text-slate-400">
+                  常用模型快选：
+                </span>
+                {MODEL_PRESETS.map((mp) => {
+                  const active = rawModelName.trim() === mp.id;
+                  return (
+                    <button
+                      key={mp.id}
+                      type="button"
+                      onClick={() => {
+                        setRawModelName(mp.id);
+                        setCanonicalModel(mp.id);
+                      }}
+                      className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 font-mono text-[11.5px] transition sm:min-h-0 ${
+                        active
+                          ? "border-blue-500 bg-blue-600 font-semibold text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      }`}
+                    >
+                      {mp.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         ) : (
           /* Mode B: 官方试运行通道（仅 agentied.top） */
-          <div className="mt-4 space-y-4 rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+          <div className="mt-2 space-y-3 rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-3 sm:mt-4 sm:space-y-4 sm:p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-emerald-900 dark:text-emerald-200">
                 <Server className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -1150,7 +1160,7 @@ export function SetupCenterPage() {
             </div>
 
             {/* Model + Local Key inputs for official trial channel */}
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5">
               <div className="min-w-0">
                 <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                   目标模型 ID（Agentied 标准调用名）
@@ -1163,14 +1173,14 @@ export function SetupCenterPage() {
                     setCanonicalModel(e.target.value);
                   }}
                   placeholder="deepseek-v4.1-flash"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[16px] text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 sm:text-[12.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
                 {looksNamespacedAlias && (
                   <p className="mt-1.5 text-[11.5px] text-amber-700 dark:text-amber-300">
                     检测到第三方厂商前缀（/ 或 :）；Agentied 标准模型名无需前缀，可直接点下方快选芯片切换。
                   </p>
                 )}
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="rp-no-scrollbar -mx-1 mt-2 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                   {MODEL_PRESETS.map((mp) => {
                     const active = rawModelName.trim() === mp.id;
                     return (
@@ -1181,7 +1191,7 @@ export function SetupCenterPage() {
                           setRawModelName(mp.id);
                           setCanonicalModel(mp.id);
                         }}
-                        className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] transition ${
+                        className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-0.5 font-mono text-[11px] transition sm:min-h-0 sm:px-2 ${
                           active
                             ? "border-emerald-600 bg-emerald-600 font-semibold text-white"
                             : "border-slate-200 bg-white text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
@@ -1213,18 +1223,18 @@ export function SetupCenterPage() {
                     placeholder="sk-...（可留空，先复制模板再替换）"
                     autoComplete="off"
                     spellCheck={false}
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-10 pl-3 font-mono text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-10 pl-3 font-mono text-[16px] text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 sm:text-[12.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                   <button
                     type="button"
                     onClick={() => setShowKey((s) => !s)}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 sm:right-2.5 sm:p-1 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
                   >
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-                <p className="mt-1.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="mt-1.5 break-all font-mono text-[11px] text-slate-500 dark:text-slate-400">
                   Anthropic 根路径：{urlInfo.origin} · OpenAI /v1：{urlInfo.v1Url}
                 </p>
               </div>
@@ -1235,7 +1245,7 @@ export function SetupCenterPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href="/api"
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-emerald-700"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-emerald-700 sm:min-h-0"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   查看官方试运行通道说明
@@ -1244,14 +1254,14 @@ export function SetupCenterPage() {
                   href={activeOneKeyOutboundUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-emerald-800 transition hover:bg-emerald-50 sm:min-h-0 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
                 >
                   前往 Agentied API 获取 Key
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
                 <Link
                   href={`/playground?model=${encodeURIComponent(effectiveModel)}`}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <FlaskConical className="h-3.5 w-3.5 text-indigo-500" />
                   先去免费沙盒实测
@@ -1260,7 +1270,7 @@ export function SetupCenterPage() {
 
               <Link
                 href="/"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-800 transition hover:border-blue-500 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-800 transition hover:border-blue-500 hover:text-blue-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 <Scale className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                 去全市场比价（第三方同尺排名）
@@ -1269,72 +1279,12 @@ export function SetupCenterPage() {
             </div>
           </div>
         )}
-      </section>
-
-      {/* Step 2: 6 Client Tabs + Copyable Snippets */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-[12px] font-bold text-white">
-              2
-            </span>
-            <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">
-              选择客户端，10 秒一键复制实战配置
-            </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-            <span>当前目标：</span>
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-              {providerDisplayName}
-            </code>
-            <span>·</span>
-            <code className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              {effectiveModel}
-            </code>
-          </div>
-        </div>
 
-        {/* 6 Responsive Client Tabs */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {CLIENT_TABS.map((tab) => {
-            const active = clientTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setClientTab(tab.id)}
-                className={`flex min-w-0 flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                  active
-                    ? "border-blue-600 bg-blue-600 text-white shadow-xs"
-                    : "border-slate-200 bg-slate-50/80 text-slate-700 hover:border-blue-300 hover:bg-white dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-200 dark:hover:border-slate-700"
-                }`}
-              >
-                <div className="flex w-full items-center justify-between gap-1">
-                  <span className="truncate text-[13px] font-bold">{tab.label}</span>
-                  <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      active
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                    }`}
-                  >
-                    {tab.protoTag}
-                  </span>
-                </div>
-                <span
-                  className={`w-full truncate font-mono text-[10.5px] ${
-                    active ? "text-blue-100" : "text-slate-400 dark:text-slate-500"
-                  }`}
-                >
-                  {tab.sub}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
+          {/* RIGHT PANE (7 cols): Live Copyable Snippets for Active Client */}
+          <div className="min-w-0 bg-slate-50/35 p-3 sm:p-3.5 lg:col-span-7 dark:bg-slate-950/30">
         {/* Dynamic Warnings (Placeholder URL / Protocol Mismatch) */}
-        <div className="mt-4 space-y-2.5">
+        <div className="space-y-2.5">
           {mode === "custom" && urlInfo.isPlaceholder && (
             <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[12px] text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-500" />
@@ -1404,8 +1354,8 @@ export function SetupCenterPage() {
                   <li>
                     <strong>末尾不要加 <code className="font-mono">/v1</code>：</strong>
                     Anthropic SDK 会自动拼接 <code className="font-mono">/v1/messages</code>。应填{" "}
-                    <code className="rounded bg-amber-100 px-1 font-mono dark:bg-amber-900/60">{urlInfo.origin}</code>
-                    ，若误填为 <code className="font-mono line-through">{urlInfo.v1Url}</code> 会变成{" "}
+                    <code className="break-all rounded bg-amber-100 px-1 font-mono dark:bg-amber-900/60">{urlInfo.origin}</code>
+                    ，若误填为 <code className="break-all font-mono line-through">{urlInfo.v1Url}</code> 会变成{" "}
                     <code className="font-mono">/v1/v1/messages</code> 导致 404。
                   </li>
                   <li>
@@ -1478,10 +1428,10 @@ export function SetupCenterPage() {
                   <li>
                     粘贴上方 <strong>API 地址</strong> 与 <strong>API 密钥</strong>：紧盯输入框下方灰色的<strong>预览请求地址</strong>——若预览已自动拼出{" "}
                     <code className="font-mono">/v1/chat/completions</code>，则不要手写 <code className="font-mono">/v1</code>；若对方路径特殊需禁止自动补全，在末尾加{" "}
-                    <code className="font-mono">#</code>（如 <code className="font-mono">{urlInfo.v1Url}#</code>）。
+                    <code className="font-mono">#</code>（如 <code className="break-all font-mono">{urlInfo.v1Url}#</code>）。
                   </li>
                   <li>
-                    点击「管理 / 添加」录入精确模型 ID <code className="font-mono font-semibold">{effectiveModel}</code>，点「检查」显示绿色对勾即完成。
+                    点击「管理 / 添加」录入精确模型 ID <code className="break-all font-mono font-semibold">{effectiveModel}</code>，点「检查」显示绿色对勾即完成。
                   </li>
                 </ol>
               </div>
@@ -1603,15 +1553,15 @@ export function SetupCenterPage() {
           {/* TAB 4: Cline / Roo Code */}
           {clientTab === "cline_roo" && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 sm:px-3.5 dark:border-slate-800 dark:bg-slate-950/50">
                 <span className="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
                   选择 Cline / Roo Code 中的 API Provider：
                 </span>
-                <div className="inline-flex rounded-lg bg-slate-200/80 p-0.5 dark:bg-slate-800">
+                <div className="grid w-full grid-cols-1 gap-1 rounded-lg bg-slate-200/80 p-0.5 sm:inline-flex sm:w-auto sm:gap-0 dark:bg-slate-800">
                   <button
                     type="button"
                     onClick={() => setClineProvider("openai")}
-                    className={`rounded-md px-3 py-1 text-[12px] font-semibold transition ${
+                    className={`min-h-[34px] rounded-md px-3 py-1 text-[12px] font-semibold transition sm:min-h-0 ${
                       clineProvider === "openai"
                         ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
@@ -1622,7 +1572,7 @@ export function SetupCenterPage() {
                   <button
                     type="button"
                     onClick={() => setClineProvider("anthropic")}
-                    className={`rounded-md px-3 py-1 text-[12px] font-semibold transition ${
+                    className={`min-h-[34px] rounded-md px-3 py-1 text-[12px] font-semibold transition sm:min-h-0 ${
                       clineProvider === "anthropic"
                         ? "bg-white text-emerald-700 shadow-xs dark:bg-slate-900 dark:text-emerald-300"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
@@ -1681,7 +1631,7 @@ export function SetupCenterPage() {
                 <ul className="list-disc space-y-1.5 pl-5 text-[12px] leading-relaxed">
                   <li>
                     <strong>Anthropic 模式：</strong>直接勾选 <code className="font-mono">Use custom base URL</code>（填{" "}
-                    <code className="font-mono">{urlInfo.origin}</code>）并确认开启{" "}
+                    <code className="break-all font-mono">{urlInfo.origin}</code>）并确认开启{" "}
                     <code className="font-mono">Enable Prompt Caching</code>，Claude 系列长代码库任务成本可省 60–85%。
                   </li>
                   <li>
@@ -1796,11 +1746,11 @@ export function SetupCenterPage() {
                   <span className="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
                     Node.js / TypeScript 验真片段：
                   </span>
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+                  <div className="grid w-full grid-cols-2 rounded-lg bg-slate-100 p-0.5 sm:inline-flex sm:w-auto dark:bg-slate-800">
                     <button
                       type="button"
                       onClick={() => setNodeSnippetMode("fetch")}
-                      className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                      className={`min-h-[34px] rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition sm:min-h-0 ${
                         nodeSnippetMode === "fetch"
                           ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
                           : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
@@ -1811,7 +1761,7 @@ export function SetupCenterPage() {
                     <button
                       type="button"
                       onClick={() => setNodeSnippetMode("sdk")}
-                      className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                      className={`min-h-[34px] rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition sm:min-h-0 ${
                         nodeSnippetMode === "sdk"
                           ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
                           : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
@@ -1836,122 +1786,16 @@ export function SetupCenterPage() {
                 />
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/75 px-4 py-3 text-[12px] text-slate-600 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/75 px-3.5 py-3 text-[12px] text-slate-600 sm:px-4 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300">
                 <strong className="text-slate-900 dark:text-white">OpenClaw 接入小贴士：</strong>
                 在 OpenClaw 自定义 OpenAI Compatible Provider 中，将 <code className="font-mono">baseUrl</code> 设为{" "}
-                <code className="font-mono font-semibold text-blue-700 dark:text-blue-300">{urlInfo.v1Url}</code>、模型 ID 填{" "}
-                <code className="font-mono font-semibold text-blue-700 dark:text-blue-300">{effectiveModel}</code>；建议首跑时留意脚本输出的{" "}
+                <code className="break-all font-mono font-semibold text-blue-700 dark:text-blue-300">{urlInfo.v1Url}</code>、模型 ID 填{" "}
+                <code className="break-all font-mono font-semibold text-blue-700 dark:text-blue-300">{effectiveModel}</code>；建议首跑时留意脚本输出的{" "}
                 <code className="font-mono">Returned Model</code>，核对是否存在暗中降级或模型替换。
               </div>
             </div>
           )}
         </div>
-      </section>
-
-      {/* Step 3: Protocol & Alias Pitfall Checklist (Opus Blind Spots #1, #2, #5) */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500 text-[12px] font-bold text-white">
-              !
-            </span>
-            <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">
-              协议与别名防坑自检清单（90% 的 404 / 403 / 暗涨都在这 4 条）
-            </h2>
-          </div>
-          <Link
-            href="/governance"
-            className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400"
-          >
-            查看平台独立评测准则 →
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {PITFALL_CHECKLIST.map((item) => {
-            const badgeCls =
-              item.tone === "amber"
-                ? "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
-                : item.tone === "blue"
-                  ? "bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300"
-                  : item.tone === "indigo"
-                    ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300"
-                    : "bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300";
-
-            return (
-              <div
-                key={item.num}
-                className="min-w-0 rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/45"
-              >
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[13.5px] font-bold text-slate-900 dark:text-white">
-                    <span className="mr-1.5 text-blue-600 dark:text-blue-400">{item.num}</span>
-                    {item.title}
-                  </h3>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${badgeCls}`}>
-                    {item.tag}
-                  </span>
-                </div>
-                <p className="text-[12px] leading-relaxed text-slate-600 dark:text-slate-400">{item.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Equal-Weight Bottom Dual-Exit Strip */}
-      <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="space-y-1">
-            <div className="text-[14px] font-bold text-slate-900 dark:text-white">
-              想对比全网更多第三方低价站？
-            </div>
-            <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
-              所有实时价格、起充门槛、原始模型名与协议支持度对未注册用户永久免费开放，选好任意站点零阻拦直接配置。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
-            >
-              <Scale className="h-3.5 w-3.5" />
-              去全市场比价
-            </Link>
-            <Link
-              href={`/playground?model=${encodeURIComponent(canonicalModel || effectiveModel)}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <FlaskConical className="h-3.5 w-3.5 text-indigo-500" />
-              去免注册沙盒并排测速
-            </Link>
-          </div>
-        </div>
-
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/40 p-4 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/20">
-          <div className="space-y-1">
-            <div className="text-[14px] font-bold text-slate-900 dark:text-white">
-              不想逐站注册、各充 ¥10 反复换 Key？
-            </div>
-            <p className="text-[12.5px] text-slate-600 dark:text-slate-400">
-              官方试运行通道仅保留已跑通的 agentied.top（DeepSeek 1:1 人民币按量）；与第三方同标尺排序，价格公开可查。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/api"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-emerald-700"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              了解官方试运行通道
-            </Link>
-            <Link
-              href="/business"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
-            >
-              企业采购：统一账单与开票
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
           </div>
         </div>
       </section>

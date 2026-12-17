@@ -15,12 +15,21 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-size: 14px;
     line-height: 1.6;
     letter-spacing: 0;
     font-feature-settings: "tnum" 1, "cv02" 1, "cv03" 1;
     overflow-x: clip;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
   }
 
   /* Keep Chinese headings crisp without synthetic heavy stroke clogging on Windows */
@@ -66,4 +75,10 @@
 .rp-no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Safe-area bottom helper for notched mobile viewports */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

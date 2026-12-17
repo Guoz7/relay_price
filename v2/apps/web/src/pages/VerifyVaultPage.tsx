@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link, useSearch } from "wouter";
+import { Link } from "wouter";
 import {
   Activity,
   BarChart3,
+  BellRing,
+  CalendarCheck,
   Camera,
   Check,
   CheckCircle2,
@@ -27,6 +29,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Terminal,
   Trash2,
   Unlink,
   Upload,
@@ -49,6 +52,7 @@ import {
 } from "../lib/api";
 import {
   appStore,
+  getLocalDateStr,
   resolveManagedSitePassword,
   type SiteLoginMethod,
   type SiteUsageStatus,
@@ -58,9 +62,9 @@ import {
 } from "../lib/store";
 import { VaultAlertsPanel } from "../components/VaultAlertsPanel";
 import { VaultExportHelper } from "../components/VaultExportHelper";
-import { VerifyReportsHub } from "../components/VerifyReportsHub";
+import { ToolsSubNav } from "../components/ToolsSubNav";
+import { buildClaudeCodeQuickEnv, buildOpenAiQuickEnv } from "../lib/clientConfigTemplates";
 import { downloadCsvFile } from "../lib/csv";
-import { useLocalVerifyReports } from "../lib/verifyReports";
 
 type PresetId = "recommend" | "free" | "claude" | "scale";
 
@@ -180,19 +184,6 @@ function mergeRadarWebhook(
 const FREE_STATION_L0_PRESETS = ["glm-5.3", "deepseek-v4.1-flash", "kimi-k3", "glm-5.3-flash"] as const;
 
 export function VerifyVaultPage() {
-  const search = useSearch();
-  const initialTab = useMemo<"vault" | "reports">(() => {
-    const t = new URLSearchParams(search).get("tab");
-    return t === "reports" || t === "commons" ? "reports" : "vault";
-  }, [search]);
-  const [activeTab, setActiveTab] = useState<"vault" | "reports">(initialTab);
-  useEffect(() => {
-    const t = new URLSearchParams(search).get("tab");
-    if (t === "reports" || t === "commons") setActiveTab("reports");
-    else if (t === "vault") setActiveTab("vault");
-  }, [search]);
-  const localReports = useLocalVerifyReports();
-
   const initialRadarTicket = useMemo(() => parseInitialRadarTicket(), []);
   const [radarTicket] = useState<string>(initialRadarTicket);
   const [radarWebhook, setRadarWebhook] = useState<WelfareWebhookStatus | null>(null);
@@ -216,8 +207,19 @@ export function VerifyVaultPage() {
   );
   const [unifiedExpanded, setUnifiedExpanded] = useState<boolean>(() => hasUnifiedConfig);
   const [manualFormOpen, setManualFormOpen] = useState<boolean>(() => Boolean(initialRadarTicket));
+  const [radarPreviewOpen, setRadarPreviewOpen] = useState<boolean>(false);
+  const [monitorLogOpen, setMonitorLogOpen] = useState<boolean>(() => vault.length === 0);
+  const prevVaultLenRef = useRef<number>(vault.length);
+  const [showSpeedChart, setShowSpeedChart] = useState<boolean>(false);
   const [showEditSecret, setShowEditSecret] = useState<boolean>(false);
   const preset = PRESETS.find((p) => p.id === presetId) ?? PRESETS[0]!;
+
+  useEffect(() => {
+    if (prevVaultLenRef.current === 0 && vault.length > 0) {
+      setMonitorLogOpen(false);
+    }
+    prevVaultLenRef.current = vault.length;
+  }, [vault.length]);
 
   // Live recommended top-4 stations for selected preset (requires login; gated to avoid unauthenticated 401)
   const { data: presetLb, isLoading: presetLoading } = useQuery({
@@ -858,6 +860,103 @@ export function VerifyVaultPage() {
     [vault],
   );
 
+  // Daily Check-in Queue tracking (sites explicitly tracked or tagged "免费试" unless explicitly disabled)
+  const todayStr = getLocalDateStr();
+  const isCheckinTracked = (v: VaultEntry) =>
+    v.checkinSupported === true || (v.checkinSupported !== false && v.tag === "免费试");
+  const checkinTrackedSites = useMemo(
+    () => vault.filter((v) => v.checkinSupported === true || (v.checkinSupported !== false && v.tag === "免费试")),
+    [vault],
+  );
+  const pendingCheckinSites = useMemo(
+    () => checkinTrackedSites.filter((v) => v.lastCheckinDate !== todayStr),
+    [checkinTrackedSites, todayStr],
+  );
+  const checkedInSites = useMemo(
+    () => checkinTrackedSites.filter((v) => v.lastCheckinDate === todayStr),
+    [checkinTrackedSites, todayStr],
+  );
+
+  const handleBatchCheckin = () => {
+    if (pendingCheckinSites.length === 0) return;
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    if (isMobile) {
+      const next = pendingCheckinSites[0]!;
+      const stName = detailByDomain.get(next.domain)?.station?.name || next.name;
+      appStore.openMiniBrowser(next.domain, stName);
+      showToast(`已打开待签到站 ${stName}，签到后点「✓ 今日已签」即可打卡`);
+      return;
+    }
+    const batch = pendingCheckinSites.slice(0, 4).map((v) => ({
+      domain: v.domain,
+      name: detailByDomain.get(v.domain)?.station?.name || v.name,
+    }));
+    appStore.openMultiWorkspace(
+      batch,
+      batch.length >= 3 ? "grid4" : batch.length === 2 ? "split2" : "single",
+    );
+    showToast(`已打开 ${batch.length} 个待签到站同屏签到，签完点「✓ 标已签」即可打卡`);
+  };
+
+  // Precomputed healthy Keys across vault for instant dead-key fallback routing
+  const healthyFallbackKeys = useMemo(() => {
+    const out: Array<{
+      domain: string;
+      siteName: string;
+      baseUrl: string;
+      keyId: string;
+      model: string;
+      protocol: "openai" | "anthropic";
+      elapsedMs: number;
+    }> = [];
+    for (const v of vault) {
+      const siteName = detailByDomain.get(v.domain)?.station?.name || v.name;
+      const base = v.baseUrl || `https://${v.domain}`;
+      const ks = v.keys && v.keys.length > 0 ? v.keys : [];
+      for (const k of ks) {
+        if (k.apiKey.trim() && k.lastTest?.ok) {
+          out.push({
+            domain: v.domain,
+            siteName,
+            baseUrl: base,
+            keyId: k.id,
+            model: k.model || v.model || "claude-sonnet-5-5",
+            protocol: k.protocol || v.protocol || "openai",
+            elapsedMs: k.lastTest.elapsedMs || 9999,
+          });
+        }
+      }
+      if (ks.length === 0 && v.apiKey.trim() && v.lastTest?.ok) {
+        out.push({
+          domain: v.domain,
+          siteName,
+          baseUrl: base,
+          keyId: "k-primary",
+          model: v.model || "claude-sonnet-5-5",
+          protocol: v.protocol || "openai",
+          elapsedMs: v.lastTest.elapsedMs || 9999,
+        });
+      }
+    }
+    return out.sort((a, b) => a.elapsedMs - b.elapsedMs);
+  }, [vault, detailByDomain]);
+
+  const buildFallbackSetupHref = (fb: {
+    domain: string;
+    siteName: string;
+    baseUrl: string;
+    model: string;
+    protocol: "openai" | "anthropic";
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set("mode", fb.domain.includes("agentied.top") ? "onekey" : "custom");
+    qs.set("baseUrl", fb.baseUrl);
+    qs.set("name", fb.siteName);
+    if (fb.model) qs.set("model", fb.model);
+    if (fb.protocol) qs.set("protocol", fb.protocol);
+    return `/setup?${qs.toString()}`;
+  };
+
   // Visual Console KPI & Latency Chart metrics
   const consoleMetrics = useMemo(() => {
     const usingCnt = vault.filter((v) => (v.status ?? (v.apiKey ? "using" : "registered")) === "using").length;
@@ -1005,89 +1104,142 @@ export function VerifyVaultPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Page Header + Companion Extension Pill + Cloud Login Sync Banner */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[24px] font-semibold leading-[1.35] text-slate-900 sm:text-[26px] dark:text-white">
-            多窗实战舱 · 我的中转站点、账号与 Key
-          </h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-slate-500 dark:text-slate-400">
-            一键 4 窗并排注册测速；登录后可跨设备端到端加密管理自己用过的所有中转站点、登录账号与多把 API Key，并支持一键实机截图加 Logo 分享。
-          </p>
+    <div className="min-w-0 space-y-2 pb-10">
+      {/* Ultra-Compact Top Command Bar (mirrors MarketPage `/` header density) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:gap-x-4 sm:gap-y-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-x-3">
+            <h1 className="text-[20px] font-semibold leading-tight text-slate-900 sm:whitespace-nowrap sm:text-[22px] dark:text-white">
+              密码本 & Key 资产舱
+            </h1>
+            <span className="text-[11.5px] leading-tight text-slate-500 dark:text-slate-400">
+              零知识加密托管各站账号、派生强密码、多把 Key 与每日签到
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{vault.length} 站</span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{totalKeyCount} Key</span>
+            {vault.length > 0 && (
+              <>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  {consoleMetrics.usingCnt} 主力
+                </span>
+              </>
+            )}
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            {authUser && authUnlocked ? (
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <Cloud className="h-3 w-3 shrink-0" />
+                <span>
+                  {syncStatus === "syncing"
+                    ? "云端同步中…"
+                    : `AES-256 已同步 v${authUser.vaultVersion} (${formatRelativeTime(authUser.updatedAt)})`}
+                </span>
+                <button
+                  type="button"
+                  disabled={syncStatus === "syncing"}
+                  onClick={() => void appStore.syncCloudVaultNow()}
+                  className="ml-0.5 font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
+                >
+                  同步
+                </button>
+              </span>
+            ) : authUser && !authUnlocked ? (
+              <button
+                type="button"
+                onClick={() => appStore.setAuthModalOpen(true)}
+                className="inline-flex items-center gap-1 font-medium text-amber-700 hover:underline dark:text-amber-300"
+              >
+                <Lock className="h-3 w-3" />
+                <span>{authUser.username} 待解锁云端密钥</span>
+              </button>
+            ) : (
+              <span>仅本地存储 · 登录后 AES-256 跨端同步</span>
+            )}
+          </div>
         </div>
-        <div className="flex flex-col items-end gap-2 shrink-0">
+
+        <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:w-auto sm:max-w-full sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+          <ToolsSubNav className="shrink-0" />
+          <Link
+            href="/free"
+            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50/85 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:min-h-0 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+          >
+            + 去公益专区领免费站
+          </Link>
+          <Link
+            href="/free?tab=invoke"
+            title="把 Vault 里全部可用 Key 聚合成一个多站自动容灾调用池，免配置直接在站内直调"
+            className={
+              totalKeyCount > 0
+                ? "inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11.5px] font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700 sm:min-h-0 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                : "inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50/85 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 sm:min-h-0 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+            }
+          >
+            {totalKeyCount > 0 ? `⚡ 多站聚合直调 (${totalKeyCount} Key)` : "⚡ 站内聚合直调"}
+          </Link>
           <button
             type="button"
             onClick={() => appStore.setExtInstallModalOpen(true)}
             className={
               companionExtVersion
-                ? "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 shadow-xs transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-                : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-bold text-blue-700 shadow-xs transition-colors hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                ? "inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:min-h-0 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                : "inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             }
           >
-            {companionExtVersion ? "⚡ 4窗伴侣已连" : "⚡ 安装 4 窗伴侣（站内直开不跳出）"}
+            {companionExtVersion ? "⚡ 4窗伴侣已连" : "⚡ 安装 4 窗伴侣"}
           </button>
-          {toast && (
-            <div className="max-w-md rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-[13px] font-medium text-blue-800 shadow-xs dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
-              {toast}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => appStore.openConfigGenerator()}
+            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50/75 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 sm:min-h-0 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+            title="一键生成 Claude Code / Codex / Cursor / Cherry Studio 配置"
+          >
+            <Terminal className="h-3 w-3 shrink-0" />
+            <span>一键配客户端</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setUnifiedExpanded((v) => !v)}
+            aria-expanded={unifiedExpanded}
+            className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors sm:min-h-0 ${
+              unifiedExpanded || hasUnifiedConfig
+                ? "border-indigo-200 bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+            title="统一开号邮箱与按站派生密码设置"
+          >
+            <ShieldCheck className="h-3 w-3 shrink-0" />
+            <span>{hasUnifiedConfig ? "统一身份已设" : "统一开号身份"}</span>
+            {unifiedExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => appStore.setAuthModalOpen(true)}
+            className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors sm:min-h-0 ${
+              authUser && authUnlocked
+                ? "border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                : "bg-blue-600 text-white hover:bg-blue-700"
+            }`}
+          >
+            {authUser ? (authUnlocked ? "同步设置" : "解锁云端") : "登录同步"}
+          </button>
         </div>
       </div>
 
-      {/* Sub-Navigation Tab Bar */}
-      <div
-        role="tablist"
-        aria-label="工作台视图切换"
-        className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/90 bg-slate-100/80 p-1.5 dark:border-slate-800 dark:bg-slate-900"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "vault"}
-          onClick={() => setActiveTab("vault")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-            activeTab === "vault"
-              ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-          }`}
-        >
-          <KeyRound className="h-3.5 w-3.5" />
-          本机密钥工作台 (Vault)
-          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-slate-950 dark:text-slate-300">
-            {vault.length} 站 · {totalKeyCount} Key
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "reports"}
-          onClick={() => setActiveTab("reports")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-            activeTab === "reports"
-              ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-          }`}
-        >
-          <ShieldCheck className="h-3.5 w-3.5" />
-          验真报告库 & 复用池 (L0–L4)
-          <span className="rounded-full bg-indigo-50 px-1.5 py-0.5 font-mono text-[10.5px] text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-            {localReports.length} 份报告
-          </span>
-        </button>
-      </div>
-
-      {activeTab === "reports" ? (
-        <VerifyReportsHub vault={vault} onShowToast={showToast} />
-      ) : (
-        <>
+      {toast && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50/90 px-3.5 py-2 text-[12px] font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
+          {toast}
+        </div>
+      )}
 
       {/* Welfare Radar Ticket Status Banner */}
       {(radarTicket || radarWebhook) && (
         <div
           id="v-receipt-banner"
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-[13px] ${
+          className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2 text-[12px] ${
             radarWebhook?.sent && radarWebhook.delivered
               ? "border-emerald-300 bg-emerald-50/90 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
               : radarWebhook?.sent && !radarWebhook.delivered
@@ -1109,7 +1261,7 @@ export function VerifyVaultPage() {
           {radarWebhook?.sent ? (
             <a
               href="https://free.agentied.top/"
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-3 py-1 text-[11.5px] font-bold text-white hover:bg-emerald-700"
             >
               返回黑卡控制台 ↗
             </a>
@@ -1117,7 +1269,7 @@ export function VerifyVaultPage() {
             <button
               type="button"
               onClick={() => setManualFormOpen(true)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11.5px] font-bold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
             >
               展开测速面板
             </button>
@@ -1125,597 +1277,232 @@ export function VerifyVaultPage() {
         </div>
       )}
 
-      {/* Vault Price-Hike & Outage Watchlist Radar + One-Click Client Config */}
-      <VaultAlertsPanel />
-
-      {/* Cloud Sync Account Status Strip */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-[13px] ${
-          authUser && authUnlocked
-            ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/30"
-            : authUser && !authUnlocked
-              ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/30"
-              : "border-blue-200/80 bg-blue-50/60 dark:border-blue-900/70 dark:bg-blue-950/25"
-        }`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          {authUser ? (
-            authUnlocked ? (
-              <Cloud className="h-4 w-4 shrink-0 text-emerald-600" />
-            ) : (
-              <Lock className="h-4 w-4 shrink-0 text-amber-600" />
-            )
-          ) : (
-            <User className="h-4 w-4 shrink-0 text-blue-600" />
-          )}
-          <div className="min-w-0">
-            {authUser && authUnlocked ? (
-              <span className="text-slate-800 dark:text-slate-100">
-                已登录 <strong>{authUser.displayName}</strong>（<code className="font-mono">{authUser.username}</code>）·
-                AES-256 端到端加密云端同步
-                <span className="ml-1.5 font-mono text-emerald-700 dark:text-emerald-400">
-                  {syncStatus === "syncing" ? "同步中…" : `v${authUser.vaultVersion} · ${formatRelativeTime(authUser.updatedAt)}`}
-                </span>
-              </span>
-            ) : authUser && !authUnlocked ? (
-              <span className="text-amber-900 dark:text-amber-200">
-                已识别登录账号 <strong>{authUser.username}</strong>，请输入主密码解锁本机解密密钥以拉取云端站点与 Key。
-              </span>
-            ) : (
-              <span className="text-slate-700 dark:text-slate-200">
-                <strong>未登录（仅本地浏览器保存）：</strong>登录账号后，你记录的<strong>使用过站点、登录账号与全部 API Key</strong>会在浏览器本机 AES-256 加密后自动同步云端，换电脑不丢记录。
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {authUser && authUnlocked && (
-            <button
-              type="button"
-              disabled={syncStatus === "syncing"}
-              onClick={() => void appStore.syncCloudVaultNow()}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
-            >
-              {syncStatus === "syncing" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              立即同步
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => appStore.setAuthModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white hover:bg-blue-700"
-          >
-            {authUser ? (authUnlocked ? "账号与同步设置" : "输入密码解锁") : "登录 / 注册云端管理"}
-          </button>
-        </div>
-      </div>
-
-      {/* SECTION 0: Collapsible Unified Registration Identity (calm 1-line card by default) */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {!unifiedExpanded ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setUnifiedExpanded(true)}
-              className="flex flex-1 items-center gap-2.5 text-left min-w-0"
-            >
+      {/* Expandable Drawer: Unified Registration Identity (toggled from top bar pill, zero idle card clutter) */}
+      {unifiedExpanded && (
+        <section className="rounded-xl border border-indigo-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-indigo-900/70 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
               <ShieldCheck className="h-4 w-4 shrink-0 text-blue-600" />
-              <span className="truncate text-[13.5px] font-medium text-slate-700 dark:text-slate-200">
-                {hasUnifiedConfig
-                  ? `统一开号身份已启用（${unifiedProfile.email || unifiedProfile.username || "已托管密码"} · ${unifiedProfile.perSiteDerived ? "按站独立强密" : "统一密码"}），点此展开修改`
-                  : "想用一套邮箱自动记住多家站密码？点此展开设置"}
+              <span className="font-semibold text-slate-900 dark:text-white">
+                统一开号身份
               </span>
-            </button>
-            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                一套邮箱和主密码自动托管多家站点（可选按域名派生 14 位独立强密）
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               {unifiedProfile.email.trim() && (
                 <button
                   type="button"
-                  onClick={() => void copyText("uni:bar-email", unifiedProfile.email.trim(), `已复制邮箱 ${unifiedProfile.email.trim()}`)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  onClick={() => void copyText("uni:head-email", unifiedProfile.email.trim(), `已复制邮箱 ${unifiedProfile.email.trim()}`)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  {copiedId === "uni:bar-email" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                  {copiedId === "uni:head-email" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                   复制邮箱
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setUnifiedExpanded(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                onClick={() => setUnifiedExpanded(false)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11.5px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
-                {hasUnifiedConfig ? "展开管理" : "展开设置"} <ChevronDown className="h-3.5 w-3.5" />
+                收起 <ChevronUp className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
-        ) : (
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 text-[15px] font-semibold text-slate-900 dark:text-white">
-                  <ShieldCheck className="h-4 w-4 text-blue-600" />
-                  统一开号身份 · 一套邮箱和密码同时注册托管多家站点
-                </div>
-                <p className="mt-1 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  无需装插件：点站内复制按钮，去官网粘贴注册即可。登记或批量开号时会自动帮你记住每家站的账号与专属密码。
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {unifiedProfile.email.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => void copyText("uni:head-email", unifiedProfile.email.trim(), `已复制邮箱 ${unifiedProfile.email.trim()}`)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    {copiedId === "uni:head-email" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                    复制邮箱
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setUnifiedExpanded(false)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                >
-                  收起 <ChevronUp className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_1.2fr_auto]">
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_1.2fr_auto]">
+            <input
+              type="email"
+              value={unifiedProfile.email}
+              onChange={(e) => appStore.updateUnifiedProfile({ email: e.target.value })}
+              placeholder="统一注册邮箱（如 myname@gmail.com）"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[16px] focus:border-blue-500 focus:outline-none sm:py-1.5 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+            <input
+              type="text"
+              value={unifiedProfile.username}
+              onChange={(e) => appStore.updateUnifiedProfile({ username: e.target.value })}
+              placeholder="统一用户名（选填）"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[16px] focus:border-blue-500 focus:outline-none sm:py-1.5 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+            <div className="relative flex items-center">
               <input
-                type="email"
-                value={unifiedProfile.email}
-                onChange={(e) => appStore.updateUnifiedProfile({ email: e.target.value })}
-                placeholder="统一注册邮箱（如 myname@gmail.com）"
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                type={showMasterPwd ? "text" : "password"}
+                value={unifiedProfile.masterPassword}
+                onChange={(e) => appStore.updateUnifiedProfile({ masterPassword: e.target.value })}
+                placeholder="统一注册密码（加密托管）"
+                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-2.5 pr-9 font-mono text-[16px] focus:border-blue-500 focus:outline-none sm:py-1.5 sm:pr-8 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
               />
-              <input
-                type="text"
-                value={unifiedProfile.username}
-                onChange={(e) => appStore.updateUnifiedProfile({ username: e.target.value })}
-                placeholder="统一用户名（选填）"
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-              />
-              <div className="relative flex items-center">
-                <input
-                  type={showMasterPwd ? "text" : "password"}
-                  value={unifiedProfile.masterPassword}
-                  onChange={(e) => appStore.updateUnifiedProfile({ masterPassword: e.target.value })}
-                  placeholder="统一注册密码（加密托管）"
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowMasterPwd((s) => !s)}
-                  title={showMasterPwd ? "隐藏密码" : "查看密码"}
-                  className="absolute right-2.5 text-slate-400 hover:text-slate-700"
-                >
-                  {showMasterPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                </button>
-              </div>
-              <label
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                title="开启后按域名自动派生每站独立 14 位强密码，防撞库且永远可复现"
-              >
-                <input
-                  type="checkbox"
-                  checked={unifiedProfile.perSiteDerived}
-                  onChange={(e) => appStore.updateUnifiedProfile({ perSiteDerived: e.target.checked })}
-                  className="accent-indigo-600"
-                />
-                按站派生独立强密
-              </label>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* SECTION 1: Recommended Top-4 Multi-Window Launchpad */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-[11px] font-bold text-white">
-                RP
-              </span>
-              <h2 className="text-[16px] font-semibold text-slate-900 dark:text-white">
-                官方推荐组合 · 一键并行 4 窗注册与实测
-              </h2>
-            </div>
-            <p className="mt-1.5 text-[13px] text-slate-500">{preset.desc}</p>
-          </div>
-
-          <div className="inline-flex flex-wrap rounded-xl border border-slate-200/90 bg-slate-50 p-1 text-[13px] dark:border-slate-700 dark:bg-slate-950">
-            {PRESETS.map((p) => (
               <button
-                key={p.id}
                 type="button"
-                onClick={() => setPresetId(p.id)}
-                className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
-                  presetId === p.id
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                onClick={() => setShowMasterPwd((s) => !s)}
+                title={showMasterPwd ? "隐藏密码" : "查看密码"}
+                className="absolute right-1.5 rounded p-1.5 text-slate-400 hover:text-slate-700 sm:right-2 sm:p-0"
+              >
+                {showMasterPwd ? <EyeOff className="h-4 w-4 sm:h-3.5 sm:w-3.5" /> : <Eye className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
+              </button>
+            </div>
+            <label
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              title="开启后按域名自动派生每站独立 14 位强密码，防撞库且永远可复现"
+            >
+              <input
+                type="checkbox"
+                checked={unifiedProfile.perSiteDerived}
+                onChange={(e) => appStore.updateUnifiedProfile({ perSiteDerived: e.target.checked })}
+                className="accent-indigo-600"
+              />
+              按站派生独立强密
+            </label>
+          </div>
+        </section>
+      )}
+
+      {/* Slim Single-Line Radar Strip (collapsed into 1-line toggleable <details> when vault is empty) */}
+      {vault.length > 0 ? (
+        <VaultAlertsPanel />
+      ) : (
+        <details
+          open={radarPreviewOpen}
+          className="group overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
+        >
+          <summary
+            onClick={(e) => {
+              e.preventDefault();
+              setRadarPreviewOpen((v) => !v);
+            }}
+            className="flex min-h-[38px] cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 text-[12px] select-none hover:bg-slate-50/70 sm:min-h-0 sm:px-3.5 dark:hover:bg-slate-800/40 [&::-webkit-details-marker]:hidden"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300">
+                <BellRing className="h-3.5 w-3.5" />
+              </span>
+              <span className="shrink-0 font-semibold text-slate-800 dark:text-slate-100">
+                Vault 止损雷达
+              </span>
+              <span className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+                · 录入站点后自动盯盘涨价与掉线
+              </span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/90 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-indigo-200 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              <span>{radarPreviewOpen ? "收起预览" : "展开预览"}</span>
+              <ChevronDown className={`h-3 w-3 transition-transform ${radarPreviewOpen ? "rotate-180" : ""}`} />
+            </span>
+          </summary>
+          {radarPreviewOpen && (
+            <div className="border-t border-slate-100 bg-slate-50/60 p-2 dark:border-slate-800 dark:bg-slate-950/40">
+              <VaultAlertsPanel />
+            </div>
+          )}
+        </details>
+      )}
+
+      {/* Daily Check-In Queue (shown whenever user has >= 1 tracked or "免费试" site) */}
+      {checkinTrackedSites.length > 0 && (
+        <section className="rounded-xl border border-emerald-200/85 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-emerald-900/70 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <CalendarCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span className="text-[13.5px] font-bold text-slate-900 dark:text-white">今日待签到队列</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tnum ${
+                  pendingCheckinSites.length > 0
+                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
+                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                 }`}
               >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {!authToken ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/80 bg-gradient-to-r from-blue-50/75 via-white to-slate-50/75 px-4 py-3.5 dark:border-blue-900/60 dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-950">
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-                <Lock className="h-4 w-4" />
+                {pendingCheckinSites.length > 0
+                  ? `今日待签到 ${pendingCheckinSites.length} / ${checkinTrackedSites.length} 站`
+                  : `✓ 今日 ${checkinTrackedSites.length} / ${checkinTrackedSites.length} 站已全部签到`}
               </span>
-              <div className="min-w-0">
-                <div className="text-[13.5px] font-bold text-slate-900 dark:text-white">
-                  登录后解锁官方推荐组合与一键 4 窗并排试水
-                </div>
-                <p className="mt-0.5 text-[12px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  含「稳妥推荐 / 免费试水 / Claude Code 专享 / 全球大站」实时精选 Top 4，支持统一邮箱派生密码与并排开窗注册。
-                </p>
-              </div>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => appStore.openAuthGate("登录后解锁官方推荐组合与一键 4 窗并排试水", "register")}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                免费注册
-              </button>
-              <button
-                type="button"
-                onClick={() => appStore.openAuthGate("登录后解锁官方推荐组合与一键 4 窗并排试水", "login")}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-[12px] font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                立即登录解锁
-              </button>
-            </div>
+
+            <button
+              type="button"
+              disabled={pendingCheckinSites.length === 0}
+              onClick={handleBatchCheckin}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11.5px] font-bold text-white shadow-2xs transition-colors hover:bg-emerald-700 disabled:opacity-45 sm:min-h-0"
+            >
+              <Grid2x2 className="h-3.5 w-3.5" />
+              4 窗批量签到
+            </button>
           </div>
-        ) : (
-          <>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {presetLoading && top4.length === 0
-                ? Array.from({ length: 4 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className="h-36 animate-pulse rounded-xl border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
-                    />
-                  ))
-                : top4.map((row, idx) => {
-                const knownDom = getKnownRealDomain(row);
-                const vaultMatchDom = knownDom || row.domain;
-                const saved = vault.find((v) => v.domain === vaultMatchDom);
-                const unifiedQuote = row[rowQuoteModel];
-                const unifiedModelLabel =
-                  rowQuoteModel === "claude" ? "Claude" : rowQuoteModel === "gpt" ? "GPT" : "DeepSeek";
-                const cardEmail = saved?.detachUnified
-                  ? (saved.accountEmail || saved.accountUsername || "").trim()
-                  : (saved?.accountEmail || saved?.accountUsername || unifiedProfile.email || unifiedProfile.username || "").trim();
-                const cardPwd = saved?.detachUnified
-                  ? (saved.accountSecret || "").trim()
-                  : (
-                      saved?.accountSecret ||
-                      (knownDom ? resolveManagedSitePassword(unifiedProfile, knownDom) : "") ||
-                      ""
-                    ).trim();
-                const showDerivedCopy = Boolean(cardPwd || (!saved?.detachUnified && unifiedProfile.masterPassword.trim()));
-                const cardBusyKey = row.siteToken || row.domain;
-                const isCardBusy = Boolean(revealingMap[cardBusyKey]);
 
-                const setCardBusy = (busy: boolean) =>
-                  setRevealingMap((prev) => ({ ...prev, [cardBusyKey]: busy }));
-
-                return (
-                  <div
-                    key={row.siteToken || row.domain}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition-colors hover:border-blue-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-blue-700"
+          <div className="rp-no-scrollbar -mx-0.5 mt-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+            {pendingCheckinSites.map((v) => {
+              const stName = detailByDomain.get(v.domain)?.station?.name || v.name;
+              return (
+                <div
+                  key={v.domain}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200/85 bg-emerald-50/45 py-1 pl-2.5 pr-1 text-[11.5px] dark:border-emerald-900/70 dark:bg-emerald-950/30"
+                >
+                  <span className="max-w-[120px] truncate font-semibold text-slate-800 dark:text-slate-100" title={v.domain}>
+                    {stName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => appStore.openMiniBrowser(v.domain, stName)}
+                    className="inline-flex min-h-[28px] items-center rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-slate-200 hover:bg-blue-50 sm:min-h-0 dark:bg-slate-900 dark:text-blue-300 dark:ring-slate-700"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-900 font-mono text-[10px] font-bold text-white dark:bg-blue-600">
-                              #{idx + 1}
-                            </span>
-                            <Link
-                              href={
-                                row.siteToken
-                                  ? `/s/${encodeURIComponent(row.siteToken)}`
-                                  : `/site/${encodeURIComponent(row.domain)}`
-                              }
-                              className="truncate text-sm font-extrabold text-slate-900 hover:text-blue-600 dark:text-white"
-                            >
-                              {row.name}
-                            </Link>
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                            {knownDom || row.domain}
-                          </div>
-                        </div>
-                        <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
-                          {row.grade} · {row.score.toFixed(0)}
-                        </span>
-                      </div>
-
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] tnum">
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-bold ${
-                            (row.uptime30d ?? 0) >= 98
-                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                          }`}
-                        >
-                          30天 {row.uptime30d != null ? `${Math.round(row.uptime30d)}%` : "监测中"}
-                        </span>
-                        {row.medianMs != null && (
-                          <span className="rounded bg-white px-1.5 py-0.5 font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
-                            {fmtSecZh(row.medianMs)}
-                          </span>
-                        )}
-                        {row.trafficRank != null && (
-                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                            {fmtRank(row.trafficRank)}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-2 flex items-center justify-between text-[11.5px] tnum">
-                        <span className="text-slate-500">{unifiedModelLabel} 月估</span>
-                        <span className="font-extrabold text-rose-600 dark:text-rose-400">
-                          {unifiedQuote ? `${fmtMoney(unifiedQuote.mon)}/月` : "暂无该模型报价"}
-                        </span>
-                      </div>
-
-                      {(cardEmail || showDerivedCopy) && (
-                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/60 pt-2 dark:border-slate-800">
-                          {cardEmail && (
-                            <button
-                              type="button"
-                              onClick={() => void copyText(`rec-mail:${cardBusyKey}`, cardEmail, `已复制邮箱 ${cardEmail}`)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                            >
-                              {copiedId === `rec-mail:${cardBusyKey}` ? (
-                                <Check className="h-3 w-3 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-3 w-3" />
-                              )}
-                              复制邮箱
-                            </button>
-                          )}
-                          {showDerivedCopy && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (cardPwd) {
-                                  await copyText(`rec-pwd:${cardBusyKey}`, cardPwd, `已复制 ${row.name} 的专属密码`);
-                                  return;
-                                }
-                                setCardBusy(true);
-                                try {
-                                  const resolved = await resolveRealSite(row, "register");
-                                  if (!resolved) return;
-                                  const pwd = resolveManagedSitePassword(unifiedProfile, resolved.domain);
-                                  if (pwd) await copyText(`rec-pwd:${cardBusyKey}`, pwd, `已复制 ${row.name} 的专属密码`);
-                                } finally {
-                                  setCardBusy(false);
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
-                            >
-                              {copiedId === `rec-pwd:${cardBusyKey}` ? (
-                                <Check className="h-3 w-3 text-emerald-600" />
-                              ) : (
-                                <KeyRound className="h-3 w-3" />
-                              )}
-                              复制专属密码
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-3 flex items-center gap-1.5 border-t border-slate-200/60 pt-2.5 dark:border-slate-800">
-                      <button
-                        type="button"
-                        disabled={isCardBusy}
-                        onClick={async () => {
-                          if (!isMaskedDomain(row.domain) && !row.domain.startsWith("rp_") && !row.siteToken) {
-                            window.open(`https://${row.domain}/register`, `rc_reg_${row.domain}`, "width=1080,height=760,noopener");
-                            return;
-                          }
-                          const placeholder = window.open("about:blank", `rc_reg_${row.siteToken || row.domain}`, "width=1080,height=760");
-                          setCardBusy(true);
-                          try {
-                            const resolved = await resolveRealSite(row, "register");
-                            if (!resolved) {
-                              if (placeholder && !placeholder.closed) placeholder.close();
-                              return;
-                            }
-                            const targetUrl = resolved.goRegisterUrl || resolved.registerUrl || `https://${resolved.domain}/register`;
-                            if (placeholder && !placeholder.closed) {
-                              try {
-                                placeholder.opener = null;
-                              } catch {
-                                // ignore
-                              }
-                              placeholder.location.replace(targetUrl);
-                            } else {
-                              window.open(targetUrl, `rc_reg_${resolved.domain}`, "width=1080,height=760,noopener");
-                            }
-                          } finally {
-                            setCardBusy(false);
-                          }
-                        }}
-                        className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2 py-1.5 text-[12px] font-medium text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:bg-blue-950/60 dark:text-blue-300"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" /> 去官网注册↗
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isCardBusy}
-                        onClick={async () => {
-                          if (knownDom) {
-                            appStore.openMiniBrowser(knownDom, row.name, row.siteToken);
-                            return;
-                          }
-                          setCardBusy(true);
-                          try {
-                            const resolved = await resolveRealSite(row, "register");
-                            if (resolved) {
-                              appStore.openMiniBrowser(resolved.domain, row.name, resolved.siteToken);
-                            }
-                          } finally {
-                            setCardBusy(false);
-                          }
-                        }}
-                        className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      >
-                        开窗
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isCardBusy}
-                        onClick={async () => {
-                          if (saved) {
-                            appStore.openKeyTester(saved.domain, row.name, saved.baseUrl || `https://${saved.domain}`);
-                            return;
-                          }
-                          let realDom = knownDom;
-                          if (!realDom) {
-                            setCardBusy(true);
-                            try {
-                              const resolved = await resolveRealSite(row, "register");
-                              if (!resolved) return;
-                              realDom = resolved.domain;
-                            } finally {
-                              setCardBusy(false);
-                            }
-                          }
-                          const existing = appStore.getSnapshot().vault.find((v) => v.domain === realDom);
-                          if (existing) {
-                            appStore.openKeyTester(existing.domain, row.name, existing.baseUrl || `https://${existing.domain}`);
-                            return;
-                          }
-                          const regEmail = (unifiedProfile.email || unifiedProfile.username || "").trim();
-                          const regPwd = resolveManagedSitePassword(unifiedProfile, realDom).trim();
-                          appStore.upsertVault({
-                            domain: realDom,
-                            name: row.name,
-                            baseUrl: `https://${realDom}`,
-                            apiKey: "",
-                            note: "",
-                            status: "registered",
-                            loginMethod: "email",
-                            accountEmail: regEmail || undefined,
-                            accountSecret: regPwd || undefined,
-                          });
-                          showToast(
-                            regEmail || regPwd
-                              ? `已登记 ${row.name}（${realDom}）并同步托管邮箱与专属密码`
-                              : `已将 ${row.name}（${realDom}）加入下方「我用过的站点」列表，可补充账号与 Key`,
-                          );
-                        }}
-                        className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      >
-                        {isCardBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : saved ? (saved.lastTest?.ok ? "✓ 已测" : "测Key") : "+ 登记"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300">
-                <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
-                <span>
-                  当前组合：<strong className="font-semibold text-slate-900 dark:text-white">{preset.label}</strong>
+                    去签到
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      appStore.markSiteCheckedIn(v.domain);
+                      showToast(`✓ 已标记 ${stName} 今日签到完成`);
+                    }}
+                    className="inline-flex min-h-[28px] items-center rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
+                  >
+                    ✓ 标已签
+                  </button>
+                </div>
+              );
+            })}
+            {checkedInSites.map((v) => {
+              const stName = detailByDomain.get(v.domain)?.station?.name || v.name;
+              return (
+                <span
+                  key={v.domain}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400"
+                >
+                  <Check className="h-3 w-3 text-emerald-600" />
+                  <span className="max-w-[110px] truncate">{stName}</span>
                 </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={top4.length === 0 || batchRevealing}
-                  onClick={() =>
-                    void handleUnifiedBatchRegister(
-                      top4.map((r) => ({ domain: r.domain, name: r.name, siteToken: r.siteToken })),
-                      true,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[13px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {batchRevealing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
-                  统一邮箱密码批量开 4 站并托管
-                </button>
-                <button
-                  type="button"
-                  disabled={top4.length === 0 || batchRevealing}
-                  onClick={async () => {
-                    setBatchRevealing(true);
-                    try {
-                      const resolved = await Promise.all(
-                        top4.map(async (r) => {
-                          const known = getKnownRealDomain(r);
-                          if (known) return { domain: known, name: r.name, siteToken: r.siteToken };
-                          const rev = await resolveRealSite(r, "register");
-                          return rev ? { domain: rev.domain, name: r.name, siteToken: rev.siteToken } : null;
-                        }),
-                      );
-                      const ready = resolved.filter((x): x is NonNullable<typeof x> => Boolean(x));
-                      if (ready.length === 0) return;
-                      if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
-                        appStore.batchProvisionSites(ready);
-                      }
-                      appStore.openMultiWorkspace(ready, "grid4");
-                    } finally {
-                      setBatchRevealing(false);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <Grid2x2 className="h-3.5 w-3.5 text-slate-500" /> 4 窗同屏打开
-                </button>
-                <button
-                  type="button"
-                  disabled={top4.length === 0}
-                  onClick={() =>
-                    openRealShowcaseWithCapture(
-                      top4.map((r) => ({ domain: getKnownRealDomain(r) || r.siteToken || r.domain, name: r.name })),
-                      `RelayPrice 实机展示 · ${preset.label}`,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图（带 Logo）
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </section>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-      {/* SECTION 2: Unified Used Relays + Accounts + Multi-Key & Stability Control Center */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-[16px] font-semibold text-slate-900 dark:text-white">
-              <KeyRound className="h-5 w-5 text-blue-600" />
-              我使用过的站点、账号与 Key 总控台（{vault.length} 家 · {totalKeyCount} 把 Key）
+      {/* PRIMARY WORKBENCH: Vault Sites, Accounts & Keys Control Center (Above the fold!) */}
+      <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        {/* RESIDENT ROW A: Control Center Title + Primary Action Toolbar */}
+        <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 sm:px-3.5 dark:border-slate-800">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="flex min-w-0 items-center gap-1.5 text-[14px] font-bold text-slate-900 sm:text-[14.5px] dark:text-white">
+              <KeyRound className="h-4 w-4 shrink-0 text-blue-600" />
+              <span className="truncate sm:whitespace-normal">我使用过的站点、账号与 Key 总控台（{vault.length} 家 · {totalKeyCount} 把 Key）</span>
             </h2>
-            <p className="mt-1 text-[13px] text-slate-500">
-              集中记录每个中转站的登录账号、登录方式、余额备注、多把 API Key 与 30 天稳定性；支持一键并发测速与实机截图分享。
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href="/free?tab=invoke"
+              title="把 Vault 里全部可用 Key 聚合成一个多站自动容灾调用池，免配置直接在站内直调"
+              className={
+                totalKeyCount > 0
+                  ? "inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700 sm:min-h-0 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                  : "inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50/85 px-2.5 py-1 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:min-h-0 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              }
+            >
+              {totalKeyCount > 0 ? `⚡ 多站聚合直调 (${totalKeyCount} Key)` : "⚡ 站内聚合直调"}
+            </Link>
             <button
               type="button"
               onClick={() => setManualFormOpen((o) => !o)}
-              className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition-colors sm:min-h-0 ${
                 manualFormOpen
                   ? "bg-blue-600 text-white"
                   : "border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
@@ -1727,9 +1514,9 @@ export function VerifyVaultPage() {
               type="button"
               disabled={vault.length === 0 || batchTesting}
               onClick={handleBatchTestAll}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-blue-600"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50 sm:min-h-0 dark:bg-blue-600"
             >
-              {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
+              {batchTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3 text-amber-400" />}
               {batchTesting ? "并发测速中…" : "并发测全部 Key"}
             </button>
             <button
@@ -1741,7 +1528,7 @@ export function VerifyVaultPage() {
                   filteredVault.length >= 3 ? "grid4" : filteredVault.length === 2 ? "split2" : "single",
                 )
               }
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Grid2x2 className="h-3.5 w-3.5" /> 同屏开窗
             </button>
@@ -1754,7 +1541,7 @@ export function VerifyVaultPage() {
                   `自用 ${Math.min(4, filteredVault.length)} 家中转站实机稳定性与测速展示`,
                 )
               }
-              className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50 sm:min-h-0 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
             >
               <Camera className="h-3.5 w-3.5" /> 实机截图（带 Logo）
             </button>
@@ -1762,47 +1549,47 @@ export function VerifyVaultPage() {
               type="button"
               onClick={handleExportJson}
               title="导出本地 JSON 完整备份（含账号与 Key，请妥善保管；永久免费）"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <Download className="h-3.5 w-3.5" /> 导出 JSON 备份
+              <Download className="h-3 w-3" /> 导出 JSON 备份
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
               title="导出站点台账 CSV：站点名、域名、备注、标签、最近验真状态/延迟/时间（不含 API Key，永久免费）"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <Download className="h-3.5 w-3.5" /> 导出台账 CSV
+              <Download className="h-3 w-3" /> 导出台账 CSV
             </button>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
               title="从本地 JSON 恢复站点、账号与 Key"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <Upload className="h-3.5 w-3.5" /> 导入
+              <Upload className="h-3 w-3" /> 导入
             </button>
             <input ref={importInputRef} type="file" accept=".json,application/json" onChange={handleImportJson} className="hidden" />
 
             {/* Asset Unbinding & Batch Management Dropdown */}
-            <div className="relative" ref={manageMenuRef}>
+            <div className="sm:relative" ref={manageMenuRef}>
               <button
                 type="button"
                 onClick={() => setManageMenuOpen((o) => !o)}
                 aria-expanded={manageMenuOpen}
                 aria-haspopup="menu"
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                <Unlink className="h-3.5 w-3.5 text-slate-500" />
+                <Unlink className="h-3 w-3 text-slate-500" />
                 管理 / 解绑
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${manageMenuOpen ? "rotate-180" : ""}`} />
+                <ChevronDown className={`h-3 w-3 transition-transform ${manageMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
               {manageMenuOpen && (
                 <div
                   role="menu"
                   aria-label="资产解绑与批处理"
-                  className="absolute right-0 z-30 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                  className="absolute right-3 left-3 z-30 mt-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:right-0 sm:left-auto sm:w-64 dark:border-slate-700 dark:bg-slate-900"
                 >
                   <button
                     type="button"
@@ -1871,126 +1658,198 @@ export function VerifyVaultPage() {
           </div>
         </div>
 
-        {/* Visual KPI & Live Speed Comparison Console (right below Control Center title when vault.length > 0) */}
+        {/* Mobile & Tablet Compact Stats Strip (lg+ uses inline KPI in Row B) */}
         {vault.length > 0 && (
-          <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[12.5px] font-medium text-slate-500">已托管站点</div>
-                <div className="mt-1.5 flex items-baseline gap-2 tnum">
-                  <span className="text-[22px] font-semibold text-slate-900 dark:text-white">{vault.length}</span>
-                  <span className="text-[12.5px] font-medium text-emerald-600 dark:text-emerald-400">
-                    {consoleMetrics.usingCnt} 家主力在用
-                  </span>
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[12.5px] font-medium text-slate-500">托管账号 / Key</div>
-                <div className="mt-1.5 flex items-baseline gap-2 tnum">
-                  <span className="text-[22px] font-semibold text-blue-600">{consoleMetrics.managedAcctCnt}</span>
-                  <span className="text-[12.5px] text-slate-500">组账号 · {totalKeyCount} 把 Key</span>
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[12.5px] font-medium text-slate-500">Key 实测健康度</div>
-                <div className="mt-1.5 flex items-baseline gap-2 tnum">
-                  <span className="text-[22px] font-semibold text-emerald-600">
-                    {consoleMetrics.testedKeys > 0
-                      ? `${consoleMetrics.passedKeys}/${consoleMetrics.testedKeys}`
-                      : `${totalKeyCount} 待测`}
-                  </span>
-                  <span className="text-[12.5px] text-slate-500">
-                    {consoleMetrics.testedKeys > 0 ? "实测连通正常" : "点上方并发全测"}
-                  </span>
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-[12.5px] font-medium text-slate-500">平均响应速度</div>
-                <div className="mt-1.5 flex items-baseline gap-2 tnum">
-                  <span className="text-[22px] font-semibold text-indigo-600">
-                    {consoleMetrics.avgMs != null ? fmtSecZh(consoleMetrics.avgMs) : "—"}
-                  </span>
-                  {consoleMetrics.fastest && (
-                    <span className="truncate text-[12.5px] text-slate-500">最快 {consoleMetrics.fastest.name}</span>
-                  )}
-                </div>
+          <div className="grid grid-cols-2 gap-1.5 border-b border-slate-100 bg-slate-50/40 px-3 py-2 text-[11px] tnum sm:grid-cols-4 lg:hidden dark:border-slate-800 dark:bg-slate-950/35">
+            <div className="min-w-0 rounded-lg border border-slate-200/75 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-[10px] text-slate-400">在库站点</div>
+              <div className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                {vault.length} 站 · <span className="text-emerald-600 dark:text-emerald-400">{consoleMetrics.usingCnt} 主力</span>
               </div>
             </div>
-
-            {/* Visual Horizontal Latency & 30d Uptime Comparison Chart */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                  <BarChart3 className="h-4 w-4 text-blue-600" />
-                  可视化实时测速 & 30 天稳定性横向对比（越短越快）
-                </div>
-                <span className="text-[11px] text-slate-400">绿/蓝条 = 响应快 · 优先显示你本机实测 Key 耗时</span>
+            <div className="min-w-0 rounded-lg border border-slate-200/75 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-[10px] text-slate-400">账号 / Key</div>
+              <div className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                {consoleMetrics.managedAcctCnt} 组 · {totalKeyCount} Key
               </div>
-              <div className="space-y-2">
-                {consoleMetrics.speedRows.slice(0, 8).map((row) => {
-                  const pct = row.ms != null ? Math.min(100, Math.max(8, Math.round((row.ms / consoleMetrics.maxMs) * 100))) : 12;
-                  const barCls =
-                    row.ok === false
-                      ? "bg-rose-500"
-                      : row.ms == null
-                        ? "bg-slate-300 dark:bg-slate-700"
-                        : row.ms <= 1000
-                          ? "bg-emerald-500"
-                          : row.ms <= 2200
-                            ? "bg-blue-500"
-                            : "bg-amber-500";
-                  return (
-                    <div key={row.entry.domain} className="grid grid-cols-[120px_1fr_92px_58px] items-center gap-2.5 text-xs sm:grid-cols-[150px_1fr_112px_68px]">
-                      <div className="truncate font-bold text-slate-800 dark:text-slate-100" title={row.entry.domain}>
-                        {row.name}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
-                          <div className={`h-full rounded-full transition-all duration-300 ${barCls}`} style={{ width: `${pct}%` }} />
-                        </div>
-                        <span className="w-16 shrink-0 text-right font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 tnum">
-                          {row.ok === false ? "失败" : row.ms != null ? fmtSecZh(row.ms) : "待测"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-end gap-1 text-[10.5px] tnum">
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-semibold ${
-                            row.source === "live"
-                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                          }`}
-                        >
-                          {row.source === "live" ? "本机实测" : "巡检中位"}
-                        </span>
-                        {row.uptime != null && <span className="hidden sm:inline text-slate-400">{Math.round(row.uptime)}%</span>}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void runKeyTest(row.entry, row.entry.keys?.[0])}
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      >
-                        测速
-                      </button>
-                    </div>
-                  );
-                })}
+            </div>
+            <div className="min-w-0 rounded-lg border border-slate-200/75 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-[10px] text-slate-400">Key 健康</div>
+              <div className="truncate font-semibold text-emerald-700 dark:text-emerald-400">
+                {consoleMetrics.testedKeys > 0
+                  ? `${consoleMetrics.passedKeys}/${consoleMetrics.testedKeys} 通过`
+                  : `${totalKeyCount} 待测`}
+              </div>
+            </div>
+            <div className="min-w-0 rounded-lg border border-slate-200/75 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-[10px] text-slate-400">平均延迟</div>
+              <div className="truncate font-semibold text-indigo-600 dark:text-indigo-400">
+                {consoleMetrics.avgMs != null ? fmtSecZh(consoleMetrics.avgMs) : "—"}
+                {consoleMetrics.fastest ? ` · ${consoleMetrics.fastest.name}` : ""}
               </div>
             </div>
           </div>
         )}
 
+        {/* RESIDENT ROW B: Slim KPI Summary + Status Filter Tabs + Search (matches MarketPage Row B) */}
+        {vault.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3 py-1.5 text-[11.5px] tnum sm:px-3.5 dark:border-slate-800 dark:bg-slate-950/45">
+            <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] flex-nowrap items-center gap-1 overflow-x-auto px-1 sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0">
+              {(
+                [
+                  ["all", `全部 (${vault.length})`],
+                  ["using", `主力 (${vault.filter((x) => (x.status ?? (x.apiKey ? "using" : "registered")) === "using").length})`],
+                  ["registered", `已注册 (${vault.filter((x) => (x.status ?? (x.apiKey ? "using" : "registered")) === "registered").length})`],
+                  ["testing", `试水 (${vault.filter((x) => x.status === "testing").length})`],
+                  ["paused", `停用 (${vault.filter((x) => x.status === "paused").length})`],
+                ] as const
+              ).map(([stId, lbl]) => (
+                <button
+                  key={stId}
+                  type="button"
+                  onClick={() => setStatusFilter(stId)}
+                  className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-0.5 font-semibold transition-colors sm:min-h-0 sm:px-2 ${
+                    statusFilter === stId
+                      ? "bg-slate-900 text-white dark:bg-blue-600"
+                      : "text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="hidden lg:flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>
+                  账号 <b className="text-slate-800 dark:text-slate-200">{consoleMetrics.managedAcctCnt}</b> 组
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span>
+                  健康{" "}
+                  <b className="text-emerald-700 dark:text-emerald-400">
+                    {consoleMetrics.testedKeys > 0
+                      ? `${consoleMetrics.passedKeys}/${consoleMetrics.testedKeys}`
+                      : `${totalKeyCount} 待测`}
+                  </b>
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span>
+                  均速{" "}
+                  <b className="text-indigo-600 dark:text-indigo-400">
+                    {consoleMetrics.avgMs != null ? fmtSecZh(consoleMetrics.avgMs) : "—"}
+                  </b>
+                  {consoleMetrics.fastest ? ` (${consoleMetrics.fastest.name})` : ""}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowSpeedChart((v) => !v)}
+                aria-expanded={showSpeedChart}
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border px-2.5 py-0.5 text-[11px] font-semibold transition-colors sm:min-h-0 sm:px-2 ${
+                  showSpeedChart
+                    ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                <BarChart3 className="h-3 w-3" />
+                测速对比
+                {showSpeedChart ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              </button>
+
+              <div className="relative min-w-0 flex-1 sm:flex-initial">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 sm:h-3 sm:w-3" />
+                <input
+                  type="text"
+                  value={vaultQuery}
+                  onChange={(e) => setVaultQuery(e.target.value)}
+                  placeholder="搜站点 / 账号 / 备注…"
+                  className="min-h-[34px] w-full rounded-md border border-slate-200 bg-white py-1 pl-7 pr-2 text-[16px] focus:border-blue-500 focus:outline-none sm:min-h-0 sm:w-44 sm:py-0.5 sm:pl-6 sm:text-[11.5px] dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Collapsible Compact 2-Column Latency Strip */}
+        {vault.length > 0 && showSpeedChart && (
+          <div className="border-b border-slate-100 bg-slate-50/40 px-3 py-2.5 sm:px-3.5 dark:border-slate-800 dark:bg-slate-950/35">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                实时测速 & 30 天稳定性横向对比（越短越快 · 优先本机实测）
+              </span>
+              <span className="text-slate-400">点击右侧可对单站重测</span>
+            </div>
+            <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:gap-y-1.5 xl:grid-cols-2">
+              {consoleMetrics.speedRows.slice(0, 8).map((row) => {
+                const pct = row.ms != null ? Math.min(100, Math.max(8, Math.round((row.ms / consoleMetrics.maxMs) * 100))) : 12;
+                const barCls =
+                  row.ok === false
+                    ? "bg-rose-500"
+                    : row.ms == null
+                      ? "bg-slate-300 dark:bg-slate-700"
+                      : row.ms <= 1000
+                        ? "bg-emerald-500"
+                        : row.ms <= 2200
+                          ? "bg-blue-500"
+                          : "bg-amber-500";
+                return (
+                  <div
+                    key={row.entry.domain}
+                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 text-[11.5px] sm:grid-cols-[110px_1fr_84px_48px] sm:gap-2"
+                  >
+                    <div className="truncate font-semibold text-slate-800 dark:text-slate-100" title={row.entry.domain}>
+                      {row.name}
+                    </div>
+                    <div className="order-last col-span-3 flex items-center gap-1.5 sm:order-none sm:col-span-1">
+                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+                        <div className={`h-full rounded-full transition-all duration-300 ${barCls}`} style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="w-12 shrink-0 text-right font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 tnum">
+                        {row.ok === false ? "失败" : row.ms != null ? fmtSecZh(row.ms) : "待测"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-end gap-1 text-[10.5px] tnum">
+                      <span
+                        className={`rounded px-1 py-0.5 font-medium ${
+                          row.source === "live"
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        }`}
+                      >
+                        {row.source === "live" ? "实测" : "巡检"}
+                      </span>
+                      {row.uptime != null && <span className="text-slate-400">{Math.round(row.uptime)}%</span>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void runKeyTest(row.entry, row.entry.keys?.[0])}
+                      className="min-h-[30px] rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 hover:border-blue-500 hover:text-blue-600 sm:min-h-0 sm:px-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      测速
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="p-3 sm:p-3.5">
+
         {/* Expandable Manual Entry Panel (toggled by + 手动录入新站) */}
         {manualFormOpen && (
-          <div className="mt-4 rounded-xl border border-blue-200/90 bg-blue-50/30 p-4 dark:border-blue-900 dark:bg-blue-950/20">
+          <div className="mb-3.5 min-w-0 rounded-xl border border-blue-200/90 bg-blue-50/30 p-3 sm:p-3.5 dark:border-blue-900 dark:bg-blue-950/20">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <ShieldCheck className="h-4 w-4 text-blue-600" />
-                手动录入使用过的站点 · 账号与 Key（支持现场测速）
+              <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-blue-600" />
+                <span className="truncate sm:whitespace-normal">手动录入使用过的站点 · 账号与 Key（支持现场测速）</span>
               </div>
               <button
                 type="button"
                 onClick={() => setManualFormOpen(false)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
                 收起 <X className="h-3.5 w-3.5" />
               </button>
@@ -2005,7 +1864,7 @@ export function VerifyVaultPage() {
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     placeholder="https://api.example.com"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-[16px] focus:border-blue-500 focus:outline-none sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
                 <div>
@@ -2013,7 +1872,7 @@ export function VerifyVaultPage() {
                   <select
                     value={siteStatus}
                     onChange={(e) => setSiteStatus(e.target.value as SiteUsageStatus)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 text-[16px] sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   >
                     <option value="using">主力在用</option>
                     <option value="registered">已注册</option>
@@ -2026,7 +1885,7 @@ export function VerifyVaultPage() {
                   <select
                     value={loginMethod}
                     onChange={(e) => setLoginMethod(e.target.value as SiteLoginMethod)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 text-[16px] sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   >
                     {LOGIN_METHODS.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -2042,7 +1901,7 @@ export function VerifyVaultPage() {
                     value={accountEmail}
                     onChange={(e) => setAccountEmail(e.target.value)}
                     placeholder="例如 me@gmail.com"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[16px] focus:border-blue-500 focus:outline-none sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
               </div>
@@ -2055,7 +1914,7 @@ export function VerifyVaultPage() {
                     value={accountSecret}
                     onChange={(e) => setAccountSecret(e.target.value)}
                     placeholder="仅本机端到端加密"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[16px] focus:border-blue-500 focus:outline-none sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
                 <div>
@@ -2065,7 +1924,7 @@ export function VerifyVaultPage() {
                     value={balanceNote}
                     onChange={(e) => setBalanceNote(e.target.value)}
                     placeholder="如：已充 ¥20 / 免费送 $1"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[16px] focus:border-blue-500 focus:outline-none sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -2075,19 +1934,19 @@ export function VerifyVaultPage() {
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
                     placeholder="sk-...（可先留空只登记站点和账号）"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-[16px] focus:border-blue-500 focus:outline-none sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">测试模型</label>
                   <input
                     type="text"
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 font-mono text-[16px] sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                   {(radarTicket || baseUrl.toLowerCase().includes("free.agentied.top")) && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
@@ -2099,7 +1958,7 @@ export function VerifyVaultPage() {
                             setModel(presetModel);
                             if (protocol === "anthropic") setProtocol("openai");
                           }}
-                          className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          className={`min-h-[28px] rounded-md px-2 py-0.5 font-mono text-[10.5px] font-semibold sm:min-h-0 sm:px-1.5 sm:text-[10px] ${
                             model.trim() === presetModel
                               ? "bg-emerald-600 text-white"
                               : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
@@ -2116,7 +1975,7 @@ export function VerifyVaultPage() {
                   <select
                     value={protocol}
                     onChange={(e) => setProtocol(e.target.value as "openai" | "anthropic")}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 text-[16px] sm:px-2 sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   >
                     <option value="openai">OpenAI 兼容</option>
                     <option value="anthropic">Anthropic 原生</option>
@@ -2127,7 +1986,7 @@ export function VerifyVaultPage() {
                   <select
                     value={tag}
                     onChange={(e) => setTag(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 text-[16px] sm:px-2 sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   >
                     {VAULT_TAGS.map((t) => (
                       <option key={t} value={t}>
@@ -2143,7 +2002,7 @@ export function VerifyVaultPage() {
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder="如：官转缓存稳"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[16px] sm:py-2 sm:text-xs dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
               </div>
@@ -2154,23 +2013,23 @@ export function VerifyVaultPage() {
                     type="checkbox"
                     checked={saveOnTest}
                     onChange={(e) => setSaveOnTest(e.target.checked)}
-                    className="accent-blue-600"
+                    className="h-4 w-4 shrink-0 accent-blue-600 sm:h-3.5 sm:w-3.5"
                   />
-                  测速后自动保存此站点、账号与 Key（已登录时自动 AES-256 加密同步云端）
+                  <span>测速后自动保存此站点、账号与 Key（已登录时自动 AES-256 加密同步云端）</span>
                 </label>
 
-                <div className="flex items-center gap-2">
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
                   <button
                     type="button"
                     onClick={handleSaveManualOnly}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                   >
                     <Plus className="h-3.5 w-3.5" /> 直接保存
                   </button>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60 sm:min-h-0"
                   >
                     {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
                     {loading ? "正在连接实测…" : apiKey.trim() ? "测速并入舱管理" : "登记站点与账号"}
@@ -2181,7 +2040,7 @@ export function VerifyVaultPage() {
 
             {res && (
               <div
-                className={`mt-4 rounded-xl border p-4 text-xs ${
+                className={`mt-4 min-w-0 overflow-hidden rounded-xl border p-3.5 text-xs sm:p-4 ${
                   res.ok
                     ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/40"
                     : "border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/40"
@@ -2196,10 +2055,10 @@ export function VerifyVaultPage() {
                 </div>
                 {res.returnedModel && (
                   <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                    实际返回模型：<code className="font-mono font-bold">{res.returnedModel}</code>
+                    实际返回模型：<code className="break-all font-mono font-bold">{res.returnedModel}</code>
                   </div>
                 )}
-                <div className="mt-2 rounded-lg bg-white/80 p-2.5 font-mono text-[11px] break-all dark:bg-slate-950/70">
+                <div className="mt-2 max-w-full overflow-x-auto rounded-lg bg-white/80 p-2.5 font-mono text-[11px] break-all dark:bg-slate-950/70">
                   {res.error || res.replyPreview}
                 </div>
                 {res.welfare_webhook?.sent && (
@@ -2224,48 +2083,8 @@ export function VerifyVaultPage() {
           </div>
         )}
 
-        {/* Status Filter Tabs & Search */}
-        {vault.length > 0 && (
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-1 text-xs">
-              {(
-                [
-                  ["all", `全部 (${vault.length})`],
-                  ["using", `主力在用 (${vault.filter((x) => (x.status ?? (x.apiKey ? "using" : "registered")) === "using").length})`],
-                  ["registered", `已注册 (${vault.filter((x) => (x.status ?? (x.apiKey ? "using" : "registered")) === "registered").length})`],
-                  ["testing", `试水中 (${vault.filter((x) => x.status === "testing").length})`],
-                  ["paused", `已停用 (${vault.filter((x) => x.status === "paused").length})`],
-                ] as const
-              ).map(([stId, lbl]) => (
-                <button
-                  key={stId}
-                  type="button"
-                  onClick={() => setStatusFilter(stId)}
-                  className={`rounded-lg px-2.5 py-1 font-bold transition-colors ${
-                    statusFilter === stId
-                      ? "bg-slate-900 text-white dark:bg-blue-600"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={vaultQuery}
-                onChange={(e) => setVaultQuery(e.target.value)}
-                placeholder="搜站点 / 账号 / 备注…"
-                className="w-52 rounded-lg border border-slate-200 bg-slate-50 py-1 pl-7 pr-2.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-              />
-            </div>
-          </div>
-        )}
-
         {vault.length === 0 ? (
-          <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-xs text-slate-500 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/40">
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-3.5 text-xs text-slate-500 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/40">
             <div className="flex items-start gap-2.5">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                 1
@@ -2295,7 +2114,7 @@ export function VerifyVaultPage() {
             </div>
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {filteredVault.map((v) => {
               const det = detailByDomain.get(v.domain);
               const st = det?.station;
@@ -2339,36 +2158,39 @@ export function VerifyVaultPage() {
                 Boolean(unifiedProfile.masterPassword.trim()) &&
                 (!v.accountSecret?.trim() ||
                   v.accountSecret.trim() === resolveManagedSitePassword(unifiedProfile, v.domain));
+              const primaryApiKey = (siteKeys[0]?.apiKey || v.apiKey || "").trim();
+              const isTrackedCheckin = isCheckinTracked(v);
+              const checkedInToday = v.lastCheckinDate === todayStr;
 
               return (
                 <div
                   key={v.domain}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60"
+                  className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs sm:p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
                 >
-                  <div className="space-y-2.5">
+                  <div className="min-w-0 space-y-2.5">
                     {/* Row 1: Identity + Status Switcher */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Link
                             href={`/site/${encodeURIComponent(v.domain)}`}
-                            className="truncate text-sm font-extrabold text-slate-900 hover:text-blue-600 dark:text-white"
+                            className="min-w-0 truncate text-sm font-extrabold text-slate-900 hover:text-blue-600 dark:text-white"
                           >
                             {st?.name || v.name}
                           </Link>
-                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}>
+                          <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${statusMeta.cls}`}>
                             {statusMeta.label}
                           </span>
                           {st && (
-                            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            <span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                               {st.grade} · {st.score.toFixed(0)}分
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">{v.domain}</div>
+                        <div className="mt-0.5 min-w-0 truncate font-mono text-[11px] text-slate-400">{v.domain}</div>
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1">
                         <select
                           aria-label="站点使用状态"
                           value={curStatus}
@@ -2378,26 +2200,118 @@ export function VerifyVaultPage() {
                               status: e.target.value as SiteUsageStatus,
                             })
                           }
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          className="min-h-[34px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
                           <option value="using">主力在用</option>
                           <option value="registered">已注册</option>
                           <option value="testing">试水中</option>
-                          <option value="paused">已停用</option>
+                          <option value="paused">本地标停用（不改原站）</option>
                         </select>
                         <button
                           type="button"
                           onClick={() => {
                             appStore.removeVault(v.domain);
-                            showToast(`已解绑并移出 ${st?.name || v.name}`);
+                            showToast(`已从本地 Vault 解除 ${st?.name || v.name} 关联（原站账号/Key 需在原站后台处理）`);
                           }}
-                          title="解绑并移出该站"
-                          aria-label="解绑并移出该站"
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                          title="仅解除本地 Vault 关联（不删除对方中转站账号或 Key）"
+                          aria-label="仅解除本地 Vault 关联"
+                          className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 sm:p-1.5 dark:hover:bg-rose-950/40"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
+                    </div>
+
+                    {/* Zero-Plugin / Mobile-Friendly 1-Tap Copy & Check-in Strip */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {resolvedEmail && (
+                        <button
+                          type="button"
+                          onClick={() => void copyText(`quick-acc:${v.domain}`, resolvedEmail, `已复制邮箱 ${resolvedEmail}`)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          {copiedId === `quick-acc:${v.domain}` ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          复制邮箱
+                        </button>
+                      )}
+                      {resolvedSecret && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyText(
+                              `quick-pwd:${v.domain}`,
+                              resolvedSecret,
+                              `已复制 ${st?.name || v.name} 的${showDerivedTag ? "派生" : "托管"}密码`,
+                            )
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/75 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 sm:min-h-0 sm:px-2 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                        >
+                          {copiedId === `quick-pwd:${v.domain}` ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <KeyRound className="h-3 w-3" />
+                          )}
+                          {showDerivedTag ? "复制派生密码" : "复制密码"}
+                        </button>
+                      )}
+                      {primaryApiKey && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyText(`quick-key:${v.domain}`, primaryApiKey, `已复制 ${st?.name || v.name} 主 API Key`)
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 sm:min-h-0 sm:px-2 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                        >
+                          {copiedId === `quick-key:${v.domain}` ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          复制 Key
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          appStore.toggleCheckinTracking(v.domain);
+                          showToast(
+                            isTrackedCheckin
+                              ? `已关闭 ${st?.name || v.name} 的每日签到追踪`
+                              : `已将 ${st?.name || v.name} 加入今日签到队列`,
+                          );
+                        }}
+                        title={isTrackedCheckin ? "点击取消该站每日签到追踪" : "开启后该站将加入顶部「今日待签到队列」"}
+                        className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:min-h-0 sm:px-2 ${
+                          isTrackedCheckin
+                            ? "border-emerald-200 bg-emerald-50/80 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : "border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                        }`}
+                      >
+                        <CalendarCheck className="h-3 w-3" />
+                        {isTrackedCheckin ? "签到追踪中" : "签到追踪"}
+                      </button>
+                      {isTrackedCheckin && (
+                        <button
+                          type="button"
+                          disabled={checkedInToday}
+                          onClick={() => {
+                            appStore.markSiteCheckedIn(v.domain);
+                            showToast(`✓ 已标记 ${st?.name || v.name} 今日签到完成`);
+                          }}
+                          className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold sm:min-h-0 sm:px-2 ${
+                            checkedInToday
+                              ? "bg-emerald-100/80 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                              : "bg-emerald-600 text-white hover:bg-emerald-700"
+                          }`}
+                        >
+                          <Check className="h-3 w-3" />
+                          {checkedInToday ? "今日已签" : "标已签"}
+                        </button>
+                      )}
                     </div>
 
                     {/* Row 2: Live 30-day Stability Strip */}
@@ -2496,11 +2410,11 @@ export function VerifyVaultPage() {
 
                       {isEditingAcct ? (
                         <div className="mt-2 space-y-1.5">
-                          <div className="grid grid-cols-[100px_1fr] gap-1.5">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[100px_1fr]">
                             <select
                               value={acctForm.loginMethod}
                               onChange={(e) => setAcctForm((f) => ({ ...f, loginMethod: e.target.value as SiteLoginMethod }))}
-                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[16px] sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-950"
                             >
                               {LOGIN_METHODS.map((m) => (
                                 <option key={m.id} value={m.id}>
@@ -2513,25 +2427,25 @@ export function VerifyVaultPage() {
                               value={acctForm.accountEmail}
                               onChange={(e) => setAcctForm((f) => ({ ...f, accountEmail: e.target.value }))}
                               placeholder="注册邮箱 / 用户名"
-                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[16px] focus:border-blue-500 focus:bg-white focus:outline-none sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-950"
                             />
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                             <div className="relative flex items-center">
                               <input
                                 type={showEditSecret ? "text" : "password"}
                                 value={acctForm.accountSecret}
                                 onChange={(e) => setAcctForm((f) => ({ ...f, accountSecret: e.target.value }))}
                                 placeholder="密码或2FA备忘（仅存本机浏览器）"
-                                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1 pl-2 pr-7 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-2.5 pr-9 text-[16px] focus:border-blue-500 focus:bg-white focus:outline-none sm:py-1 sm:pl-2 sm:pr-7 sm:text-[11px] dark:border-slate-700 dark:bg-slate-950"
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowEditSecret((s) => !s)}
                                 title={showEditSecret ? "隐藏密码" : "查看密码"}
-                                className="absolute right-1.5 text-slate-400 hover:text-slate-700"
+                                className="absolute right-1.5 rounded p-1.5 text-slate-400 hover:text-slate-700 sm:p-0"
                               >
-                                {showEditSecret ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                {showEditSecret ? <EyeOff className="h-4 w-4 sm:h-3 sm:w-3" /> : <Eye className="h-4 w-4 sm:h-3 sm:w-3" />}
                               </button>
                             </div>
                             <input
@@ -2539,7 +2453,7 @@ export function VerifyVaultPage() {
                               value={acctForm.balanceNote}
                               onChange={(e) => setAcctForm((f) => ({ ...f, balanceNote: e.target.value }))}
                               placeholder="余额/充值备注（如 已充¥20）"
-                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[16px] focus:border-blue-500 focus:bg-white focus:outline-none sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-950"
                             />
                           </div>
                           <input
@@ -2547,20 +2461,20 @@ export function VerifyVaultPage() {
                             value={acctForm.note}
                             onChange={(e) => setAcctForm((f) => ({ ...f, note: e.target.value }))}
                             placeholder="使用体验备注（如：Claude Code 缓存稳）"
-                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[16px] focus:border-blue-500 focus:bg-white focus:outline-none sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-950"
                           />
                           <button
                             type="button"
                             onClick={() => saveEditAccount(v)}
-                            className="w-full rounded-lg bg-blue-600 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                            className="min-h-[38px] w-full rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-700 sm:min-h-0 sm:py-1.5 sm:text-[11px]"
                           >
                             保存账号信息
                           </button>
                         </div>
                       ) : (
-                        <div className="mt-1.5 space-y-1 text-[11.5px]">
+                        <div className="mt-1.5 min-w-0 space-y-1 text-[11.5px]">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono text-slate-700 dark:text-slate-200">
+                            <span className="min-w-0 break-all font-mono text-slate-700 dark:text-slate-200">
                               {resolvedEmail || (
                                 <span className="font-sans text-slate-400">
                                   {isDetached
@@ -2569,12 +2483,12 @@ export function VerifyVaultPage() {
                                 </span>
                               )}
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex shrink-0 items-center gap-2">
                               {resolvedEmail && (
                                 <button
                                   type="button"
                                   onClick={() => void copyText(`acc:${v.domain}`, resolvedEmail, `已复制邮箱 ${resolvedEmail}`)}
-                                  className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-slate-500 hover:text-blue-600"
+                                  className="inline-flex min-h-[28px] items-center gap-0.5 text-[10.5px] font-semibold text-slate-500 hover:text-blue-600 sm:min-h-0"
                                 >
                                   {copiedId === `acc:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                                   复制邮箱
@@ -2586,7 +2500,7 @@ export function VerifyVaultPage() {
                                   onClick={() =>
                                     void copyText(`pwd:${v.domain}`, resolvedSecret, `已复制 ${v.name} 的专属密码`)
                                   }
-                                  className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                                  className="inline-flex min-h-[28px] items-center gap-0.5 text-[10.5px] font-semibold text-indigo-600 hover:underline sm:min-h-0 dark:text-indigo-400"
                                 >
                                   {copiedId === `pwd:${v.domain}` ? <Check className="h-3 w-3 text-emerald-600" /> : <KeyRound className="h-3 w-3" />}
                                   复制专属密码
@@ -2596,7 +2510,7 @@ export function VerifyVaultPage() {
                           </div>
                           {resolvedSecret && (
                             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                              <span className="font-mono">
+                              <span className="min-w-0 break-all font-mono">
                                 {isDetached ? "独立密码：" : "托管密码："}
                                 {secretRevealed ? resolvedSecret : maskSecret(resolvedSecret)}
                                 {showDerivedTag && (
@@ -2606,7 +2520,7 @@ export function VerifyVaultPage() {
                               <button
                                 type="button"
                                 onClick={() => setRevealed((p) => ({ ...p, [`sec:${v.domain}`]: !p[`sec:${v.domain}`] }))}
-                                className="text-slate-400 hover:text-slate-700"
+                                className="shrink-0 rounded p-1 text-slate-400 hover:text-slate-700 sm:p-0"
                               >
                                 {secretRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                               </button>
@@ -2642,21 +2556,21 @@ export function VerifyVaultPage() {
                       </div>
 
                       {isAddingKey && (
-                        <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-2 space-y-1.5 dark:border-blue-900 dark:bg-blue-950/30">
-                          <div className="grid grid-cols-2 gap-1.5">
+                        <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/50 p-2.5 sm:p-2 dark:border-blue-900 dark:bg-blue-950/30">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                             <input
                               type="text"
                               value={newKeyForm.label}
                               onChange={(e) => setNewKeyForm((f) => ({ ...f, label: e.target.value }))}
                               placeholder="Key 名称（如 Claude 专用）"
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                              className="rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[16px] sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-900"
                             />
                             <input
                               type="text"
                               value={newKeyForm.groupName}
                               onChange={(e) => setNewKeyForm((f) => ({ ...f, groupName: e.target.value }))}
                               placeholder="分组名（选填如 default）"
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                              className="rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[16px] sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-900"
                             />
                           </div>
                           <input
@@ -2664,20 +2578,20 @@ export function VerifyVaultPage() {
                             value={newKeyForm.apiKey}
                             onChange={(e) => setNewKeyForm((f) => ({ ...f, apiKey: e.target.value }))}
                             placeholder="粘贴 sk-... 新令牌"
-                            className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 font-mono text-[16px] sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-900"
                           />
-                          <div className="grid grid-cols-[1fr_92px_auto] gap-1.5">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_92px_auto]">
                             <input
                               type="text"
                               value={newKeyForm.model}
                               onChange={(e) => setNewKeyForm((f) => ({ ...f, model: e.target.value }))}
                               placeholder="默认测试模型"
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                              className="rounded-md border border-slate-200 bg-white px-2.5 py-2 font-mono text-[16px] sm:px-2 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-900"
                             />
                             <select
                               value={newKeyForm.protocol}
                               onChange={(e) => setNewKeyForm((f) => ({ ...f, protocol: e.target.value as "openai" | "anthropic" }))}
-                              className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-2 text-[16px] sm:px-1.5 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:bg-slate-900"
                             >
                               <option value="openai">OpenAI</option>
                               <option value="anthropic">Anthropic</option>
@@ -2685,7 +2599,7 @@ export function VerifyVaultPage() {
                             <button
                               type="button"
                               onClick={() => handleConfirmAddKey(v)}
-                              className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+                              className="min-h-[38px] rounded-md bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[11px]"
                             >
                               添加
                             </button>
@@ -2703,8 +2617,8 @@ export function VerifyVaultPage() {
                           const isRev = Boolean(revealed[revKey]);
                           const tId = `${v.domain}:${k.id}`;
                           const isTesting = Boolean(testingMap[tId]);
-                          const ccSnippet = `export ANTHROPIC_BASE_URL="${v.baseUrl || `https://${v.domain}`}"\nexport ANTHROPIC_AUTH_TOKEN="${k.apiKey}"`;
-                          const envSnippet = `OPENAI_BASE_URL="${(v.baseUrl || `https://${v.domain}`).replace(/\/$/, "")}/v1"\nOPENAI_API_KEY="${k.apiKey}"`;
+                          const ccSnippet = buildClaudeCodeQuickEnv(v.baseUrl || `https://${v.domain}`, k.apiKey, k.model);
+                          const envSnippet = buildOpenAiQuickEnv(v.baseUrl || `https://${v.domain}`, k.apiKey, k.model);
 
                           return (
                             <div
@@ -2739,14 +2653,14 @@ export function VerifyVaultPage() {
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-1 rounded-md bg-slate-50 px-2 py-1 font-mono text-[11px] dark:bg-slate-950">
-                                <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">
+                              <div className="flex min-w-0 items-center gap-1 rounded-md bg-slate-50 px-2 py-1 font-mono text-[11px] dark:bg-slate-950">
+                                <span className={`min-w-0 flex-1 text-slate-700 dark:text-slate-200 ${isRev ? "break-all" : "truncate"}`}>
                                   {isRev ? k.apiKey : maskSecret(k.apiKey)}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => setRevealed((p) => ({ ...p, [revKey]: !p[revKey] }))}
-                                  className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                                  className="shrink-0 rounded p-1.5 text-slate-400 hover:text-slate-700 sm:p-0.5"
                                   title={isRev ? "隐藏明文" : "查看明文"}
                                 >
                                   {isRev ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -2754,27 +2668,49 @@ export function VerifyVaultPage() {
                                 <button
                                   type="button"
                                   onClick={() => copyText(`raw:${tId}`, k.apiKey, `已复制 ${v.name} · ${k.label}`)}
-                                  className="rounded p-0.5 text-slate-400 hover:text-blue-600"
+                                  className="shrink-0 rounded p-1.5 text-slate-400 hover:text-blue-600 sm:p-0.5"
                                   title="复制 Key"
                                 >
                                   {copiedId === `raw:${tId}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                                 </button>
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1">
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-1">
                                 <button
                                   type="button"
                                   disabled={isTesting}
                                   onClick={() => runKeyTest(v, k)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1 text-[10.5px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-60 sm:min-h-0 sm:px-2 sm:text-[10.5px]"
                                 >
                                   {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
                                   {isTesting ? "测速中…" : "测速"}
                                 </button>
+                                <Link
+                                  href={`/playground?mode=byok&baseUrl=${encodeURIComponent(v.baseUrl || `https://${v.domain}`)}&name=${encodeURIComponent(v.name || v.domain)}&model=${encodeURIComponent(k.model || v.model || "deepseek-v3.2")}`}
+                                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/75 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                  title="带入该站到实测沙盒，与其他站同题并发 PK"
+                                >
+                                  沙盒 PK ↗
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    appStore.openConfigGenerator({
+                                      name: st?.name || v.name,
+                                      baseUrl: v.baseUrl || `https://${v.domain}`,
+                                      apiKey: k.apiKey,
+                                      model: k.model || v.model,
+                                    })
+                                  }
+                                  className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-indigo-200 bg-indigo-50/75 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                >
+                                  <Terminal className="h-3 w-3" />
+                                  配端
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => copyText(`cc:${tId}`, ccSnippet, `已复制 ${v.name} (${k.label}) Claude Code 配置`)}
-                                  className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                  className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                   {copiedId === `cc:${tId}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                                   Claude Code
@@ -2782,7 +2718,7 @@ export function VerifyVaultPage() {
                                 <button
                                   type="button"
                                   onClick={() => copyText(`env:${tId}`, envSnippet, `已复制 ${v.name} (${k.label}) .env 配置`)}
-                                  className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                  className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                   {copiedId === `env:${tId}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                                   .env
@@ -2791,15 +2727,53 @@ export function VerifyVaultPage() {
                                   type="button"
                                   onClick={() => {
                                     appStore.removeKeyFromSite(v.domain, k.id);
-                                    showToast(`已解绑并删除 ${v.name} 的 ${k.label}`);
+                                    showToast(`已从本地 Vault 移出 ${v.name} 的 ${k.label}（如需吊销请前往原站后台）`);
                                   }}
-                                  title="解绑并删除此 Key"
-                                  aria-label="解绑并删除此 Key"
-                                  className="ml-auto rounded p-1 text-slate-400 hover:text-rose-600"
+                                  title="仅从本地 Vault 解除关联（不会吊销原站 Key）"
+                                  aria-label="仅从本地 Vault 解除关联"
+                                  className="ml-auto rounded p-2 text-slate-400 hover:text-rose-600 sm:p-1"
                                 >
-                                  <X className="h-3 w-3" />
+                                  <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                                 </button>
                               </div>
+
+                              {/* Smart Dead-Key Fallback Banner */}
+                              {k.lastTest && !k.lastTest.ok && (() => {
+                                const fallbackKey =
+                                  healthyFallbackKeys.find((h) => h.domain !== v.domain) ??
+                                  healthyFallbackKeys.find((h) => h.domain === v.domain && h.keyId !== k.id) ??
+                                  null;
+                                return (
+                                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border border-rose-200/85 bg-rose-50/70 px-2 py-1.5 text-[11px] dark:border-rose-900/70 dark:bg-rose-950/35">
+                                    <span className="font-medium text-rose-700 dark:text-rose-300">
+                                      此 Key 测速异常{k.lastTest.httpStatus ? ` (HTTP ${k.lastTest.httpStatus})` : ""}：
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      {fallbackKey && (
+                                        <Link
+                                          href={buildFallbackSetupHref(fallbackKey)}
+                                          className="font-bold text-blue-700 hover:underline dark:text-blue-300"
+                                        >
+                                          切到备用可用 Key 配端（{fallbackKey.siteName}）→
+                                        </Link>
+                                      )}
+                                      <Link
+                                        href="/free"
+                                        className="font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                                      >
+                                        找新公益免费站
+                                      </Link>
+                                      <span className="text-slate-300 dark:text-slate-600">·</span>
+                                      <Link
+                                        href="/api"
+                                        className="font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                                      >
+                                        切自营稳态通道
+                                      </Link>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           );
                         })
@@ -2818,31 +2792,31 @@ export function VerifyVaultPage() {
                           "width=1080,height=760,noopener",
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
                       {curStatus === "registered" ? "去官网注册↗" : "登录官网↗"}
                     </button>
                     <button
                       type="button"
                       onClick={() => window.open(`https://${v.domain}/token`, `rc_tok_${v.domain}`, "width=1080,height=760,noopener")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
                       令牌页↗
                     </button>
                     <button
                       type="button"
                       onClick={() => appStore.openMiniBrowser(v.domain, st?.name || v.name)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
                       <ExternalLink className="h-3 w-3" /> 同屏开窗
                     </button>
-                    <div className="ml-auto flex items-center gap-1">
+                    <div className="flex w-full flex-wrap items-center gap-1 pt-0.5 sm:ml-auto sm:w-auto sm:pt-0">
                       {VAULT_TAGS.map((tg) => (
                         <button
                           key={tg}
                           type="button"
                           onClick={() => appStore.upsertVault({ ...v, tag: v.tag === tg ? "" : tg })}
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          className={`min-h-[28px] rounded px-2 py-0.5 text-[10.5px] font-semibold sm:min-h-0 sm:px-1.5 sm:text-[10px] ${
                             v.tag === tg
                               ? "bg-blue-600 text-white"
                               : "bg-slate-200/70 text-slate-500 hover:bg-slate-300/70 dark:bg-slate-800 dark:text-slate-400"
@@ -2858,59 +2832,459 @@ export function VerifyVaultPage() {
             })}
           </div>
         )}
+        </div>
+      </section>
+
+      {/* SECTION 2: Recommended Top-4 Multi-Window Launchpad (Slim Strip when locked, Compact Grid when logged in) */}
+      <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        {!authToken ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12px]">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-600 text-[10px] font-bold text-white">
+                RP
+              </span>
+              <span className="font-semibold text-slate-900 dark:text-white">
+                官方推荐组合 · 4 窗开号与实测
+              </span>
+              <div className="hidden md:flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {PRESETS.map((p, idx) => (
+                  <span key={p.id}>
+                    {idx > 0 ? "· " : ""}
+                    {p.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => appStore.openAuthGate("登录后解锁官方推荐组合与一键 4 窗并排试水", "login")}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 ring-1 ring-blue-200/75 transition-colors hover:bg-blue-600 hover:text-white sm:min-h-0 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
+            >
+              <Lock className="h-3 w-3" />
+              登录解锁 Top 4
+            </button>
+          </div>
+        ) : (
+          <div className="p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-600 text-[10px] font-bold text-white">
+                  RP
+                </span>
+                <h2 className="text-[13.5px] font-bold text-slate-900 sm:text-[14px] dark:text-white">
+                  官方推荐组合 · 一键并行 4 窗注册与实测
+                </h2>
+                <span className="hidden xl:inline text-[11px] text-slate-500 dark:text-slate-400">{preset.desc}</span>
+              </div>
+
+              <div className="rp-no-scrollbar flex w-full max-w-full flex-nowrap overflow-x-auto rounded-lg bg-slate-100/90 p-0.5 text-[11.5px] sm:inline-flex sm:w-auto sm:flex-wrap sm:overflow-visible dark:bg-slate-800">
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPresetId(p.id)}
+                    className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors sm:min-h-0 sm:px-2 ${
+                      presetId === p.id
+                        ? "bg-white text-blue-700 shadow-xs dark:bg-slate-700 dark:text-blue-300"
+                        : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {presetLoading && top4.length === 0
+                ? Array.from({ length: 4 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-28 animate-pulse rounded-xl border border-slate-200/75 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
+                    />
+                  ))
+                : top4.map((row, idx) => {
+                const knownDom = getKnownRealDomain(row);
+                const vaultMatchDom = knownDom || row.domain;
+                const saved = vault.find((v) => v.domain === vaultMatchDom);
+                const unifiedQuote = row[rowQuoteModel];
+                const unifiedModelLabel =
+                  rowQuoteModel === "claude" ? "Claude" : rowQuoteModel === "gpt" ? "GPT" : "DeepSeek";
+                const cardEmail = saved?.detachUnified
+                  ? (saved.accountEmail || saved.accountUsername || "").trim()
+                  : (saved?.accountEmail || saved?.accountUsername || unifiedProfile.email || unifiedProfile.username || "").trim();
+                const cardPwd = saved?.detachUnified
+                  ? (saved.accountSecret || "").trim()
+                  : (
+                      saved?.accountSecret ||
+                      (knownDom ? resolveManagedSitePassword(unifiedProfile, knownDom) : "") ||
+                      ""
+                    ).trim();
+                const showDerivedCopy = Boolean(cardPwd || (!saved?.detachUnified && unifiedProfile.masterPassword.trim()));
+                const cardBusyKey = row.siteToken || row.domain;
+                const isCardBusy = Boolean(revealingMap[cardBusyKey]);
+
+                const setCardBusy = (busy: boolean) =>
+                  setRevealingMap((prev) => ({ ...prev, [cardBusyKey]: busy }));
+
+                return (
+                  <div
+                    key={row.siteToken || row.domain}
+                    className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200/85 bg-slate-50/55 p-2.5 transition-colors hover:border-blue-300 dark:border-slate-800 dark:bg-slate-950/55 dark:hover:border-blue-700"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-900 font-mono text-[10px] font-bold text-white dark:bg-blue-600">
+                              #{idx + 1}
+                            </span>
+                            <Link
+                              href={
+                                row.siteToken
+                                  ? `/s/${encodeURIComponent(row.siteToken)}`
+                                  : `/site/${encodeURIComponent(row.domain)}`
+                              }
+                              className="truncate text-[12.5px] font-bold text-slate-900 hover:text-blue-600 dark:text-white"
+                            >
+                              {row.name}
+                            </Link>
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[10.5px] text-slate-400">
+                            {knownDom || row.domain}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                          {row.grade} · {row.score.toFixed(0)}
+                        </span>
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px] tnum">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-bold ${
+                            (row.uptime30d ?? 0) >= 98
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                          }`}
+                        >
+                          30天 {row.uptime30d != null ? `${Math.round(row.uptime30d)}%` : "监测中"}
+                        </span>
+                        {row.medianMs != null && (
+                          <span className="rounded bg-white px-1.5 py-0.5 font-semibold text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+                            {fmtSecZh(row.medianMs)}
+                          </span>
+                        )}
+                        {row.trafficRank != null && (
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            {fmtRank(row.trafficRank)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] tnum">
+                        <span className="text-slate-500">{unifiedModelLabel} 月估</span>
+                        <span className="font-bold text-rose-600 dark:text-rose-400">
+                          {unifiedQuote ? `${fmtMoney(unifiedQuote.mon)}/月` : "暂无报价"}
+                        </span>
+                      </div>
+
+                      {(cardEmail || showDerivedCopy) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-slate-200/60 pt-1.5 dark:border-slate-800">
+                          {cardEmail && (
+                            <button
+                              type="button"
+                              onClick={() => void copyText(`rec-mail:${cardBusyKey}`, cardEmail, `已复制邮箱 ${cardEmail}`)}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-600 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            >
+                              {copiedId === `rec-mail:${cardBusyKey}` ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              复制邮箱
+                            </button>
+                          )}
+                          {showDerivedCopy && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (cardPwd) {
+                                  await copyText(`rec-pwd:${cardBusyKey}`, cardPwd, `已复制 ${row.name} 的专属密码`);
+                                  return;
+                                }
+                                setCardBusy(true);
+                                try {
+                                  const resolved = await resolveRealSite(row, "register");
+                                  if (!resolved) return;
+                                  const pwd = resolveManagedSitePassword(unifiedProfile, resolved.domain);
+                                  if (pwd) await copyText(`rec-pwd:${cardBusyKey}`, pwd, `已复制 ${row.name} 的专属密码`);
+                                } finally {
+                                  setCardBusy(false);
+                                }
+                              }}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 hover:bg-indigo-100 sm:min-h-0 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                            >
+                              {copiedId === `rec-pwd:${cardBusyKey}` ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <KeyRound className="h-3 w-3" />
+                              )}
+                              复制专属密码
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-1 border-t border-slate-200/60 pt-1.5 dark:border-slate-800">
+                      <button
+                        type="button"
+                        disabled={isCardBusy}
+                        onClick={async () => {
+                          if (!isMaskedDomain(row.domain) && !row.domain.startsWith("rp_") && !row.siteToken) {
+                            window.open(`https://${row.domain}/register`, `rc_reg_${row.domain}`, "width=1080,height=760,noopener");
+                            return;
+                          }
+                          const placeholder = window.open("about:blank", `rc_reg_${row.siteToken || row.domain}`, "width=1080,height=760");
+                          setCardBusy(true);
+                          try {
+                            const resolved = await resolveRealSite(row, "register");
+                            if (!resolved) {
+                              if (placeholder && !placeholder.closed) placeholder.close();
+                              return;
+                            }
+                            const targetUrl = resolved.goRegisterUrl || resolved.registerUrl || `https://${resolved.domain}/register`;
+                            if (placeholder && !placeholder.closed) {
+                              try {
+                                placeholder.opener = null;
+                              } catch {
+                                // ignore
+                              }
+                              placeholder.location.replace(targetUrl);
+                            } else {
+                              window.open(targetUrl, `rc_reg_${resolved.domain}`, "width=1080,height=760,noopener");
+                            }
+                          } finally {
+                            setCardBusy(false);
+                          }
+                        }}
+                        className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 sm:min-h-0 dark:bg-blue-950/60 dark:text-blue-300"
+                      >
+                        <UserPlus className="h-3 w-3" /> 注册↗
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCardBusy}
+                        onClick={async () => {
+                          if (knownDom) {
+                            appStore.openMiniBrowser(knownDom, row.name, row.siteToken);
+                            return;
+                          }
+                          setCardBusy(true);
+                          try {
+                            const resolved = await resolveRealSite(row, "register");
+                            if (resolved) {
+                              appStore.openMiniBrowser(resolved.domain, row.name, resolved.siteToken);
+                            }
+                          } finally {
+                            setCardBusy(false);
+                          }
+                        }}
+                        className="inline-flex min-h-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        开窗
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCardBusy}
+                        onClick={async () => {
+                          if (saved) {
+                            appStore.openKeyTester(saved.domain, row.name, saved.baseUrl || `https://${saved.domain}`);
+                            return;
+                          }
+                          let realDom = knownDom;
+                          if (!realDom) {
+                            setCardBusy(true);
+                            try {
+                              const resolved = await resolveRealSite(row, "register");
+                              if (!resolved) return;
+                              realDom = resolved.domain;
+                            } finally {
+                              setCardBusy(false);
+                            }
+                          }
+                          const existing = appStore.getSnapshot().vault.find((v) => v.domain === realDom);
+                          if (existing) {
+                            appStore.openKeyTester(existing.domain, row.name, existing.baseUrl || `https://${existing.domain}`);
+                            return;
+                          }
+                          const regEmail = (unifiedProfile.email || unifiedProfile.username || "").trim();
+                          const regPwd = resolveManagedSitePassword(unifiedProfile, realDom).trim();
+                          appStore.upsertVault({
+                            domain: realDom,
+                            name: row.name,
+                            baseUrl: `https://${realDom}`,
+                            apiKey: "",
+                            note: "",
+                            status: "registered",
+                            loginMethod: "email",
+                            accountEmail: regEmail || undefined,
+                            accountSecret: regPwd || undefined,
+                          });
+                          showToast(
+                            regEmail || regPwd
+                              ? `已登记 ${row.name}（${realDom}）并同步托管邮箱与专属密码`
+                              : `已将 ${row.name}（${realDom}）加入上方「我用过的站点」列表，可补充账号与 Key`,
+                          );
+                        }}
+                        className="inline-flex min-h-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-60 sm:min-h-0 sm:px-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        {isCardBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : saved ? (saved.lastTest?.ok ? "✓ 已测" : "测Key") : "+ 登记"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/85 bg-slate-50/60 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-950/45">
+              <div className="flex items-center gap-1.5 text-[11.5px] text-slate-600 dark:text-slate-300">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                <span>
+                  当前组合：<strong className="font-semibold text-slate-900 dark:text-white">{preset.label}</strong>
+                </span>
+              </div>
+              <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+                <button
+                  type="button"
+                  disabled={top4.length === 0 || batchRevealing}
+                  onClick={() =>
+                    void handleUnifiedBatchRegister(
+                      top4.map((r) => ({ domain: r.domain, name: r.name, siteToken: r.siteToken })),
+                      true,
+                    )
+                  }
+                  className="inline-flex min-h-[34px] w-full items-center justify-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-[11.5px] font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 disabled:opacity-50 sm:min-h-0 sm:w-auto"
+                >
+                  {batchRevealing ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserPlus className="h-3 w-3" />}
+                  统一邮箱密码批量开 4 站并托管
+                </button>
+                <button
+                  type="button"
+                  disabled={top4.length === 0 || batchRevealing}
+                  onClick={async () => {
+                    setBatchRevealing(true);
+                    try {
+                      const resolved = await Promise.all(
+                        top4.map(async (r) => {
+                          const known = getKnownRealDomain(r);
+                          if (known) return { domain: known, name: r.name, siteToken: r.siteToken };
+                          const rev = await resolveRealSite(r, "register");
+                          return rev ? { domain: rev.domain, name: r.name, siteToken: rev.siteToken } : null;
+                        }),
+                      );
+                      const ready = resolved.filter((x): x is NonNullable<typeof x> => Boolean(x));
+                      if (ready.length === 0) return;
+                      if (unifiedProfile.email.trim() || unifiedProfile.masterPassword.trim()) {
+                        appStore.batchProvisionSites(ready);
+                      }
+                      appStore.openMultiWorkspace(ready, "grid4");
+                    } finally {
+                      setBatchRevealing(false);
+                    }
+                  }}
+                  className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 sm:flex-initial dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Grid2x2 className="h-3 w-3 text-slate-500" /> 4 窗同屏打开
+                </button>
+                <button
+                  type="button"
+                  disabled={top4.length === 0}
+                  onClick={() =>
+                    openRealShowcaseWithCapture(
+                      top4.map((r) => ({ domain: getKnownRealDomain(r) || r.siteToken || r.domain, name: r.name })),
+                      `RelayPrice 实机展示 · ${preset.label}`,
+                    )
+                  }
+                  className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 sm:flex-initial dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Camera className="h-3 w-3 text-blue-600" /> 实机截图（带 Logo）
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* SECTION 2.5: Zero-Knowledge Probe Targets Exporter (100% browser-local, zero network) */}
       <VaultExportHelper />
 
-      {/* SECTION 3: Local Browser Monitor Log (only shown when non-empty; explicitly labeled local-only) */}
+      {/* SECTION 3: Local Browser Monitor Log (collapsed <details> by default when vault has sites) */}
       {monitorLog.length > 0 && (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
-                <Activity className="h-5 w-5 text-emerald-600" />
-                本机浏览器最近操作记录（仅存当前设备，非他人数据）
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  {monitorLog.length} 条
-                </span>
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                仅记录你在本设备打开窗口或测 Key 的耗时结果，绝不上传或串号显示他人数据。
-              </p>
+        <details
+          open={monitorLogOpen}
+          className="group overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
+        >
+          <summary
+            onClick={(e) => {
+              e.preventDefault();
+              setMonitorLogOpen((v) => !v);
+            }}
+            className="flex min-h-[40px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 select-none hover:bg-slate-50/70 sm:min-h-0 dark:hover:bg-slate-800/40 [&::-webkit-details-marker]:hidden"
+          >
+            <div className="flex min-w-0 items-center gap-2 text-[12.5px]">
+              <Activity className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span className="truncate font-semibold text-slate-900 dark:text-white">
+                本机浏览器最近操作记录
+              </span>
+              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
+                {monitorLog.length} 条
+              </span>
+              <span className="hidden truncate text-[11px] text-slate-400 md:inline">
+                仅存当前设备 · 绝不上传
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                appStore.clearMonitorLog();
-                showToast("已清空本机操作记录");
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> 清空记录
-            </button>
-          </div>
-          <ul className="mt-3 max-h-[340px] space-y-1.5 overflow-y-auto pr-1">
-            {monitorLog.slice(0, 25).map((ev) => (
-              <li
-                key={ev.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950"
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span>{monitorLogOpen ? "收起" : "展开"}</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${monitorLogOpen ? "rotate-180" : ""}`} />
+            </span>
+          </summary>
+
+          <div className="border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
+              <span>仅记录你在本设备打开窗口或测 Key 的耗时结果，绝不上传或串号显示他人数据。</span>
+              <button
+                type="button"
+                onClick={() => {
+                  appStore.clearMonitorLog();
+                  showToast("已清空本机操作记录");
+                }}
+                className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
-                <span className="truncate">
-                  <span className={ev.ok ? "font-bold text-emerald-600" : "font-bold text-rose-600"}>
-                    {ev.ok ? "●" : "✕"}
-                  </span>{" "}
-                  <strong>{ev.name}</strong> · <span className="text-slate-600 dark:text-slate-300">{ev.detail}</span>
-                </span>
-                <span className="ml-2 shrink-0 font-mono text-[10.5px] text-slate-400">
-                  {new Date(ev.ts).toLocaleTimeString("zh-CN", { hour12: false })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-        </>
+                <Trash2 className="h-3 w-3" /> 清空记录
+              </button>
+            </div>
+            <ul className="max-h-[260px] space-y-1 overflow-y-auto pr-1">
+              {monitorLog.slice(0, 25).map((ev) => (
+                <li
+                  key={ev.id}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/70"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className={ev.ok ? "font-bold text-emerald-600" : "font-bold text-rose-600"}>
+                      {ev.ok ? "●" : "✕"}
+                    </span>{" "}
+                    <strong className="text-slate-800 dark:text-slate-100">{ev.name}</strong> ·{" "}
+                    <span className="text-slate-600 dark:text-slate-300">{ev.detail}</span>
+                  </span>
+                  <span className="ml-2 shrink-0 font-mono text-[10.5px] text-slate-400 tnum">
+                    {new Date(ev.ts).toLocaleTimeString("zh-CN", { hour12: false })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
       )}
     </div>
   );

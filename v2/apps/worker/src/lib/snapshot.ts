@@ -14,6 +14,7 @@ import {
   type PriceZone,
   type SevenGatePassport,
   type StationDossier,
+  type VerifReportItem,
 } from "@relay/shared";
 import type { Env } from "../env.js";
 import { encodeSiteToken, maskDomain } from "./shield.js";
@@ -62,6 +63,7 @@ import {
 } from "./curation.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
 import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
+import { loadPublicTelemetrySnapshot } from "./procurement-store.js";
 
 const INTERNAL_ORIGIN = "https://internal.local";
 
@@ -870,6 +872,40 @@ function compareMarketCandidates(a: MarketCandidate, b: MarketCandidate, sort: s
   return (a.s.trafficRank ?? 99999999) - (b.s.trafficRank ?? 99999999) || a.s.domain.localeCompare(b.s.domain);
 }
 
+function mapVerifTuplesToReports(
+  tuples: readonly SnapVerifTuple[] | undefined,
+  modelSlug: string,
+  canonical: string,
+  limit = 3,
+): VerifReportItem[] {
+  if (!tuples || tuples.length === 0) return [];
+  const targetSlug = modelSlug.trim().toLowerCase();
+  const targetCanon = canonical.trim().toLowerCase();
+  const isModelMatch = (slug: string | null | undefined): boolean => {
+    const s = (slug || "").trim().toLowerCase();
+    if (!s || s === "unknown") return false;
+    return s === targetSlug || s === targetCanon;
+  };
+  const sorted = [...tuples].sort((a, b) => {
+    const am = isModelMatch(a[2]) ? 0 : 1;
+    const bm = isModelMatch(b[2]) ? 0 : 1;
+    if (am !== bm) return am - bm;
+    return String(b[12] || "").localeCompare(String(a[12] || ""));
+  });
+  return sorted.slice(0, limit).map((v) => ({
+    tier: v[0] ? String(v[0]) : null,
+    verdict: String(v[1] || "unknown"),
+    modelSlug: v[2] ? String(v[2]) : null,
+    uptime24h: typeof v[3] === "number" && Number.isFinite(v[3]) ? v[3] : null,
+    ttftMs: typeof v[4] === "number" && Number.isFinite(v[4]) ? v[4] : null,
+    tps: typeof v[5] === "number" && Number.isFinite(v[5]) ? v[5] : null,
+    sourceName: v[9] ? String(v[9]) : null,
+    summary: v[10] ? String(v[10]) : null,
+    sourceUrl: v[11] ? String(v[11]) : null,
+    verifiedAt: v[12] ? String(v[12]) : null,
+  }));
+}
+
 /**
  * Serves `/api/v1/market` completely from in-memory internal snapshots (0 D1 reads)
  * for all flagship models covered by `market-<slug>.json`. Returns `null` if the requested
@@ -885,10 +921,29 @@ export async function queryMarketFromSnapshot(
   const core = await loadCoreSnapshot(env);
   if (!core) return null;
 
-  const requestedModel = (query.model || core.flagships[0]?.slug || "claude-sonnet-5-5").trim().toLowerCase();
-  const activeFlagship =
+  const rawModelQuery = (query.model || "").trim();
+  const requestedModel = (rawModelQuery || core.flagships[0]?.slug || "claude-sonnet-5-5").toLowerCase();
+  let activeFlagship: SnapFlagshipModel | undefined =
     core.flagships.find((f) => f.slug.toLowerCase() === requestedModel || f.canonical.toLowerCase() === requestedModel) ??
-    (!query.model ? core.flagships[0] : undefined);
+    (!rawModelQuery ? core.flagships[0] : undefined);
+
+  if (!activeFlagship && rawModelQuery) {
+    const modelsSnap = await loadModelsSnapshot(env);
+    const found = modelsSnap?.bySlug.get(requestedModel) ?? modelsSnap?.byCanonical.get(requestedModel);
+    if (found) {
+      activeFlagship = {
+        slug: found.slug,
+        canonical: found.canonical,
+        displayName: found.displayName,
+        family: found.family,
+        stationCount: found.stationCount,
+        officialInCny: found.officialInCny,
+        officialOutCny: found.officialOutCny,
+        officialCacheCny: found.officialCacheCny,
+        medianMonthlyCny: found.medianMonthlyCny,
+      };
+    }
+  }
 
   if (!activeFlagship) return null;
 
@@ -1310,35 +1365,57 @@ export async function queryMarketFromSnapshot(
   const offset = (page - 1) * pageSize;
   const pageSlice = ranked.slice(offset, offset + pageSize);
 
-  // Build marquee candidates
+  // Build marquee candidates prioritized by real popularity (weekly token volume + global traffic rank + catalog scale + reliability)
+  const publicTel = await loadPublicTelemetrySnapshot(env);
   const marqueeScored = Array.from(marqueeBest.values())
     .map((m) => {
-      const unstable = (m.s.uptime30d ?? 100) < 85 || m.s.stabilityScore < 60 || m.s.grade === "D" ? 1 : 0;
-      const verifBonus = m.s.verifLevel === "L4+" ? 16 : m.s.verifLevel === "L2+" ? 10 : 0;
+      const domLow = m.s.domainLower;
+      const cleanName = (m.s.name || m.s.domain).trim();
+      const telEntry = publicTel[domLow];
+      const weekTokens = telEntry && typeof telEntry.weekTokens === "number" && telEntry.weekTokens > 0 ? telEntry.weekTokens : 0;
+      const tr = m.s.trafficRank;
+      const unstable = (m.s.uptime30d ?? 100) < 90 || m.s.stabilityScore < 60 || m.s.grade === "D" || m.s.score < 58 ? 1 : 0;
+      const volBonus =
+        weekTokens >= 1e12 ? 42 : weekTokens >= 3e11 ? 34 : weekTokens >= 1e11 ? 26 : weekTokens >= 2e10 ? 18 : 0;
+      const trBonus =
+        tr != null && tr > 0
+          ? tr <= 10_000
+            ? 34
+            : tr <= 50_000
+              ? 26
+              : tr <= 150_000
+                ? 18
+                : tr <= 500_000
+                  ? 12
+                  : tr <= 2_000_000
+                    ? 6
+                    : 0
+          : 0;
+      const scaleBonus =
+        (m.s.modelCount >= 300 ? 10 : m.s.modelCount >= 150 ? 7 : m.s.modelCount >= 80 ? 4 : m.s.modelCount >= 30 ? 1 : -4) +
+        ((m.s.domainAgeDays ?? 0) >= 730 ? 6 : (m.s.domainAgeDays ?? 0) >= 365 ? 3 : 0);
+      const verifBonus = m.s.verifLevel === "L4+" ? 10 : m.s.verifLevel === "L2+" ? 6 : 0;
       const upBonus =
         m.s.uptime30d != null
           ? m.s.uptime30d >= 99
-            ? 5
+            ? 4
             : m.s.uptime30d >= 95
               ? 2
               : 0
           : -3;
-      const trBonus =
-        m.s.trafficRank != null
-          ? m.s.trafficRank <= 50000
-            ? 6
-            : m.s.trafficRank <= 250000
-              ? 3
-              : 0
-          : 0;
-      const priceBonus = Math.max(0, (1.2 - Math.min(2.0, Math.max(0.05, m.mon / safePlan))) * 18);
-      const rankScore = m.s.score * 0.7 + verifBonus + upBonus + trBonus + priceBonus - (m.s.hasCaveatGroups ? 3 : 0);
-      return { m, unstable, rankScore };
+      const rawDomainPenalty =
+        cleanName.toLowerCase() === domLow || /^(api|us|relay|newapi|cf|www)\./i.test(cleanName) ? -14 : 0;
+      const hasPopSignal = volBonus > 0 || trBonus >= 12 ? 0 : 1;
+      const rankScore =
+        volBonus + trBonus + scaleBonus + m.s.score * 0.45 + verifBonus + upBonus + rawDomainPenalty - (m.s.hasCaveatGroups ? 2 : 0);
+      return { m, unstable, hasPopSignal, rankScore };
     })
     .sort(
       (a, b) =>
         a.unstable - b.unstable ||
+        a.hasPopSignal - b.hasPopSignal ||
         b.rankScore - a.rankScore ||
+        b.m.s.modelCount - a.m.s.modelCount ||
         b.m.s.score - a.m.s.score ||
         (a.m.s.trafficRank ?? 99999999) - (b.m.s.trafficRank ?? 99999999) ||
         a.m.s.domain.localeCompare(b.m.s.domain),
@@ -1402,6 +1479,12 @@ export async function queryMarketFromSnapshot(
         const siteToken = await encodeSiteToken(r.s.domain, env);
         const maskedDomain = maskDomain(r.s.domain);
         const gov = resolveStationGovernanceMeta(r.s.domain, partnerMap);
+        const verifReports = mapVerifTuplesToReports(
+          core.verifications?.[r.s.domain] ?? core.verifications?.[r.s.domainLower],
+          activeFlagship.slug,
+          activeFlagship.canonical,
+          3,
+        );
         return {
           domain: maskedDomain,
           siteToken,
@@ -1434,6 +1517,7 @@ export async function queryMarketFromSnapshot(
           minTopupCny: curation.minTopupCny,
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,
+          verifReports,
           activity24h: curation.activity24h,
           ...truth,
           curationTier: curation.curationTier,

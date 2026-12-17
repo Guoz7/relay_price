@@ -185,16 +185,70 @@ export function PriceDisplay({
     const inOut = (
       <>
         入{prefix}
-        {fmtCompactCny(inputCny)} 出{prefix}
+        {fmtCompactCny(inputCny)}
+        <span className="mx-0.5 text-slate-300 dark:text-slate-600">·</span>出{prefix}
         {fmtCompactCny(outputCny)}
       </>
     );
     const cacheTxt = isFiniteNum(cacheCny) ? `缓${prefix}${fmtCompactCny(cacheCny)}` : "缓未公开";
     if (showFold) {
-      main = <span>官网 {fmtFold(fold)} 折</span>;
+      const pctBar = Math.max(14, Math.min(100, Math.round(fold * 10)));
+      const foldTone =
+        fold <= 3.0
+          ? {
+              pill: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+              bar: "bg-emerald-500",
+            }
+          : fold <= 6.5
+            ? {
+                pill: "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+                bar: "bg-blue-500",
+              }
+            : {
+                pill: "bg-slate-100 text-slate-700 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
+                bar: "bg-slate-400",
+              };
+      main = (
+        <span className="inline-flex items-center gap-1.5">
+          <span className={`inline-flex items-center rounded-md px-1.5 py-[1px] text-[12px] font-bold leading-tight ${foldTone.pill}`}>
+            {fmtFold(fold)}折
+          </span>
+          <span
+            className="hidden sm:inline-flex h-[5px] w-8 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+            title={`相当于官网价格的 ${Math.round(fold * 10)}%（柱越短越省钱）`}
+            aria-hidden="true"
+          >
+            <span className={`h-full rounded-full ${foldTone.bar}`} style={{ width: `${pctBar}%` }} />
+          </span>
+        </span>
+      );
       sub = (
         <span className="block truncate">
-          {inOut} {cacheTxt}
+          {inOut}
+          <span className="mx-0.5 text-slate-300 dark:text-slate-600">·</span>
+          {cacheTxt}
+        </span>
+      );
+    } else if (isFiniteNum(fold) && fold >= 10) {
+      main = (
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-[1px] text-[11.5px] font-semibold leading-tight text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">
+            ≥官网价
+          </span>
+          <span
+            className="hidden sm:inline-flex h-[5px] w-8 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+            title="当前报价高于或等于官网 API 基准价"
+            aria-hidden="true"
+          >
+            <span className="h-full w-full rounded-full bg-slate-400/80" />
+          </span>
+        </span>
+      );
+      sub = (
+        <span className="block truncate">
+          {inOut}
+          <span className="mx-0.5 text-slate-300 dark:text-slate-600">·</span>
+          {cacheTxt}
         </span>
       );
     } else {

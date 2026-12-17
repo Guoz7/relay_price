@@ -865,8 +865,9 @@ describe("table-truth: D1 fallback path behaves exactly like the snapshot path",
             return this;
           },
           async first<T>() {
-            if (sql.includes("FROM meta")) return { value: "2026-12-09T00:00:00Z" } as T;
-            if (sql.includes("FROM models WHERE slug = ? OR canonical = ?")) {
+            const normSql = sql.replace(/\s+/g, " ");
+            if (normSql.includes("FROM meta")) return { value: "2026-12-09T00:00:00Z" } as T;
+            if (normSql.includes("FROM models WHERE slug = ? OR canonical = ?")) {
               return {
                 slug: MODEL,
                 canonical: MODEL,

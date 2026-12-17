@@ -1,4 +1,174 @@
+import { Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import type { MarketRow } from "@relay/shared";
 import type { RowTruth } from "../lib/api";
+
+export type AuthenticityTone =
+  | "alert_fake"
+  | "alert_downgraded"
+  | "alert_suspect"
+  | "model_verified"
+  | "station_verified"
+  | "unverified";
+
+export interface AuthenticityShieldState {
+  tone: AuthenticityTone;
+  label: string;
+  title: string;
+  isAlert: boolean;
+  isVerified: boolean;
+}
+
+const PASSING_VERDICTS = new Set(["authentic", "verified_live", "pass"]);
+
+function normVerdict(v: string | null | undefined): string {
+  return (v || "").trim().toLowerCase();
+}
+
+export function resolveAuthenticityShield(params: {
+  verifLevel?: string;
+  modelVerifLevel?: "model_verified" | "station_only" | "unverified";
+  modelVerdict?: string | null;
+  hasModelProbedTtft?: boolean;
+  verifReports?: MarketRow["verifReports"];
+  modelSlug?: string | null;
+}): AuthenticityShieldState {
+  const reports = params.verifReports ?? [];
+  const targetSlug = (params.modelSlug || "").trim().toLowerCase();
+  const allVerdicts = [
+    normVerdict(params.modelVerdict),
+    ...reports.map((r) => normVerdict(r.verdict)),
+  ].filter(Boolean);
+
+  // 1. Alert / Risk takes highest precedence so we never paint a risky row green
+  if (allVerdicts.includes("fake")) {
+    return {
+      tone: "alert_fake",
+      label: "疑似套壳",
+      title: "检测到疑似套壳风险，点击展开真伪与实测报告",
+      isAlert: true,
+      isVerified: false,
+    };
+  }
+  if (allVerdicts.includes("downgraded")) {
+    return {
+      tone: "alert_downgraded",
+      label: "疑似降智",
+      title: "检测到疑似降智风险，点击展开真伪与实测报告",
+      isAlert: true,
+      isVerified: false,
+    };
+  }
+  if (allVerdicts.includes("suspect") || params.verifLevel === "L2!") {
+    return {
+      tone: "alert_suspect",
+      label: "验真预警",
+      title: "检测到验真存疑或预警记录，点击展开真伪与实测报告",
+      isAlert: true,
+      isVerified: false,
+    };
+  }
+
+  // 2. Model Verified
+  const hasPassingModelReport = reports.some((r) => {
+    const slug = (r.modelSlug || "").trim().toLowerCase();
+    if (!slug || slug === "unknown") return false;
+    if (!PASSING_VERDICTS.has(normVerdict(r.verdict))) return false;
+    return !targetSlug || slug === targetSlug;
+  });
+  const isModelVerified =
+    params.modelVerifLevel === "model_verified" || Boolean(params.hasModelProbedTtft) || hasPassingModelReport;
+  if (isModelVerified) {
+    return {
+      tone: "model_verified",
+      label: "模型保真",
+      title: "本模型已通过真伪与可用性实测，点击展开详细报告",
+      isAlert: false,
+      isVerified: true,
+    };
+  }
+
+  // 3. Station Verified
+  const hasPassingAnyReport = reports.some((r) => PASSING_VERDICTS.has(normVerdict(r.verdict)));
+  const isStationVerif =
+    params.verifLevel === "L2+" ||
+    params.verifLevel === "L4+" ||
+    params.modelVerifLevel === "station_only" ||
+    hasPassingAnyReport;
+  if (isStationVerif) {
+    return {
+      tone: "station_verified",
+      label: "站级保真",
+      title: "该站已通过站级真伪实测（当前模型暂未单独测速），点击展开详细报告",
+      isAlert: false,
+      isVerified: true,
+    };
+  }
+
+  // 4. Unverified
+  return {
+    tone: "unverified",
+    label: "待测",
+    title: "暂未收录该模型公开真伪报告，点击展开验真面板或用你的 Key 一键 4 维深检",
+    isAlert: false,
+    isVerified: false,
+  };
+}
+
+export function AuthenticityShieldPill({
+  state,
+  open = false,
+  onClick,
+  compact = false,
+}: {
+  state: AuthenticityShieldState;
+  open?: boolean;
+  onClick?: () => void;
+  compact?: boolean;
+}) {
+  let cls: string;
+  if (state.tone === "alert_fake") {
+    cls = open
+      ? "border-rose-600 bg-rose-600 text-white ring-2 ring-rose-500/25"
+      : "border-rose-200/90 bg-rose-50/90 text-rose-700 hover:bg-rose-100/90 dark:border-rose-800/80 dark:bg-rose-950/65 dark:text-rose-300 dark:hover:bg-rose-900/60";
+  } else if (state.tone === "alert_downgraded" || state.tone === "alert_suspect") {
+    cls = open
+      ? "border-amber-600 bg-amber-600 text-white ring-2 ring-amber-500/25"
+      : "border-amber-300/90 bg-amber-50/95 text-amber-800 hover:bg-amber-100/90 dark:border-amber-800/80 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/55";
+  } else if (state.tone === "model_verified") {
+    cls = open
+      ? "border-emerald-600 bg-emerald-600 text-white ring-2 ring-emerald-500/25"
+      : "border-emerald-300/90 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/90 dark:border-emerald-700/80 dark:bg-emerald-950/70 dark:text-emerald-300 dark:hover:bg-emerald-900/60";
+  } else if (state.tone === "station_verified") {
+    cls = open
+      ? "border-teal-600 bg-teal-600 text-white ring-2 ring-teal-500/25"
+      : "border-teal-200/90 bg-teal-50/80 text-teal-700 hover:bg-teal-100/80 dark:border-teal-800/75 dark:bg-teal-950/55 dark:text-teal-300 dark:hover:bg-teal-900/55";
+  } else {
+    cls = open
+      ? "border-blue-600 bg-blue-600 text-white ring-2 ring-blue-500/25"
+      : "border-slate-200/90 bg-slate-100/85 text-slate-500 hover:border-blue-300 hover:bg-blue-50/75 hover:text-blue-700 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-400 dark:hover:border-blue-700 dark:hover:text-blue-300";
+  }
+
+  const Icon = state.isAlert ? ShieldAlert : state.isVerified ? ShieldCheck : Shield;
+  const sizeCls = compact
+    ? "px-1.5 py-[1px] text-[10px] leading-[14px]"
+    : "px-1.5 py-[1px] text-[10px] leading-[13.5px]";
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      aria-expanded={open}
+      title={state.title}
+      className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border font-semibold transition-colors ${sizeCls} ${cls}`}
+    >
+      <Icon className="h-2.5 w-2.5 shrink-0" />
+      <span>{state.label}</span>
+    </button>
+  );
+}
 
 interface Props {
   uptime30d: number | null;
@@ -19,6 +189,16 @@ interface Props {
   scope?: "station" | "model";
   /** Model-level verification tier (`model_verified` | `station_only` | `unverified`). */
   modelVerifLevel?: "model_verified" | "station_only" | "unverified";
+  /** Model-level verdict string when known (e.g. `authentic`, `fake`, `downgraded`, `suspect`). */
+  modelVerdict?: string | null;
+  /** Active model slug for matching model-level verification reports. */
+  modelSlug?: string | null;
+  /** Recent real verification report items for this station/model. */
+  verifReports?: MarketRow["verifReports"];
+  /** Whether the inline L2 verification report drawer is currently open for this row. */
+  verifOpen?: boolean;
+  /** Callback to toggle the inline L2 verification report drawer. */
+  onOpenVerifReport?: () => void;
   /** Whether the current model is directly usable in the station's `default` group. */
   defaultGroupAvailable?: boolean | null;
   /** Whether an independent public status page exists (preserved even when URL is anti-scrape masked). */
@@ -76,10 +256,15 @@ export function StabilityMeter({
   compact = false,
   scope = "station",
   modelVerifLevel,
+  modelVerdict,
+  modelSlug,
+  verifReports,
+  verifOpen = false,
+  onOpenVerifReport,
   defaultGroupAvailable,
   hasStatusPage = false,
   statusPageUrl,
-  hasModelTagged = false,
+  hasModelTagged: _hasModelTagged = false,
   truth,
 }: Props) {
   const clickCls = onClick ? "cursor-pointer group" : "";
@@ -91,8 +276,16 @@ export function StabilityMeter({
   if (scope === "model") {
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
     const tps = ttftMs != null && (truth?.modelProbedTps ?? 0) > 0 ? Math.round(truth!.modelProbedTps!) : null;
-    const isModelVerified = modelVerifLevel === "model_verified" || ttftMs != null;
-    const isStationVerif = verifLevel === "L2+" || verifLevel === "L4+";
+    const shieldState = resolveAuthenticityShield({
+      verifLevel,
+      modelVerifLevel,
+      modelVerdict,
+      hasModelProbedTtft: ttftMs != null,
+      verifReports,
+      modelSlug,
+    });
+    const isModelVerified = !shieldState.isAlert && shieldState.tone === "model_verified";
+    const isStationVerif = !shieldState.isAlert && shieldState.tone === "station_verified";
     const slow = ttftMs != null && ttftMs > SLOW_TTFT_MS;
     const samples = truth?.uptimeSamples;
     const lowSample = samples != null && samples < 10;
@@ -101,15 +294,17 @@ export function StabilityMeter({
     const unreachable = truth?.siteReachableRecent === false || (reachPct != null && reachPct < 80);
 
     const tip = [
-      ttftMs != null
-        ? `本模型真实请求实测${truth?.modelProbeSource ? `（来源：${truth.modelProbeSource}）` : ""}：首字 ${Math.round(ttftMs)}ms${
-            tps ? `，生成约 ${tps} tok/s` : ""
-          }`
-        : isModelVerified
-          ? `本模型已通过真伪/可用性验证${truth?.modelProbeSource ? `（来源：${truth.modelProbeSource}）` : ""}，暂无首字耗时记录`
-          : isStationVerif
-            ? `该站已通过站级真实对话验证（${verifLevel}），但尚未对当前模型单独发起测速`
-            : "尚未对当前模型单独发起真实对话测速，展示内容为站级巡检可达率与接口响应参考",
+      shieldState.isAlert
+        ? shieldState.title
+        : ttftMs != null
+          ? `本模型真实请求实测${truth?.modelProbeSource ? `（来源：${truth.modelProbeSource}）` : ""}：首字 ${Math.round(ttftMs)}ms${
+              tps ? `，生成约 ${tps} tok/s` : ""
+            }`
+          : isModelVerified
+            ? `本模型已通过真伪/可用性验证${truth?.modelProbeSource ? `（来源：${truth.modelProbeSource}）` : ""}，暂无首字耗时记录`
+            : isStationVerif
+              ? `该站已通过站级真实对话验证（${verifLevel}），但尚未对当前模型单独发起测速`
+              : "尚未对当前模型单独发起真实对话测速，展示内容为站级巡检可达率与接口响应参考",
       reachPct != null
         ? `网站可达 ${reachPct}%：近 30 天抓价接口成功率${samples != null ? `（近 ${samples} 次心跳采样）` : ""}`
         : "暂无抓价可达率数据",
@@ -136,11 +331,19 @@ export function StabilityMeter({
       </span>
     ) : null;
 
+    const shieldPill = (
+      <AuthenticityShieldPill
+        state={shieldState}
+        open={verifOpen}
+        onClick={onOpenVerifReport}
+      />
+    );
+
     return (
       <div onClick={onClick} className={`min-w-0 tnum ${clickCls}`} title={tip.join("；")}>
         {/* Line 1: Honest evidence ladder (model TTFT -> model verified -> reachability + 12-bar heartbeat + HTTP latency) */}
         <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12.5px] leading-[18px]">
-          {ttftMs != null ? (
+          {ttftMs != null && !shieldState.isAlert ? (
             <span className="truncate">
               <span
                 className={`font-semibold ${
@@ -157,21 +360,33 @@ export function StabilityMeter({
             </span>
           ) : unreachable ? (
             <>
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
               <span className="shrink-0 font-semibold text-rose-600 dark:text-rose-400">
                 {reachPct != null ? `可达 ${reachPct}%` : "近检异常"}
               </span>
-              {miniStrip}
-              <span className="truncate text-[11px] font-medium text-rose-600 dark:text-rose-400">偏低</span>
+              <span className="truncate text-[11px] font-medium text-rose-600 dark:text-rose-400">· 偏低</span>
             </>
           ) : reachPct != null ? (
             <>
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  reachPct >= 97 ? "bg-emerald-500" : reachPct >= 90 ? "bg-amber-500" : "bg-rose-500"
+                }`}
+              />
               <span className="shrink-0 font-semibold text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400">
                 可达 {reachPct}%
               </span>
-              {miniStrip}
               {httpSec && (
-                <span className="truncate text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                  接口{httpSec}
+                <span
+                  className={`shrink-0 text-[11px] ${
+                    medianMs != null && medianMs < 1000
+                      ? "font-medium text-emerald-600 dark:text-emerald-400"
+                      : medianMs != null && medianMs >= 2500
+                        ? "font-medium text-amber-600 dark:text-amber-400"
+                        : "font-normal text-slate-500 dark:text-slate-400"
+                  }`}
+                >
+                  · {httpSec}
                 </span>
               )}
               {lowSample && <span className="shrink-0 text-[10.5px] font-medium text-amber-600 dark:text-amber-400">少</span>}
@@ -183,10 +398,11 @@ export function StabilityMeter({
           )}
         </div>
 
-        {/* Line 2: Reference signals + honest scope badge (未单测 is a muted badge, never Line 1) */}
-        <div className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
+        {/* Line 2: 12-bar heartbeat + clickable graphical Authenticity Shield Pill + reference signals */}
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
           {isModelVerified ? (
             <>
+              {shieldPill}
               {reachPct != null && <span className="shrink-0">可达{reachPct}%</span>}
               {miniStrip}
               {truth?.modelProbeSource && <span className="min-w-0 truncate">·{truth.modelProbeSource}</span>}
@@ -194,31 +410,16 @@ export function StabilityMeter({
             </>
           ) : (
             <>
-              {isStationVerif ? (
-                <span className="shrink-0 font-medium text-slate-700 dark:text-slate-200">
-                  {hasModelTagged ? "站级验真" : "站级已验"}
-                </span>
+              {miniStrip}
+              {shieldPill}
+              {defaultGroupAvailable === true ? (
+                <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">默认直连</span>
               ) : externalSec ? (
-                <span className="shrink-0">外探{externalSec}</span>
+                <span className="min-w-0 truncate">外探{externalSec}</span>
+              ) : samples != null ? (
+                <span className="min-w-0 truncate text-slate-400 dark:text-slate-500">近{samples}次</span>
               ) : null}
-              {defaultGroupAvailable === true && (
-                <span className="shrink-0 text-slate-600 dark:text-slate-300">
-                  {isStationVerif || externalSec ? "·" : ""}直连
-                </span>
-              )}
-              {hasStatus && (
-                <span className="shrink-0 text-blue-600 dark:text-blue-400">
-                  {isStationVerif || externalSec || defaultGroupAvailable === true ? "·" : ""}状态页
-                </span>
-              )}
-              {!isStationVerif && !externalSec && defaultGroupAvailable !== true && !hasStatus && (
-                <span className="truncate text-slate-400 dark:text-slate-500">
-                  {samples != null ? `近${samples}次巡检` : "站级巡检"}
-                </span>
-              )}
-              <span className="shrink-0 rounded bg-slate-100 px-1 py-px text-[10px] leading-[13px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                未单测
-              </span>
+              {hasStatus && <span className="shrink-0 text-blue-600 dark:text-blue-400">·状态页</span>}
             </>
           )}
         </div>

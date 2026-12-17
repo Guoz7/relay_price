@@ -127,39 +127,25 @@ export function VaultAlertsPanel() {
 
   if (!authToken) {
     return (
-      <div className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/75 via-white to-blue-50/70 p-4 dark:border-indigo-900/60 dark:from-indigo-950/30 dark:via-slate-900 dark:to-blue-950/25">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <BellRing className="h-4 w-4" />
-            </span>
-            <div>
-              <div className="text-[13.5px] font-bold text-slate-900 dark:text-white">
-                Vault 暗中涨价与掉线止损雷达（零知识架构 · Key 永不上传）
-              </div>
-              <p className="mt-0.5 text-[12px] text-slate-600 dark:text-slate-300">
-                登录后自动盯盘你收藏的所有中转站（免费）：任一站点暗中涨价 ≥ 10%、在线率骤降或触发风险隔离时立即提醒，避免充了值被悄悄割韭菜。
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => appStore.openConfigGenerator()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Terminal className="h-3.5 w-3.5 text-blue-600" />
-              一键配客户端
-            </button>
-            <button
-              type="button"
-              onClick={() => appStore.openAuthGate("登录账号立即启用 Vault 暗中涨价与掉线止损雷达", "login")}
-              className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700"
-            >
-              免费登录启用雷达
-            </button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-white px-3.5 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-[12px]">
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300">
+            <BellRing className="h-3.5 w-3.5" />
+          </span>
+          <span className="whitespace-nowrap font-semibold text-slate-800 dark:text-slate-100">
+            Vault 止损雷达
+          </span>
+          <span className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+            登录后免费盯盘收藏站点：暗中涨价 ≥10%、掉线骤降或触发风险隔离即时提醒（零知识架构 · Key 永不上传）
+          </span>
         </div>
+        <button
+          type="button"
+          onClick={() => appStore.openAuthGate("登录账号立即启用 Vault 暗中涨价与掉线止损雷达", "login")}
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-indigo-50 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 transition-colors hover:bg-indigo-600 hover:text-white dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800"
+        >
+          登录启用雷达
+        </button>
       </div>
     );
   }
@@ -167,107 +153,86 @@ export function VaultAlertsPanel() {
   const data = checkQ.data;
   const counts = data?.counts ?? { total: 0, priceHikes: 0, outageRisks: 0, priceDrops: 0 };
   const alerts: VaultAlertItem[] = data?.alerts ?? [];
+  const hasUrgent = counts.priceHikes + counts.outageRisks > 0;
+  const hasDetail = alerts.length > 0 || (data?.marketSampleHikes?.length ?? 0) > 0;
 
   return (
-    <div className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-2.5">
+    <div className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12px] tnum">
           <span
-            className={`mt-0.5 inline-flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-xl text-white ${
-              counts.priceHikes + counts.outageRisks > 0 ? "bg-rose-600" : "bg-emerald-600"
+            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-white ${
+              hasUrgent ? "bg-rose-600" : "bg-emerald-600"
             }`}
           >
-            {counts.priceHikes + counts.outageRisks > 0 ? (
-              <BellRing className="h-4.5 w-4.5" />
-            ) : (
-              <Bell className="h-4.5 w-4.5" />
-            )}
+            {hasUrgent ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
           </span>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[14.5px] font-bold text-slate-900 dark:text-white">
-                Vault 暗中涨价 & 掉线止损雷达
-              </h2>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                已盯盘 {vaultTargets.length} 家站点
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                登录免费 · 全量预警与 Webhook 推送
-              </span>
-            </div>
-            <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-              仅比对站点域名与全网实时价格/心跳快照，您的 API Key 始终留在浏览器本地绝不上传。
-            </p>
-          </div>
+          <span className="font-semibold text-slate-900 dark:text-white">Vault 止损雷达</span>
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            盯盘 {vaultTargets.length} 站
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+              counts.priceHikes > 0
+                ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                : "bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"
+            }`}
+          >
+            <TrendingUp className="h-3 w-3" /> 涨价(≥{thresholdPct}%) {counts.priceHikes}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+              counts.outageRisks > 0
+                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                : "bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"
+            }`}
+          >
+            <ShieldAlert className="h-3 w-3" /> 掉线/隔离 {counts.outageRisks}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+              counts.priceDrops > 0
+                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                : "bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"
+            }`}
+          >
+            <TrendingDown className="h-3 w-3" /> 降价 {counts.priceDrops}
+          </span>
+          {!checkQ.isLoading && alerts.length === 0 && vaultTargets.length > 0 && (
+            <span className="hidden xl:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-3 w-3" /> 近期无异常 · Key 仅留本机
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => appStore.openConfigGenerator()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-[12px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
-          >
-            <Terminal className="h-3.5 w-3.5" />
-            一键配客户端
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setShowPrefs((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-semibold transition ${
               showPrefs
                 ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
-            <Settings2 className="h-3.5 w-3.5" />
-            预警阈值与推送
+            <Settings2 className="h-3 w-3" />
+            阈值与推送
           </button>
           <button
             type="button"
             disabled={checkQ.isFetching}
             onClick={() => void checkQ.refetch()}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11.5px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${checkQ.isFetching ? "animate-spin" : ""}`} />
-            刷新扫描
+            <RefreshCw className={`h-3 w-3 ${checkQ.isFetching ? "animate-spin" : ""}`} />
+            刷新
           </button>
-        </div>
-      </div>
-
-      {/* Live Summary Badges */}
-      <div className="mt-3.5 grid grid-cols-3 gap-2.5">
-        <div className="rounded-xl border border-rose-200/70 bg-rose-50/50 px-3 py-2 dark:border-rose-900/50 dark:bg-rose-950/20">
-          <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-rose-700 dark:text-rose-300">
-            <TrendingUp className="h-3.5 w-3.5" />
-            暗中涨价 (≥{thresholdPct}%)
-          </div>
-          <div className="mt-0.5 text-[18px] font-bold text-rose-800 tnum dark:text-rose-200">
-            {counts.priceHikes}
-          </div>
-        </div>
-        <div className="rounded-xl border border-amber-200/70 bg-amber-50/50 px-3 py-2 dark:border-amber-900/50 dark:bg-amber-950/20">
-          <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-amber-800 dark:text-amber-300">
-            <ShieldAlert className="h-3.5 w-3.5" />
-            掉线 / 风险隔离
-          </div>
-          <div className="mt-0.5 text-[18px] font-bold text-amber-900 tnum dark:text-amber-200">
-            {counts.outageRisks}
-          </div>
-        </div>
-        <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-3 py-2 dark:border-emerald-900/50 dark:bg-emerald-950/20">
-          <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-            <TrendingDown className="h-3.5 w-3.5" />
-            降价捡漏
-          </div>
-          <div className="mt-0.5 text-[18px] font-bold text-emerald-800 tnum dark:text-emerald-200">
-            {counts.priceDrops}
-          </div>
         </div>
       </div>
 
       {/* Collapsible Push / Threshold Settings */}
       {showPrefs && (
-        <div className="mt-3.5 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+        <div className="border-t border-slate-100 bg-indigo-50/35 p-3.5 dark:border-slate-800 dark:bg-indigo-950/20">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
@@ -362,18 +327,19 @@ export function VaultAlertsPanel() {
         </div>
       )}
 
-      {/* Triggered Alerts List */}
-      <div className="mt-3.5">
+      {/* Triggered Alerts List (only expanded when there are alerts, samples, or prefs open) */}
+      {(checkQ.isLoading || hasDetail) && (
+      <div className="border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
         {checkQ.isLoading ? (
-          <div className="flex items-center gap-2 py-3 text-[12.5px] text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin" /> 正在比对 Vault 站点与最新全网价格快照…
+          <div className="flex items-center gap-2 py-1 text-[12px] text-slate-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> 正在比对 Vault 站点与最新全网价格快照…
           </div>
         ) : alerts.length > 0 ? (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {alerts.map((a) => (
               <div
                 key={a.id}
-                className={`flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
+                className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 sm:flex-row sm:items-center sm:justify-between ${
                   a.kind === "price_hike"
                     ? "border-rose-200/85 bg-rose-50/60 dark:border-rose-900/60 dark:bg-rose-950/25"
                     : a.kind === "outage_risk"
@@ -392,17 +358,17 @@ export function VaultAlertsPanel() {
                             : "text-emerald-600"
                       }`}
                     />
-                    <span className="text-[13px] font-bold text-slate-900 dark:text-white">{a.title}</span>
+                    <span className="text-[12.5px] font-bold text-slate-900 dark:text-white">{a.title}</span>
                     <span className="font-mono text-[11px] text-slate-500">{a.domain}</span>
                     <span className="text-[11px] text-slate-400">{fmtAlertTime(a.occurredAt)}</span>
                   </div>
-                  <p className="mt-0.5 text-[12px] text-slate-600 dark:text-slate-300">{a.detail}</p>
+                  <p className="mt-0.5 text-[11.5px] text-slate-600 dark:text-slate-300">{a.detail}</p>
                 </div>
                 {a.kind !== "price_drop" && (
                   <button
                     type="button"
                     onClick={() => appStore.openConfigGenerator({ name: "Agentied API", baseUrl: "https://agentied.top" })}
-                    className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    className="shrink-0 rounded-md bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                   >
                     一键切备用配置 →
                   </button>
@@ -411,47 +377,34 @@ export function VaultAlertsPanel() {
             ))}
 
             {(data?.truncatedCount ?? 0) > 0 && (
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-[12px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11.5px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">
                 还有 <strong>{data!.truncatedCount}</strong> 条已触发的预警未在此列出，可调高涨价阈值或缩小 Vault 监控范围后查看。
               </div>
             )}
           </div>
-        ) : (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/75 bg-emerald-50/50 px-3.5 py-2.5 text-[12.5px] text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-200">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                {vaultTargets.length > 0
-                  ? `你 Vault 内的 ${vaultTargets.length} 家站点近期暂无 ≥${thresholdPct}% 暗中涨价或严重掉线异常。`
-                  : "把你正在充值的中转站添加到下方 Vault，雷达会自动为您持续盯盘暗中涨价与掉线风险。"}
+        ) : (data?.marketSampleHikes?.length ?? 0) > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              全网近期涨价预警样本：
+            </span>
+            {data!.marketSampleHikes.map((h, i) => (
+              <span
+                key={i}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-200/70 bg-rose-50/40 px-2 py-0.5 text-[11px] text-slate-700 dark:border-rose-900/50 dark:bg-rose-950/25 dark:text-slate-200"
+              >
+                <TrendingUp className="h-3 w-3 text-rose-500" />
+                <span className="font-semibold">{h.stationName || h.maskedDomain}</span>
+                <span className="text-slate-400">·</span>
+                <span>{h.modelName}</span>
+                {h.pctDelta != null && (
+                  <span className="font-mono font-bold text-rose-600">+{Math.round(Math.abs(h.pctDelta))}%</span>
+                )}
               </span>
-            </div>
-            {(data?.marketSampleHikes?.length ?? 0) > 0 && (
-              <div className="rounded-xl border border-slate-200/75 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/50">
-                <div className="text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
-                  全网近期暗中涨价捕获样本（加入 Vault 后若命中你正在用的站将第一时间高亮止损）：
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-2">
-                  {data!.marketSampleHikes.map((h, i) => (
-                    <span
-                      key={i}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200/70 bg-white px-2.5 py-1 text-[11.5px] text-slate-700 dark:border-rose-900/50 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      <TrendingUp className="h-3 w-3 text-rose-500" />
-                      <span className="font-semibold">{h.stationName || h.maskedDomain}</span>
-                      <span className="text-slate-400">·</span>
-                      <span>{h.modelName}</span>
-                      {h.pctDelta != null && (
-                        <span className="font-mono font-bold text-rose-600">+{Math.round(Math.abs(h.pctDelta))}%</span>
-                      )}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+            ))}
           </div>
-        )}
+        ) : null}
       </div>
+      )}
     </div>
   );
 }

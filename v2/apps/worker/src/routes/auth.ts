@@ -10,6 +10,12 @@ import {
 import { hashClientIp } from "../lib/shield.js";
 import { isAdminUsername } from "../lib/rate-overrides.js";
 import { getUserSubscription, loadPriceShieldPolicy, redeemActivationCode } from "../lib/price-shield.js";
+import {
+  deleteVaultSiteItem,
+  getVaultSiteItem,
+  getVaultSummary,
+  upsertVaultSiteItem,
+} from "../lib/e2ee-vault.js";
 
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
@@ -806,4 +812,47 @@ authRoutes.post("/auth/redeem-code", async (c) => {
     durationDays: res.durationDays,
     subscription: res.subscription,
   });
+});
+
+// ================= UNIFIED PER-DOMAIN E2EE CLOUD VAULT (ZERO-KNOWLEDGE) =================
+
+authRoutes.get("/auth/vault/sites/summary", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
+  if (!authed) return c.json({ ok: false, error: "登录已过期" }, 401);
+  const summary = await getVaultSummary(c.env, `u:${authed.user.username}`);
+  return c.json({ ok: true as const, ...summary });
+});
+
+authRoutes.get("/auth/vault/site/:domain", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
+  if (!authed) return c.json({ ok: false, error: "登录已过期" }, 401);
+  const item = await getVaultSiteItem(c.env, `u:${authed.user.username}`, c.req.param("domain"));
+  return c.json({ ok: true as const, item });
+});
+
+authRoutes.put("/auth/vault/site/:domain", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
+  if (!authed) return c.json({ ok: false, error: "登录已过期" }, 401);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return c.json({ ok: false, error: "invalid_payload" }, 400);
+  const res = await upsertVaultSiteItem(c.env, `u:${authed.user.username}`, {
+    domain: c.req.param("domain"),
+    cipher: String(body.cipher || ""),
+    iv: String(body.iv || ""),
+    hasCookies: Boolean(body.hasCookies),
+    hasKey: Boolean(body.hasKey),
+  });
+  if (!res.ok) return c.json(res, 400);
+  return c.json(res);
+});
+
+authRoutes.delete("/auth/vault/site/:domain", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const authed = await authenticateBearer(c.env, c.req.header("Authorization"));
+  if (!authed) return c.json({ ok: false, error: "登录已过期" }, 401);
+  await deleteVaultSiteItem(c.env, `u:${authed.user.username}`, c.req.param("domain"));
+  return c.json({ ok: true as const });
 });

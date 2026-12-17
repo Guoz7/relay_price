@@ -23,6 +23,7 @@ import {
   generateSaltHex,
   loadVaultKeyFromSession,
 } from "./vaultCrypto";
+import { fetchDecryptedSiteBundle, saveEncryptedSiteBundle } from "./e2eeCloudVault";
 
 export interface VaultTestSnapshot {
   ok: boolean;
@@ -55,6 +56,12 @@ export interface UnifiedRegProfile {
   perSiteDerived: boolean;
 }
 
+export interface VaultGroupItem {
+  name: string;
+  ratio?: number | null;
+  desc?: string;
+}
+
 export interface VaultEntry {
   domain: string;
   name: string;
@@ -70,10 +77,20 @@ export interface VaultEntry {
   loginMethod?: SiteLoginMethod;
   accountSecret?: string;
   balanceNote?: string;
+  usableGroups?: VaultGroupItem[];
   keys?: VaultKeyItem[];
   lastTest?: VaultTestSnapshot | null;
   detachUnified?: boolean;
+  checkinSupported?: boolean;
+  lastCheckinDate?: string;
   savedAt: string;
+}
+
+export function getLocalDateStr(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 export type VaultItem = VaultEntry;
@@ -159,6 +176,7 @@ interface AppLocalState {
   inquiryModalOpen: boolean;
   inquiryModalTab: "enterprise" | "business" | "whitelist";
   inquiryModalContext: string | null;
+  inquiryModalBudgetTier: "standard" | "quarter" | "custom" | null;
   configModalOpen: boolean;
   configModalSite: { name?: string; baseUrl?: string; apiKey?: string; model?: string } | null;
   syncStatus: SyncStatus;
@@ -286,6 +304,7 @@ export function normalizeVaultEntry(raw: VaultEntry): VaultEntry {
 let activeVaultCryptoKey: CryptoKey | null = null;
 let pendingCloudCipher: { cipher: string; iv: string } | null = null;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
+const perDomainSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 let state: AppLocalState = {
   compare: readLs<string[]>(LS_CMP, []),
@@ -325,6 +344,7 @@ let state: AppLocalState = {
   inquiryModalOpen: false,
   inquiryModalTab: "enterprise",
   inquiryModalContext: null,
+  inquiryModalBudgetTier: null,
   configModalOpen: false,
   configModalSite: null,
   syncStatus: "idle",
@@ -339,8 +359,23 @@ function emit() {
 function persist() {
   try {
     localStorage.setItem(LS_CMP, JSON.stringify(state.compare.slice(0, 4)));
-    localStorage.setItem(LS_VAULT, JSON.stringify(state.vault.slice(0, 100)));
-    localStorage.setItem(LS_UNIFIED, JSON.stringify(state.unifiedProfile));
+    // Security hardening: once logged in & E2EE cloud sync is unlocked, keep plaintext
+    // passwords and API keys strictly in memory + E2EE cloud ciphertext (do NOT leave
+    // plaintext credentials on disk in localStorage).
+    const hidePlaintextOnDisk = Boolean(state.authToken && state.authUnlocked);
+    const vaultForDisk = hidePlaintextOnDisk
+      ? state.vault.slice(0, 100).map((v) => ({
+          ...v,
+          apiKey: "",
+          accountSecret: "",
+          keys: (v.keys ?? []).map((k) => ({ ...k, apiKey: "" })),
+        }))
+      : state.vault.slice(0, 100);
+    const unifiedForDisk = hidePlaintextOnDisk
+      ? { ...state.unifiedProfile, masterPassword: "" }
+      : state.unifiedProfile;
+    localStorage.setItem(LS_VAULT, JSON.stringify(vaultForDisk));
+    localStorage.setItem(LS_UNIFIED, JSON.stringify(unifiedForDisk));
     localStorage.setItem(LS_MON, JSON.stringify(state.monitorLog.slice(0, 80)));
     localStorage.setItem(LS_CAPS, JSON.stringify(state.localCaptures.slice(0, 12)));
     if (state.authToken) localStorage.setItem(LS_TOKEN, state.authToken);
@@ -392,6 +427,13 @@ function mergeVaultEntries(localList: VaultEntry[], cloudList: VaultEntry[]): Va
           balanceNote: primary.balanceNote || secondary.balanceNote,
           note: primary.note || secondary.note,
           detachUnified: primary.detachUnified ?? secondary.detachUnified,
+          checkinSupported: primary.checkinSupported ?? secondary.checkinSupported,
+          lastCheckinDate:
+            primary.lastCheckinDate && secondary.lastCheckinDate
+              ? primary.lastCheckinDate >= secondary.lastCheckinDate
+                ? primary.lastCheckinDate
+                : secondary.lastCheckinDate
+              : primary.lastCheckinDate || secondary.lastCheckinDate,
           keys: Array.from(keySet.values()),
         }),
       );
@@ -410,11 +452,81 @@ function scheduleCloudSync() {
   }, 750);
 }
 
+/**
+ * Debounced per-domain E2EE mirror sync into `vault_site_items`.
+ * Always fetches existing cloud bundle first to preserve any stored session cookies.
+ * Fire-and-forget: never blocks UI or throws.
+ */
+function schedulePerDomainE2eeMirror(domain: string) {
+  const dom = domain.trim().toLowerCase();
+  if (!dom || !dom.includes(".") || isMaskedDomain(dom) || dom.startsWith("rp_")) return;
+  if (!state.authToken || !state.authUnlocked) return;
+
+  const prevTimer = perDomainSyncTimers.get(dom);
+  if (prevTimer) clearTimeout(prevTimer);
+
+  const timer = setTimeout(() => {
+    perDomainSyncTimers.delete(dom);
+    const token = state.authToken;
+    if (!token || !state.authUnlocked) return;
+    const entry = state.vault.find((x) => x.domain === dom);
+    if (!entry) return;
+
+    const prof = state.unifiedProfile;
+    const isDetached = entry.detachUnified === true;
+    const email = (entry.accountEmail || (!isDetached ? prof.email : "") || "").trim();
+    const username = (entry.accountUsername || (!isDetached ? prof.username : "") || "").trim();
+    const password = (
+      entry.accountSecret ||
+      (!isDetached ? resolveManagedSitePassword(prof, dom) : "") ||
+      ""
+    ).trim();
+    const keys = (entry.keys ?? [])
+      .filter((k) => Boolean(k?.apiKey?.trim()))
+      .map((k) => ({
+        label: k.label,
+        apiKey: k.apiKey.trim(),
+        groupName: k.groupName || "",
+      }));
+    const apiKey = (entry.apiKey || keys[0]?.apiKey || "").trim();
+    const notes = (entry.note || "").trim();
+
+    void (async () => {
+      try {
+        const existing = await fetchDecryptedSiteBundle(dom, token).catch(() => null);
+        const existingCookies = Array.isArray(existing?.payload?.cookies)
+          ? existing.payload.cookies
+          : undefined;
+        await saveEncryptedSiteBundle(
+          dom,
+          {
+            domain: dom,
+            username,
+            email,
+            password,
+            apiKey,
+            keys,
+            ...(existingCookies && existingCookies.length > 0 ? { cookies: existingCookies } : {}),
+            notes,
+          },
+          token,
+        );
+      } catch {
+        // silent fire-and-forget E2EE mirror
+      }
+    })();
+  }, 900);
+
+  perDomainSyncTimers.set(dom, timer);
+}
+
 function resetAuthSessionState(clearLocal: boolean) {
   if (syncTimer) {
     clearTimeout(syncTimer);
     syncTimer = null;
   }
+  for (const t of perDomainSyncTimers.values()) clearTimeout(t);
+  perDomainSyncTimers.clear();
   activeVaultCryptoKey = null;
   pendingCloudCipher = null;
   clearVaultKeyFromSession();
@@ -799,15 +911,19 @@ export const appStore = {
     persist();
     emit();
   },
-  openMiniBrowser(domain: string, name: string, siteToken?: string) {
-    if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
+  openMiniBrowser(domain: string, name: string, siteToken?: string, bypassAuthGate = false) {
+    if (!bypassAuthGate && !state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可解锁真实网址并在站内小窗一键试水", "register");
       return;
     }
     upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken });
   },
-  openMultiWorkspace(sites: Array<{ domain: string; name: string; siteToken?: string }>, layout?: WorkspaceLayout) {
-    if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
+  openMultiWorkspace(
+    sites: Array<{ domain: string; name: string; siteToken?: string }>,
+    layout?: WorkspaceLayout,
+    bypassAuthGate = false,
+  ) {
+    if (!bypassAuthGate && !state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可一键 4 窗同屏试水多家高稳中转站", "register");
       return;
     }
@@ -956,12 +1072,12 @@ export const appStore = {
     emit();
   },
   openKeyTester(domain: string, name: string, baseUrl?: string) {
-    const resolved = resolveSiteTargetSync(domain);
-    const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
-    if (!state.authToken && !IS_LOCAL_DEV_OPEN && (resolved.needsReveal || !cleanBase)) {
+    if (!state.authToken && !IS_LOCAL_DEV_OPEN) {
       appStore.openAuthGate("登录后即可解锁站点地址并一键测 Key 验真", "register");
       return;
     }
+    const resolved = resolveSiteTargetSync(domain);
+    const cleanBase = sanitizeBaseUrl(baseUrl, resolved.domain);
     const nextMap =
       !resolved.needsReveal && resolved.siteToken && !isOpaqueOrMaskedSiteId(resolved.domain)
         ? { ...state.siteTokenMap, [resolved.siteToken]: resolved.domain }
@@ -1172,6 +1288,7 @@ export const appStore = {
     persist();
     emit();
     scheduleCloudSync();
+    schedulePerDomainE2eeMirror(dom);
   },
 
   /**
@@ -1205,6 +1322,7 @@ export const appStore = {
     persist();
     emit();
     scheduleCloudSync();
+    schedulePerDomainE2eeMirror(dom);
   },
 
   /**
@@ -1261,7 +1379,7 @@ export const appStore = {
   },
 
   // --- Used Sites, Accounts & Multi-Key Vault Operations ---
-  upsertVault(entry: Omit<VaultEntry, "savedAt">) {
+  upsertVault(entry: Omit<VaultEntry, "savedAt">, opts?: { skipPerDomainMirror?: boolean }) {
     const resolved = resolveSiteTargetSync(entry.domain);
     if (resolved.needsReveal) {
       void revealSite(resolved.domain, "register")
@@ -1269,11 +1387,14 @@ export const appStore = {
           const realDom = rev.domain.trim().toLowerCase();
           if (!realDom || isOpaqueOrMaskedSiteId(realDom)) return;
           appStore.rememberSiteToken(resolved.domain, realDom);
-          appStore.upsertVault({
-            ...entry,
-            domain: realDom,
-            baseUrl: sanitizeBaseUrl(entry.baseUrl, realDom) || `https://${realDom}`,
-          });
+          appStore.upsertVault(
+            {
+              ...entry,
+              domain: realDom,
+              baseUrl: sanitizeBaseUrl(entry.baseUrl, realDom) || `https://${realDom}`,
+            },
+            opts,
+          );
         })
         .catch(() => {
           // ignore reveal failures for unresolvable masked entries
@@ -1294,6 +1415,53 @@ export const appStore = {
       savedAt: new Date().toISOString(),
     });
     state = { ...state, vault: [merged, ...rest] };
+    persist();
+    emit();
+    scheduleCloudSync();
+    if (!opts?.skipPerDomainMirror) {
+      schedulePerDomainE2eeMirror(dom);
+    }
+  },
+
+  markSiteCheckedIn(domain: string, dateStr?: string) {
+    const dom = domain.trim().toLowerCase();
+    if (!dom) return;
+    const prev = state.vault.find((x) => x.domain === dom);
+    if (!prev) return;
+    const cleanDate =
+      dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim()) ? dateStr.trim() : getLocalDateStr();
+    const updated = normalizeVaultEntry({
+      ...prev,
+      checkinSupported: true,
+      lastCheckinDate: cleanDate,
+      savedAt: new Date().toISOString(),
+    });
+    state = {
+      ...state,
+      vault: state.vault.map((x) => (x.domain === dom ? updated : x)),
+    };
+    persist();
+    emit();
+    scheduleCloudSync();
+  },
+
+  toggleCheckinTracking(domain: string, enabled?: boolean) {
+    const dom = domain.trim().toLowerCase();
+    if (!dom) return;
+    const prev = state.vault.find((x) => x.domain === dom);
+    if (!prev) return;
+    const currentlyTracked =
+      prev.checkinSupported === true || (prev.checkinSupported !== false && prev.tag === "免费试");
+    const nextEnabled = typeof enabled === "boolean" ? enabled : !currentlyTracked;
+    const updated = normalizeVaultEntry({
+      ...prev,
+      checkinSupported: nextEnabled,
+      savedAt: new Date().toISOString(),
+    });
+    state = {
+      ...state,
+      vault: state.vault.map((x) => (x.domain === dom ? updated : x)),
+    };
     persist();
     emit();
     scheduleCloudSync();
@@ -1337,30 +1505,99 @@ export const appStore = {
     saveForDomain(resolved.domain);
   },
 
-  addKeyToSite(domain: string, name: string, keyItem: Omit<VaultKeyItem, "id" | "createdAt">) {
+  addKeyToSite(
+    domain: string,
+    name: string,
+    keyItem: Omit<VaultKeyItem, "id" | "createdAt">,
+    opts?: { skipPerDomainMirror?: boolean },
+  ): string {
     const dom = domain.trim().toLowerCase();
     const prev = state.vault.find((x) => x.domain === dom);
+    const trimmed = keyItem.apiKey.trim();
+    const existing = (prev?.keys ?? []).find((k) => k.apiKey === trimmed);
+    if (existing) {
+      const needsPatch =
+        (keyItem.groupName && keyItem.groupName !== existing.groupName) ||
+        (keyItem.label && keyItem.label !== existing.label && existing.label === "默认 Key");
+      if (needsPatch && prev) {
+        const patchedKeys = (prev.keys ?? []).map((k) =>
+          k.id === existing.id
+            ? {
+                ...k,
+                groupName: keyItem.groupName || k.groupName,
+                label: keyItem.label && existing.label === "默认 Key" ? keyItem.label : k.label,
+              }
+            : k,
+        );
+        appStore.upsertVault({ ...prev, keys: patchedKeys }, opts);
+      } else if (!opts?.skipPerDomainMirror) {
+        schedulePerDomainE2eeMirror(dom);
+      }
+      return existing.id;
+    }
     const newItem: VaultKeyItem = {
       ...keyItem,
       id: `k-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      apiKey: keyItem.apiKey.trim(),
+      apiKey: trimmed,
       createdAt: new Date().toISOString(),
     };
     const nextKeys = [newItem, ...(prev?.keys ?? [])];
+    appStore.upsertVault(
+      {
+        ...(prev ?? {
+          domain: dom,
+          name: name || dom,
+          baseUrl: `https://${dom}`,
+          apiKey: newItem.apiKey,
+          note: "",
+          status: "using",
+        }),
+        apiKey: nextKeys[0]?.apiKey || newItem.apiKey,
+        model: nextKeys[0]?.model || prev?.model,
+        protocol: nextKeys[0]?.protocol || prev?.protocol,
+        keys: nextKeys,
+      },
+      opts,
+    );
+    return newItem.id;
+  },
+
+  updateKeyInSite(
+    domain: string,
+    keyId: string,
+    patch: Partial<Omit<VaultKeyItem, "id" | "createdAt">>,
+  ) {
+    const dom = domain.trim().toLowerCase();
+    const prev = state.vault.find((x) => x.domain === dom);
+    if (!prev) return;
+    const nextKeys = (prev.keys ?? []).map((k) =>
+      k.id === keyId
+        ? {
+            ...k,
+            ...patch,
+            apiKey: patch.apiKey !== undefined ? patch.apiKey.trim() : k.apiKey,
+            groupName: patch.groupName !== undefined ? patch.groupName.trim() : k.groupName,
+          }
+        : k,
+    );
+    const head = nextKeys[0];
     appStore.upsertVault({
-      ...(prev ?? {
-        domain: dom,
-        name: name || dom,
-        baseUrl: `https://${dom}`,
-        apiKey: newItem.apiKey,
-        note: "",
-        status: "using",
-      }),
-      apiKey: nextKeys[0]?.apiKey || newItem.apiKey,
-      model: nextKeys[0]?.model || prev?.model,
-      protocol: nextKeys[0]?.protocol || prev?.protocol,
+      ...prev,
+      apiKey: head?.apiKey ?? prev.apiKey,
+      model: head?.model ?? prev.model,
+      protocol: head?.protocol ?? prev.protocol,
       keys: nextKeys,
     });
+  },
+
+  updateSiteKeyGroup(domain: string, keyId: string, groupName: string) {
+    const dom = domain.trim().toLowerCase();
+    const prev = state.vault.find((x) => x.domain === dom);
+    if (!prev) return;
+    const nextKeys = (prev.keys ?? []).map((k) =>
+      k.id === keyId ? { ...k, groupName: groupName.trim() } : k,
+    );
+    appStore.upsertVault({ ...prev, keys: nextKeys });
   },
 
   removeKeyFromSite(domain: string, keyId: string) {
@@ -1777,18 +2014,23 @@ export const appStore = {
     emit();
   },
 
-  openInquiryModal(tab: "enterprise" | "business" | "whitelist" = "enterprise", context?: string | null) {
+  openInquiryModal(
+    tab: "enterprise" | "business" | "whitelist" = "enterprise",
+    context?: string | null,
+    budgetTier?: "standard" | "quarter" | "custom" | null,
+  ) {
     state = {
       ...state,
       inquiryModalOpen: true,
       inquiryModalTab: tab,
       inquiryModalContext: context || null,
+      inquiryModalBudgetTier: budgetTier || null,
     };
     emit();
   },
 
   closeInquiryModal() {
-    state = { ...state, inquiryModalOpen: false, inquiryModalContext: null };
+    state = { ...state, inquiryModalOpen: false, inquiryModalContext: null, inquiryModalBudgetTier: null };
     emit();
   },
 

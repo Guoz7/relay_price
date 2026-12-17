@@ -18,14 +18,23 @@ const ALLOWED_EXACT_ORIGINS = new Set([
 const SCRAPER_UA_SUBSTRINGS = [
   "python-requests",
   "python-urllib",
+  "python-httpx",
   "scrapy",
   "curl/",
+  "curl-impersonate",
+  "libcurl",
   "wget/",
   "go-http-client",
+  "fasthttp",
+  "colly",
   "axios/",
   "node-fetch",
+  "got/",
+  "superagent",
   "httpx",
   "aiohttp",
+  "reqwest",
+  "hyper/",
   "java/",
   "okhttp",
   "libwww-perl",
@@ -37,13 +46,34 @@ const SCRAPER_UA_SUBSTRINGS = [
   "pycurl",
   "mechanize",
   "headlesschrome",
+  "headless",
   "playwright",
   "puppeteer",
   "phantomjs",
   "selenium",
+  "firecrawl",
+  "apify",
+  "crawl4ai",
+  "gptbot",
+  "claudebot",
+  "anthropic-ai",
+  "ccbot",
+  "bytespider",
+  "amazonbot",
+  "petalbot",
+  "semrushbot",
+  "ahrefsbot",
+  "mj12bot",
+  "dotbot",
+  "zgrab",
+  "nikto",
+  "sqlmap",
+  "masscan",
+  "nuclei",
 ];
 
-const BARE_SCRAPER_UA_RE = /^(?:curl|wget|scrapy|axios|httpie|httpx|python|go-http-client)(?:[\s/]|$)/i;
+const BARE_SCRAPER_UA_RE =
+  /^(?:curl|wget|scrapy|axios|httpie|httpx|python|go-http-client|got|reqwest|hyper|libcurl|firecrawl)(?:[\s/]|$)/i;
 const SEARCH_BOT_UA_RE = /(?:googlebot|bingbot|baiduspider)/i;
 const MULTI_PART_TLDS = new Set(["co.uk", "com.cn", "net.cn", "org.cn", "com.hk", "com.tw", "co.jp"]);
 
@@ -137,6 +167,261 @@ function decodeURIComponentSafe(raw: string): string {
     return decodeURIComponent(raw);
   } catch {
     return raw;
+  }
+}
+
+/**
+ * Normalizes a raw URL pathname for security checks:
+ * - Decodes up to 2 passes of percent-encoding (stops double-encoding bypasses like %255f)
+ * - Converts backslashes to forward slashes
+ * - Collapses consecutive slashes (stops `//_internal_snap/...` and `//api/v1/...` bypasses)
+ * - Strips `/./` dot segments
+ */
+export function normalizeSecurityPath(rawPathname: string): string {
+  let s = rawPathname || "/";
+  for (let i = 0; i < 2; i++) {
+    const dec = decodeURIComponentSafe(s);
+    if (dec === s) break;
+    s = dec;
+  }
+  s = s.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+  while (s.includes("/./")) {
+    s = s.replace(/\/\.\//g, "/");
+  }
+  return s;
+}
+
+const FORBIDDEN_INTERNAL_SEGMENT_RE =
+  /(?:^|\/)(?:_internal_snap|\.\.|\.env(?:\.[^/]*)?|\.git|\.wrangler|\.dev\.vars)(?:\/|$)/i;
+
+/**
+ * Returns true if the raw or normalized pathname attempts to reach internal snapshots,
+ * dotfile secrets, or path-traversal segments via single/double slashes, case variation, or encoding.
+ */
+export function isForbiddenInternalPath(rawPathname: string): boolean {
+  if (!rawPathname) return false;
+  if (FORBIDDEN_INTERNAL_SEGMENT_RE.test(rawPathname)) return true;
+  const norm = normalizeSecurityPath(rawPathname);
+  if (FORBIDDEN_INTERNAL_SEGMENT_RE.test(norm)) return true;
+  if (norm.toLowerCase().includes("_internal_snap")) return true;
+  return false;
+}
+
+export type ApiRateBucket =
+  | "data_anon"
+  | "data_dc"
+  | "data_authed"
+  | "data_user"
+  | "session_ping"
+  | "session_ping_dc";
+
+const API_RATE_LIMITS: Record<ApiRateBucket, { perMinute: number; per10Min: number }> = {
+  data_anon: { perMinute: 45, per10Min: 240 },
+  data_dc: { perMinute: 12, per10Min: 45 },
+  data_authed: { perMinute: 100, per10Min: 600 },
+  data_user: { perMinute: 100, per10Min: 600 },
+  session_ping: { perMinute: 15, per10Min: 60 },
+  session_ping_dc: { perMinute: 4, per10Min: 15 },
+};
+
+const DATACENTER_SCRAPER_ASNS = new Set<number>([
+  16509, // Amazon AWS
+  14618, // Amazon AES
+  15169, // Google Cloud
+  396982, // Google Cloud
+  8075, // Microsoft Azure
+  14061, // DigitalOcean
+  24940, // Hetzner
+  16276, // OVH
+  20473, // Vultr / Choopa
+  63949, // Akamai / Linode
+  31898, // Oracle Cloud
+  45102, // Alibaba Cloud
+  37963, // Alibaba Cloud CN
+  132203, // Tencent Cloud
+  45090, // Tencent Cloud CN
+  136907, // Huawei Cloud
+  51167, // Contabo
+  9009, // M247
+  60781, // Leaseweb NL
+  16265, // Leaseweb
+  12876, // Scaleway
+  40509, // Fly.io
+  212238, // Datacamp
+  136787, // Packethub / TEFINCOM
+]);
+
+const DATACENTER_ORG_RE =
+  /(amazon|aws|google cloud|microsoft corporation|digitalocean|hetzner|ovh|choopa|vultr|linode|alibaba|tencent|huawei cloud|oracle|contabo|m247|leaseweb|scaleway|datacamp|packethub|zenlayer)/i;
+
+export interface CfRequestSignals {
+  asn: number | null;
+  asOrg: string;
+  isDatacenter: boolean;
+  httpProtocol: string;
+}
+
+/**
+ * Extracts Cloudflare edge metadata (`request.cf`) for datacenter ASN & protocol risk scoring.
+ */
+export function extractCfSignals(req: Request): CfRequestSignals {
+  const cf = (req as Request & { cf?: Record<string, unknown> }).cf;
+  const rawAsn = cf?.asn;
+  const asn = typeof rawAsn === "number" && Number.isFinite(rawAsn) ? rawAsn : null;
+  const asOrg = typeof cf?.asOrganization === "string" ? cf.asOrganization : "";
+  const httpProtocol = typeof cf?.httpProtocol === "string" ? cf.httpProtocol : "";
+  const isDatacenter =
+    (asn !== null && DATACENTER_SCRAPER_ASNS.has(asn)) ||
+    (asOrg.length > 0 && DATACENTER_ORG_RE.test(asOrg));
+  return { asn, asOrg, isDatacenter, httpProtocol };
+}
+
+/**
+ * Flags obvious spoofed Chromium scrapers running from cloud/datacenter IPs:
+ * real Chromium 100+ making same-origin XHR/fetch over HTTPS always sends Sec-Fetch-Site or Sec-Ch-Ua or Accept-Language.
+ */
+export function isSuspiciousDatacenterSpoof(req: Request, signals: CfRequestSignals): boolean {
+  if (!signals.isDatacenter) return false;
+  const ua = req.headers.get("user-agent") || "";
+  const claimsModernChrome = /(?:Chrome|Edg)\/1\d\d\./i.test(ua);
+  if (!claimsModernChrome) return false;
+  const secFetchSite = (req.headers.get("sec-fetch-site") || "").trim();
+  const secChUa = (req.headers.get("sec-ch-ua") || "").trim();
+  const acceptLang = (req.headers.get("accept-language") || "").trim();
+  return !secFetchSite && !secChUa && !acceptLang;
+}
+
+const apiRateBuckets = new Map<string, number[]>();
+const siteEnumBuckets = new Map<string, Map<string, number>>();
+const strikeBuckets = new Map<string, number[]>();
+
+export function resetApiRateLimitForTests(): void {
+  apiRateBuckets.clear();
+  siteEnumBuckets.clear();
+  strikeBuckets.clear();
+}
+
+/**
+ * Zero-D1-read isolate-local sliding-window rate limiter against automated scraping loops.
+ */
+export function checkApiRateLimit(
+  identityKey: string,
+  bucket: ApiRateBucket,
+  nowMs = Date.now(),
+): { allowed: boolean; retryAfterSec: number; remainingMinute: number; cntMin: number } {
+  const limits = API_RATE_LIMITS[bucket];
+  const key = `${bucket}|${identityKey}`;
+  const tenMinAgo = nowMs - 600_000;
+  const minAgo = nowMs - 60_000;
+
+  const existing = (apiRateBuckets.get(key) ?? []).filter((ts) => ts >= tenMinAgo);
+  let cntMin = 0;
+  let oldestInMin = nowMs;
+  for (const ts of existing) {
+    if (ts >= minAgo) {
+      cntMin++;
+      if (ts < oldestInMin) oldestInMin = ts;
+    }
+  }
+
+  if (cntMin >= limits.perMinute) {
+    apiRateBuckets.set(key, existing);
+    const retryAfterSec = Math.max(5, Math.ceil((oldestInMin + 60_000 - nowMs) / 1000));
+    return { allowed: false, retryAfterSec, remainingMinute: 0, cntMin };
+  }
+  if (existing.length >= limits.per10Min) {
+    apiRateBuckets.set(key, existing);
+    const oldest = existing[0] ?? nowMs;
+    const retryAfterSec = Math.max(15, Math.ceil((oldest + 600_000 - nowMs) / 1000));
+    return { allowed: false, retryAfterSec, remainingMinute: 0, cntMin };
+  }
+
+  existing.push(nowMs);
+  if (apiRateBuckets.size > 6000) {
+    apiRateBuckets.clear();
+  }
+  apiRateBuckets.set(key, existing);
+  return {
+    allowed: true,
+    retryAfterSec: 0,
+    remainingMinute: Math.max(0, limits.perMinute - (cntMin + 1)),
+    cntMin: cntMin + 1,
+  };
+}
+
+/**
+ * Caps how many distinct stations an anonymous IP or single non-admin account can enumerate
+ * via `/api/v1/sites/:domain*` or `/api/v1/market/row-detail` within a 10-minute window.
+ * Defeats distributed proxy scraping using a single registered account.
+ */
+export function checkSiteEnumerationLimit(
+  identityKey: string,
+  siteKey: string,
+  maxUniquePer10Min: number,
+  nowMs = Date.now(),
+): { allowed: boolean; retryAfterSec: number; uniqueCount: number } {
+  const cleanSite = siteKey.trim().toLowerCase().slice(0, 128);
+  if (!cleanSite) return { allowed: true, retryAfterSec: 0, uniqueCount: 0 };
+
+  const tenMinAgo = nowMs - 600_000;
+  let seen = siteEnumBuckets.get(identityKey);
+  if (!seen) {
+    if (siteEnumBuckets.size > 4000) siteEnumBuckets.clear();
+    seen = new Map<string, number>();
+    siteEnumBuckets.set(identityKey, seen);
+  }
+  for (const [k, ts] of seen) {
+    if (ts < tenMinAgo) seen.delete(k);
+  }
+  if (seen.has(cleanSite)) {
+    seen.set(cleanSite, nowMs);
+    return { allowed: true, retryAfterSec: 0, uniqueCount: seen.size };
+  }
+  if (seen.size >= maxUniquePer10Min) {
+    let oldest = nowMs;
+    for (const ts of seen.values()) {
+      if (ts < oldest) oldest = ts;
+    }
+    const retryAfterSec = Math.max(15, Math.ceil((oldest + 600_000 - nowMs) / 1000));
+    return { allowed: false, retryAfterSec, uniqueCount: seen.size };
+  }
+  seen.set(cleanSite, nowMs);
+  return { allowed: true, retryAfterSec: 0, uniqueCount: seen.size };
+}
+
+/**
+ * Cross-PoP KV cooldown escalation: records 429 strikes in isolate memory and, on >= 3 strikes
+ * within 10 minutes, persists a 10-minute cooldown flag in `AUTH_KV` so rotating edge PoPs
+ * cannot bypass rate limits. Zero KV reads for normal low-volume users.
+ */
+export async function recordStrikeAndMaybeBan(
+  env: Env,
+  identityKey: string,
+  nowMs = Date.now(),
+): Promise<boolean> {
+  const tenMinAgo = nowMs - 600_000;
+  const strikes = (strikeBuckets.get(identityKey) ?? []).filter((ts) => ts >= tenMinAgo);
+  strikes.push(nowMs);
+  if (strikeBuckets.size > 4000) strikeBuckets.clear();
+  strikeBuckets.set(identityKey, strikes);
+  if (strikes.length >= 3 && env.AUTH_KV) {
+    try {
+      await env.AUTH_KV.put(`rl:ban:${identityKey}`, "1", { expirationTtl: 600 });
+      return true;
+    } catch {
+      // ignore KV write errors
+    }
+  }
+  return false;
+}
+
+export async function isKvBanned(env: Env, identityKey: string): Promise<boolean> {
+  if (!env.AUTH_KV) return false;
+  try {
+    const val = await env.AUTH_KV.get(`rl:ban:${identityKey}`);
+    return val === "1";
+  } catch {
+    return false;
   }
 }
 

@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { z } from "zod";
 import {
   PlaygroundRunRequestSchema,
   type PlaygroundChannelInfo,
@@ -9,7 +10,13 @@ import {
 } from "@relay/shared";
 import { isPrivateHost, safeJsonParse, type Env } from "../env.js";
 import { getExpectedTurnstileHostnames } from "../lib/email-guard.js";
-import { getClientIp, hashClientIp, isAllowedOrigin, isScraperUserAgent } from "../lib/shield.js";
+import {
+  checkApiRateLimit,
+  getClientIp,
+  hashClientIp,
+  isAllowedOrigin,
+  isScraperUserAgent,
+} from "../lib/shield.js";
 
 export const playgroundRoutes = new Hono<{ Bindings: Env }>();
 
@@ -1124,4 +1131,448 @@ playgroundRoutes.post("/run", async (c) => {
     results,
   };
   return c.json(resp);
+});
+
+// ---------------------------------------------------------------------------
+// Zero-storage Multi-Station Failover Direct Invocation: POST /pool-chat
+// ---------------------------------------------------------------------------
+
+const POOL_CHAT_CHANNEL_TIMEOUT_MS = 18_000;
+const POOL_CHAT_OVERALL_TIMEOUT_MS = 35_000;
+const POOL_CHAT_MAX_BODY_CHARS = 131_072;
+const POOL_CHAT_MAX_TOTAL_MSG_CHARS = 16_000;
+
+const PoolChatChannelSchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  label: z.string().trim().min(1).max(60),
+  baseUrl: z.string().trim().min(1).max(500),
+  apiKey: z.string().trim().min(4).max(300),
+  modelName: z.string().trim().min(1).max(120),
+  protocol: z.enum(["openai", "anthropic"]).optional().default("openai"),
+});
+
+const PoolChatMessageSchema = z.object({
+  role: z.enum(["system", "user", "assistant"]),
+  content: z
+    .string()
+    .min(1)
+    .max(4000)
+    .refine((s) => s.trim().length > 0, { message: "消息内容不能为空" }),
+});
+
+const PoolChatRequestSchema = z.object({
+  channels: z.array(PoolChatChannelSchema).min(1).max(8),
+  messages: z
+    .array(PoolChatMessageSchema)
+    .min(1)
+    .max(16)
+    .refine(
+      (msgs) => msgs.reduce((sum, m) => sum + m.content.length, 0) <= POOL_CHAT_MAX_TOTAL_MSG_CHARS,
+      { message: `消息总长度不能超过 ${POOL_CHAT_MAX_TOTAL_MSG_CHARS} 字符` },
+    ),
+  maxTokens: z.number().int().min(64).max(2048).optional().default(512),
+  temperature: z.number().min(0).max(2).optional().default(0.7),
+});
+
+export interface PoolChatAttemptResult {
+  label: string;
+  domain: string;
+  modelName: string;
+  ok: boolean;
+  httpStatus: number;
+  elapsedMs: number;
+  error?: string;
+}
+
+function isBlockedPoolHost(hostname: string): boolean {
+  if (isPrivateHost(hostname)) return true;
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h.includes(":")) {
+    if (
+      h === "::" ||
+      h === "::1" ||
+      h.startsWith("fc") ||
+      h.startsWith("fd") ||
+      h.startsWith("fe80:") ||
+      h.startsWith("::ffff:")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function redactPoolSecrets(text: string, apiKey: string): string {
+  let clean = redactKey(text, apiKey);
+  clean = clean.replace(/Bearer\s+[A-Za-z0-9._\-+/=]{4,}/gi, "Bearer [REDACTED]");
+  clean = clean.replace(/\bsk-[A-Za-z0-9._-]{4,}/gi, "[REDACTED]");
+  return clean;
+}
+
+function formatPoolUpstreamError(status: number, bodyText: string, apiKey: string): string {
+  if (status >= 300 && status < 400) {
+    return `HTTP ${status} 上游返回重定向`;
+  }
+  let detail = "";
+  try {
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>;
+    const errObj =
+      parsed.error && typeof parsed.error === "object" ? (parsed.error as Record<string, unknown>) : null;
+    if (typeof errObj?.message === "string") detail = errObj.message;
+    else if (typeof parsed.message === "string") detail = parsed.message;
+    else if (typeof parsed.error === "string") detail = parsed.error;
+  } catch {
+    detail = bodyText;
+  }
+  const safeDetail = redactPoolSecrets(detail, apiKey).replace(/\s+/g, " ").trim().slice(0, 110);
+  const statusHint =
+    status === 401
+      ? "鉴权失败"
+      : status === 402
+        ? "余额不足"
+        : status === 403
+          ? "无权访问"
+          : status === 404
+            ? "模型或接口不存在"
+            : status === 429
+              ? "限速/配额不足"
+              : status >= 500
+                ? "上游服务异常"
+                : "";
+  const prefix = statusHint ? `HTTP ${status} ${statusHint}` : `HTTP ${status}`;
+  return safeDetail ? `${prefix}：${safeDetail}` : prefix;
+}
+
+function resolvePoolChatEndpoint(baseUrl: string, protocol: "openai" | "anthropic"): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  if (protocol === "anthropic") {
+    if (cleanBase.endsWith("/messages")) return cleanBase;
+    if (/\/v\d+$/i.test(cleanBase)) return `${cleanBase}/messages`;
+    return `${cleanBase}/v1/messages`;
+  }
+  if (cleanBase.endsWith("/chat/completions")) return cleanBase;
+  if (/\/v\d+$/i.test(cleanBase)) return `${cleanBase}/chat/completions`;
+  return `${cleanBase}/v1/chat/completions`;
+}
+
+function parsePoolSseFallback(
+  rawText: string,
+  protocol: "openai" | "anthropic",
+): {
+  reply: string;
+  returnedModel: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+} {
+  let reply = "";
+  let returnedModel: string | null = null;
+  let inputTokens: number | null = null;
+  let outputTokens: number | null = null;
+
+  for (const rawLine of rawText.split("\n")) {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) continue;
+    const dataStr = line.slice(5).trim();
+    if (!dataStr || dataStr === "[DONE]") continue;
+    try {
+      const obj = JSON.parse(dataStr) as Record<string, unknown>;
+      if (!returnedModel) returnedModel = extractReturnedModel(obj);
+      const u = extractUsageTokens(obj);
+      if (u.promptTokens != null && u.promptTokens > 0) inputTokens = u.promptTokens;
+      if (u.completionTokens != null && u.completionTokens > 0) outputTokens = u.completionTokens;
+
+      if (protocol === "anthropic") {
+        if (obj.type === "content_block_delta" && obj.delta && typeof obj.delta === "object") {
+          const d = obj.delta as Record<string, unknown>;
+          if (typeof d.text === "string") reply += d.text;
+        }
+      } else {
+        const choices = Array.isArray(obj.choices) ? obj.choices : [];
+        const first =
+          choices[0] && typeof choices[0] === "object" ? (choices[0] as Record<string, unknown>) : null;
+        const delta =
+          first?.delta && typeof first.delta === "object" ? (first.delta as Record<string, unknown>) : null;
+        if (delta && typeof delta.content === "string") {
+          reply += delta.content;
+        }
+      }
+    } catch {
+      // ignore malformed SSE chunk
+    }
+  }
+
+  return { reply, returnedModel, inputTokens, outputTokens };
+}
+
+playgroundRoutes.post("/pool-chat", async (c) => {
+  const blocked = checkPlaygroundAntiScrape(c, true);
+  if (blocked) return blocked;
+
+  c.header("Cache-Control", "no-store");
+
+  const ipHash = await hashClientIp(c, c.env);
+  const rl = checkApiRateLimit(ipHash, "data_anon");
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSec));
+    return c.json(
+      { ok: false, error: "rate_limited", message: "请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+
+  const raw = await c.req.json().catch(() => null);
+  const parsed = PoolChatRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    return c.json(
+      {
+        ok: false,
+        error: "invalid_request",
+        message: "请求参数不合法，请检查通道配置（1–8 个）与对话消息（1–16 条，总长度 ≤ 16000 字符）",
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  const body = parsed.data;
+
+  // STRICT SSRF PROTECTION: validate EVERY channel baseUrl BEFORE issuing any upstream fetch
+  const validatedChannels: Array<{
+    id?: string;
+    label: string;
+    domain: string;
+    baseUrl: string;
+    apiKey: string;
+    modelName: string;
+    protocol: "openai" | "anthropic";
+  }> = [];
+
+  for (const ch of body.channels) {
+    let u: URL;
+    try {
+      u = new URL(ch.baseUrl);
+    } catch {
+      return c.json(
+        { ok: false, error: "invalid_base_url", message: `通道「${ch.label}」的接口地址无效` },
+        400,
+      );
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") {
+      return c.json(
+        { ok: false, error: "invalid_protocol", message: `通道「${ch.label}」仅支持 HTTP/HTTPS 地址` },
+        400,
+      );
+    }
+    if (isBlockedPoolHost(u.hostname)) {
+      return c.json(
+        { ok: false, error: "ssrf_blocked", message: "安全策略拦截：禁止探测内网或本机地址" },
+        403,
+      );
+    }
+    validatedChannels.push({
+      id: ch.id,
+      label: ch.label,
+      domain: u.hostname.toLowerCase(),
+      baseUrl: ch.baseUrl,
+      apiKey: ch.apiKey,
+      modelName: ch.modelName,
+      protocol: ch.protocol,
+    });
+  }
+
+  // Pre-build Anthropic message format once if needed
+  const systemParts: string[] = [];
+  const nonSystemMessages: Array<{ role: "user" | "assistant"; content: string }> = [];
+  for (const m of body.messages) {
+    if (m.role === "system") {
+      systemParts.push(m.content);
+    } else {
+      nonSystemMessages.push({ role: m.role, content: m.content });
+    }
+  }
+  const systemPrompt = systemParts.join("\n\n").trim();
+  const anthropicMessages =
+    nonSystemMessages.length > 0
+      ? nonSystemMessages
+      : [{ role: "user" as const, content: systemPrompt || "Hello" }];
+  const anthropicSystem = nonSystemMessages.length > 0 && systemPrompt ? systemPrompt : undefined;
+
+  const overallStarted = Date.now();
+  const attempts: PoolChatAttemptResult[] = [];
+
+  for (const ch of validatedChannels) {
+    const remainingOverallMs = POOL_CHAT_OVERALL_TIMEOUT_MS - (Date.now() - overallStarted);
+    if (remainingOverallMs <= 500) {
+      attempts.push({
+        label: ch.label,
+        domain: ch.domain,
+        modelName: ch.modelName,
+        ok: false,
+        httpStatus: 0,
+        elapsedMs: 0,
+        error: "总调用超时（>35秒），已跳过剩余通道",
+      });
+      break;
+    }
+
+    const chStarted = Date.now();
+    const chTimeoutMs = Math.min(POOL_CHAT_CHANNEL_TIMEOUT_MS, remainingOverallMs);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), chTimeoutMs);
+
+    try {
+      const endpoint = resolvePoolChatEndpoint(ch.baseUrl, ch.protocol);
+      const headers: Record<string, string> =
+        ch.protocol === "anthropic"
+          ? {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "x-api-key": ch.apiKey,
+              "anthropic-version": "2023-06-01",
+            }
+          : {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              Authorization: `Bearer ${ch.apiKey}`,
+            };
+
+      const payload =
+        ch.protocol === "anthropic"
+          ? {
+              model: ch.modelName,
+              ...(anthropicSystem ? { system: anthropicSystem } : {}),
+              messages: anthropicMessages,
+              max_tokens: body.maxTokens,
+              temperature: body.temperature,
+              stream: false,
+            }
+          : {
+              model: ch.modelName,
+              messages: body.messages,
+              max_tokens: body.maxTokens,
+              temperature: body.temperature,
+              stream: false,
+            };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        redirect: "manual",
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      const elapsedMs = Math.max(1, Date.now() - chStarted);
+
+      if (!res.ok) {
+        const errText = (await res.text().catch(() => "")).slice(0, 4096);
+        attempts.push({
+          label: ch.label,
+          domain: ch.domain,
+          modelName: ch.modelName,
+          ok: false,
+          httpStatus: res.status,
+          elapsedMs,
+          error: formatPoolUpstreamError(res.status, errText, ch.apiKey),
+        });
+        continue;
+      }
+
+      const bodyText = (await res.text().catch(() => "")).slice(0, POOL_CHAT_MAX_BODY_CHARS);
+      let replyText = "";
+      let returnedModel: string | null = null;
+      let inputTokens: number | null = null;
+      let outputTokens: number | null = null;
+      let embeddedError: string | null = null;
+
+      try {
+        const json = JSON.parse(bodyText) as Record<string, unknown>;
+        if (json && typeof json === "object" && !Array.isArray(json)) {
+          returnedModel = extractReturnedModel(json);
+          replyText = extractJsonTextContent(json, ch.protocol);
+          const u = extractUsageTokens(json);
+          inputTokens = u.promptTokens;
+          outputTokens = u.completionTokens;
+          if (!replyText.trim() && json.error) {
+            embeddedError = formatPoolUpstreamError(res.status, bodyText, ch.apiKey);
+          }
+        }
+      } catch {
+        if (bodyText.includes("data:")) {
+          const sse = parsePoolSseFallback(bodyText, ch.protocol);
+          replyText = sse.reply;
+          returnedModel = sse.returnedModel;
+          inputTokens = sse.inputTokens;
+          outputTokens = sse.outputTokens;
+        }
+      }
+
+      const cleanReply = redactPoolSecrets(replyText.trim(), ch.apiKey);
+      if (!cleanReply) {
+        attempts.push({
+          label: ch.label,
+          domain: ch.domain,
+          modelName: ch.modelName,
+          ok: false,
+          httpStatus: res.status,
+          elapsedMs,
+          error: embeddedError || "上游返回空回复",
+        });
+        continue;
+      }
+
+      attempts.push({
+        label: ch.label,
+        domain: ch.domain,
+        modelName: ch.modelName,
+        ok: true,
+        httpStatus: res.status,
+        elapsedMs,
+      });
+
+      return c.json({
+        ok: true,
+        reply: cleanReply,
+        usedChannel: {
+          label: ch.label,
+          domain: ch.domain,
+          modelName: ch.modelName,
+          protocol: ch.protocol,
+        },
+        returnedModel,
+        elapsedMs: Math.max(1, Date.now() - overallStarted),
+        usage: {
+          inputTokens,
+          outputTokens,
+        },
+        attempts,
+      });
+    } catch (err) {
+      const elapsedMs = Math.max(0, Date.now() - chStarted);
+      const errMsg =
+        err instanceof Error
+          ? err.name === "AbortError" || err.name === "TimeoutError"
+            ? "请求超时（>18秒）"
+            : redactPoolSecrets(err.message, ch.apiKey).slice(0, 140) || "上游连接失败"
+          : "上游连接失败";
+      attempts.push({
+        label: ch.label,
+        domain: ch.domain,
+        modelName: ch.modelName,
+        ok: false,
+        httpStatus: 0,
+        elapsedMs,
+        error: errMsg,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return c.json({
+    ok: false,
+    error: "all_channels_failed",
+    message: "所选公益站均调用失败，请检查 Key 状态或切换模型",
+    attempts,
+  });
 });

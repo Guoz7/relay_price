@@ -76,6 +76,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=20.0,
         help="Maximum allowed JSON file size in MiB (default: 20.0, below Cloudflare Pages 25MiB limit).",
     )
+    parser.add_argument(
+        "--skip-procurement",
+        action="store_true",
+        help="Skip incremental procurement-catalog.json refresh after building snapshots.",
+    )
     return parser.parse_args(argv)
 
 
@@ -484,8 +489,16 @@ def build_snapshots(args: argparse.Namespace) -> None:
             con.commit()
 
             out_dir.mkdir(parents=True, exist_ok=True)
-            for old in out_dir.glob("*.json"):
+            preserved_market_slugs: list[str] = []
+            for old in out_dir.glob("market-*.json"):
+                slug_name = old.stem[len("market-") :].strip()
+                if slug_name:
+                    preserved_market_slugs.append(slug_name)
                 old.unlink()
+            for owned in ("core.json", "stations.json", "models.json"):
+                owned_path = out_dir / owned
+                if owned_path.exists():
+                    owned_path.unlink()
 
             cur = con.cursor()
 
@@ -500,7 +513,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 SELECT
                   COUNT(*) AS total_indexed,
                   SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
-                  SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
+                  SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (model_count > 0 OR claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
                   SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
                   SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations,
                   SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND has_free = 1 THEN 1 ELSE 0 END) AS free_stations
@@ -828,13 +841,34 @@ def build_snapshots(args: argparse.Namespace) -> None:
             total_bytes += write_json(models_path, {"schema": 1, "rows": models_compact})
             written_files.append(models_path)
 
-            # Market quote snapshots for flagship models
+            # Market quote snapshots for flagship + hot/procurement models
             # Lane enum: 0=standard, 1=caveat, 2=welfare; Kind enum: 0=token, 1=call
             lane_id = {"standard": 0, "caveat": 1, "welfare": 2}
             kind_id = {"token": 0, "call": 1}
 
-            for f in flagships:
-                slug = f["slug"]
+            available_model_slugs = {r["slug"] for r in model_rows}
+            extra_hot_slugs = [
+                "deepseek-v4.1-flash-1214",
+                "gemini-4-argon",
+                "gpt-6.3-astra",
+                "gpt-6.2-astra",
+                "claude-fable-5-2",
+                "claude-haiku-5-5",
+                "seedream-5.5",
+                "doubao-seedream-5-5-261028",
+            ]
+            market_slugs_ordered: list[str] = []
+            seen_mslugs: set[str] = set()
+            for slug_cand in (
+                [f["slug"] for f in flagships]
+                + extra_hot_slugs
+                + sorted(preserved_market_slugs)
+            ):
+                if slug_cand in available_model_slugs and slug_cand not in seen_mslugs:
+                    seen_mslugs.add(slug_cand)
+                    market_slugs_ordered.append(slug_cand)
+
+            for slug in market_slugs_ordered:
                 q_rows = cur.execute(
                     """
                     SELECT q.station_domain, q.group_name, q.group_ratio, q.lane, q.kind,
@@ -886,6 +920,20 @@ def build_snapshots(args: argparse.Namespace) -> None:
 
     print("\n5. Bundling internal station screenshots...")
     shot_stations, shot_files = bundle_internal_shots(out_dir)
+
+    if not getattr(args, "skip_procurement", False):
+        proc_builder = REPO_ROOT / "tools" / "build_procurement_catalog.py"
+        proc_runs = REPO_ROOT.parent / "procurement-runs"
+        if proc_builder.exists() and proc_runs.exists():
+            print("\n6. Incrementally refreshing procurement-catalog.json...")
+            try:
+                subprocess.run(
+                    [sys.executable, "-B", str(proc_builder), "--compile-only"],
+                    cwd=str(REPO_ROOT),
+                    check=True,
+                )
+            except Exception as _pe:
+                print(f"  [warn] incremental procurement refresh failed (non-fatal): {_pe}")
 
     print(f"\nDONE! Total snapshot bundle: {total_bytes:,} bytes ({total_bytes / (1024 * 1024):.2f} MB)")
     print("Corpus:", core_payload["corpus"])

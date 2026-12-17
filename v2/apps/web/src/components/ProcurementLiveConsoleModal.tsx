@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Grid2x2,
   Image as ImageIcon,
   KeyRound,
   Layers,
@@ -30,6 +31,7 @@ import {
   type ProcurementCandidateRow,
   type ProcurementProjectSummary,
 } from "../lib/api";
+import { appStore } from "../lib/store";
 
 interface Props {
   secret: string;
@@ -351,9 +353,21 @@ export function ProcurementLiveConsoleModal({
         {/* Desktop One-Click Logged-In Browser Launcher Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-5 py-2.5 text-xs dark:border-indigo-950 dark:bg-indigo-950/30">
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                appStore.openMiniBrowser(candidate.domain, liveData?.systemName || candidate.domain);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1 text-[11.5px] font-bold text-white shadow-2xs hover:bg-teal-700"
+              title="使用 RelayPrice 4窗站内伴侣插件，直接在当前网页内嵌小窗查看该站"
+            >
+              <Grid2x2 className="h-3.5 w-3.5" />
+              站内开窗（4窗伴侣插件）
+            </button>
             <span className="inline-flex items-center gap-1 font-bold text-indigo-900 dark:text-indigo-200">
               <MonitorUp className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              一键弹出已登录浏览器窗口（自动注入账号会话直达后台）：
+              或桌面弹窗（自动注入会话）：
             </span>
             {(
               [

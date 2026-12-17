@@ -50,6 +50,12 @@ import {
   updateBusinessInquiryStatus,
 } from "../lib/price-shield.js";
 import { dispatchInquiryWebhook } from "./vault-alerts.js";
+import {
+  batchUpsertVaultSiteItems,
+  getVaultSiteItem,
+  getVaultSummary,
+  upsertVaultSiteItem,
+} from "../lib/e2ee-vault.js";
 import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
 import { buildBrandKeySql } from "./market.js";
 
@@ -429,8 +435,8 @@ adminRoutes.get("/admin/overview", async (c) => {
       .prepare(
         `SELECT
            COUNT(*) AS total_indexed,
-           SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_active,
-           SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND claude_mon IS NULL AND gpt_mon IS NULL AND ds_mon IS NULL THEN 1 ELSE 0 END) AS gateway_only,
+           SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (model_count > 0 OR claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_active,
+           SUM(CASE WHEN is_flagged = 0 AND (status = 'gateway' OR (status = 'active' AND COALESCE(model_count, 0) <= 0 AND claude_mon IS NULL AND gpt_mon IS NULL AND ds_mon IS NULL)) THEN 1 ELSE 0 END) AS gateway_only,
            SUM(CASE WHEN status NOT IN ('active', 'gateway') THEN 1 ELSE 0 END) AS closed_or_hidden,
            SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_count,
            SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_count
@@ -2134,4 +2140,55 @@ adminRoutes.get("/admin/procurement/inspect-cache/:domain", async (c) => {
     screenshots: [],
     source: l1Row ? "d1_l1_cloud_fallback" : "cloud_empty",
   });
+});
+
+// ================= ADMIN E2EE PER-DOMAIN CLOUD VAULT (ZERO-KNOWLEDGE) =================
+// Same vault_site_items table & AES-256-GCM format as regular users; server stores ciphertext only.
+
+const ADMIN_E2EE_OWNER = "admin:procurement";
+
+adminRoutes.get("/admin/e2ee-vault/summary", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const summary = await getVaultSummary(c.env, ADMIN_E2EE_OWNER);
+  return c.json({ ok: true as const, salt: "admin_procurement_v1", ...summary });
+});
+
+adminRoutes.get("/admin/e2ee-vault/site/:domain", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const item = await getVaultSiteItem(c.env, ADMIN_E2EE_OWNER, c.req.param("domain"));
+  return c.json({ ok: true as const, salt: "admin_procurement_v1", item });
+});
+
+adminRoutes.put("/admin/e2ee-vault/site/:domain", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return c.json({ ok: false, error: "invalid_payload" }, 400);
+  const res = await upsertVaultSiteItem(c.env, ADMIN_E2EE_OWNER, {
+    domain: c.req.param("domain"),
+    cipher: String(body.cipher || ""),
+    iv: String(body.iv || ""),
+    hasCookies: Boolean(body.hasCookies),
+    hasKey: Boolean(body.hasKey),
+  });
+  if (!res.ok) return c.json(res, 400);
+  return c.json(res);
+});
+
+adminRoutes.post("/admin/e2ee-vault/batch", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const body = (await c.req.json().catch(() => null)) as { items?: unknown } | null;
+  if (!body || !Array.isArray(body.items)) {
+    return c.json({ ok: false, error: "invalid_items" }, 400);
+  }
+  const items = body.items
+    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+    .map((x) => ({
+      domain: String(x.domain || ""),
+      cipher: String(x.cipher || ""),
+      iv: String(x.iv || ""),
+      hasCookies: Boolean(x.hasCookies),
+      hasKey: Boolean(x.hasKey),
+    }));
+  const res = await batchUpsertVaultSiteItems(c.env, ADMIN_E2EE_OWNER, items);
+  return c.json(res);
 });

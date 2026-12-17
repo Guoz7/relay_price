@@ -443,16 +443,16 @@ export function GovernancePage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-12">
-      {/* Hero Charter Header */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs sm:p-7 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="min-w-0 space-y-3 pb-10">
+      {/* Compact Command Bar Header */}
+      <section className="rounded-xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-3xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[12px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               RelayPrice 平台治理与透明度宪章
             </div>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
+            <h1 className="mt-2 text-[20px] sm:text-[22px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
               平台 + 自营公开披露、反「唯低价论」排序与治理审计
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
@@ -515,14 +515,14 @@ export function GovernancePage() {
       </section>
 
       {/* Public rate-audit transparency log */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/85 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Scale className="h-4.5 w-4.5 text-violet-600 dark:text-violet-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">汇率审计公开记录（只追加、不改写）</h2>
           </div>
           <Link href="/community" className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
-            在实测广场查看证据流 →
+            查看实测证据流 →
           </Link>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
@@ -581,7 +581,7 @@ export function GovernancePage() {
       </section>
 
       {/* Constitutional Charter: All-Free Big-Trust 4 Permanent Iron Laws */}
-      <section className="rounded-2xl border-2 border-emerald-200/90 bg-gradient-to-br from-emerald-50/55 via-white to-blue-50/40 p-6 shadow-xs dark:border-emerald-900/60 dark:from-emerald-950/25 dark:via-slate-900 dark:to-blue-950/20">
+      <section className="rounded-xl border border-emerald-200/90 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-emerald-900/60 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Lock className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
@@ -646,7 +646,7 @@ export function GovernancePage() {
       {/* 3-Tier Curation Pool Objective Admission Criteria + Non-Negotiable Fund Custody Redline */}
       <section
         id="curation-tiers"
-        className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -761,7 +761,7 @@ export function GovernancePage() {
       {/* 4-Level Evidence Constitution (L-A/B/C/D) & TTL Auto-Degradation Table */}
       <section
         id="evidence-constitution"
-        className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -841,7 +841,7 @@ export function GovernancePage() {
       </section>
 
       {/* 5 Governance Redlines */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -865,7 +865,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 1: Official Trial Channel Disclosure & Identity Visual Rules */}
-      <section className="rounded-2xl border border-blue-200/80 bg-white p-6 dark:border-blue-900/50 dark:bg-slate-900">
+      <section className="rounded-xl border border-blue-200/80 bg-white p-6 dark:border-blue-900/50 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Info className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
@@ -995,7 +995,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 2: 5 Site Tiers & 4 Price Zones */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <Layers className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1082,7 +1082,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 3: Anti-Cheapest-Only Value Formula */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <Sliders className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1185,7 +1185,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 4: Commercial Relationship Firewall */}
-      <section className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <FileText className="h-4.5 w-4.5 text-amber-600 dark:text-amber-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1236,7 +1236,7 @@ export function GovernancePage() {
       {/* Section 5: Live Public Governance Log & 5-Business-Day Appeal */}
       <section
         id="audit-log"
-        className="rounded-2xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

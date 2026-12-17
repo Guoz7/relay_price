@@ -1,7 +1,5 @@
 import type {
   ChannelTagId,
-  ExecutableVerifyTierId,
-  FinalVerifyVerdict,
   MarketResponse,
   MarketRow,
   ModelGroupOffer,
@@ -12,16 +10,6 @@ import type {
   SevenGatePassport,
   SiteDetailResponse,
   StationDossier,
-  VerifyCheckReceiptV2,
-  VerifyCommonsEntry,
-  VerifyPackageSpec,
-  VerifyProtocol,
-  VerifyReportV2,
-  VerifySuiteCheckId,
-  VerifySuiteRequest,
-  VerifySuiteResponse,
-  VerifyTierId,
-  VerifyTierSpec,
 } from "@relay/shared";
 
 const API_BASE = "/api/v1";
@@ -1004,20 +992,18 @@ export function deepVerifyApiKey(body: {
   });
 }
 
-export type {
-  ExecutableVerifyTierId,
-  FinalVerifyVerdict,
-  VerifyCheckReceiptV2,
-  VerifyCommonsEntry,
-  VerifyPackageSpec,
-  VerifyProtocol,
-  VerifyReportV2,
-  VerifySuiteCheckId,
-  VerifySuiteRequest,
-  VerifySuiteResponse,
-  VerifyTierId,
-  VerifyTierSpec,
-};
+export type VerifyTierId = string;
+export type ExecutableVerifyTierId = string;
+export type FinalVerifyVerdict = string;
+export type VerifyProtocol = string;
+export type VerifySuiteCheckId = string;
+export type VerifyCheckReceiptV2 = Record<string, unknown>;
+export type VerifyCommonsEntry = { ttlExpiresAt?: string; [key: string]: unknown };
+export type VerifyPackageSpec = Record<string, unknown>;
+export type VerifyReportV2 = Record<string, unknown>;
+export type VerifySuiteRequest = Record<string, unknown>;
+export type VerifySuiteResponse = Record<string, unknown>;
+export type VerifyTierSpec = Record<string, unknown>;
 
 export interface VerifyTiersResponse {
   ok: true;
@@ -1703,6 +1689,7 @@ export function submitBusinessInquiry(payload: {
   domain?: string;
   budget?: string;
   invoiceType?: string;
+  sourcePage?: string;
   message: string;
 }) {
   return fetchJson<{ ok: true; id: string; createdAt: string }>(`${API_BASE}/inquiries`, {
@@ -2257,10 +2244,36 @@ export interface ProcurementProjectSummary {
   };
   lowestUnitCny: number | null;
   lowestVerifiedUnitCny: number | null;
+  lowestCallUnitCny?: number | null;
+}
+
+export interface PublicModelPerf {
+  model: string;
+  sr: number;
+  reqs?: number | null;
+  latMs?: number | null;
+  tps?: number | null;
+  recentBars?: number[];
+}
+
+export interface PublicStationTelemetry {
+  observedAt?: string;
+  weekTokens?: number | null;
+  dailyAvgTokens?: number | null;
+  modelWeekTokens?: number | null;
+  perf24hReqs?: number | null;
+  perf24hSr?: number | null;
+  modelPerf24h?: PublicModelPerf | null;
+  annCount?: number | null;
+  latestAnnAt?: string | null;
+  uptimeKuma?: boolean | null;
+  capacityScore?: number | null;
+  capacityLabel?: string | null;
 }
 
 export interface ProcurementCandidateRow {
   domain: string;
+  publicTelemetry?: PublicStationTelemetry | null;
   rank: number;
   score: number;
   tier: string;
@@ -2984,6 +2997,85 @@ export async function startAssistedOnboardingQueue(
   };
   if (!res.ok || !data.ok) {
     throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export interface PoolChatChannel {
+  id?: string;
+  label: string;
+  baseUrl: string;
+  apiKey: string;
+  modelName: string;
+  protocol?: "openai" | "anthropic";
+}
+
+export interface PoolChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface PoolChatAttempt {
+  label: string;
+  domain: string;
+  modelName: string;
+  ok: boolean;
+  httpStatus: number;
+  elapsedMs: number;
+  error?: string;
+}
+
+export interface PoolChatResponse {
+  ok: boolean;
+  reply?: string;
+  usedChannel?: {
+    label: string;
+    domain: string;
+    modelName: string;
+    protocol: "openai" | "anthropic";
+  };
+  returnedModel?: string | null;
+  elapsedMs?: number;
+  usage?: {
+    inputTokens: number | null;
+    outputTokens: number | null;
+  };
+  attempts: PoolChatAttempt[];
+  error?: string;
+  message?: string;
+}
+
+export async function runPoolChat(req: {
+  channels: PoolChatChannel[];
+  messages: PoolChatMessage[];
+  maxTokens?: number;
+  temperature?: number;
+}): Promise<PoolChatResponse> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/playground/pool-chat`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-RP-Client": "web-v2",
+      },
+      body: JSON.stringify(req),
+    });
+  } catch (networkErr) {
+    const rawMsg = networkErr instanceof Error ? networkErr.message : String(networkErr || "");
+    const friendly =
+      /failed to fetch|load failed|networkerror|network request failed/i.test(rawMsg)
+        ? "网络连接暂时中断，请检查网络或代理后重试"
+        : rawMsg || "网络请求失败，请稍后重试";
+    throw new ApiError(friendly, 0, "network_error");
+  }
+
+  const data = (await res.json().catch(() => null)) as PoolChatResponse | null;
+  if (!res.ok || !data) {
+    const code = (data && data.error) || `http_${res.status}`;
+    const msg = (data && (data.message || data.error)) || `请求失败 (${res.status})`;
+    throw new ApiError(msg, res.status, code);
   }
   return data;
 }

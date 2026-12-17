@@ -8,6 +8,7 @@ import {
   Edit3,
   Eye,
   ExternalLink,
+  Grid2x2,
   KeyRound,
   MonitorUp,
   Plus,
@@ -42,6 +43,14 @@ import {
   type RelayCompareModelSearchHit,
 } from "../lib/api";
 import { ProcurementLiveConsoleModal } from "./ProcurementLiveConsoleModal";
+import { appStore } from "../lib/store";
+import {
+  batchEncryptAndUploadAdminVault,
+  fetchAdminE2eeSummary,
+  setAdminBearerToken,
+  type AdminE2eeSummary,
+  type E2eeSitePayload,
+} from "../lib/e2eeCloudVault";
 
 const STAGE_META: Record<
   ProcurementStage,
@@ -91,6 +100,21 @@ const CATEGORY_LABELS: Record<ProcurementCategory | "all", string> = {
   text: "🧠 旗舰文本模型",
 };
 
+function formatTokenVol(n: number | null | undefined): string {
+  if (n == null || n <= 0) return "0";
+  if (n >= 1e12) return `${(n / 1e12).toFixed(2)}T`;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(0)}M`;
+  return `${Math.round(n)}`;
+}
+
+function formatReqVol(n: number | null | undefined): string {
+  if (n == null || n <= 0) return "";
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M次/天`;
+  if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万次/天`;
+  return `${n.toLocaleString()}次/天`;
+}
+
 function downloadTextFile(filename: string, content: string) {
   const url = URL.createObjectURL(new Blob(["\ufeff", content], { type: "text/plain;charset=utf-8" }));
   const a = document.createElement("a");
@@ -101,9 +125,10 @@ function downloadTextFile(filename: string, content: string) {
 }
 
 function buildInquiryDraft(proj: ProcurementProjectSummary, r: ProcurementCandidateRow, volume: number): string {
+  const callUnitLabel = proj.category === "text" ? "元/次" : proj.unitLabel;
   const priceDesc =
     r.kind === "call" && r.effectiveUnitCny != null
-      ? `按次 ¥${r.effectiveUnitCny} (${proj.unitLabel})`
+      ? `按次 ¥${r.effectiveUnitCny} (${callUnitLabel})`
       : `按量 ¥${r.effectiveUnitCny ?? "?"} / ¥${r.effectiveOutputCny ?? "?"} 每百万 token`;
   return [
     `您好，我们在评估「${proj.title}」（目标型号：${r.rawModel}）的企业级批量 API 采购，预计月采购规模约 ${volume.toLocaleString()}（${proj.unitLabel}口径），用于商业网关长期主备接入。`,
@@ -158,10 +183,22 @@ interface ProjectFormState {
 
 export function AdminProcurementTab({ secret }: { secret: string }) {
   const qc = useQueryClient();
+  const [e2eeSummary, setE2eeSummary] = useState<AdminE2eeSummary | null>(null);
+  const [e2eeUploading, setE2eeUploading] = useState<{ done: number; total: number; written: number } | null>(null);
+
+  useEffect(() => {
+    if (secret) {
+      setAdminBearerToken(secret);
+      fetchAdminE2eeSummary(secret).then((s) => {
+        if (s) setE2eeSummary(s);
+      });
+    }
+  }, [secret]);
   const [catFilter, setCatFilter] = useState<ProcurementCategory | "all">("all");
   const [projectSearch, setProjectSearch] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [stageFilter, setStageFilter] = useState<string>("active");
+  const [sortBy, setSortBy] = useState<"default" | "capacity" | "sr24h" | "price">("capacity");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [volumeOverride, setVolumeOverride] = useState<string>("");
@@ -243,7 +280,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   const filteredRows = useMemo(() => {
     const rows = data?.rows ?? [];
     const q = search.trim().toLowerCase();
-    return rows.filter((r) => {
+    const list = rows.filter((r) => {
       if (
         q &&
         ![
@@ -266,6 +303,14 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       switch (stageFilter) {
         case "active":
           return r.stage !== "trap_rejected";
+        case "big_scale": {
+          if (r.stage === "trap_rejected") return false;
+          const pt = r.publicTelemetry;
+          const daily = pt?.dailyAvgTokens ?? 0;
+          const mSr = pt?.modelPerf24h?.sr ?? 0;
+          const mReqs = pt?.modelPerf24h?.reqs ?? 0;
+          return daily >= 10e9 || (pt?.perf24hReqs ?? 0) >= 50_000 || (mSr >= 65 && (mReqs >= 1000 || (r.trafficRank ?? 9_999_999) <= 100_000));
+        }
         case "sop_only":
           return r.stage !== "trap_rejected" && r.rank > 0;
         case "verified":
@@ -282,7 +327,41 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
           return true;
       }
     });
-  }, [data?.rows, search, stageFilter]);
+    if (sortBy === "default") return list;
+    const throughputTier = (row: ProcurementCandidateRow) => {
+      const daily = row.publicTelemetry?.dailyAvgTokens;
+      if (daily != null && daily >= 10e9) return 2; // Verified >= 10B/day heavy capacity
+      if (daily != null && daily < 10e9) return 0;  // Confirmed < 10B/day tiny bait site -> demote to bottom
+      if ((row.publicTelemetry?.perf24hReqs ?? 0) >= 50_000) return 2;
+      return 1; // Unmeasured / no public leaderboard
+    };
+    return [...list].sort((a, b) => {
+      if (sortBy === "capacity") {
+        const ta = throughputTier(a);
+        const tb = throughputTier(b);
+        if (tb !== ta) return tb - ta;
+        const ca = a.publicTelemetry?.capacityScore ?? -1;
+        const cb = b.publicTelemetry?.capacityScore ?? -1;
+        if (cb !== ca) return cb - ca;
+        const da = a.publicTelemetry?.dailyAvgTokens ?? 0;
+        const db = b.publicTelemetry?.dailyAvgTokens ?? 0;
+        if (db !== da) return db - da;
+        const ua = a.effectiveUnitCny ?? 999_999;
+        const ub = b.effectiveUnitCny ?? 999_999;
+        if (ua !== ub) return ua - ub;
+        return (a.trafficRank ?? 9_999_999) - (b.trafficRank ?? 9_999_999);
+      }
+      if (sortBy === "sr24h") {
+        const sa = a.publicTelemetry?.modelPerf24h?.sr ?? a.publicTelemetry?.perf24hSr ?? -1;
+        const sb = b.publicTelemetry?.modelPerf24h?.sr ?? b.publicTelemetry?.perf24hSr ?? -1;
+        if (sb !== sa) return sb - sa;
+        return (b.publicTelemetry?.capacityScore ?? -1) - (a.publicTelemetry?.capacityScore ?? -1);
+      }
+      const ua = a.effectiveUnitCny ?? 999_999;
+      const ub = b.effectiveUnitCny ?? 999_999;
+      return ua - ub;
+    });
+  }, [data?.rows, search, stageFilter, sortBy]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-procurement"] });
@@ -646,6 +725,66 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
             <Sparkles className="h-3.5 w-3.5" />
             半自动合作开户队列
           </button>
+          <label
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              e2eeUploading
+                ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200"
+                : e2eeSummary && e2eeSummary.total > 0
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+                  : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+            }`}
+            title="在浏览器本地用你的账号 E2EE 密钥（AES-256-GCM）加密后批量同步到云端 D1，服务器零明文，多设备站内开窗自动免登"
+          >
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              disabled={Boolean(e2eeUploading)}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                try {
+                  const text = await file.text();
+                  const parsed = JSON.parse(text) as E2eeSitePayload[] | { items?: E2eeSitePayload[] };
+                  const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+                  if (items.length === 0) {
+                    setToast({ kind: "err", text: "文件里未找到有效的站点账号数组" });
+                    return;
+                  }
+                  setE2eeUploading({ done: 0, total: items.length, written: 0 });
+                  const res = await batchEncryptAndUploadAdminVault(secret, items, (done, total, written) => {
+                    setE2eeUploading({ done, total, written });
+                  });
+                  setE2eeUploading(null);
+                  if (res.error === "vault_key_locked") {
+                    setToast({
+                      kind: "err",
+                      text: "当前浏览器会话未解锁账号 E2EE 密钥：请先用管理员账号重新登录一次后再点上传（明文永不离开浏览器）",
+                    });
+                    return;
+                  }
+                  const fresh = await fetchAdminE2eeSummary(secret);
+                  if (fresh) setE2eeSummary(fresh);
+                  setToast({
+                    kind: res.ok ? "ok" : "err",
+                    text: res.ok
+                      ? `✅ 已在浏览器端 AES-256-GCM 加密并同步 ${res.written.toLocaleString()} 个站点到云端 E2EE 库（零明文），站内开窗现已全自动免登`
+                      : `已同步 ${res.written} 个站点，但有 ${res.failedBatches} 个分片失败，可重试覆盖`,
+                  });
+                } catch (err: unknown) {
+                  setE2eeUploading(null);
+                  setToast({ kind: "err", text: err instanceof Error ? err.message : "解析或加密上传失败" });
+                }
+              }}
+            />
+            <KeyRound className="h-3.5 w-3.5" />
+            {e2eeUploading
+              ? `🔐 加密同步 ${e2eeUploading.done}/${e2eeUploading.total}...`
+              : e2eeSummary && e2eeSummary.total > 0
+                ? `🔐 云端E2EE: ${e2eeSummary.total.toLocaleString()}站 (${e2eeSummary.withCookies}Cookie)`
+                : "🔐 加密同步本地采购库"}
+          </label>
           <button
             type="button"
             onClick={() => {
@@ -714,12 +853,37 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   {p.title}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-1 text-xs tabular-nums">
-                  <span>
-                    最低入围{" "}
-                    <strong className="text-blue-600 dark:text-blue-400">
-                      {p.lowestUnitCny != null ? `¥${p.lowestUnitCny}` : "待核"}
-                    </strong>{" "}
-                    <span className="text-[11px] text-slate-400">{p.unitLabel}</span>
+                  <span className="flex flex-wrap items-baseline gap-1">
+                    {p.lowestUnitCny != null ? (
+                      <>
+                        <span>
+                          最低入围{" "}
+                          <strong className="text-blue-600 dark:text-blue-400">
+                            ¥{p.lowestUnitCny}
+                          </strong>{" "}
+                          <span className="text-[11px] text-slate-400">{p.unitLabel}</span>
+                        </span>
+                        {p.category === "text" && p.lowestCallUnitCny != null && (
+                          <span className="rounded bg-amber-50 px-1 py-0.5 text-[10.5px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                            按次 ¥{p.lowestCallUnitCny}/次
+                          </span>
+                        )}
+                      </>
+                    ) : p.category === "text" && p.lowestCallUnitCny != null ? (
+                      <span>
+                        按次最低{" "}
+                        <strong className="text-amber-600 dark:text-amber-400">
+                          ¥{p.lowestCallUnitCny}
+                        </strong>{" "}
+                        <span className="text-[11px] text-slate-400">元/次</span>
+                      </span>
+                    ) : (
+                      <span>
+                        最低入围{" "}
+                        <strong className="text-blue-600 dark:text-blue-400">待核</strong>{" "}
+                        <span className="text-[11px] text-slate-400">{p.unitLabel}</span>
+                      </span>
+                    )}
                   </span>
                   <span className="text-[11px] text-slate-500">
                     入围 <b>{p.counts.total}</b> · 已核 <b>{p.counts.verified}</b>
@@ -810,6 +974,19 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 ["active", `全部有效候选 (${activeProject.counts.total - activeProject.counts.rejected})`],
+                [
+                  "big_scale",
+                  `🔥 日≥10B/实况大盘 (${(data?.rows ?? []).filter((x) => {
+                    if (x.stage === "trap_rejected") return false;
+                    const pt = x.publicTelemetry;
+                    return (
+                      (pt?.dailyAvgTokens ?? 0) >= 10e9 ||
+                      (pt?.perf24hReqs ?? 0) >= 50_000 ||
+                      ((pt?.modelPerf24h?.sr ?? 0) >= 65 &&
+                        ((pt?.modelPerf24h?.reqs ?? 0) >= 1000 || (x.trafficRank ?? 9_999_999) <= 100_000))
+                    );
+                  }).length})`,
+                ],
                 ["sop_only", `SOP 严选 (${(data?.rows ?? []).filter((x) => x.rank > 0 && x.stage !== "trap_rejected").length})`],
                 ["verified", `已登/已核 (${activeProject.counts.verified})`],
                 ["gate2", `Gate 2 试充 (${activeProject.counts.gate2Approved})`],
@@ -847,9 +1024,49 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   className="w-60 rounded-lg border border-slate-200 bg-transparent py-1.5 pr-3 pl-8 text-xs dark:border-slate-700"
                 />
               </div>
+
+              <select
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value as "default" | "capacity" | "sr24h" | "price");
+                  setPage(0);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                title="切换供应商排序维度"
+              >
+                <option value="default">排序：默认阶段+单价</option>
+                <option value="capacity">🔥 排序：吞吐承压分（高→低）</option>
+                <option value="sr24h">✅ 排序：24h成功率（高→低）</option>
+                <option value="price">💰 排序：核定单价（低→高）</option>
+              </select>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const picked =
+                    checkedDomains.length > 0
+                      ? checkedDomains.slice(0, 6).map((dom) => ({ domain: dom, name: dom }))
+                      : filteredRows
+                          .filter((x) => x.stage !== "trap_rejected")
+                          .slice(0, 4)
+                          .map((x) => ({ domain: x.domain, name: x.domain }));
+                  if (picked.length > 0) {
+                    appStore.openMultiWorkspace(picked, picked.length <= 2 ? "split2" : "grid4", true);
+                  }
+                }}
+                disabled={checkedDomains.length === 0 && filteredRows.filter((x) => x.stage !== "trap_rejected").length === 0}
+                className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-teal-700 disabled:opacity-40"
+                title={
+                  checkedDomains.length > 0
+                    ? `在站内 4 窗同屏并行打开你已勾选的 ${Math.min(6, checkedDomains.length)} 家候选站（配右侧密码本）`
+                    : "在站内 4 窗同屏并行打开排名前 4 家候选站（先勾选复选框可指定打开哪几家）"
+                }
+              >
+                <Grid2x2 className="h-3.5 w-3.5" />
+                {checkedDomains.length > 0 ? `站内并行开窗 (${Math.min(6, checkedDomains.length)})` : "一键 4 窗站内同屏"}
+              </button>
               <button
                 type="button"
                 onClick={openNewManualDecision}
@@ -928,16 +1145,19 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   <th>核定单价 · 分组与型号</th>
                   <th>月费测算 ({simVolume.toLocaleString()})</th>
                   <th>汇率实证 · 起充与对账</th>
-                  <th>稳定性 & 规模</th>
+                  <th>一手实况 · 吞吐与规模 (免登)</th>
                   <th>联系线索 & 管理员维护</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredRows.slice(page * 20, page * 20 + 20).map((r) => {
                   const stMeta = STAGE_META[r.stage] || STAGE_META.shortlisted;
+                  const callUnitLabel = activeProject.category === "text" ? "元/次" : activeProject.unitLabel;
                   const estMonth =
                     r.kind === "call" && r.effectiveUnitCny != null
-                      ? r.effectiveUnitCny * simVolume
+                      ? activeProject.category === "text"
+                        ? null
+                        : r.effectiveUnitCny * simVolume
                       : r.kind === "token" && r.effectiveUnitCny != null
                         ? (r.effectiveUnitCny * 0.8 + (r.effectiveOutputCny ?? r.effectiveUnitCny) * 0.2) * simVolume
                         : null;
@@ -994,15 +1214,25 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
 
                       <td className="tabular-nums">
                         {r.kind === "call" ? (
-                          <strong className="text-[13.5px] text-slate-900 dark:text-white">
-                            {r.effectiveUnitCny != null ? `¥${r.effectiveUnitCny}` : "待核"}{" "}
-                            <span className="text-[11px] font-normal opacity-75">{activeProject.unitLabel}</span>
-                          </strong>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                              按次
+                            </span>
+                            <strong className="text-[13.5px] text-slate-900 dark:text-white">
+                              {r.effectiveUnitCny != null ? `¥${r.effectiveUnitCny}` : "待核"}{" "}
+                              <span className="text-[11px] font-normal opacity-75">{callUnitLabel}</span>
+                            </strong>
+                          </div>
                         ) : (
-                          <strong className="text-[13px] text-slate-900 dark:text-white">
-                            ¥{r.effectiveUnitCny ?? "?"} / ¥{r.effectiveOutputCny ?? "?"}{" "}
-                            <span className="text-[11px] font-normal opacity-75">每M</span>
-                          </strong>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                              按量
+                            </span>
+                            <strong className="text-[13px] text-slate-900 dark:text-white">
+                              ¥{r.effectiveUnitCny ?? "?"} / ¥{r.effectiveOutputCny ?? "?"}{" "}
+                              <span className="text-[11px] font-normal opacity-75">每M</span>
+                            </strong>
+                          </div>
                         )}
                         <div>
                           分组：<code className="rounded bg-slate-100 px-1 dark:bg-slate-800">{r.group}</code>
@@ -1026,6 +1256,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                       <td className="tabular-nums">
                         {estMonth != null ? (
                           <strong className="text-[13px]">¥{estMonth.toFixed(0)} / 月</strong>
+                        ) : r.kind === "call" && activeProject.category === "text" ? (
+                          <span className="text-[11px] text-amber-700 dark:text-amber-300">按次计费 · 另算</span>
                         ) : (
                           <span className="opacity-60">—</span>
                         )}
@@ -1063,15 +1295,124 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                         </div>
                       </td>
 
-                      <td className="tabular-nums">
-                        <div>
+                      <td className="min-w-[230px] space-y-1 tabular-nums">
+                        {r.publicTelemetry?.capacityScore != null && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                                r.publicTelemetry.capacityScore >= 80
+                                  ? "bg-emerald-600 text-white"
+                                  : r.publicTelemetry.capacityScore >= 65
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200"
+                                    : "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                              }`}
+                              title="吞吐承压评分（0-100，日均≥10B为65分及格线，吞吐越低得分越低）"
+                            >
+                              承压 {r.publicTelemetry.capacityScore}分 · {r.publicTelemetry.capacityLabel}
+                            </span>
+                          </div>
+                        )}
+                        {r.publicTelemetry?.dailyAvgTokens != null && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                                r.publicTelemetry.dailyAvgTokens >= 10e9
+                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200"
+                                  : "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                              }`}
+                              title={`公开排行榜周总吞吐 ${formatTokenVol(r.publicTelemetry.weekTokens)} Token（折合日均 ${formatTokenVol(r.publicTelemetry.dailyAvgTokens)} Token/天，商业承压红线 ≥10B/天）`}
+                            >
+                              {r.publicTelemetry.dailyAvgTokens >= 10e9
+                                ? `🔥 日均 ${formatTokenVol(r.publicTelemetry.dailyAvgTokens)}`
+                                : `⚠️ 日均 ${formatTokenVol(r.publicTelemetry.dailyAvgTokens)} (<10B小盘)`}
+                            </span>
+                            {r.publicTelemetry.modelWeekTokens != null && (
+                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                本模型 {formatTokenVol(r.publicTelemetry.modelWeekTokens)}/周
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {r.publicTelemetry?.modelPerf24h ? (
+                          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-bold ${
+                                r.publicTelemetry.modelPerf24h.sr >= 90
+                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : r.publicTelemetry.modelPerf24h.sr >= 65
+                                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                                    : r.publicTelemetry.modelPerf24h.sr >= 30
+                                      ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                      : "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                              }`}
+                            >
+                              本模型 24h {r.publicTelemetry.modelPerf24h.sr}%
+                            </span>
+                            {r.publicTelemetry.modelPerf24h.reqs ? (
+                              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                {formatReqVol(r.publicTelemetry.modelPerf24h.reqs)}
+                              </span>
+                            ) : null}
+                            {(r.publicTelemetry.modelPerf24h.latMs || r.publicTelemetry.modelPerf24h.tps) && (
+                              <span className="text-[10.5px] text-slate-500">
+                                {r.publicTelemetry.modelPerf24h.latMs
+                                  ? `${(r.publicTelemetry.modelPerf24h.latMs / 1000).toFixed(1)}s`
+                                  : ""}
+                                {r.publicTelemetry.modelPerf24h.tps
+                                  ? ` · ${r.publicTelemetry.modelPerf24h.tps}t/s`
+                                  : ""}
+                              </span>
+                            )}
+                            {r.publicTelemetry.modelPerf24h.recentBars &&
+                              r.publicTelemetry.modelPerf24h.recentBars.length > 0 && (
+                                <span className="inline-flex items-center gap-0.5" title="近期时段成功率条">
+                                  {r.publicTelemetry.modelPerf24h.recentBars.map((v, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={`inline-block h-2.5 w-1.5 rounded-[1px] ${
+                                        v >= 90 ? "bg-emerald-500" : v >= 50 ? "bg-amber-400" : "bg-rose-500"
+                                      }`}
+                                      title={`${v}%`}
+                                    />
+                                  ))}
+                                </span>
+                              )}
+                          </div>
+                        ) : (r.publicTelemetry?.perf24hSr != null || r.publicTelemetry?.perf24hReqs != null) ? (
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                            全站 24h
+                            {r.publicTelemetry.perf24hSr != null ? ` ${r.publicTelemetry.perf24hSr}%` : ""}
+                            {r.publicTelemetry.perf24hReqs ? ` · ${formatReqVol(r.publicTelemetry.perf24hReqs)}` : ""}
+                          </div>
+                        ) : null}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {r.publicTelemetry?.annCount != null && (
+                            <span
+                              className={
+                                r.publicTelemetry.annCount === 0
+                                  ? "rounded bg-rose-50 px-1 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                  : "text-slate-600 dark:text-slate-300"
+                              }
+                            >
+                              {r.publicTelemetry.annCount === 0
+                                ? "⚠️ 0公告裸站"
+                                : `公告 ${r.publicTelemetry.annCount}条`}
+                            </span>
+                          )}
+                          {r.publicTelemetry?.uptimeKuma && (
+                            <span className="rounded bg-teal-50 px-1 py-0.5 text-[10px] font-medium text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                              Uptime监控
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px]">
                           30d 在线：<b>{r.uptime30d != null ? `${r.uptime30d}%` : "—"}</b>
                           {r.medianMs != null ? ` · ${r.medianMs}ms` : ""}
                         </div>
-                        <div>
+                        <div className="text-[11px] text-slate-500">
                           域龄：{r.domainAgeDays != null ? `${r.domainAgeDays}天` : "—"} · 模型：{r.modelCount ?? "—"}
+                          {r.trafficRank != null ? ` · Tranco #${r.trafficRank.toLocaleString()}` : ""}
                         </div>
-                        {r.trafficRank != null && <div>Tranco #{r.trafficRank.toLocaleString()}</div>}
                       </td>
 
                       <td className="max-w-xs space-y-1.5">
@@ -1102,6 +1443,15 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                           </button>
                           <button
                             type="button"
+                            onClick={() => appStore.openMiniBrowser(r.domain, r.domain, undefined, true)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11.5px] font-bold text-white shadow-2xs hover:bg-teal-700"
+                            title="直接在比价网内打开迷你小窗（配合 RelayPrice 4窗站内伴侣插件免跳出查看）"
+                          >
+                            <Grid2x2 className="h-3 w-3" />
+                            站内开窗
+                          </button>
+                          <button
+                            type="button"
                             onClick={async () => {
                               try {
                                 const res = await openProcurementLoggedInBrowser(secret, r.domain, "pricing");
@@ -1111,10 +1461,10 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               }
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
-                            title="在桌面弹出已自动登录该账号的浏览器后台窗口"
+                            title="在桌面弹出已自动登录该账号的独立 Chromium 后台窗口"
                           >
                             <MonitorUp className="h-3 w-3" />
-                            开窗登录
+                            桌面弹窗
                           </button>
                           <button
                             type="button"
@@ -1246,7 +1596,13 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
 
               <label className="space-y-1">
                 <span className="font-semibold">
-                  核定采购单价 ({editingDecision.kindOverride === "call" ? activeProject.unitLabel : "输入 元/M"})
+                  核定采购单价 (
+                  {editingDecision.kindOverride === "call"
+                    ? activeProject.category === "text"
+                      ? "元/次"
+                      : activeProject.unitLabel
+                    : "输入 元/M"}
+                  )
                 </span>
                 <input
                   type="number"

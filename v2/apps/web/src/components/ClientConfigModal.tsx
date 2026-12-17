@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
+import { buildAllClientConfigs } from "../lib/clientConfigTemplates";
 
 type ClientId = "claude_code" | "codex" | "cursor" | "sdk";
 
@@ -89,68 +90,51 @@ export function ClientConfigModal() {
   const displayKey = apiKey.trim() || "sk-你的API密钥";
 
   const snippets = useMemo(() => {
+    const all = buildAllClientConfigs({
+      origin: cleanOrigin,
+      v1Url,
+      apiKey: displayKey,
+      model,
+      providerName,
+    });
     if (client === "claude_code") {
-      const jsonCfg = JSON.stringify(
-        {
-          env: {
-            ANTHROPIC_BASE_URL: cleanOrigin,
-            ANTHROPIC_AUTH_TOKEN: displayKey,
-            ANTHROPIC_MODEL: model,
-            ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-            ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
-          },
-        },
-        null,
-        2,
-      );
-      const bashCmd = `export ANTHROPIC_BASE_URL="${cleanOrigin}"\nexport ANTHROPIC_AUTH_TOKEN="${displayKey}"\nclaude --model "${model}"`;
-      const psCmd = `$env:ANTHROPIC_BASE_URL="${cleanOrigin}"\n$env:ANTHROPIC_AUTH_TOKEN="${displayKey}"\nclaude --model "${model}"`;
-      return { primaryLabel: "~/.claude/settings.json（推荐持久化）", primary: jsonCfg, secondaryLabel: "终端临时启动（macOS / Linux）", secondary: bashCmd, tertiaryLabel: "PowerShell 临时启动（Windows）", tertiary: psCmd };
+      return {
+        primaryLabel: "~/.claude/settings.json（推荐持久化）",
+        primary: all.claudeJson,
+        secondaryLabel: "终端临时启动（macOS / Linux）",
+        secondary: all.claudeBash,
+        tertiaryLabel: "PowerShell 临时启动（Windows）",
+        tertiary: all.claudePs,
+      };
     }
     if (client === "codex") {
-      const tomlCfg = [
-        `model_provider = "relay"`,
-        `model = "${model}"`,
-        `model_reasoning_effort = "high"`,
-        ``,
-        `[model_providers.relay]`,
-        `name = "${providerName}"`,
-        `base_url = "${v1Url}"`,
-        `wire_api = "responses"`,
-        `env_key = "RELAY_API_KEY"`,
-      ].join("\n");
-      const psCmd = `$env:RELAY_API_KEY="${displayKey}"\ncodex`;
-      const bashCmd = `export RELAY_API_KEY="${displayKey}"\ncodex`;
-      return { primaryLabel: "~/.codex/config.toml", primary: tomlCfg, secondaryLabel: "环境变量启动（macOS / Linux）", secondary: bashCmd, tertiaryLabel: "PowerShell 启动（Windows）", tertiary: psCmd };
+      return {
+        primaryLabel: "~/.codex/config.toml",
+        primary: all.codexToml,
+        secondaryLabel: "环境变量启动（macOS / Linux）",
+        secondary: all.codexBash,
+        tertiaryLabel: "PowerShell 启动（Windows）",
+        tertiary: all.codexPs,
+      };
     }
     if (client === "cursor") {
-      const guide = [
-        `1. 打开 Cursor → Settings → Models → OpenAI API Key`,
-        `2. 填入 API Key：${displayKey}`,
-        `3. 展开 "Override OpenAI Base URL (when using key)" 并填入：`,
-        `   ${v1Url}`,
-        `4. 点击 "+ Add Model" 添加模型 ID：`,
-        `   ${model}`,
-        `5. 开启开关并点击 Verify，出现绿色对勾即可使用。`,
-      ].join("\n");
-      return { primaryLabel: "Cursor / Windsurf / Cline 填写参数", primary: guide, secondaryLabel: "Base URL（一键复制）", secondary: v1Url, tertiaryLabel: null, tertiary: null };
+      return {
+        primaryLabel: "Cursor / Windsurf / Cline 填写参数",
+        primary: all.cursorSummary,
+        secondaryLabel: "Base URL（一键复制）",
+        secondary: v1Url,
+        tertiaryLabel: null,
+        tertiary: null,
+      };
     }
-    const envCfg = [
-      `OPENAI_BASE_URL=${v1Url}`,
-      `OPENAI_API_KEY=${displayKey}`,
-      `OPENAI_MODEL=${model}`,
-    ].join("\n");
-    const pySnippet = [
-      `from openai import OpenAI`,
-      ``,
-      `client = OpenAI(base_url="${v1Url}", api_key="${displayKey}")`,
-      `resp = client.chat.completions.create(`,
-      `    model="${model}",`,
-      `    messages=[{"role": "user", "content": "Hello!"}],`,
-      `)`,
-      `print(resp.choices[0].message.content)`,
-    ].join("\n");
-    return { primaryLabel: ".env / Cherry Studio 接口配置", primary: envCfg, secondaryLabel: "Python OpenAI SDK 最小调用", secondary: pySnippet, tertiaryLabel: null, tertiary: null };
+    return {
+      primaryLabel: ".env / Cherry Studio / OpenClaw 接口配置",
+      primary: all.dotEnv,
+      secondaryLabel: "Python OpenAI SDK 最小调用",
+      secondary: all.pySdk,
+      tertiaryLabel: "Cherry Studio JSON 模板",
+      tertiary: all.cherryJson,
+    };
   }, [client, cleanOrigin, v1Url, displayKey, model, providerName]);
 
   const setupCenterHref = useMemo(() => {
@@ -185,27 +169,27 @@ export function ClientConfigModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 p-0 sm:items-center sm:p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="客户端一键配置生成器"
       onClick={() => appStore.closeConfigGenerator()}
     >
       <div
-        className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="relative flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:border dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 bg-gradient-to-r from-blue-50/80 via-white to-indigo-50/75 px-5 py-4 dark:border-slate-800 dark:from-blue-950/35 dark:via-slate-900 dark:to-indigo-950/30">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-              <Terminal className="h-4.5 w-4.5" />
+        <div className="flex shrink-0 items-start justify-between gap-2.5 sm:gap-3 border-b border-slate-200/80 bg-gradient-to-r from-blue-50/80 via-white to-indigo-50/75 px-4 py-3 sm:px-5 sm:py-4 dark:border-slate-800 dark:from-blue-950/35 dark:via-slate-900 dark:to-indigo-950/30">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+              <Terminal className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
             </span>
-            <div>
-              <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <h2 className="truncate text-[15px] sm:text-[15.5px] font-bold text-slate-900 dark:text-white">
                 AI 客户端一键配置生成器
               </h2>
-              <p className="text-[12px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11.5px] sm:text-[12px] text-slate-500 dark:text-slate-400">
                 自动适配 Claude Code / Codex / Cursor / Cherry Studio，纯前端本地生成，Key 绝不上传服务器
               </p>
             </div>
@@ -222,7 +206,7 @@ export function ClientConfigModal() {
             <button
               type="button"
               onClick={() => appStore.closeConfigGenerator()}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="rounded-lg p-2 sm:p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               aria-label="关闭弹窗"
             >
               <X className="h-4.5 w-4.5" />
@@ -230,10 +214,10 @@ export function ClientConfigModal() {
           </div>
         </div>
 
-        <div className="max-h-[80vh] overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4 space-y-3.5 sm:space-y-4">
           {/* Quick Provider Presets (Self-Operated First + User's Vault Stations) */}
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
                 1. 选择中转站（官方试运行通道或从你的 Vault 一键带入）
               </span>
@@ -259,6 +243,8 @@ export function ClientConfigModal() {
                       setBaseUrl(p.baseUrl);
                       setProviderName(p.name);
                       setModel(p.defaultModel);
+                      const matchedVault = vault.find((v) => normalizeOrigin(v.baseUrl || `https://${v.domain}`) === normalizeOrigin(p.baseUrl));
+                      setApiKey(matchedVault?.keys?.[0]?.apiKey || matchedVault?.apiKey || "");
                     }}
                     className={`rounded-xl border p-3 text-left transition ${
                       active
@@ -279,27 +265,68 @@ export function ClientConfigModal() {
               })}
             </div>
 
-            {vault.length > 0 && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-slate-400">从 Vault 带入：</span>
-                {vault.slice(0, 6).map((v) => (
-                  <button
-                    key={v.domain}
-                    type="button"
-                    onClick={() => {
-                      setBaseUrl(v.baseUrl || `https://${v.domain}`);
-                      setProviderName(v.name || v.domain);
-                      const firstKey = v.keys?.[0]?.apiKey || v.apiKey || "";
-                      if (firstKey) setApiKey(firstKey);
-                      if (v.model) setModel(v.model);
-                    }}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                  >
-                    {v.name || v.domain}
-                  </button>
-                ))}
-              </div>
-            )}
+            {vault.length > 0 && (() => {
+              const selectedVault = vault.find(
+                (v) => normalizeOrigin(v.baseUrl || `https://${v.domain}`) === cleanOrigin,
+              );
+              const multiKeys = (selectedVault?.keys ?? []).filter((k) => k.apiKey?.trim());
+              return (
+                <div className="mt-2 space-y-1.5">
+                  <div className="rp-no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible">
+                    <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-400">从 Vault 带入：</span>
+                    {vault.slice(0, 8).map((v) => {
+                      const isSel = normalizeOrigin(v.baseUrl || `https://${v.domain}`) === cleanOrigin;
+                      return (
+                        <button
+                          key={v.domain}
+                          type="button"
+                          onClick={() => {
+                            setBaseUrl(v.baseUrl || `https://${v.domain}`);
+                            setProviderName(v.name || v.domain);
+                            const firstKey = v.keys?.[0]?.apiKey || v.apiKey || "";
+                            setApiKey(firstKey);
+                            if (v.model) setModel(v.model);
+                          }}
+                          className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 sm:px-2 sm:py-0.5 text-[11px] font-medium transition ${
+                            isSel
+                              ? "border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-300"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          }`}
+                        >
+                          {v.name || v.domain}
+                          {(v.keys?.length ?? 0) > 1 ? ` (${v.keys!.length} Key)` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {multiKeys.length > 1 && (
+                    <div className="rp-no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pl-1 sm:flex-wrap sm:overflow-visible">
+                      <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-slate-400">选择该站 Key：</span>
+                      {multiKeys.map((k) => {
+                        const activeK = apiKey.trim() === k.apiKey.trim();
+                        return (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => {
+                              setApiKey(k.apiKey);
+                              if (k.model) setModel(k.model);
+                            }}
+                            className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-1 sm:py-0.5 text-[10.5px] font-medium transition ${
+                              activeK
+                                ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            }`}
+                          >
+                            {k.label || k.groupName || "默认 Key"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Base URL + Model + Optional Local Key */}
@@ -349,17 +376,17 @@ export function ClientConfigModal() {
           </div>
 
           {/* Client Tabs */}
-          <div>
+          <div className="min-w-0">
             <div className="mb-1.5 text-[12px] font-semibold text-slate-700 dark:text-slate-300">
               2. 选择客户端并一键复制配置
             </div>
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 sm:grid-cols-4 dark:bg-slate-800/80">
+            <div className="rp-no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl bg-slate-100 p-1 sm:grid sm:grid-cols-4 sm:overflow-visible dark:bg-slate-800/80">
               {CLIENT_TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setClient(t.id)}
-                  className={`rounded-lg px-2 py-1.5 text-[12px] font-semibold transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-[12px] font-semibold transition sm:px-2 sm:py-1.5 ${
                     client === t.id
                       ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
                       : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
@@ -372,41 +399,41 @@ export function ClientConfigModal() {
           </div>
 
           {/* Generated Snippets */}
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 min-w-0">
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100 dark:border-slate-800">
-              <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2 text-[11.5px] text-slate-400">
-                <span className="inline-flex items-center gap-1.5 font-mono">
-                  <Code2 className="h-3.5 w-3.5 text-blue-400" />
-                  {snippets.primaryLabel}
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3 sm:px-3.5 py-2 text-[11.5px] text-slate-400">
+                <span className="inline-flex min-w-0 items-center gap-1.5 font-mono">
+                  <Code2 className="h-3.5 w-3.5 shrink-0 text-blue-400" />
+                  <span className="truncate">{snippets.primaryLabel}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => copyBlock("primary", snippets.primary)}
-                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-blue-500"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-blue-500"
                 >
                   {copiedId === "primary" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   {copiedId === "primary" ? "已复制" : "一键复制"}
                 </button>
               </div>
-              <pre className="overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-emerald-300">
+              <pre className="max-w-full overflow-x-auto p-3 sm:p-3.5 font-mono text-[12px] leading-relaxed text-emerald-300">
                 {snippets.primary}
               </pre>
             </div>
 
             {snippets.secondary && (
               <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-900 text-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-1.5 text-[11.5px] text-slate-400">
-                  <span>{snippets.secondaryLabel}</span>
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3 sm:px-3.5 py-1.5 text-[11.5px] text-slate-400">
+                  <span className="min-w-0 truncate">{snippets.secondaryLabel}</span>
                   <button
                     type="button"
                     onClick={() => copyBlock("secondary", snippets.secondary!)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-blue-400 hover:text-white"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-blue-400 hover:text-white"
                   >
                     {copiedId === "secondary" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                     {copiedId === "secondary" ? "已复制" : "复制"}
                   </button>
                 </div>
-                <pre className="overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed text-sky-200">
+                <pre className="max-w-full overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed text-sky-200">
                   {snippets.secondary}
                 </pre>
               </div>
@@ -414,18 +441,18 @@ export function ClientConfigModal() {
 
             {snippets.tertiary && (
               <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-900 text-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-1.5 text-[11.5px] text-slate-400">
-                  <span>{snippets.tertiaryLabel}</span>
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3 sm:px-3.5 py-1.5 text-[11.5px] text-slate-400">
+                  <span className="min-w-0 truncate">{snippets.tertiaryLabel}</span>
                   <button
                     type="button"
                     onClick={() => copyBlock("tertiary", snippets.tertiary!)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-blue-400 hover:text-white"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-blue-400 hover:text-white"
                   >
                     {copiedId === "tertiary" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                     {copiedId === "tertiary" ? "已复制" : "复制"}
                   </button>
                 </div>
-                <pre className="overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed text-amber-200">
+                <pre className="max-w-full overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed text-amber-200">
                   {snippets.tertiary}
                 </pre>
               </div>
@@ -441,7 +468,7 @@ export function ClientConfigModal() {
               <Link
                 href={setupCenterHref}
                 onClick={() => appStore.closeConfigGenerator()}
-                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-xs transition hover:bg-blue-500"
+                className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-xs transition hover:bg-blue-500"
               >
                 打开完整 10 秒配置中心 (/setup)
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -450,13 +477,14 @@ export function ClientConfigModal() {
                 href="https://agentied.top/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
               >
                 <Sparkles className="h-3 w-3" />
                 前往 Agentied API 获取稳定 Key ↗
               </a>
             </div>
           </div>
+          <div className="pb-safe sm:hidden" />
         </div>
       </div>
     </div>

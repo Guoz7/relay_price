@@ -1,5 +1,5 @@
 /**
- * 全站导航单一数据源：顶栏 / 移动横滑 / 移动抽屉 / 页脚 / 选站页内分段导航共用。
+ * 全站导航单一数据源：顶栏 / 移动横滑 / 移动抽屉 / 页脚 / 页内分段导航共用。
  * 新增或改名入口只改这里，不要在组件里再写一份链接表。
  */
 
@@ -9,11 +9,13 @@ export interface PrimaryNavItem {
   isActive: (loc: string) => boolean;
 }
 
-export interface SelectionTab {
+export interface SubNavTab {
   href: string;
   label: string;
   isActive: (loc: string) => boolean;
 }
+
+export type SelectionTab = SubNavTab;
 
 export interface SecondaryLink {
   href: string;
@@ -22,7 +24,7 @@ export interface SecondaryLink {
   footerOnly?: boolean;
 }
 
-/** 「选站」支柱覆盖的所有路径前缀 / 精确路径。 */
+/** 「选站」支柱覆盖的所有路径前缀 / 精确路径（含避坑红黑榜与调价监控）。 */
 export function isSelectionPath(loc: string): boolean {
   return (
     loc === "/" ||
@@ -31,33 +33,42 @@ export function isSelectionPath(loc: string): boolean {
     loc.startsWith("/model/") ||
     loc.startsWith("/site/") ||
     loc.startsWith("/s/") ||
-    loc.startsWith("/compare")
+    loc.startsWith("/compare") ||
+    loc.startsWith("/trust") ||
+    loc.startsWith("/changes") ||
+    (import.meta.env.DEV && loc.startsWith("/procurement/"))
   );
 }
 
-/** 「实测广场」支柱覆盖的路径：综合证据流 / 避坑红黑榜 / 调价监控。 */
-export function isCommunityPath(loc: string): boolean {
-  return loc.startsWith("/community") || loc.startsWith("/trust") || loc.startsWith("/changes");
+/** 「公益免费」支柱覆盖的路径。 */
+export function isFreePath(loc: string): boolean {
+  return loc === "/free" || loc.startsWith("/free/");
 }
 
-/** 顶栏 4 根支柱：选站 / 自营 API / 实测广场 / 企业采购。工具类入口不进顶栏。 */
+/** 「密码本与工具」支柱覆盖的路径：密码本 & Key 舱 / 实测沙盒 / 10秒配置。 */
+export function isToolsPath(loc: string): boolean {
+  return loc.startsWith("/playground") || loc.startsWith("/setup") || loc.startsWith("/verify");
+}
+
+/** 「实测证据流」次级路径（从顶栏降级，保留路由与站内入口）。 */
+export function isCommunityPath(loc: string): boolean {
+  return loc.startsWith("/community");
+}
+
+/** 顶栏 4 根核心支柱：选站 / 公益免费 / 自营 API / 密码本与工具。低频与 B 端对接入口不占顶栏。 */
 export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
   { href: "/", label: "选站", isActive: isSelectionPath },
+  { href: "/free", label: "公益免费", isActive: isFreePath },
   {
     href: "/api",
     label: "自营 API",
     isActive: (loc) => loc === "/api" || loc.startsWith("/api/"),
   },
-  { href: "/community", label: "实测广场", isActive: isCommunityPath },
-  {
-    href: "/business",
-    label: "企业采购",
-    isActive: (loc) => loc.startsWith("/business"),
-  },
+  { href: "/verify", label: "密码本与工具", isActive: isToolsPath },
 ];
 
-/** 选站页内 3 个视图切换（避坑红黑榜、调价监控归入「实测广场」）。 */
-export const SELECTION_TABS: readonly SelectionTab[] = [
+/** 选站页内 5 个视图切换（收回避坑红黑榜与调价监控）。 */
+export const SELECTION_TABS: readonly SubNavTab[] = [
   {
     href: "/",
     label: "按模型选站",
@@ -65,19 +76,26 @@ export const SELECTION_TABS: readonly SelectionTab[] = [
   },
   { href: "/stations", label: "三旗舰横评", isActive: (loc) => loc.startsWith("/stations") },
   { href: "/models", label: "全模型库", isActive: (loc) => loc.startsWith("/models") },
+  { href: "/trust", label: "避坑红黑榜", isActive: (loc) => loc.startsWith("/trust") },
+  { href: "/changes", label: "调价监控", isActive: (loc) => loc.startsWith("/changes") },
+];
+
+/** 「密码本与工具」页内 3 个高频工具切换。 */
+export const TOOLS_TABS: readonly SubNavTab[] = [
+  { href: "/verify", label: "密码本 & Key 舱", isActive: (loc) => loc.startsWith("/verify") },
+  { href: "/playground", label: "实测沙盒", isActive: (loc) => loc.startsWith("/playground") },
+  { href: "/setup", label: "10秒配置", isActive: (loc) => loc.startsWith("/setup") },
 ];
 
 /** 次级入口配置表：页脚与移动抽屉「更多」都从这里推导。 */
 const SECONDARY_LINKS: readonly SecondaryLink[] = [
   // 选站视图（不重复「按模型选站」，它就是首页）
   ...SELECTION_TABS.filter((t) => t.href !== "/").map(({ href, label }) => ({ href, label })),
-  // 实测广场分组（顶栏只有「实测广场」一项，其余两个视图在页脚与移动菜单显式保留）
-  { href: "/trust", label: "避坑红黑榜" },
-  { href: "/changes", label: "调价监控" },
-  // 工具
-  { href: "/playground", label: "实测沙盒" },
-  { href: "/setup", label: "10秒配置" },
-  { href: "/verify", label: "我的 Key 工作台" },
+  // 密码本与工具（不重复「密码本 & Key 舱」，它是一级入口默认页）
+  ...TOOLS_TABS.filter((t) => t.href !== "/verify").map(({ href, label }) => ({ href, label })),
+  // 降级的证据流与团队对接入口
+  { href: "/community", label: "实测证据流" },
+  { href: "/business", label: "团队采购与开票" },
   // 治理与合作
   { href: "/governance", label: "治理与透明度" },
   { href: "/merchant", label: "商家认领" },

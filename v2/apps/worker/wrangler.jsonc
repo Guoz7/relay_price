@@ -21,6 +21,8 @@
       "/_internal_snap/*",
       "/api",
       "/api/*",
+      "/free",
+      "/free/*",
       "/one-key",
       "/one-key/*",
       "/sla",

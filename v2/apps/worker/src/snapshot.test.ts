@@ -99,6 +99,10 @@ function createMockSnapshotAssets(): Fetcher {
         "deepseek-v4.1-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "deepseek", 1,
         2.0, 8.0, 0.2, 3646, 3.2, 0.5, "api.odys.work", "api.odys.work",
       ],
+      [
+        "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "deepseek", 0,
+        1.0, 4.0, 0.02, 194, 3.81, 0.54, "api.odys.work", "api.odys.work",
+      ],
     ],
   };
 
@@ -110,11 +114,20 @@ function createMockSnapshotAssets(): Fetcher {
     ],
   };
 
+  const marketDs1214 = {
+    schema: 1,
+    slug: "deepseek-v4.1-flash-1214",
+    rows: [
+      [0, "default", 1.0, 0, 0, 0.8, 3.2, 0.08, null, 3.81, 60.0, 0],
+    ],
+  };
+
   const map: Record<string, unknown> = {
     "/_internal_snap/core.json": core,
     "/_internal_snap/stations.json": stations,
     "/_internal_snap/models.json": models,
     "/_internal_snap/market-deepseek-v4.1-flash.json": marketDs,
+    "/_internal_snap/market-deepseek-v4.1-flash-1214.json": marketDs1214,
   };
 
   return {
@@ -268,5 +281,98 @@ describe("internal snapshot engine & D1 quota resilience", () => {
     expect(revJson.ok).toBe(true);
     expect(revJson.domain).toBe("api.odys.work");
     expect(revJson.goUrl).toMatch(/^\/go\//);
+
+    // 8. Non-flagship model with bundled market-<slug>.json (e.g. deepseek-v4.1-flash-1214) serves directly from snapshot
+    const m1214Resp = await app.fetch(
+      new Request("https://relay-price-v2.pages.dev/api/v1/market?model=deepseek-v4.1-flash-1214", { headers }),
+      env,
+    );
+    expect(m1214Resp.status).toBe(200);
+    const m1214Json = (await m1214Resp.json()) as {
+      ok: boolean;
+      model: { slug: string; stationCount: number };
+      rows: Array<{ quote: { modelSlug: string } }>;
+    };
+    expect(m1214Json.ok).toBe(true);
+    expect(m1214Json.model.slug).toBe("deepseek-v4.1-flash-1214");
+    expect(m1214Json.rows).toHaveLength(1);
+    expect(m1214Json.rows[0]!.quote.modelSlug).toBe("deepseek-v4.1-flash-1214");
+  });
+
+  it("never silently falls back to flagship claude-sonnet-5-5 when an explicit model is absent from D1", async () => {
+    const emptyDb = {
+      prepare: (sql: string) => {
+        const stmt = {
+          bind: () => stmt,
+          first: async () => {
+            if (sql.includes("FROM models WHERE")) return null;
+            if (sql.includes("total_indexed")) {
+              return { total_indexed: 10, active_gateways: 10, priced_stations: 5, verified_stations: 1, flagged_stations: 0 };
+            }
+            if (sql.includes("total_matched")) return { total_matched: 0, verified_cnt: 0, free_cnt: 0 };
+            if (sql.includes("FROM meta")) return { value: "2026-12-16T00:00:00Z" };
+            return null;
+          },
+          all: async () => {
+            if (sql.includes("WHERE is_flagship = 1")) {
+              return {
+                results: [
+                  {
+                    slug: "claude-sonnet-5-5",
+                    canonical: "claude-sonnet-5-5",
+                    display_name: "Claude Sonnet 5.5",
+                    family: "claude",
+                    station_count: 3000,
+                    official_in_cny: 13.34,
+                    official_out_cny: 66.7,
+                    official_cache_cny: 0.667,
+                    median_monthly_cny: 19.44,
+                  },
+                ],
+              };
+            }
+            return { results: [] };
+          },
+          run: async () => ({ success: true }),
+          raw: async () => [],
+        };
+        return stmt;
+      },
+      batch: async () => [],
+      exec: async () => ({}),
+      dump: async () => new ArrayBuffer(0),
+    } as unknown as D1Database;
+
+    const env = {
+      DB: emptyDb,
+      ASSETS: createMockSnapshotAssets(),
+      SHIELD_SECRET: "test-shield-secret",
+      SESSION_SECRET: "test-session-secret",
+    } as unknown as Env;
+
+    const sessResp = await app.fetch(
+      new Request("https://relay-price-v2.pages.dev/api/v1/session/ping", {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Origin: "https://relay-price-v2.pages.dev",
+          "Sec-Fetch-Site": "same-origin",
+        },
+      }),
+      env,
+    );
+    expect(sessResp.status).toBe(200);
+    const cookie = (sessResp.headers.get("set-cookie") || "").split(";")[0]!;
+    const resp = await app.fetch(
+      new Request("https://relay-price-v2.pages.dev/api/v1/market?model=custom-model-1214-missing", {
+        headers: { "User-Agent": BROWSER_UA, Cookie: cookie, "Sec-Fetch-Site": "same-origin" },
+      }),
+      env,
+    );
+    expect(resp.status).toBe(200);
+    const json = (await resp.json()) as { ok: boolean; model: { slug: string; stationCount: number }; rows: unknown[] };
+    expect(json.ok).toBe(true);
+    expect(json.model.slug).toBe("custom-model-1214-missing");
+    expect(json.model.stationCount).toBe(0);
+    expect(json.rows).toHaveLength(0);
   });
 });

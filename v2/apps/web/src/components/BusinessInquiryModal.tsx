@@ -81,8 +81,14 @@ const TAB_META: Record<
   },
 };
 
+const BUDGET_TIER_MAP: Record<"standard" | "quarter" | "custom", string> = {
+  standard: BUDGET_OPTIONS[0]!,
+  quarter: BUDGET_OPTIONS[1]!,
+  custom: BUDGET_OPTIONS[2]!,
+};
+
 export function BusinessInquiryModal() {
-  const { inquiryModalOpen, inquiryModalTab, inquiryModalContext, authUser } = useAppStore();
+  const { inquiryModalOpen, inquiryModalTab, inquiryModalContext, inquiryModalBudgetTier, authUser } = useAppStore();
   const [tab, setTab] = useState<InquiryKind>(normalizeTab(inquiryModalTab));
   const [contact, setContact] = useState("");
   const [organization, setOrganization] = useState("");
@@ -105,13 +111,14 @@ export function BusinessInquiryModal() {
   useEffect(() => {
     if (inquiryModalOpen) {
       setTab(normalizeTab(inquiryModalTab));
+      setBudget(inquiryModalBudgetTier ? BUDGET_TIER_MAP[inquiryModalBudgetTier] : BUDGET_OPTIONS[0]!);
       setErr(null);
       setDoneId(null);
       if (authUser?.username && !contact) {
         setContact(authUser.username);
       }
     }
-  }, [inquiryModalOpen, inquiryModalTab, authUser?.username]);
+  }, [inquiryModalOpen, inquiryModalTab, inquiryModalBudgetTier, authUser?.username]);
 
   if (!inquiryModalOpen) return null;
 
@@ -122,15 +129,24 @@ export function BusinessInquiryModal() {
   const telegram = bc?.telegram || "";
   const meta = TAB_META[tab];
 
-  const copyVal = (key: string, value: string) => {
-    if (!value) return;
-    void navigator.clipboard?.writeText(value);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1600);
+  const copyVal = async (key: string, value: string) => {
+    if (!value || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      // Clipboard permission denied; do not show false success state.
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const trimmedMessage = message.trim();
+    if (trimmedMessage.length < 4) {
+      setErr("请填写至少 4 个字的需求说明，方便对接专员准确回复。");
+      return;
+    }
     setErr(null);
     setBusy(true);
     try {
@@ -138,10 +154,11 @@ export function BusinessInquiryModal() {
         kind: tab,
         contact: contact.trim(),
         organization: organization.trim(),
-        domain: domain.trim(),
+        domain: meta.showDomain ? domain.trim() : undefined,
         budget: meta.showEnterpriseFields ? budget : undefined,
         invoiceType: meta.showEnterpriseFields ? invoiceType : undefined,
-        message: (inquiryModalContext ? `[来源: ${inquiryModalContext}] ` : "") + message.trim(),
+        sourcePage: typeof window !== "undefined" ? window.location.pathname : undefined,
+        message: (inquiryModalContext ? `[来源: ${inquiryModalContext}] ` : "") + trimmedMessage,
       });
       setDoneId(res.id);
       setMessage("");
@@ -255,14 +272,21 @@ export function BusinessInquiryModal() {
                   </span>
                 ))}
               </div>
-              <div>
+              <div className="flex flex-wrap items-center gap-3">
                 <Link
-                  href="/business"
+                  href="/api"
                   onClick={() => appStore.closeInquiryModal()}
                   className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
                 >
                   <Calculator className="h-3.5 w-3.5" />
-                  去企业采购页测算方案并打印给财务审批 →
+                  去自营 API 查看实时报价并小额试跑 →
+                </Link>
+                <Link
+                  href="/business"
+                  onClick={() => appStore.closeInquiryModal()}
+                  className="text-[12px] font-medium text-slate-500 hover:text-blue-600 hover:underline dark:text-slate-400"
+                >
+                  查看对公与开票说明 →
                 </Link>
               </div>
             </div>

@@ -155,7 +155,7 @@ const RATING_PILL_TONE: Record<string, string> = {
   warn: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
 };
 
-const SHOWCASE_COLLAPSE_KEY = "rp.showcase.collapsed";
+const SHOWCASE_COLLAPSE_KEY = "rp.showcase.collapsed.v3";
 
 function readInitialShowcaseCollapsed(): boolean {
   if (typeof window === "undefined") return false;
@@ -673,7 +673,7 @@ export function HomeShowcaseDeck({
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
               </span>
               <span className="whitespace-nowrap text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                高稳精选滚动
+                热门大站滚动
               </span>
               <span className="hidden sm:inline-flex items-center gap-1 truncate rounded bg-blue-50 px-1.5 py-[1px] text-[10.5px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                 <Sparkles className="h-2.5 w-2.5 shrink-0" />

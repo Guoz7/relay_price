@@ -5,10 +5,12 @@ import { applyAffiliateToUrl, getPartnerEntry } from "../lib/partners.js";
 import {
   authRequiredJson,
   checkAndRecordReveal,
+  checkApiRateLimit,
   classifyUaFamily,
   decodeGoTicket,
   encodeGoTicket,
   encodeSiteToken,
+  extractCfSignals,
   getClientIpPrefix,
   hashClientIp,
   isAllowedOrigin,
@@ -243,6 +245,24 @@ sessionAndRevealRoutes.get("/session/ping", async (c) => {
 
   if (!hasBrowserSignal) {
     return c.json({ ok: false, error: "cross_site_blocked" }, 403);
+  }
+
+  // Reject bare scripts forging only UA + X-RP-Client without browser Sec-Fetch-* / Origin / Accept-Language headers
+  const hasRealBrowserContext =
+    secFetchSite === "same-origin" ||
+    secFetchSite === "same-site" ||
+    originAllowed ||
+    Boolean((c.req.header("accept-language") || "").trim());
+  if (!hasRealBrowserContext) {
+    return c.json({ ok: false, error: "browser_signal_required" }, 403);
+  }
+
+  const cfSignals = extractCfSignals(c.req.raw);
+  const ipHash = await hashClientIp(c, c.env);
+  const rl = checkApiRateLimit(ipHash, cfSignals.isDatacenter ? "session_ping_dc" : "session_ping");
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSec));
+    return c.json({ ok: false, error: "rate_limited", message: "会话签发过于频繁，请稍后再试" }, 429);
   }
 
   await mintSessionCookie(c);

@@ -8,8 +8,8 @@ import { SELECTION_TABS } from "../lib/nav";
 export function SelectionSubNav({ className = "" }: { className?: string }) {
   const [location] = useLocation();
   return (
-    <nav aria-label="选站视图" className={`rp-no-print max-w-full ${className}`}>
-      <div className="rp-no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg border border-slate-200/90 bg-slate-100/85 p-0.5 text-[12px] dark:border-slate-800 dark:bg-slate-900">
+    <nav aria-label="选站视图" className={`rp-no-print min-w-0 max-w-full ${className}`}>
+      <div className="rp-no-scrollbar inline-flex min-w-0 max-w-full flex-nowrap items-center overflow-x-auto rounded-lg border border-slate-200/90 bg-slate-100/85 p-0.5 text-[12px] dark:border-slate-800 dark:bg-slate-900">
         {SELECTION_TABS.map((tab) => {
           const active = tab.isActive(location);
           return (
@@ -17,7 +17,7 @@ export function SelectionSubNav({ className = "" }: { className?: string }) {
               key={tab.href}
               href={tab.href}
               aria-current={active ? "page" : undefined}
-              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2.5 py-1 transition-colors ${
+              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2.5 py-1.5 sm:py-1 transition-colors ${
                 active
                   ? "bg-white font-semibold text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
                   : "font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"

@@ -7,7 +7,10 @@ import { AdminDataPage } from "./pages/AdminDataPage";
 import { AdvertisePage } from "./pages/AdvertisePage";
 import { BusinessPage } from "./pages/BusinessPage";
 import { ComparePage } from "./pages/ComparePage";
+import { FreeWelfarePage } from "./pages/FreeWelfarePage";
 import { GovernancePage } from "./pages/GovernancePage";
+import { GeminiProcurementComparePage } from "./pages/GeminiProcurementComparePage";
+import { SeedreamProcurementComparePage } from "./pages/SeedreamProcurementComparePage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MarketPage } from "./pages/MarketPage";
 import { MerchantPage } from "./pages/MerchantPage";
@@ -30,8 +33,18 @@ function LegacyRedirect({ to }: { to: string }) {
 export function App() {
   return (
     <Layout>
+      {import.meta.env.DEV && (
+        <Route path="/compare">
+          <div className="mb-3 flex flex-wrap gap-4 text-sm font-bold">
+            <a className="text-blue-600 hover:underline" href="/procurement/gemini">Gemini 采购对比 →</a>
+            <a className="text-emerald-600 hover:underline" href="/procurement/seedream-5.5">Seedream 5.5 采购工作台 →</a>
+          </div>
+        </Route>
+      )}
       <Switch>
         <Route path="/" component={MarketPage} />
+        <Route path="/free" component={FreeWelfarePage} />
+        <Route path="/free/" component={FreeWelfarePage} />
         <Route path="/stations" component={LeaderboardPage} />
         <Route path="/stations/" component={LeaderboardPage} />
         <Route path="/models" component={ModelsCatalogPage} />
@@ -59,6 +72,8 @@ export function App() {
         <Route path="/trust/">{() => <SignalsPage defaultMode="trust" />}</Route>
         <Route path="/compare" component={ComparePage} />
         <Route path="/compare/" component={ComparePage} />
+        {import.meta.env.DEV && <Route path="/procurement/gemini" component={GeminiProcurementComparePage} />}
+        {import.meta.env.DEV && <Route path="/procurement/seedream-5.5" component={SeedreamProcurementComparePage} />}
         <Route path="/membership">{() => <LegacyRedirect to="/community" />}</Route>
         <Route path="/membership/">{() => <LegacyRedirect to="/community" />}</Route>
         <Route path="/submit" component={SubmitPage} />

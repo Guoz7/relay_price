@@ -12,6 +12,7 @@ import {
   type ModelGroupOffer,
   type PriceZone,
   type StationDossier,
+  type VerifReportItem,
 } from "@relay/shared";
 import { type Env, safeJsonParse } from "../env.js";
 import {
@@ -468,16 +469,19 @@ marketRoutes.get("/market", async (c) => {
       medianMonthlyCny: m.median_monthly_cny,
     }));
 
-    const requestedModel = (c.req.query("model") || flagships[0]?.slug || "claude-sonnet-5-5").trim();
+    const explicitModelQuery = (c.req.query("model") || "").trim();
+    const requestedModel = explicitModelQuery || flagships[0]?.slug || "claude-sonnet-5-5";
     const modelRow =
       (await db
         .prepare(
           `SELECT slug, canonical, display_name, family, station_count,
                   official_in_cny, official_out_cny, official_cache_cny, median_monthly_cny
-           FROM models WHERE slug = ? OR canonical = ? LIMIT 1`,
+           FROM models
+           WHERE slug = ? OR canonical = ? OR LOWER(slug) = LOWER(?) OR LOWER(canonical) = LOWER(?)
+           LIMIT 1`,
         )
-        .bind(requestedModel, requestedModel)
-        .first<ModelDbRow>()) ?? flagshipsRes.results?.[0];
+        .bind(requestedModel, requestedModel, requestedModel, requestedModel)
+        .first<ModelDbRow>()) ?? (!explicitModelQuery ? flagshipsRes.results?.[0] : null);
 
     const activeModel = modelRow
       ? {
@@ -778,7 +782,7 @@ marketRoutes.get("/market", async (c) => {
           `SELECT
              COUNT(*) AS total_indexed,
              SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
-             SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
+             SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (model_count > 0 OR claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
              SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
              SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations
            FROM stations`,
@@ -812,15 +816,27 @@ marketRoutes.get("/market", async (c) => {
              AND q.monthly_cny IS NOT NULL
            GROUP BY q.station_domain
            ORDER BY
-             CASE WHEN COALESCE(s.uptime_30d, 100) < 85 OR s.stability_score < 60 OR s.grade = 'D' THEN 1 ELSE 0 END ASC,
+             CASE WHEN COALESCE(s.uptime_30d, 100) < 90 OR s.stability_score < 60 OR s.grade = 'D' OR s.score < 58 THEN 1 ELSE 0 END ASC,
+             CASE WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank > 0 AND s.traffic_rank <= 500000 THEN 0 ELSE 1 END ASC,
              (
-               s.score * 0.70
-               + CASE WHEN s.verif_level = 'L4+' THEN 16 WHEN s.verif_level = 'L2+' THEN 10 ELSE 0 END
-               + CASE WHEN s.uptime_30d >= 99 THEN 5 WHEN s.uptime_30d >= 95 THEN 2 WHEN s.uptime_30d IS NULL THEN -3 ELSE 0 END
-               + CASE WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 50000 THEN 6 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank <= 250000 THEN 3 ELSE 0 END
-               + MAX(0, (1.2 - MIN(2.0, MAX(0.05, _pick_key / ?))) * 18)
-               - s.has_caveat_groups * 3
+               CASE
+                 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank > 0 AND s.traffic_rank <= 10000 THEN 34
+                 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank > 0 AND s.traffic_rank <= 50000 THEN 26
+                 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank > 0 AND s.traffic_rank <= 150000 THEN 18
+                 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank > 0 AND s.traffic_rank <= 500000 THEN 12
+                 WHEN s.traffic_rank IS NOT NULL AND s.traffic_rank > 0 AND s.traffic_rank <= 2000000 THEN 6
+                 ELSE 0
+               END
+               + CASE WHEN s.model_count >= 300 THEN 10 WHEN s.model_count >= 150 THEN 7 WHEN s.model_count >= 80 THEN 4 WHEN s.model_count >= 30 THEN 1 ELSE -4 END
+               + CASE WHEN COALESCE(s.domain_age_days, 0) >= 730 THEN 6 WHEN COALESCE(s.domain_age_days, 0) >= 365 THEN 3 ELSE 0 END
+               + s.score * 0.45
+               + CASE WHEN s.verif_level = 'L4+' THEN 10 WHEN s.verif_level = 'L2+' THEN 6 ELSE 0 END
+               + CASE WHEN s.uptime_30d >= 99 THEN 4 WHEN s.uptime_30d >= 95 THEN 2 WHEN s.uptime_30d IS NULL THEN -3 ELSE 0 END
+               + CASE WHEN LOWER(TRIM(COALESCE(s.name, ''))) = LOWER(s.domain) OR LOWER(COALESCE(s.name, '')) LIKE 'api.%' THEN -14 ELSE 0 END
+               + MAX(0, (1.2 - MIN(2.0, MAX(0.05, _pick_key / ?))) * 4)
+               - s.has_caveat_groups * 2
              ) DESC,
+             s.model_count DESC,
              s.score DESC,
              COALESCE(s.traffic_rank, 99999999) ASC,
              s.domain ASC
@@ -847,7 +863,7 @@ marketRoutes.get("/market", async (c) => {
       loadEvidenceModel(c.env, activeModel.slug || ""),
       db
         .prepare(
-          `SELECT station_domain, model_slug, tier, verdict, uptime_24h, ttft_ms, tps, source_name, verified_at
+          `SELECT station_domain, model_slug, tier, verdict, uptime_24h, ttft_ms, tps, source_name, summary, proof_url, verified_at
            FROM verifications
            WHERE LOWER(model_slug) IN (?, ?)
            ORDER BY verified_at DESC
@@ -866,12 +882,15 @@ marketRoutes.get("/market", async (c) => {
           ttft_ms: number | null;
           tps: number | null;
           source_name: string | null;
+          summary?: string | null;
+          proof_url?: string | null;
           verified_at: string | null;
         }>()
         .catch(() => ({ results: [] })),
     ]);
 
     const verifsByDomain = new Map<string, CurationVerifRecord[]>();
+    const verifReportsByDomain = new Map<string, VerifReportItem[]>();
     for (const v of verifsRes.results ?? []) {
       const dLow = (v.station_domain || "").trim().toLowerCase();
       if (!dLow) continue;
@@ -888,6 +907,24 @@ marketRoutes.get("/market", async (c) => {
       const list = verifsByDomain.get(dLow);
       if (list) list.push(rec);
       else verifsByDomain.set(dLow, [rec]);
+
+      const repList = verifReportsByDomain.get(dLow);
+      if (!repList || repList.length < 3) {
+        const rep: VerifReportItem = {
+          tier: v.tier ?? null,
+          verdict: v.verdict || "unknown",
+          modelSlug: v.model_slug ?? null,
+          uptime24h: v.uptime_24h ?? null,
+          ttftMs: v.ttft_ms ?? null,
+          tps: v.tps ?? null,
+          sourceName: v.source_name ?? null,
+          summary: v.summary ?? null,
+          sourceUrl: v.proof_url ?? null,
+          verifiedAt: v.verified_at ?? null,
+        };
+        if (repList) repList.push(rep);
+        else verifReportsByDomain.set(dLow, [rep]);
+      }
     }
 
     let shieldedCount = 0;
@@ -1239,6 +1276,7 @@ marketRoutes.get("/market", async (c) => {
           minTopupCny: curation.minTopupCny,
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,
+          verifReports: verifReportsByDomain.get((r.domain || "").trim().toLowerCase()) ?? [],
           activity24h: curation.activity24h,
           ...truth,
           curationTier: curation.curationTier,

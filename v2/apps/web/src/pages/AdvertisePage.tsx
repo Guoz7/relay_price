@@ -88,7 +88,7 @@ const AD_RULES = [
   },
   {
     title: "克制商业化，公信力优先",
-    desc: "平台现阶段优先做好企业对公采购、实测广场与第三方免费技术认证，不激进兜售早期广告位。",
+    desc: "平台现阶段优先做好自营通道、实测工具与第三方免费技术认证，不激进兜售早期广告位。",
   },
 ];
 
@@ -99,7 +99,7 @@ function LiveSponsorPreviewCard({ slot }: { slot: AdSlotItem }) {
     ? buildSelfOpUrl(href, "advertise_preview", { content: slot.stationDomain ?? undefined })
     : href;
   return (
-    <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/85 bg-white p-4 pl-5 shadow-xs transition-all hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
+    <div className="relative flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200/85 bg-white p-4 pl-5 shadow-xs transition-all hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
       <span className={`absolute inset-y-0 left-0 w-1 ${theme.ribbon}`} aria-hidden="true" />
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -272,16 +272,16 @@ export function AdvertisePage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1120px] space-y-6 pb-8">
-      {/* Hero Banner — Refocused around Studio Billing & Free Claim / Tech Certification FIRST */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs sm:p-7 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-start justify-between gap-5">
+    <div className="min-w-0 space-y-3 pb-10">
+      {/* Compact Command Header — Refocused around Studio Billing & Free Claim / Tech Certification FIRST */}
+      <section className="relative overflow-hidden rounded-xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12px] font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               团队开票 · 免费技术认证 · 克制透明合作
             </div>
-            <h1 className="mt-3 text-[24px] font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
+            <h1 className="mt-2 text-[20px] sm:text-[22px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
               小团队统一账单开票 · 第三方站点免费认领与认证合作
             </h1>
             <p className="mt-2 text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">
@@ -341,7 +341,7 @@ export function AdvertisePage() {
       {/* Section 1 (Primary): Two Priority Tracks — Studio Unified Billing & Free Claim / Tech Certification */}
       <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* Track 1: Small Team Unified Billing & VAT Invoice */}
-        <div className="flex flex-col justify-between rounded-2xl border border-emerald-200/85 bg-gradient-to-br from-emerald-50/45 via-white to-white p-6 shadow-xs dark:border-emerald-900/60 dark:from-emerald-950/25 dark:via-slate-900 dark:to-slate-900">
+        <div className="flex flex-col justify-between rounded-xl border border-emerald-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-emerald-900/60 dark:bg-slate-900">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
               <Building2 className="h-3.5 w-3.5" />
@@ -356,7 +356,7 @@ export function AdvertisePage() {
             <ul className="mt-3.5 space-y-2 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>¥1k–1w / ¥1w–5w / ¥5w+ 三档按月采购量洽谈，支持在线测算并一键打印采购参考单给老板 / 财务审批。</span>
+                <span>¥1k–1w / ¥1w–5w / ¥5w+ 三档按月采购量洽谈，可先在自营 API 查看实时公开价表并小额试跑，再按书面协议对公签约。</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -374,7 +374,7 @@ export function AdvertisePage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-emerald-700"
             >
               <FileCheck2 className="h-3.5 w-3.5" />
-              测算团队账单与开票方案 →
+              查看团队采购与开票说明 →
             </Link>
             <button
               type="button"
@@ -387,7 +387,7 @@ export function AdvertisePage() {
         </div>
 
         {/* Track 2: Third-Party Free Claim & Technical Certification */}
-        <div className="flex flex-col justify-between rounded-2xl border border-blue-200/85 bg-gradient-to-br from-blue-50/45 via-white to-white p-6 shadow-xs dark:border-blue-900/60 dark:from-blue-950/25 dark:via-slate-900 dark:to-slate-900">
+        <div className="flex flex-col justify-between rounded-xl border border-blue-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-blue-900/60 dark:bg-slate-900">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100/90 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
               <BadgeCheck className="h-3.5 w-3.5" />
@@ -438,7 +438,7 @@ export function AdvertisePage() {
       </section>
 
       {/* Section 2: Strict Editorial Firewall & Neutrality Promise */}
-      <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-5 sm:p-6 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+      <section className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-5 sm:p-6 dark:border-emerald-900/60 dark:bg-emerald-950/20">
         <div className="flex flex-wrap items-center justify-between gap-2 text-emerald-800 dark:text-emerald-300">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5" />
@@ -467,7 +467,7 @@ export function AdvertisePage() {
       </section>
 
       {/* Section 3 (Secondary / Selective): Transparent Non-Ranking Commercial Display Cooperation */}
-      <section className="space-y-4 rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="space-y-4 rounded-xl border border-slate-200/85 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
@@ -494,7 +494,7 @@ export function AdvertisePage() {
             {[0, 1].map((i) => (
               <div
                 key={i}
-                className="h-[144px] animate-pulse rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-950"
+                className="h-[144px] animate-pulse rounded-xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-950"
               />
             ))}
           </div>
@@ -556,7 +556,7 @@ export function AdvertisePage() {
 
       {/* Section 4: Certification / Cooperation Inquiry Form & Direct Contacts */}
       <section id="partner-apply" className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-xl border border-slate-200/85 bg-white p-6 shadow-xs lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-2">
             <BadgeCheck className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
             <h2 className="text-[16.5px] font-bold text-slate-900 dark:text-white">
@@ -708,7 +708,7 @@ export function AdvertisePage() {
 
         {/* Direct Contact Sidebar */}
         <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="rounded-xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <h3 className="text-[14.5px] font-bold text-slate-900 dark:text-white">官方直联通道</h3>
             <div className="mt-3.5 space-y-3 text-[13px]">
               <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
@@ -813,7 +813,7 @@ export function AdvertisePage() {
                     href="/business"
                     className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-emerald-700"
                   >
-                    测算方案单 →
+                    团队采购说明 →
                   </Link>
                   <button
                     type="button"
@@ -829,17 +829,17 @@ export function AdvertisePage() {
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3.5 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div className="flex items-center gap-1.5 text-[12px] font-bold text-slate-900 dark:text-white">
                   <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  实测广场 &amp; 站点中立申诉
+                  实测证据流 &amp; 站点中立申诉
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  广场只收锚定站点的结构化实测与实充证据；被误判站点可申请中立实测复核。
+                  仅收录锚定站点的结构化实测与实充证据；被误判站点可申请中立实测复核。
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <Link
                     href="/community"
                     className="rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
                   >
-                    去实测广场 →
+                    查看实测证据流 →
                   </Link>
                   <button
                     type="button"

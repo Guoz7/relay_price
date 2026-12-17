@@ -469,7 +469,7 @@ export function SevenGateStrip({ passport, compact = false }: SevenGateStripProp
                         </div>
                       </div>
                       <div
-                        className={`mt-0.5 pl-4 text-[11px] leading-snug ${
+                        className={`mt-0.5 pl-4 text-[11px] leading-snug break-words ${
                           item.status === "fail"
                             ? "font-medium text-rose-700 dark:text-rose-300"
                             : item.status === "warn"
@@ -552,7 +552,7 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
   return (
     <section
       aria-label="7 关确定性体检护照"
-      className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+      className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
     >
       {/* Ultra-Compact Single-Line Header + Inline Friction/Payment Facts */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/55">
@@ -662,14 +662,14 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
             <span>三无风险站：未检测到客服群、工单、文档或状态页</span>
           </span>
           {passport.supportSummary && (
-            <span className="font-normal text-rose-700/90 dark:text-rose-300/90">
+            <span className="break-words font-normal text-rose-700/90 dark:text-rose-300/90">
               （{passport.supportSummary}）
             </span>
           )}
         </div>
       )}
 
-      {/* High-Density 7-Row Structured Audit Matrix (zero orphan half-row whitespace) */}
+      {/* High-Density 7-Row Structured Audit Matrix (stacked cleanly on mobile, aligned 5-col on sm+) */}
       <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
         {ordered.map(({ meta, item }) => {
           const gradeMeta = getGradeBadgeMeta(item.grade);
@@ -677,10 +677,22 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
           const relTime = formatRelativeTime(item.probedAt);
           const ttlShort = formatTtlShort(item.ttlHours);
 
+          const statusBadge = item.expired ? (
+            <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-[1px] text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
+              <Clock className="h-2.5 w-2.5" /> 过期待复验
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-semibold ${statusMeta.cls}`}
+            >
+              {statusMeta.label}
+            </span>
+          );
+
           return (
             <div
               key={meta.key}
-              className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 text-[11.5px] transition-colors ${
+              className={`flex min-w-0 flex-col gap-1.5 px-3 py-2 text-[11.5px] transition-colors sm:flex-row sm:items-center sm:gap-x-2.5 sm:gap-y-1 sm:py-1.5 ${
                 item.status === "fail"
                   ? "bg-rose-50/45 dark:bg-rose-950/25"
                   : item.expired
@@ -688,27 +700,35 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
                     : "hover:bg-slate-50/70 dark:hover:bg-slate-800/35"
               }`}
             >
-              {/* Col 1: Gate indicator + name (fixed width on desktop for instant vertical scanning) */}
-              <div className="flex w-[92px] shrink-0 items-center gap-1.5">
-                <span
-                  className={`inline-block h-2 w-2 shrink-0 rounded-full ${getDotClass(item)}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate font-bold text-slate-900 dark:text-white">
-                  {meta.circled} {item.label || meta.fullLabel}
-                </span>
+              {/* Mobile top header bar (unwraps via sm:contents on desktop to keep exact 5-col alignment) */}
+              <div className="flex min-w-0 items-center justify-between gap-2 sm:contents">
+                <div className="flex min-w-0 items-center gap-1.5 sm:contents">
+                  {/* Col 1: Gate indicator + name (fixed width on desktop for instant vertical scanning) */}
+                  <div className="flex min-w-0 items-center gap-1.5 sm:w-[92px] sm:shrink-0">
+                    <span
+                      className={`inline-block h-2 w-2 shrink-0 rounded-full ${getDotClass(item)}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-bold text-slate-900 dark:text-white">
+                      {meta.circled} {item.label || meta.fullLabel}
+                    </span>
+                  </div>
+
+                  {/* Col 2: Evidence Grade Pill */}
+                  <span
+                    className={`inline-flex shrink-0 items-center justify-center rounded px-1.5 py-[1px] font-mono text-[10px] font-bold leading-tight sm:w-[86px] ${gradeMeta.cls}`}
+                    title={`${gradeMeta.label} · ${gradeMeta.shortDesc}`}
+                  >
+                    {gradeMeta.label}·{gradeMeta.shortDesc.replace(/\/.*/, "")}
+                  </span>
+                </div>
+
+                {/* Mobile-only right-aligned status pill */}
+                <div className="flex shrink-0 justify-end sm:hidden">{statusBadge}</div>
               </div>
 
-              {/* Col 2: Evidence Grade Pill */}
-              <span
-                className={`inline-flex w-[86px] shrink-0 items-center justify-center rounded px-1.5 py-[1px] font-mono text-[10px] font-bold leading-tight ${gradeMeta.cls}`}
-                title={`${gradeMeta.label} · ${gradeMeta.shortDesc}`}
-              >
-                {gradeMeta.label}·{gradeMeta.shortDesc.replace(/\/.*/, "")}
-              </span>
-
-              {/* Col 3: Summary + inline detail (single tight line on desktop) */}
-              <div className="min-w-0 flex-1 leading-snug">
+              {/* Col 3: Summary + inline detail (full-width wrapped on mobile, single tight line on desktop) */}
+              <div className="min-w-0 break-words leading-snug sm:flex-1">
                 <span className="font-medium text-slate-800 dark:text-slate-100">
                   {item.summary}
                 </span>
@@ -721,26 +741,16 @@ export function SevenGateDetailCard({ passport }: SevenGateDetailCardProps) {
 
               {/* Col 4: Compact TTL + freshness */}
               {(ttlShort || relTime) && (
-                <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-400 dark:text-slate-500 tnum">
+                <span className="text-[10.5px] text-slate-400 dark:text-slate-500 tnum sm:shrink-0 sm:whitespace-nowrap">
                   {ttlShort ? `TTL ${ttlShort}` : ""}
                   {ttlShort && relTime ? " · " : ""}
                   {relTime || ""}
                 </span>
               )}
 
-              {/* Col 5: Status Pill */}
-              <div className="flex w-[86px] shrink-0 justify-end">
-                {item.expired ? (
-                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-[1px] text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
-                    <Clock className="h-2.5 w-2.5" /> 过期待复验
-                  </span>
-                ) : (
-                  <span
-                    className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-semibold ${statusMeta.cls}`}
-                  >
-                    {statusMeta.label}
-                  </span>
-                )}
+              {/* Col 5: Desktop Status Pill */}
+              <div className="hidden sm:flex sm:w-[86px] sm:shrink-0 sm:justify-end">
+                {statusBadge}
               </div>
             </div>
           );

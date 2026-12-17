@@ -56,13 +56,13 @@ export function AboutPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-10">
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <div className="min-w-0 space-y-3 pb-10">
+      <section className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
           <ShieldCheck className="h-4 w-4" />
           <span>公开可复核 · 绝不接受付费改分</span>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
           评分与计价方法 · 利益披露
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
@@ -85,7 +85,7 @@ export function AboutPage() {
       </section>
 
       {/* Stage 0 / 1 / 2 */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">一、三档认证与 L0–L3 真伪 / 智商双分否决</h2>
         <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left text-xs">
@@ -132,7 +132,7 @@ export function AboutPage() {
       </section>
 
       {/* 7 Dimensions */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <Scale className="h-4 w-4 text-blue-600 dark:text-blue-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">二、公开信号七维评分（0–100）</h2>
@@ -198,7 +198,7 @@ export function AboutPage() {
       </section>
 
       {/* Pricing & Cache Semantics */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">三、人民币月费换算、防踩雷与三值缓存口径</h2>
         <ul className="mt-2.5 list-disc space-y-2 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
           <li>
@@ -217,7 +217,7 @@ export function AboutPage() {
       </section>
 
       {/* Independence & Disclosure */}
-      <section className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-6 dark:border-amber-900/50 dark:bg-amber-950/25">
+      <section className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-6 dark:border-amber-900/50 dark:bg-amber-950/25">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">
           四、「平台 + 官方试运行通道」利益披露与零优待独立性声明
         </h2>

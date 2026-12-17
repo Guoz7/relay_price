@@ -907,42 +907,42 @@ export function LeaderboardPage() {
         ];
 
   return (
-    <div className="space-y-3.5">
+    <div className="min-w-0 space-y-2 pb-10">
       <style>{`@keyframes rp-lb-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}`}</style>
 
-      {/* Unified High-Density Page Header + Dual-View Switcher (consistent with `/`) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[20px] font-bold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            全库站点横评 · 同屏对比 Claude / GPT / DeepSeek
+      {/* Ultra-Compact Top Command Bar (100% aligned with MarketPage `/`) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
+            全库站点横评
           </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
             <span>
               全库索引{" "}
-              <b className="font-semibold text-slate-800 tnum dark:text-slate-200">
+              <b className="font-semibold text-slate-800 dark:text-slate-200">
                 {(summary?.totalIndexed ?? 22320).toLocaleString()}
               </b>{" "}
-              家站点分层可查，公开比价与存活网关一目了然
+              家 · 同屏对比 Claude / GPT / DeepSeek
             </span>
             {data?.updatedAt && (
               <>
-                <span className="text-slate-300">·</span>
-                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   最近巡检 {formatRelativeTime(data.updatedAt)}
                 </span>
               </>
             )}
-          </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
           <SelectionSubNav />
           <Link
             href="/verify"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <KeyRound className="h-3.5 w-3.5 text-slate-400" /> 测我的 Key
+            <KeyRound className="h-3 w-3 text-slate-400" /> 测我的 Key
           </Link>
         </div>
       </div>
@@ -977,8 +977,8 @@ export function LeaderboardPage() {
 
       {/* Slim Stat Strip */}
       {data && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[12px] tnum">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+        <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto text-[12px] tnum sm:flex-wrap sm:overflow-visible">
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             <Database className="h-3.5 w-3.5 text-blue-500" />
             全库索引{" "}
             <b className="font-semibold text-slate-900 dark:text-white">
@@ -986,14 +986,14 @@ export function LeaderboardPage() {
             </b>{" "}
             站
           </span>
-          <span className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <span className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             近30天稳定{" "}
             <b className="font-semibold text-emerald-700 dark:text-emerald-400">
               {(summary?.stableCount ?? 0).toLocaleString()}
             </b>
           </span>
           <span
-            className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
             title="综合多方全球独立访问流量榜，客观反映站点规模"
           >
             人气大站{" "}
@@ -1002,7 +1002,7 @@ export function LeaderboardPage() {
             </b>
           </span>
           <span
-            className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
             title="公开价目或实测支持上下文缓存折扣"
           >
             支持缓存省钱{" "}
@@ -1012,7 +1012,7 @@ export function LeaderboardPage() {
           </span>
           <Link
             href="/models"
-            className="ml-auto rounded-lg border border-blue-200/80 bg-blue-50/70 px-2.5 py-1 font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+            className="shrink-0 whitespace-nowrap rounded-lg border border-blue-200/80 bg-blue-50/70 px-2.5 py-1 font-medium text-blue-700 transition-colors hover:bg-blue-100 sm:ml-auto dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
           >
             浏览全部模型库 ▸
           </Link>
@@ -1023,17 +1023,17 @@ export function LeaderboardPage() {
         {/* Buyer Sort, Multi-Model Price Ceiling, Filter & Row-Density Toolbar */}
         <div
           className={`border-b border-slate-100 bg-slate-50/40 dark:border-slate-800 dark:bg-slate-950/40 ${
-            isCompact ? "space-y-2 px-4 py-2.5" : "space-y-3 px-5 py-3.5"
+            isCompact ? "space-y-2 px-3 py-2.5 sm:px-4" : "space-y-3 px-3.5 py-3 sm:px-5 sm:py-3.5"
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="inline-flex flex-wrap rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] dark:bg-slate-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-2.5">
+            <div className="rp-no-scrollbar flex max-w-full flex-nowrap overflow-x-auto rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] sm:inline-flex sm:flex-wrap sm:overflow-visible dark:bg-slate-800/80">
               {sortOptions.map(([k, lbl]) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => handleSort(k)}
-                  className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-all ${
+                  className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 font-medium transition-all sm:py-1 ${
                     sort === k
                       ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-blue-300"
                       : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -1074,9 +1074,9 @@ export function LeaderboardPage() {
                 </div>
               )}
 
-              {/* Compact / Comfortable Row Density Toggle (Default: Compact) */}
+              {/* Compact / Comfortable Row Density Toggle (Desktop Table Only) */}
               <div
-                className="inline-flex items-center rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] dark:bg-slate-800/80"
+                className="hidden items-center rounded-lg bg-slate-100/90 p-0.5 text-[12.5px] md:inline-flex dark:bg-slate-800/80"
                 role="group"
                 aria-label="表格信息密度切换"
               >
@@ -1110,10 +1110,12 @@ export function LeaderboardPage() {
 
           {/* Multi-Model Price Ceiling Strip (Claude / GPT / DeepSeek / Topup) */}
           {isPriceTier && (
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px] tnum">
-              <span className="text-[12px] font-semibold text-slate-500 dark:text-slate-400">月估/折算上限</span>
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-                <span className="font-medium">Claude ≤¥</span>
+            <div className="grid grid-cols-2 gap-1.5 text-[12.5px] tnum sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+              <span className="col-span-2 text-[12px] font-semibold text-slate-500 sm:col-span-1 dark:text-slate-400">
+                月估/折算上限
+              </span>
+              <label className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-slate-600 focus-within:border-blue-500 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span className="shrink-0 font-medium">Claude ≤¥</span>
                 <input
                   type="number"
                   min="0"
@@ -1124,12 +1126,12 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="不限"
-                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none sm:w-14 sm:flex-none dark:text-white"
                 />
               </label>
 
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-                <span className="font-medium">GPT ≤¥</span>
+              <label className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-slate-600 focus-within:border-blue-500 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span className="shrink-0 font-medium">GPT ≤¥</span>
                 <input
                   type="number"
                   min="0"
@@ -1140,12 +1142,12 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="不限"
-                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none sm:w-14 sm:flex-none dark:text-white"
                 />
               </label>
 
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-                <span className="font-medium">DeepSeek ≤¥</span>
+              <label className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-slate-600 focus-within:border-blue-500 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span className="shrink-0 font-medium">DeepSeek ≤¥</span>
                 <input
                   type="number"
                   min="0"
@@ -1156,15 +1158,15 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="不限"
-                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none sm:w-14 sm:flex-none dark:text-white"
                 />
               </label>
 
               <label
                 title="每充 ¥X 可获 $1 站内额度的上限"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-slate-600 focus-within:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-slate-600 focus-within:border-blue-500 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
-                <span className="font-medium">充值折算 ≤¥</span>
+                <span className="shrink-0 font-medium">折算 ≤¥</span>
                 <input
                   type="number"
                   min="0"
@@ -1175,7 +1177,7 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="=$1"
-                  className="w-14 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none dark:text-white"
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] font-semibold text-slate-900 focus:outline-none sm:w-14 sm:flex-none dark:text-white"
                 />
               </label>
 
@@ -1183,7 +1185,7 @@ export function LeaderboardPage() {
                 <button
                   type="button"
                   onClick={clearCeilingFilters}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                  className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium text-blue-600 hover:bg-blue-50 sm:col-span-1 sm:justify-start dark:text-blue-400 dark:hover:bg-blue-950/50"
                 >
                   <RotateCcw className="h-3 w-3" /> 清空上限
                 </button>
@@ -1191,12 +1193,12 @@ export function LeaderboardPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2.5 text-[12.5px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] sm:gap-2.5">
             {isPriceTier ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
                 <label
                   title="优先看支持上下文缓存折扣的站点，长对话和写代码时重复读取更省钱"
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 font-medium text-slate-700 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <input
                     type="checkbox"
@@ -1211,7 +1213,7 @@ export function LeaderboardPage() {
                 </label>
                 <label
                   title="兼容 Anthropic 协议，可直接接入 Claude Code / Cursor 写代码"
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 font-medium text-slate-700 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <input
                     type="checkbox"
@@ -1226,7 +1228,7 @@ export function LeaderboardPage() {
                 </label>
                 <label
                   title="隐藏低价噱头与非常规逆向渠道，只保留常规主力价站点"
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 font-medium text-slate-700 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <input
                     type="checkbox"
@@ -1239,7 +1241,7 @@ export function LeaderboardPage() {
                   />
                   常规主力价
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 font-medium text-slate-700 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={onlyFree}
@@ -1252,7 +1254,7 @@ export function LeaderboardPage() {
                   可免费试
                 </label>
                 {tier === "priced" && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 font-medium text-slate-700 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                     <input
                       type="checkbox"
                       checked={onlyVerified}
@@ -1266,7 +1268,7 @@ export function LeaderboardPage() {
                   </label>
                 )}
                 <div
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white p-0.5 text-[11.5px] dark:border-slate-700 dark:bg-slate-900"
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white p-0.5 text-[11.5px] dark:border-slate-700 dark:bg-slate-900"
                   role="group"
                   aria-label="仅看自营、平台认证或合作伙伴站点"
                   title={PARTNER_TIER_ZERO_WEIGHT_NOTE}
@@ -1287,7 +1289,7 @@ export function LeaderboardPage() {
                         aria-pressed={active}
                         onClick={() => togglePartnerFilter(pt)}
                         title={`仅看当前页「${PARTNER_TIER_STYLE[pt].label}」站点（${PARTNER_TIER_ZERO_WEIGHT_NOTE}）`}
-                        className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition-colors ${
+                        className={`whitespace-nowrap rounded-md px-2 py-1 font-medium transition-colors sm:py-0.5 ${
                           active
                             ? activeCls
                             : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
@@ -1305,8 +1307,8 @@ export function LeaderboardPage() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="relative flex-1 sm:flex-none">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -1316,7 +1318,7 @@ export function LeaderboardPage() {
                     reset();
                   }}
                   placeholder="搜站名 / 域名…"
-                  className="w-44 rounded-lg border border-slate-200/90 bg-white py-1 pl-8 pr-2.5 text-[12.5px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white py-1.5 pl-8 pr-2.5 text-[12.5px] focus:border-blue-500 focus:outline-none sm:w-44 sm:py-1 dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
 
@@ -1331,7 +1333,7 @@ export function LeaderboardPage() {
                       )
                     }
                     title={`一键 4 窗同屏打开${quickLabelPrefix}注册与测 Key`}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 font-medium text-white transition-colors hover:bg-blue-700"
+                    className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 font-medium text-white transition-colors hover:bg-blue-700 sm:inline-flex"
                   >
                     <Grid2x2 className="h-3.5 w-3.5" />
                     {compare.length >= 2 ? `同屏开测 (${quickTargetSites.length})` : "4窗同屏开测"}
@@ -1349,7 +1351,7 @@ export function LeaderboardPage() {
                       })
                     }
                     title="一键截取当前真实画面并加 RelayPrice Logo 水印（支持多窗真图拼图）"
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 sm:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
                     <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图
                   </button>
@@ -1433,8 +1435,393 @@ export function LeaderboardPage() {
           </div>
         )}
 
-        {/* Complete 7-Signal Buyer Table with Clickable Asc/Desc Sorting */}
-        <div className="relative overflow-x-auto">
+        {/* Mobile High-Density Station Card List (< md) */}
+        <div
+          className={`divide-y divide-slate-100 transition-opacity duration-150 md:hidden dark:divide-slate-800/80 ${
+            isFetching && !isLoading ? "opacity-60" : ""
+          }`}
+        >
+          {isLoading && (
+            <div className="py-12 text-center text-sm text-blue-600 dark:text-blue-400">
+              正在加载全库分层站点数据…
+            </div>
+          )}
+
+          {isError && (
+            <div className={isPaginationLimit ? "p-3.5" : "px-4 py-10 text-center text-sm text-rose-600"}>
+              {isPaginationLimit ? (
+                <LeaderboardPaginationLimitCard onResetPage={reset} />
+              ) : (
+                <>加载失败：{error instanceof Error ? error.message : "未知错误"}</>
+              )}
+            </div>
+          )}
+
+          {!isLoading && !isError && data?.rows.length === 0 && (
+            <div className="px-4 py-10 text-center text-sm text-slate-400">
+              <div>当前筛选条件下暂无匹配站点，试试放宽价格上限或渠道来源筛选条件。</div>
+              {(hasCeilingFilters || hasChannelFilters || Boolean(q.trim())) && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="mt-3 inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> 重置全部筛选
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isLoading && !isError && data?.priceShield && (
+            <div className="bg-slate-50/40 px-3 py-2 dark:bg-slate-950/30">
+              <PriceShieldBanner priceShield={data.priceShield} compact contextLabel={`leaderboard:${tier}`} />
+            </div>
+          )}
+
+          {!isLoading &&
+            !isError &&
+            (data?.rows.length ?? 0) > 0 &&
+            partnerFilter.length > 0 &&
+            !data?.rows.some((r) =>
+              partnerFilter.includes(resolvePartnerTier(r) as Exclude<PartnerTier, "standard">),
+            ) && (
+              <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div>
+                  当前已加载页暂无所选身份（{partnerFilter.map((pt) => PARTNER_TIER_STYLE[pt].label).join(" / ")}）站点；{PARTNER_TIER_ZERO_WEIGHT_NOTE}。
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPartnerFilter([])}
+                  className="mt-2.5 inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <RotateCcw className="h-3 w-3" /> 显示当前页全部站点
+                </button>
+              </div>
+            )}
+
+          {!isError &&
+            data?.rows
+              .filter(
+                (row) =>
+                  partnerFilter.length === 0 ||
+                  partnerFilter.includes(resolvePartnerTier(row) as Exclude<PartnerTier, "standard">),
+              )
+              .map((row, idx) => {
+                const rankNum = (page - 1) * (data?.pagination.pageSize || 30) + idx + 1;
+                const rowPartnerTier = resolvePartnerTier(row);
+                const tierRowCls = partnerTierRowClass(rowPartnerTier);
+                const tierAccentCls = partnerTierAccentCellClass(rowPartnerTier);
+                const siteId = row.siteToken || row.domain;
+                const displayDomain = row.domainMasked || row.domain;
+                const detailHref = row.siteToken
+                  ? `/s/${encodeURIComponent(row.siteToken)}`
+                  : `/site/${encodeURIComponent(row.domain)}`;
+                const masked = isMaskedDomain(displayDomain);
+                const mappedDom = siteTokenMap[siteId];
+                const isCmp =
+                  compare.includes(siteId) ||
+                  compare.includes(row.domain) ||
+                  Boolean(mappedDom && compare.includes(mappedDom));
+                const cachedRev = getCachedReveal(siteId);
+                const isObserving = workspaceTabs.some(
+                  (t) =>
+                    t.domain === siteId ||
+                    t.domain === row.domain ||
+                    (mappedDom != null && t.domain === mappedDom) ||
+                    (cachedRev != null && t.domain === cachedRev.domain),
+                );
+                const delta = localReviewDelta[siteId] ?? localReviewDelta[row.domain];
+                const rvCnt = row.reviewCount + (delta?.countAdd ?? 0);
+                const rvAvg =
+                  rvCnt > 0
+                    ? Math.round(
+                        (((row.reviewAvg ?? 0) * row.reviewCount + (delta?.sumAdd ?? 0)) / rvCnt) * 10,
+                      ) / 10
+                    : null;
+                const isExpanded = expandedDomain === siteId;
+                const hasDossierData = Boolean(
+                  row.dossier ||
+                    (row.channelTags && row.channelTags.length > 0) ||
+                    (row.modelGroups && row.modelGroups.length > 0),
+                );
+                const tp = row.topupPrice;
+                const isDiscount = tp != null && tp <= 2.5;
+                const isUltraLow =
+                  (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
+
+                return (
+                  <article
+                    key={`m-${siteId}`}
+                    className={`space-y-2.5 p-3.5 transition-colors ${tierAccentCls} ${
+                      isExpanded ? "bg-blue-50/25 dark:bg-blue-950/15" : tierRowCls
+                    }`}
+                  >
+                    {/* Header: Rank + Identity + Rating/Grade */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <span className="mt-1 shrink-0 font-mono text-[11px] font-semibold text-slate-400 tnum">
+                          #{rankNum}
+                        </span>
+                        <span
+                          className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold ring-1 ${
+                            tier === "flagged"
+                              ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900"
+                              : tier === "gateway"
+                                ? "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+                                : "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
+                          }`}
+                        >
+                          {stationMonogram(row.name, displayDomain)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Link
+                              href={detailHref}
+                              className="truncate text-[14px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                            >
+                              {row.name || displayDomain}
+                            </Link>
+                            <PartnerTierBadge tier={rowPartnerTier} compact />
+                            {tier !== "gateway" && row.hasAnthropic && (
+                              <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                CC
+                              </span>
+                            )}
+                            {tier !== "gateway" && row.hasFree && (
+                              <span className="whitespace-nowrap rounded bg-emerald-50 px-1 py-0.2 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                免
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
+                            <span className="max-w-[130px] truncate font-mono">{displayDomain}</span>
+                            {masked && (
+                              <ShieldCheck
+                                className="h-3 w-3 shrink-0 text-slate-400"
+                                aria-label="域名已防搬运脱敏"
+                              />
+                            )}
+                            {row.modelCount > 0 && (
+                              <>
+                                <span className="text-slate-300">·</span>
+                                <span className="tnum text-slate-600 dark:text-slate-300">{row.modelCount} 款</span>
+                              </>
+                            )}
+                            <span className="text-slate-300">·</span>
+                            <button
+                              type="button"
+                              onClick={() => setReviewTarget({ domain: siteId, name: row.name || displayDomain })}
+                              className={`inline-flex items-center gap-0.5 ${
+                                rvCnt > 0
+                                  ? "font-medium text-amber-600 dark:text-amber-400"
+                                  : "text-slate-400 hover:text-blue-600"
+                              }`}
+                            >
+                              <MessageSquare className="h-3 w-3" />
+                              {rvCnt > 0 && rvAvg != null ? `★${rvAvg.toFixed(1)}(${rvCnt})` : "评价"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        <UnifiedRatingCell row={row} tier={tier} onInspect={setInspectRow} compact />
+                      </div>
+                    </div>
+
+                    {/* Channel Tags */}
+                    {row.channelTags && row.channelTags.length > 0 && (
+                      <ChannelTagBadges
+                        tags={row.channelTags}
+                        max={3}
+                        compact
+                        activeTags={includeChannels}
+                        onTagClick={toggleIncludeChannel}
+                      />
+                    )}
+
+                    {/* Flagship Monthly / Token Quotes */}
+                    {tier === "gateway" && !row.claude && !row.gpt && !row.deepseek ? (
+                      <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40">
+                        <span className="font-medium text-slate-600 dark:text-slate-300">未公开标准价目接口</span>
+                        <span className="ml-1.5 text-slate-400">· 存活网关需登录控制台查价</span>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2 tnum dark:border-slate-800 dark:bg-slate-950/40">
+                        <div className="grid grid-cols-3 gap-1.5 text-center">
+                          {(
+                            [
+                              { label: "Claude", q: row.claude },
+                              { label: "GPT", q: row.gpt },
+                              { label: "DeepSeek", q: row.deepseek },
+                            ] as const
+                          ).map(({ label, q: mq }) => (
+                            <div
+                              key={label}
+                              className="rounded-md bg-white px-1.5 py-1 shadow-[0_1px_1px_rgba(15,23,42,0.03)] dark:bg-slate-900"
+                            >
+                              <div className="text-[10px] font-medium text-slate-400">{label}</div>
+                              {mq ? (
+                                pmode === "month" ? (
+                                  <div className="mt-0.5 text-[12.5px] font-semibold text-rose-600 dark:text-rose-400">
+                                    {fmtMoney(mq.mon)}
+                                    <span className="text-[10px] font-normal text-slate-400">/月</span>
+                                  </div>
+                                ) : (
+                                  <div className="mt-0.5 truncate text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                    {fmtMoney(mq.inCny)}
+                                    <span className="font-normal text-slate-400">/{fmtMoney(mq.outCny)}</span>
+                                  </div>
+                                )
+                              ) : (
+                                <div className="mt-0.5 text-[12px] text-slate-300 dark:text-slate-700">—</div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                          {tp != null ? (
+                            <span
+                              className={
+                                isDiscount
+                                  ? "font-medium text-emerald-700 dark:text-emerald-400"
+                                  : "text-slate-500 dark:text-slate-400"
+                              }
+                            >
+                              折算 ¥{Number(tp.toFixed(2))}≈$1{isDiscount ? "（折价）" : ""}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">折算未公开</span>
+                          )}
+                          {isUltraLow ? (
+                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                              超低价·核对分组
+                            </span>
+                          ) : row.hasCaveatGroups ? (
+                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                              留意低价渠道
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Stability & Cache / Scale */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-lg bg-slate-50/75 px-2.5 py-1.5 dark:bg-slate-800/45">
+                        <StabilityCell row={row} compact />
+                      </div>
+                      <div className="flex items-center justify-between gap-1 rounded-lg bg-slate-50/75 px-2.5 py-1.5 dark:bg-slate-800/45">
+                        <CacheRateCell row={row} tier={tier} compact />
+                      </div>
+                    </div>
+
+                    <StationZeroOpenDossier
+                      dossier={row.dossier}
+                      channelTags={row.channelTags}
+                      mode="inline-strip"
+                    />
+
+                    {/* Touch-Friendly Quick Actions */}
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <Link
+                        href={detailHref}
+                        className="inline-flex min-h-[36px] flex-1 items-center justify-center rounded-lg border border-slate-200/90 bg-white px-2.5 text-[12px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        详情
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => appStore.openMiniBrowser(siteId, row.name || displayDomain)}
+                        className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold transition-colors ${
+                          isObserving
+                            ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-blue-600 text-white hover:bg-blue-700"
+                        }`}
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        {tier === "gateway" ? "开窗查价" : isObserving ? "观察中" : "站内预览"}
+                      </button>
+                      {tier === "flagged" ? (
+                        <button
+                          type="button"
+                          onClick={() => appStore.openKeyTester(siteId, row.name || displayDomain)}
+                          className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-slate-200/90 bg-white px-2.5 text-[12px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          测 Key
+                        </button>
+                      ) : tier === "gateway" ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedDomain(isExpanded ? null : siteId)}
+                          aria-expanded={isExpanded}
+                          className={`inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border px-2.5 text-[12px] font-semibold ${
+                            isExpanded
+                              ? "border-blue-600 bg-blue-600 text-white"
+                              : "border-slate-200/90 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {isExpanded ? "收起 ▴" : "档案 ▾"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleRowCompare(row)}
+                          className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 text-[12px] font-semibold transition-colors ${
+                            isCmp
+                              ? "border-blue-600 bg-blue-600 text-white"
+                              : "border-slate-200/90 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          }`}
+                        >
+                          {isCmp ? <Check className="h-3.5 w-3.5" /> : "+对比"}
+                        </button>
+                      )}
+                      {tier !== "gateway" && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedDomain(isExpanded ? null : siteId)}
+                          aria-expanded={isExpanded}
+                          aria-label={isExpanded ? "收起站点档案" : "展开站点档案"}
+                          className={`inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border px-2 text-[11.5px] font-medium ${
+                            isExpanded
+                              ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "border-slate-200/90 bg-slate-50/80 text-slate-500 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                          }`}
+                        >
+                          {isExpanded ? "▴" : "档案"}
+                        </button>
+                      )}
+                    </div>
+
+                    {isExpanded && (
+                      <div className="pt-1">
+                        {hasDossierData ? (
+                          <StationZeroOpenDossier
+                            dossier={row.dossier}
+                            modelGroups={row.modelGroups}
+                            channelTags={row.channelTags}
+                            siteId={row.siteToken || row.domain}
+                            mode="expanded-panel"
+                            onTagClick={toggleIncludeChannel}
+                            onOpenShots={() => setLocation(detailHref)}
+                          />
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
+                            <span>暂未探测到详细分组与公告档案，可前往详情页查看巡检记录。</span>
+                            <Link href={detailHref} className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                              打开详情 →
+                            </Link>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+        </div>
+
+        {/* Complete 7-Signal Buyer Table with Clickable Asc/Desc Sorting (Desktop >= md) */}
+        <div className="relative hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-slate-200/80 bg-slate-50/50 text-[12px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
@@ -1955,7 +2342,7 @@ export function LeaderboardPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-slate-700"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40 sm:min-h-0 sm:px-2.5 dark:border-slate-700"
               >
                 <ChevronLeft className="h-3.5 w-3.5" /> 上一页
               </button>
@@ -1963,7 +2350,7 @@ export function LeaderboardPage() {
                 type="button"
                 disabled={page >= data.pagination.totalPages}
                 onClick={() => setPage((p) => Math.min(data.pagination.totalPages, p + 1))}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-slate-700"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40 sm:min-h-0 sm:px-2.5 dark:border-slate-700"
               >
                 下一页 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -1995,14 +2382,14 @@ export function LeaderboardPage() {
       {/* Compact 7-Dim Unified Score Breakdown Modal */}
       {inspectRow && inspectRating && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
           onClick={() => setInspectRow(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5 dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -2071,7 +2458,7 @@ export function LeaderboardPage() {
                   setInspectRow(null);
                   appStore.openKeyTester(t.siteToken || t.domain, t.name || t.domain);
                 }}
-                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 sm:min-h-0 sm:flex-none dark:bg-slate-100 dark:text-slate-900"
               >
                 带 Key 现场实测
               </button>
@@ -2082,7 +2469,7 @@ export function LeaderboardPage() {
                     : `/site/${encodeURIComponent(inspectRow.domain)}`
                 }
                 onClick={() => setInspectRow(null)}
-                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 sm:min-h-0 sm:flex-none"
               >
                 查看完整档案 →
               </Link>

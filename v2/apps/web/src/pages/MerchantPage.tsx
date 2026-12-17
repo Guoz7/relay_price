@@ -266,9 +266,9 @@ export function MerchantPage() {
   const suspendedList = registry?.suspended ?? [];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-10">
+    <div className="min-w-0 space-y-3 pb-10">
       {/* Hero */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
             <Building2 className="h-4 w-4" />
@@ -278,7 +278,7 @@ export function MerchantPage() {
             ← 返回提交收录 / 纠错
           </Link>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
           商家入驻认领与活动管理中心
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
@@ -326,7 +326,7 @@ export function MerchantPage() {
       </div>
 
       {/* Main Tab Card */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/80 p-1.5 text-xs font-bold dark:border-slate-800 dark:bg-slate-950/60">
           {(
             [

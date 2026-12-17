@@ -177,14 +177,14 @@ export function SubmitPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-10">
+    <div className="min-w-0 space-y-3 pb-10">
       {/* Hero */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
           <ShieldCheck className="h-4 w-4" />
           <span>公开收录 · 中立客观 · 零付费改分</span>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
           提交收录 / 纠错 / 合作对接
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
@@ -212,7 +212,7 @@ export function SubmitPage() {
       </section>
 
       {/* Merchant Portal Callout */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/70 px-5 py-4 dark:border-blue-900/60 dark:bg-blue-950/35">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 px-5 py-4 dark:border-blue-900/60 dark:bg-blue-950/35">
         <div className="flex items-start gap-3">
           <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="text-sm text-slate-700 dark:text-slate-200">
@@ -235,7 +235,7 @@ export function SubmitPage() {
       {/* Section 1: Criteria */}
       <section
         id="criteria"
-        className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <h2 className="text-base font-bold text-slate-900 dark:text-white">一、收录与分层标准</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -272,7 +272,7 @@ export function SubmitPage() {
       {/* Section 2: Pricing Schemas */}
       <section
         id="schema"
-        className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex items-center gap-2">
           <FileCode2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -336,7 +336,7 @@ export function SubmitPage() {
       {/* Section 3: WAF */}
       <section
         id="waf"
-        className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <h2 className="text-base font-bold text-slate-900 dark:text-white">三、开了 Cloudflare / WAF 或关闭了匿名价格页？</h2>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
@@ -371,7 +371,7 @@ export function SubmitPage() {
       {/* Section 4: Interactive Online + Dual-Channel Form */}
       <section
         id="sub-form"
-        className="rounded-2xl border border-blue-200/80 bg-white p-6 shadow-xs dark:border-blue-900/50 dark:bg-slate-900"
+        className="rounded-xl border border-blue-200/80 bg-white p-6 shadow-xs dark:border-blue-900/50 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">四、提交收录 / 纠错 / 合作工单</h2>
@@ -533,7 +533,7 @@ export function SubmitPage() {
       {/* Section 5: Sponsor */}
       <section
         id="sponsor"
-        className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex items-center gap-2">
           <Megaphone className="h-4 w-4 text-amber-500" />
@@ -553,7 +553,7 @@ export function SubmitPage() {
       {/* Section 6: Probe Key */}
       <section
         id="probe"
-        className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
