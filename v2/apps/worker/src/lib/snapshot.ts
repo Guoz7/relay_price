@@ -3110,9 +3110,55 @@ export async function querySiteDetailFromSnapshot(
       hasCaveatGroups: st.hasCaveatGroups,
       endpoints: [] as string[],
       tags: [] as string[],
-      groups: [] as unknown[],
-      dims: [] as unknown[],
-      deepProfile: {},
+      groups: (dossier?.groupSummary ?? []).map((g) => ({
+        name: g.group,
+        ratio: g.ratio ?? 1,
+        desc: g.desc || "",
+        caveats: [] as string[],
+      })),
+      dims: (() => {
+        const meta: ReadonlyArray<readonly [string, string]> = [
+          ["stability", "接口稳定"],
+          ["longevity", "开站资历"],
+          ["transparency", "价格透明"],
+          ["reputation", "系统综合口碑分"],
+          ["latency", "响应速度"],
+          ["price_stability", "防暗涨"],
+          ["purity_protocol", "分组干净"],
+        ];
+        const parts = (st.dimsCompact || "").split(",").map((x) => Number(x));
+        return meta.map(([key, label], idx) => ({
+          key,
+          label,
+          score: Number.isFinite(parts[idx]) ? parts[idx]! : 50,
+          known: Boolean(st.dimsCompact && Number.isFinite(parts[idx])),
+          note: "",
+        }));
+      })(),
+      deepProfile: evSt
+        ? {
+            engine: evSt.systemLabel ? { system: evSt.systemLabel } : undefined,
+            onboarding: {
+              registerEnabled: evSt.registrationEnabled,
+              emailVerif: evSt.emailVerify,
+              turnstile: evSt.turnstile,
+              checkinEnabled: Boolean(dossier?.checkinEnabled),
+            },
+            billing: {
+              payMethods: evSt.payMethods,
+              minTopup: evSt.minTopupCny,
+            },
+            capabilities: {
+              anthropicApi: st.hasAnthropic,
+              cacheReadCov: st.cacheCoverage,
+              webPlayground: Boolean(dossier?.webPlayground),
+            },
+            support: {
+              noticeExcerpt: dossier?.noticeExcerpt ?? null,
+              statusPageUrl: dossier?.statusPageUrl ?? null,
+            },
+          }
+        : {},
       serverAddress: null,
       docsUrl: null,
       fetchedAt: st.fetchedAt,

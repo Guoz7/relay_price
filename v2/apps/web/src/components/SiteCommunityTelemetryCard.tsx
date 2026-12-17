@@ -17,7 +17,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { fmtSecZh, formatRelativeTime } from "@relay/shared";
-import { useAppStore } from "../lib/store";
+import { appStore, useAppStore } from "../lib/store";
 import { ApiError, fetchSiteDetail, fetchSiteTelemetry, type SiteTelemetryResponse } from "../lib/api";
 
 export interface SiteCommunityTelemetryCardProps {
@@ -162,6 +162,7 @@ export function SiteLoginStabilityBanner({
   defaultExpanded?: boolean;
   onOpenKeyTester?: () => void;
 }) {
+  const { authToken } = useAppStore();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [activeTab, setActiveTab] = useState<"all" | "channels" | "tokens" | "spots">("all");
 
@@ -182,9 +183,16 @@ export function SiteLoginStabilityBanner({
     return lats.length > 0 ? lats[Math.floor(lats.length / 2)] : null;
   })();
 
-  const totalKeyTests = spots.length + verifications.length;
+  // Strictly separate real Key IQ/fingerprint tests from L2 external multi-source probes
+  const isKeyTestVerif = (v: SiteVerifItem) =>
+    (v.iqPassed != null && v.iqTotal != null && v.iqTotal > 0) ||
+    (!String(v.sourceName || "").toLowerCase().startsWith("external") &&
+      ["L3", "L4", "L3+", "L4+"].includes((v.tier || "").toUpperCase()));
+  const keyVerifs = verifications.filter(isKeyTestVerif);
+  const extVerifs = verifications.filter((v) => !isKeyTestVerif(v));
+  const totalKeyTests = spots.length + keyVerifs.length;
   const passedSpotCount = spots.filter((s) => s.passed === 1 || (s.ok === 1 && s.passed !== 0)).length;
-  const passedVerifCount = verifications.filter((v) =>
+  const passedKeyVerifCount = keyVerifs.filter((v) =>
     ["authentic", "verified_live", "pass"].includes((v.verdict || "").toLowerCase()),
   ).length;
   const bestIq = spots.reduce<number | null>(
@@ -227,7 +235,7 @@ export function SiteLoginStabilityBanner({
             仅公开脱敏指标
           </span>
 
-          {/* Key IQ / Fingerprint Verification Pill */}
+          {/* L3 Key IQ / Fingerprint Verification Pill */}
           {totalKeyTests > 0 ? (
             <button
               type="button"
@@ -239,7 +247,7 @@ export function SiteLoginStabilityBanner({
             >
               <KeyRound className="h-3 w-3 shrink-0" />
               <span>
-                Key 智商/指纹已验 {passedSpotCount + passedVerifCount}/{totalKeyTests}
+                L3 Key实测 {passedSpotCount + passedKeyVerifCount}/{totalKeyTests}
                 {bestIq != null ? ` · IQ ${bestIq}` : ""}
                 {bestAuth != null ? ` · 真伪 ${bestAuth}` : ""}
               </span>
@@ -247,8 +255,20 @@ export function SiteLoginStabilityBanner({
           ) : (
             <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               <KeyRound className="h-2.5 w-2.5" />
-              Key 智商指纹待测
+              L3 Key指纹待测
             </span>
+          )}
+          {extVerifs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("spots");
+                setExpanded(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-indigo-200/80 bg-indigo-50/75 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
+            >
+              L2 外源拨测 {extVerifs.length} 源
+            </button>
           )}
 
           {/* Post-login L1 Channels Stability Pill */}
@@ -337,10 +357,10 @@ export function SiteLoginStabilityBanner({
                 <div className="inline-flex rounded-full border border-slate-200/80 bg-slate-50 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-950">
                   {(
                     [
-                      ["all", "全部实证"],
-                      ["spots", `Key 智商/指纹 (${totalKeyTests})`],
-                      ["channels", `站内通道 (${channels.length})`],
-                      ["tokens", `模型 Token 稳态 (${perfModels.length})`],
+                      ["all", "全部分层"],
+                      ["spots", `L2/L3 实测 (${totalKeyTests + extVerifs.length})`],
+                      ["channels", `L1 通道 (${channels.length})`],
+                      ["tokens", `Token 稳态 (${perfModels.length})`],
                     ] as const
                   ).map(([id, lbl]) => (
                     <button
@@ -454,14 +474,14 @@ export function SiteLoginStabilityBanner({
                 </div>
               )}
 
-              {/* 2. L1 Station Channel Monitors Table */}
+              {/* 2. L1 Station Channel Monitors Table (Permission-layered: summary public, full table unlocks on free login) */}
               {(activeTab === "all" || activeTab === "channels") && l1 && (
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
-                      📡 站内通道稳定性明细 (L1 站方自报)
+                      📡 L1 站内通道稳定性明细 (仅公开脱敏统计)
                     </h3>
-                    {l1.logged_in_groups.length > 0 && (
+                    {authToken && l1.logged_in_groups.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[10.5px] text-slate-400">可见分组：</span>
                         {l1.logged_in_groups.slice(0, 8).map((g) => (
@@ -475,7 +495,20 @@ export function SiteLoginStabilityBanner({
                       </div>
                     )}
                   </div>
-                  {channels.length > 0 && (
+                  {!authToken ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200/80 bg-blue-50/50 px-3 py-2 text-[11px] dark:border-blue-900/60 dark:bg-blue-950/30">
+                      <span>
+                        已公开摘要：<b>{channels.length}</b> 路通道 · 24h 平均可用率 <b>{fmtPct(avg24)}</b> · 并发 <b>{l1.concurrency ?? "—"}</b>（免费登录后可查看逐路通道延迟表格与可见分组清单）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => appStore.openAuthGate("免费登录后解锁 L1 站内逐路通道与可见分组明细", "login")}
+                        className="shrink-0 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                      >
+                        免费登录解锁明细
+                      </button>
+                    </div>
+                  ) : channels.length > 0 ? (
                     <div className="max-h-60 overflow-auto rounded-lg border border-slate-100 dark:border-slate-800">
                       <table className="w-full whitespace-nowrap text-right text-[11px] tabular-nums">
                         <thead className="sticky top-0 bg-slate-50 text-[10.5px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
@@ -505,7 +538,7 @@ export function SiteLoginStabilityBanner({
                         </tbody>
                       </table>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               )}
 
@@ -561,17 +594,32 @@ export function SiteLoginStabilityBanner({
               )}
 
               {/* 4. L4 Procurement Tri-Match Audit Records */}
-              {activeTab === "all" && procurement.length > 0 && (
+              {(activeTab === "all" || activeTab === "channels") && procurement.length > 0 && (
                 <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
-                  <h3 className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">🧾 采购实扣三单对账</h3>
-                  {procurement.map((r, i) => (
-                    <p key={i} className="break-words text-[11px] text-slate-500">
-                      {r.model_slug} / {r.group_name || "组未知"} ·{" "}
-                      {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "核验中"}
-                      {" · "}20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
-                      {r.effective_cny_rate != null && ` · 实付折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
-                    </p>
-                  ))}
+                  <h3 className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
+                    🧾 L4 采购实扣三单对账 ({procurement.length} 条)
+                  </h3>
+                  {!authToken ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/40">
+                      <span>已记录 {procurement.length} 条真实采购实扣闭环记录（免费登录后查看逐笔模型与实付折算率）</span>
+                      <button
+                        type="button"
+                        onClick={() => appStore.openAuthGate("免费登录后查看 L4 采购实扣三单核账记录", "login")}
+                        className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        登录查看 →
+                      </button>
+                    </div>
+                  ) : (
+                    procurement.map((r, i) => (
+                      <p key={i} className="break-words text-[11px] text-slate-500">
+                        {r.model_slug} / {r.group_name || "组未知"} ·{" "}
+                        {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "核验中"}
+                        {" · "}20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
+                        {r.effective_cny_rate != null && ` · 实付折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
+                      </p>
+                    ))
+                  )}
                 </div>
               )}
             </>
@@ -600,6 +648,7 @@ export function SiteCommunityTelemetryCard({ domainParam, hideObservations = fal
 
 function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
   const cleanParam = (domainParam || "").trim();
+  const [emptyExpanded, setEmptyExpanded] = useState(false);
 
   const telQ = useQuery<SiteTelemetryResponse>({
     queryKey: ["site-telemetry", cleanParam],
@@ -613,9 +662,9 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
 
   if (telQ.isLoading) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-          <Activity className="h-4 w-4 animate-pulse text-blue-500" />
+      <section className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
+          <Activity className="h-3.5 w-3.5 animate-pulse text-blue-500" />
           <span>正在加载近 24 小时社区实测遥测…</span>
         </div>
       </section>
@@ -628,7 +677,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
       return null;
     }
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1.5">
             <Activity className="h-3.5 w-3.5 text-slate-400" />
@@ -653,6 +702,38 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
   const alert = data.communityAlert;
   const ttftSub = data.medianTtftMs != null ? fmtSecZh(data.medianTtftMs) : "";
   const updatedText = formatRelativeTime(data.updatedAt);
+
+  // When no community BYOK reports exist yet and no outage alert is active, collapse into a compact 1-line strip
+  if (data.sampleCount === 0 && !alert.active && !alert.pendingReview && !emptyExpanded) {
+    return (
+      <section
+        aria-label="社区实测遥测"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <Activity className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+          <span className="font-bold text-slate-900 dark:text-white">社区实测遥测</span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${badge.className}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
+            {badge.label}
+          </span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            近 {data.windowHours}h 暂缺用户 BYOK 回传（使用上方「测 Key」可贡献首条脱敏样本）
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setEmptyExpanded(true)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+        >
+          <span>规则与详情</span>
+          <ChevronDown className="h-3 w-3" />
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section

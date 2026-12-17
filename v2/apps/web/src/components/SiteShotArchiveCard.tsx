@@ -95,15 +95,15 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
 
   if (!authToken) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-2xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
         <span className="inline-flex items-center gap-1.5">
           <Camera className="h-3.5 w-3.5 text-slate-400" />
-          网页实拍快照存档：免费登录后即可查看全部历史实拍（15 分钟私有签名短链）
+          网页实拍快照存档：免费登录后解锁历史价格页/控制台实拍
         </span>
         <button
           type="button"
           onClick={() => appStore.openAuthGate("登录后查看站点网页实拍快照存档", "login")}
-          className="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+          className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
         >
           免费登录查看
         </button>
@@ -164,7 +164,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
   if (!data || data.totalAvailable === 0 || shots.length === 0) {
     return (
       <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-1.5 text-[11.5px] text-slate-500 shadow-2xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
         title={data?.coverageDisclaimer || DEFAULT_COVERAGE_DISCLAIMER}
       >
         <div className="flex items-center gap-2 min-w-0">

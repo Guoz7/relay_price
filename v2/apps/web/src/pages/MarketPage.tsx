@@ -4306,9 +4306,15 @@ export function MarketPage({
                     const showChannelTags = !isFlaggedRow && Boolean(row.channelTags && row.channelTags.length > 0);
                     const hasRowSubMeta = showAlias || isFlaggedRow || showChannelTags;
 
-                    const detailHref = row.siteToken
-                      ? `/s/${encodeURIComponent(row.siteToken)}`
-                      : `/site/${encodeURIComponent(displayDomain)}`;
+                    const detailQs = new URLSearchParams();
+                    const detailModelSlug = row.quote.modelSlug || data?.model.slug || model;
+                    if (detailModelSlug) detailQs.set("model", detailModelSlug);
+                    if (cleanGroup) detailQs.set("group", cleanGroup);
+                    const detailSuffix = detailQs.toString() ? `?${detailQs.toString()}` : "";
+                    const detailHref =
+                      (row.siteToken
+                        ? `/s/${encodeURIComponent(row.siteToken)}`
+                        : `/site/${encodeURIComponent(displayDomain)}`) + detailSuffix;
 
                     return (
                       <Fragment key={siteId}>
@@ -4350,6 +4356,7 @@ export function MarketPage({
                               supportsInvoice={row.supportsInvoice}
                               compact
                               domainSuffix={groupMeta}
+                              detailQuery={detailSuffix}
                             />
                             {(vaultDomainSet.has(row.domain.toLowerCase()) ||
                               row.modelVerif?.level === "model_verified" ||
@@ -4785,9 +4792,15 @@ export function MarketPage({
                       const showChannelTags = !isFlaggedRow && Boolean(row.channelTags && row.channelTags.length > 0);
                       const rating = getUnifiedRating(row.score, row.verifLevel, row.grade);
                       const masked = isMaskedDomain(displayDomain);
-                      const detailHref = row.siteToken
-                        ? `/s/${encodeURIComponent(row.siteToken)}`
-                        : `/site/${encodeURIComponent(displayDomain)}`;
+                      const detailQs = new URLSearchParams();
+                      const detailModelSlug = row.quote.modelSlug || data?.model.slug || model;
+                      if (detailModelSlug) detailQs.set("model", detailModelSlug);
+                      if (cleanGroup) detailQs.set("group", cleanGroup);
+                      const detailSuffix = detailQs.toString() ? `?${detailQs.toString()}` : "";
+                      const detailHref =
+                        (row.siteToken
+                          ? `/s/${encodeURIComponent(row.siteToken)}`
+                          : `/site/${encodeURIComponent(displayDomain)}`) + detailSuffix;
 
                       // Price calculation (mirrors PriceDisplay logic, zero truncation on mobile)
                       const passport = row.passport;
@@ -5903,11 +5916,18 @@ export function MarketPage({
                   <FlaskConical className="h-3.5 w-3.5" /> 去 L1 沙盒 30 秒补测本模型
                 </Link>
                 <Link
-                  href={
-                    inspectRow.siteToken
-                      ? `/s/${encodeURIComponent(inspectRow.siteToken)}`
-                      : `/site/${encodeURIComponent(inspectRow.domain)}`
-                  }
+                  href={(() => {
+                    const qs = new URLSearchParams();
+                    const mSlug = inspectRow.quote.modelSlug || data?.model.slug || model;
+                    if (mSlug) qs.set("model", mSlug);
+                    if (inspectRow.quote.groupName?.trim()) qs.set("group", inspectRow.quote.groupName.trim());
+                    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+                    return (
+                      (inspectRow.siteToken
+                        ? `/s/${encodeURIComponent(inspectRow.siteToken)}`
+                        : `/site/${encodeURIComponent(inspectRow.domain)}`) + suffix
+                    );
+                  })()}
                   onClick={() => setInspectRow(null)}
                   className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
                 >

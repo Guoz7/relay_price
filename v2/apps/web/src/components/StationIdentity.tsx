@@ -169,6 +169,8 @@ interface Props {
   compact?: boolean;
   /** Rendered at the end of the second line (e.g. `分组 ×倍率`, mirror button). */
   domainSuffix?: ReactNode;
+  /** Optional query string (e.g. `?model=claude-sonnet-5-5&group=default`) appended to site detail links. */
+  detailQuery?: string;
 }
 
 const MASKED_SHIELD_TITLE = "域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址";
@@ -191,11 +193,13 @@ export function StationIdentity({
   supportsInvoice = false,
   compact = false,
   domainSuffix,
+  detailQuery = "",
 }: Props) {
   const rating = getUnifiedRating(score, verifLevel, grade);
-  const detailHref = siteToken
-    ? `/s/${encodeURIComponent(siteToken)}`
-    : `/site/${encodeURIComponent(domain)}`;
+  const detailHref =
+    (siteToken
+      ? `/s/${encodeURIComponent(siteToken)}`
+      : `/site/${encodeURIComponent(domain)}`) + detailQuery;
   const masked = isMaskedDomain(domain);
   const tier = resolvePartnerTier({ domain, partnerTier, isSelfOperated, isAffiliatePartner });
   const invoice = Boolean(supportsInvoice);

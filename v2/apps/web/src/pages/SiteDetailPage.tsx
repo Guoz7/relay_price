@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "wouter";
+import { Link, useParams, useSearch } from "wouter";
 import {
   AlertTriangle,
   Building2,
@@ -225,6 +225,10 @@ function resolveSelfOpProfile(domain: string | null | undefined) {
 
 export function SiteDetailPage() {
   const params = useParams<{ domain: string }>();
+  const searchStr = useSearch();
+  const searchQs = new URLSearchParams(searchStr);
+  const urlModelParam = (searchQs.get("model") || "").trim();
+  const urlGroupParam = (searchQs.get("group") || "").trim();
   const decodedParam = decodeURIComponent(params.domain || "").trim();
   const rawParam = decodedParam.startsWith("rp_") ? decodedParam : decodedParam.toLowerCase();
   const { compare, siteTokenMap, authToken } = useAppStore();
@@ -232,12 +236,13 @@ export function SiteDetailPage() {
 
   const [tab, setTab] = useState<"quotes" | "history" | "setup">("quotes");
   const [setupClientTab, setSetupClientTab] = useState<"gui" | "cli">("gui");
-  const [selectedGroupName, setSelectedGroupName] = useState<string | null>(null);
+  const [selectedGroupName, setSelectedGroupName] = useState<string | null>(urlGroupParam || null);
   const [qSearch, setQSearch] = useState("");
   const [qLane, setQLane] = useState("all");
   const [quoteChannels, setQuoteChannels] = useState<ChannelTagId[]>([]);
   const [qPage, setQPage] = useState(1);
   const [copiedIdx, setCopiedIdx] = useState<string | null>(null);
+  const [devTechOpen, setDevTechOpen] = useState(false);
 
   const [revealed, setRevealed] = useState<RevealSiteResponse | null>(() =>
     rawParam ? getCachedReveal(rawParam) : null,
@@ -263,7 +268,7 @@ export function SiteDetailPage() {
   const stationToken = detailQ.data?.ok ? detailQ.data.station.siteToken : undefined;
 
   useEffect(() => {
-    setSelectedGroupName(null);
+    setSelectedGroupName(urlGroupParam || null);
     setQuoteChannels([]);
     setQPage(1);
     setRevealErr("");
@@ -274,7 +279,7 @@ export function SiteDetailPage() {
       (stationToken ? getCachedReveal(stationToken) : null) ||
         (rawParam ? getCachedReveal(rawParam) : null),
     );
-  }, [rawParam, stationToken]);
+  }, [rawParam, stationToken, urlGroupParam]);
 
   const toggleQuoteChannel = (tag: ChannelTagId) => {
     setQuoteChannels((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
@@ -607,6 +612,9 @@ export function SiteDetailPage() {
   const totalChecks = recentHealthDays.reduce((s, d) => s + d.checksTotal, 0);
   const okChecks = recentHealthDays.reduce((s, d) => s + d.checksOk, 0);
   const strip = (station.hbStrip || "............").slice(-12).padStart(12, ".");
+  const hbValidChars = strip.split("").filter((ch) => /[olsxe]/i.test(ch));
+  const hbOkCount = hbValidChars.filter((ch) => /[ol]/i.test(ch)).length;
+  const hbPct = hbValidChars.length > 0 ? Math.round((hbOkCount / hbValidChars.length) * 100) : null;
 
   // Extract human-friendly onboarding & payment facts (RMB-unified) + raw developer profile
   const dp = (station.deepProfile || {}) as Record<string, any>;
@@ -651,8 +659,23 @@ export function SiteDetailPage() {
     return out;
   })();
 
-  const primaryFlagship = flagshipQuotes[0] ?? null;
-  const primaryModelSlug = primaryFlagship?.modelSlug ?? "deepseek-v4.1-flash";
+  const orderedFlagshipQuotes = urlModelParam
+    ? [...flagshipQuotes].sort((a, b) => {
+        const am =
+          a.modelSlug.toLowerCase() === urlModelParam.toLowerCase() ||
+          a.canonical.toLowerCase() === urlModelParam.toLowerCase()
+            ? 0
+            : 1;
+        const bm =
+          b.modelSlug.toLowerCase() === urlModelParam.toLowerCase() ||
+          b.canonical.toLowerCase() === urlModelParam.toLowerCase()
+            ? 0
+            : 1;
+        return am - bm;
+      })
+    : flagshipQuotes;
+  const primaryFlagship = orderedFlagshipQuotes[0] ?? null;
+  const primaryModelSlug = urlModelParam || primaryFlagship?.modelSlug || "deepseek-v4.1-flash";
   const primaryRawModel =
     primaryFlagship && "rawModelName" in primaryFlagship && typeof (primaryFlagship as Record<string, unknown>).rawModelName === "string"
       ? String((primaryFlagship as Record<string, unknown>).rawModelName)
@@ -770,6 +793,30 @@ export function SiteDetailPage() {
       cachePct: v.cacheHitRate != null ? Math.round(v.cacheHitRate * 100) : prev?.cachePct ?? null,
     });
   }
+  const renderModelPerfBadge = (slug?: string | null, canonical?: string | null) => {
+    const perfList = observations?.publicTelemetry?.perfByModel ?? [];
+    if (!perfList.length) return null;
+    const s1 = (slug || "").trim().toLowerCase();
+    const s2 = (canonical || "").trim().toLowerCase();
+    const hit = perfList.find((m) => {
+      const mk = m.model.trim().toLowerCase();
+      return mk === s1 || mk === s2;
+    });
+    if (!hit) return null;
+    const srTxt = hit.sr != null ? `24h ${Math.round(hit.sr)}%` : "";
+    const latTxt = hit.ttftSec != null ? `${hit.ttftSec}s` : "";
+    const tpsTxt = hit.tps != null ? `${Math.round(hit.tps)}t/s` : "";
+    const bits = [srTxt, latTxt, tpsTxt].filter(Boolean).join("·");
+    if (!bits) return null;
+    return (
+      <span
+        className="inline-flex items-center whitespace-nowrap rounded bg-teal-50 px-1.5 py-[1px] text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/80 tnum"
+        title={`24h 模型实况：${bits}${hit.reqs != null ? ` (${hit.reqs}次样本)` : ""}`}
+      >
+        {bits}
+      </span>
+    );
+  };
   const renderModelKeyBadge = (slug?: string | null, canonical?: string | null) => {
     const k1 = (slug || "").trim().toLowerCase();
     const k2 = (canonical || "").trim().toLowerCase();
@@ -1109,10 +1156,10 @@ export function SiteDetailPage() {
         />
       </div>
 
-      {/* Executive 2-Card Bento Row: Left = "稳不稳", Right = "便不便宜 & 怎么买" */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {/* Card 1: Stability & Trust */}
-        <section className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+      {/* Executive 2-Card Bento Row: Left = "稳不稳 & 7维多层证据", Right = "实付参考 & 分组试算" */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start">
+        {/* Card 1: Stability, 7-Dim Matrix & Multi-Layer Evidence */}
+        <section className="flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0">
             <div className="flex items-start sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1180,8 +1227,10 @@ export function SiteDetailPage() {
                 ))}
               </div>
               <span className="text-[11.5px] font-bold tnum text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                {station.uptime30d != null ? `${Math.round(station.uptime30d)}%` : "—"}
-                <span className="ml-1 font-normal text-slate-500">近 12 次连通</span>
+                {hbPct != null ? `${hbPct}%` : "待采样"}
+                <span className="ml-1 font-normal text-slate-500">
+                  {hbValidChars.length > 0 ? `近 12 次心跳 (${hbOkCount}/${hbValidChars.length})` : "近 12 次心跳"}
+                </span>
               </span>
             </div>
 
@@ -1242,32 +1291,34 @@ export function SiteDetailPage() {
             </div>
           </div>
 
-          {/* On-Demand Progressive Disclosure for 7-Dim Breakdown */}
-          <details className="mt-2.5 rounded-lg border border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/30">
-            <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-              <span>查看 7 项系统综合评分细项（区分系统口碑分与站内评论）</span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-            </summary>
-            <div className="space-y-2 border-t border-slate-100 p-3 dark:border-slate-800">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {/* Always-Visible 7-Dim Score Grid + L0-L4 Multi-Layer Technical Summary */}
+          {station.dims.length > 0 && (
+            <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/35">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  7 维算法评估细项（区分系统口碑与用户评论）
+                </span>
+                <span className="text-[10.5px] text-slate-400">总分依据 · 非评论星级</span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-3 tnum">
                 {station.dims.map((d) => {
                   const isRep = d.key === "reputation" || d.label.includes("口碑");
-                  const displayLabel = isRep ? "系统综合口碑分" : d.label;
+                  const displayLabel = isRep ? "系统口碑" : d.label;
                   return (
                     <div
                       key={d.key}
-                      className="text-xs tnum"
+                      className="text-[11px]"
                       title={
                         isRep
                           ? `基于全网热度与外部实测计算的客观口碑分（站内用户评价当前为 ${reviewSummary.count} 条）`
                           : d.note
                       }
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-slate-700 dark:text-slate-200">{displayLabel}</span>
-                        <span className="font-bold">{Math.round(d.score)}</span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate font-medium text-slate-600 dark:text-slate-300">{displayLabel}</span>
+                        <span className="font-bold text-slate-800 dark:text-slate-100">{Math.round(d.score)}</span>
                       </div>
-                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                      <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                         <div
                           className={`h-full rounded-full ${
                             d.score >= 85 ? "bg-emerald-500" : d.score >= 60 ? "bg-blue-500" : "bg-amber-500"
@@ -1279,11 +1330,69 @@ export function SiteDetailPage() {
                   );
                 })}
               </div>
-              <p className="text-[11px] text-slate-400">
-                注：「系统综合口碑分」由全网访问热度与多源实测自动计算；本页「站内用户评价（{reviewSummary.count} 条）」仅统计用户在本站提交的评论。
-              </p>
             </div>
-          </details>
+          )}
+
+          {/* Compact Multi-Layer Evidence & Technical Infrastructure Strip (L0-L4) */}
+          <div className="rounded-lg border border-slate-100 bg-slate-50/55 px-3 py-2 text-[11px] space-y-1.5 dark:border-slate-800 dark:bg-slate-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="font-bold text-slate-700 dark:text-slate-200">多层次证据与服务器底细</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setDevTechOpen(true);
+                  const el = document.getElementById("dev-tech-dossier");
+                  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                展开全部线路/公告/外评 ↓
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 tnum">
+              {eng.system && (
+                <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+                  {eng.system}{eng.version ? ` ${eng.version}` : ""}
+                </span>
+              )}
+              {(inf.cdn || inf.countryLabel) && (
+                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                  {[inf.cdn, inf.countryLabel].filter(Boolean).join(" · ")}
+                </span>
+              )}
+              {typeof inf.tlsDays === "number" && (
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  TLS 剩{inf.tlsDays}天
+                </span>
+              )}
+              {statusPage && (
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  L2状态页{statusPage.uptime24h != null ? ` ${statusPage.uptime24h}%` : statusPage.monitorCount ? ` ${statusPage.monitorCount}节点` : ""}
+                </span>
+              )}
+              {verifList.length > 0 && (
+                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  多源探测 {verifList.length} 源
+                </span>
+              )}
+              {observations?.summary?.hasL1 && (
+                <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                  L1后登录 {observations.summary.channelsCount} 通道
+                </span>
+              )}
+              {cluster && cluster.count && cluster.count >= 2 && (
+                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  同源集群 {cluster.count} 站
+                </span>
+              )}
+            </div>
+            {sup.noticeExcerpt && (
+              <p className="line-clamp-2 text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">站内公告：</span>
+                {sup.noticeExcerpt}
+              </p>
+            )}
+          </div>
         </section>
 
         {/* Card 2: Price, Perks/Payments & Live Group Simulator */}
@@ -1367,7 +1476,11 @@ export function SiteDetailPage() {
 
             {/* Mobile Flagship Quote Cards (< sm, zero horizontal scroll) */}
             <div className="mt-3 space-y-2 sm:hidden tnum">
-              {flagshipQuotes.map((q) => {
+              {orderedFlagshipQuotes.map((q) => {
+                const isSelectedTarget =
+                  Boolean(urlModelParam) &&
+                  (q.modelSlug.toLowerCase() === urlModelParam.toLowerCase() ||
+                    q.canonical.toLowerCase() === urlModelParam.toLowerCase());
                 const mon = q.monthlyCny != null ? q.monthlyCny * ratioScale : null;
                 const pi = q.inputCny != null ? q.inputCny * ratioScale : null;
                 const po = q.outputCny != null ? q.outputCny * ratioScale : null;
@@ -1395,7 +1508,11 @@ export function SiteDetailPage() {
                 return (
                   <div
                     key={q.modelSlug}
-                    className="rounded-xl border border-slate-100 bg-slate-50/60 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/40"
+                    className={`rounded-xl border p-2.5 text-xs ${
+                      isSelectedTarget
+                        ? "border-blue-300 bg-blue-50/45 dark:border-blue-800 dark:bg-blue-950/30"
+                        : "border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/40"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -1498,7 +1615,11 @@ export function SiteDetailPage() {
             <div className="mt-3 hidden sm:block overflow-x-auto">
               <table className="w-full text-xs tnum">
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {flagshipQuotes.map((q) => {
+                  {orderedFlagshipQuotes.map((q) => {
+                    const isSelectedTarget =
+                      Boolean(urlModelParam) &&
+                      (q.modelSlug.toLowerCase() === urlModelParam.toLowerCase() ||
+                        q.canonical.toLowerCase() === urlModelParam.toLowerCase());
                     const mon = q.monthlyCny != null ? q.monthlyCny * ratioScale : null;
                     const pi = q.inputCny != null ? q.inputCny * ratioScale : null;
                     const po = q.outputCny != null ? q.outputCny * ratioScale : null;
@@ -1512,13 +1633,22 @@ export function SiteDetailPage() {
                       Boolean(qRawName) && qRawName!.toLowerCase() !== q.canonical.toLowerCase();
                     const copyKey = `fg:${q.modelSlug}`;
                     return (
-                      <tr key={q.modelSlug}>
+                      <tr
+                        key={q.modelSlug}
+                        className={isSelectedTarget ? "bg-blue-50/45 dark:bg-blue-950/25" : undefined}
+                      >
                         <td className="py-2 pr-2 font-mono font-semibold text-slate-800 dark:text-slate-200">
                           <div className="flex flex-wrap items-center gap-1">
+                            {isSelectedTarget && (
+                              <span className="rounded bg-blue-600 px-1 py-[1px] font-sans text-[9.5px] font-bold text-white">
+                                当前选中
+                              </span>
+                            )}
                             <Link href={`/model/${encodeURIComponent(q.modelSlug)}`} className="hover:text-blue-600">
                               {q.canonical}
                             </Link>
                             {renderModelKeyBadge(q.modelSlug, q.canonical)}
+                            {renderModelPerfBadge(q.modelSlug, q.canonical)}
                             <button
                               type="button"
                               onClick={() => void handleCopyModelId(copyKey, copyModelId)}
@@ -2081,8 +2211,25 @@ export function SiteDetailPage() {
         <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
       </div>
 
-      {/* Primary Beginner Onboarding Section (Default Expanded right below Hero Overview!) */}
-      <section className="min-w-0 overflow-hidden rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/50 via-white to-white p-4 sm:p-5 shadow-xs dark:border-blue-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+      {/* Collapsible Beginner 3-Step Onboarding Strip (keeps all GUI/CLI copy cards, without blocking Model Plaza) */}
+      <details className="min-w-0 overflow-hidden rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/45 via-white to-white shadow-2xs dark:border-blue-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
+              <Sparkles className="h-3 w-3" />
+            </span>
+            <span className="font-bold text-slate-900 dark:text-white">
+              新手 3 步快速上手（买完怎么填进聊天软件 / IDE）
+            </span>
+            <span className="hidden sm:inline text-[11px] text-slate-500">
+              含 Cherry Studio · Claude Code · Cursor 复制配置参数
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-md border border-blue-200/80 bg-white px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300">
+            展开图文步骤 <ChevronDown className="h-3 w-3" />
+          </span>
+        </summary>
+        <div className="border-t border-blue-100/80 p-4 sm:p-5 dark:border-blue-900/40">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-start sm:items-center gap-2 min-w-0">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
@@ -2307,13 +2454,14 @@ export function SiteDetailPage() {
             ))}
           </div>
         )}
-      </section>
+        </div>
+      </details>
 
-      {/* 3 Clean Main Data Tabs */}
+      {/* 3 Clean Main Data Tabs (Free In-App Model Plaza elevated directly below compact strips) */}
       <div id="site-quotes-section" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-1 overflow-x-auto rp-no-scrollbar border-b border-slate-200 px-3 sm:px-4 pt-2 dark:border-slate-800">
           {[
-            ["quotes", `全部模型价目表 (${station.modelCount})`],
+            ["quotes", `站内模型广场 & 报价 (${station.modelCount})`],
             ["history", "历史走势与同行对比"],
             ["setup", `站内用户评价 (${reviewSummary.count})`],
           ].map(([k, lbl]) => (
@@ -2371,6 +2519,24 @@ export function SiteDetailPage() {
                     className="min-h-[38px] sm:min-h-0 w-full sm:w-72 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
+                {urlModelParam && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQSearch(qSearch.toLowerCase() === urlModelParam.toLowerCase() ? "" : urlModelParam);
+                      setQPage(1);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      qSearch.toLowerCase() === urlModelParam.toLowerCase()
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                    }`}
+                  >
+                    {qSearch.toLowerCase() === urlModelParam.toLowerCase()
+                      ? `✓ 只看选中: ${urlModelParam}`
+                      : `聚焦选中: ${urlModelParam}`}
+                  </button>
+                )}
                 <select
                   value={qLane}
                   onChange={(e) => {
@@ -2568,6 +2734,7 @@ export function SiteDetailPage() {
                         </Link>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
                           {renderModelKeyBadge(r.model_slug, r.canonical)}
+                          {renderModelPerfBadge(r.model_slug, r.canonical)}
                           {isAliasDiff && (
                             <div className="inline-flex max-w-full items-center rounded border border-amber-300/90 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
                               <span className="truncate">改名/前缀: {copyModelId}</span>
@@ -2732,6 +2899,7 @@ export function SiteDetailPage() {
                               {r.canonical}
                             </Link>
                             {renderModelKeyBadge(r.model_slug, r.canonical)}
+                            {renderModelPerfBadge(r.model_slug, r.canonical)}
                             <button
                               type="button"
                               onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}
@@ -3085,7 +3253,12 @@ export function SiteDetailPage() {
       </div>
 
       {/* Collapsed-by-Default Advanced Developer & Server Infrastructure Details */}
-      <details className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <details
+        id="dev-tech-dossier"
+        open={devTechOpen}
+        onToggle={(e) => setDevTechOpen((e.currentTarget as HTMLDetailsElement).open)}
+        className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
+      >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 sm:px-5 sm:py-3.5 text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span>开发者与服务器线路底细（高级参数）</span>
