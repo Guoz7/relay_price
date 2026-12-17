@@ -77,7 +77,7 @@ import {
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
 import { SiteModelShowcaseGrid } from "../components/SiteModelShowcaseGrid";
-import { AuthenticityShieldPill, resolveAuthenticityShield, StabilityMeter } from "../components/StabilityMeter";
+import { AuthenticityShieldPill, resolveAuthenticityShield } from "../components/StabilityMeter";
 import { getUnifiedRating } from "../components/StationIdentity";
 import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
@@ -294,10 +294,11 @@ export function SiteDetailPage() {
   };
 
   const quotesQ = useQuery({
-    queryKey: ["site-quotes", rawParam, qSearch.trim(), qLane, quoteChannels.join(","), qPage],
+    queryKey: ["site-quotes", rawParam, selectedGroupName || "", qSearch.trim(), qLane, quoteChannels.join(","), qPage],
     queryFn: () =>
       fetchSiteQuotes(rawParam, {
         q: qSearch.trim(),
+        group: selectedGroupName || undefined,
         lane: qLane,
         channel: quoteChannels.length > 0 ? quoteChannels : undefined,
         page: qPage,
@@ -420,11 +421,6 @@ export function SiteDetailPage() {
 
   const isProbed = station.verifLevel === "L2+" || station.verifLevel === "L4+";
   const isWarn = station.verifLevel === "L2!" || station.isFlagged;
-
-  const selectedGroup = selectedGroupName
-    ? station.groups.find((g) => g.name === selectedGroupName) ?? null
-    : null;
-  const ratioScale = selectedGroup ? selectedGroup.ratio : 1;
 
   const rawBaseUrl = revealed?.baseUrl
     ? revealed.baseUrl
@@ -612,10 +608,6 @@ export function SiteDetailPage() {
 
   const totalChecks = recentHealthDays.reduce((s, d) => s + d.checksTotal, 0);
   const okChecks = recentHealthDays.reduce((s, d) => s + d.checksOk, 0);
-  const strip = (station.hbStrip || "............").slice(-12).padStart(12, ".");
-  const hbValidChars = strip.split("").filter((ch) => /[olsxe]/i.test(ch));
-  const hbOkCount = hbValidChars.filter((ch) => /[ol]/i.test(ch)).length;
-  const hbPct = hbValidChars.length > 0 ? Math.round((hbOkCount / hbValidChars.length) * 100) : null;
 
   // Extract human-friendly onboarding & payment facts (RMB-unified) + raw developer profile
   const dp = (station.deepProfile || {}) as Record<string, any>;
@@ -676,13 +668,37 @@ export function SiteDetailPage() {
       })
     : flagshipQuotes;
   const primaryFlagship = orderedFlagshipQuotes[0] ?? null;
+  const matchedUrlQuoteRow = urlModelParam
+    ? quotesQ.data?.rows.find(
+        (r) =>
+          r.model_slug.toLowerCase() === urlModelParam.toLowerCase() ||
+          r.canonical.toLowerCase() === urlModelParam.toLowerCase(),
+      ) ?? null
+    : null;
+  const matchedUrlFlagship = urlModelParam
+    ? flagshipQuotes.find(
+        (q) =>
+          q.modelSlug.toLowerCase() === urlModelParam.toLowerCase() ||
+          q.canonical.toLowerCase() === urlModelParam.toLowerCase(),
+      ) ?? null
+    : null;
   const primaryModelSlug = urlModelParam || primaryFlagship?.modelSlug || "deepseek-v4.1-flash";
-  const primaryRawModel =
-    primaryFlagship && "rawModelName" in primaryFlagship && typeof (primaryFlagship as Record<string, unknown>).rawModelName === "string"
+  const primaryRawModel = urlModelParam
+    ? matchedUrlQuoteRow?.raw_model_name ||
+      matchedUrlQuoteRow?.rawModelName ||
+      matchedUrlQuoteRow?.canonical ||
+      (matchedUrlFlagship &&
+      "rawModelName" in matchedUrlFlagship &&
+      typeof (matchedUrlFlagship as Record<string, unknown>).rawModelName === "string"
+        ? String((matchedUrlFlagship as Record<string, unknown>).rawModelName)
+        : matchedUrlFlagship?.canonical ?? urlModelParam)
+    : primaryFlagship &&
+        "rawModelName" in primaryFlagship &&
+        typeof (primaryFlagship as Record<string, unknown>).rawModelName === "string"
       ? String((primaryFlagship as Record<string, unknown>).rawModelName)
       : primaryFlagship?.canonical ?? null;
 
-  const buildSiteSetupHref = (modelSlug?: string, rawModel?: string | null) => {
+  const buildSiteSetupHref = (modelSlug?: string, rawModel?: string | null, groupName?: string | null) => {
     const qs = new URLSearchParams();
     qs.set("mode", isSelfOperated ? "onekey" : "custom");
     if (station.name) qs.set("name", station.name);
@@ -691,6 +707,9 @@ export function SiteDetailPage() {
     }
     if (modelSlug) qs.set("model", modelSlug);
     if (rawModel) qs.set("rawModel", rawModel);
+    if (groupName && groupName.trim().toLowerCase() !== "default") {
+      qs.set("group", groupName.trim());
+    }
     if (modelSlug && modelSlug.toLowerCase().includes("claude") && cap.anthropicApi) {
       qs.set("protocol", "anthropic");
     }
@@ -757,7 +776,9 @@ export function SiteDetailPage() {
   });
 
   type ModelKeyProof = {
-    passed: boolean;
+    status: "passed" | "failed" | "http_only";
+    verdict?: string | null;
+    groupName?: string | null;
     iqPassed?: number | null;
     iqTotal?: number | null;
     iqScore?: number | null;
@@ -765,33 +786,45 @@ export function SiteDetailPage() {
     ttftMs?: number | null;
     cachePct?: number | null;
   };
-  const keyProofMap = new Map<string, ModelKeyProof>();
+  const keyProofMap = new Map<string, ModelKeyProof[]>();
+  const pushKeyProof = (key: string, proof: ModelKeyProof) => {
+    const list = keyProofMap.get(key) ?? [];
+    list.push(proof);
+    keyProofMap.set(key, list);
+  };
   for (const s of observations?.spots ?? []) {
     const key = (s.model_slug || "").trim().toLowerCase();
     if (!key) continue;
-    const ok = s.ok === 0 ? false : s.passed === 1 || (s.ok === 1 && s.passed !== 0);
-    if (!keyProofMap.has(key)) {
-      keyProofMap.set(key, {
-        passed: ok,
-        iqScore: s.iq_score,
-        authScore: s.authenticity_score,
-        ttftMs: s.ttft_ms,
-      });
-    }
+    const status: ModelKeyProof["status"] =
+      s.ok === 0 || s.passed === 0
+        ? "failed"
+        : s.passed === 1
+          ? "passed"
+          : "http_only";
+    pushKeyProof(key, {
+      status,
+      groupName: s.group_name || "default",
+      iqScore: s.iq_score,
+      authScore: s.authenticity_score,
+      ttftMs: s.ttft_ms,
+    });
   }
   for (const v of verifList) {
     const key = (v.modelSlug || "").trim().toLowerCase();
     if (!key || key === "unknown") continue;
-    const ok = ["authentic", "verified_live", "pass"].includes((v.verdict || "").toLowerCase());
-    const prev = keyProofMap.get(key);
-    keyProofMap.set(key, {
-      passed: prev?.passed ?? ok,
-      iqPassed: v.iqPassed ?? prev?.iqPassed ?? null,
-      iqTotal: v.iqTotal ?? prev?.iqTotal ?? null,
-      iqScore: prev?.iqScore ?? null,
-      authScore: prev?.authScore ?? null,
-      ttftMs: v.ttftMs ?? prev?.ttftMs ?? null,
-      cachePct: v.cacheHitRate != null ? Math.round(v.cacheHitRate * 100) : prev?.cachePct ?? null,
+    const vLow = (v.verdict || "").trim().toLowerCase();
+    const status: ModelKeyProof["status"] = ["authentic", "verified_live", "pass"].includes(vLow)
+      ? "passed"
+      : ["fake", "downgraded", "suspect", "fail"].includes(vLow)
+        ? "failed"
+        : "http_only";
+    pushKeyProof(key, {
+      status,
+      verdict: vLow,
+      iqPassed: v.iqPassed ?? null,
+      iqTotal: v.iqTotal ?? null,
+      ttftMs: v.ttftMs ?? null,
+      cachePct: v.cacheHitRate != null ? Math.round(v.cacheHitRate * 100) : null,
     });
   }
   const getModelPerf = (slug?: string | null, canonical?: string | null) => {
@@ -835,11 +868,19 @@ export function SiteDetailPage() {
       </span>
     );
   };
-  const renderModelKeyBadge = (slug?: string | null, canonical?: string | null) => {
+  const renderModelKeyBadge = (slug?: string | null, canonical?: string | null, rowGroup?: string | null) => {
     const k1 = (slug || "").trim().toLowerCase();
     const k2 = (canonical || "").trim().toLowerCase();
-    const proof = (k1 && keyProofMap.get(k1)) || (k2 && keyProofMap.get(k2)) || null;
+    const candidates = [...((k1 && keyProofMap.get(k1)) || []), ...((k2 && keyProofMap.get(k2)) || [])];
+    if (candidates.length === 0) return null;
+    const normGroup = (rowGroup || "default").trim().toLowerCase();
+    const exactMatch =
+      candidates.find((c) => !c.groupName || c.groupName.trim().toLowerCase() === normGroup) ?? null;
+    const proof = exactMatch ?? candidates[0];
     if (!proof) return null;
+    const isCrossGroup = Boolean(
+      !exactMatch && proof.groupName && proof.groupName.trim().toLowerCase() !== normGroup,
+    );
     const iqTxt =
       proof.iqPassed != null && proof.iqTotal != null && proof.iqTotal > 0
         ? `IQ ${proof.iqPassed}/${proof.iqTotal}`
@@ -848,17 +889,49 @@ export function SiteDetailPage() {
           : proof.authScore != null
             ? `真实度 ${proof.authScore}`
             : "";
+    if (proof.status === "failed") {
+      return (
+        <span
+          className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-rose-50 px-1.5 py-[1px] text-[10px] font-bold leading-tight text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
+          title="检测到该模型实测未通过、疑似降智或套壳异常"
+        >
+          <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+          <span>{proof.verdict === "fake" ? "疑似套壳" : proof.verdict === "downgraded" ? "疑似降智" : "实测异常"}</span>
+        </span>
+      );
+    }
+    if (proof.status === "http_only") {
+      return (
+        <span
+          className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-slate-100 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-600 ring-1 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+          title="仅接口请求返回正常，尚未通过智商或真伪指纹核验"
+        >
+          <KeyRound className="h-2.5 w-2.5 shrink-0" />
+          <span>仅连通·待验真</span>
+        </span>
+      );
+    }
     return (
       <span
         className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-bold leading-tight ${
-          proof.passed
-            ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/85 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
-            : "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
+          isCrossGroup
+            ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800"
+            : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/85 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
         }`}
-        title={`已通过站外/站内 Key 智商与真伪指纹实测${iqTxt ? `（${iqTxt}）` : ""}`}
+        title={
+          isCrossGroup
+            ? `实测记录来自「${proof.groupName}」分组，当前分组「${rowGroup || "default"}」未单独核验`
+            : `已通过智商/真伪指纹实测${iqTxt ? `（${iqTxt}）` : ""}`
+        }
       >
         <KeyRound className="h-2.5 w-2.5 shrink-0" />
-        <span>{proof.passed ? (iqTxt ? `Key已验·${iqTxt}` : "Key指纹已验") : "Key异常"}</span>
+        <span>
+          {isCrossGroup
+            ? `他组已验(${proof.groupName})`
+            : iqTxt
+              ? `Key已验·${iqTxt}`
+              : "Key已验"}
+        </span>
       </span>
     );
   };
@@ -1025,19 +1098,19 @@ export function SiteDetailPage() {
 
   return (
     <div className="min-w-0 max-w-full overflow-x-clip space-y-3 pb-10">
-      {/* Unified SelfApiPage-Aligned Command Header (~48px) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-sm font-black text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
-            {stationMonogram(station.name, effectiveDomain)}
-          </div>
-          <h1 className="max-w-full truncate text-[20px] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[22px] dark:text-white">
-            {station.name}
-          </h1>
-          <PartnerTierBadge tier={stationPartnerTier} />
-          <div className="flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
+      {/* Unified SelfApiPage-Aligned Command Header + Necessary First-Hand Bar */}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-sm font-black text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900">
+              {stationMonogram(station.name, effectiveDomain)}
+            </div>
+            <h1 className="max-w-full truncate text-[20px] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[22px] dark:text-white">
+              {station.name}
+            </h1>
+            <PartnerTierBadge tier={stationPartnerTier} />
             <span
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-medium ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${
                 station.status === "active"
                   ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
                   : station.status === "gateway"
@@ -1057,6 +1130,7 @@ export function SiteDetailPage() {
                   type="button"
                   disabled={revealing}
                   onClick={() => void handleUnlockDomain()}
+                  title="为防抓取仅展示脱敏域名，点击可解锁完整真实地址"
                   className="inline-flex items-center gap-0.5 font-sans font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-300"
                 >
                   <Unlock className="h-2.5 w-2.5" />
@@ -1064,93 +1138,134 @@ export function SiteDetailPage() {
                 </button>
               )}
             </span>
-            <span>· 收录 {station.modelCount} 款 / {station.groupCount} 组</span>
-            <button
-              type="button"
-              onClick={() => setTab("evidence")}
-              className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-              title="查看 L1 站内通道、心跳与 Token 稳定性明细"
+            <span
+              title={unifiedRating.tooltip}
+              className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-bold tnum ${
+                unifiedRating.tone === "warn"
+                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                  : unifiedRating.tone === "verified"
+                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              }`}
             >
-              · 30d {station.uptime30d != null ? `${Math.round(station.uptime30d)}%` : "累积中"}
-              {(station.verifTtftMs ?? latestVerification?.ttftMs ?? station.medianMs)
-                ? ` · ${fmtSecZh(station.verifTtftMs ?? latestVerification?.ttftMs ?? station.medianMs)}`
-                : ""}
-            </button>
-            {station.topupPrice != null && <span>· ¥{station.topupPrice} 折算</span>}
-            {passport && (
-              <>
-                <span>·</span>
-                <SevenGateStrip passport={passport} compact />
-              </>
-            )}
-            <AuthenticityShieldPill state={shieldState} compact onClick={() => setTab("evidence")} />
-            <span>· 快照 {formatRelativeTime(station.fetchedAt)}</span>
+              {station.grade} · {station.score.toFixed(1)}分
+            </span>
             {station.priceZone === "extreme-low-risk" && (
               <span
-                className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300"
+                className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300"
                 title={PRICE_ZONE_META["extreme-low-risk"].description}
               >
                 <AlertTriangle className="h-2.5 w-2.5" /> 极低价需核实
               </span>
             )}
             {isWarn && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-2 py-0.5 text-[10.5px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                 <ShieldAlert className="h-2.5 w-2.5" /> 风险预警
               </span>
             )}
           </div>
+
+          <div className="rp-no-scrollbar flex min-w-0 max-w-full flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible">
+            <SmartGateActionButton
+              passport={passport}
+              domain={effectiveDomain}
+              siteToken={station.siteToken}
+              name={station.name}
+              compact
+              className="shrink-0 whitespace-nowrap !rounded-full !px-2.5 !py-1 !text-[11.5px]"
+              onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+              onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+              onOpenOutbound={() => void handleOutboundVisit("visit")}
+            />
+            <button
+              type="button"
+              onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+            >
+              <ShieldCheck className="h-3 w-3 shrink-0" /> 测 Key
+            </button>
+            <Link
+              href={buildSiteSetupHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <Wrench className="h-3 w-3 shrink-0" /> 配客户端
+            </Link>
+            <Link
+              href={buildSitePlaygroundHref(primaryModelSlug)}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <FlaskConical className="h-3 w-3 shrink-0" /> 实测
+            </Link>
+            <button
+              type="button"
+              onClick={handleToggleCompare}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium ${
+                isCmp
+                  ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                  : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              }`}
+            >
+              <Scale className="h-3 w-3 shrink-0" /> {isCmp ? "已对比" : "+对比"}
+            </button>
+            <button
+              type="button"
+              disabled={revealing}
+              onClick={() => void handleOutboundVisit("visit")}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              去官网 <ArrowUpRight className="h-3 w-3 shrink-0" />
+            </button>
+          </div>
         </div>
 
-        <div className="rp-no-scrollbar flex min-w-0 max-w-full flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible">
-          <SmartGateActionButton
-            passport={passport}
-            domain={effectiveDomain}
-            siteToken={station.siteToken}
-            name={station.name}
-            compact
-            className="shrink-0 whitespace-nowrap !rounded-full !px-2.5 !py-1 !text-[11.5px]"
-            onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
-            onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
-            onOpenOutbound={() => void handleOutboundVisit("visit")}
-          />
-          <Link
-            href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-          >
-            <Wrench className="h-3 w-3 shrink-0" /> 10 秒配端
-          </Link>
-          <Link
-            href={buildSitePlaygroundHref(primaryModelSlug)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <FlaskConical className="h-3 w-3 shrink-0" /> 实测
-          </Link>
-          <button
-            type="button"
-            onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
-          >
-            <ShieldCheck className="h-3 w-3 shrink-0" /> 测 Key
-          </button>
-          <button
-            type="button"
-            onClick={handleToggleCompare}
-            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium ${
-              isCmp
-                ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            }`}
-          >
-            <Scale className="h-3 w-3 shrink-0" /> {isCmp ? "已加对比" : "+对比"}
-          </button>
-          <button
-            type="button"
-            disabled={revealing}
-            onClick={() => void handleOutboundVisit("visit")}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            去官网 <ArrowUpRight className="h-3 w-3 shrink-0" />
-          </button>
+        {/* Single-Row Two-Side Operational Facts Strip (exact SelfApiPage calm hierarchy) */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-[11.5px] text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 tnum">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => setTab("evidence")}
+              className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+              title="查看近 30 天站级巡检可达率与单模型实测区分"
+            >
+              30天抓价 {station.uptime30d != null ? `${Math.round(station.uptime30d)}%` : "统计中"}
+              {station.medianMs ? ` · 站级响应 ${fmtSecZh(station.medianMs)}` : ""}
+            </button>
+            {totalChecks > 0 && <span className="text-slate-400">· 近7天 {okChecks}/{totalChecks}</span>}
+            {observations?.publicTelemetry?.perf24hSr != null && (
+              <span className="text-teal-700 dark:text-teal-300 font-medium">
+                · 24h Token遥测 {Math.round(observations.publicTelemetry.perf24hSr * 10) / 10}%
+              </span>
+            )}
+            {passport && (
+              <>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <SevenGateStrip passport={passport} compact />
+              </>
+            )}
+            <AuthenticityShieldPill state={shieldState} compact onClick={() => setTab("evidence")} />
+            <span className="text-slate-400">· {fmtAgeShort(station.domainAgeDays)} · 更新 {formatRelativeTime(station.fetchedAt)}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-500 dark:text-slate-400">
+            <span className="font-semibold text-slate-800 dark:text-slate-100">{fmtDiscountZh(station.offPct)}</span>
+            <span>· 支付 {payChips.length > 0 ? payChips.slice(0, 3).join("/") : "见官网"}</span>
+            {minTopupText && <span>· 起充 {minTopupText}</span>}
+            {trialBonusCny != null ? (
+              <span className="font-medium text-emerald-700 dark:text-emerald-400">· 体验金约 ¥{trialBonusCny}</span>
+            ) : station.hasFree ? (
+              <span className="font-medium text-emerald-700 dark:text-emerald-400">· 含免费模型</span>
+            ) : null}
+            {onb.checkinEnabled && <span>· 每日签到</span>}
+            {onb.registerEnabled === false && <span className="font-semibold text-rose-600">· 暂停注册</span>}
+            {cap.mainlandIpBlock && <span className="font-semibold text-rose-600">· 需代理</span>}
+            <button
+              type="button"
+              onClick={() => setTab("dossier")}
+              className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              全量档案/新手教程 →
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1177,133 +1292,27 @@ export function SiteDetailPage() {
         </div>
       )}
 
-      {/* Necessary First-Hand Data Strip (必要一手的数据: 4 Clean React Cards) */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 tnum">
-        {/* Card 1: Stability & Real Heartbeat Meter */}
-        <section className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-slate-200/85 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-900 text-xs font-black text-white dark:bg-blue-600">
-                {station.grade}
-              </span>
-              <span className="text-[14px] font-bold text-slate-900 dark:text-white">{station.score.toFixed(1)} 分</span>
-              <span className="truncate text-[11px] text-slate-400">
-                {isWarn ? "预警" : isProbed ? "实测通过" : "巡检"}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTab("dossier")}
-              className="shrink-0 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              7 维细节 →
-            </button>
-          </div>
-          <StabilityMeter
-            scope="station"
-            compact
-            uptime30d={station.uptime30d}
-            medianMs={station.medianMs}
-            hbStrip={station.hbStrip}
-            verifLevel={station.verifLevel}
-          />
-          <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-400">
-            <span>{fmtAgeShort(station.domainAgeDays)}{reputationScore != null ? " · 口碑 " + reputationScore + "/100" : ""}</span>
-            <span>{totalChecks > 0 ? "近7天 " + okChecks + "/" + totalChecks : "持续巡检中"}</span>
-          </div>
-        </section>
-
-        {/* Card 2: Effective Discount, Payments & Minimum Top-Up */}
-        <section className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-slate-200/85 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[14px] font-bold text-slate-900 dark:text-white">{fmtDiscountZh(station.offPct)}</span>
-            {station.cheaperPct != null && (
-              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                比 {Math.round(station.cheaperPct)}% 同行便宜
-              </span>
-            )}
-          </div>
-          <div className="text-[11.5px] text-slate-600 dark:text-slate-300 truncate" title={payChips.join(" / ") || undefined}>
-            支付：{payChips.length > 0 ? payChips.slice(0, 3).join(" / ") : "见官网充值页"}
-            {minTopupText ? " · 起充 " + minTopupText : ""}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
-            {trialBonusCny != null ? (
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">体验金约 ¥{trialBonusCny}</span>
-            ) : station.hasFree ? (
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">含免费试用额度</span>
-            ) : (
-              <span>按量透明折算</span>
-            )}
-            {onb.checkinEnabled && <span>· 每日签到</span>}
-            {cap.mainlandIpBlock && <span className="font-semibold text-rose-600">· 需代理访问</span>}
-          </div>
-        </section>
-
-        {/* Card 3: Live Gateway Engine & First-Hand L1/Token Telemetry */}
-        <section className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-slate-200/85 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate font-mono text-[12px] font-bold text-slate-800 dark:text-slate-100" title={(eng.system || "") + " " + (eng.version || "")}>
-              {eng.system || "网关引擎待探"}{eng.version ? " " + eng.version : ""}
-            </span>
-            <button
-              type="button"
-              onClick={() => setTab("evidence")}
-              className="shrink-0 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              一手通道 →
-            </button>
-          </div>
-          <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-            {[inf.cdn, inf.countryLabel].filter(Boolean).join(" · ") || "节点线路归属见档案"}
-            {typeof inf.tlsDays === "number" ? " · TLS 剩" + inf.tlsDays + "天" : ""}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 text-[10.5px] font-medium text-slate-600 dark:text-slate-300">
-            <span>L1 {observations?.summary?.channelsCount ?? 0} 通道</span>
-            <span>
-              · 24h {observations?.publicTelemetry?.perf24hSr != null ? (Math.round(observations.publicTelemetry.perf24hSr * 10) / 10) + "%" : "待采样"}
-            </span>
-            <span>· {(observations?.spots?.length ?? 0) + verifList.length} 实测源</span>
-          </div>
-        </section>
-
-        {/* Card 4: Protocols, Capabilities & Notice Excerpt */}
-        <section className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-slate-200/85 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-              {headerProtocols.map((p) => p.label).join(" · ") || "OpenAI 兼容"}
-            </span>
-            {cap.cacheReadCov != null && cap.cacheReadCov > 0 && (
-              <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                缓存 {cap.cacheReadCov}%
-              </span>
-            )}
-          </div>
-          <p className="line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400" title={sup.noticeExcerpt || undefined}>
-            {sup.noticeExcerpt || "暂未采集到站方公开公告，可进档案请求补采。"}
-          </p>
-          <div className="flex items-center justify-between gap-2 text-[10.5px]">
-            <span className="text-slate-400">开放 {station.groupCount} 个模型分组</span>
-            <button
-              type="button"
-              onClick={() => setTab("dossier")}
-              className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              全量档案与新手配置 →
-            </button>
-          </div>
-        </section>
-      </div>
-
-      {/* Unified Tabbed Workspace (Aligned cleanly with SelfApiPage) */}
+      {/* Unified Tabbed Workspace (Exact SelfApiPage structure: Tabs -> Toolbar & Alerts FIRST -> 3 Showcase Cards + Full Quotes Table) */}
       <div id="site-quotes-section" className="min-w-0 overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-1 overflow-x-auto rp-no-scrollbar border-b border-slate-200/85 px-3 sm:px-4 pt-1.5 dark:border-slate-800">
           {(
             [
-              ["quotes", "模型精选与全量报价 (" + station.modelCount + ")"],
-              ["evidence", "一手实证与通道 (" + ((observations?.summary?.channelsCount ?? 0) + (observations?.spots?.length ?? 0) + (observations?.publicTelemetry?.perfByModel?.length ?? 0) + verifList.length) + ")"],
-              ["dossier", "全量档案 · 7维 · 新手配置"],
-              ["history", "走势对比 & 用户评价 (" + reviewSummary.count + ")"],
+              ["quotes", `模型与报价 (${station.modelCount})`],
+              [
+                "evidence",
+                `实测与稳定性 (${
+                  (observations?.summary?.channelsCount ?? 0) +
+                  (observations?.spots?.length ?? 0) +
+                  verifList.length >
+                  0
+                    ? `通道${observations?.summary?.channelsCount ?? 0} · 实测${(observations?.spots?.length ?? 0) + verifList.length}`
+                    : (observations?.publicTelemetry?.perfByModel?.length ?? 0) > 0
+                      ? `Token遥测 ${observations?.publicTelemetry?.perfByModel?.length ?? 0}`
+                      : "待实测"
+                })`,
+              ],
+              ["dossier", "站方档案 · 7维 · 3步教程"],
+              ["history", `历史走势与评价 (${reviewSummary.count})`],
             ] as const
           ).map(([k, lbl]) => (
             <button
@@ -1321,29 +1330,37 @@ export function SiteDetailPage() {
           ))}
         </div>
 
-        {/* Tab 1: Featured Model Showcase Cards + Full Searchable Quotes Table */}
+        {/* Tab 1: Toolbar FIRST -> Warnings -> 3-Card Flagship Showcase -> Full Searchable Table */}
         {tab === "quotes" && (
           <>
-            {/* SelfApiPage-Aligned Group Selector & View Switch Toolbar */}
+            {/* Row A: Full Coverage Group Filter Pills + View Switch */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-950/40">
               <div className="rp-no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto">
                 <div className="inline-flex shrink-0 items-center rounded-full border border-slate-200/90 bg-white p-0.5 text-[11px] tnum dark:border-slate-700 dark:bg-slate-900">
                   <button
                     type="button"
-                    onClick={() => setSelectedGroupName(null)}
+                    onClick={() => {
+                      setSelectedGroupName(null);
+                      setQPage(1);
+                      setExpandedQuoteKey(null);
+                    }}
                     className={"whitespace-nowrap rounded-full px-2.5 py-0.5 font-semibold transition-colors " + (
                       selectedGroupName === null
                         ? "bg-slate-900 text-white dark:bg-blue-600"
                         : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
                     )}
                   >
-                    默认常规价 ×1
+                    全部分组
                   </button>
-                  {station.groups.slice(0, 7).map((g) => (
+                  {station.groups.map((g) => (
                     <button
                       key={g.name}
                       type="button"
-                      onClick={() => setSelectedGroupName(selectedGroupName === g.name ? null : g.name)}
+                      onClick={() => {
+                        setSelectedGroupName(selectedGroupName === g.name ? null : g.name);
+                        setQPage(1);
+                        setExpandedQuoteKey(null);
+                      }}
                       title={g.desc || g.caveats.join("；") || g.name}
                       className={"inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition-colors " + (
                         selectedGroupName === g.name
@@ -1386,29 +1403,119 @@ export function SiteDetailPage() {
                       : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
                   )}
                 >
-                  <List className="h-3 w-3" /> 仅列表
+                  <List className="h-3 w-3" /> 仅全表
                 </button>
               </div>
+            </div>
+
+            {/* Row B: Search + Lane + Channel Filter + Live Check + Stale Warning BEFORE Cards & Table */}
+            <div className="space-y-2.5 border-b border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                  <div className="relative w-full sm:w-auto">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={qSearch}
+                      onChange={(e) => {
+                        setQSearch(e.target.value);
+                        setQPage(1);
+                      }}
+                      placeholder="搜模型名，如 claude / gpt / deepseek"
+                      className="min-h-[34px] sm:min-h-0 w-full sm:w-64 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                    />
+                  </div>
+                  {urlModelParam && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQSearch(qSearch.toLowerCase() === urlModelParam.toLowerCase() ? "" : urlModelParam);
+                        setQPage(1);
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        qSearch.toLowerCase() === urlModelParam.toLowerCase()
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                      }`}
+                    >
+                      {qSearch.toLowerCase() === urlModelParam.toLowerCase()
+                        ? `✓ 只看选中: ${urlModelParam}`
+                        : `聚焦选中: ${urlModelParam}`}
+                    </button>
+                  )}
+                  <select
+                    value={qLane}
+                    onChange={(e) => {
+                      setQLane(e.target.value);
+                      setQPage(1);
+                    }}
+                    className="min-h-[34px] sm:min-h-0 w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  >
+                    <option value="all">全部分组类型</option>
+                    <option value="standard">仅常规主力线路</option>
+                    <option value="caveat">低价 / 特惠分组</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={liveChecking}
+                    onClick={() => void handleLivePriceCheck()}
+                    className="inline-flex min-h-[32px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${liveChecking ? "animate-spin" : ""}`} />
+                    {liveChecking ? "直连官网核对中…" : "实时核对官网最新价"}
+                  </button>
+                  {quotesQ.data && (
+                    <span className="text-xs text-slate-500 tnum">
+                      共 {quotesQ.data.pagination.total} 条 · 第 {quotesQ.data.pagination.page}/{quotesQ.data.pagination.totalPages} 页
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {(bil.modelPlazaQuotaDisplay ||
+                (station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote)) ||
+                isStaleSnapshot) && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-200/80 bg-amber-50/75 px-3 py-1.5 text-[11.5px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div className="space-y-0.5 leading-snug">
+                    {bil.modelPlazaQuotaDisplay && (
+                      <div className="font-semibold">
+                        原站已开启「配额 (×100)」显示模式（例如原站显示 0.2 配额/次 = 0.002 站内账面单位/次），下表已统一折算为人民币单价。
+                      </div>
+                    )}
+                    {station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote) && (
+                      <div>计价口径：{station.topupNote}</div>
+                    )}
+                    {isStaleSnapshot && (
+                      <div>当前快照已超 48 小时，可点击上方「实时核对官网最新价」直连该站公开接口复核最新价格。</div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {quotesView === "showcase" && !qSearch && qLane === "all" && quoteChannels.length === 0 && qPage === 1 && (
               <div className="px-4 pt-3.5">
                 <SiteModelShowcaseGrid
-                  quotes={orderedFlagshipQuotes}
+                  flagshipQuotes={orderedFlagshipQuotes}
+                  groupQuoteRows={quotesQ.data?.rows}
+                  quotesLoading={quotesQ.isLoading}
                   station={station}
                   passport={passport}
                   selectedGroupName={selectedGroupName}
-                  ratioScale={ratioScale}
                   urlModelParam={urlModelParam}
                   copiedIdx={copiedIdx}
                   observations={observations}
                   verifList={verifList}
                   onCopyId={(k, txt) => void handleCopyModelId(k, txt)}
-                  buildSetupHref={buildSiteSetupHref}
+                  buildSetupHref={(slug, raw) => buildSiteSetupHref(slug, raw, selectedGroupName)}
                   buildPlaygroundHref={buildSitePlaygroundHref}
-                  onFilterTableToModel={(slug) => {
-                    setQSearch(slug);
+                  onInspectRow={(item) => {
+                    setQSearch(item.canonical);
                     setQPage(1);
+                    setExpandedQuoteKey(`q:${item.modelSlug}:${item.lane}:${item.groupName}`);
                     const el = document.getElementById("site-all-quotes-table");
                     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
                   }}
@@ -1417,90 +1524,6 @@ export function SiteDetailPage() {
             )}
             <div id="site-all-quotes-table">
           <div className="p-4">
-            {(bil.modelPlazaQuotaDisplay ||
-              (station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote)) ||
-              isStaleSnapshot) && (
-              <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <div className="space-y-0.5 leading-relaxed">
-                  {bil.modelPlazaQuotaDisplay && (
-                    <div className="font-semibold">
-                      原站已开启「配额 (×100)」显示模式（例如原站显示 0.2 配额/次 = 0.002 站内账面单位/次），下表已统一折算为人民币单价。
-                    </div>
-                  )}
-                  {station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote) && (
-                    <div>计价口径说明：{station.topupNote}</div>
-                  )}
-                  {isStaleSnapshot && (
-                    <div>当前快照距今已超 48 小时，点击右侧「实时核对官网最新价」可秒级直连该站公开接口复核最新价格。</div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                <div className="relative w-full sm:w-auto">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={qSearch}
-                    onChange={(e) => {
-                      setQSearch(e.target.value);
-                      setQPage(1);
-                    }}
-                    placeholder="搜模型名，如 claude / gpt / deepseek"
-                    className="min-h-[38px] sm:min-h-0 w-full sm:w-72 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-                  />
-                </div>
-                {urlModelParam && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQSearch(qSearch.toLowerCase() === urlModelParam.toLowerCase() ? "" : urlModelParam);
-                      setQPage(1);
-                    }}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      qSearch.toLowerCase() === urlModelParam.toLowerCase()
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                    }`}
-                  >
-                    {qSearch.toLowerCase() === urlModelParam.toLowerCase()
-                      ? `✓ 只看选中: ${urlModelParam}`
-                      : `聚焦选中: ${urlModelParam}`}
-                  </button>
-                )}
-                <select
-                  value={qLane}
-                  onChange={(e) => {
-                    setQLane(e.target.value);
-                    setQPage(1);
-                  }}
-                  className="min-h-[38px] sm:min-h-0 w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-                >
-                  <option value="all">全部分组类型</option>
-                  <option value="standard">仅常规主力线路</option>
-                  <option value="caveat">低价 / 特惠分组</option>
-                </select>
-              </div>
-              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={liveChecking}
-                  onClick={() => void handleLivePriceCheck()}
-                  className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${liveChecking ? "animate-spin" : ""}`} />
-                  {liveChecking ? "直连官网核对中…" : "实时核对官网最新价"}
-                </button>
-                {quotesQ.data && (
-                  <span className="text-xs text-slate-500 tnum">
-                    共 {quotesQ.data.pagination.total} 条报价 · 第 {quotesQ.data.pagination.page}/{quotesQ.data.pagination.totalPages} 页
-                  </span>
-                )}
-              </div>
-            </div>
 
             {availableQuoteChannels.length > 0 && (
               <div className="mb-3 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto rp-no-scrollbar rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40">
@@ -1667,7 +1690,7 @@ export function SiteDetailPage() {
                           {r.canonical}
                         </Link>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          {renderModelKeyBadge(r.model_slug, r.canonical)}
+                          {renderModelKeyBadge(r.model_slug, r.canonical, r.group_name)}
                           {renderModelPerfBadge(r.model_slug, r.canonical)}
                           {isAliasDiff && (
                             <div className="inline-flex max-w-full items-center rounded border border-amber-300/90 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
@@ -1758,7 +1781,7 @@ export function SiteDetailPage() {
                         )}
                       </button>
                       <Link
-                        href={buildSiteSetupHref(r.model_slug, copyModelId)}
+                        href={buildSiteSetupHref(r.model_slug, copyModelId, r.group_name)}
                         className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/80 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
                       >
                         <Wrench className="h-3 w-3 shrink-0" /> 配端
@@ -1820,7 +1843,7 @@ export function SiteDetailPage() {
                   <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
                     <th className="py-2 pr-3">模型名称 / 调用名</th>
                     <th className="px-3 py-2">分组</th>
-                    <th className="px-3 py-2 text-right">估算月费</th>
+                    <th className="px-3 py-2 text-right">月估 / 按次</th>
                     <th className="px-3 py-2 text-right">按量单价（输入 / 输出·每百万）</th>
                     <th className="px-3 py-2 text-right">缓存读</th>
                     <th className="py-2 pl-3 text-right whitespace-nowrap">10秒直用</th>
@@ -1855,7 +1878,7 @@ export function SiteDetailPage() {
                             >
                               {r.canonical}
                             </Link>
-                            {renderModelKeyBadge(r.model_slug, r.canonical)}
+                            {renderModelKeyBadge(r.model_slug, r.canonical, r.group_name)}
                             {renderModelPerfBadge(r.model_slug, r.canonical)}
                             <button
                               type="button"
@@ -1945,7 +1968,7 @@ export function SiteDetailPage() {
                         <td className="py-2.5 pl-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1">
                             <Link
-                              href={buildSiteSetupHref(r.model_slug, copyModelId)}
+                              href={buildSiteSetupHref(r.model_slug, copyModelId, r.group_name)}
                               className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200/90 bg-emerald-50/75 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
                               title={`带入 ${station.name} + ${copyModelId}，10 秒复制客户端配置`}
                             >
@@ -2057,6 +2080,233 @@ export function SiteDetailPage() {
         {/* Tab 3: Full Dossier, 7-Dim Breakdown, Hidden Costs & 3-Step Onboarding */}
         {tab === "dossier" && (
           <div className="space-y-5 p-4 sm:p-5">
+            <section className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/40 via-white to-white p-4 sm:p-5 dark:border-blue-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                新手 3 步快速上手（买完怎么聊起来）
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                不用懂编程！只需复制下面「接口地址」和你在该站后台创建的「API Key」填进聊天软件即可
+              </p>
+            </div>
+          </div>
+
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+            <Link
+              href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
+              className="inline-flex min-h-[36px] sm:min-h-0 items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-1.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <Wrench className="h-3.5 w-3.5 shrink-0" /> 打开 10 秒完整配置中心 (6款客户端) →
+            </Link>
+            <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-950">
+              <button
+                type="button"
+                onClick={() => setSetupClientTab("gui")}
+                className={`inline-flex min-h-[36px] sm:min-h-0 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 whitespace-nowrap transition-colors ${
+                  setupClientTab === "gui"
+                    ? "bg-white text-blue-600 shadow-xs dark:bg-blue-600 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">图形化（小白）</span>
+                <span className="hidden sm:inline">图形化软件（小白推荐，无需写代码）</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSetupClientTab("cli")}
+                className={`inline-flex min-h-[36px] sm:min-h-0 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 whitespace-nowrap transition-colors ${
+                  setupClientTab === "cli"
+                    ? "bg-white text-blue-600 shadow-xs dark:bg-blue-600 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                <Terminal className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">命令行 / IDE</span>
+                <span className="hidden sm:inline">写代码 / 命令行（Claude Code / Cursor）</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {setupClientTab === "gui" ? (
+          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-3">
+            {/* Step 1 */}
+            <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-black text-white">
+                  1
+                </span>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">去官网注册，创建 API Key</h3>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                打开 <strong>{station.name}</strong> 官网注册登录后，在左侧菜单找到{" "}
+                <strong>「令牌 / API Key」→「添加令牌」</strong>，生成一串以 <code className="font-mono">sk-</code> 开头的密钥并复制。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={revealing}
+                  onClick={() => void handleOutboundVisit("register")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  打开官网拿 Key <ExternalLink className="h-3 w-3" />
+                </button>
+                <SmartGateActionButton
+                  passport={passport}
+                  domain={effectiveDomain}
+                  siteToken={station.siteToken}
+                  name={station.name}
+                  compact
+                  onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+                  onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
+                  onOpenOutbound={() => void handleOutboundVisit("register")}
+                />
+              </div>
+            </div>
+
+            {/* Step 2 */}
+            <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-black text-white">
+                  2
+                </span>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">下载免费聊天软件（免敲代码）</h3>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                电脑或手机安装免费图形客户端 <strong>Cherry Studio</strong> 或 <strong>ChatBox</strong>（界面像微信一样简单）。打开软件里的{" "}
+                <strong>「设置 → 模型服务 → 添加自定义服务商（选 OpenAI 兼容）」</strong>。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+                <a
+                  href="https://cherry-ai.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  下载 Cherry Studio <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href="https://chatboxai.app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  下载 ChatBox <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
+
+            {/* Step 3 */}
+            <div className="min-w-0 rounded-xl border border-blue-200 bg-white p-4 dark:border-blue-900/60 dark:bg-slate-950/80">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-black text-white">
+                  3
+                </span>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">填进下面 2 个框，立即开聊！</h3>
+              </div>
+
+              <div className="mt-2.5 space-y-2 text-xs">
+                <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">框 ① 接口地址（Base URL）</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={revealing}
+                        onClick={() => void handleCopyEndpoint("gui-base", "base")}
+                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                      >
+                        {copiedIdx === "gui-base" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedIdx === "gui-base" ? "已复制" : "一键复制"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={revealing}
+                        onClick={() => void handleCopyEndpoint("gui-base-v1", "v1")}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                        title="部分客户端要求末尾带 /v1，点此复制带 /v1 的完整地址"
+                      >
+                        {copiedIdx === "gui-base-v1" ? "已复制 /v1" : "带 /v1"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 min-w-0 font-mono text-[11.5px] font-bold text-slate-800 dark:text-slate-100">
+                    <span className="min-w-0 max-w-full truncate">{baseUrl}</span>
+                    {showMaskUnlock && (
+                      <span className="shrink-0 font-sans text-[10.5px] font-normal text-blue-600 dark:text-blue-400">
+                        {authToken ? "（点复制自动解锁完整地址）" : "（登录后点复制解锁完整地址）"}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">框 ② API 密钥（API Key）</span>
+                    <button
+                      type="button"
+                      onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      <ShieldCheck className="h-3 w-3" /> 先测一下通不通
+                    </button>
+                  </div>
+                  <div className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    粘贴第 1 步复制的 sk-... 令牌，点添加模型即可对话
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+            {(
+              [
+                {
+                  id: "claude-cli",
+                  mode: "claude-cli" as const,
+                  title: "Claude Code 命令行环境变量",
+                  code: `export ANTHROPIC_BASE_URL="${baseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`,
+                },
+                {
+                  id: "cursor-openai",
+                  mode: "cursor-openai" as const,
+                  title: "Cursor / OpenAI SDK 兼容接入参数",
+                  code: `Base URL: ${baseUrlV1}\nAPI Key:  sk-替换成你在该站创建的令牌`,
+                },
+              ] as const
+            ).map((snip) => (
+              <div
+                key={snip.id}
+                className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                  <span>{snip.title}</span>
+                  <button
+                    type="button"
+                    disabled={revealing}
+                    onClick={() => void handleCopyEndpoint(snip.id, snip.mode)}
+                    className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 disabled:opacity-60 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                  >
+                    {copiedIdx === snip.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                    {copiedIdx === snip.id ? "已复制" : "一键复制"}
+                  </button>
+                </div>
+                <pre className="mt-2 max-w-full overflow-x-auto font-mono text-[11.5px] text-slate-700 dark:text-slate-300">
+                  {snip.code}
+                </pre>
+              </div>
+            ))}
+          </div>
+        )}
+            </section>
+
             <StationZeroOpenDossier
               dossier={station.dossier}
               channelTags={station.channelTags}
@@ -2648,233 +2898,6 @@ export function SiteDetailPage() {
               )}
             </div>
           )}
-            </section>
-
-            <section className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/40 via-white to-white p-4 sm:p-5 dark:border-blue-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="flex items-start sm:items-center gap-2 min-w-0">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                新手 3 步快速上手（买完怎么聊起来）
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                不用懂编程！只需复制下面「接口地址」和你在该站后台创建的「API Key」填进聊天软件即可
-              </p>
-            </div>
-          </div>
-
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-            <Link
-              href={buildSiteSetupHref(primaryModelSlug, primaryRawModel)}
-              className="inline-flex min-h-[36px] sm:min-h-0 items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-1.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-            >
-              <Wrench className="h-3.5 w-3.5 shrink-0" /> 打开 10 秒完整配置中心 (6款客户端) →
-            </Link>
-            <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold sm:inline-flex sm:w-auto dark:border-slate-800 dark:bg-slate-950">
-              <button
-                type="button"
-                onClick={() => setSetupClientTab("gui")}
-                className={`inline-flex min-h-[36px] sm:min-h-0 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 whitespace-nowrap transition-colors ${
-                  setupClientTab === "gui"
-                    ? "bg-white text-blue-600 shadow-xs dark:bg-blue-600 dark:text-white"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden">图形化（小白）</span>
-                <span className="hidden sm:inline">图形化软件（小白推荐，无需写代码）</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSetupClientTab("cli")}
-                className={`inline-flex min-h-[36px] sm:min-h-0 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 whitespace-nowrap transition-colors ${
-                  setupClientTab === "cli"
-                    ? "bg-white text-blue-600 shadow-xs dark:bg-blue-600 dark:text-white"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
-                }`}
-              >
-                <Terminal className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden">命令行 / IDE</span>
-                <span className="hidden sm:inline">写代码 / 命令行（Claude Code / Cursor）</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {setupClientTab === "gui" ? (
-          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-3">
-            {/* Step 1 */}
-            <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/60">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-black text-white">
-                  1
-                </span>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">去官网注册，创建 API Key</h3>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                打开 <strong>{station.name}</strong> 官网注册登录后，在左侧菜单找到{" "}
-                <strong>「令牌 / API Key」→「添加令牌」</strong>，生成一串以 <code className="font-mono">sk-</code> 开头的密钥并复制。
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={revealing}
-                  onClick={() => void handleOutboundVisit("register")}
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
-                >
-                  打开官网拿 Key <ExternalLink className="h-3 w-3" />
-                </button>
-                <SmartGateActionButton
-                  passport={passport}
-                  domain={effectiveDomain}
-                  siteToken={station.siteToken}
-                  name={station.name}
-                  compact
-                  onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
-                  onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
-                  onOpenOutbound={() => void handleOutboundVisit("register")}
-                />
-              </div>
-            </div>
-
-            {/* Step 2 */}
-            <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/60">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-black text-white">
-                  2
-                </span>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">下载免费聊天软件（免敲代码）</h3>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                电脑或手机安装免费图形客户端 <strong>Cherry Studio</strong> 或 <strong>ChatBox</strong>（界面像微信一样简单）。打开软件里的{" "}
-                <strong>「设置 → 模型服务 → 添加自定义服务商（选 OpenAI 兼容）」</strong>。
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
-                <a
-                  href="https://cherry-ai.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  下载 Cherry Studio <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href="https://chatboxai.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  下载 ChatBox <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-
-            {/* Step 3 */}
-            <div className="min-w-0 rounded-xl border border-blue-200 bg-white p-4 dark:border-blue-900/60 dark:bg-slate-950/80">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-black text-white">
-                  3
-                </span>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">填进下面 2 个框，立即开聊！</h3>
-              </div>
-
-              <div className="mt-2.5 space-y-2 text-xs">
-                <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">框 ① 接口地址（Base URL）</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={revealing}
-                        onClick={() => void handleCopyEndpoint("gui-base", "base")}
-                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
-                      >
-                        {copiedIdx === "gui-base" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                        {copiedIdx === "gui-base" ? "已复制" : "一键复制"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={revealing}
-                        onClick={() => void handleCopyEndpoint("gui-base-v1", "v1")}
-                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
-                        title="部分客户端要求末尾带 /v1，点此复制带 /v1 的完整地址"
-                      >
-                        {copiedIdx === "gui-base-v1" ? "已复制 /v1" : "带 /v1"}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 min-w-0 font-mono text-[11.5px] font-bold text-slate-800 dark:text-slate-100">
-                    <span className="min-w-0 max-w-full truncate">{baseUrl}</span>
-                    {showMaskUnlock && (
-                      <span className="shrink-0 font-sans text-[10.5px] font-normal text-blue-600 dark:text-blue-400">
-                        {authToken ? "（点复制自动解锁完整地址）" : "（登录后点复制解锁完整地址）"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">框 ② API 密钥（API Key）</span>
-                    <button
-                      type="button"
-                      onClick={() => appStore.openKeyTester(siteId, station.name, resolvedTesterBaseUrl)}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    >
-                      <ShieldCheck className="h-3 w-3" /> 先测一下通不通
-                    </button>
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    粘贴第 1 步复制的 sk-... 令牌，点添加模型即可对话
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            {(
-              [
-                {
-                  id: "claude-cli",
-                  mode: "claude-cli" as const,
-                  title: "Claude Code 命令行环境变量",
-                  code: `export ANTHROPIC_BASE_URL="${baseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`,
-                },
-                {
-                  id: "cursor-openai",
-                  mode: "cursor-openai" as const,
-                  title: "Cursor / OpenAI SDK 兼容接入参数",
-                  code: `Base URL: ${baseUrlV1}\nAPI Key:  sk-替换成你在该站创建的令牌`,
-                },
-              ] as const
-            ).map((snip) => (
-              <div
-                key={snip.id}
-                className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                  <span>{snip.title}</span>
-                  <button
-                    type="button"
-                    disabled={revealing}
-                    onClick={() => void handleCopyEndpoint(snip.id, snip.mode)}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 disabled:opacity-60 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
-                  >
-                    {copiedIdx === snip.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                    {copiedIdx === snip.id ? "已复制" : "一键复制"}
-                  </button>
-                </div>
-                <pre className="mt-2 max-w-full overflow-x-auto font-mono text-[11.5px] text-slate-700 dark:text-slate-300">
-                  {snip.code}
-                </pre>
-              </div>
-            ))}
-          </div>
-        )}
             </section>
           </div>
         )}
