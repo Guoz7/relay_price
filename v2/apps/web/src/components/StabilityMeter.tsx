@@ -1,5 +1,11 @@
-import { KeyRound, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { MarketRow } from "@relay/shared";
+import { AlertTriangle, Clock, Gauge, KeyRound, Shield, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import {
+  classifyTimestampFreshness,
+  formatRelativeTime,
+  parseIsoUtcMs,
+  type MarketRow,
+  type TimestampFreshnessState,
+} from "@relay/shared";
 import type { RowTruth } from "../lib/api";
 
 export type AuthenticityTone =
@@ -105,10 +111,12 @@ export function resolveAuthenticityShield(params: {
     };
   }
 
-  // 2. Model Verified (highlight Key IQ / authenticity / fingerprint proof)
+  // 2. Model Verified (highlight Key IQ / authenticity / fingerprint proof — strictly within 48h TTL)
   const matchingPassingReport = reports.find((r) => {
     if (!PASSING_VERDICTS.has(normVerdict(r.verdict))) return false;
-    return isMatchingModelReport(r.modelSlug);
+    if (!isMatchingModelReport(r.modelSlug)) return false;
+    const fresh = classifyTimestampFreshness(r.verifiedAt, { staleAfterHours: 24, expiredAfterHours: 48 });
+    return fresh.state === "fresh" || fresh.state === "stale";
   });
   const hasPassingModelReport = Boolean(matchingPassingReport);
   const isModelVerified =
@@ -303,18 +311,99 @@ function fmtSec(ms: number | null | undefined): string {
   return ms < 50 ? "<0.1s" : `${(ms / 1000).toFixed(1)}s`;
 }
 
-function fmtRelativeAge(iso?: string | null): string | null {
-  if (!iso) return null;
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return null;
-  const diffMin = Math.floor((Date.now() - ts) / 60000);
-  if (diffMin < 0) return null;
-  if (diffMin < 60) return diffMin ? `${diffMin}分钟前` : "刚刚";
-  const diffH = Math.floor(diffMin / 60);
-  if (diffH < 24) return `${diffH}h前`;
-  const diffD = Math.floor(diffH / 24);
-  if (diffD <= 30) return `${diffD}天前`;
-  return iso.slice(0, 10);
+interface FreshnessBadgeInfo {
+  state: TimestampFreshnessState;
+  label: string;
+  shortLabel: string;
+  textCls: string;
+  pillCls: string;
+  dotCls: string;
+  canPaintGreen: boolean;
+}
+
+function resolveObservationFreshness(iso?: string | null): FreshnessBadgeInfo {
+  const f = classifyTimestampFreshness(iso, { staleAfterHours: 12, expiredAfterHours: 48 });
+  const rel = formatRelativeTime(iso);
+  if (f.state === "future") {
+    return {
+      state: "future",
+      label: "时间戳异常",
+      shortLabel: "时间异常",
+      textCls: "text-rose-600 dark:text-rose-400 font-medium",
+      pillCls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-800/70",
+      dotCls: "bg-rose-500",
+      canPaintGreen: false,
+    };
+  }
+  if (f.state === "missing") {
+    return {
+      state: "missing",
+      label: "采样时间未知",
+      shortLabel: "时间未知",
+      textCls: "text-slate-400 dark:text-slate-500",
+      pillCls: "bg-slate-100/90 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400",
+      dotCls: "bg-slate-400",
+      canPaintGreen: false,
+    };
+  }
+  if (f.state === "expired") {
+    return {
+      state: "expired",
+      label: rel ? `${rel} · 历史` : "超过48h · 历史",
+      shortLabel: rel ? `${rel}·历史` : "历史",
+      textCls: "text-slate-400 dark:text-slate-500",
+      pillCls: "bg-slate-100/90 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400",
+      dotCls: "bg-slate-400",
+      canPaintGreen: false,
+    };
+  }
+  if (f.state === "stale") {
+    return {
+      state: "stale",
+      label: rel ? `${rel} · 偏旧` : "超过12h · 偏旧",
+      shortLabel: rel || "偏旧",
+      textCls: "text-amber-600 dark:text-amber-400 font-medium",
+      pillCls: "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70",
+      dotCls: "bg-amber-500",
+      canPaintGreen: false,
+    };
+  }
+  return {
+    state: "fresh",
+    label: rel || "刚刚更新",
+    shortLabel: rel || "刚刚",
+    textCls: "text-slate-500 dark:text-slate-400",
+    pillCls: "bg-slate-100/80 text-slate-600 dark:bg-slate-800/75 dark:text-slate-300",
+    dotCls: "bg-emerald-500",
+    canPaintGreen: true,
+  };
+}
+
+function formatSampleLabel(samples: number | null | undefined): {
+  text: string;
+  isZero: boolean;
+  isUnknown: boolean;
+  isLow: boolean;
+} {
+  if (samples === 0) {
+    return { text: "0 次 · 未测", isZero: true, isUnknown: false, isLow: true };
+  }
+  if (samples == null || !Number.isFinite(samples) || samples < 0) {
+    return { text: "样本未知", isZero: false, isUnknown: true, isLow: false };
+  }
+  return { text: `${samples}次`, isZero: false, isUnknown: false, isLow: samples < 10 };
+}
+
+function fmtAbsoluteUtcShort(iso?: string | null): string | null {
+  const ts = parseIsoUtcMs(iso);
+  if (ts == null) return null;
+  const d = new Date(ts);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi} UTC`;
 }
 
 const PROTOCOL_SHORT: Record<string, string> = {
@@ -513,9 +602,9 @@ export function AuthenticityFingerprintCell({
   );
 }
 
-function uptimeTone(uptime30d: number | null): string {
+function uptimeTone(uptime30d: number | null, canPaintGreen = true): string {
   if (uptime30d == null) return "text-slate-400";
-  if (uptime30d >= 95) return "text-emerald-700 dark:text-emerald-400";
+  if (uptime30d >= 95) return canPaintGreen ? "text-emerald-700 dark:text-emerald-400" : "text-slate-600 dark:text-slate-300";
   if (uptime30d >= 80) return "text-amber-600 dark:text-amber-400";
   return "text-rose-600 dark:text-rose-400";
 }
@@ -554,33 +643,105 @@ export function StabilityMeter({
   const hasHbTicks = /[olsxe]/i.test(strip);
   const hasStatus = Boolean(hasStatusPage || statusPageUrl);
 
+  const obsFresh = resolveObservationFreshness(fetchedAt);
+  const sampleInfo = formatSampleLabel(truth?.uptimeSamples);
+
   if (scope === "model") {
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
     const tps = ttftMs != null && (truth?.modelProbedTps ?? 0) > 0 ? Math.round(truth!.modelProbedTps!) : null;
     if (marketObservation) {
-      // The strip may be reconstructed from the percentage. It supplies neither a
-      // measured denominator nor a last-check timestamp; omit it from the list.
-      const quoteAge = fmtRelativeAge(fetchedAt);
+      // Structured icon/badge observation cell: never paints stale/expired/missing/future data green.
       const httpSec = fmtSec(medianMs);
+      const absUtc = fmtAbsoluteUtcShort(fetchedAt);
+      const uptimeDotCls =
+        obsFresh.state === "future"
+          ? "bg-rose-500"
+          : !obsFresh.canPaintGreen
+            ? obsFresh.state === "stale"
+              ? "bg-amber-500"
+              : "bg-slate-400"
+            : reachPct == null || sampleInfo.isZero
+              ? "bg-slate-300 dark:bg-slate-600"
+              : reachPct >= 95
+                ? "bg-emerald-500"
+                : reachPct >= 80
+                  ? "bg-amber-500"
+                  : "bg-rose-500";
+      const uptimeTextCls =
+        reachPct != null && reachPct < 80
+          ? "text-rose-600 dark:text-rose-400"
+          : !obsFresh.canPaintGreen
+            ? obsFresh.state === "stale"
+              ? "text-amber-700 dark:text-amber-300"
+              : "text-slate-500 dark:text-slate-400"
+            : "text-slate-800 dark:text-slate-100";
       const tip = [
-        "历史站点观测：30 天可达率，样本总数与逐次采样时间未记录，不代表当前模型可用",
+        `历史站点观测：30 天可达率 ${uptime30d != null ? `${uptime30d}%` : "未知"}（${sampleInfo.text}，不代表当前模型可用）`,
         medianMs != null ? `${SCRAPE_LATENCY_NOTE}：${medianMs} ms` : "",
         ttftMs != null ? `模型历史首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "暂无模型首字记录",
-        quoteAge ? `报价抓取：${fetchedAt}（非模型测试时间）` : "报价抓取时间未知",
+        `报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}，非模型测试时间）` : ""}`,
         cacheCoverage != null ? `站点缓存计价覆盖率 ${cacheCoverage}%` : "",
       ].filter(Boolean).join("；");
+
       return (
-        <div className="min-w-0 space-y-0.5 text-[11px] leading-relaxed text-slate-500 tnum dark:text-slate-400" title={tip}>
+        <div className="min-w-0 space-y-1 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400" title={tip}>
+          {/* Line 1: Reachability + HTTP Latency */}
+          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${uptimeDotCls}`} />
+            <span className={`truncate font-semibold ${uptimeTextCls}`}>
+              {sampleInfo.isZero
+                ? "0 次 · 未测"
+                : uptime30d == null
+                  ? "可达率未知"
+                  : `30天 ${uptime30d}%`}
+            </span>
+            {httpSec && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100/90 px-1 py-[1px] font-mono text-[10px] text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
+                <Gauge className="h-2.5 w-2.5 shrink-0 text-slate-400" />
+                {httpSec}
+              </span>
+            )}
+          </div>
+
+          {/* Line 2 (optional): Model probed TTFT/TPS */}
           {ttftMs != null && (
-            <div className={ttftMs > SLOW_TTFT_MS ? "text-amber-700 dark:text-amber-400" : "font-medium text-slate-800 dark:text-slate-200"}>
-              模型历史首字 {fmtSec(ttftMs)}{tps != null && ` · ${tps} tok/s`}
+            <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+              <span
+                className={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-[1px] text-[10px] font-medium ${
+                  ttftMs > SLOW_TTFT_MS
+                    ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/75 dark:bg-amber-950/45 dark:text-amber-300 dark:ring-amber-800/70"
+                    : "bg-blue-50/80 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/45 dark:text-blue-300 dark:ring-blue-800/70"
+                }`}
+              >
+                <Zap className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">
+                  首字 {fmtSec(ttftMs)}
+                  {tps != null ? ` · ${tps}t/s` : ""}
+                </span>
+              </span>
             </div>
           )}
-          <div className={`font-medium ${reachPct != null && reachPct < 80 ? "text-rose-600 dark:text-rose-400" : "text-slate-700 dark:text-slate-300"}`}>
-            站点历史 · 30天 {uptime30d == null ? "可达率未知" : `可达 ${uptime30d}%`}
+
+          {/* Line 3: Freshness & Sample Depth */}
+          <div className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[10px]">
+            <span className={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-[1px] ${obsFresh.pillCls}`}>
+              {obsFresh.state === "future" ? (
+                <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+              ) : (
+                <Clock className="h-2.5 w-2.5 shrink-0 opacity-75" />
+              )}
+              <span className="truncate">{obsFresh.label}</span>
+            </span>
+            {!sampleInfo.isZero && (
+              <span
+                className={`shrink-0 text-[9.5px] ${
+                  sampleInfo.isLow ? "font-medium text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"
+                }`}
+              >
+                {sampleInfo.isUnknown ? "样本未知" : `${sampleInfo.text}`}
+              </span>
+            )}
           </div>
-          {httpSec && <div>站级 HTTP 中位 {httpSec}</div>}
-          <div>报价抓取 {quoteAge || "时间未知"}</div>
         </div>
       );
     }
@@ -610,7 +771,6 @@ export function StabilityMeter({
       matchingPassingReport?.uptime24h != null
         ? Math.round(matchingPassingReport.uptime24h * 10) / 10
         : null;
-    const fetchedAge = fmtRelativeAge(fetchedAt);
     const lowUptime = reachPct != null && reachPct < 80;
     const hasRecentFailTick = /[xe]/i.test(strip.slice(-4));
     const recentProbeAlert =
@@ -630,13 +790,13 @@ export function StabilityMeter({
               ? `该站已通过站级真实对话验证（${verifLevel}），但尚未对当前模型单独发起测速`
               : "尚未对当前模型单独发起真实对话测速，展示内容为站级巡检可达率、采样次数与接口响应参考",
       reachPct != null
-        ? `网站可达 ${reachPct}%：近 30 天抓价接口成功率${samples != null ? `（共 ${samples} 次有效心跳采样）` : ""}`
-        : "暂无抓价可达率数据",
+        ? `网站可达 ${reachPct}%：近 30 天抓价接口成功率（${sampleInfo.text}）`
+        : `暂无抓价可达率数据（${sampleInfo.text}）`,
       httpSec ? `${SCRAPE_LATENCY_NOTE}：${httpSec}` : "暂无抓价响应耗时记录",
       probe24hPct != null ? `外部真Token 24h 在线率：${probe24hPct}%` : "",
       cacheCoverage != null ? `全站价目表支持缓存计费覆盖率：${Math.round(cacheCoverage)}%` : "",
       activity24h === "active" ? "近 24 小时检测到公开调用活跃" : "",
-      fetchedAt ? `报价抓取更新时间：${fetchedAt}` : "",
+      `采样时间：${obsFresh.label}${fetchedAt ? `（${fetchedAt}）` : ""}`,
       externalSec
         ? `外部站级探测延迟 ${externalSec}${truth?.externalProbeSource ? `（来源：${truth.externalProbeSource}）` : ""}，仅代表网站响应，非模型出字速度`
         : "",
@@ -670,11 +830,13 @@ export function StabilityMeter({
     );
 
     const line2Extra: Array<{ text: string; cls?: string }> = [];
-    if (activity24h === "active") {
+    if (obsFresh.state === "future" || obsFresh.state === "missing" || obsFresh.state === "expired" || obsFresh.state === "stale") {
+      line2Extra.push({ text: obsFresh.label, cls: obsFresh.textCls });
+    } else if (activity24h === "active") {
       line2Extra.push({ text: "24h活跃", cls: "text-emerald-600 dark:text-emerald-400 font-medium" });
     }
-    if (fetchedAge) {
-      line2Extra.push({ text: fetchedAge });
+    if (obsFresh.state === "fresh") {
+      line2Extra.push({ text: obsFresh.shortLabel });
     }
     if (hasStatus) {
       line2Extra.push({ text: "状态页", cls: "text-blue-600 dark:text-blue-400" });
@@ -735,29 +897,49 @@ export function StabilityMeter({
             <>
               <span
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  reachPct >= 97 ? "bg-emerald-500" : reachPct >= 90 ? "bg-amber-500" : "bg-rose-500"
+                  !obsFresh.canPaintGreen
+                    ? obsFresh.dotCls
+                    : sampleInfo.isZero
+                      ? "bg-slate-400"
+                      : reachPct >= 97
+                        ? "bg-emerald-500"
+                        : reachPct >= 90
+                          ? "bg-amber-500"
+                          : "bg-rose-500"
                 }`}
               />
-              <span className="shrink-0 font-semibold text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400">
-                可达 {reachPct}%
+              <span
+                className={`shrink-0 font-semibold ${
+                  !obsFresh.canPaintGreen
+                    ? obsFresh.state === "future"
+                      ? "text-rose-600 dark:text-rose-400"
+                      : obsFresh.state === "stale"
+                        ? "text-amber-700 dark:text-amber-300"
+                        : "text-slate-500 dark:text-slate-400"
+                    : "text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400"
+                }`}
+              >
+                {sampleInfo.isZero ? "0 次 · 未测" : `可达 ${reachPct}%`}
               </span>
-              {samples != null && samples > 0 && (
+              {!sampleInfo.isZero && (
                 <span
                   className={`shrink-0 text-[10.5px] ${
                     lowSample ? "font-medium text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"
                   }`}
                 >
-                  ({samples}次)
+                  ({sampleInfo.text})
                 </span>
               )}
               {httpSec ? (
                 <span
                   className={`shrink-0 text-[11px] ${
-                    medianMs != null && medianMs < 1000
-                      ? "font-medium text-emerald-600 dark:text-emerald-400"
-                      : medianMs != null && medianMs >= 2500
-                        ? "font-medium text-amber-600 dark:text-amber-400"
-                        : "font-normal text-slate-500 dark:text-slate-400"
+                    !obsFresh.canPaintGreen
+                      ? "font-normal text-slate-500 dark:text-slate-400"
+                      : medianMs != null && medianMs < 1000
+                        ? "font-medium text-emerald-600 dark:text-emerald-400"
+                        : medianMs != null && medianMs >= 2500
+                          ? "font-medium text-amber-600 dark:text-amber-400"
+                          : "font-normal text-slate-500 dark:text-slate-400"
                   }`}
                 >
                   · 接口{httpSec}
@@ -803,30 +985,47 @@ export function StabilityMeter({
     );
   }
 
-  // Station scope (legacy callers such as SignalsPage): never claim model output speed.
+  // Station scope (legacy callers such as SignalsPage): never claim model output speed or paint stale/missing/future green.
   const isProbed = verifLevel === "L2+" || verifLevel === "L4+";
   const probedTtftMs = isProbed && verifTtftMs != null && verifTtftMs > 0 ? verifTtftMs : null;
   const latencyMs = probedTtftMs ?? medianMs;
   const secTxt = fmtSec(latencyMs);
   const isSlow = latencyMs != null && latencyMs > SLOW_TTFT_MS;
+  const stationCanGreen = obsFresh.canPaintGreen && !sampleInfo.isZero;
 
-  const subTxt = secTxt
-    ? probedTtftMs != null
-      ? `${isSlow ? "偏慢 " : ""}站级验证首字 ${secTxt}`
-      : `${isSlow ? "偏慢 " : ""}抓价响应 ${secTxt}`
-    : isProbed && verifTps
-      ? `站级验证 ${verifTps} 字/秒`
-      : isProbed
-        ? "站级已验证"
-        : uptime30d != null
-          ? "巡检正常"
-          : "监测中";
-  const subCls = isSlow
-    ? "text-amber-600 font-medium dark:text-amber-400"
-    : "text-slate-500 dark:text-slate-400 group-hover:text-blue-600";
+  const subTxt =
+    obsFresh.state === "future"
+      ? "时间戳异常"
+      : obsFresh.state === "missing"
+        ? secTxt
+          ? `${secTxt} · 采样时间未知`
+          : "采样时间未知"
+        : obsFresh.state === "expired"
+          ? `${obsFresh.shortLabel}${secTxt ? ` · ${secTxt}` : ""}`
+          : obsFresh.state === "stale"
+            ? `${obsFresh.label}${secTxt ? ` · ${secTxt}` : ""}`
+            : secTxt
+              ? probedTtftMs != null
+                ? `${isSlow ? "偏慢 " : ""}站级验证首字 ${secTxt}`
+                : `${isSlow ? "偏慢 " : ""}抓价响应 ${secTxt}`
+              : isProbed && verifTps
+                ? `站级验证 ${verifTps} 字/秒`
+                : isProbed
+                  ? "站级已验证"
+                  : uptime30d != null
+                    ? "巡检正常"
+                    : "监测中";
+  const subCls =
+    obsFresh.state === "future"
+      ? "text-rose-600 font-medium dark:text-rose-400"
+      : obsFresh.state === "stale" || isSlow
+        ? "text-amber-600 font-medium dark:text-amber-400"
+        : "text-slate-500 dark:text-slate-400 group-hover:text-blue-600";
 
   const tipParts = [
     isProbed ? "该站点已通过站级真实对话验证（未必覆盖每个模型）" : "近 30 天公开接口自动巡检在线率",
+    `样本数：${sampleInfo.text}`,
+    `采样时间：${obsFresh.label}${fetchedAt ? `（${fetchedAt}）` : ""}`,
     probedTtftMs != null ? `站级验证首字 ${fmtSec(probedTtftMs)}` : medianMs != null ? `${SCRAPE_LATENCY_NOTE}：${fmtSec(medianMs)}` : "",
     verifTps ? `站级验证生成速度约 ${verifTps} 字/秒` : "",
     isSlow ? "响应超过 3 秒，对话等待感较明显" : "",
@@ -836,8 +1035,8 @@ export function StabilityMeter({
   if (compact) {
     return (
       <div onClick={onClick} className={`tnum ${clickCls}`} title={tipParts.join("；")}>
-        <div className={`whitespace-nowrap text-[13px] font-semibold leading-[18px] ${uptimeTone(uptime30d)}`}>
-          {reachPct != null ? `${reachPct}%` : "—"}
+        <div className={`whitespace-nowrap text-[13px] font-semibold leading-[18px] ${uptimeTone(uptime30d, stationCanGreen)}`}>
+          {sampleInfo.isZero ? "0 次 · 未测" : reachPct != null ? `${reachPct}%` : "—"}
         </div>
         <div className={`mt-0.5 whitespace-nowrap text-[11px] leading-[15px] ${subCls}`}>{subTxt}</div>
       </div>
@@ -847,8 +1046,8 @@ export function StabilityMeter({
   return (
     <div onClick={onClick} className={`inline-flex flex-col gap-1.5 tnum ${clickCls}`} title={tipParts.join("；")}>
       <div className="flex items-baseline gap-2">
-        <span className={`text-[14.5px] font-semibold ${uptimeTone(uptime30d)}`}>
-          {reachPct != null ? `${reachPct}%` : "—"}
+        <span className={`text-[14.5px] font-semibold ${uptimeTone(uptime30d, stationCanGreen)}`}>
+          {sampleInfo.isZero ? "0 次 · 未测" : reachPct != null ? `${reachPct}%` : "—"}
         </span>
         <span className={`text-[12.5px] ${subCls}`}>{subTxt}</span>
       </div>

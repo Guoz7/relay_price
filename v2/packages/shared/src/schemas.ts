@@ -159,6 +159,7 @@ export type SevenGatePassport = z.infer<typeof SevenGatePassportSchema>;
 export const TrialBadgeSchema = z.enum([
   "free_trial",
   "low_min_topup",
+  "mid_min_topup",
   "high_min_topup",
   "unknown",
 ]);
@@ -189,6 +190,12 @@ export const VerifReportItemSchema = z.object({
   tier: z.string().nullable(),
   verdict: z.string(),
   modelSlug: z.string().nullable(),
+  scope: z.enum(["model", "station"]).optional(),
+  groupName: z.string().nullable().optional(),
+  protocol: z.string().nullable().optional(),
+  testMethod: z.string().nullable().optional(),
+  ttlHours: z.number().nullable().optional(),
+  checks: z.array(z.string()).optional(),
   uptime24h: z.number().nullable(),
   ttftMs: z.number().nullable(),
   tps: z.number().nullable(),
@@ -625,6 +632,7 @@ export const SiteDetailResponseSchema = z.object({
   }),
   passport: SevenGatePassportSchema.optional(),
   supplyPool: SanitizedSupplyPoolSchema.optional(),
+  observations: z.record(z.any()).optional(),
 });
 
 export type SiteDetailResponse = z.infer<typeof SiteDetailResponseSchema>;

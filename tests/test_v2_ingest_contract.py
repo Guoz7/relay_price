@@ -142,6 +142,169 @@ class V2IngestContractTests(unittest.TestCase):
             self.assertEqual(con.execute("SELECT station_count FROM models WHERE slug='old-model'").fetchone()[0], 0)
             con.close()
 
+    def test_missing_output_price_preserved_as_none_and_zero_preserved(self):
+        from datetime import datetime, timezone
+        from unittest import mock
+
+        import pricing as P
+        import pricing_math as PM
+
+        now_dt = datetime.now(timezone.utc)
+
+        model = "deepseek-v4.1-flash"
+        quotes = [
+            P.Quote(
+                domain="missing-out.test",
+                model=model,
+                canonical=model,
+                family="deepseek",
+                kind="token",
+                group="default",
+                group_ratio=1.0,
+                group_desc=None,
+                input_cny=1.0,
+                output_cny=None,
+                cache_cny=None,
+            ),
+            P.Quote(
+                domain="zero-out.test",
+                model=model,
+                canonical=model,
+                family="deepseek",
+                kind="token",
+                group="default",
+                group_ratio=1.0,
+                group_desc=None,
+                input_cny=1.0,
+                output_cny=0.0,
+                cache_cny=None,
+            ),
+        ]
+        stations = {
+            "missing-out.test": {
+                "name": "MissingOut",
+                "status": "active",
+                "groups": [{"name": "default", "ratio": 1.0, "selectable": True}],
+                "ctags": [],
+                "fetched_at": now_dt,
+            },
+            "zero-out.test": {
+                "name": "ZeroOut",
+                "status": "active",
+                "groups": [{"name": "default", "ratio": 1.0, "selectable": True}],
+                "ctags": [],
+                "fetched_at": now_dt,
+            },
+        }
+        with (
+            mock.patch.object(ING.B, "load_snapshots", return_value=(quotes, stations)),
+            mock.patch.object(ING.B, "load_json", return_value={}),
+            mock.patch.object(ING.CT, "load_contacts", return_value={}),
+            mock.patch.object(ING.probes, "load_probe_summary", return_value={}),
+            mock.patch.object(ING.V, "load_latest", return_value={}),
+            mock.patch.object(ING.MS, "load_model_specs", return_value={}),
+            mock.patch.object(ING.MB, "load_model_benchmarks", return_value={}),
+            mock.patch.object(ING.B, "merge_mirrors", side_effect=lambda qs, st, it: qs),
+            mock.patch.object(ING.B, "load_closed_stations", return_value={}),
+            mock.patch.object(ING.B, "load_run_stats", return_value={}),
+            mock.patch.object(ING, "_load_ledger_readonly", return_value=ING.TS.empty_ledger()),
+        ):
+            dataset = ING.build_relational_dataset({"usd_cny_rate": 6.67})
+
+        missing_rows = dataset["quotes_by_dom"]["missing-out.test"]
+        self.assertEqual(len(missing_rows), 1)
+        # Tuple indices: 6=input_cny, 7=output_cny, 8=cache_cny, 10=monthly_cny
+        self.assertEqual(missing_rows[0][6], 1.0)
+        self.assertIsNone(missing_rows[0][7])
+        expected_missing_monthly = round(PM.monthly_estimate_cny(1.0, None, None), 2)
+        self.assertEqual(missing_rows[0][10], expected_missing_monthly)
+
+        zero_rows = dataset["quotes_by_dom"]["zero-out.test"]
+        self.assertEqual(len(zero_rows), 1)
+        self.assertEqual(zero_rows[0][6], 1.0)
+        self.assertEqual(zero_rows[0][7], 0.0)
+        expected_zero_monthly = round(PM.monthly_estimate_cny(1.0, 0.0, None), 2)
+        self.assertEqual(zero_rows[0][10], expected_zero_monthly)
+
+    def test_paid_welfare_quote_not_marked_is_free(self):
+        """Paid welfare/test quotes (welfare=True, free=False) must keep is_free=0; only free=True sets is_free=1."""
+        from datetime import datetime, timezone
+        from unittest import mock
+        import pricing as P
+
+        now_dt = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        quotes = [
+            P.Quote(
+                domain="welfare.test",
+                model="deepseek-v4.1-flash",
+                canonical="deepseek-v4.1-flash",
+                family="deepseek",
+                kind="token",
+                lane="welfare",
+                group="国模福利组",
+                group_ratio=0.03,
+                group_desc="引流",
+                input_usd=0.03,
+                output_usd=0.12,
+                cache_usd=0.0006,
+                input_cny=0.03,
+                output_cny=0.12,
+                cache_cny=0.0006,
+                free=False,
+                welfare=True,
+            ),
+            P.Quote(
+                domain="welfare.test",
+                model="deepseek-v4.1-flash-free",
+                canonical="deepseek-v4.1-flash",
+                family="deepseek",
+                kind="token",
+                lane="welfare",
+                group="free",
+                group_ratio=0.0,
+                group_desc="免费",
+                input_usd=0.0,
+                output_usd=0.0,
+                cache_usd=0.0,
+                input_cny=0.0,
+                output_cny=0.0,
+                cache_cny=0.0,
+                free=True,
+                welfare=True,
+            ),
+        ]
+        stations = {
+            "welfare.test": {
+                "name": "WelfareTest",
+                "status": "active",
+                "groups": [
+                    {"name": "国模福利组", "ratio": 0.03, "selectable": True},
+                    {"name": "free", "ratio": 0.0, "selectable": True},
+                ],
+                "ctags": [],
+                "fetched_at": now_dt,
+            },
+        }
+        with (
+            mock.patch.object(ING.B, "load_snapshots", return_value=(quotes, stations)),
+            mock.patch.object(ING.B, "load_json", return_value={}),
+            mock.patch.object(ING.CT, "load_contacts", return_value={}),
+            mock.patch.object(ING.probes, "load_probe_summary", return_value={}),
+            mock.patch.object(ING.V, "load_latest", return_value={}),
+            mock.patch.object(ING.MS, "load_model_specs", return_value={}),
+            mock.patch.object(ING.MB, "load_model_benchmarks", return_value={}),
+            mock.patch.object(ING.B, "merge_mirrors", side_effect=lambda qs, st, it: qs),
+            mock.patch.object(ING.B, "load_closed_stations", return_value={}),
+            mock.patch.object(ING.B, "load_run_stats", return_value={}),
+            mock.patch.object(ING, "_load_ledger_readonly", return_value=ING.TS.empty_ledger()),
+        ):
+            dataset = ING.build_relational_dataset({"usd_cny_rate": 6.67})
+
+        by_grp = {row[3]: row for row in dataset["quotes_by_dom"]["welfare.test"]}
+        # Tuple index 12 is is_free
+        self.assertEqual(by_grp["国模福利组"][12], 0)
+        self.assertEqual(by_grp["free"][12], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

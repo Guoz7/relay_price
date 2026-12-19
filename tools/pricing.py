@@ -902,11 +902,6 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
             lane_cands = by_lane[lane]
             if not lane_cands:
                 continue
-            # Do not emit a redundant welfare row when the model already has standard/promo paid quotes
-            # (keeps welfare accessible in `all_groups` without doubling noise on station pages;
-            # emit welfare row when the station ONLY offers welfare/free for this model).
-            if lane == "welfare" and (by_lane["standard"] or by_lane["promo"]):
-                continue
             pick = lane_cands[0]
             flags = list(base_flags)
             if not ratio_known:

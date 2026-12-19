@@ -258,7 +258,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         std_mons: list[float] = []
         for q in rows:
             if q.kind == "token" and q.lane == "standard" and not q.anomaly and not q.free and _fin(q.input_cny):
-                m_v = PM.monthly_estimate_cny(float(q.input_cny), float(q.output_cny) if _fin(q.output_cny) else float(q.input_cny) * 4.0, float(q.cache_cny) if _fin(q.cache_cny) else None)
+                m_v = PM.monthly_estimate_cny(float(q.input_cny), float(q.output_cny) if _fin(q.output_cny) else None, float(q.cache_cny) if _fin(q.cache_cny) else None)
                 if m_v is not None and m_v >= 0.5:
                     std_mons.append(m_v)
         std_mons.sort()
@@ -311,7 +311,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 continue
             seen_pk.add(pk)
             pi = round(float(q.input_cny), 6) if _fin(q.input_cny) else None
-            po = round(float(q.output_cny), 6) if _fin(q.output_cny) else (round(pi * 4.0, 6) if pi is not None else None)
+            po = round(float(q.output_cny), 6) if _fin(q.output_cny) else None
             pc = round(float(q.cache_cny), 6) if _fin(q.cache_cny) else None
             call_cny = round(float(q.call_cny), 6) if _fin(q.call_cny) else None
             est_mon = None
@@ -326,7 +326,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 round(float(q.group_ratio or 1.0), 4),
                 q.kind,
                 pi, po, pc, call_cny, est_mon, sav,
-                1 if (q.free or q.welfare) else 0,
+                1 if q.free else 0,
                 1 if q.anomaly else 0,
             ))
 

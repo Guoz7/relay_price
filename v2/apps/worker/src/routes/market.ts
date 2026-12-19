@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import {
   OFFICIAL_PLAN_CNY,
-  classifyPriceZone,
   extractChannelTagsFromText,
   monthlyEstimateCny,
   savingsPct,
@@ -41,6 +40,7 @@ import {
   buildCurationSummary,
   buildRowTruthExtras,
   buildStationDossier,
+  classifyGuardedPriceZone,
   countChannelTags,
   evaluateModelProbeEvidence,
   evaluateRateEvidence,
@@ -50,17 +50,20 @@ import {
   hasAnyVetoFilter,
   loadEvidenceModel,
   loadEvidenceStations,
+  lookupDomainVerifications,
+  lookupEvidenceModel,
+  lookupEvidenceStation,
   matchesChannelFilters,
   matchesCurationTierFilter,
   matchesVetoFilters,
   normalizeCurationTierParam,
   parseChannelFilters,
   parseVetoFilters,
+  pickFreshestTimestamp,
   resolveCorrectedTopupScale,
   resolveRowChannelTags,
   sanitizeDossierForPublic,
   scaleOptCny,
-  worstCaseFxMultiplier,
   type CurationVerifRecord,
   type RowCurationResult,
 } from "../lib/curation.js";
@@ -599,10 +602,7 @@ marketRoutes.get("/market", async (c) => {
       where.push("q.cache_cny IS NOT NULL AND q.cache_cny <= ?");
       params.push(maxCache);
     }
-    if (maxTopup !== null) {
-      where.push("s.topup_price IS NOT NULL AND s.topup_price <= ?");
-      params.push(maxTopup);
-    }
+    // Note: maxTopup is filtered post-SQL after resolveCorrectedTopupScale so correctedTopupCny matches snapshot path.
 
     if (budget === "m10") where.push("q.monthly_cny <= 10");
     else if (budget === "m30") where.push("q.monthly_cny <= 30");
@@ -983,10 +983,14 @@ marketRoutes.get("/market", async (c) => {
       gov: StationGovernanceMeta;
     }
 
-    const enrichedRows: EnrichedD1Row[] = keptRows.map((rawRow) => {
+    const enrichedRows: EnrichedD1Row[] = [];
+    for (const rawRow of keptRows) {
       const dLow = (rawRow.domain || "").trim().toLowerCase();
-      const evSt = evidenceStations.byDomain.get(dLow) ?? null;
+      const evSt = lookupEvidenceStation(evidenceStations, dLow);
       const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(rawRow.topup_price, evSt);
+      if (maxTopup !== null && (effectiveTopupPrice == null || effectiveTopupPrice > maxTopup)) {
+        continue;
+      }
       const scaled: MarketJoinRow =
         fxScale !== 1
           ? {
@@ -998,11 +1002,14 @@ marketRoutes.get("/market", async (c) => {
               call_cny: scaleOptCny(rawRow.call_cny, fxScale, 4),
               monthly_cny: scaleOptCny(rawRow.monthly_cny, fxScale, 2),
             }
-          : rawRow;
+          : {
+              ...rawRow,
+              topup_price: effectiveTopupPrice,
+            };
       const rateEval = evaluateRateEvidence({
         ev: evSt,
         topupPrice: effectiveTopupPrice,
-        fetchedAt: evSt?.fetchedAt ?? scaled.fetched_at ?? null,
+        fetchedAt: pickFreshestTimestamp(scaled.fetched_at, evSt?.fetchedAt),
       });
       const rowRateGrade = rateEval.rateGrade;
       const isFree = scaled.is_free === 1;
@@ -1020,20 +1027,22 @@ marketRoutes.get("/market", async (c) => {
         savings_pct:
           rowRateGrade === "L-D" ? null : calcSavingsVsOfficialPct(monthlyCny, officialMonthlyCny),
       };
-      // USD_FX_CONFLICT is priced at the WORST plausible rate for zone / score (never the optimistic ¥1 basis).
-      const riskFx = worstCaseFxMultiplier(evSt?.rateFlag, evSt?.rateExtracted);
-      const monRisk = r.monthly_cny != null && riskFx !== 1 ? Math.round(r.monthly_cny * riskFx * 100) / 100 : r.monthly_cny;
-      const callRisk = r.call_cny != null && riskFx !== 1 ? Math.round(r.call_cny * riskFx * 10000) / 10000 : r.call_cny;
-      const priceZone = classifyPriceZone(monRisk, medMon, {
+      // USD_FX_CONFLICT is priced at the WORST plausible rate for zone / score, and L-D unverified
+      // rows are guarded from false extreme-low-risk labeling / scene exclusion.
+      const { priceZone, monRisk, callRisk } = classifyGuardedPriceZone(r.monthly_cny, medMon, {
         isFree,
         kind: rKind,
-        callCny: callRisk,
+        callCny: r.call_cny,
+        rateGrade: rowRateGrade,
+        rateFlag: evSt?.rateFlag ?? null,
+        rateExtracted: evSt?.rateExtracted ?? null,
+        topupPrice: r.topup_price,
       });
       const probe = evaluateModelProbeEvidence({
         modelSlug: activeModel.slug || r.model_slug || "",
         canonical: activeModel.canonical || activeModel.slug || r.model_slug || "",
         verifLevel: r.verif_level,
-        verifications: verifsByDomain.get(dLow) ?? [],
+        verifications: lookupDomainVerifications(verifsByDomain, dLow),
       });
       const valueScore = computeValueScore({
         uptime30d: r.uptime_30d,
@@ -1055,8 +1064,8 @@ marketRoutes.get("/market", async (c) => {
         priceZone,
       });
       const gov = resolveStationGovernanceMeta(r.domain, partnerMap);
-      return { r, priceZone, valueScore, rateGrade: rowRateGrade, gov };
-    });
+      enrichedRows.push({ r, priceZone, valueScore, rateGrade: rowRateGrade, gov });
+    }
 
     // Compute priceZoneCounts across deduped matched stations BEFORE applying scene filter
     const priceZoneCounts: PriceZoneCounts = {
@@ -1099,13 +1108,13 @@ marketRoutes.get("/market", async (c) => {
       }
     > = sceneFiltered.map((item) => {
       const dLow = (item.r.domain || "").trim().toLowerCase();
-      const evSt = evidenceStations.byDomain.get(dLow) ?? null;
-      const evMod = evidenceModel.get(dLow);
+      const evSt = lookupEvidenceStation(evidenceStations, dLow);
+      const evMod = lookupEvidenceModel(evidenceModel, dLow);
       const curation = evaluateRowCuration({
         modelSlug: activeModel.slug || item.r.model_slug || "",
         canonical: activeModel.canonical || activeModel.slug || item.r.model_slug || "",
         verifLevel: item.r.verif_level,
-        verifications: verifsByDomain.get(dLow) ?? [],
+        verifications: lookupDomainVerifications(verifsByDomain, dLow),
         uptime30d: item.r.uptime_30d,
         medianMs: item.r.median_ms,
         hbStrip: item.r.hb_strip || "............",
@@ -1113,7 +1122,7 @@ marketRoutes.get("/market", async (c) => {
         priceZone: item.priceZone,
         topupPrice: item.r.topup_price,
         minTopupCny: evSt?.minTopupCny ?? null,
-        fetchedAt: evSt?.fetchedAt ?? item.r.fetched_at ?? null,
+        fetchedAt: pickFreshestTimestamp(item.r.fetched_at, evSt?.fetchedAt),
         rawModelName: evMod?.[0] ?? null,
         defaultGroupAvail: evMod?.[1] ?? null,
         protocols: evMod?.[2] ?? [],
@@ -1212,6 +1221,7 @@ marketRoutes.get("/market", async (c) => {
       !hasAnyVetoFilter(vetoFilters) &&
       !hasAnyChannelFilter(channelFilters) &&
       minUptime === null &&
+      maxTopup === null &&
       !requiresInvoice &&
       (rowsRes.results ?? []).length >= 2000
         ? Math.max(tierFiltered.length, countRow?.cnt ?? 0)
@@ -1276,7 +1286,7 @@ marketRoutes.get("/market", async (c) => {
           minTopupCny: curation.minTopupCny,
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,
-          verifReports: verifReportsByDomain.get((r.domain || "").trim().toLowerCase()) ?? [],
+          verifReports: lookupDomainVerifications(verifReportsByDomain, r.domain),
           activity24h: curation.activity24h,
           ...truth,
           curationTier: curation.curationTier,
@@ -1320,7 +1330,7 @@ marketRoutes.get("/market", async (c) => {
 
     const filteredMarqueeRaw = (marqueeRes.results ?? []).filter((m) => {
       // Same unsafe-rate exclusion as the snapshot marquee: never headline USD conflicts / ambiguous 7.3 / unknown rates.
-      const mFlag = evidenceStations.byDomain.get(m.domain.trim().toLowerCase())?.rateFlag;
+      const mFlag = lookupEvidenceStation(evidenceStations, m.domain)?.rateFlag;
       if (mFlag === "USD_FX_CONFLICT" || mFlag === "SUSPECTED_DEFAULT_73" || mFlag === "AMBIGUOUS_73" || mFlag === "NULL_RATE") {
         return false;
       }
@@ -1426,6 +1436,7 @@ interface RowDetailStationDb {
   has_anthropic: number;
   cache_coverage: number | null;
   verif_cache_rate: number | null;
+  fetched_at: string | null;
   topup_note: string | null;
   groups_json: string | null;
   brand_cluster: string | null;
@@ -1458,7 +1469,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
     st = await db
       .prepare(
         `SELECT s.domain, s.name, s.score, s.uptime_30d, s.median_ms, s.topup_price, s.off_pct,
-                s.has_anthropic, s.cache_coverage, s.verif_cache_rate,
+                s.has_anthropic, s.cache_coverage, s.verif_cache_rate, s.fetched_at,
                 d.topup_note, d.groups_json, g.brand_cluster
          FROM stations s
          LEFT JOIN station_details d ON d.domain = s.domain
@@ -1567,11 +1578,31 @@ marketRoutes.get("/market/row-detail", async (c) => {
       Array<{ name: string; ratio: number; selectable?: boolean; caveats?: string[]; desc?: string }>
     >(st.groups_json, []);
     const groupMetaMap = new Map(parsedGroups.map((g) => [String(g.name || "").trim().toLowerCase(), g]));
-    const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    const evSt = lookupEvidenceStation(evidenceStations, st.domain);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
+    const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(st.topup_price, evSt);
+    const detailRateGrade = evaluateRateEvidence({
+      ev: evSt,
+      topupPrice: effectiveTopupPrice,
+      fetchedAt: pickFreshestTimestamp(st.fetched_at, evSt?.fetchedAt),
+    }).rateGrade;
 
     const quotes = (quotesRes.results ?? []).map((q) => {
-      const safeSav = clampPaidSavingsPct(calcSavingsVsOfficialPct(q.monthly_cny, detailOfficialMonthly), q.monthly_cny, planCny);
+      const isFree = q.is_free === 1;
+      const rKind = q.kind || "token";
+      const inCny = scaleOptCny(q.input_cny, fxScale, 4);
+      const outCny = scaleOptCny(q.output_cny, fxScale, 4);
+      const cacheCny = scaleOptCny(q.cache_cny, fxScale, 4);
+      const callCny = scaleOptCny(q.call_cny, fxScale, 4);
+      let mon = scaleOptCny(q.monthly_cny, fxScale, 2);
+      if (rKind === "token" && !isFree && inCny != null && inCny > 0 && cacheCny == null) {
+        const recomputed = monthlyEstimateCny(inCny, outCny, null);
+        if (recomputed != null) mon = Math.round(recomputed * 100) / 100;
+      }
+      const safeSav =
+        detailRateGrade === "L-D"
+          ? null
+          : clampPaidSavingsPct(calcSavingsVsOfficialPct(mon, detailOfficialMonthly), mon, planCny);
       const gm = groupMetaMap.get(String(q.group_name || "").trim().toLowerCase());
       const gDesc = gm?.desc || findGroupDescInSummary(evSt?.groupSummary, q.group_name);
       const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";
@@ -1580,13 +1611,13 @@ marketRoutes.get("/market/row-detail", async (c) => {
         groupRatio: q.group_ratio ?? 1,
         lane: q.lane,
         kind: q.kind,
-        inputCny: q.input_cny,
-        outputCny: q.output_cny,
-        cacheCny: q.cache_cny,
-        callCny: q.call_cny,
-        monthlyCny: q.monthly_cny,
+        inputCny: inCny,
+        outputCny: outCny,
+        cacheCny,
+        callCny,
+        monthlyCny: mon,
         savingsPct: safeSav,
-        isFree: q.is_free === 1,
+        isFree,
         isAnomaly: q.is_anomaly === 1,
         channelTags: extractChannelTagsFromText([q.group_name, gDesc, caveatsStr, modelSlug].filter(Boolean).join(" ")),
       };
@@ -1649,7 +1680,7 @@ marketRoutes.get("/market/row-detail", async (c) => {
         domain: maskedDomain,
         siteToken,
         name: st.name,
-        topupPrice: st.topup_price,
+        topupPrice: effectiveTopupPrice,
         topupNote: st.topup_note,
         offPct: st.off_pct,
         hasAnthropic: st.has_anthropic === 1,

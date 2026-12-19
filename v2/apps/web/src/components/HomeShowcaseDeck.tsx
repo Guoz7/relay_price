@@ -462,7 +462,7 @@ export function HomeShowcaseDeck({
           }
         }}
         title={`${item.name || item.domain} (${item.domain}) · 30 天站点历史 HTTP 可达率，不代表当前模型可用 · ${rating.tooltip}`}
-        className={`flex h-[44px] w-[220px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2 py-1 ring-1 transition-all duration-150 hover:border-blue-300/90 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
+        className={`flex h-[44px] w-[264px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2.5 py-1 ring-1 transition-all duration-150 hover:border-blue-300/90 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
           isFeatured
             ? "border-amber-200/90 ring-amber-500/10 bg-gradient-to-br from-amber-50/55 via-white to-amber-50/25 dark:border-amber-800/70 dark:from-amber-950/25 dark:to-slate-900"
             : "border-slate-200/80 ring-slate-900/[0.02] bg-gradient-to-br from-white via-white to-sky-50/45 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950/80"
@@ -500,21 +500,19 @@ export function HomeShowcaseDeck({
               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                 ¥0 免费
               </span>
-            ) : item.monthlyCny != null ? (
+            ) : item.inputCny != null && Number.isFinite(item.inputCny) ? (
               <>
-                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                  月估 {fmtMoney(item.monthlyCny)}
+                <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                  {fmtMoney(item.inputCny)}
+                  {item.outputCny != null && Number.isFinite(item.outputCny) ? `/${fmtMoney(item.outputCny)}` : ""}
+                  <span className="font-normal text-slate-400">/M</span>
                 </span>
                 {cappedSav != null && (
                   <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                    (省{cappedSav}%)
+                    省{cappedSav}%
                   </span>
                 )}
               </>
-            ) : item.inputCny != null && Number.isFinite(item.inputCny) ? (
-              <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                {fmtMoney(item.inputCny)}<span className="font-normal text-slate-400">/M</span>
-              </span>
             ) : (
               <span className="text-[10.5px] text-slate-400">{item.modelCount} 款模型</span>
             )}

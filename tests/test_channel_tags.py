@@ -395,7 +395,7 @@ class Schema3EvidenceBuilderIntegrationTests(unittest.TestCase):
             a_tup = st_doc["s"]["alpha.example"]
             self.assertEqual(len(a_tup), 23)  # [22] = rateEvidence appended last
             # Indices 0..14 preserved
-            self.assertEqual(a_tup[1], "2026-12-10T08:00:00")
+            self.assertEqual(a_tup[1], "2026-12-10T08:00:00Z")
             self.assertEqual(a_tup[2], "UNKNOWN")
             self.assertEqual(a_tup[8], 1 | 2 | 4)  # regKnown + regEnabled + emailVerify
             self.assertEqual(a_tup[9], ["alipay", "wechat"])

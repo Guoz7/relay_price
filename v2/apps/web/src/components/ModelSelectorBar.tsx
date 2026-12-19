@@ -308,9 +308,9 @@ export function ModelSelectorBar({
             {medianMonthlyCny != null && (
               <span
                 className="hidden xl:inline whitespace-nowrap text-slate-400 dark:text-slate-500"
-                title="当前模型全网中位月估费用"
+                title={`按标准用量估算全网中位参考约 ${fmtMoney(medianMonthlyCny)}（辅助参考，列表优先对比每百万 Token 单价）`}
               >
-                · 中位 {fmtMoney(medianMonthlyCny)}/月
+                · 按百万 Token 比价
               </span>
             )}
           </div>

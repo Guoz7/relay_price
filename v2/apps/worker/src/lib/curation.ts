@@ -1,6 +1,8 @@
 import {
   CHANNEL_TAG_CATALOG,
+  DEFAULT_FUTURE_GRACE_MS,
   FEATURE_FLAGS,
+  classifyPriceZone,
   decodeChannelMask,
   extractChannelMaskFromText,
   extractChannelTagsFromText,
@@ -124,6 +126,7 @@ export interface EvidenceStationsLoaded {
   schema: number;
   trackedModels: Set<string>;
   byDomain: Map<string, EvidenceStationRecord>;
+  byRoot?: Map<string, EvidenceStationRecord>;
 }
 
 export type EvidenceModelTuple = [
@@ -239,6 +242,9 @@ export interface RowCurationResult {
   siteReachableRecent: boolean;
   /** Valid heartbeat samples behind `uptime30d` (from `hbStrip`). */
   uptimeSamples: number | null;
+  /** Explicit station-level (modelSlug="unknown") ping latency & source, strictly isolated from other-model probes. */
+  externalStationLatencyMs?: number | null;
+  externalProbeSource?: string | null;
   curationTier: CurationTier;
   curationReasons: string[];
   rawModelName: string | null;
@@ -262,9 +268,255 @@ const EMPTY_EVIDENCE_STATIONS: EvidenceStationsLoaded = {
   schema: 1,
   trackedModels: new Set<string>(),
   byDomain: new Map<string, EvidenceStationRecord>(),
+  byRoot: new Map<string, EvidenceStationRecord>(),
 };
 
 const EMPTY_EVIDENCE_MODEL: EvidenceModelLoaded = new Map<string, EvidenceModelTuple>();
+
+// PSL-safe registrable-root helpers mirroring `tools/psl.py` so sibling/root domains
+// (e.g. `api.aiberm.com` <-> `aiberm.com`, `b.apiyi.com` <-> `vip.apiyi.com`) recover
+// station/model evidence and verifications without shared-host collisions.
+const CN_PROVINCES = [
+  "bj", "sh", "tj", "cq", "he", "sx", "nm", "ln", "jl", "hl", "js", "zj", "ah", "fj", "jx", "sd", "ha", "hb",
+  "hn", "gd", "gx", "hi", "sc", "gz", "yn", "xz", "sn", "gs", "qh", "nx", "xj", "tw", "hk", "mo",
+];
+
+const MULTI_LEVEL_TLDS = new Set<string>([
+  "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+  "co.uk", "org.uk", "me.uk", "co.jp", "ne.jp", "or.jp",
+  "com.hk", "com.tw", "org.tw", "com.sg", "com.au", "co.kr", "co.nz", "co.in",
+  "com.br", "com.mx", "com.tr", "com.my", "com.vn", "co.id", "my.id", "web.id", "biz.id",
+  "it.com", "eu.org", "eu.cc", "pp.ua", "us.kg", "edu.kg", "xx.kg", "dpdns.org", "qzz.io", "indevs.in",
+  "uk.com", "us.com", "cn.com", "de.com", "jp.net", "ru.com", "br.com", "sa.com", "uk.net", "gb.net", "za.com",
+  "ggff.net", "de5.net", "cc.cd", "us.ci",
+  ...CN_PROVINCES.map((p) => `${p}.cn`),
+]);
+
+const SHARED_HOST_SUFFIXES = new Set<string>([
+  "pages.dev", "workers.dev", "vercel.app", "netlify.app", "github.io", "gitlab.io", "hf.space", "zeabur.app",
+  "onrender.com", "railway.app", "up.railway.app", "fly.dev", "herokuapp.com", "azurewebsites.net", "appspot.com",
+  "web.app", "firebaseapp.com", "trycloudflare.com", "ngrok-free.app", "ngrok.io", "duckdns.org", "ddns.net",
+  "hopto.org", "sytes.net", "serveo.net", "cloudns.ch", "cloudns.org", "cloudns.be", "cloudns.asia", "cloudns.nz",
+  "nyc.mn", "hidns.co", "dynv6.net", "is-a.dev", "js.org", "deno.dev", "replit.dev", "repl.co", "clawcloudrun.com",
+  "koyeb.app", "glitch.me", "pythonanywhere.com", "streamlit.app", "dedyn.io",
+  "sslip.io", "nip.io", "xip.io", "traefik.me", "lvh.me", "localtest.me", "ts.net", "ccwu.cc", "kdns.fr",
+  "myddns.me", "abrdns.com", "serv00.net", "ct8.pl", "cloud-ip.cc", "ip.cc", "dns.navy", "no-ip.org",
+  "no-ip.biz", "mooo.com", "strangled.net", "chickenkiller.com", "dynu.net", "cpolar.cn", "cpolar.top",
+  "natappfree.cc",
+]);
+
+export function normalizeDomainHost(domain: string | null | undefined): string {
+  let d = (domain || "").trim().toLowerCase();
+  const protoIdx = d.indexOf("://");
+  if (protoIdx >= 0) d = d.slice(protoIdx + 3);
+  d = d.split("/", 1)[0]!.split(":", 1)[0]!.replace(/^\.+|\.+$/g, "");
+  return d.startsWith("www.") ? d.slice(4) : d;
+}
+
+function longestPublicSuffix(d: string, suffixes: ReadonlySet<string>): string | null {
+  let best: string | null = null;
+  for (const s of suffixes) {
+    if (d.endsWith(`.${s}`) && (best === null || s.length > best.length)) {
+      best = s;
+    }
+  }
+  return best;
+}
+
+export function sharedHostOf(domain: string | null | undefined): string | null {
+  const d = normalizeDomainHost(domain);
+  return d ? longestPublicSuffix(d, SHARED_HOST_SUFFIXES) : null;
+}
+
+export function multiLevelSuffixOf(domain: string | null | undefined): string | null {
+  const d = normalizeDomainHost(domain);
+  return d ? longestPublicSuffix(d, MULTI_LEVEL_TLDS) : null;
+}
+
+export function isBarePublicSuffix(domain: string | null | undefined): boolean {
+  const d = normalizeDomainHost(domain);
+  return Boolean(d) && (SHARED_HOST_SUFFIXES.has(d) || MULTI_LEVEL_TLDS.has(d));
+}
+
+export function registrableRoot(domain: string | null | undefined): string {
+  const d = normalizeDomainHost(domain);
+  if (!d) return "";
+  const parts = d.split(".").filter(Boolean);
+  const suffix = longestPublicSuffix(d, SHARED_HOST_SUFFIXES) || longestPublicSuffix(d, MULTI_LEVEL_TLDS);
+  if (suffix) {
+    const n = suffix.split(".").length + 1;
+    return parts.slice(-n).join(".");
+  }
+  return parts.length >= 2 ? parts.slice(-2).join(".") : d;
+}
+
+function scoreEvidenceStationRichness(rec: EvidenceStationRecord): number {
+  return (
+    (rec.hasSchema3 ? 40 : rec.hasSchema2 ? 20 : 5) +
+    (rec.rateFlag ? 10 : 0) +
+    (rec.minTopupCny != null ? 5 : 0) +
+    (rec.supportGrade ? 4 : 0) +
+    (rec.groupSummary && rec.groupSummary.length > 0 ? 4 : 0)
+  );
+}
+
+function buildEvidenceStationRootIndex(byDomain: ReadonlyMap<string, EvidenceStationRecord>): Map<string, EvidenceStationRecord> {
+  const byRoot = new Map<string, EvidenceStationRecord>();
+  for (const [dom, rec] of byDomain.entries()) {
+    const dNorm = normalizeDomainHost(dom);
+    if (!dNorm || sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) continue;
+    const root = registrableRoot(dNorm);
+    if (!root || root === dNorm) {
+      if (root) byRoot.set(root, rec);
+      continue;
+    }
+    const existing = byRoot.get(root);
+    if (!existing) {
+      byRoot.set(root, rec);
+    } else if (!byDomain.has(root) && scoreEvidenceStationRichness(rec) > scoreEvidenceStationRichness(existing)) {
+      byRoot.set(root, rec);
+    }
+  }
+  return byRoot;
+}
+
+export function lookupEvidenceStation(
+  loaded: EvidenceStationsLoaded | null | undefined,
+  domain: string | null | undefined,
+): EvidenceStationRecord | null {
+  if (!loaded || !domain) return null;
+  const dLow = domain.trim().toLowerCase();
+  if (!dLow) return null;
+  const exact = loaded.byDomain.get(dLow);
+  if (exact) return exact;
+  const dNorm = normalizeDomainHost(dLow);
+  if (!dNorm) return null;
+  if (dNorm !== dLow) {
+    const normHit = loaded.byDomain.get(dNorm);
+    if (normHit) return normHit;
+  }
+  if (sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) return null;
+  const root = registrableRoot(dNorm);
+  if (!root) return null;
+  const rootExact = loaded.byDomain.get(root);
+  if (rootExact) return rootExact;
+  return loaded.byRoot?.get(root) ?? null;
+}
+
+const evidenceModelRootCache = new WeakMap<EvidenceModelLoaded, Map<string, EvidenceModelTuple>>();
+
+function scoreEvidenceModelRichness(tuple: EvidenceModelTuple): number {
+  return (tuple[2]?.length ?? 0) * 10 + (tuple[0] ? 5 : 0) + (tuple[1] != null ? 2 : 0) + (tuple[4]?.length ?? 0);
+}
+
+function getEvidenceModelRootIndex(loaded: EvidenceModelLoaded): Map<string, EvidenceModelTuple> {
+  let byRoot = evidenceModelRootCache.get(loaded);
+  if (byRoot) return byRoot;
+  byRoot = new Map<string, EvidenceModelTuple>();
+  for (const [dom, tuple] of loaded.entries()) {
+    const dNorm = normalizeDomainHost(dom);
+    if (!dNorm || sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) continue;
+    const root = registrableRoot(dNorm);
+    if (!root) continue;
+    if (root === dNorm) {
+      byRoot.set(root, tuple);
+      continue;
+    }
+    const existing = byRoot.get(root);
+    if (!existing) {
+      byRoot.set(root, tuple);
+    } else if (!loaded.has(root) && scoreEvidenceModelRichness(tuple) > scoreEvidenceModelRichness(existing)) {
+      byRoot.set(root, tuple);
+    }
+  }
+  evidenceModelRootCache.set(loaded, byRoot);
+  return byRoot;
+}
+
+export function lookupEvidenceModel(
+  loaded: EvidenceModelLoaded | null | undefined,
+  domain: string | null | undefined,
+): EvidenceModelTuple | undefined {
+  if (!loaded || loaded.size === 0 || !domain) return undefined;
+  const dLow = domain.trim().toLowerCase();
+  if (!dLow) return undefined;
+  const exact = loaded.get(dLow);
+  if (exact) return exact;
+  const dNorm = normalizeDomainHost(dLow);
+  if (!dNorm) return undefined;
+  if (dNorm !== dLow) {
+    const normHit = loaded.get(dNorm);
+    if (normHit) return normHit;
+  }
+  if (sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) return undefined;
+  const root = registrableRoot(dNorm);
+  if (!root) return undefined;
+  const rootExact = loaded.get(root);
+  if (rootExact) return rootExact;
+  return getEvidenceModelRootIndex(loaded).get(root);
+}
+
+const verifRecordRootCache = new WeakMap<object, { byLower: Map<string, unknown[]>; byRoot: Map<string, unknown[]> }>();
+
+function getVerifIndex<T>(container: Record<string, readonly T[]> | ReadonlyMap<string, readonly T[]>): {
+  byLower: Map<string, T[]>;
+  byRoot: Map<string, T[]>;
+} {
+  const cached = verifRecordRootCache.get(container as object);
+  if (cached) return cached as { byLower: Map<string, T[]>; byRoot: Map<string, T[]> };
+  const byLower = new Map<string, T[]>();
+  const byRoot = new Map<string, T[]>();
+  const entries: Array<[string, readonly T[]]> =
+    container instanceof Map ? Array.from(container.entries()) : Object.entries(container);
+  for (const [dom, list] of entries) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const dLow = dom.trim().toLowerCase();
+    if (!dLow) continue;
+    const existingLow = byLower.get(dLow);
+    if (existingLow) existingLow.push(...list);
+    else byLower.set(dLow, [...list]);
+    const dNorm = normalizeDomainHost(dLow);
+    if (!dNorm || sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) continue;
+    const root = registrableRoot(dNorm);
+    if (!root) continue;
+    if (root === dNorm) {
+      // Prefer bare root records first in root bucket
+      const prev = byRoot.get(root);
+      byRoot.set(root, prev ? [...list, ...prev] : [...list]);
+    } else {
+      const prev = byRoot.get(root);
+      if (prev) prev.push(...list);
+      else byRoot.set(root, [...list]);
+    }
+  }
+  const built = { byLower, byRoot };
+  verifRecordRootCache.set(container as object, built);
+  return built;
+}
+
+export function lookupDomainVerifications<T>(
+  container: Record<string, readonly T[]> | ReadonlyMap<string, readonly T[]> | null | undefined,
+  domain: string | null | undefined,
+): T[] {
+  if (!container || !domain) return [];
+  const dLow = domain.trim().toLowerCase();
+  if (!dLow) return [];
+  const idx = getVerifIndex(container);
+  const exact = idx.byLower.get(dLow);
+  if (exact && exact.length > 0) return exact;
+  const dNorm = normalizeDomainHost(dLow);
+  if (!dNorm) return [];
+  if (dNorm !== dLow) {
+    const normHit = idx.byLower.get(dNorm);
+    if (normHit && normHit.length > 0) return normHit;
+  }
+  if (sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) return [];
+  const root = registrableRoot(dNorm);
+  if (!root) return [];
+  const rootExact = idx.byLower.get(root);
+  if (rootExact && rootExact.length > 0) return rootExact;
+  return idx.byRoot.get(root) ?? [];
+}
 
 let cachedAssetsRef: Fetcher | null = null;
 let cachedEvidenceStations: EvidenceStationsLoaded | null = null;
@@ -331,7 +583,7 @@ function isTimestampExpired(probedAt: string | null | undefined, ttlHours: numbe
   return (nowMs - ts) / 3_600_000 > ttlHours;
 }
 
-function pickFreshestTimestamp(...candidates: Array<string | null | undefined>): string | null {
+export function pickFreshestTimestamp(...candidates: Array<string | null | undefined>): string | null {
   let bestStr: string | null = null;
   let bestMs = -Infinity;
   for (const c of candidates) {
@@ -819,6 +1071,7 @@ export async function loadEvidenceStations(env: Env): Promise<EvidenceStationsLo
           schema: Number(parsed.schema || 1),
           trackedModels,
           byDomain,
+          byRoot: buildEvidenceStationRootIndex(byDomain),
         };
         base = cachedEvidenceStations;
       }
@@ -844,6 +1097,7 @@ export async function loadEvidenceStations(env: Env): Promise<EvidenceStationsLo
     schema: base.schema,
     trackedModels: base.trackedModels,
     byDomain: mergedByDomain,
+    byRoot: buildEvidenceStationRootIndex(mergedByDomain),
   };
   cachedMergedEvidence = { version: mergeKey, loaded: mergedLoaded };
   return mergedLoaded;
@@ -1024,21 +1278,55 @@ function hasRecentAliveTick(hbStrip: string | null | undefined): boolean {
   return /[1+olOL]/.test(recentWindow);
 }
 
+function isFreshValidVerifTimestamp(verifiedAt: string | null | undefined, nowMs: number): boolean {
+  const ts = parseTimestampUtcMs(verifiedAt);
+  if (ts == null) return false;
+  if (ts - nowMs > DEFAULT_FUTURE_GRACE_MS) return false;
+  return (nowMs - ts) / 3_600_000 <= GATE2_MODEL_VERIFIED_TTL_HOURS;
+}
+
+function sortVerifsNewestFirst(verifications: readonly CurationVerifRecord[] | null | undefined): CurationVerifRecord[] {
+  if (!verifications || verifications.length === 0) return [];
+  return [...verifications].sort((a, b) => {
+    const ta = parseTimestampUtcMs(a.verifiedAt);
+    const tb = parseTimestampUtcMs(b.verifiedAt);
+    if (ta != null && tb != null && ta !== tb) return tb - ta;
+    if (ta != null && tb == null) return -1;
+    if (ta == null && tb != null) return 1;
+    return (b.verifiedAt || "").localeCompare(a.verifiedAt || "");
+  });
+}
+
+function extractStationPingProbe(
+  verifications: readonly CurationVerifRecord[] | null | undefined,
+  nowMs: number = Date.now(),
+): { latencyMs: number | null; sourceName: string | null } {
+  for (const rec of sortVerifsNewestFirst(verifications)) {
+    if (normalizeModelId(rec.modelSlug) !== "unknown") continue;
+    if (isDisqualifiedVerdict(rec.verdict)) continue;
+    const ts = parseTimestampUtcMs(rec.verifiedAt);
+    if (ts != null && ts - nowMs > DEFAULT_FUTURE_GRACE_MS) continue;
+    const ttft = sanitizePositiveNumber(rec.ttftMs);
+    if (ttft != null) {
+      return { latencyMs: ttft, sourceName: cleanString(rec.sourceName) };
+    }
+  }
+  return { latencyMs: null, sourceName: null };
+}
+
 function evaluateModelVerif(
   modelSlug: string,
   canonical: string,
   verifLevel: string,
   verifications: readonly CurationVerifRecord[] | null | undefined,
+  nowMs: number = Date.now(),
 ): ModelVerifSummary {
   const normSlug = normalizeModelId(modelSlug);
   const normCanon = normalizeModelId(canonical);
   const canonKeySlug = normalizeModelCanonicalKey(modelSlug);
   const canonKeyCanon = normalizeModelCanonicalKey(canonical);
 
-  const sorted =
-    verifications && verifications.length > 0
-      ? [...verifications].sort((a, b) => (b.verifiedAt || "").localeCompare(a.verifiedAt || ""))
-      : [];
+  const sorted = sortVerifsNewestFirst(verifications);
 
   const matchesTargetModel = (rec: CurationVerifRecord): boolean => {
     const recModel = normalizeModelId(rec.modelSlug);
@@ -1051,16 +1339,13 @@ function evaluateModelVerif(
 
   let matchedPass: CurationVerifRecord | null = null;
   let matchedAny: CurationVerifRecord | null = null;
-  let otherPass: CurationVerifRecord | null = null;
 
   for (const rec of sorted) {
-    const isTarget = matchesTargetModel(rec);
+    if (!matchesTargetModel(rec)) continue;
     const bad = isDisqualifiedVerdict(rec.verdict);
-    if (isTarget) {
-      if (!matchedAny) matchedAny = rec;
-      if (!bad && !matchedPass) matchedPass = rec;
-    } else if (!bad && !otherPass) {
-      otherPass = rec;
+    if (!matchedAny) matchedAny = rec;
+    if (!bad && isFreshValidVerifTimestamp(rec.verifiedAt, nowMs) && !matchedPass) {
+      matchedPass = rec;
     }
   }
 
@@ -1080,19 +1365,18 @@ function evaluateModelVerif(
     };
   }
 
+  // Strict cross-model isolation: never copy another model's verdict/TTFT/TPS/uptime/source into modelVerif.
   const vl = (verifLevel || "L0").trim();
   if (vl === "L2+" || vl === "L4+") {
-    const fallbackRec = matchedAny ?? otherPass ?? sorted[0] ?? null;
     return {
       level: "station_only",
-      ...pickFields(fallbackRec),
+      ...pickFields(matchedAny),
     };
   }
 
-  const unverifiedRec = matchedAny ?? sorted[0] ?? null;
   return {
     level: "unverified",
-    ...pickFields(unverifiedRec),
+    ...pickFields(matchedAny),
   };
 }
 
@@ -1148,7 +1432,11 @@ export interface ModelProbeEvidence {
   externalProbeSource: string | null;
 }
 
-export function deriveModelProbeEvidence(modelVerif: ModelVerifSummary): ModelProbeEvidence {
+export function deriveModelProbeEvidence(
+  modelVerif: ModelVerifSummary,
+  verifications?: readonly CurationVerifRecord[] | null,
+  nowMs: number = Date.now(),
+): ModelProbeEvidence {
   const ttft = sanitizePositiveNumber(modelVerif.ttftMs);
   const tps = sanitizePositiveNumber(modelVerif.tps);
   const source = cleanString(modelVerif.sourceName);
@@ -1163,14 +1451,16 @@ export function deriveModelProbeEvidence(modelVerif: ModelVerifSummary): ModelPr
       externalProbeSource: null,
     };
   }
+  // Only explicit station-level pings (modelSlug === "unknown") qualify as externalStationLatencyMs.
+  const stationPing = extractStationPingProbe(verifications, nowMs);
   return {
     hasModelVerified: false,
     hasModelProbedTtft: false,
     modelProbedTtftMs: null,
     modelProbedTps: null,
     modelProbeSource: null,
-    externalStationLatencyMs: ttft,
-    externalProbeSource: ttft != null ? source : null,
+    externalStationLatencyMs: stationPing.latencyMs,
+    externalProbeSource: stationPing.latencyMs != null ? stationPing.sourceName : null,
   };
 }
 
@@ -1180,11 +1470,15 @@ export function evaluateModelProbeEvidence(input: {
   canonical?: string | null;
   verifLevel: string;
   verifications?: readonly CurationVerifRecord[] | null;
+  nowMs?: number;
 }): ModelProbeEvidence {
   const slug = (input.modelSlug || "").trim();
   const canonical = (input.canonical || slug).trim();
+  const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
   return deriveModelProbeEvidence(
-    evaluateModelVerif(slug, canonical, (input.verifLevel || "L0").trim(), input.verifications),
+    evaluateModelVerif(slug, canonical, (input.verifLevel || "L0").trim(), input.verifications, nowMs),
+    input.verifications,
+    nowMs,
   );
 }
 
@@ -1219,16 +1513,34 @@ export function computeRateRangeFields(input: {
   const inCny = sanitizeNonNegNumber(input.inputCny);
   const outCny = sanitizeNonNegNumber(input.outputCny);
   if (flag === "AMBIGUOUS_73" || flag === "SUSPECTED_DEFAULT_73") {
+    const topup = sanitizePositiveNumber(input.topupPrice);
+    if (topup != null && topup < 3.65) {
+      return {
+        rawUsdIn: inCny != null ? ROUND4(inCny / topup) : null,
+        rawUsdOut: outCny != null ? ROUND4(outCny / topup) : null,
+        cnyInRange: inCny != null ? [ROUND4(inCny), ROUND4((inCny / topup) * 7.3)] : null,
+        cnyOutRange: outCny != null ? [ROUND4(outCny), ROUND4((outCny / topup) * 7.3)] : null,
+      };
+    }
+    const denom = topup ?? 7.3;
     return {
-      rawUsdIn: inCny != null ? ROUND4(inCny / 7.3) : null,
-      rawUsdOut: outCny != null ? ROUND4(outCny / 7.3) : null,
-      cnyInRange: inCny != null ? [ROUND4(inCny / 7.3), ROUND4(inCny)] : null,
-      cnyOutRange: outCny != null ? [ROUND4(outCny / 7.3), ROUND4(outCny)] : null,
+      rawUsdIn: inCny != null ? ROUND4(inCny / denom) : null,
+      rawUsdOut: outCny != null ? ROUND4(outCny / denom) : null,
+      cnyInRange: inCny != null ? [ROUND4(inCny / denom), ROUND4(inCny)] : null,
+      cnyOutRange: outCny != null ? [ROUND4(outCny / denom), ROUND4(outCny)] : null,
     };
   }
   if (flag === "USD_FX_CONFLICT") {
     const worstFx = sanitizePositiveNumber(input.rateExtracted) ?? 7.3;
     const topup = sanitizePositiveNumber(input.topupPrice) ?? 1;
+    if (topup >= worstFx * 0.8) {
+      return {
+        rawUsdIn: inCny != null ? ROUND4(inCny / topup) : null,
+        rawUsdOut: outCny != null ? ROUND4(outCny / topup) : null,
+        cnyInRange: inCny != null ? [ROUND4(inCny / topup), ROUND4(inCny)] : null,
+        cnyOutRange: outCny != null ? [ROUND4(outCny / topup), ROUND4(outCny)] : null,
+      };
+    }
     return {
       rawUsdIn: inCny != null ? ROUND4(inCny / topup) : null,
       rawUsdOut: outCny != null ? ROUND4(outCny / topup) : null,
@@ -1246,9 +1558,73 @@ export function computeRateRangeFields(input: {
 export function worstCaseFxMultiplier(
   rateFlag: RateFlag | null | undefined,
   rateExtracted?: number | null,
+  topupPrice?: number | null,
 ): number {
   if (rateFlag !== "USD_FX_CONFLICT") return 1;
-  return sanitizePositiveNumber(rateExtracted) ?? 7.3;
+  const worstFx = sanitizePositiveNumber(rateExtracted) ?? 7.3;
+  const topup = sanitizePositiveNumber(topupPrice);
+  if (topup != null && topup >= worstFx * 0.8) return 1;
+  return worstFx;
+}
+
+/**
+ * Classifies a row's price zone while protecting unverified L-D rate rows from false
+ * `extreme-low-risk` labels and scene exclusions when their plausible CNY interval cannot
+ * confirm an extreme-low price.
+ */
+export function classifyGuardedPriceZone(
+  monthlyCny: number | null | undefined,
+  medianMonthlyCny: number | null | undefined,
+  opts: {
+    isFree?: boolean;
+    kind?: string;
+    callCny?: number | null;
+    rateGrade: EvidenceGrade;
+    rateFlag?: RateFlag | null;
+    rateExtracted?: number | null;
+    topupPrice?: number | null;
+  },
+): { priceZone: PriceZone; monRisk: number | null; callRisk: number | null } {
+  const riskFx = worstCaseFxMultiplier(opts.rateFlag, opts.rateExtracted, opts.topupPrice);
+  const monRisk =
+    monthlyCny != null && Number.isFinite(monthlyCny)
+      ? riskFx !== 1
+        ? Math.round(monthlyCny * riskFx * 100) / 100
+        : monthlyCny
+      : null;
+  const callRisk =
+    opts.callCny != null && Number.isFinite(opts.callCny)
+      ? riskFx !== 1
+        ? Math.round(opts.callCny * riskFx * 10000) / 10000
+        : opts.callCny
+      : null;
+  const baseZone = classifyPriceZone(monRisk, medianMonthlyCny, {
+    isFree: opts.isFree,
+    kind: opts.kind,
+    callCny: callRisk,
+  });
+  const confirmedFlag = opts.rateFlag === "VERIFIED" || opts.rateFlag === "MULTI_SOURCE";
+  const isLdGuarded =
+    !opts.isFree &&
+    ((opts.rateGrade === "L-D" && !confirmedFlag) ||
+      opts.rateFlag === "USD_FX_CONFLICT" ||
+      opts.rateFlag === "SUSPECTED_DEFAULT_73" ||
+      opts.rateFlag === "NULL_RATE");
+  if (isLdGuarded && baseZone === "extreme-low-risk") {
+    const hiMult = opts.rateFlag === "NULL_RATE" ? 7.3 : 1;
+    const hiZone = classifyPriceZone(
+      monRisk != null ? Math.round(monRisk * hiMult * 100) / 100 : null,
+      medianMonthlyCny,
+      {
+        isFree: false,
+        kind: opts.kind,
+        callCny: callRisk != null ? Math.round(callRisk * hiMult * 10000) / 10000 : null,
+      },
+    );
+    const guardedZone: PriceZone = hiZone === "mainstream" || hiZone === "premium" ? "mainstream" : "low-watch";
+    return { priceZone: guardedZone, monRisk, callRisk };
+  }
+  return { priceZone: baseZone, monRisk, callRisk };
 }
 
 /** Price relative to the official API in "fold" (2.4 = 2.4 折). `null` for L-D rates / unknown baselines. */
@@ -1280,7 +1656,10 @@ export interface RowTruthExtras extends RateRangeFields {
 }
 
 export function buildRowTruthExtras(
-  curation: Pick<RowCurationResult, "passport" | "modelVerif" | "siteReachableRecent" | "uptimeSamples">,
+  curation: Pick<
+    RowCurationResult,
+    "passport" | "modelVerif" | "siteReachableRecent" | "uptimeSamples" | "externalStationLatencyMs" | "externalProbeSource"
+  >,
   money: {
     inputCny: number | null;
     outputCny: number | null;
@@ -1291,6 +1670,10 @@ export function buildRowTruthExtras(
 ): RowTruthExtras {
   const passport = curation.passport;
   const probe = deriveModelProbeEvidence(curation.modelVerif);
+  const extLatency =
+    probe.hasModelVerified ? null : sanitizePositiveNumber(curation.externalStationLatencyMs ?? probe.externalStationLatencyMs);
+  const extSource =
+    extLatency != null ? cleanString(curation.externalProbeSource ?? probe.externalProbeSource) : null;
   const ranges = computeRateRangeFields({
     rateFlag: passport.rateFlag,
     rateExtracted: passport.rateExtracted ?? null,
@@ -1307,8 +1690,8 @@ export function buildRowTruthExtras(
     modelProbedTtftMs: probe.modelProbedTtftMs,
     modelProbedTps: probe.modelProbedTps,
     modelProbeSource: probe.modelProbeSource,
-    externalStationLatencyMs: probe.externalStationLatencyMs,
-    externalProbeSource: probe.externalProbeSource,
+    externalStationLatencyMs: extLatency,
+    externalProbeSource: extSource,
     uptimeSamples: curation.uptimeSamples,
     officialDiscountFold: computeOfficialDiscountFold(money.monthlyCny, money.officialMonthlyCny, passport.rateGrade),
   };
@@ -1520,6 +1903,7 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
       (input.canonical || input.modelSlug || "").trim(),
       vl,
       input.verifications,
+      nowMs,
     );
 
   const activity24h: Activity24h =
@@ -1656,6 +2040,12 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
   // Gate 2: Model Availability & Real Call Verification (TTL 48h L-A / 24h L-C)
   // -------------------------------------------------------------------------
   const modelDetail = rawModelName ? `原始模型 ID: ${rawModelName}` : null;
+  const hasExpiredModelPass =
+    modelVerif.level !== "model_verified" &&
+    Boolean(modelVerif.verdict) &&
+    !isDisqualifiedVerdict(modelVerif.verdict) &&
+    Boolean(modelVerif.verifiedAt) &&
+    isTimestampExpired(modelVerif.verifiedAt, GATE2_MODEL_VERIFIED_TTL_HOURS, nowMs);
   let gate2: GateStatusItem;
   if (modelVerif.level === "model_verified") {
     const g2ProbedAt = modelVerif.verifiedAt;
@@ -1690,6 +2080,22 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
         expired: true,
       };
     }
+  } else if (hasExpiredModelPass) {
+    gate2 = {
+      gate: 2,
+      key: "model",
+      label: "模型",
+      grade: "L-D",
+      status: defaultGroupAvailable === false ? "fail" : "warn",
+      summary:
+        defaultGroupAvailable === false
+          ? "实测已过48h保鲜期，且非默认组普通 Key 不可用"
+          : "单模型实测已过48h保鲜期，待复验",
+      detail: modelDetail,
+      probedAt: modelVerif.verifiedAt,
+      ttlHours: GATE2_MODEL_VERIFIED_TTL_HOURS,
+      expired: true,
+    };
   } else if (defaultGroupAvailable === false) {
     const g2Expired = isTimestampExpired(fetchedAt, GATE2_LISTING_TTL_HOURS, nowMs);
     gate2 = {
@@ -1849,7 +2255,7 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
   // Gate 5: Latency & True Prompt Caching Performance (TTL 48h)
   // -------------------------------------------------------------------------
   let gate5: GateStatusItem;
-  if (modelVerif.level === "model_verified" && (modelVerif.ttftMs != null || modelVerif.tps != null)) {
+  if ((modelVerif.level === "model_verified" || hasExpiredModelPass) && (modelVerif.ttftMs != null || modelVerif.tps != null)) {
     const g5ProbedAt = modelVerif.verifiedAt;
     const g5Expired = isTimestampExpired(g5ProbedAt, GATE5_PERF_TTL_HOURS, nowMs);
     const perfParts: string[] = [];
@@ -2215,7 +2621,7 @@ export function evaluateStationPassport(input: {
     input.verifications && input.verifications.length > 0
       ? [...input.verifications].sort((a, b) => (b.verifiedAt || "").localeCompare(a.verifiedAt || ""))
       : [];
-  const bestPassing = sortedVerifs.find((v) => !isDisqualifiedVerdict(v.verdict) && normalizeModelId(v.modelSlug));
+  const bestPassing = sortedVerifs.find((v) => !isDisqualifiedVerdict(v.verdict) && normalizeModelId(v.modelSlug) && normalizeModelId(v.modelSlug) !== "unknown");
   const targetModelSlug = bestPassing?.modelSlug ?? input.primaryModelSlug ?? "";
 
   return computeSevenGatePassport({
@@ -2245,6 +2651,7 @@ export function evaluateStationPassport(input: {
  * and 3-tier curation with transparent Chinese reasons.
  */
 export function evaluateRowCuration(input: RowCurationInput): RowCurationResult {
+  const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
   const modelSlug = (input.modelSlug || "").trim();
   const canonical = (input.canonical || modelSlug).trim();
   const vl = (input.verifLevel || "L0").trim();
@@ -2252,7 +2659,8 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
   const medianMs = sanitizeFiniteNumber(input.medianMs);
 
   // 1. (site x model) verification distinction
-  const modelVerif = evaluateModelVerif(modelSlug, canonical, vl, input.verifications);
+  const modelVerif = evaluateModelVerif(modelSlug, canonical, vl, input.verifications, nowMs);
+  const stationPing = extractStationPingProbe(input.verifications, nowMs);
 
   // 2. Min top-up threshold & trial badge
   const rawMinTopup =
@@ -2264,6 +2672,8 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
     trialBadge = "free_trial";
   } else if (minTopupCny != null && minTopupCny <= 5) {
     trialBadge = "low_min_topup";
+  } else if (minTopupCny != null && minTopupCny < 10) {
+    trialBadge = "mid_min_topup";
   } else if (minTopupCny != null && minTopupCny >= 10) {
     trialBadge = "high_min_topup";
   }
@@ -2358,6 +2768,8 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
       activity24h,
       siteReachableRecent,
       uptimeSamples,
+      externalStationLatencyMs: stationPing.latencyMs,
+      externalProbeSource: stationPing.sourceName,
       curationTier: "tier3_caution",
       curationReasons: cautionReasons,
       rawModelName,
@@ -2404,6 +2816,8 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
       activity24h,
       siteReachableRecent,
       uptimeSamples,
+      externalStationLatencyMs: stationPing.latencyMs,
+      externalProbeSource: stationPing.sourceName,
       curationTier: "tier1_verified",
       curationReasons: verifiedReasons,
       rawModelName,
@@ -2457,6 +2871,8 @@ export function evaluateRowCuration(input: RowCurationInput): RowCurationResult 
     activity24h,
     siteReachableRecent,
     uptimeSamples,
+    externalStationLatencyMs: stationPing.latencyMs,
+    externalProbeSource: stationPing.sourceName,
     curationTier: "tier2_indexed",
     curationReasons: indexedReasons,
     rawModelName,

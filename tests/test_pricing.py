@@ -87,9 +87,13 @@ class StationTests(unittest.TestCase):
         by_lane = {q.lane: q for q in qs}
         self.assertIn("standard", by_lane)
         self.assertIn("promo", by_lane)
+        self.assertIn("welfare", by_lane)
         self.assertEqual(by_lane["standard"].group, "claude max企业级")
         self.assertFalse(by_lane["standard"].welfare)
         self.assertEqual(by_lane["promo"].group, "kiro-promo")
+        self.assertEqual(by_lane["welfare"].group, "claude-test")
+        self.assertTrue(by_lane["welfare"].welfare)
+        self.assertFalse(by_lane["welfare"].free)
         self.assertIn("自称Kiro", by_lane["promo"].caveats)
         self.assertIn("自称逆向/反代", by_lane["promo"].caveats)
         self.assertEqual(len(by_lane["standard"].all_groups), 3)

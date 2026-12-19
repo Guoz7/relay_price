@@ -129,6 +129,7 @@ function makeStationTuple(opts: {
 }
 
 function makeCurationSnapshotAssets(): Fetcher {
+  const freshVerifIso = new Date(Date.now() - 2 * 3600_000).toISOString();
   const files: Record<string, unknown> = {
     "/_internal_snap/core.json": {
       schema: 1,
@@ -174,7 +175,7 @@ function makeCurationSnapshotAssets(): Fetcher {
             "relayprice-probe",
             "ok",
             null,
-            "2026-12-10T04:00:00Z",
+            freshVerifIso,
           ],
         ],
         "twin-thirdparty.example": [
@@ -191,7 +192,7 @@ function makeCurationSnapshotAssets(): Fetcher {
             "relayprice-probe",
             "ok",
             null,
-            "2026-12-10T04:00:00Z",
+            freshVerifIso,
           ],
         ],
         "station-only.example": [
@@ -208,7 +209,7 @@ function makeCurationSnapshotAssets(): Fetcher {
             "tokenscanai",
             "other model only",
             null,
-            "2026-12-10T03:00:00Z",
+            freshVerifIso,
           ],
         ],
       },
@@ -488,7 +489,10 @@ describe("Track 1 — Neutral Curation Engine (`evaluateRowCuration` & `/api/v1/
     expect(evaluateRowCuration({ ...base, hasFree: true, minTopupCny: 20 }).trialBadge).toBe("free_trial");
     expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 1 }).trialBadge).toBe("low_min_topup");
     expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 5 }).trialBadge).toBe("low_min_topup");
-    expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 7.5 }).trialBadge).toBe("unknown");
+    expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 6 }).trialBadge).toBe("mid_min_topup");
+    expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 7 }).trialBadge).toBe("mid_min_topup");
+    expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 7.5 }).trialBadge).toBe("mid_min_topup");
+    expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 9 }).trialBadge).toBe("mid_min_topup");
     expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: 10 }).trialBadge).toBe("high_min_topup");
     expect(evaluateRowCuration({ ...base, hasFree: false, minTopupCny: null }).trialBadge).toBe("unknown");
 
@@ -760,7 +764,7 @@ describe("Track 1 — Neutral Curation Engine (`evaluateRowCuration` & `/api/v1/
                     ttft_ms: 410,
                     tps: 66,
                     source_name: "relayprice-d1",
-                    verified_at: "2026-12-10T04:15:00Z",
+                    verified_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
                   },
                 ] as T[],
               };

@@ -969,7 +969,7 @@ describe("table-truth: D1 fallback path behaves exactly like the snapshot path",
 });
 
 describe("table-truth: Opus availability honesty boundaries & regFlags bitmask", () => {
-  it("station-level L2+ with verifications ONLY on another model yields station_only, hasModelProbedTtft=false, and externalStationLatencyMs!=null", () => {
+  it("station-level L2+ with verifications ONLY on another model yields station_only with strict cross-model field isolation", () => {
     const r = evaluateRowCuration(
       baseRow({
         verifLevel: "L2+",
@@ -989,6 +989,13 @@ describe("table-truth: Opus availability honesty boundaries & regFlags bitmask",
     );
 
     expect(r.modelVerif.level).toBe("station_only");
+    // Strict cross-model isolation: never copy another model's verdict/TTFT/TPS/uptime/source.
+    expect(r.modelVerif.verdict).toBeNull();
+    expect(r.modelVerif.verifiedAt).toBeNull();
+    expect(r.modelVerif.ttftMs).toBeNull();
+    expect(r.modelVerif.tps).toBeNull();
+    expect(r.modelVerif.uptime24h).toBeNull();
+    expect(r.modelVerif.sourceName).toBeNull();
     expect(r.activity24h).toBe("unknown");
     expect(r.passport.gates[1]!.grade).toBe("L-C");
     expect(r.passport.gates[1]!.status).toBe("warn");
@@ -1006,8 +1013,33 @@ describe("table-truth: Opus availability honesty boundaries & regFlags bitmask",
     expect(truth.modelProbedTtftMs).toBeNull();
     expect(truth.modelProbedTps).toBeNull();
     expect(truth.modelProbeSource).toBeNull();
-    expect(truth.externalStationLatencyMs).toBe(510);
-    expect(truth.externalProbeSource).toBe("probe-truth");
+    // Another model's TTFT must NOT be misattributed as station-level external ping latency.
+    expect(truth.externalStationLatencyMs).toBeNull();
+    expect(truth.externalProbeSource).toBeNull();
+
+    // Another model failing (`fake`) must not leak into target model's modelVerif either.
+    const otherFake = evaluateRowCuration(
+      baseRow({
+        verifLevel: "L0",
+        verifications: [
+          {
+            modelSlug: "claude-sonnet-5-5",
+            verdict: "fake",
+            verifiedAt: hoursAgoIso(1),
+            ttftMs: 900,
+            tps: 12,
+            uptime24h: 20,
+            sourceName: "probe-truth",
+          },
+        ],
+      }),
+    );
+    expect(otherFake.modelVerif.level).toBe("unverified");
+    expect(otherFake.modelVerif.verdict).toBeNull();
+    expect(otherFake.modelVerif.ttftMs).toBeNull();
+    expect(otherFake.modelVerif.tps).toBeNull();
+    expect(otherFake.modelVerif.uptime24h).toBeNull();
+    expect(otherFake.modelVerif.sourceName).toBeNull();
 
     // Even if target model has a disqualified failing probe while another model passes, never masquerade as model_verified
     const failedTarget = evaluateRowCuration(
@@ -1036,6 +1068,8 @@ describe("table-truth: Opus availability honesty boundaries & regFlags bitmask",
       }),
     );
     expect(failedTarget.modelVerif.level).toBe("station_only");
+    expect(failedTarget.modelVerif.verdict).toBe("fail");
+    expect(failedTarget.modelVerif.ttftMs).toBe(420);
     const failedTruth = buildRowTruthExtras(failedTarget, {
       inputCny: 1,
       outputCny: 4,
@@ -1045,6 +1079,7 @@ describe("table-truth: Opus availability honesty boundaries & regFlags bitmask",
     });
     expect(failedTruth.hasModelProbedTtft).toBe(false);
     expect(failedTruth.modelProbedTtftMs).toBeNull();
+    expect(failedTruth.externalStationLatencyMs).toBeNull();
   });
 
   it("decodeEvidenceStationTuple decodes New API regFlags bitmask cleanly (registrationEnabled, emailVerify, turnstile)", () => {

@@ -895,6 +895,12 @@ function upsertWorkspaceTabAndOpen(
   );
   const now = Date.now();
   const cleanName = (name || resolved.domain).trim();
+  const nextQuoteContext =
+    opts.quoteContext !== undefined
+      ? opts.quoteContext
+      : existing?.revealError
+        ? existing.quoteContext
+        : undefined;
   const tabUpdate: Partial<OpenSiteTab> = {
     domain: resolved.domain,
     siteToken: resolved.siteToken || existing?.siteToken,
@@ -904,7 +910,7 @@ function upsertWorkspaceTabAndOpen(
     revealedAt: resolved.cached ? now : existing?.revealedAt,
     revealing: resolved.needsReveal,
     revealError: resolved.needsReveal ? undefined : existing?.revealError,
-    ...(opts.quoteContext ? { quoteContext: opts.quoteContext } : {}),
+    quoteContext: nextQuoteContext,
   };
 
   const nextTabs = existing

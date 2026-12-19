@@ -59,27 +59,27 @@ const DEEP_CHECK_META: Record<
   }
 > = {
   ttft: {
-    title: "流式首字 & 吞吐",
-    shortLabel: "TTFT 测速",
+    title: "流式首字 & 吞吐（自建行为抽测）",
+    shortLabel: "TTFT 抽测",
     hint: "首字延迟与 tok/s",
     Icon: Gauge,
   },
   tool: {
-    title: "Tool Calling 防吞工具",
-    shortLabel: "Tool 调用",
-    hint: "防静默吞工具",
+    title: "Tool Calling 调用（自建行为抽测）",
+    shortLabel: "Tool 抽测",
+    hint: "检查是否触发 tool_calls",
     Icon: Wrench,
   },
   cache: {
-    title: "Prompt Cache 缓存",
-    shortLabel: "缓存命中",
-    hint: "二次读取命中",
+    title: "Prompt Cache 缓存（自建行为抽测）",
+    shortLabel: "缓存抽测",
+    hint: "二次读取命中字段",
     Icon: Database,
   },
   iq: {
-    title: "指令遵循防降智",
-    shortLabel: "防降智",
-    hint: "算术 + 严格 JSON",
+    title: "指令遵循行为抽测（自建行为抽测）",
+    shortLabel: "行为抽测",
+    hint: "算术 + 严格 JSON 抽测",
     Icon: Brain,
   },
 };
@@ -95,6 +95,7 @@ interface RunSnapshot {
   keyTail: string;
   group?: string;
   model: string;
+  canonicalModel?: string;
   protocol: "openai" | "anthropic";
   checks: DeepVerifyCheckId[];
 }
@@ -176,8 +177,11 @@ function normalizeModelToken(raw: string): string {
     .trim()
     .toLowerCase()
     .replace(/^[^/]+\//, "")
-    .replace(/-\d{8}$|-latest$/g, "")
-    .replace(/[\s_]+/g, "-");
+    .replace(/@.*$/, "")
+    .replace(/[-_.]\d{8}$|[-_.]\d{4}$|[-_.]latest$/g, "")
+    .replace(/[\s_.]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 function extractModelFamily(raw: string): string | null {
@@ -189,45 +193,63 @@ function extractModelFamily(raw: string): string | null {
   return norm.split("-")[0] || null;
 }
 
-function evaluateModelFingerprint(requested: string, returned: string | null | undefined): FingerprintAssessment {
+function isNormalizedModelMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || b.startsWith(`${a}-`) || a.startsWith(`${b}-`);
+}
+
+function evaluateModelFingerprint(
+  requested: string,
+  returned: string | null | undefined,
+  canonical?: string | null,
+): FingerprintAssessment {
   const reqTrim = (requested || "").trim();
   const retTrim = (returned || "").trim();
+  const canTrim = (canonical || "").trim();
   if (!retTrim) {
     return {
       status: "missing",
-      badge: "未回传 model 指纹",
-      headline: "服务端响应体未返回 model 字段",
-      detail: "无法仅凭返回体字段核对真实底层模型，建议结合防降智 IQ / Tool 深度体检结果判断。",
+      badge: "响应体未报 model",
+      headline: "服务端响应体未返回 model 字段（仅作响应体自报线索）",
+      detail: "响应体自报线索缺失；无法仅凭返回体字段核对真实底层模型，请结合下方自建行为抽测结果综合判断。",
       variant: "secondary",
     };
   }
   const reqNorm = normalizeModelToken(reqTrim);
   const retNorm = normalizeModelToken(retTrim);
-  if (reqNorm === retNorm || retNorm.startsWith(`${reqNorm}-`) || reqNorm.startsWith(`${retNorm}-`)) {
+  const canNorm = canTrim ? normalizeModelToken(canTrim) : "";
+  if (isNormalizedModelMatch(reqNorm, retNorm) || (canNorm && isNormalizedModelMatch(canNorm, retNorm))) {
+    const aliasMatched = Boolean(canNorm && !isNormalizedModelMatch(reqNorm, retNorm) && isNormalizedModelMatch(canNorm, retNorm));
     return {
       status: "exact",
-      badge: "✓ 指纹一致",
-      headline: "返回模型指纹与请求型号匹配",
-      detail: reqTrim === retTrim ? `请求与响应均为 ${retTrim}` : `版本后缀规范化一致（请求 ${reqTrim} → 返回 ${retTrim}）`,
+      badge: "✓ 自报指纹一致",
+      headline: "响应体自报线索与目标模型一致",
+      detail:
+        reqTrim === retTrim
+          ? `响应体自报线索：请求与返回均为 ${retTrim}（不单独证明后端真身）`
+          : aliasMatched
+            ? `响应体自报线索：别名 ${reqTrim} 对应规范名 ${canTrim}，与返回 ${retTrim} 等价（不单独证明后端真身）`
+            : `响应体自报线索：去前缀/分隔符与日期后缀规范化一致（请求 ${reqTrim} → 返回 ${retTrim}）`,
       variant: "success",
     };
   }
   const reqFam = extractModelFamily(reqTrim);
+  const canFam = canTrim ? extractModelFamily(canTrim) : null;
   const retFam = extractModelFamily(retTrim);
-  if (reqFam && retFam && reqFam === retFam) {
+  if (retFam && ((reqFam && reqFam === retFam) || (canFam && canFam === retFam))) {
     return {
       status: "family",
       badge: "≈ 同系版本差异",
-      headline: "返回指纹同属一族但子版本不同",
-      detail: `请求 ${reqTrim}，实际返回 ${retTrim}（常见于上游路由到同系日期版或小版本，请核对下方防降智 IQ）`,
+      headline: "响应体自报线索同属一族但子版本不同",
+      detail: `响应体自报线索：请求 ${reqTrim}，实际返回 ${retTrim}（常见于上游路由到同系日期版或小版本，请结合自建行为抽测判断）`,
       variant: "warning",
     };
   }
   return {
     status: "mismatch",
-    badge: "✕ 指纹不符 · 疑似偷换",
-    headline: `疑似套壳/偷换模型：请求 ${reqTrim} 却返回 ${retTrim}`,
-    detail: "返回模型名与请求不属于同一模型族，存在中转混切廉价模型的高度嫌疑。",
+    badge: "✕ 自报指纹不符",
+    headline: `响应体自报线索不符：请求 ${reqTrim} 却返回 ${retTrim}`,
+    detail: "响应体自报 model 与请求型号/规范名不属于同一模型族，存在中转混切其他模型的嫌疑。",
     variant: "destructive",
   };
 }
@@ -266,6 +288,7 @@ export function KeyTesterDrawer() {
   useEffect(() => {
     activeRunIdRef.current += 1;
     if (!keyTester) {
+      setLoading(false);
       setRes(null);
       setDeepRes(null);
       setReceiptSnapshot(null);
@@ -276,11 +299,23 @@ export function KeyTesterDrawer() {
     const saved = vault.find((v) => v.domain === keyTester.domain);
     const cachedDetail = qc.getQueryData<SiteDetailResponse>(["site-detail", keyTester.domain.toLowerCase()]);
     const siteFirstModel = cachedDetail?.ok ? cachedDetail.flagshipQuotes[0]?.canonical : undefined;
-    const normGroup = (keyTester.group || "").trim().toLowerCase();
+    const rawGroup = (keyTester.group || "").trim();
+    const normGroup = rawGroup.toLowerCase();
+    const hasExplicitGroup = normGroup.length > 0;
+    const isExplicitDefaultGroup = normGroup === "default";
     const matchedGroupKey =
-      normGroup && Array.isArray(saved?.keys)
-        ? saved.keys.find((k) => (k.groupName || "").trim().toLowerCase() === normGroup && k.apiKey?.trim())
-        : undefined;
+      hasExplicitGroup && Array.isArray(saved?.keys)
+        ? saved.keys.find((k) => {
+            const kGroup = (k.groupName || "").trim().toLowerCase();
+            if (!k.apiKey?.trim()) return false;
+            // Strictly distinguish explicit "default" group from empty/unknown group keys.
+            return kGroup === normGroup;
+          })
+        : !hasExplicitGroup && Array.isArray(saved?.keys)
+          ? saved.keys.find((k) => !(k.groupName || "").trim() && k.apiKey?.trim())
+          : undefined;
+    const fallbackUnscopedKey =
+      !hasExplicitGroup && !isExplicitDefaultGroup ? saved?.apiKey : undefined;
     const targetModel =
       keyTester.rawModel ||
       keyTester.model ||
@@ -296,8 +331,9 @@ export function KeyTesterDrawer() {
     const domainUnresolved =
       Boolean(keyTester.revealing) || keyTester.domain.startsWith("rp_") || keyTester.domain.includes("*");
 
+    setLoading(false);
     setBaseUrl(keyTester.baseUrl || saved?.baseUrl || (domainUnresolved ? "" : `https://${keyTester.domain}`));
-    setApiKey(matchedGroupKey?.apiKey || (!normGroup ? saved?.apiKey : undefined) || "");
+    setApiKey(matchedGroupKey?.apiKey || fallbackUnscopedKey || "");
     setModel(targetModel);
     setProtocol(inferredProto);
     // Strictly default unchecked: never silently save keys without explicit user opt-in
@@ -529,6 +565,10 @@ export function KeyTesterDrawer() {
       keyTail: maskKeyTail(cleanKey),
       group: isBaseUrlEditedAway ? undefined : keyTester.group,
       model: cleanModel,
+      canonicalModel:
+        keyTester.model && keyTester.rawModel && cleanModel === keyTester.rawModel.trim()
+          ? keyTester.model
+          : undefined,
       protocol,
       checks: targetMode === "deep" ? [...selectedChecks] : [],
     };
@@ -551,7 +591,7 @@ export function KeyTesterDrawer() {
         });
         if (runId !== activeRunIdRef.current) return;
         setDeepRes(out);
-        const fpCheck = evaluateModelFingerprint(snapshot.model, pickReturnedModelFromDeep(out));
+        const fpCheck = evaluateModelFingerprint(snapshot.model, pickReturnedModelFromDeep(out), snapshot.canonicalModel);
         const safePass = out.ok && fpCheck.status !== "mismatch" && out.summary.failed === 0;
         if (safePass && saveToVault) {
           persistWorkingDeepKey(out, snapshot);
@@ -603,7 +643,7 @@ export function KeyTesterDrawer() {
       if (runId !== activeRunIdRef.current) return;
       setRes(out);
       const validReply = Boolean(out.ok && out.replyPreview && out.replyPreview.trim().length > 0 && out.replyPreview.trim() !== "(空回复)");
-      const fpCheck = evaluateModelFingerprint(snapshot.model, out.returnedModel);
+      const fpCheck = evaluateModelFingerprint(snapshot.model, out.returnedModel, snapshot.canonicalModel);
       if (validReply && fpCheck.status !== "mismatch" && saveToVault) {
         persistWorkingKey(out, snapshot);
       }
@@ -646,9 +686,9 @@ export function KeyTesterDrawer() {
   const quickValidReply = Boolean(
     res?.ok && res.replyPreview && res.replyPreview.trim().length > 0 && res.replyPreview.trim() !== "(空回复)",
   );
-  const quickFp = res ? evaluateModelFingerprint(receiptSnapshot?.model || model, res.returnedModel) : null;
+  const quickFp = res ? evaluateModelFingerprint(receiptSnapshot?.model || model, res.returnedModel, receiptSnapshot?.canonicalModel) : null;
   const quickPassed = Boolean(quickValidReply && quickFp?.status !== "mismatch");
-  const deepFp = deepRes ? evaluateModelFingerprint(receiptSnapshot?.model || deepRes.model, deepReturnedModel) : null;
+  const deepFp = deepRes ? evaluateModelFingerprint(receiptSnapshot?.model || deepRes.model, deepReturnedModel, receiptSnapshot?.canonicalModel) : null;
   const deepPassed = Boolean(
     deepRes && deepRes.ok && deepRes.summary.failed === 0 && deepFp?.status !== "mismatch",
   );
@@ -693,7 +733,7 @@ export function KeyTesterDrawer() {
             <TabsList>
               <TabsTrigger value="deep">
                 <ShieldCheck className="size-3.5" />
-                能力验真（指纹 / 防降智 / 缓存）
+                自建行为抽测（首字 / Tool / 缓存 / 指令）
               </TabsTrigger>
               <TabsTrigger value="quick">
                 <Zap className="size-3.5" />
@@ -778,12 +818,12 @@ export function KeyTesterDrawer() {
               )}
               {loading
                 ? mode === "deep"
-                  ? `验真中 (${selectedChecks.length}项)…`
+                  ? `抽测中 (${selectedChecks.length}项)…`
                   : "测速中…"
                 : isReceiptStale
-                  ? "重新验证当前配置"
+                  ? "重新抽测当前配置"
                   : mode === "deep"
-                    ? `启动能力验真（${selectedChecks.length} 项）`
+                    ? `启动自建行为抽测（${selectedChecks.length} 项）`
                     : "立即检测连通"}
             </Button>
           )}
@@ -984,11 +1024,15 @@ export function KeyTesterDrawer() {
 
         {/* Quick check result */}
         {res && (() => {
-          const fp = quickFp ?? evaluateModelFingerprint(receiptSnapshot?.model || model, res.returnedModel);
+          const fp = quickFp ?? evaluateModelFingerprint(receiptSnapshot?.model || model, res.returnedModel, receiptSnapshot?.canonicalModel);
           const isMismatch = fp.status === "mismatch";
           const isEmpty200 = Boolean(res.ok && !quickValidReply);
           return (
             <Card className={`overflow-hidden ${isReceiptStale ? "opacity-75" : ""}`}>
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-blue-50/50 px-3.5 py-1.5 text-[10.5px] text-blue-700 dark:border-slate-800 dark:bg-blue-950/30 dark:text-blue-300">
+                <span className="font-medium">本机私有测试结果，不混入公开验证报告</span>
+                <span className="text-[10px] opacity-80">响应体自报线索</span>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                 <span
                   className={`inline-flex items-center gap-1.5 font-semibold ${
@@ -1027,7 +1071,7 @@ export function KeyTesterDrawer() {
                   <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{receiptSnapshot?.model || model.trim()}</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>实际返回指纹</dt>
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>响应体自报 model</dt>
                   <dd
                     className={`mt-0.5 truncate font-semibold ${
                       isMismatch ? "text-rose-600 dark:text-rose-400" : DRAWER_INK
@@ -1041,7 +1085,7 @@ export function KeyTesterDrawer() {
               <div className="space-y-2 border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
                 <p className={`text-[11px] ${DRAWER_MUTED}`}>{fp.detail}</p>
                 <div className="rounded-md bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 break-all dark:bg-slate-950 dark:text-slate-300">
-                  {res.error || res.replyPreview || "服务端返回空内容，请检查模型调用名或更换能力验真核实。"}
+                  {res.error || res.replyPreview || "服务端返回空内容，请检查模型调用名或更换自建行为抽测核实。"}
                 </div>
                 <Button
                   type="button"
@@ -1053,7 +1097,7 @@ export function KeyTesterDrawer() {
                     void runVerification("deep");
                   }}
                 >
-                  <ShieldCheck className="size-3" /> 改跑「能力验真」核查指纹与防降智 →
+                  <ShieldCheck className="size-3" /> 改跑「自建行为抽测」核查 Tool / 缓存 / 指令 →
                 </Button>
               </div>
             </Card>
@@ -1063,22 +1107,26 @@ export function KeyTesterDrawer() {
         {/* Deep check results */}
         {deepRes && (() => {
           const testedModel = receiptSnapshot?.model || deepRes.model;
-          const fp = deepFp ?? evaluateModelFingerprint(testedModel, deepReturnedModel);
+          const fp = deepFp ?? evaluateModelFingerprint(testedModel, deepReturnedModel, receiptSnapshot?.canonicalModel);
           const iqCheck = deepRes.checks.iq;
           const isDanger = fp.status === "mismatch" || iqCheck?.status === "fail" || deepRes.summary.verdict === "failed";
           const isGood = !isDanger && deepRes.summary.verdict === "excellent";
           const truthHeading =
             fp.status === "mismatch"
-              ? `返回模型与请求不符（${deepRes.summary.passed}/${deepRes.summary.total}）`
+              ? `自报模型与请求不符（${deepRes.summary.passed}/${deepRes.summary.total}）`
               : iqCheck?.status === "fail"
-                ? `指令/算术未通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
+                ? `自建行为抽测未通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
                 : deepRes.summary.verdict === "excellent"
-                  ? `能力检查全部通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
+                  ? `自建行为抽测全部通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
                   : deepRes.summary.verdict === "partial"
-                    ? `部分通过（${deepRes.summary.passed}过 / ${deepRes.summary.warned}警 / ${deepRes.summary.failed}败）`
-                    : `未通过检查（${deepRes.summary.failed}/${deepRes.summary.total} 失败）`;
+                    ? `自建行为抽测部分通过（${deepRes.summary.passed}过 / ${deepRes.summary.warned}警 / ${deepRes.summary.failed}败）`
+                    : `自建行为抽测未通过（${deepRes.summary.failed}/${deepRes.summary.total} 失败）`;
           return (
             <Card className={`overflow-hidden ${isReceiptStale ? "opacity-75" : ""}`}>
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-blue-50/50 px-3.5 py-1.5 text-[10.5px] text-blue-700 dark:border-slate-800 dark:bg-blue-950/30 dark:text-blue-300">
+                <span className="font-medium">本机私有测试结果，不混入公开验证报告</span>
+                <span className="text-[10px] opacity-80">自建行为抽测</span>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                 <span
                   className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${
@@ -1110,7 +1158,7 @@ export function KeyTesterDrawer() {
                   <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{testedModel}</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>实际返回指纹</dt>
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>响应体自报 model</dt>
                   <dd
                     className={`mt-0.5 truncate font-semibold ${
                       fp.status === "mismatch"
@@ -1124,6 +1172,9 @@ export function KeyTesterDrawer() {
                   </dd>
                 </div>
               </dl>
+              <div className="border-t border-slate-100 px-3.5 py-1.5 text-[10.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                {fp.detail}
+              </div>
 
               {deepRes.error && (
                 <div className="border-t border-slate-100 bg-rose-50/50 px-3.5 py-2 font-mono text-[11px] text-rose-700 break-all dark:border-slate-800 dark:bg-rose-950/30 dark:text-rose-300">

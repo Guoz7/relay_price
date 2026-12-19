@@ -35,6 +35,7 @@ import {
   buildCurationSummary,
   buildRowTruthExtras,
   buildStationDossier,
+  classifyGuardedPriceZone,
   countChannelTags,
   evaluateModelProbeEvidence,
   evaluateRateEvidence,
@@ -45,19 +46,22 @@ import {
   hasAnyVetoFilter,
   loadEvidenceModel,
   loadEvidenceStations,
+  lookupDomainVerifications,
+  lookupEvidenceModel,
+  lookupEvidenceStation,
   matchesChannelFilters,
   matchesCurationTierFilter,
   matchesVetoFilters,
   normalizeCurationTierParam,
   parseChannelFilters,
   parseVetoFilters,
+  pickFreshestTimestamp,
   resetCurationCacheForTests,
   resolveCorrectedTopupScale,
   resolveRowChannelTags,
   sanitizeDossierForPublic,
   scaleOptCny,
   verifTuplesToRecords,
-  worstCaseFxMultiplier,
   type RateEvidenceEval,
   type RowCurationResult,
 } from "./curation.js";
@@ -1040,7 +1044,7 @@ export async function queryMarketFromSnapshot(
 
     const rLane = LANE_NAMES[row[3]] ?? "standard";
     const rKind = KIND_NAMES[row[4]] ?? "token";
-    const evStRow = evidenceStations.byDomain.get(s.domainLower) ?? null;
+    const evStRow = lookupEvidenceStation(evidenceStations, s.domainLower);
     const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(s.topupPrice, evStRow);
     const inCny = scaleOptCny(row[5], fxScale, 4);
     const outCny = scaleOptCny(row[6], fxScale, 4);
@@ -1058,7 +1062,7 @@ export async function queryMarketFromSnapshot(
       rateEval = evaluateRateEvidence({
         ev: evStRow,
         topupPrice: effectiveTopupPrice,
-        fetchedAt: evStRow?.fetchedAt ?? (s.fetchedAt || null),
+        fetchedAt: pickFreshestTimestamp(s.fetchedAt, evStRow?.fetchedAt),
       });
       rateEvalCache.set(sIdx, rateEval);
     }
@@ -1175,20 +1179,22 @@ export async function queryMarketFromSnapshot(
 
     const prev = perStationBest.get(sIdx);
     if (!prev || pickKey < prev.pickKey) {
-      // USD_FX_CONFLICT is priced at the WORST plausible rate for zone / score (never the optimistic ¥1 basis).
-      const riskFx = worstCaseFxMultiplier(evStRow?.rateFlag, evStRow?.rateExtracted);
-      const monRisk = monCny != null && riskFx !== 1 ? Math.round(monCny * riskFx * 100) / 100 : monCny;
-      const callRisk = callCny != null && riskFx !== 1 ? Math.round(callCny * riskFx * 10000) / 10000 : callCny;
-      const priceZone = classifyPriceZone(monRisk, activeMedianCny, {
+      // USD_FX_CONFLICT is priced at the WORST plausible rate for zone / score, and L-D unverified
+      // rows are guarded from false extreme-low-risk labeling / scene exclusion.
+      const { priceZone, monRisk, callRisk } = classifyGuardedPriceZone(monCny, activeMedianCny, {
         isFree,
         kind: rKind,
-        callCny: callRisk,
+        callCny,
+        rateGrade: rowRateGrade,
+        rateFlag: evStRow?.rateFlag ?? null,
+        rateExtracted: evStRow?.rateExtracted ?? null,
+        topupPrice: effectiveTopupPrice,
       });
       const probe = evaluateModelProbeEvidence({
         modelSlug: activeFlagship.slug,
         canonical: activeFlagship.canonical,
         verifLevel: s.verifLevel,
-        verifications: verifTuplesToRecords(core.verifications?.[s.domain] ?? core.verifications?.[s.domainLower]),
+        verifications: verifTuplesToRecords(lookupDomainVerifications(core.verifications, s.domain)),
       });
       const valueScore = computeValueScore({
         uptime30d: s.uptime30d,
@@ -1292,9 +1298,9 @@ export async function queryMarketFromSnapshot(
     modelGroups: ModelGroupOffer[];
     dossier: StationDossier | null;
   }> = sceneMatched.map((c) => {
-    const evSt = evidenceStations.byDomain.get(c.s.domainLower) ?? null;
-    const evMod = evidenceModel.get(c.s.domainLower);
-    const rawVerifs = core.verifications?.[c.s.domain] ?? core.verifications?.[c.s.domainLower];
+    const evSt = lookupEvidenceStation(evidenceStations, c.s.domainLower);
+    const evMod = lookupEvidenceModel(evidenceModel, c.s.domainLower);
+    const rawVerifs = lookupDomainVerifications(core.verifications, c.s.domain);
     const curation = evaluateRowCuration({
       modelSlug: activeFlagship.slug,
       canonical: activeFlagship.canonical,
@@ -1307,7 +1313,7 @@ export async function queryMarketFromSnapshot(
       priceZone: c.priceZone,
       topupPrice: resolveCorrectedTopupScale(c.s.topupPrice, evSt).effectiveTopupPrice,
       minTopupCny: evSt?.minTopupCny ?? null,
-      fetchedAt: evSt?.fetchedAt ?? (c.s.fetchedAt || null),
+      fetchedAt: pickFreshestTimestamp(c.s.fetchedAt, evSt?.fetchedAt),
       rawModelName: evMod?.[0] ?? null,
       defaultGroupAvail: evMod?.[1] ?? null,
       protocols: evMod?.[2] ?? [],
@@ -1435,7 +1441,7 @@ export async function queryMarketFromSnapshot(
       verif_level: m.s.verifLevel,
       uptime_30d: m.s.uptime30d,
       median_ms: m.s.medianMs,
-      topup_price: resolveCorrectedTopupScale(m.s.topupPrice, evidenceStations.byDomain.get(m.s.domainLower)).effectiveTopupPrice,
+      topup_price: resolveCorrectedTopupScale(m.s.topupPrice, lookupEvidenceStation(evidenceStations, m.s.domainLower)).effectiveTopupPrice,
       has_free: m.s.hasFree ? 1 : 0,
       model_count: m.s.modelCount,
       brand_cluster: m.s.brandCluster,
@@ -1474,7 +1480,7 @@ export async function queryMarketFromSnapshot(
       pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier }) => {
         const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
-        const effTopup = resolveCorrectedTopupScale(r.s.topupPrice, evidenceStations.byDomain.get(r.s.domainLower)).effectiveTopupPrice;
+        const effTopup = resolveCorrectedTopupScale(r.s.topupPrice, lookupEvidenceStation(evidenceStations, r.s.domainLower)).effectiveTopupPrice;
         const truth = buildRowTruthExtras(curation, {
           inputCny: r.inputCny,
           outputCny: r.outputCny,
@@ -1486,7 +1492,7 @@ export async function queryMarketFromSnapshot(
         const maskedDomain = maskDomain(r.s.domain);
         const gov = resolveStationGovernanceMeta(r.s.domain, partnerMap);
         const verifReports = mapVerifTuplesToReports(
-          core.verifications?.[r.s.domain] ?? core.verifications?.[r.s.domainLower],
+          lookupDomainVerifications(core.verifications, r.s.domain),
           activeFlagship.slug,
           activeFlagship.canonical,
           3,
@@ -1519,7 +1525,7 @@ export async function queryMarketFromSnapshot(
           hasWebChat: r.s.hasWebChat,
           hasCaveatGroups: r.s.hasCaveatGroups,
           hasAnthropic: r.s.hasAnthropic,
-          topupPrice: resolveCorrectedTopupScale(r.s.topupPrice, evidenceStations.byDomain.get(r.s.domainLower)).effectiveTopupPrice,
+          topupPrice: effTopup,
           minTopupCny: curation.minTopupCny,
           trialBadge: curation.trialBadge,
           modelVerif: curation.modelVerif,
@@ -1670,7 +1676,7 @@ export async function queryMarketRowDetailFromSnapshot(
   ]);
   if (!mSnap) return null;
 
-  const evSt = evidenceStations.byDomain.get(st.domainLower) ?? null;
+  const evSt = lookupEvidenceStation(evidenceStations, st.domainLower);
   const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
@@ -1679,10 +1685,11 @@ export async function queryMarketRowDetailFromSnapshot(
     flagship.officialOutCny,
     flagship.officialCacheCny,
   );
+  const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(st.topupPrice, evSt);
   const detailRateGrade = evaluateRateEvidence({
     ev: evSt,
-    topupPrice: resolveCorrectedTopupScale(st.topupPrice, evSt).effectiveTopupPrice,
-    fetchedAt: evSt?.fetchedAt ?? (st.fetchedAt || null),
+    topupPrice: effectiveTopupPrice,
+    fetchedAt: pickFreshestTimestamp(st.fetchedAt, evSt?.fetchedAt),
   }).rateGrade;
   const laneOrder: Record<string, number> = { standard: 0, caveat: 1, welfare: 2 };
 
@@ -1691,23 +1698,32 @@ export async function queryMarketRowDetailFromSnapshot(
     .map((r) => {
       const lane = LANE_NAMES[r[3]] ?? "standard";
       const kind = KIND_NAMES[r[4]] ?? "token";
-      const mon = r[9];
+      const isFree = r[11] === 1;
+      const inCny = scaleOptCny(r[5], fxScale, 4);
+      const outCny = scaleOptCny(r[6], fxScale, 4);
+      const cacheCny = scaleOptCny(r[7], fxScale, 4);
+      const callCny = scaleOptCny(r[8], fxScale, 4);
+      let mon = scaleOptCny(r[9], fxScale, 2);
+      if (kind === "token" && !isFree && inCny != null && inCny > 0 && cacheCny == null) {
+        const recomputed = monthlyEstimateCny(inCny, outCny, null);
+        if (recomputed != null) mon = Math.round(recomputed * 100) / 100;
+      }
       const gDesc = findGroupDescInSummary(evSt?.groupSummary, r[1]);
       return {
         groupName: r[1],
         groupRatio: r[2] ?? 1,
         lane,
         kind,
-        inputCny: r[5],
-        outputCny: r[6],
-        cacheCny: r[7],
-        callCny: r[8],
+        inputCny: inCny,
+        outputCny: outCny,
+        cacheCny,
+        callCny,
         monthlyCny: mon,
         savingsPct:
           detailRateGrade === "L-D"
             ? null
             : clampPaidSavingsPct(calcSavingsVsOfficialPct(mon, detailOfficialMonthly), mon, planCny),
-        isFree: r[11] === 1,
+        isFree,
         isAnomaly: false,
         channelTags: extractChannelTagsFromText([r[1], gDesc, flagship.canonical].filter(Boolean).join(" ")),
       };
@@ -1766,7 +1782,7 @@ export async function queryMarketRowDetailFromSnapshot(
       domain: maskedDomain,
       siteToken,
       name: st.name,
-      topupPrice: st.topupPrice,
+      topupPrice: effectiveTopupPrice,
       topupNote: st.topupNote,
       offPct: st.offPct,
       hasAnthropic: st.hasAnthropic,
@@ -2022,7 +2038,7 @@ export async function queryLeaderboardFromSnapshot(
   });
 
   const enrichedLb = filtered.map((s) => {
-    const evSt = evidenceStations.byDomain.get(s.domainLower) ?? null;
+    const evSt = lookupEvidenceStation(evidenceStations, s.domainLower);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), s.domain);
     const channelTags = dossier?.channelTags ?? [];
     return { s, evSt, dossier, channelTags };
@@ -2055,7 +2071,7 @@ export async function queryLeaderboardFromSnapshot(
       const siteToken = await encodeSiteToken(r.domain, env);
       const masked = maskDomain(r.domain);
       const effectiveTopup = resolveCorrectedTopupScale(r.topupPrice, evSt).effectiveTopupPrice;
-      const rawVerifs = core.verifications?.[r.domain] ?? core.verifications?.[r.domainLower];
+      const rawVerifs = lookupDomainVerifications(core.verifications, r.domain);
       const passport = sanitizePassportForPublic(
         evaluateStationPassport({
           verifLevel: r.verifLevel,
@@ -2404,8 +2420,8 @@ export async function queryModelDetailFromSnapshot(
   });
 
   const enrichedList = list.map((item) => {
-    const evSt = evidenceStations.byDomain.get(item.s.domainLower) ?? null;
-    const evMod = evidenceModel.get(item.s.domainLower);
+    const evSt = lookupEvidenceStation(evidenceStations, item.s.domainLower);
+    const evMod = lookupEvidenceModel(evidenceModel, item.s.domainLower);
     const rowGroupDesc = findGroupDescInSummary(evSt?.groupSummary, item.group_name);
     const channelTags = resolveRowChannelTags({
       modelChannelMask: evMod?.[3] ?? 0,
@@ -2854,9 +2870,9 @@ export async function queryCompareFromSnapshot(
   return {
     ok: true as const,
     stations: selected.map((s) => {
-      const evSt = evidenceStations.byDomain.get(s.domainLower) ?? null;
+      const evSt = lookupEvidenceStation(evidenceStations, s.domainLower);
       const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), s.domain);
-      const rawVerifs = core.verifications?.[s.domain] ?? core.verifications?.[s.domainLower];
+      const rawVerifs = lookupDomainVerifications(core.verifications, s.domain);
       const passport = sanitizePassportForPublic(
         evaluateStationPassport({
           verifLevel: s.verifLevel,
@@ -2932,6 +2948,9 @@ export async function querySiteDetailFromSnapshot(
   const st = stations.byDomain.get(domain.toLowerCase());
   if (!st) return { ok: false, error: "station_not_found", domain: maskDomain(domain) };
 
+  const evSt = lookupEvidenceStation(evidenceStations, st.domainLower);
+  const { effectiveTopupPrice: siteEffectiveTopup, scale: siteFxScale } = resolveCorrectedTopupScale(st.topupPrice, evSt);
+
   const flagshipQuotes: Array<{
     modelSlug: string;
     canonical: string;
@@ -2955,8 +2974,9 @@ export async function querySiteDetailFromSnapshot(
     for (const r of mq.rows) {
       if (r[0] !== st.idx || r[3] !== 0) continue;
       if (r[4] === 1) {
-        if (r[8] != null && (fallbackCallCny == null || r[8] < fallbackCallCny)) {
-          fallbackCallCny = r[8];
+        const scaledCall = scaleOptCny(r[8], siteFxScale, 4);
+        if (scaledCall != null && (fallbackCallCny == null || scaledCall < fallbackCallCny)) {
+          fallbackCallCny = scaledCall;
           fallbackCallIsFree = r[11] === 1;
         }
         continue;
@@ -2969,10 +2989,10 @@ export async function querySiteDetailFromSnapshot(
         canonical: f.canonical,
         displayName: f.displayName,
         groupName: best[1],
-        inputCny: best[5],
-        outputCny: best[6],
-        cacheCny: best[7],
-        monthlyCny: best[9],
+        inputCny: scaleOptCny(best[5], siteFxScale, 4),
+        outputCny: scaleOptCny(best[6], siteFxScale, 4),
+        cacheCny: scaleOptCny(best[7], siteFxScale, 4),
+        monthlyCny: scaleOptCny(best[9], siteFxScale, 2),
         savingsPct: best[10],
       });
     }
@@ -2985,10 +3005,10 @@ export async function querySiteDetailFromSnapshot(
         canonical: "claude-sonnet-5-5",
         displayName: "Claude 旗舰",
         groupName: "default",
-        inputCny: st.claudeIn,
-        outputCny: st.claudeOut,
+        inputCny: scaleOptCny(st.claudeIn, siteFxScale, 4),
+        outputCny: scaleOptCny(st.claudeOut, siteFxScale, 4),
         cacheCny: null,
-        monthlyCny: st.claudeMon,
+        monthlyCny: scaleOptCny(st.claudeMon, siteFxScale, 2),
         savingsPct: null,
       });
     }
@@ -2998,10 +3018,10 @@ export async function querySiteDetailFromSnapshot(
         canonical: "gpt-6-astra",
         displayName: "GPT 旗舰",
         groupName: "default",
-        inputCny: st.gptIn,
-        outputCny: st.gptOut,
+        inputCny: scaleOptCny(st.gptIn, siteFxScale, 4),
+        outputCny: scaleOptCny(st.gptOut, siteFxScale, 4),
         cacheCny: null,
-        monthlyCny: st.gptMon,
+        monthlyCny: scaleOptCny(st.gptMon, siteFxScale, 2),
         savingsPct: null,
       });
     }
@@ -3011,16 +3031,16 @@ export async function querySiteDetailFromSnapshot(
         canonical: "deepseek-v4.1-flash",
         displayName: "DeepSeek 旗舰",
         groupName: "default",
-        inputCny: st.dsIn,
-        outputCny: st.dsOut,
+        inputCny: scaleOptCny(st.dsIn, siteFxScale, 4),
+        outputCny: scaleOptCny(st.dsOut, siteFxScale, 4),
         cacheCny: null,
-        monthlyCny: st.dsMon,
+        monthlyCny: scaleOptCny(st.dsMon, siteFxScale, 2),
         savingsPct: null,
       });
     }
   }
 
-  const rawVerifTuples = core.verifications?.[st.domain] ?? core.verifications?.[st.domainLower] ?? [];
+  const rawVerifTuples = lookupDomainVerifications(core.verifications, st.domain);
   const verifs = rawVerifTuples.map((v) => ({
     tier: v[0],
     verdict: v[1],
@@ -3044,7 +3064,6 @@ export async function querySiteDetailFromSnapshot(
     callIsFree: fallbackCallIsFree,
   });
   const primaryModelSlug = flagshipQuotes[0]?.modelSlug ?? null;
-  const evSt = evidenceStations.byDomain.get(st.domainLower) ?? null;
   const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
   const stationChannelTags = dossier?.channelTags ?? [];
   const passport = sanitizePassportForPublic(
@@ -3057,9 +3076,9 @@ export async function querySiteDetailFromSnapshot(
       medianMs: st.medianMs,
       hbStrip: st.hbStrip,
       hasFree: st.hasFree,
-      topupPrice: st.topupPrice,
+      topupPrice: siteEffectiveTopup,
       verifCacheRate: st.verifCacheRate,
-      fetchedAt: st.fetchedAt,
+      fetchedAt: pickFreshestTimestamp(st.fetchedAt, evSt?.fetchedAt),
       evidenceStation: evSt,
     }),
   );
@@ -3097,8 +3116,11 @@ export async function querySiteDetailFromSnapshot(
       stabilityScore: st.stabilityScore,
       offPct: st.offPct,
       cheaperPct: st.cheaperPct,
-      topupPrice: st.topupPrice,
-      topupNote: st.topupNote,
+      topupPrice: siteEffectiveTopup,
+      topupNote:
+        siteFxScale !== 1 && siteEffectiveTopup != null
+          ? `按美元实汇结算（¥${siteEffectiveTopup} = $1 额度）`
+          : st.topupNote,
       verifLevel: st.verifLevel,
       verifTps: st.verifTps,
       verifTtftMs: st.verifTtftMs,
@@ -3198,7 +3220,8 @@ export async function querySiteQuotesFromSnapshot(
   ]);
   if (!core || !stations) return null;
   const st = stations.byDomain.get(domain.toLowerCase());
-  const evSt = st ? evidenceStations.byDomain.get(st.domainLower) ?? null : null;
+  const evSt = st ? lookupEvidenceStation(evidenceStations, st.domainLower) : null;
+  const { scale: qFxScale } = resolveCorrectedTopupScale(st?.topupPrice ?? null, evSt);
   const rows: Array<Record<string, unknown>> = [];
   if (st) {
     for (const f of core.flagships) {
@@ -3216,11 +3239,11 @@ export async function querySiteQuotesFromSnapshot(
           group_name: r[1],
           group_ratio: r[2],
           kind: KIND_NAMES[r[4]] ?? "token",
-          input_cny: r[5],
-          output_cny: r[6],
-          cache_cny: r[7],
-          call_cny: r[8],
-          monthly_cny: r[9],
+          input_cny: scaleOptCny(r[5], qFxScale, 4),
+          output_cny: scaleOptCny(r[6], qFxScale, 4),
+          cache_cny: scaleOptCny(r[7], qFxScale, 4),
+          call_cny: scaleOptCny(r[8], qFxScale, 4),
+          monthly_cny: scaleOptCny(r[9], qFxScale, 2),
           savings_pct: r[10],
           is_free: r[11],
           is_anomaly: 0,

@@ -1529,16 +1529,34 @@ def main() -> None:
         elif support_grade == "NONE":
             stats["support_none"] += 1
 
+        def _norm_utc_iso(raw_ts: Any) -> str | None:
+            s = str(raw_ts or "").strip()
+            if len(s) < 10:
+                return None
+            if "T" not in s and " " in s:
+                s = s.replace(" ", "T", 1)
+            if len(s) >= 19 and not re.search(r"(?:[zZ]|[+-]\d{2}:?\d{2})$", s):
+                s = s + "Z"
+            return s
+
         status_page_url = str(sp.get("url"))[:120] if isinstance(sp, dict) and sp.get("url") else None
-        fetched_at = raw_fetched_at.get(dom) or (str(sm.get("fetched_at") or "")[:19] or None)
+        fetch_ts = [
+            ts
+            for ts in (
+                _norm_utc_iso(raw_fetched_at.get(dom)),
+                _norm_utc_iso(sm.get("fetched_at")),
+            )
+            if ts
+        ]
+        fetched_at = max(fetch_ts) if fetch_ts else None
         obs_ts = [
             ts
             for ts in (
-                str(enr.get("enriched_at") or "")[:19],
-                str(cts.get("last_seen") or "")[:19],
-                str(fetched_at or "")[:19],
+                _norm_utc_iso(enr.get("enriched_at")),
+                _norm_utc_iso(cts.get("last_seen")),
+                fetched_at,
             )
-            if len(ts) >= 10
+            if ts
         ]
         enriched_at = max(obs_ts) if obs_ts else None
 

@@ -11,6 +11,32 @@ interface PriceShieldBannerProps {
   contextLabel?: string;
 }
 
+function resolveShieldCounts(priceShield?: PriceShieldMeta | null) {
+  const shielded = Math.max(0, priceShield?.shieldedCount ?? 0);
+  const lowWatch = Math.max(0, priceShield?.lowPriceWatchCount ?? 0);
+  return { shielded, lowWatch, hasAny: shielded > 0 || lowWatch > 0 };
+}
+
+function buildShieldHeadline(shielded: number, lowWatch: number): string {
+  if (shielded > 0 && lowWatch > 0) {
+    return `${shielded.toLocaleString()} 家安全/风控黑名单已折叠 · ${lowWatch.toLocaleString()} 家低价观察（仍在主列表）`;
+  }
+  if (shielded > 0) {
+    return `${shielded.toLocaleString()} 家安全/风控黑名单已折叠`;
+  }
+  return `${lowWatch.toLocaleString()} 家低价观察（仍在主列表）`;
+}
+
+function buildShieldDescription(shielded: number, lowWatch: number): string {
+  if (shielded > 0 && lowWatch > 0) {
+    return `已折叠的 ${shielded.toLocaleString()} 家站点命中安全/风控黑名单，不进入默认主列表；另有 ${lowWatch.toLocaleString()} 家低价观察站点仍保留在主列表中供透明比价，仅标注提醒核实汇率与稳定性。`;
+  }
+  if (shielded > 0) {
+    return `这 ${shielded.toLocaleString()} 家站点因命中安全/风控黑名单（如跑路、恶意劫持或确认违规）从默认主列表折叠，并非因低价被隐藏。`;
+  }
+  return `这 ${lowWatch.toLocaleString()} 家站点报价显著低于同模型市场中位数，仍在主列表中完整展示，仅作低价观察提示，建议核实充值汇率与稳定性。`;
+}
+
 export function LowRiskWatchTrigger({
   priceShield,
   open,
@@ -20,15 +46,22 @@ export function LowRiskWatchTrigger({
   open: boolean;
   onToggle: () => void;
 }) {
-  if (!priceShield || !priceShield.enabled || !priceShield.showShieldedCount || priceShield.shieldedCount <= 0) {
+  const { shielded, lowWatch, hasAny } = resolveShieldCounts(priceShield);
+  if (!priceShield || !priceShield.enabled || !priceShield.showShieldedCount || !hasAny) {
     return null;
   }
+  const label =
+    shielded > 0 && lowWatch > 0
+      ? `${shielded.toLocaleString()} 黑名单折叠 · ${lowWatch.toLocaleString()} 低价观察`
+      : shielded > 0
+        ? `${shielded.toLocaleString()} 黑名单已折叠`
+        : `${lowWatch.toLocaleString()} 低价观察`;
   return (
     <button
       type="button"
       aria-expanded={open}
       onClick={onToggle}
-      title="展开已折叠风险站点说明（仅明确命中风险/风控黑名单的渠道会从默认主列表折叠）"
+      title={buildShieldHeadline(shielded, lowWatch)}
       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
         open
           ? "border-amber-500 bg-amber-600 text-white shadow-2xs"
@@ -36,7 +69,7 @@ export function LowRiskWatchTrigger({
       }`}
     >
       <ShieldAlert className="h-3 w-3 shrink-0" />
-      <span>{priceShield.shieldedCount.toLocaleString()} 风险已折叠</span>
+      <span>{label}</span>
       <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
     </button>
   );
@@ -51,7 +84,8 @@ export function LowRiskWatchPanel({
   maskedPreviewRows?: MaskedPreviewRow[];
   onClose?: () => void;
 }) {
-  if (!priceShield || !priceShield.enabled || !priceShield.showShieldedCount || priceShield.shieldedCount <= 0) {
+  const { shielded, lowWatch, hasAny } = resolveShieldCounts(priceShield);
+  if (!priceShield || !priceShield.enabled || !priceShield.showShieldedCount || !hasAny) {
     return null;
   }
   const watchRows = maskedPreviewRows ?? [];
@@ -60,9 +94,7 @@ export function LowRiskWatchPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-[11.5px]">
         <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            风险隔离观察区：{priceShield.shieldedCount.toLocaleString()} 家站点命中安全/风控黑名单，已从默认主列表折叠（低价观察站点仍在主列表保留展示）
-          </span>
+          <span>{buildShieldHeadline(shielded, lowWatch)}</span>
         </span>
         <div className="flex items-center gap-3">
           <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
@@ -82,7 +114,7 @@ export function LowRiskWatchPanel({
 
       <div className="border-t border-amber-200/70 dark:border-amber-900/50">
         <p className="px-3.5 py-1.5 text-[11.5px] leading-relaxed text-amber-900/85 dark:text-amber-100/85">
-          以下通道报价显著低于同模型市场中位数，存在跑路、掺假或汇率口径异常风险，仅作透明观察提示，不代表已被判定违规。
+          {buildShieldDescription(shielded, lowWatch)}
         </p>
         {watchRows.length > 0 ? (
           <div className="divide-y divide-amber-200/50 dark:divide-amber-900/40">
@@ -167,13 +199,13 @@ export function PriceShieldBanner({
   if (!priceShield || !priceShield.enabled) return null;
 
   const bc = priceShield.businessContact;
-  const watchCount = priceShield.shieldedCount;
-  const showWatch = priceShield.showShieldedCount && watchCount > 0;
+  const { shielded, lowWatch, hasAny } = resolveShieldCounts(priceShield);
+  const showWatch = priceShield.showShieldedCount && hasAny;
   const watchRows = maskedPreviewRows ?? [];
 
   return (
     <div className="space-y-2.5">
-      {/* 低价风险观察区：对所有人可见、可展开；不因付费而显示或隐藏 */}
+      {/* 安全黑名单折叠与低价观察分离区：对所有人可见、可展开；不因付费而显示或隐藏 */}
       {showWatch && (
         <div className="overflow-hidden rounded-xl border border-amber-200/80 bg-amber-50/40 dark:border-amber-900/50 dark:bg-amber-950/15">
           <button
@@ -184,7 +216,7 @@ export function PriceShieldBanner({
           >
             <span className="inline-flex items-center gap-1.5">
               <ShieldAlert className="h-3.5 w-3.5" />
-              风险隔离观察区：{watchCount.toLocaleString()} 家站点命中安全/风控黑名单，已从主列表折叠
+              {buildShieldHeadline(shielded, lowWatch)}
             </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-normal opacity-80">
               {watchOpen ? "收起" : "点击展开"}
@@ -195,7 +227,7 @@ export function PriceShieldBanner({
           {watchOpen && (
             <div className="border-t border-amber-200/70 dark:border-amber-900/50">
               <p className="px-3.5 py-2 text-[11.5px] leading-relaxed text-amber-900/90 dark:text-amber-100/90">
-                这些站点的报价显著低于同模型市场中位数，存在跑路、掺假或汇率口径异常的风险，仅作观察提示，不代表已被判定违规。判定规则与审计记录公开可查：
+                {buildShieldDescription(shielded, lowWatch)} 判定规则与审计记录公开可查：
                 <Link href="/governance" className="ml-1 font-semibold text-blue-700 hover:underline dark:text-blue-300">
                   治理与透明度 →
                 </Link>

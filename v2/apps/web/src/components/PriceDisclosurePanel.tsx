@@ -4,7 +4,6 @@ import { Link } from "wouter";
 import {
   AlertTriangle,
   ArrowUpRight,
-  Calculator,
   ExternalLink,
   GitBranch,
   Layers,
@@ -20,8 +19,6 @@ import {
   fmtDiscountZh,
   fmtMoney,
   fmtSecZh,
-  fmtTenBudget,
-  monthlyEstimateCny,
   savingsPct,
   type SevenGatePassport,
 } from "@relay/shared";
@@ -116,8 +113,6 @@ export function PriceDisclosurePanel({
   truth,
   onClose,
 }: Props) {
-  const [rounds, setRounds] = useState(50);
-  const [cacheHit, setCacheHit] = useState(50);
   const [selectedQuoteKey, setSelectedQuoteKey] = useState<string | null>(null);
   const targetId = siteToken || domain;
   const detailHref = siteToken
@@ -169,49 +164,6 @@ export function PriceDisclosurePanel({
   const isSelectedPerCall =
     selectedQuote != null &&
     (selectedQuote.kind === "call" || (selectedQuote.callCny != null && selectedQuote.inputCny == null));
-
-  const stationCacheMissing = selectedQuote != null && selectedQuote.cacheCny == null;
-  // A station that does not publish a cache price is priced as 0% cache hit, never with a guessed discount.
-  const stationCacheHit = stationCacheMissing ? 0 : cacheHit;
-
-  const customMonthlyCny = useMemo(() => {
-    if (!selectedQuote || isRateGuarded) return null;
-    if (isSelectedPerCall) {
-      if (selectedQuote.callCny == null) return null;
-      return selectedQuote.callCny * rounds * 30;
-    }
-    return monthlyEstimateCny(
-      selectedQuote.inputCny,
-      selectedQuote.outputCny,
-      selectedQuote.cacheCny,
-      rounds,
-      stationCacheHit,
-    );
-  }, [selectedQuote, isSelectedPerCall, rounds, stationCacheHit, isRateGuarded]);
-
-  const officialCustomMonthlyCny = useMemo(() => {
-    if (!data?.official || isSelectedPerCall) return null;
-    if (data.official.inCny == null) return null;
-    return monthlyEstimateCny(
-      data.official.inCny,
-      data.official.outCny,
-      data.official.cacheCny,
-      rounds,
-      data.official.cacheCny == null ? 0 : cacheHit,
-    );
-  }, [data?.official, isSelectedPerCall, rounds, cacheHit]);
-
-  const customTenText = useMemo(() => {
-    if (customMonthlyCny == null) return "";
-    if (customMonthlyCny === 0) return "0元免费";
-    if (isSelectedPerCall && selectedQuote?.callCny && selectedQuote.callCny > 0) {
-      const calls = Math.floor(10 / selectedQuote.callCny);
-      const days = Math.max(1, Math.round(calls / Math.max(1, rounds)));
-      return `¥10≈${calls.toLocaleString()}次(${days}天)`;
-    }
-    const raw = fmtTenBudget(customMonthlyCny);
-    return raw ? raw.replace("¥10约用", "¥10≈") : "";
-  }, [customMonthlyCny, isSelectedPerCall, selectedQuote, rounds]);
 
   const priceTrend = useMemo(() => {
     const hist = data?.priceHistory ?? [];
@@ -365,16 +317,14 @@ export function PriceDisclosurePanel({
           <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <span>
             <strong>汇率未核实（L-D 拦截）：</strong>
-            {rateGuardReason} — 已屏蔽按未核实系数折算的人民币单价与月估试算，请开窗或进充值页核对真实付款币种。
+            {rateGuardReason} — 已屏蔽按未核实系数折算的人民币单价与用量估算，请开窗或进充值页核对真实付款币种。
             {truthRangeText && <span className="ml-1 font-normal">{truthRangeText}</span>}
           </span>
         </div>
       )}
 
-      {/* High-Density 12-Col Row: Left 7 cols Cost Breakdown + Group Switcher | Right 5 cols Inline Estimator */}
-      <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-slate-800/80">
-        {/* Left 7 Cols: Cost Breakdown + Formula + Inline Group Switcher */}
-        <div className="p-2.5 lg:col-span-7 space-y-2">
+      {/* Full-Width Cost Breakdown + Formula + Inline Group Switcher (no monthly estimator) */}
+      <div className="p-2.5 space-y-2">
           {selectedQuote ? (
             <>
               {/* 4 Compact KPI Cells */}
@@ -522,9 +472,9 @@ export function PriceDisclosurePanel({
                   ? "未核实"
                   : perCall
                     ? `${fmtMoney(q.callCny)}/次`
-                    : q.isFree || q.monthlyCny === 0
+                    : q.isFree || (q.inputCny === 0 && (q.outputCny == null || q.outputCny === 0))
                       ? "免费"
-                      : `${fmtMoney(q.monthlyCny)}/月`;
+                      : `入${fmtMoney(q.inputCny)}/出${fmtMoney(q.outputCny)}`;
 
                 return (
                   <button
@@ -543,12 +493,12 @@ export function PriceDisclosurePanel({
                       {laneInfo.label}
                     </span>
                     <span className="font-mono text-[10px] text-slate-500">×{fmtRatio(q.groupRatio)}</span>
-                    <span className={`font-semibold ${isRateGuarded ? "text-amber-700 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>
+                    <span className={`font-semibold ${isRateGuarded ? "text-amber-700 dark:text-amber-400" : "text-slate-900 dark:text-white"}`}>
                       {priceTxt}
                     </span>
-                    {!perCall && !isRateGuarded && (
+                    {!perCall && !isRateGuarded && q.cacheCny != null && (
                       <span className="hidden sm:inline text-[10px] text-slate-400">
-                        入{fmtMoney(q.inputCny)}/出{fmtMoney(q.outputCny)}
+                        缓{fmtMoney(q.cacheCny)}
                       </span>
                     )}
                   </button>
@@ -556,116 +506,6 @@ export function PriceDisclosurePanel({
               })}
             </div>
           )}
-        </div>
-
-        {/* Right 5 Cols: Ultra-Compact Inline Monthly Estimator */}
-        <div className="flex flex-col justify-between p-2.5 lg:col-span-5 tnum">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1 text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-              <Calculator className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-              <span>用量算月费 · 对比官网 API</span>
-              <div className="ml-1 inline-flex items-center gap-0.5 text-[10px]">
-                {([
-                  [20, "轻"],
-                  [50, "日"],
-                  [150, "重"],
-                ] as const).map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setRounds(val)}
-                    title={`${lbl}度（${val}轮/天）`}
-                    className={`rounded px-1.5 py-0.2 font-semibold transition-colors ${
-                      rounds === val
-                        ? "bg-blue-600 text-white"
-                        : "bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-slate-800 dark:text-slate-400"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-baseline gap-1.5">
-              <span className={`text-[15px] font-bold ${isRateGuarded ? "text-amber-700 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>
-                {isRateGuarded ? "— 未核实" : customMonthlyCny != null ? `${fmtMoney(customMonthlyCny)}/月` : "—"}
-              </span>
-              {!isRateGuarded && customTenText && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                  {customTenText}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-2 space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px]">
-              <label htmlFor={`rounds-${targetId}`} className="w-[54px] shrink-0 text-slate-500 dark:text-slate-400">
-                {isSelectedPerCall ? "每天次数" : "每天轮数"}
-              </label>
-              <input
-                id={`rounds-${targetId}`}
-                type="range"
-                min={10}
-                max={300}
-                step={5}
-                value={rounds}
-                disabled={isRateGuarded}
-                onChange={(e) => setRounds(Number(e.target.value))}
-                className="h-1.5 flex-1 cursor-pointer appearance-none rounded-lg bg-slate-200 accent-blue-600 disabled:opacity-40 dark:bg-slate-700"
-              />
-              <span className="w-[54px] shrink-0 text-right font-semibold text-blue-600 dark:text-blue-400">
-                {rounds} {isSelectedPerCall ? "次/天" : "轮/天"}
-              </span>
-            </div>
-
-            {!isSelectedPerCall && (
-              <div className="flex items-center gap-2 text-[11px]">
-                <label htmlFor={`cache-${targetId}`} className="w-[54px] shrink-0 text-slate-500 dark:text-slate-400">
-                  缓存命中
-                </label>
-                <input
-                  id={`cache-${targetId}`}
-                  type="range"
-                  min={0}
-                  max={90}
-                  step={5}
-                  value={stationCacheMissing ? 0 : cacheHit}
-                  disabled={isRateGuarded || stationCacheMissing}
-                  title={stationCacheMissing ? "该站未公开缓存价，按未命中计算" : undefined}
-                  onChange={(e) => setCacheHit(Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-lg bg-slate-200 accent-blue-600 disabled:opacity-40 dark:bg-slate-700"
-                />
-                <span className="w-[54px] shrink-0 text-right font-semibold text-blue-600 dark:text-blue-400">
-                  {stationCacheMissing ? "未公开" : `${cacheHit}%`}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-400">
-            {isRateGuarded ? (
-              <span className="text-amber-700 dark:text-amber-400">
-                需确认实充比例后方可试算月费（同用量官网 API 约 {officialCustomMonthlyCny != null ? fmtMoney(officialCustomMonthlyCny) : "—"}/月）
-              </span>
-            ) : officialCustomMonthlyCny != null && customMonthlyCny != null && officialCustomMonthlyCny > 0 ? (
-              <span>
-                同用量官网 API 约 {fmtMoney(officialCustomMonthlyCny)}/月
-                {customMonthlyCny < officialCustomMonthlyCny
-                  ? `（省 ${fmtMoney(officialCustomMonthlyCny - customMonthlyCny)}）`
-                  : customMonthlyCny > officialCustomMonthlyCny
-                    ? `（高 ${fmtMoney(customMonthlyCny - officialCustomMonthlyCny)}）`
-                    : ""}
-              </span>
-            ) : (
-              <span>按选定分组与实付折算估算</span>
-            )}
-            {!isRateGuarded && !isSelectedPerCall && stationCacheMissing && (
-              <span>该站未公开缓存价，按未命中计算</span>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* Ultra-Compact Mirrors Strip (only when >1 mirror domains) */}
@@ -706,11 +546,6 @@ export function PriceDisclosurePanel({
                 <span className="text-[10px] text-slate-400">
                   {m.uptime30d != null ? `${Math.round(m.uptime30d)}%` : "—"}·{secTxt || "—"}
                 </span>
-                {m.monthlyCny != null && !isRateGuarded && (
-                  <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                    {fmtMoney(m.monthlyCny)}
-                  </span>
-                )}
                 <button
                   type="button"
                   onClick={() => appStore.openMiniBrowser(mId, m.name || m.domain)}

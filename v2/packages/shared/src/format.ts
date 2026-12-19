@@ -61,11 +61,72 @@ export function stationMonogram(name: string, domain: string): string {
   return (domain?.[0] || "R").toUpperCase();
 }
 
-export function formatRelativeTime(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  const diffMin = Math.max(0, Math.round((Date.now() - t) / 60000));
+/**
+ * Parses an ISO-8601 or SQLite UTC timestamp string into UTC epoch milliseconds.
+ * Naive timestamps without an explicit timezone offset (e.g. `2026-12-18T18:06:01` or
+ * `2026-12-18 18:06:01`) are normalized as UTC (`Z`) so browser local timezones never shift age by +8h.
+ */
+export function parseIsoUtcMs(iso: string | null | undefined): number | null {
+  if (!iso || typeof iso !== "string") return null;
+  const trimmed = iso.trim();
+  if (!trimmed) return null;
+  let normalized = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
+  if (!/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(normalized)) {
+    normalized += "Z";
+  }
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export type TimestampFreshnessState = "fresh" | "stale" | "expired" | "future" | "missing";
+
+export interface TimestampFreshness {
+  state: TimestampFreshnessState;
+  timestampMs: number | null;
+  ageMs: number | null;
+  ageHours: number | null;
+}
+
+export const DEFAULT_FUTURE_GRACE_MS = 5 * 60_000;
+
+export function classifyTimestampFreshness(
+  iso: string | null | undefined,
+  opts?: {
+    staleAfterHours?: number;
+    expiredAfterHours?: number;
+    futureGraceMs?: number;
+    nowMs?: number;
+  },
+): TimestampFreshness {
+  const ts = parseIsoUtcMs(iso);
+  if (ts == null) {
+    return { state: "missing", timestampMs: null, ageMs: null, ageHours: null };
+  }
+  const nowMs = opts?.nowMs ?? Date.now();
+  const futureGraceMs = opts?.futureGraceMs ?? DEFAULT_FUTURE_GRACE_MS;
+  const ageMs = nowMs - ts;
+  if (ageMs < -futureGraceMs) {
+    return { state: "future", timestampMs: ts, ageMs, ageHours: ageMs / 3_600_000 };
+  }
+  const safeAgeMs = Math.max(0, ageMs);
+  const ageHours = safeAgeMs / 3_600_000;
+  const expiredAfterHours = opts?.expiredAfterHours ?? 48;
+  const staleAfterHours = opts?.staleAfterHours ?? 12;
+  if (ageHours > expiredAfterHours) {
+    return { state: "expired", timestampMs: ts, ageMs: safeAgeMs, ageHours };
+  }
+  if (ageHours > staleAfterHours) {
+    return { state: "stale", timestampMs: ts, ageMs: safeAgeMs, ageHours };
+  }
+  return { state: "fresh", timestampMs: ts, ageMs: safeAgeMs, ageHours };
+}
+
+export function formatRelativeTime(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  const ts = parseIsoUtcMs(iso);
+  if (ts == null) return "";
+  const diffMs = nowMs - ts;
+  if (diffMs < -DEFAULT_FUTURE_GRACE_MS) return "时间戳异常";
+  const diffMin = Math.max(0, Math.round(diffMs / 60000));
   if (diffMin < 2) return "刚刚更新";
   if (diffMin < 60) return `${diffMin} 分钟前`;
   const h = Math.round(diffMin / 60);
