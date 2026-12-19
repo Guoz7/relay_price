@@ -8,7 +8,7 @@ type ProofMethod = (typeof PROOF_METHODS)[number];
 
 const USAGE_TIERS = new Set(["lt_1m", "1m_50m", "50m_500m", "gt_500m"]);
 const NOTICE_KINDS = new Set(["promo", "free", "charity", "maintenance"]);
-const SUBMIT_KINDS = new Set(["收录", "供Key实测认证", "纠错", "实测申请", "广告位合作", "下架"]);
+const SUBMIT_KINDS = new Set(["收录", "供Key实测认证", "纠错", "实测申请", "广告位合作", "认证与合作", "下架"]);
 
 const MAX_ACTIVE_NOTICES = 2;
 const MAX_NOTICE_DAYS = 30;

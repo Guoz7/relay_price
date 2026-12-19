@@ -193,6 +193,31 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
     expect(changesXml.headers.get("location")).toBe("/changes");
   });
 
+  it("accepts the certification/cooperation kind used by the advertise form and persists its receipt", async () => {
+    const source = readFileSync(new URL("../../../web/src/pages/AdvertisePage.tsx", import.meta.url), "utf8");
+    const kind = source.match(/kind:\s*"([^"\n]+)"/)?.[1];
+    expect(kind).toBe("认证与合作");
+    const env = makeEnv();
+    const response = await app.fetch(new Request(`${ORIGIN}/api/v1/submit`, {
+      method: "POST",
+      headers: { "User-Agent": BROWSER_UA, "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, domain: "cooperation.example", contact: "local-test@example.com", note: "Local contract check" }),
+    }), env);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { ok: boolean; ticketId: string; storedInKv: boolean };
+    expect(body.ok).toBe(true);
+    expect(body.storedInKv).toBe(true);
+    const record = await env.AUTH_KV!.get(`submit:${body.ticketId}`, "json");
+    expect(record).toMatchObject({ kind, domain: "cooperation.example", status: "queued" });
+
+    const rejected = await app.fetch(new Request(`${ORIGIN}/api/v1/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "unsupported-kind", domain: "cooperation.example" }),
+    }), env);
+    expect(rejected.status).toBe(400);
+  });
+
   it("robots.txt keeps `Disallow: /api/` and never emits a bare `Disallow: /api` line", async () => {
     const res = await get("/robots.txt");
     expect(res.status).toBe(200);
