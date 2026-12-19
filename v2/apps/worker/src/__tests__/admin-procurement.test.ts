@@ -765,4 +765,146 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     expect(obs?.publicTelemetry?.perfByModel[0]?.model).toBe("deepseek-v4.1-flash");
     expect(JSON.stringify(obs)).not.toContain("secret-relay.example");
   });
+
+  it("syncs text official baselines from models.json and computes 80/20 weighted discountPct instead of stale catalog placeholders", async () => {
+    const { kv } = createMemoryKv();
+    const assets = createMockAssets({
+      "models.json": {
+        schema: 1,
+        rows: [["glm-5.4", "glm-5.4", "glm-5.4", "glm", 0, 7.9717, 27.901, 1.9929, 804, 25.92, 1.04, "api.s3.ink", "api.s3.ink"]],
+      },
+      "procurement-catalog.json": {
+        schema: 1,
+        generatedAt: "2026-12-16T13:51:48Z",
+        projects: [
+          {
+            meta: {
+              id: "glm-5.4",
+              modelSlug: "glm-5.4",
+              title: "智谱 GLM-5.4",
+              category: "text",
+              runId: "proc-glm54",
+              unitLabel: "元/M token",
+              officialCallCny: null,
+              officialInputCny: 2.5,
+              officialOutputCny: 10,
+              maxCallCny: null,
+              maxInputCny: 1.2,
+              maxOutputCny: 5,
+              monthlyVolume: 240,
+              agentiedStatus: "",
+              retailPriceNote: "",
+              notes: "",
+              activeStationsCount: 804,
+              traps: [],
+              updatedAt: "2026-12-16T13:51:48Z",
+            },
+            rows: [
+              {
+                domain: "4sapi.org",
+                rank: 1,
+                score: 75,
+                tier: "Stage 2.5 已登核实",
+                kind: "token",
+                group: "glm",
+                rawModel: "glm-5.4",
+                callCny: null,
+                inCny: 6.4,
+                outCny: 22.4,
+                cacheCny: 1.6,
+                rateGrade: "L-D",
+                walletRate: 1,
+                loggedIn: true,
+                modelMissingPostLogin: false,
+                testKeyReady: false,
+                testKeyGroup: "",
+                shotsCaptured: 0,
+                verifiedNote: "",
+                uptime30d: 100,
+                medianMs: 989,
+                domainAgeDays: 244,
+                modelCount: 168,
+                trafficRank: null,
+                clusterId: "independent",
+                onboardingGate: "AUTO",
+                minTopupCny: null,
+                payMethods: "支付宝",
+                contact: "",
+                notice: "",
+              },
+              {
+                domain: "origin.crazyrouter.com",
+                rank: 2,
+                score: 76,
+                tier: "选站全库同源",
+                kind: "token",
+                group: "default",
+                rawModel: "glm-5.4",
+                callCny: null,
+                inCny: 8.4,
+                outCny: 29.26,
+                cacheCny: 2.1,
+                rateGrade: "L-D",
+                walletRate: 7,
+                loggedIn: false,
+                modelMissingPostLogin: false,
+                testKeyReady: false,
+                testKeyGroup: "",
+                shotsCaptured: 0,
+                verifiedNote: "",
+                uptime30d: 100,
+                medianMs: 2144,
+                domainAgeDays: 373,
+                modelCount: 182,
+                trafficRank: null,
+                clusterId: "independent",
+                onboardingGate: "AUTO",
+                minTopupCny: null,
+                payMethods: "支付宝",
+                contact: "",
+                notice: "",
+              },
+            ],
+          },
+        ],
+      },
+      "stations.json": { schema: 1, rows: [] },
+    });
+
+    const env = {
+      DB: createMockDb(),
+      AUTH_KV: kv,
+      ASSETS: assets,
+      ADMIN_SECRET,
+      SITE_NAME: "RelayPrice",
+      SITE_ORIGIN: "https://relay.example",
+      USD_CNY_RATE: "7.3",
+      OFFICIAL_PLAN_CNY: "145",
+    } as unknown as Env;
+
+    const res = await app.fetch(
+      new Request("https://relay.example/api/v1/admin/procurement?project=glm-5.4", {
+        headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      activeProject: { officialInputCny: number | null; officialOutputCny: number | null };
+      rows: Array<{ domain: string; discountPct: number | null }>;
+    };
+    expect(body.activeProject.officialInputCny).toBe(7.9717);
+    expect(body.activeProject.officialOutputCny).toBe(27.901);
+
+    const row4s = body.rows.find((r) => r.domain === "4sapi.org");
+    const rowCrazy = body.rows.find((r) => r.domain === "origin.crazyrouter.com");
+    expect(row4s?.discountPct).toBe(19.7);
+    expect(rowCrazy?.discountPct).toBe(-5.1);
+
+    // Also confirm ttjj4581275 is granted admin privilege
+    const { isAdminUsername } = await import("../lib/rate-overrides.js");
+    expect(isAdminUsername("ttjj4581275")).toBe(true);
+    expect(isAdminUsername("TTJJ4581275")).toBe(true);
+  });
 });

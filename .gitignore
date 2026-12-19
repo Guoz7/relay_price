@@ -38,5 +38,15 @@ v2/apps/*/.dev.vars
 v2/data/*.sqlite
 v2/data/*.sql
 
-# Enterprise procurement private run outputs
+# Enterprise procurement private run outputs (never commit to public repo)
 procurement-runs/
+
+# Local SQLite databases & operator vault automation scripts
+data/*.db
+tools/relay_vault/
+tools/batch_gmail_onboard.py
+tools/mcp_stage25_onboard.py
+tools/procurement_live_bridge.py
+v2/apps/extension/_metadata/
+v2/apps/web/public/downloads/relayprice-companion-ext/
+

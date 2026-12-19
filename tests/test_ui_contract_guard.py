@@ -240,6 +240,26 @@ class ArchitectureContractGuardTests(unittest.TestCase):
         self.assertEqual(UC.fmt_ten_budget(5.0), "¥10约用2.0个月")
         self.assertEqual(UC.fmt_sec_zh(1588), "1.6秒")
 
+    def test_extract_l0_ticks_ignores_history_none_rows(self):
+        pts = [
+            ["2026-12-08T00:00Z", 1, 630, 35.0, []],
+            ["2026-12-08T12:00Z", 1, 430, 36.0, []],
+            ["2026-12-09T18:00Z", 1, 530, 37.5, []],
+            *[[f"2026-12-12T{h:02d}:00Z", None, None, 28.0, []] for h in range(12)],
+        ]
+        led = {"s": {"station.test": pts}, "market": []}
+        ticks, med_ms = B._extract_l0_ticks({}, "station.test", led)
+        self.assertEqual(len(ticks), 3)
+        self.assertEqual([t[0] for t in ticks], [1, 1, 1])
+        self.assertEqual(med_ms, 530)
+        self.assertEqual(B._compact_hb([], ticks, 100.0), ".........lll")
+
+        # Pure history-only ledger rows (no liveness check) must fall back to uptime %, never "eeee..."
+        led_none = {"s": {"histonly.test": [["2026-12-12T20:00Z", None, None, 10.0, []]]}, "market": []}
+        ticks_none, _ = B._extract_l0_ticks({}, "histonly.test", led_none)
+        self.assertEqual(ticks_none, [])
+        self.assertEqual(B._compact_hb([], ticks_none, 100.0), "llllllllllll")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ export const KV_RATE_OVERRIDES_KEY = "rate:overrides:v1";
 export const KV_RATE_VOTES_PREFIX = "rate:votes:v1:";
 const KV_USER_PREFIX = "u:";
 
-const DEFAULT_ADMIN_USERNAMES = new Set(["admin@agentied.work"]);
+const DEFAULT_ADMIN_USERNAMES = new Set(["admin@agentied.work", "ttjj4581275"]);
 const OVERRIDE_MEM_TTL_MS = 15_000;
 const CROWD_ACCOUNT_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const CROWD_MIN_AGREEING_USERS = 2;

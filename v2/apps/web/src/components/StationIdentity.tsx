@@ -167,10 +167,14 @@ interface Props {
   partnerTier?: PartnerTier;
   supportsInvoice?: boolean;
   compact?: boolean;
-  /** Rendered at the end of the second line (e.g. `分组 ×倍率`, mirror button). */
+  /** Rendered at the end of the second line (e.g. mirror button). */
   domainSuffix?: ReactNode;
+  /** Optional dedicated third line inside compact mode for model group + ratio + switch state. */
+  groupSlot?: ReactNode;
   /** Optional query string (e.g. `?model=claude-sonnet-5-5&group=default`) appended to site detail links. */
   detailQuery?: string;
+  /** Hide the numeric score ring in dense comparison lists so the row keeps a single calm focal anchor. */
+  hideScoreBadge?: boolean;
 }
 
 const MASKED_SHIELD_TITLE = "域名已防搬运脱敏，点站内开窗或复制接口地址时自动解锁完整地址";
@@ -193,7 +197,9 @@ export function StationIdentity({
   supportsInvoice = false,
   compact = false,
   domainSuffix,
+  groupSlot,
   detailQuery = "",
+  hideScoreBadge = false,
 }: Props) {
   const rating = getUnifiedRating(score, verifLevel, grade);
   const detailHref =
@@ -217,7 +223,7 @@ export function StationIdentity({
         type="button"
         onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
         className={`min-w-0 truncate text-left font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
-          compact ? "text-[13px] leading-[18px]" : "text-[15px] leading-snug"
+          compact ? (hideScoreBadge ? "text-[13.5px] leading-[19px]" : "text-[13px] leading-[18px]") : "text-[15px] leading-snug"
         }`}
         title={`${name || domain}（登录后查看完整档案）`}
       >
@@ -227,7 +233,7 @@ export function StationIdentity({
       <Link
         href={detailHref}
         className={`min-w-0 truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
-          compact ? "text-[13px] leading-[18px]" : "text-[15px] leading-snug"
+          compact ? (hideScoreBadge ? "text-[13.5px] leading-[19px]" : "text-[13px] leading-[18px]") : "text-[15px] leading-snug"
         }`}
         title={name || domain}
       >
@@ -247,31 +253,33 @@ export function StationIdentity({
 
   if (compact) {
     return (
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="grid grid-cols-[26px_minmax(0,1fr)] items-start gap-2 min-w-0">
         <div
           className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold ring-1 select-none ${AVATAR_STYLE[rating.tone]}`}
         >
           {stationMonogram(name, domain)}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
             {nameNode}
             <PartnerTierBadge tier={tier} compact />
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-[2px] text-[10.5px] font-semibold leading-none tnum ${
-                rating.tone === "warn"
-                  ? RATING_BADGE_STYLE.warn
-                  : rating.score >= 70
-                    ? "bg-emerald-50/85 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900"
-                    : rating.score >= 60
-                      ? "bg-blue-50/75 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-900"
-                      : RATING_BADGE_STYLE[rating.tone]
-              }`}
-              title={rating.tooltip}
-            >
-              {rating.tone !== "warn" && <MiniScoreRing score={rating.score} tone={rating.tone} />}
-              <span>{rating.tone === "warn" ? "⚠ 预警" : rating.score}</span>
-            </span>
+            {(!hideScoreBadge || rating.tone === "warn") && (
+              <span
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-[2px] text-[10.5px] font-semibold leading-none tnum ${
+                  rating.tone === "warn"
+                    ? RATING_BADGE_STYLE.warn
+                    : rating.score >= 70
+                      ? "bg-emerald-50/85 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900"
+                      : rating.score >= 60
+                        ? "bg-blue-50/75 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-900"
+                        : RATING_BADGE_STYLE[rating.tone]
+                }`}
+                title={rating.tooltip}
+              >
+                {rating.tone !== "warn" && <MiniScoreRing score={rating.score} tone={rating.tone} />}
+                <span>{rating.tone === "warn" ? "⚠ 预警" : rating.score}</span>
+              </span>
+            )}
             {hasFree && (
               <span
                 className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[2px] text-[10px] font-semibold leading-none text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
@@ -294,6 +302,7 @@ export function StationIdentity({
             )}
             {domainSuffix}
           </div>
+          {groupSlot && <div className="mt-1 min-w-0">{groupSlot}</div>}
         </div>
       </div>
     );

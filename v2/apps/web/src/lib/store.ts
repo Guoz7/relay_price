@@ -115,6 +115,27 @@ export interface MonitorEvent {
   ts: string;
 }
 
+export interface WorkspaceQuoteContext {
+  modelSlug?: string;
+  displayName?: string;
+  rawModel?: string;
+  groupName?: string;
+  groupRatio?: number | null;
+  protocol?: "openai" | "anthropic";
+  billingMode?: "token" | "call" | "free";
+  inputCny?: number | null;
+  outputCny?: number | null;
+  cacheCny?: number | null;
+  callCny?: number | null;
+  monthlyCny?: number | null;
+  savingsPct?: number | null;
+  topupPrice?: number | null;
+  minTopupCny?: number | null;
+  rateEvidence?: string | null;
+  probedTtftMs?: number | null;
+  probedTps?: number | null;
+}
+
 export interface OpenSiteTab {
   domain: string;
   name: string;
@@ -127,6 +148,7 @@ export interface OpenSiteTab {
   revealError?: string;
   paused?: boolean;
   addedAt: number;
+  quoteContext?: WorkspaceQuoteContext;
 }
 
 export type WorkspaceLayout = "single" | "split2" | "grid4";
@@ -152,7 +174,7 @@ export type PendingAuthAction =
       group?: string;
       protocol?: "openai" | "anthropic";
     }
-  | { kind: "miniBrowser"; domain: string; name: string; siteToken?: string }
+  | { kind: "miniBrowser"; domain: string; name: string; siteToken?: string; quoteContext?: WorkspaceQuoteContext }
   | { kind: "compare"; domain: string }
   | {
       kind: "vaultSave";
@@ -856,7 +878,7 @@ function triggerBackgroundReveal(lookupKey: string) {
 function upsertWorkspaceTabAndOpen(
   rawDomainOrToken: string,
   name: string,
-  opts: { focus: boolean; open: boolean; unpause: boolean; siteToken?: string },
+  opts: { focus: boolean; open: boolean; unpause: boolean; siteToken?: string; quoteContext?: WorkspaceQuoteContext },
 ) {
   const resolved = resolveSiteTargetSync(rawDomainOrToken, opts.siteToken);
   if (!resolved.domain || !isValidSiteInput(resolved.domain)) return;
@@ -882,6 +904,7 @@ function upsertWorkspaceTabAndOpen(
     revealedAt: resolved.cached ? now : existing?.revealedAt,
     revealing: resolved.needsReveal,
     revealError: resolved.needsReveal ? undefined : existing?.revealError,
+    ...(opts.quoteContext ? { quoteContext: opts.quoteContext } : {}),
   };
 
   const nextTabs = existing
@@ -907,6 +930,7 @@ function upsertWorkspaceTabAndOpen(
           revealing: resolved.needsReveal,
           paused: false,
           addedAt: now,
+          ...(opts.quoteContext ? { quoteContext: opts.quoteContext } : {}),
         },
       ].slice(-6);
 
@@ -996,16 +1020,22 @@ export const appStore = {
     persist();
     emit();
   },
-  openMiniBrowser(domain: string, name: string, siteToken?: string, bypassAuthGate = false) {
+  openMiniBrowser(
+    domain: string,
+    name: string,
+    siteToken?: string,
+    bypassAuthGate = false,
+    quoteContext?: WorkspaceQuoteContext,
+  ) {
     if (!bypassAuthGate && !state.authToken && !IS_LOCAL_DEV_OPEN) {
       state = {
         ...state,
-        pendingAuthAction: { kind: "miniBrowser", domain, name, siteToken },
+        pendingAuthAction: { kind: "miniBrowser", domain, name, siteToken, quoteContext },
       };
       appStore.openAuthGate("登录后即可解锁真实网址并在站内小窗一键试水（登录后自动打开）", "register");
       return;
     }
-    upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken });
+    upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken, quoteContext });
   },
   openMultiWorkspace(
     sites: Array<{ domain: string; name: string; siteToken?: string }>,
@@ -1264,7 +1294,7 @@ export const appStore = {
         protocol: act.protocol,
       });
     } else if (act.kind === "miniBrowser") {
-      appStore.openMiniBrowser(act.domain, act.name, act.siteToken);
+      appStore.openMiniBrowser(act.domain, act.name, act.siteToken, false, act.quoteContext);
     } else if (act.kind === "compare") {
       appStore.toggleCompare(act.domain);
     } else if (act.kind === "vaultSave") {

@@ -246,9 +246,25 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
         fetched = parse_dt(snap.get("fetched_at"))
         if not fetched or now - fetched > hide_after:
             continue
+        st_pre = state.get(dom, {})
+        if int(st_pre.get("consecutive_failures") or 0) >= 10 and now - fetched > timedelta(days=int(cfg.get("stale_days", 2))):
+            continue
         pr = snap.get("pricing") or {}
-        h = hashlib.sha1(json.dumps(pr, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        if h in by_hash:  # mirror domain with byte-identical pricing -> alias
+        st_status = snap.get("status") if isinstance(snap.get("status"), dict) else {}
+        root_scope = dom if psl.shared_host_of(dom) else psl.registrable_root(dom)
+        h = hashlib.sha1(
+            json.dumps(
+                {
+                    "r": root_scope,
+                    "p": st_status.get("price"),
+                    "q": st_status.get("quota_per_unit"),
+                    "pr": pr,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
+        if h in by_hash:  # mirror domain with same root, status ratio & byte-identical pricing -> alias
             stations[by_hash[h]].setdefault("aliases", []).append(dom)
             continue
         qs, meta = P.normalize_station(dom, pr, snap.get("status"))
@@ -487,7 +503,16 @@ def merge_mirrors(quotes: list[P.Quote], stations: dict[str, dict[str, Any]], in
     for doms in groups.values():
         if len(doms) < 2:
             continue
-        main = max(doms, key=lambda d: (counts[d], -order.get(d, len(order)), -len(d)))
+        main = max(
+            doms,
+            key=lambda d: (
+                0 if int(stations[d].get("consecutive_failures") or 0) >= 3 else 1,
+                counts[d],
+                int((stations[d].get("fetched_at").timestamp() // 86400) if stations[d].get("fetched_at") else 0),
+                -order.get(d, len(order)),
+                -len(d),
+            ),
+        )
         for d in doms:
             if d != main:
                 stations[main].setdefault("aliases", []).append(d)
@@ -737,10 +762,12 @@ def _extract_verif_telemetry(vr: dict[str, Any] | None) -> dict[str, Any]:
 def _extract_l0_ticks(st: dict[str, Any], dom: str, led: dict[str, Any] | None) -> tuple[list[list[Any]], int | None]:
     """Return up to 12 recent L0 control-plane ticks [[ok, ts, ms], ...] and median latency ms."""
     pts = ledger_series(led, dom, st.get("aliases") or ()) if led else []
+    # History-only points (`pt[1] is None`) record quotes without a liveness probe; never coerce None into 0 ("e").
+    liveness_pts = [pt for pt in pts if len(pt) > 1 and pt[1] in (0, 1)]
     ticks: list[list[Any]] = []
     lat_vals: list[int] = []
-    for pt in pts[-12:]:
-        ok_v = 1 if pt[1] else 0
+    for pt in liveness_pts[-12:]:
+        ok_v = 1 if pt[1] == 1 else 0
         ms_v = int(round(pt[2])) if isinstance(pt[2], (int, float)) and pt[2] >= 0 else None
         if ok_v and ms_v is not None:
             lat_vals.append(ms_v)
@@ -2180,7 +2207,24 @@ def build_model_pages(
     bench_upd = str(benchmarks.get("updated_at") or "")[:10]
     now = site.now
     date = fmt_cst(now, False)
+    static_budget = max(0, 18500 - len(stations) - 500)
+    if len(model_pages) > static_budget:
+        eligible = {
+            c for c, mp in model_pages.items()
+            if mp.get("indexed") or c in FLAGSHIP_MODELS
+        }
+        rem = max(0, static_budget - len(eligible))
+        if rem > 0:
+            extra = sorted(
+                ((mp["n"], c) for c, mp in model_pages.items() if c not in eligible),
+                reverse=True,
+            )[:rem]
+            eligible.update(c for _, c in extra)
+    else:
+        eligible = set(model_pages)
     for canon, mp in model_pages.items():
+        if canon not in eligible:
+            continue
         rows, rec, cheap = mp["rows"], mp["rec"], mp["cheap"]
         std_rows = [q for q in rows if q.lane == "standard"]
         alt_rows = [q for q in rows if q.lane != "standard"]

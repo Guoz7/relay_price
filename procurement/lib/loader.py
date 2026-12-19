@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import math
 import re
+import sqlite3
 import sys
 import time
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,7 +19,9 @@ DEFAULT_RUNS_ROOT = DEFAULT_REPO_ROOT.parent / "procurement-runs"
 if str(DEFAULT_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(DEFAULT_REPO_ROOT))
 
-from procurement.lib.manifest import sha256_file  # noqa: E402
+from procurement.lib.manifest import sha256_file, sha256_json  # noqa: E402
+from tools.collect_postlogin_telemetry import monitor, valid_host  # noqa: E402
+from tools.probes import redact_text  # noqa: E402
 from tools.channel_tags import extract_channel_mask, extract_channel_tags, mask_to_tags  # noqa: E402
 from tools.pricing_math import calc_official_monthly_cny, monthly_estimate_cny  # noqa: E402
 
@@ -74,6 +78,132 @@ class SnapshotBundle:
     market_quotes: dict[str, list[dict[str, Any]]]
     official_prices: dict[str, dict[str, Any]]
     source_hashes: dict[str, str]
+    inventory_summary: dict[str, Any] = field(default_factory=dict)
+    verification_routes: list[dict[str, Any]] = field(default_factory=list)
+
+
+_EMAIL = re.compile(r"[\w.+%-]+@[\w.-]+\.[a-zA-Z]{2,}")
+_CREDENTIAL = re.compile(
+    r"\bsk-[A-Za-z0-9_-]{4,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|"
+    r"\b(?:cookie|password|access[_-]?token|api[_-]?key)\s*[:=]\s*[^\r\n]+", re.I
+)
+_SENSITIVE_FIELD = re.compile(
+    r"^(?:email|password|passwd|secret|authorization|(?:api[_-]?key|(?:access_|refresh_)?token|cookies?)(?:_json)?)$", re.I
+)
+
+
+def sanitize_artifact(value: Any) -> Any:
+    """Public notices and nested enrichment can contain plaintext contact details."""
+    if isinstance(value, dict):
+        return {sanitize_artifact(k): sanitize_artifact(v) for k, v in value.items()
+                if not _SENSITIVE_FIELD.fullmatch(str(k))}
+    if isinstance(value, list):
+        return [sanitize_artifact(v) for v in value]
+    if isinstance(value, str):
+        if "@" in value:
+            value = _EMAIL.sub("[REDACTED]", value)
+        if any(mark in value for mark in ("-", ":", "=", "eyJ")):
+            value = _CREDENTIAL.sub("[REDACTED]", value)
+        return redact_text(value) if "-" in value or "bearer " in value.lower() else value
+    return value
+
+
+def _timestamp(value: Any) -> str | None:
+    return value if _parse_timestamp_utc_ms(value) is not None else None
+
+
+def load_vault_inventory(path: Path) -> dict[str, dict[str, Any]]:
+    """Project presence bits inside SQLite. No credential value crosses the SQL boundary."""
+    if not path.is_file():
+        return {}
+    sql = """
+        SELECT lower(trim(domain)), status='LOGGED_IN',
+               length(trim(api_key))>0, length(trim(access_token))>0,
+               system_type, models_count, groups_count, updated_at
+        FROM stations
+    """
+    inventory = {}
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
+        for domain, logged, key, token, system, models, groups, updated in db.execute(sql):
+            if not valid_host(domain):
+                continue
+            inventory[domain] = {
+                "logged_in": bool(logged), "has_api_key": bool(key), "has_access_token": bool(token),
+                "system_type": system if system in {"new-api", "sub2api", "custom-relay", "api-gateway",
+                    "custom-spa", "non-relay", "parked", "rix-api", "anthropic-relay", "waf-or-closed"} else "unknown",
+                "models_count": _opt_int(models), "groups_count": _opt_int(groups), "updated_at": _timestamp(updated),
+            }
+    return inventory
+
+
+def load_postlogin_l1(root: Path, hashes: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """Prefer the latest station observation. Never union older monitors into a newer empty row."""
+    data = root / "data"
+    paths = [data / "postlogin-l1.json"]
+    for folder in (data / "postlogin-l1-shards", data / "l1-shards",
+                   root.parent / "procurement-runs" / "postlogin" / "l1-shards"):
+        paths.extend(sorted(folder.glob("*.json")))
+    result = {}
+    for path in paths:
+        doc = _read_json_tracked(path, root, hashes) or {}
+        for domain, row in doc.get("stations", {}).items():
+            domain = domain.strip().lower()
+            if not valid_host(domain) or not isinstance(row, dict):
+                continue
+            if row.get("source_type", "site_self_monitor") != "site_self_monitor" or row.get("tier", "L1") != "L1":
+                continue
+            observed = _timestamp(row.get("observed_at"))
+            prev = result.get(domain, {}).get("observed_at")
+            if (_parse_timestamp_utc_ms(prev) or 0) > (_parse_timestamp_utc_ms(observed) or 0):
+                continue
+            records = []
+            for raw in row.get("channel_monitors") or []:
+                if isinstance(raw, dict) and (entry := monitor(raw)):
+                    entry.pop("timeline", None)
+                    if entry:
+                        records.append(entry)
+            result[domain] = {"observed_at": observed, "channel_monitors": records,
+                              "concurrency": _opt_nonneg_num(row.get("concurrency"))}
+    return result
+
+
+def _load_routes(root: Path, slugs: list[str], hashes: dict[str, str]) -> tuple[dict, dict]:
+    """Keep discovery separate from priced offers. A missing model/group cannot attest a route."""
+    leads, spots = {}, {}
+    if not any(s.startswith("gpt-") for s in slugs):
+        return leads, spots
+    for folder in sorted((root.parent / "procurement-runs").glob("gpt-nondegraded-*")):
+        for name in ("all-loose-astra-ranked.json", "iq-verification-results.json",
+                     "market-cheap-iq-results.json", "sub2-loose-iq-results.json", "pelican-results.json"):
+            doc = _read_json_tracked(folder / name, root, hashes)
+            if not doc:
+                continue
+            rows = doc if isinstance(doc, list) else doc.get("results", [])
+            generated = _timestamp(doc.get("generated_at")) if isinstance(doc, dict) else None
+            for row in rows:
+                domain = str(row.get("domain") or "").strip().lower()
+                model = str(row.get("model") or "").strip().lower()
+                group = _clean_str(row.get("group"))
+                if model not in slugs or not valid_host(domain) or not group or sanitize_artifact(group) != group:
+                    continue
+                route = (domain, model, group)
+                if name == "all-loose-astra-ranked.json":
+                    leads[route] = row.get("arch") if row.get("arch") in ("new-api", "sub2api") else None
+                    continue
+                event = {"observed_at": _timestamp(row.get("probed_at")) or generated}
+                if name == "pelican-results.json":
+                    if type(row.get("ok")) is not bool:
+                        continue
+                    event.update(kind="Pelican", result="pass" if row["ok"] else "fail",
+                                 svg_elements=_opt_int(row.get("svg_elements")))
+                else:
+                    if row.get("level") not in ("pass", "fail", "warn"):
+                        continue
+                    event.update(kind="IQ", result=row["level"], iq_score=_opt_finite_num(row.get("iq_score", row.get("iq"))),
+                                 auth_score=_opt_finite_num(row.get("auth_score", row.get("auth"))))
+                spots.setdefault(route, []).append(event)
+    return leads, spots
 
 
 def _clean_str(val: Any) -> str | None:
@@ -731,7 +861,7 @@ def load_snapshot_bundle(
                     if recomputed is not None:
                         mon_cny = round(recomputed, 2)
 
-                group_name = str(row[1] or "default")
+                group_name = str(row[1] or "unknown_group")
                 group_ratio = _opt_finite_num(row[2])
                 if group_ratio is None:
                     group_ratio = 1.0
@@ -784,9 +914,9 @@ def load_snapshot_bundle(
                     and raw_model_name.lower() != slug
                     and raw_model_name.lower() != canonical.lower()
                 )
-                groups_to_emit = model_groups if model_groups else [{"group": "default", "ratio": 1.0, "channel_tags": [], "desc": None}]
+                groups_to_emit = model_groups if model_groups else [{"group": "unknown_group", "ratio": 1.0, "channel_tags": [], "desc": None}]
                 for grp in groups_to_emit:
-                    gname = str(grp.get("group") or "default")
+                    gname = str(grp.get("group") or "unknown_group")
                     gratio = _opt_finite_num(grp.get("ratio"))
                     if gratio is None:
                         gratio = 1.0
@@ -823,13 +953,57 @@ def load_snapshot_bundle(
                     })
         market_quotes[slug] = quotes_list
 
+    # Freeze the public price version and the independent private inventory separately.
+    vault_path = root.parent / "procurement-runs" / "relay-vault" / "relay-vault-live.db"
+    inventory = load_vault_inventory(vault_path)
+    if vault_path.is_file():
+        source_hashes["vault/inventory-projection"] = sha256_json(inventory)
+    telemetry = load_postlogin_l1(root, source_hashes)
+    leads, spots = _load_routes(root, target_slugs, source_hashes)
+    # Only project three audited flags. Site subtitles can masquerade as notices.
+    trust = {}
+    if "gpt-6.3-astra" in target_slugs:
+        for path in sorted((root.parent / "procurement-runs").glob("gpt63-audit-*/ab-pool-trust-and-fx.json")):
+            rows = _read_json_tracked(path, root, source_hashes)
+            for row in rows if isinstance(rows, list) else []:
+                fields = ("has_custom_brand", "has_notice", "has_contact")
+                if isinstance(row, dict) and all(type(row.get(k)) is bool for k in fields):
+                    trust[str(row.get("domain") or "").lower()] = {
+                        **{k: row[k] for k in fields}, "source": path.parent.name,
+                    }
+    summary = {
+        "vault_loaded": vault_path.is_file(),
+        "latest_update": max((v["updated_at"] or "" for v in inventory.values()), default="") or None,
+        **{k: sum(v[k] for v in inventory.values()) for k in ("logged_in", "has_api_key", "has_access_token")},
+        "l1_sites": len(telemetry),
+        "l1_monitor_sites": sum(bool(t["channel_monitors"]) for t in telemetry.values()),
+    }
+    for domain, station in stations.items():
+        if domain in trust:
+            station["operator_audit"] = trust[domain]
+        if domain in inventory:
+            station["vault"] = inventory[domain]
+        if domain in telemetry:
+            station["l1"] = telemetry[domain]
+    for (domain, model, group), events in spots.items():
+        if domain in stations:
+            stations[domain].setdefault("l3", {}).setdefault(model, {})[group] = events
+    routes = [
+        {"domain": dom, "model": model, "group": group, "source_arch": arch,
+         "vault": inventory.get(dom, {}), "l1": telemetry.get(dom, {}),
+         **({"operator_audit": trust[dom]} if dom in trust else {}),
+         "l3": spots.get((dom, model, group), [])}
+        for (dom, model, group), arch in sorted(leads.items())
+    ]
     return SnapshotBundle(
         data_version=data_version,
         updated_at=updated_at,
-        stations=stations,
-        market_quotes=market_quotes,
-        official_prices=official_prices,
+        stations=sanitize_artifact(stations),
+        market_quotes=sanitize_artifact(market_quotes),
+        official_prices=sanitize_artifact(official_prices),
         source_hashes=source_hashes,
+        inventory_summary=summary,
+        verification_routes=routes,
     )
 
 
@@ -858,6 +1032,8 @@ def freeze_inputs(
         "official_prices": dict(bundle.official_prices),
         "stations": dict(bundle.stations),
         "market_quotes": frozen_quotes,
+        "inventory_summary": bundle.inventory_summary,
+        "verification_routes": [r for r in bundle.verification_routes if r["model"] in norm_models],
     }
 
     out_path = inputs_dir / "frozen-bundle.json"
@@ -881,4 +1057,6 @@ def load_frozen_bundle(run_dir: Path) -> SnapshotBundle:
         market_quotes=dict(doc.get("market_quotes") or {}),
         official_prices=dict(doc.get("official_prices") or {}),
         source_hashes=dict(doc.get("source_hashes") or {}),
+        inventory_summary=dict(doc.get("inventory_summary") or {}),
+        verification_routes=list(doc.get("verification_routes") or []),
     )

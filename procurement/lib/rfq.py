@@ -12,6 +12,15 @@ from procurement.lib.manifest import sha256_json
 
 VALID_RATE_GRADES = frozenset({"L-A", "L-B", "L-C", "L-D"})
 VALID_SUPPORT_GRADES = frozenset({"FULL", "BASIC", "DOCS_ONLY", "NONE"})
+VALID_PROCUREMENT_MODES = frozenset({"enterprise", "wholesale"})
+VALID_WHOLESALE_TRACKS = frozenset(
+    {
+        "track_a_official_enterprise",
+        "track_b_aistudio_pool",
+        "track_c_reverse_discount",
+        "unclassified",
+    }
+)
 
 
 def _strip_yaml_comment(line: str) -> str:
@@ -423,6 +432,32 @@ def validate_rfq(rfq: dict[str, Any]) -> tuple[bool, list[str], dict[str, Any]]:
         else:
             c_norm["max_price_hike_30d_pct"] = float(hike)
 
+        tag_scope = comp.get("channel_tag_scope", "quote")
+        if not isinstance(tag_scope, str) or tag_scope.strip().lower() not in ("quote", "station"):
+            errors.append("compliance.channel_tag_scope must be 'quote' or 'station'")
+        else:
+            c_norm["channel_tag_scope"] = tag_scope.strip().lower()
+
+        req_open_reg = comp.get("require_open_registration", True)
+        if not isinstance(req_open_reg, bool):
+            errors.append("compliance.require_open_registration must be a boolean")
+        else:
+            c_norm["require_open_registration"] = req_open_reg
+
+        if comp.get("max_traffic_rank") is not None:
+            mtr = comp.get("max_traffic_rank")
+            if not _is_num(mtr) or float(mtr) <= 0:
+                errors.append("compliance.max_traffic_rank must be > 0 when specified")
+            else:
+                c_norm["max_traffic_rank"] = int(mtr)
+
+        if comp.get("min_model_count") is not None:
+            mmc = comp.get("min_model_count")
+            if not _is_num(mmc) or float(mmc) < 0:
+                errors.append("compliance.min_model_count must be >= 0 when specified")
+            else:
+                c_norm["min_model_count"] = int(mmc)
+
         norm["compliance"] = c_norm
 
     # Portfolio
@@ -442,6 +477,52 @@ def validate_rfq(rfq: dict[str, Any]) -> tuple[bool, list[str], dict[str, Any]]:
             errors.append("portfolio.require_heterogeneous must be a boolean")
         p_norm.setdefault("overflow_count", 1)
         norm["portfolio"] = p_norm
+
+    # Optional wholesale mode configuration (omitted in legacy enterprise RFQs to keep hash parity)
+    if "procurement_mode" in rfq and rfq.get("procurement_mode") is not None:
+        pm = str(rfq.get("procurement_mode")).strip().lower()
+        if pm not in VALID_PROCUREMENT_MODES:
+            errors.append(f"procurement_mode must be one of {sorted(VALID_PROCUREMENT_MODES)}")
+        else:
+            norm["procurement_mode"] = pm
+
+    if "wholesale" in rfq and rfq.get("wholesale") is not None:
+        wh = rfq.get("wholesale")
+        if not isinstance(wh, dict):
+            errors.append("wholesale must be a dict when specified")
+        else:
+            w_norm = dict(wh)
+            if "enabled" in wh and not isinstance(wh["enabled"], bool):
+                errors.append("wholesale.enabled must be a boolean")
+            else:
+                w_norm.setdefault("enabled", True)
+            if "dual_track" in wh and not isinstance(wh["dual_track"], bool):
+                errors.append("wholesale.dual_track must be a boolean")
+            else:
+                w_norm.setdefault("dual_track", True)
+            if "allowed_tracks" in wh and wh["allowed_tracks"] is not None:
+                if not isinstance(wh["allowed_tracks"], list) or len(wh["allowed_tracks"]) == 0:
+                    errors.append("wholesale.allowed_tracks must be a non-empty list")
+                else:
+                    clean_tracks: list[str] = []
+                    for tr in wh["allowed_tracks"]:
+                        trs = str(tr).strip().lower()
+                        if trs not in VALID_WHOLESALE_TRACKS:
+                            errors.append(f"wholesale.allowed_tracks contains invalid track: {tr!r}")
+                        else:
+                            clean_tracks.append(trs)
+                    w_norm["allowed_tracks"] = clean_tracks
+            for ratio_key in ("track_a_max_price_ratio_vs_official", "track_b_max_price_ratio_vs_official"):
+                if ratio_key in wh and wh[ratio_key] is not None:
+                    rv = wh[ratio_key]
+                    if not _is_num(rv) or float(rv) <= 0:
+                        errors.append(f"wholesale.{ratio_key} must be > 0 when specified")
+                    else:
+                        w_norm[ratio_key] = float(rv)
+            for bool_key in ("ignore_retail_monthly_cap_for_track_a", "detect_build_version_spof"):
+                if bool_key in wh and not isinstance(wh[bool_key], bool):
+                    errors.append(f"wholesale.{bool_key} must be a boolean")
+            norm["wholesale"] = w_norm
 
     return len(errors) == 0, errors, norm
 

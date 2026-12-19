@@ -696,6 +696,257 @@ class VerifyAndInsightsTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         self.assertEqual(json.loads(r.stdout), [True, True, True, False])
 
+    def test_verify_page_radar_ticket_and_no_legacy_receipt(self):
+        import re
+        import shutil
+        import subprocess
+        site = DummySite()
+        VP.build_verify(site)
+        body = site.pages["/verify/"]["body"]
+        for needle in (
+            "params.get('ticket')",
+            "radar_ticket: radarTicket || undefined",
+            "✓ 已携带公益黑卡验真凭证 · 任选本站模型探针通过后自动异步解锁（无需复制回执）",
+            "✓ 已异步解锁公益黑卡 L2 + 海外体验金",
+            '<a class="btn sm primary" href="https://free.agentied.top/">返回黑卡控制台 ↗</a>',
+            "验真通过，自动回传暂超时（HTTP ",
+            "https://free.agentied.top",
+        ):
+            self.assertIn(needle, body)
+        for legacy in ("v-copy-receipt", "showWelfareReceipt", "welfare_receipt", "receipt_uid", "welfareUid", "params.get('uid')"):
+            self.assertNotIn(legacy, body)
+        scripts = re.findall(r"<script>(.*?)</script>", body, re.S)
+        self.assertTrue(scripts)
+        node = shutil.which("node")
+        if node:
+            with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+                tf.write("\n".join(scripts))
+                js_path = Path(tf.name)
+            try:
+                r = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, msg=r.stderr)
+            finally:
+                js_path.unlink(missing_ok=True)
+
+            # Behavioral check in Node for ?ticket= pre-fill, #kv-section switch, and webhook banner updates
+            src = (Path(__file__).resolve().parent.parent / "tools" / "verify_page.py").read_text(encoding="utf-8")
+            m = re.search(r"(  var radarTicket = \(params\.get\('ticket'\).*?wbPick\('wb-tab-deep'\);\n  \})", src, re.S)
+            self.assertIsNotNone(m)
+            fn_snippet = m.group(1)
+            harness = f"""
+import assert from 'node:assert/strict';
+function esc(s){{ return String(s==null?'':s).replace(/[&<>"]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c])); }}
+function runCase(search, hash, initUrl='') {{
+  const params = new URLSearchParams(search);
+  const location = {{ hash }};
+  const urlIn = {{ value: initUrl }};
+  let synced = 0;
+  function syncUi(){{ synced++; }}
+  const picked = [];
+  function wbPick(id){{ picked.push(id); }}
+  const banner = {{ hidden: true, textContent: '', innerHTML: '' }};
+  const document = {{ getElementById: (id) => id === 'v-receipt-banner' ? banner : null }};
+{fn_snippet}
+  return {{ radarTicket, url: urlIn.value, synced, picked, banner, showWelfareWebhook }};
+}}
+
+const c1 = runCase('?ticket=tkt_valid_12345678', '');
+assert.equal(c1.radarTicket, 'tkt_valid_12345678');
+assert.equal(c1.url, 'https://free.agentied.top');
+assert.equal(c1.synced, 1);
+assert.deepEqual(c1.picked, ['wb-tab-kv']);
+assert.equal(c1.banner.hidden, false);
+assert.ok(c1.banner.textContent.includes('已携带公益黑卡验真凭证'));
+
+c1.showWelfareWebhook({{ sent: true, delivered: false, http_status: 502 }});
+assert.ok(c1.banner.innerHTML.includes('HTTP 502'));
+c1.showWelfareWebhook({{ sent: true, delivered: true, already_unlocked: false, http_status: 200 }});
+assert.ok(c1.banner.innerHTML.includes('已异步解锁公益黑卡 L2 + 海外体验金'));
+assert.ok(c1.banner.innerHTML.includes('https://free.agentied.top/'));
+// Subsequent transient failure must not clobber already-unlocked state
+c1.showWelfareWebhook({{ sent: true, delivered: false, http_status: 504 }});
+assert.ok(c1.banner.innerHTML.includes('已异步解锁公益黑卡 L2 + 海外体验金'));
+
+const cDeep = runCase('?ticket=tkt_valid_12345678', '#deep-section');
+assert.deepEqual(cDeep.picked, ['wb-tab-deep']);
+
+const cLegacy = runCase('?uid=12345', '');
+assert.equal(cLegacy.radarTicket, '');
+assert.equal(cLegacy.url, '');
+assert.equal(cLegacy.banner.hidden, true);
+assert.deepEqual(cLegacy.picked, []);
+
+const cBad = runCase('?ticket=bad/x', '');
+assert.equal(cBad.radarTicket, '');
+assert.equal(cBad.url, '');
+console.log('VP_RADAR_OK');
+"""
+            r2 = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True)
+            self.assertEqual(r2.returncode, 0, msg=f"stderr:\n{r2.stderr}\nstdout:\n{r2.stdout}")
+            self.assertIn("VP_RADAR_OK", r2.stdout)
+
+    def test_verify_js_radar_webhook_hmac_host_and_fail_fast(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        root = Path(__file__).resolve().parent.parent
+        verify_js = root / "functions" / "api" / "verify.js"
+        r_chk = subprocess.run([node, "--check", str(verify_js)], capture_output=True, text=True)
+        self.assertEqual(r_chk.returncode, 0, msg=r_chk.stderr)
+
+        verify_uri = verify_js.as_uri()
+        script = f"""
+import assert from 'node:assert/strict';
+import {{ createHmac }} from 'node:crypto';
+import {{ dispatchWelfareRadarWebhook, onRequestPost, buildChallenge }} from {json.dumps(verify_uri)};
+
+const SECRET = 'whsec_test_radar_secret_987654321';
+const API_KEY = 'sk-test-verify-key-abcdef123456';
+const HOOK_URL = 'https://webhook.unit.test/radar-verified';
+const calls = [];
+let hookMode = 'ok';
+let probeMode = 'ok';
+
+globalThis.fetch = async (url, opts) => {{
+  const u = String(url);
+  if (u === HOOK_URL || u === 'https://free.agentied.top/api/welfare/webhooks/radar-verified') {{
+    calls.push({{ url: u, opts }});
+    if (hookMode === 'throw') throw new Error('ETIMEDOUT');
+    if (hookMode === '502') return new Response('bad gateway', {{ status: 502 }});
+    if (hookMode === '302') return new Response(null, {{ status: 302, headers: {{ location: 'https://evil.test' }} }});
+    if (hookMode === 'fail_json') return new Response(JSON.stringify({{ success: false }}), {{ status: 200 }});
+    if (hookMode === 'claimed') return new Response(JSON.stringify({{ success: true, data: {{ already_claimed: true }} }}), {{ status: 200 }});
+    return new Response(JSON.stringify({{ success: true }}), {{ status: 200 }});
+  }}
+  if (u.endsWith('/v1/messages')) {{
+    if (probeMode === '401') return new Response(JSON.stringify({{ error: 'unauthorized' }}), {{ status: 401 }});
+    const ans = String(buildChallenge('fingerprint', 42).answer);
+    return new Response(JSON.stringify({{
+      id: 'msg_01AbCdEfGh123',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-sonnet-5-5',
+      content: [{{ type: 'text', text: ans }}],
+      usage: {{ input_tokens: 18, output_tokens: 4 }},
+    }}), {{ status: 200, headers: {{ 'Content-Type': 'application/json' }} }});
+  }}
+  return new Response('unexpected: ' + u, {{ status: 404 }});
+}};
+
+// 1. Direct dispatchWelfareRadarWebhook HMAC-SHA256 & payload verification
+const ctxOk = {{ env: {{ RADAR_WEBHOOK_SECRET: SECRET, FREE_RADAR_WEBHOOK_URL: HOOK_URL }} }};
+const resOk = await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://free.agentied.top', {{
+  model: 'claude-sonnet-5-5', protocol: 'anthropic', action: 'quick_probe', passed: true,
+}});
+assert.deepEqual(resOk, {{ sent: true, delivered: true, already_unlocked: false, http_status: 200 }});
+assert.equal(calls.length, 1);
+const c0 = calls[0];
+assert.equal(c0.url, HOOK_URL);
+assert.equal(c0.opts.method, 'POST');
+assert.equal(c0.opts.redirect, 'manual');
+assert.equal(c0.opts.headers['Content-Type'], 'application/json; charset=utf-8');
+const bodyObj = JSON.parse(c0.opts.body);
+assert.equal(bodyObj.ticket, 'tkt_valid_12345678');
+assert.equal(bodyObj.base_url, 'https://free.agentied.top');
+assert.equal(bodyObj.model, 'claude-sonnet-5-5');
+assert.equal(bodyObj.protocol, 'anthropic');
+assert.equal(bodyObj.action, 'quick_probe');
+assert.equal(bodyObj.passed, true);
+assert.equal(typeof bodyObj.ts, 'number');
+assert.ok(bodyObj.event_id.startsWith('radar_' + bodyObj.ts + '_'));
+assert.equal(c0.opts.headers['X-Welfare-Timestamp'], String(bodyObj.ts));
+const expectedSig = 'sha256=' + createHmac('sha256', SECRET).update(c0.opts.body, 'utf8').digest('hex');
+assert.equal(c0.opts.headers['X-Welfare-Signature'], expectedSig);
+assert.ok(!JSON.stringify(resOk).includes(SECRET));
+
+// 2. Host gating & fallback secret & claimed/error handling
+const ctxFallback = {{ env: {{ RADAR_RECEIPT_SECRET: SECRET, FREE_RADAR_WEBHOOK_URL: HOOK_URL }} }};
+hookMode = 'claimed';
+const resClaimed = await dispatchWelfareRadarWebhook(ctxFallback, 'tkt_valid_12345678', 'https://fast.agentied.top', {{
+  model: 'claude-sonnet-5-5', protocol: 'anthropic', action: 'verify', passed: true,
+}});
+assert.deepEqual(resClaimed, {{ sent: true, delivered: true, already_unlocked: true, http_status: 200 }});
+
+hookMode = 'ok';
+const resApex = await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://agentied.top', {{
+  model: 'claude-sonnet-5-5', protocol: 'anthropic', action: 'verify', passed: true,
+}});
+assert.equal(resApex, null);
+
+hookMode = 'fail_json';
+const resFailJson = await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://free.agentied.top', {{ passed: true }});
+assert.deepEqual(resFailJson, {{ sent: true, delivered: false, already_unlocked: false, http_status: 200 }});
+
+hookMode = '302';
+const res302 = await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://free.agentied.top', {{ passed: true }});
+assert.deepEqual(res302, {{ sent: true, delivered: false, already_unlocked: false, http_status: 302 }});
+
+hookMode = 'throw';
+const resThrow = await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://free.agentied.top', {{ passed: true }});
+assert.deepEqual(resThrow, {{ sent: true, delivered: false, already_unlocked: false, http_status: 0 }});
+
+hookMode = 'ok';
+const callsBeforeBlocked = calls.length;
+assert.equal(await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://evil.example.com', {{ passed: true }}), null);
+assert.equal(await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://free.agentied.top.evil.com', {{ passed: true }}), null);
+assert.equal(await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'http://free.agentied.top', {{ passed: true }}), null);
+assert.equal(await dispatchWelfareRadarWebhook(ctxOk, 'tkt_valid_12345678', 'https://free.agentied.top', {{ passed: false }}), null);
+assert.equal(await dispatchWelfareRadarWebhook(ctxOk, 'short', 'https://free.agentied.top', {{ passed: true }}), null);
+assert.equal(await dispatchWelfareRadarWebhook(ctxOk, 123456789, 'https://free.agentied.top', {{ passed: true }}), null);
+assert.equal(await dispatchWelfareRadarWebhook({{ env: {{}} }}, 'tkt_valid_12345678', 'https://free.agentied.top', {{ passed: true }}), null);
+assert.equal(calls.length, callsBeforeBlocked);
+
+// 3. onRequestPost end-to-end gating (quick_probe, legacy receipt_uid IDOR guard, non-whitelisted host, verify fail-fast, verify pass)
+const post = (body) => onRequestPost({{
+  request: new Request('https://agentied.work/api/verify', {{ method: 'POST', body: JSON.stringify(body) }}),
+  env: {{ RADAR_WEBHOOK_SECRET: SECRET, FREE_RADAR_WEBHOOK_URL: HOOK_URL }},
+}}).then((r) => r.json());
+
+// Legacy receipt_uid alone must NEVER trigger webhook or mint receipt
+const cBefore = calls.length;
+const pLegacy = await post({{ action: 'quick_probe', base_url: 'https://free.agentied.top', api_key: API_KEY, model: 'claude-sonnet-5-5', seed: 42, receipt_uid: '12345' }});
+assert.equal(pLegacy.ok, true);
+assert.equal(pLegacy.welfare_receipt, undefined);
+assert.equal(pLegacy.welfare_webhook, undefined);
+assert.equal(calls.length, cBefore);
+
+// Non-whitelisted host must NOT trigger webhook
+const pHost = await post({{ action: 'quick_probe', base_url: 'https://other.relay.test', api_key: API_KEY, model: 'claude-sonnet-5-5', seed: 42, radar_ticket: 'tkt_valid_12345678' }});
+assert.equal(pHost.ok, true);
+assert.equal(pHost.welfare_webhook, undefined);
+assert.equal(calls.length, cBefore);
+
+// Passing quick_probe on free.agentied.top with radar_ticket triggers webhook
+const pQp = await post({{ action: 'quick_probe', base_url: 'https://free.agentied.top', api_key: API_KEY, model: 'claude-sonnet-5-5', seed: 42, radar_ticket: 'tkt_valid_12345678' }});
+assert.equal(pQp.ok, true);
+assert.deepEqual(pQp.welfare_webhook, {{ sent: true, delivered: true, already_unlocked: false, http_status: 200 }});
+assert.equal(calls.length, cBefore + 1);
+
+// Fail-fast verify on 401 must NOT trigger webhook
+probeMode = '401';
+const cBeforeFf = calls.length;
+const pFf = await post({{ action: 'verify', base_url: 'https://free.agentied.top', api_key: API_KEY, model: 'claude-sonnet-5-5', checks: ['fingerprint', 'thinking'], seed: 42, radar_ticket: 'tkt_valid_12345678' }});
+assert.ok(pFf.fail_fast);
+assert.equal(pFf.passed, 0);
+assert.equal(pFf.welfare_webhook, undefined);
+assert.equal(calls.length, cBeforeFf);
+
+// Passing verify triggers webhook
+probeMode = 'ok';
+const pVer = await post({{ action: 'verify', base_url: 'https://free.agentied.top', api_key: API_KEY, model: 'claude-sonnet-5-5', checks: ['fingerprint'], seed: 42, radar_ticket: 'tkt_valid_12345678' }});
+assert.equal(pVer.fail_fast, null);
+assert.equal(pVer.passed, 1);
+assert.deepEqual(pVer.welfare_webhook, {{ sent: true, delivered: true, already_unlocked: false, http_status: 200 }});
+assert.equal(calls.length, cBeforeFf + 1);
+
+console.log('VERIFY_WEBHOOK_OK');
+"""
+        r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, msg=f"stderr:\n{r.stderr}\nstdout:\n{r.stdout}")
+        self.assertIn("VERIFY_WEBHOOK_OK", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

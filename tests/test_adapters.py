@@ -339,6 +339,364 @@ class AdapterTests(unittest.TestCase):
         qs5, _ = P.normalize_station("tw.test", pr5, st5)
         self.assertAlmostEqual(qs5[0].input_cny, 7.5429)
 
+    def test_sub2api_items_micros_cny(self):
+        j = {
+            "code": 0,
+            "data": {
+                "items": [
+                    {
+                        "name": "deepseek-flash",
+                        "display_name": "deepseek-flash",
+                        "platform": "openai",
+                        "billing_mode": 1,
+                        "billing_expr": "",
+                        "input_price_micros": 1000000,
+                        "output_price_micros": 4000000,
+                        "cache_read_price_micros": 20000,
+                        "cache_write_price_micros": 1000000,
+                        "price_micros": 0,
+                        "current_fixed_micros": 0,
+                        "current_tier_name": "谷价",
+                        "current_input_price_micros": 1000000,
+                        "current_output_price_micros": 4000000,
+                        "current_cache_read_price_micros": 20000,
+                        "current_cache_write_price_micros": 1000000,
+                        "tiers": [
+                            {"tier_name": "谷价", "input_price_micros": 1000000, "output_price_micros": 4000000, "current": True},
+                            {"tier_name": "峰价", "input_price_micros": 2000000, "output_price_micros": 8000000, "current": False},
+                        ],
+                    },
+                    {
+                        "name": "current-tier-wins",
+                        "platform": "openai",
+                        "input_price_micros": 1000000,
+                        "output_price_micros": 4000000,
+                        "current_input_price_micros": 2000000,
+                        "current_output_price_micros": 8000000,
+                    },
+                ]
+            },
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "sub2api")
+        self.assertEqual(st["price"], 1.0)
+        self.assertEqual(st["quota_display_type"], "CNY")
+        qs, _ = P.normalize_station("s686.test", pr, st)
+        m = next(q for q in qs if q.model == "deepseek-flash")
+        self.assertAlmostEqual(m.input_cny, 1.0)
+        self.assertAlmostEqual(m.output_cny, 4.0)
+        self.assertAlmostEqual(m.cache_cny, 0.02)
+        self.assertAlmostEqual(m.cache_write_cny, 1.0)
+        self.assertEqual(m.endpoints, ["openai"])
+        m2 = next(q for q in qs if q.model == "current-tier-wins")
+        self.assertAlmostEqual(m2.input_cny, 2.0)
+        self.assertAlmostEqual(m2.output_cny, 8.0)
+        # Items without any sale/micros price fields stay unsupported.
+        self.assertIsNone(A.adapt({"code": 0, "data": {"items": [{"name": "m", "display_name": "m"}]}}))
+
+    def test_pricing_feed_top_level_currency_unit(self):
+        j_usd = {
+            "currency": "USD",
+            "unit": "每百万 Token",
+            "pricing": [
+                {
+                    "id": "x",
+                    "model": "claude-fable-5",
+                    "currency": "USD",
+                    "official": {
+                        "input": {"micros": "10000000", "amount": "10.00", "currency": "USD"},
+                        "cached_input": {"micros": "1000000", "amount": "1.00", "currency": "USD"},
+                        "cache_write": {"micros": "20000000", "amount": "20.00", "currency": "USD"},
+                        "output": {"micros": "50000000", "amount": "50.00", "currency": "USD"},
+                        "reasoning": {"micros": "50000000", "amount": "50.00", "currency": "USD"},
+                        "per_request": None,
+                    },
+                    "long_context": None,
+                }
+            ],
+        }
+        pr, st, sysname = A.adapt(j_usd)
+        self.assertEqual(sysname, "api-gateway")
+        self.assertEqual(st.get("quota_display_type"), "USD")
+        self.assertNotIn("price", st)
+        qs, _ = P.normalize_station("fleetcode.test", pr, st)
+        self.assertEqual(len(qs), 1)
+        q = qs[0]
+        self.assertAlmostEqual(q.input_usd, 10.0)
+        self.assertAlmostEqual(q.output_usd, 50.0)
+        self.assertAlmostEqual(q.cache_usd, 1.0)
+        self.assertAlmostEqual(q.cache_write_usd, 20.0)
+        self.assertIsNone(q.input_cny)  # no station topup price -> do not guess CNY
+
+        j_cny = {
+            "currency": "CNY",
+            "unit": "每百万Token",
+            "pricing": [
+                {
+                    "model": "deepseek-v4.1-flash",
+                    "official": {
+                        "input": {"micros": "1000000"},
+                        "output": {"amount": "4.0"},
+                        "cached_input": {"amount": "0.02"},
+                    },
+                }
+            ],
+        }
+        pr2, st2, _ = A.adapt(j_cny)
+        self.assertEqual(st2["price"], 1.0)
+        qs2, _ = P.normalize_station("fleetcode-cny.test", pr2, st2)
+        self.assertAlmostEqual(qs2[0].input_cny, 1.0)
+        self.assertAlmostEqual(qs2[0].output_cny, 4.0)
+        self.assertAlmostEqual(qs2[0].cache_cny, 0.02)
+        # IDR and non-per-million units are not adapted.
+        self.assertIsNone(A.adapt({"currency": "IDR", "unit": "每百万 Token", "pricing": [{"model": "m", "official": {"input": {"amount": "1"}}}]}))
+        self.assertIsNone(A.adapt({"currency": "USD", "unit": "每千 Token", "pricing": [{"model": "m", "official": {"input": {"amount": "1"}}}]}))
+        self.assertIsNone(A.adapt({"currency": "USD", "unit": "per_request", "pricing": [{"model": "m", "official": {"per_request": {"amount": "1", "currency": "USD"}}}]}))
+
+    def test_explicit_price_currency_per_million(self):
+        j = {
+            "data": [
+                {
+                    "model_name": "deepseek-v4-pro",
+                    "quota_type": 0,
+                    "model_price": 0,
+                    "pricing_configured": True,
+                    "price_currency": "CNY",
+                    "input_price_per_million": 2,
+                    "output_price_per_million": 8,
+                    "cache_price_per_million": 1,
+                    "enable_groups": ["default"],
+                    "supported_endpoint_types": ["openai"],
+                },
+                {
+                    "model_name": "unconfigured",
+                    "quota_type": 0,
+                    "pricing_configured": False,
+                    "price_currency": "CNY",
+                    "input_price_per_million": 0,
+                    "output_price_per_million": 0,
+                },
+                {
+                    "model_name": "GLM-5.3",
+                    "quota_type": 0,
+                    "pricing_configured": True,
+                    "price_currency": "CNY",
+                    "input_price_per_million": 1,
+                    "output_price_per_million": 3,
+                    "cache_price_per_million": 0,
+                    "enable_groups": ["default", "vip"],
+                },
+            ],
+            "group_ratio": {"default": 1, "vip": 0.5},
+            "usable_group": {"default": "默认分组", "vip": "VIP"},
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "new-api")
+        self.assertEqual(st["price"], 1.0)
+        qs, _ = P.normalize_station("atlas.test", pr, st)
+        names = {q.model for q in qs}
+        self.assertIn("deepseek-v4-pro", names)
+        self.assertNotIn("unconfigured", names)
+        m = next(q for q in qs if q.model == "deepseek-v4-pro")
+        self.assertAlmostEqual(m.input_cny, 2.0)
+        self.assertAlmostEqual(m.output_cny, 8.0)
+        self.assertAlmostEqual(m.cache_cny, 1.0)
+        glm = next(q for q in qs if q.model == "GLM-5.3")
+        self.assertEqual(glm.group, "vip")
+        self.assertAlmostEqual(glm.input_cny, 0.5)
+        self.assertEqual(len([g for g in glm.all_groups if g["group"] == "vip"]), 1)
+
+        j_usd = {
+            "data": [
+                {
+                    "model_name": "claude-opus-5",
+                    "price_currency": "USD",
+                    "pricing_configured": True,
+                    "input_price_per_million": 9,
+                    "output_price_per_million": 100,
+                    "cache_price_per_million": 1,
+                    "enable_groups": ["default"],
+                }
+            ],
+            "group_ratio": {"default": 1},
+        }
+        pr2, st2, _ = A.adapt(j_usd)
+        qs2, _ = P.normalize_station("atlas-usd.test", pr2, st2)
+        self.assertAlmostEqual(qs2[0].input_usd, 9.0)
+        self.assertAlmostEqual(qs2[0].output_usd, 100.0)
+        self.assertIsNone(qs2[0].input_cny)
+
+    def test_route_prices_per_million_tokens(self):
+        j = {
+            "data": [
+                {
+                    "route_prices": {
+                        "auto": {
+                            "unit": "per_million_tokens",
+                            "input": 0.4,
+                            "output": 2,
+                            "cache_read": 0.04,
+                            "cache_write": 0.5,
+                            "cache_write_1h": 0.8,
+                        }
+                    },
+                    "model_name": "topx-pip",
+                    "quota_type": 0,
+                    "enable_groups": ["auto"],
+                    "supported_endpoint_types": ["openai"],
+                },
+                {
+                    "route_prices": {"auto": {"unit": "per_second", "seconds": 0.1}},
+                    "model_name": "bad-unit",
+                    "quota_type": 0,
+                    "enable_groups": ["auto"],
+                },
+            ],
+            "usable_group": {"auto": "Auto route"},
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "new-api")
+        self.assertEqual(st.get("quota_display_type"), "USD")
+        qs, _ = P.normalize_station("topx.test", pr, st)
+        self.assertEqual(len(qs), 1)
+        q = qs[0]
+        self.assertEqual(q.model, "topx-pip")
+        self.assertEqual(q.group, "auto")
+        self.assertAlmostEqual(q.input_usd, 0.4)
+        self.assertAlmostEqual(q.output_usd, 2.0)
+        self.assertAlmostEqual(q.cache_usd, 0.04)
+        self.assertAlmostEqual(q.cache_write_usd, 0.5)
+        self.assertIsNone(q.input_cny)
+        j_guard = {"data": [{"model_name": "m", "route_prices": {"auto": {"unit": "per_request", "price": 1}}}]}
+        self.assertIsNone(A.route_prices(j_guard))
+        qs_guard, _ = P.normalize_station("topx-guard.test", *A.adapt(j_guard)[:2])
+        self.assertEqual(qs_guard, [])
+
+    def test_direct_billing_fork(self):
+        j = {
+            "data": [
+                {
+                    "billing_mode": "direct",
+                    "model_name": "claude-haiku-5-5",
+                    "billing_type": "tokens",
+                    "quota_type": 0,
+                    "configured": True,
+                    "input_price": 0.6707,
+                    "output_price": 3.3537,
+                    "cache_read_price": 0.0671,
+                    "cache_write_price": 0.8357,
+                    "image_price": 0,
+                    "request_price": 0,
+                    "enable_groups": ["default", "Token Plan User"],
+                    "supported_endpoint_types": ["openai"],
+                },
+                {
+                    "billing_mode": "direct",
+                    "model_name": "gpt-image-3",
+                    "billing_type": "request",
+                    "quota_type": 1,
+                    "configured": True,
+                    "request_price": 0.5,
+                    "enable_groups": ["default"],
+                    "supported_endpoint_types": ["image-generation"],
+                },
+                {
+                    "billing_mode": "ratio",
+                    "model_name": "ratio-skip",
+                    "billing_type": "tokens",
+                    "quota_type": 0,
+                    "configured": True,
+                    "input_price": 0.04,
+                    "output_price": 0.04,
+                    "enable_groups": ["default"],
+                },
+            ],
+            "group_ratio": {"default": 1, "Token Plan User": 0.8},
+            "usable_group": {"default": "默认分组", "Token Plan User": "Token Plan 订阅用户"},
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "new-api")
+        self.assertEqual(st["price"], 1.0)
+        qs, _ = P.normalize_station("acomb.test", pr, st)
+        self.assertNotIn("ratio-skip", {q.model for q in qs})
+        haiku = next(q for q in qs if q.model == "claude-haiku-5-5")
+        self.assertEqual(haiku.group, "Token Plan User")
+        self.assertAlmostEqual(haiku.input_cny, 0.6707 * 0.8, places=5)
+        self.assertAlmostEqual(haiku.output_cny, 3.3537 * 0.8, places=5)
+        self.assertAlmostEqual(haiku.cache_cny, 0.0671 * 0.8, places=5)
+        self.assertAlmostEqual(haiku.cache_write_cny, 0.8357 * 0.8, places=5)
+        img = next(q for q in qs if q.model == "gpt-image-3")
+        self.assertEqual(img.kind, "call")
+        self.assertAlmostEqual(img.call_cny, 0.5)
+
+    def test_rate_card_usd_per_million_single_tier(self):
+        j = {
+            "data": [
+                {
+                    "rate_card": {
+                        "currency": "USD",
+                        "tiers": [
+                            {
+                                "name": "base",
+                                "unit": "USD_per_million_tokens",
+                                "unit_prices": {
+                                    "input": 13.9656,
+                                    "output": 23.0736,
+                                    "cached_input": 13.9656,
+                                    "cache_write": 13.9656,
+                                },
+                            }
+                        ],
+                    },
+                    "model_name": "MiniMax-H3-Image",
+                    "input_price": 15.87,
+                    "output_price": 26.22,
+                    "cache_hit_price": 15.87,
+                    "model_discount": 0.88,
+                },
+                {
+                    "rate_card": {
+                        "currency": "USD",
+                        "tiers": [
+                            {"name": "base", "unit": "USD_per_million_tokens", "unit_prices": {"input": 0.5, "output": 2}},
+                            {"name": "large", "unit": "USD_per_million_tokens", "unit_prices": {"input": 1.0, "output": 4}},
+                        ],
+                    },
+                    "model_name": "multi-tier-skip",
+                    "input_price": 0.5,
+                    "output_price": 2,
+                    "model_discount": 1,
+                },
+                {
+                    "rate_card": {
+                        "currency": "USD",
+                        "tiers": [{"name": "720p", "unit": "expression", "expression": "tier(...)"}],
+                    },
+                    "model_name": "video-skip",
+                    "input_price": None,
+                    "output_price": None,
+                    "model_discount": 0.6,
+                },
+            ]
+        }
+        pr, st, sysname = A.adapt(j)
+        self.assertEqual(sysname, "new-api")
+        self.assertEqual(st.get("quota_display_type"), "USD")
+        self.assertNotIn("price", st)
+        qs, _ = P.normalize_station("tokenapi.test", pr, st)
+        self.assertEqual([q.model for q in qs], ["MiniMax-H3-Image"])
+        q = qs[0]
+        self.assertAlmostEqual(q.input_usd, 13.9656)
+        self.assertAlmostEqual(q.output_usd, 23.0736)
+        self.assertAlmostEqual(q.cache_usd, 13.9656)
+        self.assertAlmostEqual(q.cache_write_usd, 13.9656)
+        self.assertIsNone(q.input_cny)
+
+    def test_non_token_plan_schemas_stay_unsupported(self):
+        self.assertIsNone(A.adapt({"currency": "IDR", "methods": ["qris"], "plans": [{"id": "weekly", "price": 15000}]}))
+        self.assertIsNone(A.adapt({"data": {"subscription_plans": [{"name": "weekly", "price": 9.9}]}}))
+        self.assertIsNone(A.adapt({"points": 100, "rules": {"image": 5}}))
+
     def test_unknown_returns_none(self):
         self.assertIsNone(A.adapt({"data": None, "group_ratio": {"a": 1}}))
         self.assertIsNone(A.adapt("<html>"))

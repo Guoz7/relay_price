@@ -92,6 +92,7 @@ BODY_HEAD = """
 </section>
 
 <section class="verify-box wb-tabs-wrap" id="verify-app" data-tabs>
+  <div id="v-receipt-banner" hidden style="margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid #0ea5e9;background:rgba(14,165,233,.08)"></div>
   <div class="tab-list wb-tabs" role="tablist" aria-label="选择体检与验真任务">
     <button type="button" id="wb-tab-sa" role="tab" class="on" aria-selected="true" aria-controls="sa-section">① 查中转站分析（无需 Key）</button>
     <button type="button" id="wb-tab-kv" role="tab" aria-selected="false" tabindex="-1" aria-controls="kv-section">② 上传 Key 批量测模型</button>
@@ -1059,11 +1060,12 @@ BODY_TAIL = r"""</ol>
       renderBatchRow(id, 'running', null);
       return fetch('/api/verify', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({action: 'quick_probe', base_url: base_url, api_key: api_key, model: id, protocol: proIn.value, share_telemetry: wantShare()})
+        body: JSON.stringify({action: 'quick_probe', base_url: base_url, api_key: api_key, model: id, protocol: proIn.value, share_telemetry: wantShare(), radar_ticket: radarTicket || undefined})
       }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
         .then(function(res){
           done++; batchBar.style.width = Math.round(done / targets.length * 100) + '%';
           var rec = res.ok && res.data && !res.data.error ? res.data : {model: id, ok: false, status: 'fail', diagnosis: (res.data && res.data.error) || ('HTTP ' + res.status)};
+          if(res.ok && res.data && res.data.welfare_webhook) showWelfareWebhook(res.data.welfare_webhook);
           if(rec && rec.telemetry && rec.telemetry.receipt) saveCrowdLocal(rec.telemetry.receipt);
           outs.push(rec);
           renderBatchRow(id, 'done', rec);
@@ -1403,12 +1405,13 @@ BODY_TAIL = r"""</ol>
       setStep(id, 'running', '执行中…');
       return fetch('/api/verify', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({base_url: base_url, api_key: api_key, model: model, protocol: protocol, checks: [id], seed: seed, context_tokens: ctx, share_telemetry: wantShare()})
+        body: JSON.stringify({base_url: base_url, api_key: api_key, model: model, protocol: protocol, checks: [id], seed: seed, context_tokens: ctx, share_telemetry: wantShare(), radar_ticket: radarTicket || undefined})
       }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, status: r.status, data: d}; }); })
         .then(function(res){
           done++; bar.style.width = Math.round(done / checks.length * 100) + '%';
           if(!res.ok || res.data.error){ setStep(id, 'fail', '未完成'); return {id: id, error: res.data.error || ('HTTP ' + res.status)}; }
           var d = res.data, x = (d.results || [])[0];
+          if(res.ok && d && d.welfare_webhook) showWelfareWebhook(d.welfare_webhook);
           if(!meta){ meta = d; if(protocol === 'auto') protocol = d.protocol; }
           if(x) setStep(id, x.status, STATUS_TXT[x.status] + ' · ' + x.ms + 'ms');
           return {id: id, result: x || null};
@@ -1504,8 +1507,36 @@ BODY_TAIL = r"""</ol>
       wbPick('wb-tab-kv');
     }
   });
+  var radarTicket = (params.get('ticket') || '').trim();
+  if(!/^[A-Za-z0-9._-]{8,256}$/.test(radarTicket)) radarTicket = '';
+  var rcptBanner = document.getElementById('v-receipt-banner');
+  var radarUnlocked = false;
+  function showWelfareWebhook(wh){
+    if(!rcptBanner || !wh) return;
+    if(wh.delivered === true){
+      radarUnlocked = true;
+      rcptBanner.hidden = false;
+      rcptBanner.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">'
+        + '<div><b>✓ 已异步解锁公益黑卡 L2 + 海外体验金</b></div>'
+        + '<div><a class="btn sm primary" href="https://free.agentied.top/">返回黑卡控制台 ↗</a></div>'
+        + '</div>';
+      return;
+    }
+    if(radarUnlocked) return;
+    var st = wh.http_status != null ? wh.http_status : 0;
+    rcptBanner.hidden = false;
+    rcptBanner.innerHTML = '<span class="warn">验真通过，自动回传暂超时（HTTP ' + esc(st) + '），请重试一次探针</span>';
+  }
+  if(radarTicket){
+    if(!urlIn.value.trim()){ urlIn.value = 'https://free.agentied.top'; syncUi(); }
+    if(rcptBanner){
+      rcptBanner.hidden = false;
+      rcptBanner.textContent = '✓ 已携带公益黑卡验真凭证 · 任选本站模型探针通过后自动异步解锁（无需复制回执）';
+    }
+  }
+
   var initHash = (location.hash || '').toLowerCase();
-  if(initHash === '#kv-section' || params.get('contribute') === '1'){
+  if(initHash === '#kv-section' || params.get('contribute') === '1' || (radarTicket && initHash !== '#deep-section')){
     wbPick('wb-tab-kv');
   } else if(initHash === '#deep-section' || (params.get('base_url') && params.get('model'))){
     wbPick('wb-tab-deep');

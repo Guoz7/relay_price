@@ -80,7 +80,7 @@ def _make_ev_station_tuple(
     tup[5] = rate_flag
     tup[6] = rate_extracted
     tup[7] = trial_grade
-    tup[8] = 1  # registration_enabled
+    tup[8] = 3  # reg_known (1) | registration_enabled (2)
     tup[9] = ["alipay", "wechat"]
     tup[10] = support_grade
     tup[11] = "24x7 ticket + invoice"

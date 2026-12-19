@@ -639,7 +639,8 @@ def run_stage2(run_dir: Path, top_k: int | None = None) -> dict[str, Any]:
             }
         )
 
-    approved_domains = [d["domain"] for d in dossiers]
+    watch = {c["domain"] for c in all_candidates if c.get("observation_only")}
+    approved_domains = [d["domain"] for d in dossiers if d["domain"] not in watch]
     suggested_total_budget = round(len(approved_domains) * pilot_per_station, 2)
 
     summary_payload: dict[str, Any] = {

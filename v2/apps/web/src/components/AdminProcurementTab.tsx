@@ -984,12 +984,39 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                 />
                 <span className="opacity-70">({activeProject.unitLabel.replace("元/", "")})</span>
               </label>
-              {activeProject.officialCallCny != null && (
+              {activeProject.category === "text" && activeProject.officialInputCny != null ? (
+                <span>
+                  官方基准（选站同步）：
+                  <b>
+                    入 ¥{Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥
+                    {Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}
+                  </b>{" "}
+                  /M（8:2 月估{" "}
+                  <b>
+                    ¥
+                    {Math.round(
+                      simVolume *
+                        (activeProject.officialInputCny * 0.8 +
+                          (activeProject.officialOutputCny ?? activeProject.officialInputCny) * 0.2),
+                    ).toLocaleString("zh-CN")}
+                  </b>
+                  ）
+                </span>
+              ) : activeProject.officialCallCny != null ? (
                 <span>
                   官方/现网基准：<b>¥{activeProject.officialCallCny}</b>（月{" "}
-                  <b>¥{(simVolume * activeProject.officialCallCny).toFixed(0)}</b>）
+                  <b>¥{Math.round(simVolume * activeProject.officialCallCny).toLocaleString("zh-CN")}</b>）
                 </span>
-              )}
+              ) : null}
+              {activeProject.category === "text" && activeProject.maxInputCny != null ? (
+                <span className="text-slate-600 dark:text-slate-300">
+                  进货限价：<b>≤ ¥{activeProject.maxInputCny}/{activeProject.maxOutputCny ?? "?"}</b> /M
+                </span>
+              ) : activeProject.category !== "text" && activeProject.maxCallCny != null ? (
+                <span className="text-slate-600 dark:text-slate-300">
+                  进货限价：<b>≤ ¥{activeProject.maxCallCny}</b>
+                </span>
+              ) : null}
               {activeProject.lowestUnitCny != null && activeProject.category !== "text" && (
                 <span className="text-emerald-700 dark:text-emerald-300">
                   最低候选月费：<b>¥{(simVolume * activeProject.lowestUnitCny).toFixed(0)}</b>
@@ -1412,10 +1439,38 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                     ? "text-emerald-700 dark:text-emerald-300"
                                     : "text-amber-700 dark:text-amber-300"
                                 }`}
+                                title={
+                                  activeProject.category === "text" && activeProject.officialInputCny != null
+                                    ? `对比官方基准（入 ¥${Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥${Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}，按 8:2 折算）`
+                                    : activeProject.officialCallCny != null
+                                      ? `对比官方/现网基准 ¥${activeProject.officialCallCny}`
+                                      : undefined
+                                }
                               >
-                                {r.discountPct >= 0 ? `省${r.discountPct}%` : `高${Math.abs(r.discountPct)}%`}
+                                {r.discountPct >= 0 ? `较官方省${r.discountPct}%` : `较官方高${Math.abs(r.discountPct)}%`}
                               </span>
                             )}
+                            {(() => {
+                              if (r.effectiveUnitCny == null) return null;
+                              const maxCap =
+                                r.kind === "call"
+                                  ? activeProject.maxCallCny
+                                  : activeProject.maxInputCny;
+                              if (maxCap == null || maxCap <= 0) return null;
+                              const overCap = r.effectiveUnitCny > maxCap;
+                              return (
+                                <span
+                                  className={`rounded px-1 py-[0.5px] text-[10px] font-medium ${
+                                    overCap
+                                      ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                  }`}
+                                  title={`对比本项目进货上限（≤ ¥${maxCap}）`}
+                                >
+                                  {overCap ? `超限价>¥${maxCap}` : "限价内"}
+                                </span>
+                              );
+                            })()}
                           </div>
                           {(r.pilotBudgetCny != null || r.billVerdict) && (
                             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10.5px]">

@@ -86,7 +86,7 @@
 
   const EMAIL_HINT_RE = /(e[-_]?mail|mail|邮箱|电子邮箱)/i;
   const USERNAME_HINT_RE = /(user[-_]?name|account|login[-_]?id|login[-_]?name|nick|用户名|账号|账户|登录名|帐号)/i;
-  const COMBINED_LOGIN_RE = /(用户名.{0,4}邮箱|邮箱.{0,4}用户名|账号.{0,4}邮箱|email.{0,6}user|user.{0,6}email)/i;
+  const COMBINED_LOGIN_RE = /(用户名.{0,6}邮箱|邮箱.{0,6}用户名|账号.{0,6}邮箱|email.{0,14}user|user(?:name)?.{0,14}email)/i;
   const OLD_PASSWORD_RE = /(old[-_]?pass|current[-_]?pass|orig[-_]?pass|旧密码|原密码|当前密码)/i;
 
   const IGNORED_TYPES = new Set([
@@ -614,7 +614,13 @@
             domain: window.location.hostname,
             apiKey,
           },
-          () => {
+          (res) => {
+            if (chrome.runtime.lastError || !res || res.ok !== true) {
+              sendBtn.disabled = false;
+              sendBtn.textContent = "回填失败，点击重试";
+              sendBtn.style.background = "#dc2626";
+              return;
+            }
             sentKeys.add(apiKey);
             sendBtn.textContent = "已回填 ✓";
             sendBtn.style.background = "#059669";
@@ -622,7 +628,9 @@
           }
         );
       } catch {
-        removeKeyBar();
+        sendBtn.disabled = false;
+        sendBtn.textContent = "扩展已重载，点击重试";
+        sendBtn.style.background = "#dc2626";
       }
     });
 
@@ -777,15 +785,39 @@
       .slice(0, 60);
   }
 
-  async function safeSameOriginRawJson(path, timeoutMs = 5000) {
+  let cachedNewApiUserId = "";
+
+  function getStoredNewApiUserId() {
+    if (cachedNewApiUserId) return cachedNewApiUserId;
+    try {
+      const raw = window.localStorage && window.localStorage.getItem("user");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const uid = parsed && (parsed.id ?? parsed.user_id ?? parsed.userId);
+        if (uid !== undefined && uid !== null && String(uid).trim()) {
+          cachedNewApiUserId = String(uid).trim();
+          return cachedNewApiUserId;
+        }
+      }
+    } catch {
+      // ignore storage/parse errors
+    }
+    return "";
+  }
+
+  async function safeSameOriginRawJson(path, timeoutMs = 5000, explicitUserId = "", authHeader = "") {
     let timer = null;
     try {
       const ctrl = new AbortController();
       timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const uid = explicitUserId || getStoredNewApiUserId();
+      const headers = { Accept: "application/json" };
+      if (uid) headers["New-Api-User"] = uid;
+      if (authHeader) headers["Authorization"] = authHeader;
       const resp = await fetch(`${window.location.origin}${path}`, {
         method: "GET",
         credentials: "include",
-        headers: { Accept: "application/json" },
+        headers,
         signal: ctrl.signal,
       });
       if (!resp.ok) return null;
@@ -800,13 +832,52 @@
     }
   }
 
+  async function safeSameOriginPostJson(path, bodyObj, timeoutMs = 6000, explicitUserId = "", authHeader = "") {
+    let timer = null;
+    try {
+      const ctrl = new AbortController();
+      timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const uid = explicitUserId || getStoredNewApiUserId();
+      const headers = {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      };
+      if (uid) headers["New-Api-User"] = uid;
+      if (authHeader) headers["Authorization"] = authHeader;
+      const resp = await fetch(`${window.location.origin}${path}`, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: bodyObj !== undefined ? JSON.stringify(bodyObj) : "{}",
+        signal: ctrl.signal,
+      });
+      const text = await resp.text().catch(() => "");
+      let doc = null;
+      try {
+        doc = text ? JSON.parse(text) : null;
+      } catch {
+        doc = null;
+      }
+      return { ok: resp.ok && (!doc || doc.success !== false), status: resp.status, doc, raw: text.slice(0, 200) };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        doc: null,
+        raw: err && err.message ? String(err.message).slice(0, 120) : "network_error",
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   function unwrapJsonData(doc) {
     if (!doc || typeof doc !== "object") return null;
     return doc.data !== undefined ? doc.data : doc;
   }
 
-  async function safeSameOriginJson(path, timeoutMs = 5000) {
-    const doc = await safeSameOriginRawJson(path, timeoutMs);
+  async function safeSameOriginJson(path, timeoutMs = 5000, explicitUserId = "", authHeader = "") {
+    const doc = await safeSameOriginRawJson(path, timeoutMs, explicitUserId, authHeader);
     return unwrapJsonData(doc);
   }
 
@@ -1056,6 +1127,9 @@
 
     const st = statusData && typeof statusData === "object" ? statusData : {};
     const me = selfData && typeof selfData === "object" ? selfData : null;
+    if (me && (me.id !== undefined && me.id !== null)) {
+      cachedNewApiUserId = String(me.id);
+    }
     const ti = topupInfo && typeof topupInfo === "object" ? topupInfo : {};
     const domClues = scanVisibleTopupClues();
     const uptimeMonitorCount = countUptimeMonitors(uptimeData);
@@ -1525,6 +1599,9 @@
 
     const st = statusData && typeof statusData === "object" ? statusData : {};
     const me = selfData && typeof selfData === "object" ? selfData : null;
+    if (me && (me.id !== undefined && me.id !== null)) {
+      cachedNewApiUserId = String(me.id);
+    }
     const price = toFiniteNum(st.price);
     const usdExchangeRate = toFiniteNum(st.usd_exchange_rate);
     const quotaDisplayType = String(st.quota_display_type || "").trim().toUpperCase();
@@ -1688,10 +1765,309 @@
     }
   }
 
+  function normalizeFullApiKey(raw) {
+    const clean = typeof raw === "string" ? raw.trim() : "";
+    if (!clean) return "";
+    if (/\*|•|\.\.\./.test(clean)) return "";
+    return clean.startsWith("sk-") ? clean : `sk-${clean}`;
+  }
+
+  async function tryRevealTokenKey(tokenId, uid, authHeader = "") {
+    if (tokenId === undefined || tokenId === null) return "";
+    const res = await safeSameOriginPostJson(`/api/token/${encodeURIComponent(String(tokenId))}/key`, {}, 5000, uid, authHeader);
+    if (!res.ok || !res.doc) return "";
+    const candidate =
+      typeof res.doc.data === "string"
+        ? res.doc.data
+        : res.doc.data && typeof res.doc.data.key === "string"
+          ? res.doc.data.key
+          : typeof res.doc.key === "string"
+            ? res.doc.key
+            : "";
+    return normalizeFullApiKey(candidate);
+  }
+
+  async function performAccountGroupTokenSync(msg) {
+    const domain = window.location.hostname;
+    const authHeader = msg && typeof msg.authHeader === "string" ? msg.authHeader.trim() : "";
+    const passedUid = msg && typeof msg.newApiUser === "string" ? msg.newApiUser.trim() : "";
+
+    const [statusData, selfData] = await Promise.all([
+      safeSameOriginJson("/api/status", 5000),
+      safeSameOriginJson("/api/user/self", 5000, passedUid, authHeader),
+    ]);
+
+    const st = statusData && typeof statusData === "object" ? statusData : {};
+    const me = selfData && typeof selfData === "object" ? selfData : null;
+    if (!me) {
+      return {
+        ok: false,
+        loggedIn: false,
+        domain,
+        reason: "not_logged_in",
+      };
+    }
+
+    const uid = me.id !== undefined && me.id !== null ? String(me.id) : (passedUid || getStoredNewApiUserId());
+    if (uid) cachedNewApiUserId = uid;
+
+    const [groupsData, tokenDoc0, tokenDoc1] = await Promise.all([
+      safeSameOriginJson("/api/user/self/groups", 5000, uid, authHeader),
+      safeSameOriginRawJson("/api/token/?p=0&size=30", 6000, uid, authHeader),
+      safeSameOriginRawJson("/api/token/?p=1&size=30", 6000, uid, authHeader),
+    ]);
+    const list0 = extractTokenList(tokenDoc0);
+    const list1 = extractTokenList(tokenDoc1);
+    const rawTokens = list0.length >= list1.length ? list0 : list1;
+
+    const quotaPerUnit = toFiniteNum(st.quota_per_unit) || 500000;
+    const quotaDisplayType = String(st.quota_display_type || "").trim().toUpperCase();
+    const curPrefix = quotaDisplayType === "CNY" ? "¥" : "$";
+    const rawQuota = toFiniteNum(me.quota);
+    const balanceText =
+      rawQuota !== null && quotaPerUnit > 0
+        ? `${curPrefix}${(rawQuota / quotaPerUnit).toFixed(2)}`
+        : "";
+    const defaultGroup =
+      typeof me.group === "string" && me.group.trim() ? me.group.trim().slice(0, 48) : "default";
+
+    const groups = [];
+    if (groupsData && typeof groupsData === "object" && !Array.isArray(groupsData)) {
+      for (const [gName, gVal] of Object.entries(groupsData)) {
+        if (!gName) continue;
+        const ratio =
+          gVal && typeof gVal === "object"
+            ? toFiniteNum(gVal.ratio)
+            : toFiniteNum(gVal);
+        const desc =
+          gVal && typeof gVal === "object" && typeof gVal.desc === "string"
+            ? gVal.desc.trim().slice(0, 60)
+            : "";
+        groups.push({ name: gName.slice(0, 48), ratio, desc });
+        if (groups.length >= 24) break;
+      }
+    }
+    if (groups.length === 0 && defaultGroup) {
+      groups.push({ name: defaultGroup, ratio: null, desc: "" });
+    }
+
+    const revealMasked = Boolean(msg && msg.revealMasked);
+    let revealedAttempts = 0;
+    const tokens = [];
+
+    for (const t of rawTokens.slice(0, 20)) {
+      if (!t || typeof t !== "object") continue;
+      const tid = t.id !== undefined && t.id !== null ? String(t.id) : "";
+      const name = typeof t.name === "string" && t.name.trim() ? t.name.trim().slice(0, 48) : `令牌 #${tid || tokens.length + 1}`;
+      const group = typeof t.group === "string" && t.group.trim() ? t.group.trim().slice(0, 48) : defaultGroup;
+      const status = t.status !== undefined ? Number(t.status) : 1;
+      const unlimitedQuota = t.unlimited_quota === true;
+      const remVal = toFiniteNum(t.remain_quota);
+      const remainQuotaText = unlimitedQuota
+        ? "无限额"
+        : remVal !== null && quotaPerUnit > 0
+          ? `${curPrefix}${(remVal / quotaPerUnit).toFixed(2)}`
+          : "";
+
+      let fullKey = normalizeFullApiKey(t.key);
+      if (!fullKey && revealMasked && tid && status === 1 && revealedAttempts < 5) {
+        revealedAttempts += 1;
+        fullKey = await tryRevealTokenKey(tid, uid, authHeader);
+      }
+
+      tokens.push({
+        id: tid,
+        name,
+        key: fullKey,
+        isMasked: !fullKey,
+        group,
+        status,
+        unlimitedQuota,
+        remainQuotaText,
+      });
+    }
+
+    return {
+      ok: true,
+      loggedIn: true,
+      domain,
+      userId: uid,
+      username: typeof me.username === "string" ? me.username.trim().slice(0, 64) : "",
+      email: typeof me.email === "string" ? me.email.trim().slice(0, 120) : "",
+      defaultGroup,
+      balanceText,
+      quotaDisplayType,
+      groups,
+      tokens,
+      reason: "ok",
+    };
+  }
+
+  async function performCreateToken(msg) {
+    const domain = window.location.hostname;
+    const authHeader = msg && typeof msg.authHeader === "string" ? msg.authHeader.trim() : "";
+    const passedUid = msg && typeof msg.newApiUser === "string" ? msg.newApiUser.trim() : "";
+    const selfData = await safeSameOriginJson("/api/user/self", 5000, passedUid, authHeader);
+    const me = selfData && typeof selfData === "object" ? selfData : null;
+    if (!me) {
+      return { ok: false, loggedIn: false, domain, reason: "not_logged_in" };
+    }
+    const uid = me.id !== undefined && me.id !== null ? String(me.id) : (passedUid || getStoredNewApiUserId());
+    if (uid) cachedNewApiUserId = uid;
+
+    const group =
+      typeof msg.group === "string" && msg.group.trim()
+        ? msg.group.trim().slice(0, 48)
+        : typeof me.group === "string" && me.group.trim()
+          ? me.group.trim()
+          : "default";
+    const name =
+      typeof msg.name === "string" && msg.name.trim()
+        ? msg.name.trim().slice(0, 48)
+        : `rp-${group}-${Date.now().toString(36).slice(-4)}`;
+    const unlimitedQuota = msg.unlimitedQuota !== false;
+    const remainQuota =
+      !unlimitedQuota && typeof msg.remainQuota === "number" && msg.remainQuota > 0
+        ? Math.round(msg.remainQuota)
+        : 0;
+
+    const payload = {
+      name,
+      remain_quota: remainQuota,
+      expired_time: -1,
+      unlimited_quota: unlimitedQuota,
+      model_limits_enabled: false,
+      model_limits: "",
+      allow_ips: "",
+      group,
+    };
+
+    const createRes = await safeSameOriginPostJson("/api/token/", payload, 6500, uid, authHeader);
+    if (!createRes.ok) {
+      const errMsg =
+        (createRes.doc && typeof createRes.doc.message === "string" && createRes.doc.message) ||
+        createRes.raw ||
+        `HTTP ${createRes.status || 0}`;
+      return {
+        ok: false,
+        loggedIn: true,
+        domain,
+        reason: "create_rejected",
+        error: redactSecretText(errMsg),
+      };
+    }
+
+    // Re-read latest tokens (both p=0 and p=1 for compatibility across New-API versions)
+    const [td0, td1] = await Promise.all([
+      safeSameOriginRawJson("/api/token/?p=0&size=8", 6000, uid, authHeader),
+      safeSameOriginRawJson("/api/token/?p=1&size=8", 6000, uid, authHeader),
+    ]);
+    const list0 = extractTokenList(td0);
+    const list1 = extractTokenList(td1);
+    const list = list0.length >= list1.length ? list0 : list1;
+    const matched =
+      list.find((t) => t && typeof t === "object" && String(t.name || "").trim() === name) ||
+      list[0] ||
+      null;
+
+    if (!matched) {
+      return {
+        ok: true,
+        loggedIn: true,
+        domain,
+        token: { id: "", name, key: "", isMasked: true, group, unlimitedQuota },
+        reason: "created_no_list",
+      };
+    }
+
+    const tid = matched.id !== undefined && matched.id !== null ? String(matched.id) : "";
+    let fullKey = normalizeFullApiKey(matched.key);
+    if (!fullKey && tid) {
+      fullKey = await tryRevealTokenKey(tid, uid, authHeader);
+    }
+
+    return {
+      ok: true,
+      loggedIn: true,
+      domain,
+      token: {
+        id: tid,
+        name: typeof matched.name === "string" && matched.name.trim() ? matched.name.trim() : name,
+        key: fullKey,
+        isMasked: !fullKey,
+        group: typeof matched.group === "string" && matched.group.trim() ? matched.group.trim() : group,
+        unlimitedQuota: matched.unlimited_quota === true,
+      },
+      reason: "ok",
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // 4. Verified Context Activation & Autofill / Session-Inspect Command Listener
   //    (strict location.origin === msg.targetOrigin; zero listeners on normal tabs)
   // ---------------------------------------------------------------------------
+
+  async function tryHydrateNewApiSession() {
+    try {
+      // Skip if SPA already has localStorage.user OR we already hydrated in this iframe session
+      if (getStoredNewApiUserId()) return;
+      if (window.sessionStorage && window.sessionStorage.getItem("rp_session_hydrated_v1") === "1") return;
+
+      let selfDoc = await safeSameOriginRawJson("/api/user/self", 4500);
+      let userObj = selfDoc && selfDoc.data && typeof selfDoc.data === "object" ? selfDoc.data : null;
+
+      // New API v0.9+/v1.0 uses HttpOnly new_api_refresh (path=/api/user/auth) to mint a live session
+      if (!userObj || (!userObj.id && !userObj.username)) {
+        try {
+          const refResp = await fetch(`${window.location.origin}/api/user/auth/refresh`, {
+            method: "POST",
+            credentials: "include",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: "{}",
+          });
+          if (refResp.ok) {
+            const refDoc = await refResp.json().catch(() => null);
+            const accessToken =
+              refDoc && refDoc.data && typeof refDoc.data.access_token === "string"
+                ? refDoc.data.access_token.trim()
+                : "";
+            if (refDoc && refDoc.data && refDoc.data.user && typeof refDoc.data.user === "object") {
+              userObj = refDoc.data.user;
+            } else {
+              const authHdr = accessToken ? `Bearer ${accessToken}` : "";
+              selfDoc = await safeSameOriginRawJson("/api/user/self", 4500, "", authHdr);
+              userObj = selfDoc && selfDoc.data && typeof selfDoc.data === "object" ? selfDoc.data : null;
+            }
+          }
+        } catch {
+          // ignore refresh errors on non-New-API sites
+        }
+      }
+
+      if (!userObj || (!userObj.id && !userObj.username)) return;
+
+      try {
+        window.localStorage.setItem("user", JSON.stringify(userObj));
+        if (userObj.id !== undefined && userObj.id !== null) {
+          cachedNewApiUserId = String(userObj.id).trim();
+        }
+        if (window.sessionStorage) {
+          window.sessionStorage.setItem("rp_session_hydrated_v1", "1");
+        }
+      } catch {
+        return;
+      }
+
+      const p = (window.location.pathname || "/").toLowerCase();
+      if (p === "/" || p === "/login" || p === "/register" || p === "/signin" || p.startsWith("/auth")) {
+        window.location.replace(`${window.location.origin}/console`);
+      } else {
+        window.location.reload();
+      }
+    } catch {
+      // never break page rendering
+    }
+  }
 
   let companionActivated = false;
 
@@ -1700,6 +2076,7 @@
     companionActivated = true;
 
     enablePassiveKeyCapture();
+    void tryHydrateNewApiSession();
 
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (!msg || typeof msg !== "object") return false;
@@ -1739,6 +2116,40 @@
               loggedIn: false,
               domain: window.location.hostname,
               reason: "probe_error",
+            }),
+          );
+        return true;
+      }
+
+      if (msg.type === "RELAYPRICE_DO_SYNC_ACCOUNT") {
+        if (typeof msg.targetOrigin !== "string" || window.location.origin !== msg.targetOrigin) {
+          return false;
+        }
+        performAccountGroupTokenSync(msg)
+          .then((result) => sendResponse(result))
+          .catch(() =>
+            sendResponse({
+              ok: false,
+              loggedIn: false,
+              domain: window.location.hostname,
+              reason: "sync_error",
+            }),
+          );
+        return true;
+      }
+
+      if (msg.type === "RELAYPRICE_DO_CREATE_TOKEN") {
+        if (typeof msg.targetOrigin !== "string" || window.location.origin !== msg.targetOrigin) {
+          return false;
+        }
+        performCreateToken(msg)
+          .then((result) => sendResponse(result))
+          .catch(() =>
+            sendResponse({
+              ok: false,
+              loggedIn: false,
+              domain: window.location.hostname,
+              reason: "create_error",
             }),
           );
         return true;

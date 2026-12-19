@@ -462,10 +462,10 @@ export function HomeShowcaseDeck({
           }
         }}
         title={`${item.name || item.domain} (${item.domain}) · ${rating.tooltip}`}
-        className={`flex h-[44px] w-[220px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2 py-1 transition-all duration-150 hover:border-blue-300 hover:bg-white hover:shadow-2xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
+        className={`flex h-[44px] w-[220px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2 py-1 ring-1 transition-all duration-150 hover:border-blue-300/90 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
           isFeatured
-            ? "border-amber-300/80 bg-amber-50/40 dark:border-amber-800/70 dark:bg-amber-950/20"
-            : "border-slate-200/85 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/60"
+            ? "border-amber-200/90 ring-amber-500/10 bg-gradient-to-br from-amber-50/55 via-white to-amber-50/25 dark:border-amber-800/70 dark:from-amber-950/25 dark:to-slate-900"
+            : "border-slate-200/80 ring-slate-900/[0.02] bg-gradient-to-br from-white via-white to-sky-50/45 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950/80"
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -488,6 +488,7 @@ export function HomeShowcaseDeck({
             className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-[1px] text-[9.5px] font-medium leading-none tnum ${
               RATING_PILL_TONE[rating.tone] || RATING_PILL_TONE.normal
             }`}
+            title={rating.tooltip}
           >
             {rating.badgeText}
           </span>
@@ -510,6 +511,10 @@ export function HomeShowcaseDeck({
                   </span>
                 )}
               </>
+            ) : item.inputCny != null && Number.isFinite(item.inputCny) ? (
+              <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                {fmtMoney(item.inputCny)}<span className="font-normal text-slate-400">/M</span>
+              </span>
             ) : (
               <span className="text-[10.5px] text-slate-400">{item.modelCount} 款模型</span>
             )}
@@ -550,8 +555,12 @@ export function HomeShowcaseDeck({
     return (
       <section
         aria-label="精选推荐与实时高稳滚动"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/95 px-3 py-1 text-[11.5px] shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900"
+        className="relative overflow-hidden flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200/85 bg-gradient-to-r from-sky-50/75 via-blue-50/35 to-slate-50/90 px-3.5 py-2 text-[11.5px] ring-1 ring-sky-900/[0.03] shadow-[0_1px_2px_rgba(14,116,144,0.04),0_6px_18px_-12px_rgba(37,99,235,0.14)] dark:border-slate-800 dark:from-slate-900 dark:to-slate-900"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400/85 via-blue-500/70 to-cyan-400/60"
+        />
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
             <Sparkles className="h-3 w-3 text-blue-500" />
@@ -629,8 +638,12 @@ export function HomeShowcaseDeck({
   return (
     <section
       aria-label="精选推荐与实时高稳滚动"
-      className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900"
+      className="relative overflow-hidden rounded-2xl border border-sky-200/85 bg-gradient-to-br from-sky-50/75 via-blue-50/30 to-white ring-1 ring-sky-900/[0.03] shadow-[0_1px_2px_rgba(14,116,144,0.04),0_8px_24px_-12px_rgba(37,99,235,0.14)] dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900"
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] bg-gradient-to-r from-sky-400/85 via-blue-500/70 to-cyan-400/60"
+      />
       <style>{`
         @keyframes rp-marquee-scroll {
           0% { transform: translateX(0); }

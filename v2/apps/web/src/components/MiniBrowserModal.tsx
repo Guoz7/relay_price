@@ -72,6 +72,13 @@ import {
 } from "../lib/e2eeCloudVault";
 import { type CaptureCategory, CaptureRedactorModal } from "./CaptureRedactorModal";
 import { ExtensionInstallModal } from "./ExtensionInstallModal";
+import { StationIdentity } from "./StationIdentity";
+import { StabilityMeter } from "./StabilityMeter";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
 const TOPUP_PRESETS = ["¥1=$1", "¥2=$1", "¥5=$1", "¥7.3=$1"];
 const MIN_TOPUP_PRESETS = ["¥1起充", "¥5起充", "¥10起充", "¥50起充"];
@@ -2019,17 +2026,32 @@ export function MiniBrowserModal() {
       const next = { ...prev };
       let changed = false;
       for (const t of workspaceTabs) {
+        const ctx = t.quoteContext;
+        const ctxModel = ctx?.rawModel || ctx?.modelSlug || "";
         if (!next[t.domain]) {
           const saved = vault.find((v) => v.domain === t.domain);
+          const normCtxGroup = (ctx?.groupName || "").trim().toLowerCase();
+          const matchedKey =
+            normCtxGroup && Array.isArray(saved?.keys)
+              ? saved.keys.find((k) => (k.groupName || "").trim().toLowerCase() === normCtxGroup && k.apiKey?.trim())
+              : undefined;
           next[t.domain] = {
             accountEmail: saved?.accountEmail || "",
             accountSecret: saved?.accountSecret || "",
             loginMethod: saved?.loginMethod || "email",
-            apiKey: saved?.apiKey || "",
-            groupName: saved?.keys?.[0]?.groupName || saved?.usableGroups?.[0]?.name || "",
-            model: saved?.model || "claude-sonnet-5-5",
-            protocol: saved?.protocol || "openai",
+            apiKey: matchedKey?.apiKey || (!normCtxGroup ? saved?.apiKey : undefined) || "",
+            groupName: ctx?.groupName || saved?.keys?.[0]?.groupName || saved?.usableGroups?.[0]?.name || "",
+            model: ctxModel || matchedKey?.model || saved?.model || "claude-sonnet-5-5",
+            protocol: ctx?.protocol || matchedKey?.protocol || saved?.protocol || "openai",
             note: saved?.note || "",
+          };
+          changed = true;
+        } else if (ctxModel && next[t.domain] && !next[t.domain]!.model) {
+          next[t.domain] = {
+            ...next[t.domain]!,
+            model: ctxModel,
+            groupName: ctx?.groupName || next[t.domain]!.groupName,
+            protocol: ctx?.protocol || next[t.domain]!.protocol,
           };
           changed = true;
         }
@@ -2039,7 +2061,12 @@ export function MiniBrowserModal() {
   }, [workspaceTabs, vault]);
 
   // Fetch live D1 site profile + peers + community intel for the focused station!
-  const { data: siteDetail } = useQuery({
+  const {
+    data: siteDetail,
+    isPending: siteDetailPending,
+    isError: siteDetailError,
+    refetch: refetchSiteDetail,
+  } = useQuery({
     queryKey: ["site-detail", activeDomain],
     queryFn: () => fetchSiteDetail(activeDomain),
     enabled: canQueryActiveSite,
@@ -2602,6 +2629,26 @@ export function MiniBrowserModal() {
     }
   };
 
+  const handleOpenActiveKeyTester = (overrideModel?: string, overrideGroup?: string) => {
+    if (!activeTab) return;
+    const d = getDraft(activeTab.domain);
+    const ctx = activeTab.quoteContext;
+    const unresolved = Boolean(
+      activeTab.revealing || activeTab.domain.startsWith("rp_") || isMaskedDomain(activeTab.domain),
+    );
+    appStore.openKeyTester(
+      activeTab.siteToken || activeTab.domain,
+      activeTab.name,
+      unresolved ? undefined : `https://${activeTab.domain}`,
+      {
+        model: overrideModel || ctx?.modelSlug || d.model || "claude-sonnet-5-5",
+        rawModel: (!overrideModel ? ctx?.rawModel : undefined) || undefined,
+        group: overrideGroup || ctx?.groupName || d.groupName || undefined,
+        protocol: ctx?.protocol || d.protocol,
+      },
+    );
+  };
+
   const handleBatchTestOpenTabs = async () => {
     const withKeys = workspaceTabs.filter((t) => getDraft(t.domain).apiKey.trim().length > 0);
     if (withKeys.length === 0) {
@@ -2657,14 +2704,22 @@ export function MiniBrowserModal() {
     }
     return out;
   }, [siteHistory?.peers, st?.name, activeTab?.name, activeDomain]);
+  const activeTabUnresolved = Boolean(
+    !activeTab || activeTab.revealing || activeTab.domain.startsWith("rp_") || isMaskedDomain(activeTab.domain),
+  );
+
   const advice = (() => {
     if (!st) {
       return {
         tone: "blue" as const,
-        headline: "正在读取全网 30 天监控档案…",
+        headline: activeTabUnresolved
+          ? "需先解锁站点域名，才可拉取 30 天公开档案。"
+          : siteDetailError
+            ? "公开档案拉取失败，可点上方「重试档案」恢复。"
+            : "正在读取全网 30 天监控档案…",
         checks: [
           "参考价：核对官网标称充值汇率与实际模型单价是否一致",
-          "在线与速度：拿回 API Key 后点顶栏「测全部 Key」即可实测延迟",
+          "在线与速度：拿回 API Key 后点「测当前 Key」即可实测延迟与指纹",
           "充值/支付提醒：建议先用免费额度或最低起充金额试水",
         ],
         techDetails: [] as string[],
@@ -2694,7 +2749,7 @@ export function MiniBrowserModal() {
         ? `中位响应约 ${fmtSecZh(st.medianMs)}`
         : "响应监测中";
     const uptimeDesc = st.uptime30d != null ? `30天在线 ${Math.round(st.uptime30d)}%` : "30天持续监测中";
-    const healthCheck = `在线与速度：${uptimeDesc} · ${speedDesc}${isProbed ? "（已实测核验）" : "，拿到 Key 后点「测全部 Key」可立即验真"}`;
+    const healthCheck = `在线与速度：${uptimeDesc} · ${speedDesc}${isProbed ? "（已实测核验）" : "，拿到 Key 后点「测当前 Key」可立即验真"}`;
 
     const payParts: string[] = [];
     if (Array.isArray(bil.payMethods) && bil.payMethods.length > 0) {
@@ -2768,7 +2823,7 @@ export function MiniBrowserModal() {
     }
     return {
       tone: "blue" as const,
-      headline: `30 天巡检表现稳定（${Math.round(st.uptime30d ?? 100)}% · 中位 ${fmtSecZh(st.medianMs) || "正常"}），建议先用最低起充金额配合「测全部 Key」验证真实速度。`,
+      headline: `30 天巡检表现稳定（${Math.round(st.uptime30d ?? 100)}% · 中位 ${fmtSecZh(st.medianMs) || "正常"}），建议先用最低起充金额配合「测当前 Key」验证真实速度。`,
       checks,
       techDetails,
     };
@@ -2802,10 +2857,6 @@ export function MiniBrowserModal() {
     ...(isTwoCol ? ({ "--ws-col": `calc(${colSplitPct}% - 4px)` } as CSSProperties) : {}),
     ...(isTwoRow ? ({ "--ws-row": `calc(${rowSplitPct}% - 4px)` } as CSSProperties) : {}),
   };
-
-  const activeTabUnresolved = Boolean(
-    !activeTab || activeTab.revealing || activeTab.domain.startsWith("rp_") || isMaskedDomain(activeTab.domain),
-  );
 
   const handleMobileHeaderAutofill = () => {
     if (!activeTab || activeTabUnresolved) return;
@@ -2968,7 +3019,15 @@ export function MiniBrowserModal() {
                     >
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          t.paused ? "bg-slate-400" : t.revealing ? "bg-blue-500 animate-pulse" : "bg-emerald-500"
+                          t.paused
+                            ? "bg-slate-400"
+                            : t.revealing
+                              ? "bg-blue-500 animate-pulse"
+                              : t.revealError
+                                ? "bg-rose-500"
+                                : t.domain.startsWith("rp_") || isMaskedDomain(t.domain)
+                                  ? "bg-amber-500"
+                                  : "bg-emerald-500"
                         }`}
                       />
                       <span className="truncate">{t.name}</span>
@@ -3239,13 +3298,12 @@ export function MiniBrowserModal() {
 
               <button
                 type="button"
-                onClick={handleBatchTestOpenTabs}
-                disabled={batchTesting}
-                title="并发实测当前全部已填 Key 的真实连通性与速度"
+                onClick={() => handleOpenActiveKeyTester()}
+                title="打开现场测 Key 抽屉（带入当前选中模型与分组，跑真实指纹/防降智/TTFT 验证）"
                 className="hidden md:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
               >
-                {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
-                <span>{batchTesting ? "测速中…" : "测Key"}</span>
+                <Zap className="h-3.5 w-3.5 text-amber-400" />
+                <span>测Key</span>
               </button>
 
               <button
@@ -3500,193 +3558,377 @@ export function MiniBrowserModal() {
                   返回网页
                 </button>
               </div>
-              {/* Sidebar Sub-Nav */}
-              <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/80 p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-950/60">
-                <button
-                  type="button"
-                  onClick={() => setSideTab("advisor")}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 ${
-                    sideTab === "advisor"
-                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  }`}
-                >
-                  <Lightbulb className="h-3.5 w-3.5" /> 参谋建议
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSideTab("intel")}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 ${
-                    sideTab === "intel"
-                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  }`}
-                >
-                  <ClipboardList className="h-3.5 w-3.5" /> 资料截图
-                  {communityIntel.length + siteLocalCaps.length > 0 && (
-                    <span className="rounded-full bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                      {communityIntel.length + siteLocalCaps.length}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSideTab("vault")}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 ${
-                    sideTab === "vault"
-                      ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  }`}
-                >
-                  <KeyRound className="h-3.5 w-3.5" /> Key 管理
-                  {workspaceTabs.some((t) => vault.some((v) => v.domain === t.domain && v.apiKey)) && (
-                    <span className="rounded-full bg-emerald-100 px-1 text-[10px] text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                      {workspaceTabs.filter((t) => vault.some((v) => v.domain === t.domain && v.apiKey)).length}
-                    </span>
-                  )}
-                </button>
+              {/* Sidebar Sub-Nav (unified shadcn Tabs) */}
+              <div className="border-b border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
+                <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as "advisor" | "intel" | "vault")}>
+                  <TabsList className="grid h-8 w-full grid-cols-3">
+                    <TabsTrigger value="advisor" className="px-2 py-1 text-[11.5px]">
+                      <Lightbulb className="size-3.5" />
+                      选组与线路
+                    </TabsTrigger>
+                    <TabsTrigger value="intel" className="px-2 py-1 text-[11.5px]">
+                      <ClipboardList className="size-3.5" />
+                      核对资料
+                      {communityIntel.length + siteLocalCaps.length > 0 && (
+                        <Badge variant="warning" className="h-4 px-1 text-[10px]">
+                          {communityIntel.length + siteLocalCaps.length}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="vault" className="px-2 py-1 text-[11.5px]">
+                      <KeyRound className="size-3.5" />
+                      我的 Key
+                      {workspaceTabs.some((t) => vault.some((v) => v.domain === t.domain && v.apiKey)) && (
+                        <Badge variant="success" className="h-4 px-1 text-[10px]">
+                          {workspaceTabs.filter((t) => vault.some((v) => v.domain === t.domain && v.apiKey)).length}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-                {/* TAB 1: Smart Advisor */}
-                {sideTab === "advisor" && (
-                  <>
-                    <div
-                      className={`rounded-xl border p-3 text-xs leading-relaxed ${
-                        advice.tone === "ok"
-                          ? "border-emerald-200 bg-emerald-50/70 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
-                          : advice.tone === "bad"
-                            ? "border-rose-200 bg-rose-50/70 text-rose-950 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"
-                            : advice.tone === "warn"
-                              ? "border-amber-200 bg-amber-50/70 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-                              : "border-blue-200 bg-blue-50/70 text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
-                      }`}
-                    >
-                      <div className="mb-1 flex items-center justify-between gap-2 font-extrabold">
-                        <span className="inline-flex items-center gap-1">
-                          <Sparkles className="h-3.5 w-3.5" /> 边看边选 · 实时建议
-                        </span>
-                        {st && (
-                          <span className="font-mono text-[11px] opacity-80">
-                            {st.grade}级 · {typeof st.score === "number" && Number.isFinite(st.score) ? st.score.toFixed(1) : "—"}分
-                          </span>
-                        )}
-                      </div>
-                      <p>{advice.headline}</p>
-                    </div>
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                {/* TAB 1: Selected Group/Route Context + Honest Station Telemetry + Clickable Flagship Quotes */}
+                {sideTab === "advisor" && (() => {
+                  const ctx = activeTab?.quoteContext;
+                  const draft = activeDomain ? getDraft(activeDomain) : undefined;
+                  const selectedModel = ctx?.rawModel || ctx?.modelSlug || draft?.model || "claude-sonnet-5-5";
+                  const selectedGroup = ctx?.groupName || draft?.groupName || "default";
+                  const targetModelSlug = (ctx?.modelSlug || selectedModel).toLowerCase();
+                  const matchingVerif = Array.isArray(siteHistory?.verifications)
+                    ? siteHistory.verifications.find((v) => v.modelSlug?.toLowerCase() === targetModelSlug)
+                    : undefined;
+                  const priceSeriesList = Array.isArray(siteHistory?.priceSeries) ? siteHistory.priceSeries : [];
+                  const matchedSeries =
+                    priceSeriesList.find((s) => s.modelSlug?.toLowerCase() === targetModelSlug) ?? priceSeriesList[0];
+                  const pts = matchedSeries?.points ?? [];
+                  const latestPricePt = pts.length > 0 ? pts[pts.length - 1] : null;
+                  const prevPricePt = pts.length > 1 ? pts[pts.length - 2] : null;
+                  const priceDeltaPct =
+                    latestPricePt?.price && prevPricePt?.price && prevPricePt.price > 0
+                      ? ((latestPricePt.price - prevPricePt.price) / prevPricePt.price) * 100
+                      : null;
 
-                    {/* Key Flagship Prices Quick Glance */}
+                  return (
+                  <>
+                    {/* Pinned Selected Route Card (preserves user's chosen model/group from MarketPage) */}
+                    {activeTab && (
+                      <Card className="border-blue-200/80 bg-blue-50/30 dark:border-blue-900/60 dark:bg-blue-950/20">
+                        <CardHeader className="flex-row items-center justify-between space-y-0 border-b border-blue-100/80 px-3 py-2 dark:border-blue-900/50">
+                          <div className="flex items-center gap-1.5">
+                            <CardTitle className="text-[11.5px] text-slate-900 dark:text-slate-100">当前选中线路</CardTitle>
+                            <Badge variant={ctx ? "info" : "secondary"} className="h-4 px-1.5 text-[10px]">
+                              {ctx?.billingMode === "call" ? "按次" : ctx?.billingMode === "free" ? "免费" : ctx ? "按量" : "默认预设"}
+                            </Badge>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="xs"
+                            onClick={() => handleOpenActiveKeyTester()}
+                          >
+                            <Zap className="size-3" /> 测当前 Key
+                          </Button>
+                        </CardHeader>
+                        <CardContent className="space-y-2 p-3 pt-2.5 text-[11.5px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="truncate font-mono font-bold text-slate-900 dark:text-slate-100" title={selectedModel}>
+                              {selectedModel}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <Badge variant="outline" className="h-4 px-1.5 font-mono text-[10px]">
+                                {selectedGroup}
+                              </Badge>
+                              {ctx?.groupRatio != null && Number.isFinite(ctx.groupRatio) && (
+                                <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+                                  ×{ctx.groupRatio}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 rounded-md border border-slate-200/80 bg-white/90 px-2.5 py-2 tnum dark:border-slate-800 dark:bg-slate-900/80">
+                            <div>
+                              <div className="text-[10px] text-slate-400">单价口径 (1:1 RMB)</div>
+                              <div className="mt-0.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
+                                {ctx?.billingMode === "call" && ctx.callCny != null
+                                  ? `¥${ctx.callCny.toFixed(4)}/次`
+                                  : ctx?.inputCny != null || ctx?.outputCny != null
+                                    ? `入 ¥${ctx.inputCny ?? "—"} · 出 ¥${ctx.outputCny ?? "—"}`
+                                    : "站内同步/待核"}
+                              </div>
+                              {ctx?.cacheCny != null && (
+                                <div className="text-[10px] text-slate-500 font-mono">缓存 ¥{ctx.cacheCny}/M</div>
+                              )}
+                            </div>
+                            <div className="text-right">
+                              <div className="text-[10px] text-slate-400">参考月估 / 对比基准</div>
+                              <div className="mt-0.5 font-mono font-semibold text-rose-700 dark:text-rose-400">
+                                {ctx?.monthlyCny != null ? `${fmtMoney(ctx.monthlyCny)}/月` : "—"}
+                              </div>
+                              {ctx?.savingsPct != null && Number.isFinite(ctx.savingsPct) && (
+                                <div className={`text-[10px] font-medium ${ctx.savingsPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                                  {ctx.savingsPct >= 0 ? `比基准省 ${Math.round(ctx.savingsPct)}%` : `高于基准 ${Math.abs(Math.round(ctx.savingsPct))}%`}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+                            <span>
+                              {ctx?.probedTtftMs != null
+                                ? `✓ 首字 ${(ctx.probedTtftMs / 1000).toFixed(2)}s${ctx.probedTps != null ? ` · ${Math.round(ctx.probedTps)} tok/s` : ""}`
+                                : matchingVerif
+                                  ? `历史验真：${matchingVerif.verdict}${matchingVerif.ttftMs != null ? ` · 首字 ${(matchingVerif.ttftMs / 1000).toFixed(2)}s` : ""}`
+                                  : "尚无实测回执，点右上「测当前 Key」验真"}
+                            </span>
+                            {priceDeltaPct != null && Math.abs(priceDeltaPct) >= 0.5 && (
+                              <span className={priceDeltaPct > 0 ? "text-rose-600" : "text-emerald-600"}>
+                                近期调价 {priceDeltaPct > 0 ? "+" : ""}
+                                {priceDeltaPct.toFixed(1)}%
+                              </span>
+                            )}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )}
+
+                    {/* Honest Station Status / Identity / Stability Card */}
+                    <Card className="overflow-hidden">
+                      <CardContent className="space-y-2.5 p-3 pt-3">
+                        {activeTab?.revealing ? (
+                          <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                            <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                              <Loader2 className="size-3.5 animate-spin text-blue-600" />
+                              {activeTab.name}
+                            </span>
+                            <Badge variant="info">解锁域名中…</Badge>
+                          </div>
+                        ) : activeTabUnresolved ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="truncate">{activeTab?.name || "当前站点"}</span>
+                              <Badge variant={activeTab?.revealError ? "destructive" : "warning"}>
+                                {activeTab?.revealError ? "解锁受阻" : "待解锁地址"}
+                              </Badge>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                              {activeTab?.revealError || "尚未取得本站真实域名，暂时无法读取 D1 公开档案与历史趋势。"}
+                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="xs"
+                                onClick={() => {
+                                  if (!activeTab) return;
+                                  appStore.openMiniBrowser(
+                                    activeTab.siteToken || activeTab.domain,
+                                    activeTab.name,
+                                    activeTab.siteToken,
+                                    false,
+                                    activeTab.quoteContext,
+                                  );
+                                }}
+                              >
+                                <RefreshCw className="size-3" /> 重试解锁
+                              </Button>
+                              {!authToken && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  onClick={() => appStore.setAuthModalOpen(true)}
+                                >
+                                  登录/注册账号
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ) : siteDetailPending ? (
+                          <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                            <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                              <Loader2 className="size-3.5 animate-spin text-blue-600" />
+                              {activeTab?.name || activeDomain}
+                            </span>
+                            <Badge variant="secondary">加载 D1 档案中…</Badge>
+                          </div>
+                        ) : siteDetailError || !st ? (
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                              {activeTab?.name || activeDomain}
+                            </span>
+                            <Button type="button" variant="outline" size="xs" onClick={() => void refetchSiteDetail()}>
+                              <RefreshCw className="size-3" /> 重试档案
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <StationIdentity
+                              domain={st.domain || activeDomain}
+                              siteToken={st.siteToken}
+                              name={st.name || activeTab?.name || activeDomain}
+                              grade={st.grade}
+                              score={st.score}
+                              verifLevel={st.verifLevel || "L0"}
+                              compact
+                            />
+                            <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
+                              <StabilityMeter
+                                uptime30d={st.uptime30d ?? null}
+                                medianMs={st.medianMs ?? null}
+                                hbStrip={st.hbStrip || "............"}
+                                verifLevel={st.verifLevel || "L0"}
+                                compact
+                              />
+                            </div>
+                          </div>
+                        )}
+                        {st && (
+                          <div className="flex items-start gap-2 border-t border-slate-100 pt-2 text-[11.5px] leading-relaxed dark:border-slate-800">
+                            <Badge
+                              variant={
+                                advice.tone === "ok"
+                                  ? "success"
+                                  : advice.tone === "bad"
+                                    ? "destructive"
+                                    : advice.tone === "warn"
+                                      ? "warning"
+                                      : "info"
+                              }
+                              className="mt-0.5 shrink-0"
+                            >
+                              {advice.tone === "ok" ? "稳健" : advice.tone === "bad" ? "风险" : advice.tone === "warn" ? "留意" : "建议"}
+                            </Badge>
+                            <span className="text-slate-700 dark:text-slate-300">{advice.headline}</span>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+
+                    {/* Key Flagship Prices Quick Glance (click row to test in KeyTesterDrawer) */}
                     {siteDetail && Array.isArray(siteDetail.flagshipQuotes) && siteDetail.flagshipQuotes.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-                        <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500">
-                          <span>本站旗舰实付参考</span>
+                      <Card className="overflow-hidden">
+                        <CardHeader className="flex-row items-center justify-between space-y-0 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <CardTitle className="text-[11px] font-medium text-slate-500">本站旗舰报价（点行直接测）</CardTitle>
                           <Link
                             href={`/site/${encodeURIComponent(activeDomain)}`}
                             onClick={() => appStore.minimizeWorkspace()}
-                            className="text-blue-600 hover:underline"
+                            className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
                           >
                             全部 {st?.modelCount ?? ""} 模型 →
                           </Link>
-                        </div>
-                        <div className="space-y-1 text-xs tnum">
-                          {siteDetail.flagshipQuotes.slice(0, 4).map((q) => (
-                            <div key={q.modelSlug} className="flex items-center justify-between">
-                              <span className="truncate text-slate-600 dark:text-slate-300">{q.displayName}</span>
-                              <span className="font-extrabold text-rose-700 dark:text-rose-400">
-                                {fmtMoney(q.monthlyCny)}
-                                <small className="font-normal text-slate-400">/月</small>
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                        </CardHeader>
+                        <Table className="tnum">
+                          <TableBody>
+                            {siteDetail.flagshipQuotes.slice(0, 4).map((q) => (
+                              <TableRow
+                                key={q.modelSlug}
+                                onClick={() => handleOpenActiveKeyTester(q.modelSlug)}
+                                className="cursor-pointer transition-colors hover:bg-blue-50/50 dark:hover:bg-blue-950/30"
+                                title={`点击带入 ${q.displayName} 打开现场测 Key 抽屉`}
+                              >
+                                <TableCell className="py-1.5 pl-3 text-[11.5px] text-slate-700 dark:text-slate-300">
+                                  <span className="block truncate">{q.displayName}</span>
+                                </TableCell>
+                                <TableCell className="py-1.5 pr-3 text-right font-mono text-[11.5px] font-semibold text-rose-700 dark:text-rose-400">
+                                  <span>{fmtMoney(q.monthlyCny)}</span>
+                                  <span className="font-normal text-slate-400">/月</span>
+                                  <span className="ml-1.5 rounded bg-slate-100 px-1 py-0.5 font-sans text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                    测
+                                  </span>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </Card>
                     )}
 
                     {/* Login & Inspection Checklist */}
-                    <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                      <div className="mb-2 text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                        进站观察 3 条核心核对
-                      </div>
-                      <ul className="space-y-2 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                        {advice.checks.map((ck, i) => (
-                          <li key={i} className="flex items-start gap-1.5">
-                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
-                            <span>{ck}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      {advice.techDetails.length > 0 && (
-                        <details className="mt-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 text-[11px] dark:border-slate-800 dark:bg-slate-950/40">
-                          <summary className="cursor-pointer select-none font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400">
-                            查看线路与技术参数（ASN / CORS / 集群等 {advice.techDetails.length} 项）
-                          </summary>
-                          <ul className="mt-2 space-y-1.5 text-slate-600 dark:text-slate-300">
-                            {advice.techDetails.map((td, idx) => (
-                              <li key={idx} className="leading-relaxed">
-                                • {td}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSideTab("intel")}
-                        className="mt-3 w-full rounded-lg border border-amber-200 bg-amber-50 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300"
-                      >
-                        顺手记录实充比例 / 截脱敏图 →
-                      </button>
-                    </div>
+                    <Card>
+                      <CardHeader className="px-3 pt-3 pb-2">
+                        <CardTitle>进站观察 3 条核心核对</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-2.5 px-3 pb-3">
+                        <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                          {advice.checks.map((ck, i) => (
+                            <li key={i} className="flex items-start gap-1.5">
+                              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                              <span>{ck}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {advice.techDetails.length > 0 && (
+                          <details className="rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/40">
+                            <summary className="cursor-pointer select-none font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400">
+                              查看线路与技术参数（ASN / CORS 等 {advice.techDetails.length} 项）
+                            </summary>
+                            <ul className="mt-1.5 space-y-1 text-slate-600 dark:text-slate-300">
+                              {advice.techDetails.map((td, idx) => (
+                                <li key={idx} className="leading-relaxed">• {td}</li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSideTab("intel")}
+                          className="w-full"
+                        >
+                          <Camera className="size-3.5" /> 核对实充比例 / 截脱敏图 →
+                        </Button>
+                      </CardContent>
+                    </Card>
 
                     {/* Peer Stations: 1-Click Add to Split-Screen Observation! */}
                     {dedupedPeers.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                        <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                            拉同类同行一起同屏观察
-                          </span>
-                          <span className="text-[10.5px] text-slate-400">支持 2/4 分屏</span>
-                        </div>
-                        <div className="space-y-1.5">
+                      <Card>
+                        <CardHeader className="flex-row items-center justify-between space-y-0 px-3 pt-3 pb-2">
+                          <CardTitle>拉同类同行同屏观察</CardTitle>
+                          <Badge variant="secondary">2/4 分屏</Badge>
+                        </CardHeader>
+                        <CardContent className="space-y-1.5 px-3 pb-3">
                           {dedupedPeers.map((p) => {
                             const alreadyOpen = workspaceTabs.some((x) => x.domain === p.domain);
                             return (
                               <div
                                 key={p.domain}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950/50"
+                                className="flex items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50/60 px-2.5 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950/50"
                               >
                                 <div className="min-w-0">
-                                  <div className="truncate font-bold text-slate-800 dark:text-slate-100">{p.name}</div>
+                                  <div className="truncate font-semibold text-slate-800 dark:text-slate-100">{p.name}</div>
                                   <div className="text-[10.5px] text-slate-400 tnum">
                                     {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%在线` : "监控中"}
                                     {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
                                     {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
                                   </div>
                                 </div>
-                                <button
+                                <Button
                                   type="button"
+                                  variant={alreadyOpen ? "secondary" : "primary"}
+                                  size="xs"
                                   onClick={() => {
                                     appStore.addWorkspaceTab(p.domain, p.name, true);
                                     if (workspaceLayout === "single") appStore.setWorkspaceLayout("split2");
                                   }}
-                                  className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-bold ${
-                                    alreadyOpen
-                                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                      : "bg-blue-600 text-white hover:bg-blue-700"
-                                  }`}
                                 >
                                   {alreadyOpen ? "已在舱内" : "+同屏"}
-                                </button>
+                                </Button>
                               </div>
                             );
                           })}
-                        </div>
-                      </div>
+                        </CardContent>
+                      </Card>
                     )}
                   </>
-                )}
+                  );
+                })()}
 
-                {/* TAB 2: Crowd Intel Collector & Wallet-Redacted Screenshots */}
+                {/* TAB 2: 3-Column Quote Reconcile Table + Crowd Intel Collector & Wallet-Redacted Screenshots */}
                 {sideTab === "intel" && (() => {
                   const activeUnresolved = Boolean(
                     !activeTab ||
@@ -3696,17 +3938,97 @@ export function MiniBrowserModal() {
                   );
                   const activeFreeModels = activeDomain ? (discoveredFreeModelsByDomain[activeDomain] ?? []) : [];
                   const activeFreeProbe = activeDomain ? freeProbeResultByDomain[activeDomain] : undefined;
+                  const draft = activeDomain ? getDraft(activeDomain) : undefined;
+                  const publicRate =
+                    st?.topupPrice != null && Number.isFinite(st.topupPrice)
+                      ? Number(st.topupPrice)
+                      : activeTab?.quoteContext?.topupPrice != null && Number.isFinite(activeTab.quoteContext.topupPrice)
+                        ? Number(activeTab.quoteContext.topupPrice)
+                        : null;
+                  const publicMinTopup =
+                    activeTab?.quoteContext?.minTopupCny != null && Number.isFinite(activeTab.quoteContext.minTopupCny)
+                      ? Number(activeTab.quoteContext.minTopupCny)
+                      : null;
+                  const localRateMatch = topupActual.match(/\d+(?:\.\d+)?/);
+                  const localRateNum = localRateMatch ? Number(localRateMatch[0]) : null;
+                  const rateDiffLabel =
+                    publicRate != null && localRateNum != null && Number.isFinite(localRateNum)
+                      ? Math.abs(localRateNum - publicRate) < 0.05
+                        ? "一致"
+                        : localRateNum > publicRate
+                          ? `+${(localRateNum - publicRate).toFixed(2)}`
+                          : `${(localRateNum - publicRate).toFixed(2)}`
+                      : "待核";
+                  const publicGroupText = activeTab?.quoteContext?.groupName || "—";
+                  const localGroupText = draft?.groupName?.trim() || "待同步";
+                  const groupDiff =
+                    publicGroupText !== "—" && draft?.groupName?.trim()
+                      ? publicGroupText.toLowerCase() === draft.groupName.trim().toLowerCase()
+                        ? "一致"
+                        : "已切换"
+                      : "待核";
 
                   return (
                   <>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+                    <Card className="overflow-hidden">
+                      <CardHeader className="flex-row items-center justify-between space-y-0 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <CardTitle className="text-[11.5px]">公开口径 vs 本号实读对账</CardTitle>
+                        <Badge variant={localRateNum != null ? "info" : "secondary"} className="h-4 px-1.5 text-[10px]">
+                          {localRateNum != null ? "已读本号" : "可一键读取"}
+                        </Badge>
+                      </CardHeader>
+                      <Table className="tnum text-[11px]">
+                        <TableHeader>
+                          <TableRow className="bg-slate-50/70 dark:bg-slate-900/60">
+                            <TableHead className="h-7 px-2.5">项目</TableHead>
+                            <TableHead className="h-7 px-2">公开报价</TableHead>
+                            <TableHead className="h-7 px-2">本号读取</TableHead>
+                            <TableHead className="h-7 px-2.5 text-right">差异</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          <TableRow>
+                            <TableCell className="px-2.5 py-1.5 font-medium text-slate-600 dark:text-slate-300">汇率</TableCell>
+                            <TableCell className="px-2 py-1.5 font-mono">{publicRate != null ? `¥${publicRate.toFixed(2)}` : "—"}</TableCell>
+                            <TableCell className="px-2 py-1.5 font-mono">{topupActual.trim() || "待读"}</TableCell>
+                            <TableCell className="px-2.5 py-1.5 text-right font-mono">
+                              <span className={rateDiffLabel === "一致" ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500"}>
+                                {rateDiffLabel}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell className="px-2.5 py-1.5 font-medium text-slate-600 dark:text-slate-300">起充</TableCell>
+                            <TableCell className="px-2 py-1.5 font-mono">{publicMinTopup != null ? `¥${publicMinTopup}` : "—"}</TableCell>
+                            <TableCell className="px-2 py-1.5 font-mono">{minTopup.trim() || "待读"}</TableCell>
+                            <TableCell className="px-2.5 py-1.5 text-right text-slate-400">
+                              {minTopup.trim() ? "已记" : "待核"}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell className="px-2.5 py-1.5 font-medium text-slate-600 dark:text-slate-300">分组</TableCell>
+                            <TableCell className="max-w-[74px] truncate px-2 py-1.5 font-mono" title={publicGroupText}>{publicGroupText}</TableCell>
+                            <TableCell className="max-w-[74px] truncate px-2 py-1.5 font-mono" title={localGroupText}>{localGroupText}</TableCell>
+                            <TableCell className="px-2.5 py-1.5 text-right">
+                              <span className={groupDiff === "一致" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                                {groupDiff}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </Card>
+
+                    <Card className="p-3 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                           收集本站真实资料（除钱包敏感信息）
                         </span>
                         <div className="flex flex-wrap items-center gap-1">
-                          <button
+                          <Button
                             type="button"
+                            variant="default"
+                            size="xs"
                             disabled={inspectBusy || activeUnresolved}
                             onClick={() => {
                               if (!activeTab || activeUnresolved) return;
@@ -3735,12 +4057,13 @@ export function MiniBrowserModal() {
                               }, 5500);
                             }}
                             title="0元免费账号登录后一键读取实时汇率、起充、赠送体验金、新号可用分组与实际可用模型数（不上传密码/Key/Cookie）"
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                           >
-                            <Zap className="h-3 w-3" /> {inspectBusy ? "读取中…" : "免充值读本号"}
-                          </button>
-                          <button
+                            <Zap className="size-3" /> {inspectBusy ? "读取中…" : "免充值读本号"}
+                          </Button>
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="xs"
                             disabled={probeFreeBusy || activeUnresolved}
                             onClick={() => {
                               if (!activeTab || activeUnresolved) return;
@@ -3770,18 +4093,18 @@ export function MiniBrowserModal() {
                               }, waitMs);
                             }}
                             title="仅使用本号内严格 ¥0 免费模型，纯本地内存完成 1 轮极简验活并自动上报脱敏遥测（绝不扣费、绝不上传密钥或 Cookie）"
-                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                           >
-                            {probeFreeBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <span>🧪</span>}{" "}
+                            {probeFreeBusy ? <Loader2 className="size-3 animate-spin" /> : <span>🧪</span>}{" "}
                             {probeFreeBusy ? "验活中…" : "0元免费验活"}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="xs"
                             onClick={() => setCaptureOpen(true)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
                           >
-                            <Camera className="h-3 w-3" /> 截脱敏图
-                          </button>
+                            <Camera className="size-3" /> 截脱敏图
+                          </Button>
                         </div>
                       </div>
 
@@ -4053,7 +4376,7 @@ export function MiniBrowserModal() {
                           {intelMut.isPending ? "写入中…" : "匿名投稿给社区"}
                         </button>
                       </div>
-                    </div>
+                    </Card>
 
                     {/* Local Redacted Captures */}
                     {siteLocalCaps.length > 0 && (
@@ -4149,43 +4472,61 @@ export function MiniBrowserModal() {
                 {/* TAB 3: Multi-Site Local Key Manager, Batch Parallel Tester & Logs */}
                 {sideTab === "vault" && (
                   <>
-                    <div className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/80 to-indigo-50/70 p-3 dark:border-blue-900 dark:from-blue-950/40 dark:to-indigo-950/30">
+                    <Card className="p-3 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
-                          <KeyRound className="h-3.5 w-3.5 text-blue-600" />
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <KeyRound className="size-3.5 text-blue-600 dark:text-blue-400" />
                           同屏 {workspaceTabs.length} 站账号与 Key
                         </div>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="xs"
                           onClick={() => appStore.setAuthModalOpen(true)}
-                          className="text-[10px] font-bold text-blue-600 hover:underline dark:text-blue-400"
+                          className="h-6 px-1.5 text-blue-600 dark:text-blue-400"
                         >
                           云端加密同步
-                        </button>
+                        </Button>
                       </div>
-                      <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                         站内直接管账号、密码、可用分组与多把 Key；登录后点「同步分组/Key」即可拉回分组倍率并按分组建 Key。
                       </p>
-                      <div className="mt-1.5 rounded-lg bg-white/75 px-2 py-1 text-[10px] leading-snug text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
-                        安全架构：已登录/管理员解锁后，账密、Key 与 Cookie 均在浏览器 AES-256-GCM 端到端加密存云端，本机 localStorage 不落明文，跨设备自动免登；未登录游客仅暂存本机。
+                      <div className="rounded-md border border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-[10.5px] leading-snug text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                        浏览器 AES-256-GCM 端到端加密同步，localStorage 不落明文；未登录仅暂存本机。
                       </div>
-                      <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                        <button
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <Button
                           type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => handleOpenActiveKeyTester()}
+                          className="w-full"
+                        >
+                          <Zap className="size-3.5" /> 测当前 Key
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
                           onClick={handleBatchTestOpenTabs}
                           disabled={batchTesting}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 py-1.5 text-[11.5px] font-bold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-blue-600"
+                          className="w-full"
+                          title="仅并发测试当前同屏中已经填写 API Key 的站点"
                         >
-                          {batchTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-amber-400" />}
-                          {batchTesting ? "测速中…" : "测全部 Key"}
-                        </button>
-                        <button
+                          {batchTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5 text-amber-400" />}
+                          {batchTesting
+                            ? "测速中…"
+                            : `测已填 (${workspaceTabs.filter((t) => getDraft(t.domain).apiKey.trim().length > 0).length})`}
+                        </Button>
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="sm"
                           onClick={handleRealWorkbenchCapture}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 py-1.5 text-[11.5px] font-bold text-white hover:from-indigo-700 hover:to-blue-700"
+                          className="w-full"
                         >
-                          <Camera className="h-3.5 w-3.5" /> 实机截图
-                        </button>
+                          <Camera className="size-3.5" /> 实机截图
+                        </Button>
                       </div>
 
                       {/* Quick Unified Registration Credential Copy Strip */}
@@ -4226,7 +4567,7 @@ export function MiniBrowserModal() {
                           )}
                         </div>
                       )}
-                    </div>
+                    </Card>
 
                     <div className="space-y-2.5">
                       {workspaceTabs.map((t) => {

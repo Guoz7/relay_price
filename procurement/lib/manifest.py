@@ -19,6 +19,8 @@ from tools.probes import REDACTED, collect_secrets  # noqa: E402
 _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("api_key_sk", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}")),
     ("api_key_prefixed", re.compile(r"\b(?:rk|pk|ak)-[A-Za-z0-9_-]{16,}")),
+    ("api_key_google_aiza", re.compile(r"\bAIza[0-9A-Za-z_-]{20,}")),
+    ("query_api_key", re.compile(r"[?&](?:key|api_key)=[A-Za-z0-9_-]{16,}", re.I)),
     ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._-]{16,}", re.I)),
     ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}")),
     ("private_key_header", re.compile(r"-----BEGIN\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY-----")),

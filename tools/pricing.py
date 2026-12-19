@@ -43,8 +43,18 @@ PRICE_MAX_PLAUSIBLE = 20.0
 _TIER_START_RE = re.compile(r'tier\(\s*"([^"]*)"\s*,')
 _TERM_RE = re.compile(r'\b([a-z][a-z0-9_]*)\s*\*\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)')
 _FIXED_RE = re.compile(r'fixed\(\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\s*\)')
+_UNIT_COUNT_RE = re.compile(
+    r'\(?\s*u\(\s*["\'](?:count|image_count|images|requests?|request_count|video_count|generations?)["\']\s*\)(?:\s*\?\?\s*[0-9.]+)?\s*\)?\s*\*\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
+)
+_UNIT_SECONDS_RE = re.compile(
+    r'(?:max\(\s*)?\(?\s*u\(\s*["\']seconds["\']\s*\)(?:\s*\*\s*1(?:\.0)?)?(?:\s*\?\?\s*[0-9.]+)?(?:\s*,\s*([0-9]+(?:\.[0-9]+)?))?\s*\)?\s*\*\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
+)
+_UNIT_TOKENS_RE = re.compile(
+    r'\(?\s*u\(\s*["\'](?:tokens|input_tokens)["\']\s*\)(?:\s*\?\?\s*[0-9.]+)?\s*\)?\s*\*\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\s*/\s*1000000'
+)
 _TIME_RE = re.compile(r'\b(?:hour|weekday|month|day|minute)\(')
-NOUSE_RE = re.compile(r"(?:禁止使用|禁用|勿用|不要用|请勿使用|停用|已下线|废弃|内部使用|仅限内部)")
+_CALL_FIXED_RE = re.compile(r'\bcall\(\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\s*\)')
+NOUSE_RE = re.compile(r"(?:禁止使用|禁用|勿用(?!于)|不要用|请勿使用|停用|已下线|废弃|内部使用|仅限内部)")
 WELFARE_RE = re.compile(r"(?:公益|福利|免费|白嫖|体验|试用|测试|(?<![a-z])(?:free|test)(?![a-z]))", re.I)
 
 # Strictly self-admitted caveat tags (never auto-certifies "official" / "high stability").
@@ -290,7 +300,7 @@ def parse_billing_expr(expr: str | None) -> ExprQuote:
     bodies = _tier_bodies(e)
     time_based = bool(_TIME_RE.search(e))
     if not bodies:
-        return ExprQuote(kind="unknown", time_based=time_based)
+        bodies = [(None, e)]
     token_cands: list[ExprQuote] = []
     call_cands: list[ExprQuote] = []
     for name, body in bodies:
@@ -311,6 +321,27 @@ def parse_billing_expr(expr: str | None) -> ExprQuote:
             )
         elif fm:
             call_cands.append(ExprQuote(kind="call", call_usd=float(fm.group(1)), tier_name=name))
+        elif (callm := _CALL_FIXED_RE.search(body)):
+            call_cands.append(ExprQuote(kind="call", call_usd=float(callm.group(1)), tier_name=name))
+        else:
+            cm = _UNIT_COUNT_RE.search(body)
+            sm = _UNIT_SECONDS_RE.search(body)
+            tm = _UNIT_TOKENS_RE.search(body)
+            if cm:
+                val = float(cm.group(1))
+                if val >= 0:
+                    call_cands.append(ExprQuote(kind="call", call_usd=val, tier_name=name))
+            elif sm:
+                min_sec = float(sm.group(1)) if sm.group(1) else 5.0
+                sec_rate = float(sm.group(2))
+                if sec_rate >= 0:
+                    call_cands.append(ExprQuote(kind="call", call_usd=round(sec_rate * max(1.0, min_sec), 6), tier_name=name))
+            elif tm:
+                tok_rate = float(tm.group(1))
+                if tok_rate >= 0:
+                    token_cands.append(
+                        ExprQuote(kind="token", input_usd=tok_rate, output_usd=tok_rate, tier_name=name)
+                    )
     conditional = len(bodies) > 1 or "?" in e
     if token_cands:
         # cheapest tier = short-context / standard / off-priority branch (conservative headline)
@@ -570,7 +601,12 @@ def _collect_ratio_groups(
             continue  # station itself says do not use
         cands.append((g, float(r)))
     if not cands and enable_groups:
-        cands = [(g, float(group_ratio[g])) for g in enable_groups if isinstance(group_ratio.get(g), (int, float))]
+        cands = [
+            (g, float(group_ratio[g]))
+            for g in enable_groups
+            if isinstance(group_ratio.get(g), (int, float))
+            and not (gmeta.get(g) and gmeta[g][1])
+        ]
 
     def get_gm(g: str | None) -> tuple[str | None, bool, bool, list[str]]:
         if not g:
@@ -725,6 +761,9 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
     meta.update(station_billing_meta(domain, status, price))
     meta.update(station_feature_meta(status))
 
+    qpu_raw = _num(status.get("quota_per_unit")) if isinstance(status, dict) else None
+    qpu_usd_factor = (1_000_000.0 / qpu_raw) if (qpu_raw is not None and 10_000.0 <= qpu_raw <= 10_000_000.0) else 2.0
+
     def cny(v: float | None) -> float | None:
         return None if (v is None or price is None) else v * price
 
@@ -795,7 +834,7 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
                         meta["dropped_placeholder"] += 1
                         continue
                     kind = "token"
-                    in_u = float(mr) * 2.0
+                    in_u = float(mr) * qpu_usd_factor
                     out_u = in_u * (float(cr) if isinstance(cr, (int, float)) else 1.0)
                     prov["mr"] = float(mr)
                     prov["crr"] = float(cr) if isinstance(cr, (int, float)) else None
@@ -984,6 +1023,16 @@ def station_billing_meta(domain: str, status: dict[str, Any] | None, price: floa
     sym = st.get("custom_currency_symbol")
     sym = sym.strip()[:4] if isinstance(sym, str) and sym.strip() else None
     ccr = _num(st.get("custom_currency_exchange_rate"))
+    raw_p = _num(st.get("price"))
+    fx_ambiguous = False
+    fx_ambiguous_note: str | None = None
+    if not st.get("verified_topup_cny") and raw_p is not None and fx is not None and price is not None:
+        if 0.5 <= raw_p <= 1.5 and fx >= 5.0 and price <= 1.5:
+            fx_ambiguous = True
+            fx_ambiguous_note = f"status.price={raw_p:g} 与 usd_exchange_rate={fx:g} 存在约 {fx/raw_p:.1f}x 汇率歧义，大额充值前须核充值页"
+        elif abs(raw_p - 7.3) < 0.01 and abs(fx - 1.0) < 0.01 and abs(price - 7.3) < 0.01:
+            fx_ambiguous = True
+            fx_ambiguous_note = "status.price=7.3 但 usd_exchange_rate=1，须核实充值页是否为 1:1 人民币"
     out: dict[str, Any] = {
         "usd_exchange_rate": fx,
         "quota_per_unit": qpu,
@@ -992,6 +1041,8 @@ def station_billing_meta(domain: str, status: dict[str, Any] | None, price: floa
         "custom_currency_exchange_rate": ccr if ccr is not None and ccr > 0 else None,
         "topup_mode": topup_mode(price, fx),
         "fx_basis": fx_basis(fx)[1],
+        "fx_ambiguous": fx_ambiguous,
+        "fx_ambiguous_note": fx_ambiguous_note,
         "email_verification": _opt_bool(st, "email_verification"),
         "turnstile_check": _opt_bool(st, "turnstile_check"),
         "docs_link": sanitize_station_url(st.get("docs_link"), domain),
@@ -1101,6 +1152,48 @@ def cache_coverage(quotes: list[Quote]) -> dict[str, int | None]:
 # ---------------------------------------------------------------- formula provenance
 def _g(x: float) -> str:
     return f"{x:.10g}"
+
+
+def resolve_item_base_usd(
+    item: dict[str, Any],
+    *,
+    qpu: float | None = 500_000.0,
+) -> tuple[str | None, float | None, float | None, float | None, bool]:
+    """Canonical single-source-of-truth base USD quote resolver for one `/api/pricing` item.
+
+    Returns `(kind, base_in_usd, base_out_usd, base_call_usd, used_expr)`.
+    - Always prioritizes `billing_expr` (token OR call) over `model_ratio` / `model_price`.
+    - Always drops unconfigured placeholder `model_ratio == 37.5` when no valid `billing_expr` exists.
+    - Respects station `quota_per_unit` (`1_000_000 / qpu`, defaulting to `2.0` for standard `500_000`).
+    """
+    if not isinstance(item, dict):
+        return None, None, None, None, False
+    expr = item.get("billing_expr")
+    if isinstance(expr, str) and expr.strip():
+        eq = parse_billing_expr(expr)
+        if eq.kind == "token" and eq.input_usd is not None and eq.input_usd > 0:
+            out_u = eq.output_usd if (eq.output_usd is not None and eq.output_usd > 0) else eq.input_usd
+            return "token", float(eq.input_usd), float(out_u), None, True
+        if eq.kind == "call" and eq.call_usd is not None and eq.call_usd > 0:
+            return "call", None, None, float(eq.call_usd), True
+
+    qt = item.get("quota_type")
+    if isinstance(qt, str) and qt.strip().lstrip("-").isdigit():
+        qt = int(qt)
+    mp = _num(item.get("model_price"))
+    mr = _num(item.get("model_ratio"))
+    cr = _num(item.get("completion_ratio"))
+
+    if qt == 1 and mp is not None and mp > 0:
+        return "call", None, None, float(mp), False
+    if qt == 0 and mr is not None and mr > 0:
+        if abs(mr - PLACEHOLDER_RATIO) < 1e-6:
+            return None, None, None, None, False
+        qpu_fac = (1_000_000.0 / float(qpu)) if (qpu is not None and 10_000.0 <= float(qpu) <= 10_000_000.0) else 2.0
+        in_u = float(mr) * qpu_fac
+        out_u = in_u * (float(cr) if (cr is not None and cr > 0) else 1.0)
+        return "token", in_u, out_u, None, False
+    return None, None, None, None, False
 
 
 def format_formula(q: Quote, topup_price: float | None) -> str:

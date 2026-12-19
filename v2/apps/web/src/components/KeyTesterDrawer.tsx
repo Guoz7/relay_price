@@ -24,17 +24,21 @@ import {
   type KeyVerifyResult,
   verifyApiKey,
 } from "../lib/api";
-import { appStore, useAppStore } from "../lib/store";
+import { appStore, useAppStore, type VaultEntry } from "../lib/store";
 import {
-  DRAWER_CARD,
   DRAWER_INK,
   DRAWER_MUTED,
-  DRAWER_PRIMARY,
   DRAWER_SCROLL_AREA,
-  DRAWER_SECONDARY,
   SideDrawer,
-  SideDrawerTabs,
 } from "./SideDrawer";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent } from "./ui/card";
+import { Checkbox } from "./ui/checkbox";
+import { Input } from "./ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
 const MODEL_PRESETS = [
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
@@ -81,6 +85,34 @@ const DEEP_CHECK_META: Record<
 };
 
 type VerifyMode = "quick" | "deep";
+
+interface RunSnapshot {
+  runId: number;
+  mode: VerifyMode;
+  domain: string;
+  baseUrl: string;
+  apiKey: string;
+  keyTail: string;
+  group?: string;
+  model: string;
+  protocol: "openai" | "anthropic";
+  checks: DeepVerifyCheckId[];
+}
+
+function maskKeyTail(raw: string): string {
+  const k = raw.trim();
+  if (!k) return "未填 Key";
+  if (k.length <= 10) return `${k.slice(0, 3)}***${k.slice(-2)}`;
+  return `${k.slice(0, 6)}...${k.slice(-4)}`;
+}
+
+function safeHostLabel(rawUrl: string, fallback: string): string {
+  try {
+    return new URL(rawUrl).hostname || fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function getStatusStyles(status: DeepVerifyCheckItem["status"]) {
   if (status === "pass") {
@@ -129,12 +161,14 @@ function pickReturnedModelFromDeep(out: DeepVerifyResponse): string | null {
 
 type FingerprintStatus = "exact" | "family" | "mismatch" | "missing";
 
+type FingerprintBadgeVariant = "success" | "warning" | "destructive" | "secondary";
+
 interface FingerprintAssessment {
   status: FingerprintStatus;
   badge: string;
   headline: string;
   detail: string;
-  cls: string;
+  variant: FingerprintBadgeVariant;
 }
 
 function normalizeModelToken(raw: string): string {
@@ -164,7 +198,7 @@ function evaluateModelFingerprint(requested: string, returned: string | null | u
       badge: "未回传 model 指纹",
       headline: "服务端响应体未返回 model 字段",
       detail: "无法仅凭返回体字段核对真实底层模型，建议结合防降智 IQ / Tool 深度体检结果判断。",
-      cls: "border-slate-300 bg-slate-100/80 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
+      variant: "secondary",
     };
   }
   const reqNorm = normalizeModelToken(reqTrim);
@@ -175,7 +209,7 @@ function evaluateModelFingerprint(requested: string, returned: string | null | u
       badge: "✓ 指纹一致",
       headline: "返回模型指纹与请求型号匹配",
       detail: reqTrim === retTrim ? `请求与响应均为 ${retTrim}` : `版本后缀规范化一致（请求 ${reqTrim} → 返回 ${retTrim}）`,
-      cls: "border-emerald-300 bg-emerald-100/80 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200",
+      variant: "success",
     };
   }
   const reqFam = extractModelFamily(reqTrim);
@@ -186,7 +220,7 @@ function evaluateModelFingerprint(requested: string, returned: string | null | u
       badge: "≈ 同系版本差异",
       headline: "返回指纹同属一族但子版本不同",
       detail: `请求 ${reqTrim}，实际返回 ${retTrim}（常见于上游路由到同系日期版或小版本，请核对下方防降智 IQ）`,
-      cls: "border-amber-300 bg-amber-100/80 text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200",
+      variant: "warning",
     };
   }
   return {
@@ -194,7 +228,7 @@ function evaluateModelFingerprint(requested: string, returned: string | null | u
     badge: "✕ 指纹不符 · 疑似偷换",
     headline: `疑似套壳/偷换模型：请求 ${reqTrim} 却返回 ${retTrim}`,
     detail: "返回模型名与请求不属于同一模型族，存在中转混切廉价模型的高度嫌疑。",
-    cls: "border-rose-300 bg-rose-100/85 text-rose-800 dark:border-rose-800 dark:bg-rose-950/75 dark:text-rose-200",
+    variant: "destructive",
   };
 }
 
@@ -215,18 +249,30 @@ export function KeyTesterDrawer() {
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<KeyVerifyResult | null>(null);
   const [deepRes, setDeepRes] = useState<DeepVerifyResponse | null>(null);
+  const [receiptSnapshot, setReceiptSnapshot] = useState<RunSnapshot | null>(null);
+  const [formExpanded, setFormExpanded] = useState(true);
+  const activeRunIdRef = useRef(0);
   const resultRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!res && !deepRes) return;
+    setFormExpanded(false);
     const t = setTimeout(() => {
-      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
+      resultRef.current?.scrollIntoView({ behavior: "auto", block: "nearest" });
+    }, 40);
     return () => clearTimeout(t);
   }, [res, deepRes]);
 
   useEffect(() => {
-    if (!keyTester) return;
+    activeRunIdRef.current += 1;
+    if (!keyTester) {
+      setRes(null);
+      setDeepRes(null);
+      setReceiptSnapshot(null);
+      setFormExpanded(true);
+      setApiKey("");
+      return;
+    }
     const saved = vault.find((v) => v.domain === keyTester.domain);
     const cachedDetail = qc.getQueryData<SiteDetailResponse>(["site-detail", keyTester.domain.toLowerCase()]);
     const siteFirstModel = cachedDetail?.ok ? cachedDetail.flagshipQuotes[0]?.canonical : undefined;
@@ -247,9 +293,11 @@ export function KeyTesterDrawer() {
       matchedGroupKey?.protocol ||
       saved?.protocol ||
       (targetModel.toLowerCase().includes("claude") ? "anthropic" : "openai");
+    const domainUnresolved =
+      Boolean(keyTester.revealing) || keyTester.domain.startsWith("rp_") || keyTester.domain.includes("*");
 
-    setBaseUrl(keyTester.baseUrl || saved?.baseUrl || `https://${keyTester.domain}`);
-    setApiKey(matchedGroupKey?.apiKey || saved?.apiKey || "");
+    setBaseUrl(keyTester.baseUrl || saved?.baseUrl || (domainUnresolved ? "" : `https://${keyTester.domain}`));
+    setApiKey(matchedGroupKey?.apiKey || (!normGroup ? saved?.apiKey : undefined) || "");
     setModel(targetModel);
     setProtocol(inferredProto);
     // Strictly default unchecked: never silently save keys without explicit user opt-in
@@ -260,9 +308,28 @@ export function KeyTesterDrawer() {
     setSelectedChecks([...ALL_DEEP_CHECKS]);
     setRes(null);
     setDeepRes(null);
+    setReceiptSnapshot(null);
+    setFormExpanded(true);
   }, [keyTester, qc, authToken]);
 
   if (!keyTester) return null;
+
+  const isDomainMaskedToken =
+    Boolean(keyTester.revealing) || keyTester.domain.startsWith("rp_") || keyTester.domain.includes("*");
+  const hasManualBaseUrl =
+    /^https?:\/\/[a-z0-9.-]+\.[a-z]{2,}/i.test(baseUrl.trim()) &&
+    !baseUrl.includes("rp_") &&
+    !baseUrl.includes("*");
+  const isTargetUnresolved = Boolean(keyTester.revealing) || (isDomainMaskedToken && !hasManualBaseUrl);
+  const isBaseUrlEditedAway = (() => {
+    if (!baseUrl.trim() || isTargetUnresolved) return false;
+    try {
+      const h = new URL(baseUrl.trim()).hostname.toLowerCase();
+      return Boolean(h && keyTester.domain && !keyTester.domain.startsWith("rp_") && h !== keyTester.domain.toLowerCase());
+    } catch {
+      return false;
+    }
+  })();
 
   const cachedDetail = qc.getQueryData<SiteDetailResponse>(["site-detail", keyTester.domain.toLowerCase()]);
   const siteSuggestedModels = (cachedDetail?.ok ? cachedDetail.flagshipQuotes.map((q) => q.canonical) : []).filter(
@@ -278,57 +345,96 @@ export function KeyTesterDrawer() {
     });
   };
 
-  const persistWorkingKey = (out: KeyVerifyResult) => {
-    const cleanModel = model.trim() || "claude-sonnet-5-5";
-    const snap = {
-      ok: out.ok,
-      elapsedMs: out.elapsedMs,
-      httpStatus: out.httpStatus,
-      model: cleanModel,
-      returnedModel: out.returnedModel ?? null,
-      error: out.error,
-      testedAt: out.checkedAt || new Date().toISOString(),
-    };
-    const existing = vault.find((v) => v.domain === keyTester.domain);
+  const upsertSavedKeySnapshot = (
+    frozen: RunSnapshot,
+    snap: NonNullable<VaultEntry["lastTest"]>,
+    noteDetail: string,
+  ) => {
+    const existing = vault.find((v) => v.domain === frozen.domain);
     const existingKeys = Array.isArray(existing?.keys) ? [...existing.keys] : [];
-    const cleanKey = apiKey.trim();
-    const groupLabel = (keyTester.group || "").trim();
-    if (cleanKey && !existingKeys.some((k) => k.apiKey.trim() === cleanKey)) {
+    const groupLabel = (frozen.group || "").trim();
+    const matchIdx = existingKeys.findIndex((k) => k.apiKey.trim() === frozen.apiKey);
+    if (matchIdx >= 0) {
+      const prevK = existingKeys[matchIdx]!;
+      existingKeys[matchIdx] = {
+        ...prevK,
+        model: frozen.model,
+        protocol: frozen.protocol,
+        groupName: groupLabel || prevK.groupName,
+        lastTest: snap,
+      };
+    } else if (frozen.apiKey) {
       existingKeys.unshift({
-        id: `test-${Date.now()}`,
+        id: `${frozen.mode}-${Date.now()}`,
         label: groupLabel ? `${groupLabel} Key` : "已验真 Key",
-        apiKey: cleanKey,
+        apiKey: frozen.apiKey,
         groupName: groupLabel,
-        model: cleanModel,
-        protocol,
+        model: frozen.model,
+        protocol: frozen.protocol,
         lastTest: snap,
         createdAt: snap.testedAt || new Date().toISOString(),
       });
     }
     appStore.upsertVault({
-      domain: keyTester.domain,
+      domain: frozen.domain,
       name: keyTester.name,
-      baseUrl: baseUrl.trim(),
-      apiKey: cleanKey,
+      baseUrl: frozen.baseUrl,
+      apiKey: frozen.apiKey,
       note: existing?.note || (groupLabel ? `关注分组: ${groupLabel}` : ""),
-      model: cleanModel,
-      protocol,
+      model: frozen.model,
+      protocol: frozen.protocol,
       ...(existingKeys.length > 0 ? { keys: existingKeys } : {}),
       lastTest: snap,
     });
     appStore.logMonitor({
-      domain: keyTester.domain,
+      domain: frozen.domain,
       name: keyTester.name,
       kind: "key_test",
-      ok: out.ok,
-      ms: out.elapsedMs,
-      detail: `${cleanModel} 通畅 · 耗时 ${fmtSecZh(out.elapsedMs)}`,
+      ok: snap.ok,
+      ms: snap.elapsedMs,
+      detail: noteDetail,
     });
     setSavedConfirmed(true);
   };
 
-  const persistWorkingDeepKey = (out: DeepVerifyResponse) => {
-    const cleanModel = model.trim() || "claude-sonnet-5-5";
+  const persistWorkingKey = (out: KeyVerifyResult, frozen?: RunSnapshot) => {
+    const target: RunSnapshot = frozen ?? {
+      runId: activeRunIdRef.current,
+      mode: "quick",
+      domain: keyTester.domain,
+      baseUrl: baseUrl.trim(),
+      apiKey: apiKey.trim(),
+      keyTail: maskKeyTail(apiKey),
+      group: keyTester.group,
+      model: model.trim() || "claude-sonnet-5-5",
+      protocol,
+      checks: [],
+    };
+    const snap = {
+      ok: out.ok,
+      elapsedMs: out.elapsedMs,
+      httpStatus: out.httpStatus,
+      model: target.model,
+      returnedModel: out.returnedModel ?? null,
+      error: out.error,
+      testedAt: out.checkedAt || new Date().toISOString(),
+    };
+    upsertSavedKeySnapshot(target, snap, `${target.model} 快速连通 · 耗时 ${fmtSecZh(out.elapsedMs)}`);
+  };
+
+  const persistWorkingDeepKey = (out: DeepVerifyResponse, frozen?: RunSnapshot) => {
+    const target: RunSnapshot = frozen ?? {
+      runId: activeRunIdRef.current,
+      mode: "deep",
+      domain: keyTester.domain,
+      baseUrl: baseUrl.trim(),
+      apiKey: apiKey.trim(),
+      keyTail: maskKeyTail(apiKey),
+      group: keyTester.group,
+      model: model.trim() || "claude-sonnet-5-5",
+      protocol: out.protocol,
+      checks: selectedChecks,
+    };
     const items = ALL_DEEP_CHECKS.map((id) => out.checks[id]).filter(
       (item): item is DeepVerifyCheckItem => Boolean(item),
     );
@@ -340,48 +446,13 @@ export function KeyTesterDrawer() {
       ok: out.ok,
       elapsedMs: primaryMs,
       httpStatus: firstStatus,
-      model: cleanModel,
+      model: target.model,
       returnedModel,
       error: out.error,
       testedAt: out.checkedAt || new Date().toISOString(),
     };
-    const existing = vault.find((v) => v.domain === keyTester.domain);
-    const existingKeys = Array.isArray(existing?.keys) ? [...existing.keys] : [];
-    const cleanKey = apiKey.trim();
-    const groupLabel = (keyTester.group || "").trim();
-    if (cleanKey && !existingKeys.some((k) => k.apiKey.trim() === cleanKey)) {
-      existingKeys.unshift({
-        id: `deep-${Date.now()}`,
-        label: groupLabel ? `${groupLabel} 验真 Key` : "深度验真 Key",
-        apiKey: cleanKey,
-        groupName: groupLabel,
-        model: cleanModel,
-        protocol: out.protocol,
-        lastTest: snap,
-        createdAt: snap.testedAt || new Date().toISOString(),
-      });
-    }
-    appStore.upsertVault({
-      domain: keyTester.domain,
-      name: keyTester.name,
-      baseUrl: baseUrl.trim(),
-      apiKey: cleanKey,
-      note: existing?.note || (groupLabel ? `关注分组: ${groupLabel}` : ""),
-      model: cleanModel,
-      protocol: out.protocol,
-      ...(existingKeys.length > 0 ? { keys: existingKeys } : {}),
-      lastTest: snap,
-    });
     const ttftPart = out.checks.ttft?.ttftMs != null ? ` · TTFT ${out.checks.ttft.ttftMs}ms` : "";
-    appStore.logMonitor({
-      domain: keyTester.domain,
-      name: keyTester.name,
-      kind: "key_test",
-      ok: out.ok,
-      ms: primaryMs,
-      detail: `${cleanModel} 深度验真 ${out.summary.passed}/${out.summary.total} 通过${ttftPart}`,
-    });
-    setSavedConfirmed(true);
+    upsertSavedKeySnapshot(target, snap, `${target.model} 能力检查 ${out.summary.passed}/${out.summary.total} 通过${ttftPart}`);
   };
 
   const handleSelectModel = (nextModel: string) => {
@@ -391,13 +462,14 @@ export function KeyTesterDrawer() {
     }
   };
 
-  const resolveTelemetryTarget = (): string | null => {
+  const resolveTelemetryTarget = (frozenUrl: string, frozenDomain: string): string | null => {
+    if (isBaseUrlEditedAway) return null;
     if (keyTester.siteToken && keyTester.siteToken.startsWith("rp_")) return keyTester.siteToken;
-    if (keyTester.domain && (keyTester.domain.startsWith("rp_") || !keyTester.domain.includes("*"))) {
-      return keyTester.domain;
+    if (frozenDomain && (frozenDomain.startsWith("rp_") || !frozenDomain.includes("*"))) {
+      return frozenDomain;
     }
     try {
-      const h = new URL(baseUrl.trim()).hostname.toLowerCase();
+      const h = new URL(frozenUrl).hostname.toLowerCase();
       return h && !h.includes("*") ? h : null;
     } catch {
       return null;
@@ -406,6 +478,8 @@ export function KeyTesterDrawer() {
 
   // Best-effort anonymous telemetry submission (strictly zero API keys / tokens / prompts)
   const submitAnonymousTelemetry = (payload: {
+    domain: string;
+    baseUrl: string;
     model: string;
     ok: boolean;
     httpStatus?: number;
@@ -414,7 +488,7 @@ export function KeyTesterDrawer() {
     cacheHit?: boolean | null;
   }) => {
     if (!authToken || !shareTelemetry) return;
-    const targetDomain = resolveTelemetryTarget();
+    const targetDomain = resolveTelemetryTarget(payload.baseUrl, payload.domain);
     if (!targetDomain) return;
     void reportSiteTelemetry({
       domain: targetDomain,
@@ -437,82 +511,112 @@ export function KeyTesterDrawer() {
   };
 
   const runVerification = async (targetMode: VerifyMode) => {
-    if (!baseUrl.trim() || !apiKey.trim() || !model.trim()) return;
+    const cleanUrl = baseUrl.trim();
+    const cleanKey = apiKey.trim();
+    const cleanModel = model.trim();
+    if (!cleanUrl || !cleanKey || !cleanModel) return;
+    if (cleanUrl.startsWith("https://rp_") || cleanUrl.includes("*")) return;
     if (targetMode === "deep" && selectedChecks.length === 0) return;
+
+    const runId = ++activeRunIdRef.current;
+    const frozenDomain = isBaseUrlEditedAway ? safeHostLabel(cleanUrl, keyTester.domain) : keyTester.domain;
+    const snapshot: RunSnapshot = {
+      runId,
+      mode: targetMode,
+      domain: frozenDomain,
+      baseUrl: cleanUrl,
+      apiKey: cleanKey,
+      keyTail: maskKeyTail(cleanKey),
+      group: isBaseUrlEditedAway ? undefined : keyTester.group,
+      model: cleanModel,
+      protocol,
+      checks: targetMode === "deep" ? [...selectedChecks] : [],
+    };
 
     setLoading(true);
     setRes(null);
     setDeepRes(null);
+    setReceiptSnapshot(snapshot);
     setSavedConfirmed(false);
     setTelemetrySent(false);
 
     if (targetMode === "deep") {
       try {
         const out = await deepVerifyApiKey({
-          baseUrl: baseUrl.trim(),
-          apiKey: apiKey.trim(),
-          model: model.trim(),
-          protocol,
-          checks: selectedChecks,
+          baseUrl: snapshot.baseUrl,
+          apiKey: snapshot.apiKey,
+          model: snapshot.model,
+          protocol: snapshot.protocol,
+          checks: snapshot.checks,
         });
+        if (runId !== activeRunIdRef.current) return;
         setDeepRes(out);
-        // Honesty guarantee: ONLY write to vault when verification succeeded AND user explicitly checked saveToVault
-        if (out.ok && saveToVault) {
-          persistWorkingDeepKey(out);
+        const fpCheck = evaluateModelFingerprint(snapshot.model, pickReturnedModelFromDeep(out));
+        const safePass = out.ok && fpCheck.status !== "mismatch" && out.summary.failed === 0;
+        if (safePass && saveToVault) {
+          persistWorkingDeepKey(out, snapshot);
         }
         const deepItems = ALL_DEEP_CHECKS.map((id) => out.checks[id]).filter(
           (item): item is DeepVerifyCheckItem => Boolean(item),
         );
         const deepStatus = deepItems.find((item) => typeof item.httpStatus === "number" && item.httpStatus > 0)?.httpStatus;
         submitAnonymousTelemetry({
-          model: model.trim(),
-          ok: out.ok,
+          domain: snapshot.domain,
+          baseUrl: snapshot.baseUrl,
+          model: snapshot.model,
+          ok: safePass,
           httpStatus: deepStatus,
-          ttftMs: out.checks.ttft?.ttftMs ?? out.checks.ttft?.elapsedMs ?? null,
+          ttftMs: out.checks.ttft?.ttftMs ?? null,
           toolOk: out.checks.tool ? out.checks.tool.status === "pass" : null,
-          cacheHit: out.checks.cache ? (out.checks.cache.cacheReadTokens ?? 0) > 0 : null,
+          cacheHit: out.checks.cache && out.checks.cache.cacheReadTokens != null ? out.checks.cache.cacheReadTokens > 0 : null,
         });
       } catch (err) {
+        if (runId !== activeRunIdRef.current) return;
         setDeepRes({
           ok: false,
           checkedAt: new Date().toISOString(),
-          model: model.trim(),
-          protocol,
+          model: snapshot.model,
+          protocol: snapshot.protocol,
           summary: {
             passed: 0,
             warned: 0,
-            failed: selectedChecks.length,
-            total: selectedChecks.length,
+            failed: snapshot.checks.length,
+            total: snapshot.checks.length,
             verdict: "failed",
           },
           checks: {},
           error: err instanceof Error ? err.message : "深度验真请求失败",
         });
       } finally {
-        setLoading(false);
+        if (runId === activeRunIdRef.current) setLoading(false);
       }
       return;
     }
 
     try {
       const out = await verifyApiKey({
-        baseUrl: baseUrl.trim(),
-        apiKey: apiKey.trim(),
-        model: model.trim(),
-        protocol,
+        baseUrl: snapshot.baseUrl,
+        apiKey: snapshot.apiKey,
+        model: snapshot.model,
+        protocol: snapshot.protocol,
       });
+      if (runId !== activeRunIdRef.current) return;
       setRes(out);
-      // Honesty guarantee: ONLY write to vault when test passed AND user explicitly checked saveToVault
-      if (out.ok && saveToVault) {
-        persistWorkingKey(out);
+      const validReply = Boolean(out.ok && out.replyPreview && out.replyPreview.trim().length > 0 && out.replyPreview.trim() !== "(空回复)");
+      const fpCheck = evaluateModelFingerprint(snapshot.model, out.returnedModel);
+      if (validReply && fpCheck.status !== "mismatch" && saveToVault) {
+        persistWorkingKey(out, snapshot);
       }
       submitAnonymousTelemetry({
-        model: model.trim(),
-        ok: out.ok,
+        domain: snapshot.domain,
+        baseUrl: snapshot.baseUrl,
+        model: snapshot.model,
+        ok: validReply,
         httpStatus: out.httpStatus > 0 ? out.httpStatus : undefined,
-        ttftMs: out.elapsedMs > 0 ? out.elapsedMs : null,
+        ttftMs: null,
       });
     } catch (err) {
+      if (runId !== activeRunIdRef.current) return;
       setRes({
         ok: false,
         httpStatus: 0,
@@ -521,7 +625,7 @@ export function KeyTesterDrawer() {
         checkedAt: new Date().toISOString(),
       });
     } finally {
-      setLoading(false);
+      if (runId === activeRunIdRef.current) setLoading(false);
     }
   };
 
@@ -531,13 +635,24 @@ export function KeyTesterDrawer() {
   };
 
   const deepReturnedModel = deepRes ? pickReturnedModelFromDeep(deepRes) : null;
-
-  const MODE_TABS = [
-    ["deep", "深度验真（真假 / 指纹 / 防降智）"],
-    ["quick", "快速连通（1s）"],
-  ] as const;
-
-  const activeOk = mode === "deep" ? Boolean(deepRes?.ok) : Boolean(res?.ok);
+  const hasReceipt = Boolean(res || deepRes);
+  const isReceiptStale = Boolean(
+    receiptSnapshot &&
+      (baseUrl.trim() !== receiptSnapshot.baseUrl ||
+        apiKey.trim() !== receiptSnapshot.apiKey ||
+        model.trim() !== receiptSnapshot.model ||
+        protocol !== receiptSnapshot.protocol),
+  );
+  const quickValidReply = Boolean(
+    res?.ok && res.replyPreview && res.replyPreview.trim().length > 0 && res.replyPreview.trim() !== "(空回复)",
+  );
+  const quickFp = res ? evaluateModelFingerprint(receiptSnapshot?.model || model, res.returnedModel) : null;
+  const quickPassed = Boolean(quickValidReply && quickFp?.status !== "mismatch");
+  const deepFp = deepRes ? evaluateModelFingerprint(receiptSnapshot?.model || deepRes.model, deepReturnedModel) : null;
+  const deepPassed = Boolean(
+    deepRes && deepRes.ok && deepRes.summary.failed === 0 && deepFp?.status !== "mismatch",
+  );
+  const activeOk = mode === "deep" ? deepPassed : quickPassed;
   const formId = "key-tester-form";
 
   const formatMetricSummary = (id: DeepVerifyCheckId, item: DeepVerifyCheckItem) => {
@@ -550,11 +665,11 @@ export function KeyTesterDrawer() {
       return item.toolCalled ? `✓ ${item.toolName || "已触发"}` : "未触发 tool_calls";
     }
     if (id === "cache") {
-      const hit = item.cacheReadTokens != null ? `${item.cacheReadTokens.toLocaleString()} tok` : "无字段";
+      const hit = item.cacheReadTokens != null ? `${item.cacheReadTokens.toLocaleString()} tok` : "未返回字段";
       const total = item.promptTokens != null ? ` / ${item.promptTokens.toLocaleString()}` : "";
       return `${hit}${total}`;
     }
-    return item.status === "pass" ? "算术+JSON 命中" : item.status === "warn" ? "格式偏差" : "未通过";
+    return item.status === "pass" ? "算术+JSON 精确通过" : item.status === "warn" ? "格式偏差" : "未通过";
   };
 
   return (
@@ -563,264 +678,323 @@ export function KeyTesterDrawer() {
       close={() => appStore.closeKeyTester()}
       maxWidthClass="max-w-[540px]"
       subtitle={
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {keyTester.group && (
-            <span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-              当前分组 · {keyTester.group}
-            </span>
-          )}
-          <span className="inline-flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {keyTester.group && !isBaseUrlEditedAway && <Badge variant="info">当前分组 · {keyTester.group}</Badge>}
+          {isBaseUrlEditedAway && <Badge variant="warning">已切换自定义地址（脱离原站分组）</Badge>}
+          <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
             <Lock className="size-3 text-emerald-600 dark:text-emerald-400" />
-            无日志内存代理 · Key 绝不落盘
+            经无日志代理发起；仅勾选保存后写入本机或加密库
           </span>
-        </span>
+        </div>
       }
       tabs={
-        <SideDrawerTabs
-          items={MODE_TABS}
-          active={mode}
-          onChange={setMode}
-          ariaLabel="测 Key 模式"
-          idPrefix="keytest-tab"
-        />
+        <div className="border-b border-slate-200/80 px-5 pb-3 dark:border-slate-800">
+          <Tabs value={mode} onValueChange={(v) => setMode(v as VerifyMode)}>
+            <TabsList>
+              <TabsTrigger value="deep">
+                <ShieldCheck className="size-3.5" />
+                能力验真（指纹 / 防降智 / 缓存）
+              </TabsTrigger>
+              <TabsTrigger value="quick">
+                <Zap className="size-3.5" />
+                快速连通
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
       }
       footer={
         <>
           <div className="flex flex-wrap items-center gap-2">
-            {activeOk && !savedConfirmed && (
-              <button
+            {activeOk && !savedConfirmed && receiptSnapshot && (
+              <Button
                 type="button"
-                className={DRAWER_SECONDARY}
+                variant="outline"
+                size="sm"
                 onClick={() => {
-                  if (mode === "deep" && deepRes) persistWorkingDeepKey(deepRes);
-                  else if (res) persistWorkingKey(res);
+                  if (mode === "deep" && deepRes) persistWorkingDeepKey(deepRes, receiptSnapshot);
+                  else if (res) persistWorkingKey(res, receiptSnapshot);
                 }}
               >
                 <BookmarkPlus className="size-3.5" />
                 {authToken && authUnlocked ? "存加密密码本" : "暂存本机"}
-              </button>
+              </Button>
             )}
             {activeOk && savedConfirmed && (
-              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                ✓ 已{authToken && authUnlocked ? "加密云同步" : "暂存本机"}
-              </span>
+              <Badge variant="success">
+                ✓ 已{authToken && authUnlocked ? "加密同步" : "暂存本机"}
+              </Badge>
             )}
-            {activeOk ? (
-              <button
+            {hasReceipt && activeOk && !isReceiptStale && (
+              <Button
                 type="button"
-                className={DRAWER_SECONDARY}
-                onClick={() => {
-                  appStore.openConfigGenerator({
-                    name: keyTester.name,
-                    baseUrl: baseUrl.trim(),
-                    apiKey: apiKey.trim(),
-                    model: model.trim(),
-                    group: keyTester.group,
-                  });
-                  appStore.closeKeyTester();
-                }}
+                variant="ghost"
+                size="sm"
+                disabled={loading || isTargetUnresolved}
+                onClick={() => void runVerification(mode)}
               >
-                <Wrench className="size-3.5" />
-                配客户端 →
-              </button>
-            ) : (
+                {loading ? <Loader2 className="size-3.5 animate-spin" /> : "再测一次"}
+              </Button>
+            )}
+            {!hasReceipt && (
               <span className={`text-[11px] ${DRAWER_MUTED}`}>
-                {mode === "deep" ? `已选 ${selectedChecks.length}/4 项验真` : "仅验证接口连通与返回指纹"}
+                {mode === "deep" ? `已选 ${selectedChecks.length}/4 项（最多 5 次上游请求）` : "仅发送 1 次非流式连通探测"}
               </span>
             )}
           </div>
-          <button
-            type="submit"
-            form={formId}
-            disabled={loading || (mode === "deep" && selectedChecks.length === 0)}
-            className={DRAWER_PRIMARY}
-          >
-            {loading ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : mode === "deep" ? (
-              <ShieldCheck className="size-3.5" />
-            ) : (
-              <Zap className="size-3.5" />
-            )}
-            {loading
-              ? mode === "deep"
-                ? `验真中 (${selectedChecks.length}项)…`
-                : "测速中…"
-              : mode === "deep"
-                ? `启动深度验真（${selectedChecks.length} 项）`
-                : "立即测速"}
-          </button>
+          {activeOk && !isReceiptStale && receiptSnapshot ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                appStore.openConfigGenerator({
+                  name: keyTester.name,
+                  baseUrl: receiptSnapshot.baseUrl,
+                  apiKey: receiptSnapshot.apiKey,
+                  model: receiptSnapshot.model,
+                  group: receiptSnapshot.group,
+                });
+                appStore.closeKeyTester();
+              }}
+            >
+              <Wrench className="size-3.5" />
+              用实测配置客户端 →
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={loading || isTargetUnresolved || !baseUrl.trim() || !apiKey.trim() || !model.trim() || (mode === "deep" && selectedChecks.length === 0)}
+              onClick={() => void runVerification(mode)}
+            >
+              {loading ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : mode === "deep" ? (
+                <ShieldCheck className="size-3.5" />
+              ) : (
+                <Zap className="size-3.5" />
+              )}
+              {loading
+                ? mode === "deep"
+                  ? `验真中 (${selectedChecks.length}项)…`
+                  : "测速中…"
+                : isReceiptStale
+                  ? "重新验证当前配置"
+                  : mode === "deep"
+                    ? `启动能力验真（${selectedChecks.length} 项）`
+                    : "立即检测连通"}
+            </Button>
+          )}
         </>
       }
     >
-      <div className={`${DRAWER_SCROLL_AREA} space-y-4 text-xs`}>
-        <form id={formId} onSubmit={handleRun} className={`${DRAWER_CARD} space-y-3 p-3.5`}>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div>
-              <label className={`block text-[11px] ${DRAWER_MUTED}`}>接口地址 (Base URL)</label>
-              <input
-                type="url"
-                required
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-              />
+      <div className={`${DRAWER_SCROLL_AREA} space-y-3 text-xs`}>
+        {isTargetUnresolved && (
+          <Card className="border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/35">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-amber-800 dark:text-amber-200">
+                {keyTester.revealing ? "正在解锁站点真实地址…" : keyTester.revealError || "尚未解锁该站真实域名，请先登录或手动填写目标地址。"}
+              </span>
             </div>
-            <div>
-              <label className={`block text-[11px] ${DRAWER_MUTED}`}>API Key</label>
-              <input
-                type="password"
-                required
-                placeholder="sk-..."
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-              />
-            </div>
-          </div>
+          </Card>
+        )}
 
-          <div className="space-y-1.5">
+        {hasReceipt && !formExpanded ? (
+          <Card className="px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${DRAWER_MUTED}`}>测试模型</span>
-              <span className="text-[10.5px] text-slate-400">点选常用或手动填写</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {MODEL_PRESETS.map((preset) => {
-                const active = model.trim() === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectModel(preset.id)}
-                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
-                      active
-                        ? "bg-blue-600 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                    }`}
-                  >
-                    {preset.id}
-                  </button>
-                );
-              })}
-              {siteSuggestedModels.slice(0, 2).map((slug) => {
-                const active = model.trim() === slug;
-                return (
-                  <button
-                    key={slug}
-                    type="button"
-                    onClick={() => handleSelectModel(slug)}
-                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
-                      active
-                        ? "bg-blue-600 text-white"
-                        : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    }`}
-                    title="该站已收录的主力模型"
-                  >
-                    {slug}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
-              <div>
-                <label className={`block text-[11px] ${DRAWER_MUTED}`}>自定义模型名</label>
-                <input
-                  type="text"
-                  required
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder="输入任意模型名..."
-                  className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className={`block text-[11px] ${DRAWER_MUTED}`}>协议格式</label>
-                <select
-                  value={protocol}
-                  onChange={(e) => setProtocol(e.target.value as "openai" | "anthropic")}
-                  className="mt-1 h-8.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-                >
-                  <option value="openai">OpenAI 兼容（通用）</option>
-                  <option value="anthropic">Anthropic 原生（仅 Claude）</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {mode === "deep" && (
-            <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`text-[11px] ${DRAWER_MUTED}`}>检验项目 ({selectedChecks.length}/4)</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ALL_DEEP_CHECKS.map((id) => {
-                    const meta = DEEP_CHECK_META[id];
-                    const checked = selectedChecks.includes(id);
-                    return (
-                      <label
-                        key={id}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
-                          checked
-                            ? "border-blue-200 bg-blue-50/70 font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
-                            : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleCheck(id)}
-                          className="size-3 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-                        {meta.shortLabel}
-                      </label>
-                    );
-                  })}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11.5px] font-semibold text-slate-900 dark:text-slate-100">
+                  <span className="truncate">{safeHostLabel(baseUrl, keyTester.name)}</span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="truncate text-blue-700 dark:text-blue-300">{model.trim()}</span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="text-slate-500">{protocol.toUpperCase()}</span>
+                </div>
+                <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] ${DRAWER_MUTED}`}>
+                  <span>Key {maskKeyTail(apiKey)}</span>
+                  {keyTester.group && !isBaseUrlEditedAway && <span>· 分组 {keyTester.group}</span>}
                 </div>
               </div>
+              <Button type="button" variant="outline" size="xs" onClick={() => setFormExpanded(true)}>
+                修改参数
+              </Button>
             </div>
-          )}
+          </Card>
+        ) : (
+          <Card>
+            <CardContent className="p-3.5 pt-3.5">
+              <form id={formId} onSubmit={handleRun} className="space-y-3">
+                {hasReceipt && (
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">修改测试参数</span>
+                    <Button type="button" variant="ghost" size="xs" onClick={() => setFormExpanded(false)}>
+                      收起参数
+                    </Button>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="kt-baseurl" className={`block text-[11px] ${DRAWER_MUTED}`}>接口地址 (Base URL)</label>
+                    <Input
+                      id="kt-baseurl"
+                      type="url"
+                      required
+                      placeholder="https://example.com"
+                      value={baseUrl}
+                      onChange={(e) => setBaseUrl(e.target.value)}
+                      className="mt-1 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="kt-apikey" className={`block text-[11px] ${DRAWER_MUTED}`}>API Key</label>
+                    <Input
+                      id="kt-apikey"
+                      type="password"
+                      required
+                      placeholder="sk-..."
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      className="mt-1 font-mono"
+                    />
+                  </div>
+                </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={saveToVault}
-                onChange={(e) => setSaveToVault(e.target.checked)}
-                className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-              />
-              <span>{authToken && authUnlocked ? "测通后同步密码本" : "测通后暂存本机"}</span>
-            </label>
-            {authToken && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                <input
-                  type="checkbox"
-                  checked={shareTelemetry}
-                  onChange={(e) => setShareTelemetry(e.target.checked)}
-                  className="size-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                />
-                <span>
-                  贡献脱敏耗时{telemetrySent && <strong className="ml-1 text-emerald-600 dark:text-emerald-400">✓</strong>}
-                </span>
-              </label>
-            )}
-          </div>
-        </form>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[11px] ${DRAWER_MUTED}`}>测试模型</span>
+                    <span className="text-[10.5px] text-slate-400">点选或手填精确调用名</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MODEL_PRESETS.map((preset) => {
+                      const active = model.trim() === preset.id;
+                      return (
+                        <Button
+                          key={preset.id}
+                          type="button"
+                          variant={active ? "primary" : "secondary"}
+                          size="xs"
+                          onClick={() => handleSelectModel(preset.id)}
+                          className="h-6.5 px-2 font-mono text-[11px]"
+                        >
+                          {preset.id}
+                        </Button>
+                      );
+                    })}
+                    {siteSuggestedModels.slice(0, 2).map((slug) => {
+                      const active = model.trim() === slug;
+                      return (
+                        <Button
+                          key={slug}
+                          type="button"
+                          variant={active ? "primary" : "outline"}
+                          size="xs"
+                          onClick={() => handleSelectModel(slug)}
+                          className="h-6.5 px-2 font-mono text-[11px]"
+                          title="该站已收录的主力模型"
+                        >
+                          {slug}
+                        </Button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="kt-model" className={`block text-[11px] ${DRAWER_MUTED}`}>实际请求模型 ID</label>
+                      <Input
+                        id="kt-model"
+                        type="text"
+                        required
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        placeholder="输入任意模型名..."
+                        className="mt-1 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="kt-protocol" className={`block text-[11px] ${DRAWER_MUTED}`}>协议格式</label>
+                      <div className="mt-1">
+                        <Select value={protocol} onValueChange={(v) => setProtocol(v as "openai" | "anthropic")}>
+                          <SelectTrigger id="kt-protocol" aria-label="协议格式">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="openai">OpenAI 兼容（通用）</SelectItem>
+                            <SelectItem value="anthropic">Anthropic 原生（仅 Claude）</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {mode === "deep" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                    <span className={`text-[11px] ${DRAWER_MUTED}`}>检验项目 ({selectedChecks.length}/4)</span>
+                    <div className="flex flex-wrap gap-2">
+                      {ALL_DEEP_CHECKS.map((id) => {
+                        const meta = DEEP_CHECK_META[id];
+                        const checked = selectedChecks.includes(id);
+                        return (
+                          <label
+                            key={id}
+                            className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300"
+                          >
+                            <Checkbox checked={checked} onCheckedChange={() => toggleCheck(id)} />
+                            <span className={checked ? "font-medium text-slate-900 dark:text-slate-100" : DRAWER_MUTED}>
+                              {meta.shortLabel}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
+                    <Checkbox checked={saveToVault} onCheckedChange={(c) => setSaveToVault(Boolean(c))} />
+                    <span>{authToken && authUnlocked ? "测通后加密同步密码本" : "测通后仅暂存本机浏览器"}</span>
+                  </label>
+                  {authToken && !isBaseUrlEditedAway && (
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                      <Checkbox checked={shareTelemetry} onCheckedChange={(c) => setShareTelemetry(Boolean(c))} />
+                      <span>
+                        贡献脱敏耗时与通过状态{telemetrySent && <strong className="ml-1 text-emerald-600 dark:text-emerald-400">✓</strong>}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        )}
 
         <div ref={resultRef} className="scroll-mt-2" />
 
-        {/* Quick check result (unified flat card + dl grammar) */}
+        {hasReceipt && isReceiptStale && receiptSnapshot && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/75 px-3 py-2 text-[11.5px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <span>
+              参数已改（下方回执属于 <strong className="font-mono">{receiptSnapshot.model}</strong> · {receiptSnapshot.keyTail}），需重测当前配置。
+            </span>
+          </div>
+        )}
+
+        {/* Quick check result */}
         {res && (() => {
-          const hasValidReply = Boolean(res.ok && res.replyPreview && res.replyPreview.trim().length > 0);
-          const isEmpty200 = Boolean(res.ok && !hasValidReply);
-          const fp = evaluateModelFingerprint(model, res.returnedModel);
+          const fp = quickFp ?? evaluateModelFingerprint(receiptSnapshot?.model || model, res.returnedModel);
           const isMismatch = fp.status === "mismatch";
+          const isEmpty200 = Boolean(res.ok && !quickValidReply);
           return (
-            <section className={`${DRAWER_CARD} overflow-hidden`}>
+            <Card className={`overflow-hidden ${isReceiptStale ? "opacity-75" : ""}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                 <span
                   className={`inline-flex items-center gap-1.5 font-semibold ${
                     isMismatch
                       ? "text-rose-700 dark:text-rose-300"
-                      : hasValidReply
+                      : quickValidReply
                         ? "text-emerald-700 dark:text-emerald-300"
                         : isEmpty200
                           ? "text-amber-700 dark:text-amber-300"
@@ -829,7 +1003,7 @@ export function KeyTesterDrawer() {
                 >
                   {isMismatch ? (
                     <XCircle className="size-4 shrink-0" />
-                  ) : hasValidReply ? (
+                  ) : quickValidReply ? (
                     <CheckCircle2 className="size-4 shrink-0" />
                   ) : isEmpty200 ? (
                     <AlertTriangle className="size-4 shrink-0" />
@@ -838,24 +1012,22 @@ export function KeyTesterDrawer() {
                   )}
                   {isMismatch
                     ? "指纹不一致 · 疑似偷换模型"
-                    : hasValidReply
-                      ? `接口连通 (${fmtSecZh(res.elapsedMs)}) · 未验防降智`
+                    : quickValidReply
+                      ? `非流式接口连通 (响应耗时 ${fmtSecZh(res.elapsedMs)}) · 未验防降智`
                       : isEmpty200
-                        ? `HTTP ${res.httpStatus || 200} 空回复`
+                        ? `HTTP ${res.httpStatus || 200} 空回复（不可用于生产）`
                         : `连接失败 (HTTP ${res.httpStatus || "超时"})`}
                 </span>
-                <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${fp.cls}`}>
-                  {fp.badge}
-                </span>
+                <Badge variant={fp.variant}>{fp.badge}</Badge>
               </div>
 
               <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-950/50">
                 <div className="min-w-0">
-                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>请求模型</dt>
-                  <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{model.trim()}</dd>
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>本次请求模型</dt>
+                  <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{receiptSnapshot?.model || model.trim()}</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>返回指纹</dt>
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>实际返回指纹</dt>
                   <dd
                     className={`mt-0.5 truncate font-semibold ${
                       isMismatch ? "text-rose-600 dark:text-rose-400" : DRAWER_INK
@@ -868,43 +1040,45 @@ export function KeyTesterDrawer() {
 
               <div className="space-y-2 border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
                 <p className={`text-[11px] ${DRAWER_MUTED}`}>{fp.detail}</p>
-                <div className="rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 break-all dark:bg-slate-950 dark:text-slate-300">
-                  {res.error || res.replyPreview || "服务端返回空内容，建议切换「深度验真」核实。"}
+                <div className="rounded-md bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 break-all dark:bg-slate-950 dark:text-slate-300">
+                  {res.error || res.replyPreview || "服务端返回空内容，请检查模型调用名或更换能力验真核实。"}
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="xs"
                   disabled={loading}
                   onClick={() => {
                     setMode("deep");
                     void runVerification("deep");
                   }}
-                  className="text-[11.5px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
                 >
-                  切换到「深度验真」测真伪与防降智 →
-                </button>
+                  <ShieldCheck className="size-3" /> 改跑「能力验真」核查指纹与防降智 →
+                </Button>
               </div>
-            </section>
+            </Card>
           );
         })()}
 
-        {/* Deep 4-check results (unified flat card + hairline table grammar matching MarketPage & SelfApiPage) */}
+        {/* Deep check results */}
         {deepRes && (() => {
-          const fp = evaluateModelFingerprint(deepRes.model, deepReturnedModel);
+          const testedModel = receiptSnapshot?.model || deepRes.model;
+          const fp = deepFp ?? evaluateModelFingerprint(testedModel, deepReturnedModel);
           const iqCheck = deepRes.checks.iq;
           const isDanger = fp.status === "mismatch" || iqCheck?.status === "fail" || deepRes.summary.verdict === "failed";
           const isGood = !isDanger && deepRes.summary.verdict === "excellent";
           const truthHeading =
             fp.status === "mismatch"
-              ? "疑似套壳 / 偷换模型"
+              ? `返回模型与请求不符（${deepRes.summary.passed}/${deepRes.summary.total}）`
               : iqCheck?.status === "fail"
-                ? "疑似严重降智（IQ 未通过）"
+                ? `指令/算术未通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
                 : deepRes.summary.verdict === "excellent"
-                  ? `真实满血通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
+                  ? `能力检查全部通过（${deepRes.summary.passed}/${deepRes.summary.total}）`
                   : deepRes.summary.verdict === "partial"
-                    ? `部分异常（${deepRes.summary.passed}过 / ${deepRes.summary.warned}警 / ${deepRes.summary.failed}败）`
-                    : `验真未通过（${deepRes.summary.failed}/${deepRes.summary.total} 失败）`;
+                    ? `部分通过（${deepRes.summary.passed}过 / ${deepRes.summary.warned}警 / ${deepRes.summary.failed}败）`
+                    : `未通过检查（${deepRes.summary.failed}/${deepRes.summary.total} 失败）`;
           return (
-            <section className={`${DRAWER_CARD} overflow-hidden`}>
+            <Card className={`overflow-hidden ${isReceiptStale ? "opacity-75" : ""}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                 <span
                   className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${
@@ -925,22 +1099,18 @@ export function KeyTesterDrawer() {
                   {truthHeading}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    {deepRes.protocol}
-                  </span>
-                  <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${fp.cls}`}>
-                    {fp.badge}
-                  </span>
+                  <Badge variant="secondary" className="font-mono uppercase">{deepRes.protocol}</Badge>
+                  <Badge variant={fp.variant}>{fp.badge}</Badge>
                 </div>
               </div>
 
               <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-950/50">
                 <div className="min-w-0">
-                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>请求模型</dt>
-                  <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{deepRes.model}</dd>
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>本次请求模型</dt>
+                  <dd className={`mt-0.5 truncate font-semibold ${DRAWER_INK}`}>{testedModel}</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>返回指纹</dt>
+                  <dt className={`font-sans text-[10.5px] ${DRAWER_MUTED}`}>实际返回指纹</dt>
                   <dd
                     className={`mt-0.5 truncate font-semibold ${
                       fp.status === "mismatch"
@@ -962,47 +1132,56 @@ export function KeyTesterDrawer() {
               )}
 
               {Object.keys(deepRes.checks).length > 0 && (
-                <table className="w-full border-t border-slate-100 text-left text-xs tnum dark:border-slate-800">
-                  <thead className={`bg-slate-50/60 text-[10.5px] ${DRAWER_MUTED} dark:bg-slate-950/40`}>
-                    <tr>
-                      <th className="py-1.5 pr-2 pl-3.5 font-medium">检验项</th>
-                      <th className="px-2 py-1.5 font-medium">实测指标</th>
-                      <th className="px-2 py-1.5 font-medium">指纹</th>
-                      <th className="py-1.5 pr-3.5 pl-2 text-right font-medium">结果</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <Table className="border-t border-slate-100 tnum dark:border-slate-800">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-3.5">检验项</TableHead>
+                      <TableHead>实测指标与详情</TableHead>
+                      <TableHead className="pr-3.5 text-right">结果</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {ALL_DEEP_CHECKS.map((id) => {
                       const item = deepRes.checks[id];
                       if (!item) return null;
                       const meta = DEEP_CHECK_META[id];
                       const st = getStatusStyles(item.status);
                       const StatusIcon = st.Icon;
+                      const badgeVariant =
+                        item.status === "pass" ? "success" : item.status === "warn" ? "warning" : item.status === "fail" ? "destructive" : "secondary";
+                      const rowDiffModel = item.returnedModel && deepReturnedModel && item.returnedModel !== deepReturnedModel;
                       return (
-                        <tr key={id} className="align-top">
-                          <td className="py-2 pr-2 pl-3.5">
+                        <TableRow key={id} className="align-top">
+                          <TableCell className="pl-3.5 whitespace-nowrap">
                             <div className={`font-medium ${DRAWER_INK}`}>{meta.shortLabel}</div>
-                            <div className={`mt-0.5 text-[10.5px] leading-snug ${DRAWER_MUTED}`}>{item.detail}</div>
-                          </td>
-                          <td className="px-2 py-2 font-mono text-[11px] text-slate-700 dark:text-slate-200">
-                            {formatMetricSummary(id, item)}
-                          </td>
-                          <td className="max-w-[120px] truncate px-2 py-2 font-mono text-[10.5px] text-slate-500 dark:text-slate-400" title={item.returnedModel || undefined}>
-                            {item.returnedModel || "—"}
-                          </td>
-                          <td className="py-2 pr-3.5 pl-2 text-right whitespace-nowrap">
-                            <span className={`inline-flex whitespace-nowrap items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${st.badge}`}>
-                              <StatusIcon className={`size-3 shrink-0 ${st.iconCls}`} />
+                            <div className="font-mono text-[10px] text-slate-400">{fmtSecZh(item.elapsedMs)}</div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-mono text-[11px] font-medium text-slate-800 dark:text-slate-100">
+                              {formatMetricSummary(id, item)}
+                            </div>
+                            <div className={`mt-0.5 text-[10.5px] leading-snug ${DRAWER_MUTED}`}>
+                              {item.detail}
+                              {rowDiffModel && (
+                                <span className="ml-1.5 inline-block rounded bg-amber-50 px-1 font-mono text-[10px] text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  返回: {item.returnedModel}
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="pr-3.5 text-right whitespace-nowrap">
+                            <Badge variant={badgeVariant}>
+                              <StatusIcon className="size-3" />
                               {st.label}
-                            </span>
-                          </td>
-                        </tr>
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               )}
-            </section>
+            </Card>
           );
         })()}
       </div>

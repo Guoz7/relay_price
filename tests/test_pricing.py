@@ -172,6 +172,53 @@ class FixedFieldTests(unittest.TestCase):
         self.assertTrue(P.format_formula(s, 2).startswith("模型×1.5 × 2 × 分组×0.5 × 充值¥2 = ¥3"))
         self.assertLess(abs(s.model_ratio * 2 * s.group_ratio * 2 - s.input_cny), 1e-5)
 
+    def test_quota_per_unit_1m_and_billing_expr_override(self):
+        # Regression: quota_per_unit=1_000_000 (e.g. susu.wiki) uses factor 1.0 instead of hardcoded 2.0,
+        # and billing_expr always overrides stale model_ratio (e.g. ai.juguang.chat / ohmyapis.store).
+        pr = {
+            "data": [
+                {"model_name": "gpt-6.3-astra", "quota_type": 0, "model_ratio": 8.0, "completion_ratio": 5.0,
+                 "enable_groups": ["promo"]},
+                {"model_name": "gemini-4-argon", "quota_type": 0, "model_ratio": 2.0, "completion_ratio": 5.0,
+                 "billing_expr": 'tier("base", p * 8 + c * 40 + cr * 0.4)', "enable_groups": ["default"]},
+            ],
+            "group_ratio": {"promo": 0.06, "default": 4.0},
+        }
+        qs, _ = P.normalize_station("susu-like.example", pr, {"price": 1.0, "quota_per_unit": 1_000_000})
+        by = {q.model: q for q in qs}
+        self.assertAlmostEqual(by["gpt-6.3-astra"].input_cny, 0.48)
+        self.assertAlmostEqual(by["gpt-6.3-astra"].output_cny, 2.40)
+        qs2, _ = P.normalize_station("juguang-like.example", pr, {"price": 0.16, "quota_per_unit": 500_000})
+        by2 = {q.model: q for q in qs2}
+        self.assertAlmostEqual(by2["gemini-4-argon"].input_cny, 5.12)
+        self.assertAlmostEqual(by2["gemini-4-argon"].output_cny, 25.60)
+
+    def test_media_unit_expressions_and_fx_ambiguous(self):
+        q1 = P.parse_billing_expr('tier("base", u("count") * 0.88)')
+        self.assertEqual((q1.kind, q1.call_usd), ("call", 0.88))
+        q2 = P.parse_billing_expr('tier("standard", u("image_count") * 0.3 + u("input_image_count") * 0.05)')
+        self.assertEqual((q2.kind, q2.call_usd), ("call", 0.3))
+        q3 = P.parse_billing_expr('u("resolution") == "480P" ? tier("480P", (u("seconds") ?? 0) * 0.2) : tier("720P", (u("seconds") ?? 0) * 0.4)')
+        self.assertEqual((q3.kind, q3.call_usd), ("call", 1.0))  # 0.2 * 5s cheapest
+        q4 = P.parse_billing_expr('tier("480p", max(u("seconds") * 1.0, 5.0) * 0.04)')
+        self.assertEqual((q4.kind, q4.call_usd), ("call", 0.2))
+        q5 = P.parse_billing_expr('tier("480p", u("tokens") * 23 / 1000000)')
+        self.assertEqual((q5.kind, q5.input_usd, q5.output_usd), ("token", 23.0, 23.0))
+
+        # FX ambiguity detection
+        _, meta = P.normalize_station(
+            "ambig.example",
+            {"data": [{"model_name": "m", "quota_type": 0, "model_ratio": 1, "enable_groups": ["default"]}], "group_ratio": {"default": 1}},
+            {"price": 1.0, "usd_exchange_rate": 7.3},
+        )
+        self.assertTrue(meta["fx_ambiguous"])
+        # resolve_item_base_usd drops placeholder 37.5 and uses billing_expr first
+        self.assertEqual(P.resolve_item_base_usd({"quota_type": 0, "model_ratio": 37.5})[0], None)
+        self.assertEqual(
+            P.resolve_item_base_usd({"quota_type": 0, "model_ratio": 37.5, "billing_expr": 'tier("base", p * 4 + c * 20)'})[:4],
+            ("token", 4.0, 20.0, None),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

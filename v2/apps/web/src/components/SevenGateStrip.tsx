@@ -830,7 +830,7 @@ export function SmartGateActionButton({
   const detailText = passport?.gate1Detail?.trim() || gate1Item?.detail?.trim() || "";
 
   const sizeCls = compact
-    ? "px-2 py-0.5 text-[11px] rounded-md gap-1 font-medium"
+    ? "h-[26px] box-border px-2 text-[11px] rounded-md gap-1 font-medium"
     : "px-3.5 py-2 text-xs rounded-xl gap-1.5 font-bold shadow-xs";
 
   if (effectivePolicy === "OPEN") {
@@ -887,7 +887,7 @@ export function SmartGateActionButton({
         className={`inline-flex items-center whitespace-nowrap border border-slate-300/90 bg-slate-100 text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-700 ${sizeCls} ${className}`}
       >
         <ExternalLink className={compact ? "h-3 w-3 shrink-0" : "h-3.5 w-3.5 shrink-0"} />
-        <span>直达官网 ↗</span>
+        <span>{compact ? "直达官网" : "直达官网 ↗"}</span>
       </button>
     );
   }
@@ -907,17 +907,30 @@ export function SmartGateActionButton({
     );
   }
 
-  // UNKNOWN or missing passport
+  // UNKNOWN or missing passport: still opens the in-site MiniBrowser (iframe + companion + 4-window tiling)
+  const historyEmbedOk = detailText.includes("无嵌框拦截") && !passport?.turnstile;
   return (
     <button
       type="button"
       data-gate1-policy="UNKNOWN"
       onClick={onOpenCompanion}
-      title={detailText ? `未预探嵌框策略，推荐伴侣真窗打开（${detailText}）` : "未预探嵌框策略，推荐伴侣真窗打开"}
-      className={`inline-flex items-center whitespace-nowrap border border-slate-200/90 bg-white text-slate-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/50 dark:hover:text-indigo-300 ${sizeCls} ${className}`}
+      title={
+        detailText
+          ? `点击在站内小窗打开 ${name}（支持网页嵌框、伴侣真窗与 4 窗同屏试水；${detailText}）`
+          : `点击在站内小窗打开 ${name}（支持网页嵌框、伴侣真窗与 4 窗同屏试水）`
+      }
+      className={`inline-flex items-center whitespace-nowrap border border-slate-200/90 bg-white text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:bg-blue-950/50 dark:hover:text-blue-300 ${sizeCls} ${className}`}
     >
-      <Layers className={compact ? "h-3 w-3 shrink-0" : "h-3.5 w-3.5 shrink-0"} />
-      <span>真窗/直达</span>
+      <span className="relative inline-flex shrink-0 items-center justify-center">
+        <Layers className={compact ? "h-3 w-3 shrink-0" : "h-3.5 w-3.5 shrink-0"} />
+        {historyEmbedOk && (
+          <span
+            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-teal-500 ring-1 ring-white dark:ring-slate-900"
+            aria-hidden="true"
+          />
+        )}
+      </span>
+      <span>站内开窗</span>
     </button>
   );
 }

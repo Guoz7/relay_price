@@ -619,7 +619,20 @@ def fetch_one(
         is_sub2_auth
         or (
             pricing_url == default_url
-            and (pr_code in (None, 404) or (pr_code == 200 and pj is None) or prev_gateway_url is not None)
+            and (
+                pr_code in (None, 404)
+                or (
+                    pr_code == 200
+                    and (
+                        pj is None
+                        or (
+                            isinstance(pj, dict)
+                            and (not isinstance(pj.get("data"), list) or not pj.get("data"))
+                        )
+                    )
+                )
+                or prev_gateway_url is not None
+            )
         )
     ):
         cand_origins = [origin]
@@ -630,7 +643,7 @@ def fetch_one(
             if gorig not in cand_origins:
                 cand_origins.append(gorig)
         for cand_orig in cand_origins:
-            for ep_path in ("/api/v1/model-plaza", "/api/v1/pricing/models", "/api/v1/channels/available"):
+            for ep_path in ("/api/public/pricing", "/api/v1/model-plaza", "/api/v1/pricing/models", "/api/v1/channels/available"):
                 cand_url = f"{cand_orig}{ep_path}"
                 if cand_url == pricing_url:
                     continue
@@ -662,7 +675,23 @@ def fetch_one(
         elif isinstance(pj, dict) and pj.get("data") in ([], {}):
             pr_err = "价格表为空"
         else:
-            pr_err = "未支持的价格格式"
+            code = pj.get("code") if isinstance(pj, dict) else None
+            msg = " ".join(str(pj.get(k) or "") for k in ("message", "msg", "error", "detail")).lower() if isinstance(pj, dict) else ""
+            if isinstance(pj, dict) and (
+                code in (401, 403, 1001)
+                or pj.get("success") is False
+                or any(k in msg for k in ("login", "auth", "api key", "apikey", "unauthorized", "认证失败", "校验未通过", "过期", "login expired"))
+            ):
+                pr_err = "鉴权/错误 JSON"
+            elif isinstance(pj, dict) and (
+                "project" in pj
+                or "features" in pj
+                or str(pj.get("status") or "").lower() in ("maintenance", "error", "down")
+                or ("data" in pj and isinstance(pj["data"], dict) and any(k in pj["data"] for k in ("subscription_plans", "enable_epay_topup")))
+            ):
+                pr_err = "非价格 JSON（维护/站点信息/设置）"
+            else:
+                pr_err = "未支持的价格格式"
     if pricing_fetched:
         pr_probe_status, pr_waf_blocked = _classify_l0_outcome(pr_code, pr_body, pr_err)
         if pr_waf_blocked:

@@ -233,11 +233,14 @@ import {{ buildTelemetryRecord, mergeTelemetryRecord }} from {json.dumps(verify_
 import {{ aggregateTelemetry, onRequestGet as telGet }} from {json.dumps(tel_uri)};
 import {{ renderBadgeSvg, resolveBadgeData, onRequestGet as bdgGet }} from {json.dumps(bdg_uri)};
 
+const nowMs = Date.now();
+const isoAt = (offsetMs) => new Date(nowMs + offsetMs).toISOString();
+
 // 1. Verify buildTelemetryRecord strips secrets & mergeTelemetryRecord merges same-seed deep checks
 const rec1 = buildTelemetryRecord('quick_probe', 'https://susu.wiki', {{
   model: 'deepseek-v4.1-flash', protocol: 'openai', ok: true, status: 'pass',
   ttfb_ms: 820, total_ms: 1400, tok_per_sec: 72.4, echo_ok: true,
-  diagnosis: '可用 · 模型回显一致', checked_at: '2026-12-02T12:00:00Z',
+  diagnosis: '可用 · 模型回显一致', checked_at: isoAt(-60 * 60 * 1000),
   api_key: 'sk-SUPER-SECRET-DO-NOT-LEAK',
 }}, 12345);
 assert.equal(rec1.d, 'susu.wiki');
@@ -247,12 +250,12 @@ assert.ok(!JSON.stringify(rec1).includes('sk-SUPER-SECRET'));
 
 const v1 = buildTelemetryRecord('verify', 'https://susu.wiki', {{
   model: 'claude-sonnet-5-5', protocol: 'anthropic', level: 'pass', auth_score: 100, iq_score: null,
-  verdict: 'ok', checked_at: '2026-12-02T12:01:00Z',
+  verdict: 'ok', checked_at: isoAt(-59 * 60 * 1000),
   results: [{{ id: 'fingerprint', status: 'pass', telemetry: {{ ttfb_ms: 1100, total_ms: 1900, tok_per_sec: 64.0 }}, evidence: {{ echo_ok: true }} }}],
 }}, 777);
 const v2 = buildTelemetryRecord('verify', 'https://susu.wiki', {{
   model: 'claude-sonnet-5-5', protocol: 'anthropic', level: 'pass', auth_score: null, iq_score: 90,
-  verdict: 'ok', checked_at: '2026-12-02T12:01:05Z',
+  verdict: 'ok', checked_at: isoAt(-58 * 60 * 1000),
   results: [{{ id: 'cache', status: 'pass', telemetry: {{ ttfb_ms: 600, total_ms: 900, tok_per_sec: 85.2 }} }}],
 }}, 777);
 const merged = mergeTelemetryRecord(v1, v2);
@@ -273,14 +276,13 @@ assert.equal(bodyUnbound.samples, 0);
 const resBad = await telGet({{ request: new Request('https://agentied.work/api/telemetry?domain=127.0.0.1'), env: {{}} }});
 assert.equal(resBad.status, 400);
 
-const nowMs = Date.parse('2026-12-02T13:00:00Z');
 const agg = aggregateTelemetry('susu.wiki', [rec1, merged], nowMs);
 assert.equal(agg.samples, 2);
 assert.equal(agg.ok_rate, 100);
 assert.equal(agg.bars_12.length, 2);
 assert.equal(agg.models.length, 2);
 
-const store = new Map([['st:susu.wiki', JSON.stringify({{ updated_at: '2026-12-02T12:02:00Z', records: [rec1, merged] }})]]);
+const store = new Map([['st:susu.wiki', JSON.stringify({{ updated_at: isoAt(-57 * 60 * 1000), records: [rec1, merged] }})]]);
 const resBound = await telGet({{
   request: new Request('https://agentied.work/api/telemetry?domain=susu.wiki'),
   env: {{ TELEMETRY_KV: {{ get: async (k) => store.get(k) || null }} }},

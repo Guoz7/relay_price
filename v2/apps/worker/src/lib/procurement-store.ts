@@ -538,6 +538,48 @@ function computeBillVerdict(driftPct: number | null | undefined): "PASS" | "COND
   return "FAIL";
 }
 
+function computeWeightedDiscountPct(
+  kind: "call" | "token",
+  effectiveUnitCny: number | null,
+  effectiveOutputCny: number | null,
+  callBaseline: number | null,
+  tokenInBaseline: number | null,
+  tokenOutBaseline: number | null,
+): number | null {
+  if (effectiveUnitCny == null || effectiveUnitCny <= 0) return null;
+  if (kind === "call") {
+    if (!callBaseline || callBaseline <= 0) return null;
+    return Math.round((1 - effectiveUnitCny / callBaseline) * 1000) / 10;
+  }
+  if (!tokenInBaseline || tokenInBaseline <= 0) return null;
+  const effOut = effectiveOutputCny != null && effectiveOutputCny > 0 ? effectiveOutputCny : effectiveUnitCny;
+  const offOut = tokenOutBaseline != null && tokenOutBaseline > 0 ? tokenOutBaseline : tokenInBaseline;
+  const effBlend = effectiveUnitCny * 0.8 + effOut * 0.2;
+  const offBlend = tokenInBaseline * 0.8 + offOut * 0.2;
+  if (!Number.isFinite(effBlend) || !Number.isFinite(offBlend) || offBlend <= 0) return null;
+  return Math.round((1 - effBlend / offBlend) * 1000) / 10;
+}
+
+function syncOfficialTextBaselineFromModelsSnap(
+  meta: ProcurementProjectMeta,
+  modelsSnap: Awaited<ReturnType<typeof loadModelsSnapshot>> | null,
+  ov?: Partial<ProcurementProjectMeta> | null,
+): void {
+  if (meta.category !== "text" || !modelsSnap) return;
+  const slugLower = (meta.modelSlug || "").trim().toLowerCase();
+  const snapModel = modelsSnap.bySlug.get(meta.modelSlug) ?? modelsSnap.bySlug.get(slugLower) ?? modelsSnap.byCanonical.get(slugLower);
+  if (!snapModel) return;
+  if (snapModel.stationCount > (meta.activeStationsCount || 0)) {
+    meta.activeStationsCount = snapModel.stationCount;
+  }
+  if (ov?.officialInputCny == null && snapModel.officialInCny != null && snapModel.officialInCny > 0) {
+    meta.officialInputCny = Math.round(snapModel.officialInCny * 10000) / 10000;
+  }
+  if (ov?.officialOutputCny == null && snapModel.officialOutCny != null && snapModel.officialOutCny > 0) {
+    meta.officialOutputCny = Math.round(snapModel.officialOutCny * 10000) / 10000;
+  }
+}
+
 function mergeCandidateRows(
   meta: ProcurementProjectMeta,
   baseRows: ProcurementBaseRow[],
@@ -552,8 +594,10 @@ function mergeCandidateRows(
 
   const callBaseline =
     meta.officialCallCny != null && meta.officialCallCny > 0 ? meta.officialCallCny : null;
-  const tokenBaseline =
+  const tokenInBaseline =
     meta.officialInputCny != null && meta.officialInputCny > 0 ? meta.officialInputCny : null;
+  const tokenOutBaseline =
+    meta.officialOutputCny != null && meta.officialOutputCny > 0 ? meta.officialOutputCny : null;
   const primaryKind: "call" | "token" = meta.category === "text" ? "token" : "call";
 
   for (const b of baseRows) {
@@ -571,11 +615,14 @@ function mergeCandidateRows(
     const effectiveOutputCny =
       ov?.verifiedOutputCny !== undefined && ov?.verifiedOutputCny !== null ? ov.verifiedOutputCny : b.outCny;
 
-    const rowBaseline = kind === "call" ? callBaseline : tokenBaseline;
-    const discountPct =
-      rowBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
-        ? Math.round((1 - effectiveUnitCny / rowBaseline) * 1000) / 10
-        : null;
+    const discountPct = computeWeightedDiscountPct(
+      kind,
+      effectiveUnitCny,
+      effectiveOutputCny,
+      callBaseline,
+      tokenInBaseline,
+      tokenOutBaseline,
+    );
 
     const walletRate =
       ov?.verifiedRateCny ?? lr?.rateCny ?? b.walletRate ?? null;
@@ -652,11 +699,14 @@ function mergeCandidateRows(
     const kind: "call" | "token" = ov.kindOverride ?? (meta.category === "text" ? "token" : "call");
     const effectiveUnitCny = ov.verifiedUnitCny ?? null;
     const effectiveOutputCny = ov.verifiedOutputCny ?? null;
-    const rowBaseline = kind === "call" ? callBaseline : tokenBaseline;
-    const discountPct =
-      rowBaseline && effectiveUnitCny != null && effectiveUnitCny > 0
-        ? Math.round((1 - effectiveUnitCny / rowBaseline) * 1000) / 10
-        : null;
+    const discountPct = computeWeightedDiscountPct(
+      kind,
+      effectiveUnitCny,
+      effectiveOutputCny,
+      callBaseline,
+      tokenInBaseline,
+      tokenOutBaseline,
+    );
     const billDriftPct = ov.billDriftPct ?? null;
 
     out.push({
@@ -831,10 +881,7 @@ async function loadAllMergedProjects(
     if (!p?.meta?.id || deletedSet.has(p.meta.id)) continue;
     const ov = kvState.projectOverrides[p.meta.id];
     const mergedMeta: ProcurementProjectMeta = ov ? { ...p.meta, ...ov, id: p.meta.id } : { ...p.meta };
-    const snapModelCount = modelsSnap?.bySlug.get(mergedMeta.modelSlug)?.stationCount ?? 0;
-    if (snapModelCount > (mergedMeta.activeStationsCount || 0)) {
-      mergedMeta.activeStationsCount = snapModelCount;
-    }
+    syncOfficialTextBaselineFromModelsSnap(mergedMeta, modelsSnap, ov);
     baseById.set(p.meta.id, { meta: mergedMeta, rows: Array.isArray(p.rows) ? p.rows : [] });
   }
 
@@ -864,6 +911,7 @@ async function loadAllMergedProjects(
       isCustom: true,
       updatedAt: cleanOv.updatedAt || kvState.updatedAt || new Date().toISOString(),
     };
+    syncOfficialTextBaselineFromModelsSnap(customMeta, modelsSnap, ov);
     const providedRows = Array.isArray(seedRows) && seedRows.length > 0 ? seedRows : null;
     const dynRows =
       providedRows ?? (await hydrateDynamicRowsFromMarketSnap(env, customMeta, stationsSnap, evStations));

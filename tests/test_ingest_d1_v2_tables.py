@@ -29,45 +29,20 @@ class ObservationTests(unittest.TestCase):
         path.write_text(json.dumps(doc), encoding="utf8")
         return str(path)
 
-    def test_0001_to_0009_real_l1_and_indexes(self):
+    def test_0001_to_0008_real_l1_and_indexes(self):
         migrations = sorted(ingest.SCHEMA_SQL_PATH.parent.glob("*.sql"))
-        self.assertEqual([p.name[:4] for p in migrations[:9]], [f"{n:04}" for n in range(1, 10)])
+        self.assertEqual([p.name[:4] for p in migrations[:8]], [f"{n:04}" for n in range(1, 9)])
         with sqlite3.connect(self.db) as con:
-            for path in migrations[:8]:
+            for path in migrations[:7]:
                 con.executescript(path.read_text("utf8"))
             hot = con.execute("PRAGMA table_info(stations)").fetchall()
-            con.executescript(migrations[8].read_text("utf8"))
+            con.executescript(migrations[7].read_text("utf8"))
             self.assertEqual(con.execute("PRAGMA table_info(stations)").fetchall(), hot)
         con.close()
-        # Exercise the CLI against the real public file when present, or a self-contained fixture in CI.
+        # Exercise the CLI against the real public file.
         source = ROOT / "data" / "postlogin-l1.json"
-        if source.exists():
-            expected = json.loads(source.read_bytes())["stations"]["allapilink.com"]["channel_monitors"]
-            l1_patch = patch.object(ingest, "DATA", ROOT / "data")
-        else:
-            fixture_doc = {
-                "stations": {
-                    "allapilink.com": {
-                        "observed_at": "2026-12-14T18:32:04Z",
-                        "source_type": "site_self_monitor",
-                        "concurrency": 5,
-                        "channel_monitors": [
-                            {
-                                "name": "GPT-pro主力",
-                                "primary_model": "gpt-6.3-astra",
-                                "availability_7d": 98.22,
-                                "primary_latency_ms": 1400,
-                                "primary_ping_latency_ms": 23,
-                                "timeline": [{"checked_at": "2026-12-14T18:29:22Z", "status": "operational", "latency_ms": 1400}],
-                            }
-                        ],
-                    }
-                }
-            }
-            self.save("postlogin-l1.json", fixture_doc)
-            expected = fixture_doc["stations"]["allapilink.com"]["channel_monitors"]
-            l1_patch = patch.object(ingest, "DATA", self.root)
-        with l1_patch, patch.object(sys, "argv", ["ingest_d1.py", "--sqlite", str(self.db), "--telemetry-only", "--verify-delta"]):
+        expected = json.loads(source.read_bytes())["stations"]["allapilink.com"]["channel_monitors"]
+        with patch.object(sys, "argv", ["ingest_d1.py", "--sqlite", str(self.db), "--telemetry-only", "--verify-delta"]):
             ingest.main()
         with sqlite3.connect(self.db) as con:
             self.assertEqual(con.execute("SELECT count(*) FROM stations").fetchone()[0], 0)

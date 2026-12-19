@@ -188,6 +188,7 @@ def write_gate_template(run_dir: Path, gate_num: int, context: dict[str, Any]) -
             "approver": "",
             "approved_at": "",
             "approved_portfolio_domains": portfolio_domains,
+            "approved_route_ids": list(ctx.get("approved_route_ids") or []),
             "provisional_pre_pilot": bool(ctx.get("provisional_pre_pilot", False)),
             "notes": str(ctx.get("notes") or "Verify Stage 3 benchmarks & Bill X-Ray tri-match + invoice/contract checks, set approved: true, then save as gate-3.yaml."),
         }

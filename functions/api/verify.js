@@ -2226,6 +2226,96 @@ export async function onRequestGet() {
   });
 }
 
+const RADAR_TICKET_RE = /^[A-Za-z0-9._-]{8,256}$/;
+const RADAR_ALLOWED_HOSTS = new Set(["free.agentied.top", "fast.agentied.top"]);
+const DEFAULT_RADAR_WEBHOOK_URL = "https://free.agentied.top/api/welfare/webhooks/radar-verified";
+
+export async function dispatchWelfareRadarWebhook(context, radarTicket, base, meta) {
+  if (typeof radarTicket !== "string") return null;
+  const ticket = radarTicket.trim();
+  if (!RADAR_TICKET_RE.test(ticket)) return null;
+  if (!meta || meta.passed !== true) return null;
+
+  let host = "";
+  try {
+    const u = new URL(String(base || ""));
+    if (u.protocol !== "https:") return null;
+    host = u.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!RADAR_ALLOWED_HOSTS.has(host)) return null;
+
+  const secret = (
+    String(context?.env?.RADAR_WEBHOOK_SECRET || "").trim() ||
+    String(context?.env?.RADAR_RECEIPT_SECRET || "").trim()
+  );
+  if (!secret) return null;
+
+  const ts = Math.floor(Date.now() / 1000);
+  const eventId = `radar_${ts}_${crypto.randomUUID().slice(0, 12)}`;
+  const bodyStr = JSON.stringify({
+    event_id: eventId,
+    ticket,
+    host,
+    base_url: String(base),
+    model: meta.model ?? null,
+    protocol: meta.protocol ?? null,
+    action: meta.action ?? null,
+    passed: true,
+    ts,
+  });
+
+  const enc = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", cryptoKey, enc.encode(bodyStr));
+  const hex = Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const webhookUrl =
+    String(context?.env?.FREE_RADAR_WEBHOOK_URL || DEFAULT_RADAR_WEBHOOK_URL).trim() || DEFAULT_RADAR_WEBHOOK_URL;
+  try {
+    const r = await fetch(webhookUrl, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Welfare-Signature": `sha256=${hex}`,
+        "X-Welfare-Timestamp": String(ts),
+      },
+      body: bodyStr,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (r.status >= 300 && r.status < 400) {
+      try { if (r.body) await r.body.cancel(); } catch {}
+      return { sent: true, delivered: false, already_unlocked: false, http_status: r.status };
+    }
+    let parsed = null;
+    try {
+      const txt = await readBounded(r, 16384);
+      if (txt) parsed = JSON.parse(txt);
+    } catch {
+      parsed = null;
+    }
+    const data = parsed && typeof parsed === "object" ? parsed : null;
+    return {
+      sent: true,
+      delivered: Boolean(r.ok && (!data || data.success !== false)),
+      already_unlocked: Boolean(data?.data?.already_claimed || data?.already_claimed),
+      http_status: r.status,
+    };
+  } catch {
+    return { sent: true, delivered: false, already_unlocked: false, http_status: 0 };
+  }
+}
+
 export async function onRequestPost(context) {
   let body;
   try {
@@ -2244,6 +2334,8 @@ export async function onRequestPost(context) {
   const apiKey = String(body.api_key || "").trim();
   const requested = String(body.protocol || "auto");
   const shareTelemetry = body.share_telemetry === true;
+  const rawRadarTicket = typeof body.radar_ticket === "string" ? body.radar_ticket.trim() : "";
+  const radarTicket = RADAR_TICKET_RE.test(rawRadarTicket) ? rawRadarTicket : "";
   if (!base) {
     return jsonRes({ error: "base_url 必须是公网 HTTPS 域名（默认 443 端口；出于 SSRF 安全限制禁止内网、裸 IP 与自定义端口）" }, 400);
   }
@@ -2267,6 +2359,15 @@ export async function onRequestPost(context) {
     const res = action === "billing_probe" ? await runBillingProbe(ctx, requested) : await runQuickProbe(ctx, requested);
     if (shareTelemetry) {
       res.telemetry = await recordTelemetry(context, buildTelemetryRecord(action, base, res, seed));
+    }
+    if (action === "quick_probe" && res.ok === true && radarTicket) {
+      const wh = await dispatchWelfareRadarWebhook(context, radarTicket, base, {
+        model: res.model || model,
+        protocol: res.protocol,
+        action: "quick_probe",
+        passed: true,
+      });
+      if (wh) res.welfare_webhook = wh;
     }
     return jsonRes(res, 200);
   }
@@ -2304,6 +2405,15 @@ export async function onRequestPost(context) {
   };
   if (shareTelemetry) {
     out.telemetry = await recordTelemetry(context, buildTelemetryRecord("verify", base, out, seed));
+  }
+  if (!out.fail_fast && out.passed > 0 && radarTicket) {
+    const wh = await dispatchWelfareRadarWebhook(context, radarTicket, base, {
+      model: out.model || model,
+      protocol: out.protocol,
+      action: "verify",
+      passed: true,
+    });
+    if (wh) out.welfare_webhook = wh;
   }
   return jsonRes(out);
 }

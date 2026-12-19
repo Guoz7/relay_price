@@ -9,15 +9,20 @@
   if (window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__) return;
   window.__RELAYPRICE_COMPANION_BRIDGE_LOADED__ = true;
 
-  const VERSION = "1.4.0";
+  const VERSION = "1.6.2";
   const CAPABILITIES = [
     "iframe_unblock",
     "redirect_unblock",
+    "iframe_cookie_keepalive",
     "managed_popup",
     "local_autofill",
     "key_capture",
     "session_inspect",
     "free_model_probe",
+    "account_group_token_sync",
+    "create_token",
+    "e2ee_cookie_inject",
+    "e2ee_cookie_export",
   ];
 
   function postToPage(payload) {
@@ -144,7 +149,16 @@
           });
         });
       } catch {
-        // Extension context invalidated after reload
+        // Extension context invalidated after reload — notify page so UI tells user to press F5!
+        postToPage({
+          type: "RELAYPRICE_AUTOFILL_RESULT",
+          targetOrigin,
+          domain,
+          ok: false,
+          filledCount: 0,
+          fields: [],
+          reason: "extension_invalidated",
+        });
       }
       return;
     }
@@ -256,6 +270,195 @@
           domain,
           ok: false,
           loggedIn: false,
+          reason: "extension_invalidated",
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "RELAYPRICE_SYNC_ACCOUNT_REQUEST") {
+      const targetOrigin = normalizeTargetOrigin(msg.targetOrigin);
+      if (!targetOrigin) return;
+      const domain = sanitizeDomain(msg.domain);
+      const requestId = typeof msg.requestId === "string" ? msg.requestId : undefined;
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "RELAYPRICE_SYNC_ACCOUNT_REQUEST",
+            targetOrigin,
+            domain,
+            revealMasked: Boolean(msg.revealMasked),
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              postToPage({
+                type: "RELAYPRICE_SYNC_ACCOUNT_RESULT",
+                requestId,
+                targetOrigin,
+                domain,
+                ok: false,
+                loggedIn: false,
+                reason: "extension_disconnected",
+              });
+              return;
+            }
+            postToPage({
+              type: "RELAYPRICE_SYNC_ACCOUNT_RESULT",
+              requestId,
+              targetOrigin,
+              domain,
+              ...(res && typeof res === "object" ? res : { ok: false, loggedIn: false, reason: "unknown" }),
+            });
+          }
+        );
+      } catch {
+        postToPage({
+          type: "RELAYPRICE_SYNC_ACCOUNT_RESULT",
+          requestId,
+          targetOrigin,
+          domain,
+          ok: false,
+          loggedIn: false,
+          reason: "extension_invalidated",
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "RELAYPRICE_CREATE_TOKEN_REQUEST") {
+      const targetOrigin = normalizeTargetOrigin(msg.targetOrigin);
+      if (!targetOrigin) return;
+      const domain = sanitizeDomain(msg.domain);
+      const requestId = typeof msg.requestId === "string" ? msg.requestId : undefined;
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "RELAYPRICE_CREATE_TOKEN_REQUEST",
+            targetOrigin,
+            domain,
+            name: typeof msg.name === "string" ? msg.name.slice(0, 48) : "",
+            group: typeof msg.group === "string" ? msg.group.slice(0, 64) : "",
+            unlimitedQuota: msg.unlimitedQuota !== false,
+            remainQuota: pickFiniteNumber(msg.remainQuota) ?? 0,
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              postToPage({
+                type: "RELAYPRICE_CREATE_TOKEN_RESULT",
+                requestId,
+                targetOrigin,
+                domain,
+                ok: false,
+                loggedIn: false,
+                reason: "extension_disconnected",
+              });
+              return;
+            }
+            postToPage({
+              type: "RELAYPRICE_CREATE_TOKEN_RESULT",
+              requestId,
+              targetOrigin,
+              domain,
+              ...(res && typeof res === "object" ? res : { ok: false, loggedIn: false, reason: "unknown" }),
+            });
+          }
+        );
+      } catch {
+        postToPage({
+          type: "RELAYPRICE_CREATE_TOKEN_RESULT",
+          requestId,
+          targetOrigin,
+          domain,
+          ok: false,
+          loggedIn: false,
+          reason: "extension_invalidated",
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "RELAYPRICE_INJECT_COOKIES_REQUEST") {
+      const domain = sanitizeDomain(msg.domain);
+      const requestId = typeof msg.requestId === "string" ? msg.requestId : undefined;
+      const cookies = Array.isArray(msg.cookies) ? msg.cookies.slice(0, 40) : [];
+      if (!domain || cookies.length === 0) {
+        postToPage({
+          type: "RELAYPRICE_INJECT_COOKIES_RESULT",
+          requestId,
+          domain,
+          ok: false,
+          injectedCount: 0,
+          reason: "invalid_params",
+        });
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage(
+          { type: "RELAYPRICE_INJECT_COOKIES_REQUEST", domain, cookies },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              postToPage({
+                type: "RELAYPRICE_INJECT_COOKIES_RESULT",
+                requestId,
+                domain,
+                ok: false,
+                injectedCount: 0,
+                reason: "extension_disconnected",
+              });
+              return;
+            }
+            postToPage({
+              type: "RELAYPRICE_INJECT_COOKIES_RESULT",
+              requestId,
+              domain,
+              ...(res && typeof res === "object" ? res : { ok: false, injectedCount: 0 }),
+            });
+          },
+        );
+      } catch {
+        postToPage({
+          type: "RELAYPRICE_INJECT_COOKIES_RESULT",
+          requestId,
+          domain,
+          ok: false,
+          injectedCount: 0,
+          reason: "extension_invalidated",
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "RELAYPRICE_EXPORT_COOKIES_REQUEST") {
+      const domain = sanitizeDomain(msg.domain);
+      const requestId = typeof msg.requestId === "string" ? msg.requestId : undefined;
+      if (!domain) return;
+      try {
+        chrome.runtime.sendMessage({ type: "RELAYPRICE_EXPORT_COOKIES_REQUEST", domain }, (res) => {
+          if (chrome.runtime.lastError) {
+            postToPage({
+              type: "RELAYPRICE_EXPORT_COOKIES_RESULT",
+              requestId,
+              domain,
+              ok: false,
+              cookies: [],
+              reason: "extension_disconnected",
+            });
+            return;
+          }
+          postToPage({
+            type: "RELAYPRICE_EXPORT_COOKIES_RESULT",
+            requestId,
+            domain,
+            ...(res && typeof res === "object" ? res : { ok: false, cookies: [] }),
+          });
+        });
+      } catch {
+        postToPage({
+          type: "RELAYPRICE_EXPORT_COOKIES_RESULT",
+          requestId,
+          domain,
+          ok: false,
+          cookies: [],
           reason: "extension_invalidated",
         });
       }

@@ -27,6 +27,11 @@ from procurement.lib.manifest import build_manifest, scan_dir_for_secret_leaks
 from procurement.stages.stage0_rfq import run_stage0
 from procurement.stages.stage1_shortlist import run_stage1
 from procurement.stages.stage2_dd import run_stage2
+from procurement.stages.stage25_onboarding import (
+    init_stage25_onboarding,
+    record_post_login_evidence,
+    verify_stage25_deliverables,
+)
 from procurement.stages.stage3_benchmark import run_stage3_benchmark
 from procurement.stages.stage3_bill_xray import reconcile_bill_xray
 from procurement.stages.stage4_portfolio import run_stage4_portfolio
@@ -213,9 +218,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--stage",
-        choices=["0", "1", "2", "3", "4", "all-offline"],
+        choices=["0", "1", "2", "2.5", "3", "4", "all-offline"],
         default=None,
-        help="Stage to execute (0, 1, 2, 3, 4, or all-offline).",
+        help="Stage to execute (0, 1, 2, 2.5, 3, 4, or all-offline).",
+    )
+    parser.add_argument(
+        "--record-post-login",
+        type=Path,
+        default=None,
+        help="Path to post-login evidence JSON to merge into Stage 2.5 for --domain.",
+    )
+    parser.add_argument(
+        "--verify-post-login",
+        action="store_true",
+        help="Verify Stage 2.5 standardized post-login deliverables & screenshot SHA-256.",
+    )
+    parser.add_argument(
+        "--strict-post-login",
+        action="store_true",
+        help="Fail with GATE_BLOCKED if any Stage 2.5 post-login deliverable is incomplete.",
     )
     parser.add_argument(
         "--replay-stage",
@@ -239,7 +260,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--top-k",
         type=int,
         default=None,
-        help="Optional top-K limit for Stage 2 due diligence.",
+        help="Optional top-K limit for Stage 2 and 2.5 (default: all shortlisted stations).",
     )
     parser.add_argument(
         "--require-gate3",
@@ -309,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
         args.stage is not None,
         args.replay_stage is not None,
         args.bill_xray is not None,
+        args.record_post_login is not None,
+        args.verify_post_login,
         args.finalize_manifest,
         args.export_feedback is not None,
     ])
@@ -335,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
 
             s1_res = run_stage1(run_dir, replay=False)
             s2_res = run_stage2(run_dir, top_k=args.top_k)
+            s25_res = init_stage25_onboarding(run_dir, top_k=args.top_k)
             s4_res = run_stage4_portfolio(run_dir, require_gate3=args.require_gate3)
             exit_code, manifest_summary = _finalize_manifest_action(run_dir, repo_root, stage0_res)
 
@@ -345,7 +369,11 @@ def main(argv: list[str] | None = None) -> int:
                 "stages": {
                     "stage0": stage0_res,
                     "stage1": {
+                        "specialist_count": s1_res.get("specialist_count"),
+                        "over_budget_count": s1_res.get("over_budget_count"),
                         "shortlist_count": s1_res.get("shortlist_count"),
+                        "review_counts": s1_res.get("review_counts"),
+                        "inventory_summary": s1_res.get("inventory_summary"),
                         "input_pool_size": s1_res.get("input_pool_size"),
                         "elimination_summary": s1_res.get("elimination_summary"),
                     } if isinstance(s1_res, dict) else s1_res,
@@ -353,7 +381,16 @@ def main(argv: list[str] | None = None) -> int:
                         "dd_count": s2_res.get("dd_count") or len(s2_res.get("domains", [])),
                         "gate2_template": str(run_dir / "gates" / "gate-2-pending.yaml"),
                     } if isinstance(s2_res, dict) else s2_res,
+                    "stage25": {
+                        "total_candidates": s25_res.get("total_candidates"),
+                        "review_counts": s25_res.get("review_counts"),
+                        "verification_only": s25_res.get("verification_only"),
+                        "complete_count": s25_res.get("complete_count"),
+                        "dossier_path": str(run_dir / "stage-2.5" / "post-login-dossier.md"),
+                    } if isinstance(s25_res, dict) else s25_res,
                     "stage4": {
+                        "observation_count": len(s4_res["observation_only"]),
+                        "released_routes": s4_res["released_routes"],
                         "provisional_pre_pilot": s4_res.get("provisional_pre_pilot"),
                         "decision_pack": str(run_dir / "stage-4" / "decision-pack.md"),
                         "portfolio_manifest": str(run_dir / "stage-4" / "portfolio-manifest.json"),
@@ -364,9 +401,9 @@ def main(argv: list[str] | None = None) -> int:
                 "key_leak_check": manifest_summary["key_leak_check"],
                 "artifacts": _list_artifacts(run_dir),
                 "next_step": (
-                    f"离线预审资产包已就绪！请人工审阅 {run_dir / 'stage-4' / 'decision-pack.md'} "
+                    f"先复用账号完成 Stage 2.5 会话、同组价格与 Key 权限复核。人工审阅 {run_dir / 'stage-4' / 'decision-pack.md'} "
                     f"与 {run_dir / 'stage-2' / 'dd-report.md'}，并在签署 {run_dir / 'gates' / 'gate-2.yaml'} "
-                    f"(由 gate-2-pending.yaml 批准改名) 后执行 Stage 3 实测。"
+                    f"(由 gate-2-pending.yaml 批准改名) 后执行 Stage 3 实测。上线另需 Gate 3。"
                     if exit_code == 0
                     else manifest_summary["next_step"]
                 ),
@@ -441,8 +478,64 @@ def main(argv: list[str] | None = None) -> int:
                     str(run_dir / "gates" / "gate-2-pending.yaml"),
                 ],
                 "next_step": (
-                    f"请人工审阅尽调报告并签署 Gate 2 ({run_dir / 'gates' / 'gate-2-pending.yaml'} -> gate-2.yaml)，"
+                    f"先完成 Stage 2.5 已有账号和同组价格复核，再人工审阅尽调报告并签署 Gate 2 ({run_dir / 'gates' / 'gate-2-pending.yaml'} -> gate-2.yaml)，"
                     f"然后运行 Stage 3 实测: python -m procurement.cli.run --run-id {run_id} --stage 3 --secrets <secrets.json>"
+                ),
+            }
+            _emit_output(payload, as_json_only=args.json)
+            return 0
+
+        if args.stage == "2.5":
+            dom_list = [args.domain] if args.domain else None
+            res = init_stage25_onboarding(run_dir, top_k=args.top_k, domains=dom_list)
+            payload = {
+                "action": "stage-2.5",
+                "run_id": run_id,
+                "run_dir": str(run_dir),
+                "result": res,
+                "artifacts": [
+                    str(run_dir / "stage-2.5" / "onboarding-summary.json"),
+                    str(run_dir / "stage-2.5" / "post-login-dossier.md"),
+                ],
+                "next_step": (
+                    f"已初始化 Stage 2.5 登录态标准化交付包 ({res['complete_count']}/{res['total_candidates']} 完成)。"
+                    f"先复核已有会话和目标分组，留存 4 视图截图后用 --record-post-login 写入实见数据。付费点测须经 Gate 2。"
+                ),
+            }
+            _emit_output(payload, as_json_only=args.json)
+            return 0
+
+        if args.record_post_login is not None:
+            if not args.domain:
+                parser.error("--record-post-login requires --domain <domain>")
+                return 2
+            ev_path = args.record_post_login.resolve()
+            ev_data = json.loads(ev_path.read_text(encoding="utf-8"))
+            res = record_post_login_evidence(run_dir, domain=args.domain, evidence=ev_data)
+            payload = {
+                "action": "record-post-login",
+                "run_id": run_id,
+                "run_dir": str(run_dir),
+                "domain": args.domain,
+                "result": res,
+                "next_step": (
+                    f"已更新 {args.domain} 登录后实景交付单（状态: {res['deliverable_status']}）。"
+                ),
+            }
+            _emit_output(payload, as_json_only=args.json)
+            return 0
+
+        if args.verify_post_login:
+            res = verify_stage25_deliverables(run_dir, strict=args.strict_post_login)
+            payload = {
+                "action": "verify-post-login",
+                "run_id": run_id,
+                "run_dir": str(run_dir),
+                "result": res,
+                "next_step": (
+                    "Stage 2.5 登录态标准化交付全部达标！"
+                    if res.get("all_complete")
+                    else f"尚有 {res['total_candidates'] - res['complete_count']} 家未完成登录态取证，请补齐后再交付。"
                 ),
             }
             _emit_output(payload, as_json_only=args.json)
@@ -510,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
                 "result": res,
                 "next_step": (
                     f"已更新 {run_dir / 'stage-3' / 'acceptance-summary.json'} 与 "
-                    f"{run_dir / 'gates' / 'gate-3-pending.yaml'}。全部站点核验后请签署 Gate 3 并运行 Stage 4。"
+                    f"{run_dir / 'gates' / 'gate-3-pending.yaml'}。先运行未签批的 Stage 4 核对路线和版本，再人工签署 Gate 3。"
                 ),
             }
             _emit_output(payload, as_json_only=args.json)

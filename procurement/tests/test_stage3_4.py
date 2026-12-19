@@ -342,6 +342,21 @@ class TestStage3BillXRay(unittest.TestCase):
             self.assertEqual(res["tri_match_status"], "UNVERIFIED_EVIDENCE")
             self.assertEqual(res["verdict"], "FAIL")
 
+    def test_api_flag_cannot_replace_distinct_sha256_documents(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for digests in [(), ("a"*64, "b"*64, "z"*64), ("a"*64, "b"*64, "A"*64)]:
+                from procurement.stages.stage3_bill_xray import REQUIRED_TRI_MATCH_KEYS
+                result = reconcile_bill_xray(Path(td), "audit.test", {
+                    "balance_api_verified": True,
+                    "tri_match_hashes": dict(zip(REQUIRED_TRI_MATCH_KEYS, digests)),
+                    "pre_probe_balance_raw": 2, "post_probe_balance_raw": 1,
+                    "effective_fx_cny_per_usd": 1,
+                    "observed_usage": {"prompt_tokens": 1_000_000},
+                    "quoted_rates_cny_per_m": {"input": 1},
+                })
+                self.assertEqual(result["verdict"], "FAIL")
+                self.assertFalse(result["tri_match_complete"])
+
     def test_drift_thresholds_and_small_sample_warning(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             run_dir = Path(td)
@@ -382,6 +397,7 @@ class TestStage3BillXRay(unittest.TestCase):
                     "observed_usage": {"prompt_tokens": 100_000, "completion_tokens": 25_000, "cached_tokens": 0},
                     "quoted_rates_cny_per_m": {"input": 1.0, "output": 4.0, "cache": 0.02},
                     "balance_api_verified": True,
+                    "tri_match_hashes": hashes,
                 },
             )
             self.assertEqual(cond_res["verdict"], "CONDITIONAL")

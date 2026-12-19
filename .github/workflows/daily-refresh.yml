@@ -26,7 +26,7 @@ concurrency:
 jobs:
   refresh-build-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,7 +63,7 @@ jobs:
       - name: Refresh public station pricing (read-only)
         env:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
-        run: python tools/refresh.py fetch --workers 96 --deadline 2100
+        run: python tools/refresh.py fetch --workers 160 --deadline 2700
 
       - name: Refresh closed/Sub2API authenticated model catalogs (non-fatal, secret-free)
         env:
@@ -170,6 +170,12 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not configured; skipping Cloudflare Pages deploy."
+            exit 0
+          fi
+          PRICED_STATIONS=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("pricedStations") or 0))' 2>/dev/null || echo 0)
+          echo "Snapshot pricedStations=${PRICED_STATIONS}"
+          if [ "${PRICED_STATIONS:-0}" -lt 7500 ]; then
+            echo "::warning::Snapshot pricedStations (${PRICED_STATIONS}) < 7500 regression floor; skipping Cloudflare Pages deploy to protect production."
             exit 0
           fi
           cp wrangler.pages.jsonc wrangler.jsonc
