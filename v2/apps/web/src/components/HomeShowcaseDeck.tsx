@@ -430,7 +430,7 @@ export function HomeShowcaseDeck({
     const rating = getUnifiedRating(item.score, item.verifLevel, item.grade);
     const isFeatured = featuredMarqueeDomains.has(item.domain.trim().toLowerCase());
     const secTxt = fmtCompactSec(item.medianMs);
-    const uptimeTxt = item.uptime30d != null ? `${Math.round(item.uptime30d)}%` : "—";
+    const uptimeTxt = item.uptime30d != null ? `30天 ${Math.round(item.uptime30d)}%` : "可达率未知";
     const isFree = item.monthlyCny === 0;
     const cappedSav =
       !isFree && item.savingsPct != null && item.savingsPct > 0
@@ -461,7 +461,7 @@ export function HomeShowcaseDeck({
             openCardDetail();
           }
         }}
-        title={`${item.name || item.domain} (${item.domain}) · ${rating.tooltip}`}
+        title={`${item.name || item.domain} (${item.domain}) · 30 天站点历史 HTTP 可达率，不代表当前模型可用 · ${rating.tooltip}`}
         className={`flex h-[44px] w-[220px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2 py-1 ring-1 transition-all duration-150 hover:border-blue-300/90 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
           isFeatured
             ? "border-amber-200/90 ring-amber-500/10 bg-gradient-to-br from-amber-50/55 via-white to-amber-50/25 dark:border-amber-800/70 dark:from-amber-950/25 dark:to-slate-900"
@@ -522,15 +522,7 @@ export function HomeShowcaseDeck({
 
           <div className="flex shrink-0 items-center gap-1">
             <span className="whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
-              <span
-                className={
-                  item.uptime30d != null && item.uptime30d >= 95
-                    ? "font-medium text-emerald-700 dark:text-emerald-400"
-                    : ""
-                }
-              >
-                {uptimeTxt}
-              </span>
+              {uptimeTxt}
               {secTxt ? ` · ${secTxt}` : ""}
             </span>
             <button
@@ -554,7 +546,7 @@ export function HomeShowcaseDeck({
   if (collapsed) {
     return (
       <section
-        aria-label="精选推荐与实时高稳滚动"
+        aria-label="精选推荐与站点历史数据滚动"
         className="relative overflow-hidden flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200/85 bg-gradient-to-r from-sky-50/75 via-blue-50/35 to-slate-50/90 px-3.5 py-2 text-[11.5px] ring-1 ring-sky-900/[0.03] shadow-[0_1px_2px_rgba(14,116,144,0.04),0_6px_18px_-12px_rgba(37,99,235,0.14)] dark:border-slate-800 dark:from-slate-900 dark:to-slate-900"
       >
         <div
@@ -598,7 +590,7 @@ export function HomeShowcaseDeck({
           })}
           {marqueeItems.length > 0 && (
             <span className="hidden sm:inline text-slate-400 tnum">
-              · {marqueeItems.length} 家高稳候选
+              · {marqueeItems.length} 家站点
             </span>
           )}
           <Link
@@ -615,7 +607,7 @@ export function HomeShowcaseDeck({
             type="button"
             onClick={handleOpenTop4}
             disabled={marqueeItems.length === 0}
-            title="一键在站内四分屏同时打开前 4 家高稳站点试水"
+            title="一键在站内四分屏同时打开前 4 家精选站点试水"
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
           >
             <LayoutGrid className="h-3 w-3 shrink-0" />
@@ -637,7 +629,7 @@ export function HomeShowcaseDeck({
 
   return (
     <section
-      aria-label="精选推荐与实时高稳滚动"
+        aria-label="精选推荐与站点历史数据滚动"
       className="relative overflow-hidden rounded-2xl border border-sky-200/85 bg-gradient-to-br from-sky-50/75 via-blue-50/30 to-white ring-1 ring-sky-900/[0.03] shadow-[0_1px_2px_rgba(14,116,144,0.04),0_8px_24px_-12px_rgba(37,99,235,0.14)] dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900"
     >
       <div
@@ -748,7 +740,7 @@ export function HomeShowcaseDeck({
                 type="button"
                 onClick={handleOpenTop4}
                 disabled={marqueeItems.length === 0}
-                title="一键在站内四分屏同时打开前 4 家高稳站点试水"
+                title="一键在站内四分屏同时打开前 4 家精选站点试水"
                 className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800 dark:hover:bg-blue-600 dark:hover:text-white"
               >
                 <LayoutGrid className="h-2.5 w-2.5 shrink-0" />
@@ -796,7 +788,7 @@ export function HomeShowcaseDeck({
                 </div>
               ) : (
                 <div className="flex h-[44px] items-center justify-between px-2 text-[11px] text-slate-400">
-                  <span>当前筛选下暂无高稳候选，可前往调价监控或放宽筛选</span>
+                  <span>当前筛选下暂无候选，可前往调价监控或放宽筛选</span>
                   <Link href="/changes" className="text-blue-600 hover:underline dark:text-blue-400">
                     调价监控 ↗
                   </Link>

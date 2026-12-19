@@ -173,6 +173,8 @@ interface Props {
   groupSlot?: ReactNode;
   /** Optional query string (e.g. `?model=claude-sonnet-5-5&group=default`) appended to site detail links. */
   detailQuery?: string;
+  /** Only for lists with an inline dossier. Other callers keep their normal detail link/auth gate. */
+  inlineAction?: { expanded: boolean; controls: string; onToggle: () => void };
   /** Hide the numeric score ring in dense comparison lists so the row keeps a single calm focal anchor. */
   hideScoreBadge?: boolean;
 }
@@ -199,6 +201,7 @@ export function StationIdentity({
   domainSuffix,
   groupSlot,
   detailQuery = "",
+  inlineAction,
   hideScoreBadge = false,
 }: Props) {
   const rating = getUnifiedRating(score, verifLevel, grade);
@@ -218,7 +221,18 @@ export function StationIdentity({
   if (hasCaveatGroups) metaTipParts.push("含低价特惠或非常规渠道，下单前建议核对所选分组");
 
   const nameNode =
-    !siteToken && masked ? (
+    inlineAction ? (
+      <button
+        type="button"
+        aria-expanded={inlineAction.expanded}
+        aria-controls={inlineAction.controls}
+        onClick={inlineAction.onToggle}
+        className="min-w-0 truncate text-left text-[13px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+        title={`${inlineAction.expanded ? "收起" : "展开"}${name || domain}详情`}
+      >
+        {name || domain}
+      </button>
+    ) : !siteToken && masked ? (
       <button
         type="button"
         onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}

@@ -28,7 +28,7 @@ export function LowRiskWatchTrigger({
       type="button"
       aria-expanded={open}
       onClick={onToggle}
-      title="展开低价风险观察区明细（已从默认主列表折叠的低价/异常渠道）"
+      title="展开已折叠风险站点说明（仅明确命中风险/风控黑名单的渠道会从默认主列表折叠）"
       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
         open
           ? "border-amber-500 bg-amber-600 text-white shadow-2xs"
@@ -36,7 +36,7 @@ export function LowRiskWatchTrigger({
       }`}
     >
       <ShieldAlert className="h-3 w-3 shrink-0" />
-      <span>{priceShield.shieldedCount.toLocaleString()} 低价已折叠</span>
+      <span>{priceShield.shieldedCount.toLocaleString()} 风险已折叠</span>
       <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
     </button>
   );
@@ -61,7 +61,7 @@ export function LowRiskWatchPanel({
         <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           <span>
-            低价风险观察区：{priceShield.shieldedCount.toLocaleString()} 家站点命中市场低价规则，已从默认主列表折叠
+            风险隔离观察区：{priceShield.shieldedCount.toLocaleString()} 家站点命中安全/风控黑名单，已从默认主列表折叠（低价观察站点仍在主列表保留展示）
           </span>
         </span>
         <div className="flex items-center gap-3">
@@ -184,7 +184,7 @@ export function PriceShieldBanner({
           >
             <span className="inline-flex items-center gap-1.5">
               <ShieldAlert className="h-3.5 w-3.5" />
-              低价风险观察区：{watchCount.toLocaleString()} 家站点命中市场低价规则，已从主列表折叠
+              风险隔离观察区：{watchCount.toLocaleString()} 家站点命中安全/风控黑名单，已从主列表折叠
             </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-normal opacity-80">
               {watchOpen ? "收起" : "点击展开"}

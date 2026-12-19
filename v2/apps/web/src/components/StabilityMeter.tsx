@@ -31,38 +31,75 @@ export function resolveAuthenticityShield(params: {
   hasModelProbedTtft?: boolean;
   verifReports?: MarketRow["verifReports"];
   modelSlug?: string | null;
+  modelCanonical?: string | null;
 }): AuthenticityShieldState {
   const reports = params.verifReports ?? [];
-  const targetSlug = (params.modelSlug || "").trim().toLowerCase();
-  const allVerdicts = [
-    normVerdict(params.modelVerdict),
-    ...reports.map((r) => normVerdict(r.verdict)),
+  const targetKeys = new Set(
+    [params.modelSlug, params.modelCanonical]
+      .map((s) => (s || "").trim().toLowerCase())
+      .filter((s) => Boolean(s) && s !== "unknown"),
+  );
+  const isMatchingModelReport = (slug: string | null | undefined): boolean => {
+    const norm = (slug || "").trim().toLowerCase();
+    if (!norm || norm === "unknown") return false;
+    return targetKeys.size === 0 || targetKeys.has(norm);
+  };
+  const matchingReports = targetKeys.size > 0 ? reports.filter((r) => isMatchingModelReport(r.modelSlug)) : reports;
+  const otherReports = targetKeys.size > 0 ? reports.filter((r) => !isMatchingModelReport(r.modelSlug)) : [];
+
+  const modelVerdicts = [
+    params.modelVerifLevel === "model_verified" || targetKeys.size === 0 ? normVerdict(params.modelVerdict) : "",
+    ...matchingReports.map((r) => normVerdict(r.verdict)),
+  ].filter(Boolean);
+  const otherVerdicts = [
+    params.modelVerifLevel !== "model_verified" && targetKeys.size > 0 ? normVerdict(params.modelVerdict) : "",
+    ...otherReports.map((r) => normVerdict(r.verdict)),
   ].filter(Boolean);
 
-  // 1. Alert / Risk takes highest precedence so we never paint a risky row green
-  if (allVerdicts.includes("fake")) {
+  // 1. Current-model Alert / Risk takes highest precedence so we never paint a risky row green
+  if (modelVerdicts.includes("fake")) {
     return {
       tone: "alert_fake",
       label: "疑似套壳",
-      title: "检测到疑似套壳风险，点击展开真伪与实测报告",
+      title: "本模型检测到疑似套壳风险，点击展开验证证据",
       isAlert: true,
       isVerified: false,
     };
   }
-  if (allVerdicts.includes("downgraded")) {
+  if (modelVerdicts.includes("downgraded")) {
     return {
       tone: "alert_downgraded",
       label: "疑似降智",
-      title: "检测到疑似降智风险，点击展开真伪与实测报告",
+      title: "本模型检测到疑似降智风险，点击展开验证证据",
       isAlert: true,
       isVerified: false,
     };
   }
-  if (allVerdicts.includes("suspect") || params.verifLevel === "L2!") {
+  if (modelVerdicts.some((v) => v === "suspect" || v === "fail" || v === "failed")) {
     return {
       tone: "alert_suspect",
-      label: "验真预警",
-      title: "检测到验真存疑或预警记录，点击展开真伪与实测报告",
+      label: "本模预警",
+      title: "本模型有存疑或未通过记录，点击查看验证证据",
+      isAlert: true,
+      isVerified: false,
+    };
+  }
+
+  // 1b. Station-level or other-model alerts still warn without misattributing to the current model
+  if (otherVerdicts.includes("fake") || otherVerdicts.includes("downgraded")) {
+    return {
+      tone: "alert_suspect",
+      label: "站内他模预警",
+      title: "该站其他型号或站级记录曾有疑似套壳/降智预警（非本模型单独报告），点击查看验证证据",
+      isAlert: true,
+      isVerified: false,
+    };
+  }
+  if (otherVerdicts.some((v) => v === "suspect" || v === "fail" || v === "failed") || params.verifLevel === "L2!") {
+    return {
+      tone: "alert_suspect",
+      label: "站级预警",
+      title: "该站有站级或其他型号的存疑/未通过记录（未直接针对本模型），点击查看验证证据",
       isAlert: true,
       isVerified: false,
     };
@@ -70,10 +107,8 @@ export function resolveAuthenticityShield(params: {
 
   // 2. Model Verified (highlight Key IQ / authenticity / fingerprint proof)
   const matchingPassingReport = reports.find((r) => {
-    const slug = (r.modelSlug || "").trim().toLowerCase();
-    if (!slug || slug === "unknown") return false;
     if (!PASSING_VERDICTS.has(normVerdict(r.verdict))) return false;
-    return !targetSlug || slug === targetSlug;
+    return isMatchingModelReport(r.modelSlug);
   });
   const hasPassingModelReport = Boolean(matchingPassingReport);
   const isModelVerified =
@@ -83,7 +118,7 @@ export function resolveAuthenticityShield(params: {
       matchingPassingReport?.iqPassed != null &&
       matchingPassingReport?.iqTotal != null &&
       matchingPassingReport.iqTotal > 0
-        ? `Key智商 ${matchingPassingReport.iqPassed}/${matchingPassingReport.iqTotal}`
+        ? `题目通过 ${matchingPassingReport.iqPassed}/${matchingPassingReport.iqTotal}`
         : null;
     const cacheTxt =
       matchingPassingReport?.cacheHitRate != null
@@ -92,10 +127,8 @@ export function resolveAuthenticityShield(params: {
     const detailBits = [iqTxt, cacheTxt].filter(Boolean).join(" · ");
     return {
       tone: "model_verified",
-      label: iqTxt || "本模型保真",
-      title: detailBits
-        ? `本模型已通过真实 Key 智商与真伪指纹实测（${detailBits}），点击展开详细报告`
-        : "本模型已通过真实 Key 智商与真伪指纹实测，点击展开详细报告",
+      label: iqTxt || "本模型有实测",
+      title: `本模型有历史测试记录${detailBits ? `（${detailBits}）` : ""}，不证明后端身份或当前可用性`,
       isAlert: false,
       isVerified: true,
     };
@@ -111,8 +144,8 @@ export function resolveAuthenticityShield(params: {
   if (isStationVerif) {
     return {
       tone: "station_verified",
-      label: "站级已验",
-      title: "该站已通过站级真伪/智商实测（当前模型暂未单独测速），点击展开详细报告",
+      label: "站级记录",
+      title: "站级记录未必覆盖本模型或当前分组",
       isAlert: false,
       isVerified: true,
     };
@@ -122,7 +155,7 @@ export function resolveAuthenticityShield(params: {
   return {
     tone: "unverified",
     label: "待测",
-    title: "暂未收录该模型公开真伪报告，点击展开验真面板或用你的 Key 一键 4 维深检",
+    title: "查看已收录的验证记录及覆盖范围",
     isAlert: false,
     isVerified: false,
   };
@@ -207,6 +240,8 @@ interface Props {
    * demoting "未单测" to a muted badge instead of replacing Line 1 with blank negative copy.
    */
   scope?: "station" | "model";
+  /** Selection page: the evidence action is separate; show only scoped historical observations. */
+  marketObservation?: boolean;
   /** Model-level verification tier (`model_verified` | `station_only` | `unverified`). */
   modelVerifLevel?: "model_verified" | "station_only" | "unverified";
   /** Model-level verdict string when known (e.g. `authentic`, `fake`, `downgraded`, `suspect`). */
@@ -272,13 +307,14 @@ function fmtRelativeAge(iso?: string | null): string | null {
   if (!iso) return null;
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return null;
-  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60000));
-  if (diffMin < 60) return "刚刚";
-  const diffH = Math.round(diffMin / 60);
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 0) return null;
+  if (diffMin < 60) return diffMin ? `${diffMin}分钟前` : "刚刚";
+  const diffH = Math.floor(diffMin / 60);
   if (diffH < 24) return `${diffH}h前`;
-  const diffD = Math.round(diffH / 24);
+  const diffD = Math.floor(diffH / 24);
   if (diffD <= 30) return `${diffD}天前`;
-  return iso.slice(5, 10);
+  return iso.slice(0, 10);
 }
 
 const PROTOCOL_SHORT: Record<string, string> = {
@@ -494,6 +530,7 @@ export function StabilityMeter({
   onClick,
   compact = false,
   scope = "station",
+  marketObservation = false,
   modelVerifLevel,
   modelVerdict,
   modelSlug,
@@ -520,6 +557,33 @@ export function StabilityMeter({
   if (scope === "model") {
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
     const tps = ttftMs != null && (truth?.modelProbedTps ?? 0) > 0 ? Math.round(truth!.modelProbedTps!) : null;
+    if (marketObservation) {
+      // The strip may be reconstructed from the percentage. It supplies neither a
+      // measured denominator nor a last-check timestamp; omit it from the list.
+      const quoteAge = fmtRelativeAge(fetchedAt);
+      const httpSec = fmtSec(medianMs);
+      const tip = [
+        "历史站点观测：30 天可达率，样本总数与逐次采样时间未记录，不代表当前模型可用",
+        medianMs != null ? `${SCRAPE_LATENCY_NOTE}：${medianMs} ms` : "",
+        ttftMs != null ? `模型历史首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "暂无模型首字记录",
+        quoteAge ? `报价抓取：${fetchedAt}（非模型测试时间）` : "报价抓取时间未知",
+        cacheCoverage != null ? `站点缓存计价覆盖率 ${cacheCoverage}%` : "",
+      ].filter(Boolean).join("；");
+      return (
+        <div className="min-w-0 space-y-0.5 text-[11px] leading-relaxed text-slate-500 tnum dark:text-slate-400" title={tip}>
+          {ttftMs != null && (
+            <div className={ttftMs > SLOW_TTFT_MS ? "text-amber-700 dark:text-amber-400" : "font-medium text-slate-800 dark:text-slate-200"}>
+              模型历史首字 {fmtSec(ttftMs)}{tps != null && ` · ${tps} tok/s`}
+            </div>
+          )}
+          <div className={`font-medium ${reachPct != null && reachPct < 80 ? "text-rose-600 dark:text-rose-400" : "text-slate-700 dark:text-slate-300"}`}>
+            站点历史 · 30天 {uptime30d == null ? "可达率未知" : `可达 ${uptime30d}%`}
+          </div>
+          {httpSec && <div>站级 HTTP 中位 {httpSec}</div>}
+          <div>报价抓取 {quoteAge || "时间未知"}</div>
+        </div>
+      );
+    }
     const shieldState = resolveAuthenticityShield({
       verifLevel,
       modelVerifLevel,

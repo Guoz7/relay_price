@@ -309,7 +309,7 @@ export function PriceDisclosurePanel({
               Claude Code原生
             </span>
           )}
-          {priceTrend && (
+          {!isRateGuarded && priceTrend && (
             <span
               className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[10px] font-semibold tnum ${
                 priceTrend.deltaPct < 0
@@ -318,7 +318,7 @@ export function PriceDisclosurePanel({
                     ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
                     : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
               }`}
-              title={`近 ${priceTrend.days} 天月估：${fmtMoney(priceTrend.firstPrice)} → ${fmtMoney(priceTrend.lastPrice)}`}
+              title={`近 ${priceTrend.days} 天该模型输入价（分组未标注）：${fmtMoney(priceTrend.firstPrice)} → ${fmtMoney(priceTrend.lastPrice)} / 百万 Token`}
             >
               {priceTrend.deltaPct < 0 ? (
                 <>
