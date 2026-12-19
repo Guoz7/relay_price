@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { ArrowRight, Camera, Menu, Moon, Scale, Search, ShoppingCart, Sun, X } from "lucide-react";
 import { isMaskedDomain } from "../lib/api";
@@ -6,18 +6,61 @@ import { FOOTER_LINKS, MOBILE_EXTRA_LINKS, PRIMARY_NAV } from "../lib/nav";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
 import { AccountMenu } from "./AccountMenu";
-import { AuthModal } from "./AuthModal";
-import { CommandSearch } from "./CommandSearch";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { KeyTesterDrawer } from "./KeyTesterDrawer";
-import { MiniBrowserModal } from "./MiniBrowserModal";
-import { RealShowcaseModal } from "./RealShowcaseModal";
+
+const AuthModal = lazy(() => import("./AuthModal").then((module) => ({ default: module.AuthModal })));
+const CommandSearch = lazy(() => import("./CommandSearch").then((module) => ({ default: module.CommandSearch })));
+const KeyTesterDrawer = lazy(() => import("./KeyTesterDrawer").then((module) => ({ default: module.KeyTesterDrawer })));
+const MiniBrowserModal = lazy(() => import("./MiniBrowserModal").then((module) => ({ default: module.MiniBrowserModal })));
+const RealShowcaseModal = lazy(() => import("./RealShowcaseModal").then((module) => ({ default: module.RealShowcaseModal })));
+
+// This effect only runs once Suspense has committed the overlay and its own listeners are installed.
+function OverlayReady({ onReady }: { onReady: (ready: boolean) => void }) {
+  useEffect(() => {
+    onReady(true);
+    return () => onReady(false);
+  }, [onReady]);
+  return null;
+}
+
+export function LazyOverlay({ active, children, onReady }: {
+  active: boolean;
+  children: ReactNode;
+  onReady?: (ready: boolean) => void;
+}) {
+  const [openedOnce, setOpenedOnce] = useState(active);
+  useEffect(() => {
+    if (active) setOpenedOnce(true);
+  }, [active]);
+  if (!active && !openedOnce) return null;
+  return (
+    <Suspense fallback={null}>
+      {children}
+      {onReady && <OverlayReady onReady={onReady} />}
+    </Suspense>
+  );
+}
 
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { compare, authUser, siteTokenMap } = useAppStore();
   const [dark, setDark] = useState(isDarkTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchReady, setSearchReady] = useState(false);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [capturePending, setCapturePending] = useState(false);
+  const queuedCompanionMessages = useRef<MessageEvent[]>([]);
+  const {
+    compare,
+    authUser,
+    siteTokenMap,
+    cmdOpen,
+    workspaceTabs,
+    workspaceOpen,
+    extInstallModalOpen,
+    keyTester,
+    realShowcase,
+    authModalOpen,
+  } = useAppStore();
 
   const resolveCompareLabel = (raw: string, idx: number): string => {
     const mapped = siteTokenMap[raw];
@@ -29,6 +72,53 @@ export function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     void appStore.restoreAuthSession();
   }, []);
+
+  // Only READY and unsolicited captures can arrive before the workspace sends its first request.
+  useEffect(() => {
+    if (workspaceReady) {
+      for (const event of queuedCompanionMessages.current.splice(0)) window.dispatchEvent(event);
+      setCapturePending(false);
+      return;
+    }
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const message = event.data as { type?: unknown; version?: unknown } | null;
+      if (!message || typeof message !== "object") return;
+      if (message.type === "RELAYPRICE_COMPANION_READY") {
+        const version = typeof message.version === "string" ? message.version.trim() || "1.0.0" : "1.0.0";
+        appStore.setCompanionExtVersion(version);
+      } else if (message.type === "RELAYPRICE_KEY_CAPTURED") {
+        queuedCompanionMessages.current.push(event);
+        setCapturePending(true);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "RELAYPRICE_COMPANION_PING" }, window.location.origin);
+    return () => window.removeEventListener("message", onMessage);
+  }, [workspaceReady]);
+
+  // Let AuthModal apply the original login/register reason and email prefill exactly once.
+  const hasAuthIntent = useMemo(() => {
+    if (authUser || typeof window === "undefined") return false;
+    const params = new URLSearchParams(window.location.search);
+    const auth = params.get("auth")?.trim().toLowerCase();
+    return auth === "login" || auth === "register" || Boolean(params.get("email")?.includes("@"));
+  }, [authUser]);
+
+  // Hand off to CommandSearch after its first commit, including Escape during the download.
+  useEffect(() => {
+    if (searchReady) return;
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        appStore.setCmdOpen(!appStore.getSnapshot().cmdOpen);
+      } else if (event.key === "Escape" && appStore.getSnapshot().cmdOpen) {
+        appStore.setCmdOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [searchReady]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -184,6 +274,21 @@ export function Layout({ children }: { children: ReactNode }) {
                   </Link>
                 );
               })}
+              {authUser?.isAdmin && (
+                <Link
+                  href="/admin?tab=procurement"
+                  aria-current={location.startsWith("/admin") ? "page" : undefined}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                    location.startsWith("/admin")
+                      ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300"
+                      : "border-indigo-200/80 bg-indigo-50/60 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                  }`}
+                >
+                  <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+                  <span>采购工作台</span>
+                </Link>
+              )}
             </div>
 
             <div className="mt-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
@@ -220,7 +325,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <span className="font-semibold text-slate-700 dark:text-slate-200">RelayPrice v2</span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              实时库
+              公开报价库
             </span>
             <span>价格按公开接口定时自动更新 · 充值前建议先 0 元或小额试跑</span>
           </div>
@@ -303,19 +408,32 @@ export function Layout({ children }: { children: ReactNode }) {
       )}
 
       <ErrorBoundary scopeLabel="全站搜索" compact onReset={() => appStore.setCmdOpen(false)}>
-        <CommandSearch />
+        <LazyOverlay active={cmdOpen} onReady={setSearchReady}>
+          <CommandSearch />
+        </LazyOverlay>
       </ErrorBoundary>
       <ErrorBoundary scopeLabel="站内开窗" compact onReset={() => appStore.closeAllWorkspace()}>
-        <MiniBrowserModal />
+        <LazyOverlay
+          active={workspaceOpen || workspaceTabs.length > 0 || extInstallModalOpen || capturePending}
+          onReady={setWorkspaceReady}
+        >
+          <MiniBrowserModal />
+        </LazyOverlay>
       </ErrorBoundary>
       <ErrorBoundary scopeLabel="Key 验真抽屉" compact onReset={() => appStore.closeKeyTester()}>
-        <KeyTesterDrawer />
+        <LazyOverlay active={keyTester !== null}>
+          <KeyTesterDrawer />
+        </LazyOverlay>
       </ErrorBoundary>
       <ErrorBoundary scopeLabel="实机截图" compact onReset={() => appStore.closeRealShowcase()}>
-        <RealShowcaseModal />
+        <LazyOverlay active={realShowcase !== null}>
+          <RealShowcaseModal />
+        </LazyOverlay>
       </ErrorBoundary>
       <ErrorBoundary scopeLabel="账号登录" compact onReset={() => appStore.setAuthModalOpen(false)}>
-        <AuthModal />
+        <LazyOverlay active={authModalOpen || hasAuthIntent}>
+          <AuthModal />
+        </LazyOverlay>
       </ErrorBoundary>
     </div>
   );
