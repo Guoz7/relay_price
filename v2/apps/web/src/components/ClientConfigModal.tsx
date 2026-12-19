@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import {
   ArrowRight,
@@ -71,8 +71,10 @@ export function ClientConfigModal() {
   const [model, setModel] = useState("deepseek-v4.1-flash");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!configModalOpen) return;
+  // Reset before paint so a retained lazy modal never exposes another site's draft.
+  useLayoutEffect(() => {
+    setApiKey(configModalOpen ? configModalSite?.apiKey || "" : "");
+    setModel(configModalSite?.rawModel || configModalSite?.model || "deepseek-v4.1-flash");
     if (configModalSite?.baseUrl) {
       setBaseUrl(normalizeOrigin(configModalSite.baseUrl));
       setProviderName(
@@ -80,10 +82,6 @@ export function ClientConfigModal() {
           ? `${configModalSite.name || configModalSite.baseUrl} (${configModalSite.group})`
           : configModalSite.name || configModalSite.baseUrl,
       );
-      setApiKey(configModalSite.apiKey || "");
-      if (configModalSite.rawModel || configModalSite.model) {
-        setModel(configModalSite.rawModel || configModalSite.model || "deepseek-v4.1-flash");
-      }
     } else {
       setBaseUrl("https://agentied.top");
       setProviderName("Agentied API");
@@ -92,6 +90,13 @@ export function ClientConfigModal() {
   }, [configModalOpen, configModalSite]);
 
   const cleanOrigin = useMemo(() => normalizeOrigin(baseUrl), [baseUrl]);
+  const isAgentied = useMemo(() => {
+    try {
+      return new URL(cleanOrigin).origin === "https://agentied.top";
+    } catch {
+      return false;
+    }
+  }, [cleanOrigin]);
   const v1Url = `${cleanOrigin}/v1`;
   const displayKey = apiKey.trim() || "sk-你的API密钥";
 
@@ -145,14 +150,14 @@ export function ClientConfigModal() {
 
   const setupCenterHref = useMemo(() => {
     const params = new URLSearchParams();
-    const isOneKeyOrigin = cleanOrigin.includes("agentied.top");
-    params.set("mode", isOneKeyOrigin ? "onekey" : "custom");
+    params.set("mode", isAgentied ? "onekey" : "custom");
     if (cleanOrigin) params.set("baseUrl", cleanOrigin);
     if (providerName.trim()) params.set("name", providerName.trim());
     if (model.trim()) {
       params.set("model", model.trim());
       params.set("rawModel", model.trim());
     }
+    if (configModalSite?.group) params.set("group", configModalSite.group);
     const clientMap: Record<ClientId, string> = {
       claude_code: "claude_code",
       codex: "codex_cli",
@@ -161,7 +166,7 @@ export function ClientConfigModal() {
     };
     params.set("client", clientMap[client]);
     return `/setup?${params.toString()}`;
-  }, [cleanOrigin, providerName, model, client]);
+  }, [cleanOrigin, isAgentied, providerName, model, client, configModalSite?.group]);
 
   if (!configModalOpen) return null;
 
@@ -170,8 +175,6 @@ export function ClientConfigModal() {
     setCopiedId(id);
     setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1600);
   };
-
-  const isAgentied = cleanOrigin.includes("agentied.top");
 
   return (
     <div
@@ -291,7 +294,7 @@ export function ClientConfigModal() {
                             setProviderName(v.name || v.domain);
                             const firstKey = v.keys?.[0]?.apiKey || v.apiKey || "";
                             setApiKey(firstKey);
-                            if (v.model) setModel(v.model);
+                            setModel(v.model || "deepseek-v4.1-flash");
                           }}
                           className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 sm:px-2 sm:py-0.5 text-[11px] font-medium transition ${
                             isSel
@@ -344,7 +347,10 @@ export function ClientConfigModal() {
               <input
                 type="text"
                 value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
+                onChange={(e) => {
+                  if (normalizeOrigin(e.target.value) !== cleanOrigin) setApiKey("");
+                  setBaseUrl(e.target.value);
+                }}
                 placeholder="https://agentied.top"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-[12px] text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />

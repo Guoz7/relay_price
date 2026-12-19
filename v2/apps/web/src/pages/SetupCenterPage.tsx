@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Link, useSearch } from "wouter";
 import {
   AlertTriangle,
@@ -401,7 +401,7 @@ function CopyFieldCard({
 
 export function SetupCenterPage() {
   const { vault } = useAppStore();
-  const wouterSearch = useSearch();
+  const queryRevision = useSearch();
 
   const [mode, setMode] = useState<ProviderMode>("custom");
   const [customBaseUrl, setCustomBaseUrl] = useState("");
@@ -421,9 +421,8 @@ export function SetupCenterPage() {
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
 
   // Sync URL query params (`mode`, `baseUrl`, `name`, `model`, `rawModel`, `group`, `client`, `protocol`)
-  useEffect(() => {
-    const rawSearch = typeof window !== "undefined" ? window.location.search : wouterSearch;
-    const sp = new URLSearchParams(rawSearch);
+  useLayoutEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
 
     const qMode = sp.get("mode")?.trim().toLowerCase() || "";
     const qBaseUrl = sp.get("baseUrl")?.trim() || "";
@@ -437,7 +436,17 @@ export function SetupCenterPage() {
     const hasAnyParam = Boolean(qMode || qBaseUrl || qName || qModel || qRawModel || qGroup || qClient || qProtocol);
     if (!hasAnyParam) return;
 
-    const isAgentiedUrl = /agentied\.top/i.test(qBaseUrl);
+    setApiKey("");
+    setPrefillBanner(null);
+
+    let isAgentiedUrl = false;
+    try {
+      const candidateUrl = /^https?:\/\//i.test(qBaseUrl) ? qBaseUrl : `https://${qBaseUrl}`;
+      const parsedUrl = new URL(candidateUrl);
+      isAgentiedUrl = parsedUrl.origin === "https://agentied.top";
+    } catch {
+      // Invalid or absent addresses stay in the editable custom-provider flow.
+    }
     // 仅 agentied.top 走官方试运行一键配置；其他任何 baseUrl 一律按普通第三方站（custom 模式）处理。
     const isForeignOneKey = qMode === "onekey" && Boolean(qBaseUrl) && !isAgentiedUrl;
 
@@ -464,12 +473,17 @@ export function SetupCenterPage() {
       setRawModelName(qRawModel || qModel);
     }
 
-    // Auto-fill baseUrl or Key from local Vault if site matches and user hasn't typed a key yet
-    const normQBase = qBaseUrl ? qBaseUrl.replace(/\/+$/, "").toLowerCase() : "";
+    // An explicit address takes precedence over a display-name match.
+    const targetBase = (qMode === "onekey" && !isForeignOneKey) || (isAgentiedUrl && qMode !== "custom")
+      ? ONEKEY_ROUTE.baseUrl
+      : qBaseUrl;
+    const normQBase = targetBase
+      ? normalizeUrls(targetBase, "").origin.replace(/\/+$/, "").toLowerCase()
+      : "";
     const normQName = qName.trim().toLowerCase();
     const matchedVault = vault.find((v) => {
-      const vOrig = (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase();
-      if (normQBase && vOrig === normQBase) return true;
+      const vOrig = normalizeUrls(v.baseUrl || `https://${v.domain}`, "").origin.replace(/\/+$/, "").toLowerCase();
+      if (normQBase) return vOrig === normQBase;
       if (normQName && v.name?.trim().toLowerCase() === normQName) return true;
       return false;
     });
@@ -479,11 +493,12 @@ export function SetupCenterPage() {
       }
       const normGrp = qGroup.toLowerCase();
       const matchedKey =
-        (normGrp && matchedVault.keys?.find((k) => (k.groupName || "").trim().toLowerCase() === normGrp && k.apiKey?.trim())) ||
-        matchedVault.keys?.find((k) => k.apiKey?.trim());
+        normGrp
+          ? matchedVault.keys?.find((k) => (k.groupName || "").trim().toLowerCase() === normGrp && k.apiKey?.trim())
+          : matchedVault.keys?.find((k) => k.apiKey?.trim());
       if (matchedKey?.apiKey) {
         setApiKey(matchedKey.apiKey);
-      } else if (matchedVault.apiKey) {
+      } else if (!normGrp && matchedVault.apiKey) {
         setApiKey(matchedVault.apiKey);
       }
     }
@@ -519,7 +534,7 @@ export function SetupCenterPage() {
     if (summaryParts.length > 0) {
       setPrefillBanner(summaryParts.join(" · "));
     }
-  }, [wouterSearch]);
+  }, [queryRevision]);
 
   const activeOneKeyRoute = ONEKEY_ROUTE;
 
@@ -844,7 +859,10 @@ export function SetupCenterPage() {
                 type="button"
                 role="tab"
                 aria-selected={mode === "custom"}
-                onClick={() => setMode("custom")}
+                onClick={() => {
+                  if (mode !== "custom") setApiKey("");
+                  setMode("custom");
+                }}
                 className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2.5 py-0.5 font-semibold transition-all sm:min-h-0 ${
                   mode === "custom"
                     ? "bg-white text-blue-700 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
@@ -858,7 +876,10 @@ export function SetupCenterPage() {
                 type="button"
                 role="tab"
                 aria-selected={mode === "onekey"}
-                onClick={() => setMode("onekey")}
+                onClick={() => {
+                  if (mode !== "onekey") setApiKey("");
+                  setMode("onekey");
+                }}
                 className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2.5 py-0.5 font-semibold transition-all sm:min-h-0 ${
                   mode === "onekey"
                     ? "bg-white text-emerald-700 shadow-2xs dark:bg-slate-700 dark:text-emerald-300"
@@ -1028,7 +1049,10 @@ export function SetupCenterPage() {
                 <input
                   type="text"
                   value={customBaseUrl}
-                  onChange={(e) => setCustomBaseUrl(e.target.value)}
+                  onChange={(e) => {
+                    if (normalizeUrls(e.target.value, "").origin !== urlInfo.origin) setApiKey("");
+                    setCustomBaseUrl(e.target.value);
+                  }}
                   placeholder="例如：https://api.example.com（或粘贴带 /v1 的地址）"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[16px] text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 sm:text-[12.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
