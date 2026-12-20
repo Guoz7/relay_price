@@ -368,27 +368,60 @@ function resolveMarketIntelMicroBadge(
   if (!sig) return null;
   const cap = sig.capability ?? null;
   const redlines = new Set((sig.redlines ?? []).map((r) => r.trim().toLowerCase()));
+  const roseCls =
+    "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75";
+  const amberCls =
+    "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75";
+  const emeraldCls =
+    "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75";
+  const blueCls =
+    "bg-blue-50 text-blue-700 ring-blue-200/85 dark:bg-blue-950/55 dark:text-blue-300 dark:ring-blue-800/75";
 
-  // 1. Real probe anomalies
+  // 1. Critical live-probe pitfalls (highest priority)
+  if (cap?.errorStillCharged === true) {
+    return {
+      label: "⚠ 报错扣费",
+      title: "实测请求报错时仍扣除余额，展开详情查看避坑与实测速览",
+      cls: roseCls,
+    };
+  }
+  if (cap?.billingConsistent === false) {
+    const ratioTxt =
+      cap.billingRatio != null && Number.isFinite(cap.billingRatio) && cap.billingRatio > 0
+        ? `（实扣约 ${Number(cap.billingRatio.toFixed(2))}×）`
+        : "";
+    return {
+      label: "⚠ 实扣偏高",
+      title: `实测扣费高于公开标价${ratioTxt}，展开详情查看避坑与实测速览`,
+      cls: roseCls,
+    };
+  }
   if (cap?.toolCallOk === false) {
     return {
       label: "⚠ 工具异常",
       title: "实测工具调用异常，展开详情查看避坑与实测速览",
-      cls: "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+      cls: roseCls,
     };
   }
   if (cap?.modelMatch === false) {
     return {
       label: "⚠ 模型异常",
       title: "实测返回模型名与标称不一致，展开详情查看避坑与实测速览",
-      cls: "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+      cls: roseCls,
     };
   }
-  if (cap?.billingConsistent === false) {
+  if (cap?.context16kOk === false) {
     return {
-      label: "⚠ 实扣偏高",
-      title: "实测扣费高于公开标价，展开详情查看避坑与实测速览",
-      cls: "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+      label: "⚠ 长文截断",
+      title: "实测 16K 长上下文异常或截断，展开详情查看避坑与实测速览",
+      cls: roseCls,
+    };
+  }
+  if (cap?.rateLimited429 === true) {
+    return {
+      label: "⚠ 并发429",
+      title: "实测 3 路并发触发 429 限流，展开详情查看避坑与实测速览",
+      cls: amberCls,
     };
   }
 
@@ -397,14 +430,21 @@ function resolveMarketIntelMicroBadge(
     return {
       label: "禁破甲",
       title: "站方明示红线：禁破甲/越狱（违规封号）",
-      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+      cls: amberCls,
     };
   }
   if (redlines.has("no_refund")) {
     return {
       label: "不退款",
       title: "站方明示红线：充值或封号不退款",
-      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+      cls: amberCls,
+    };
+  }
+  if (redlines.has("long_context_surcharge")) {
+    return {
+      label: "长文加价",
+      title: "站方明示红线：长上下文阶梯加价",
+      cls: amberCls,
     };
   }
 
@@ -422,23 +462,48 @@ function resolveMarketIntelMicroBadge(
     return {
       label: `晚高峰 ${roundedPeak}%`,
       title: `北京时间晚高峰（20–24点）成功率 ${roundedPeak}%，较凌晨下降 ${Math.round(sig.peakDropPct)}%`,
-      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+      cls: amberCls,
     };
   }
 
-  // 4. Verified high-value capabilities
+  // 4. Verified high-value positive capabilities
+  if (cap?.billingConsistent === true && cap?.promptCacheHit === true) {
+    return {
+      label: "实扣+缓存✓",
+      title: "实扣对账一致且 Prompt 缓存已实测命中",
+      cls: emeraldCls,
+    };
+  }
   if (cap?.promptCacheHit === true) {
     return {
       label: "缓存命中",
       title: "Prompt 缓存已实测命中",
-      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75",
+      cls: emeraldCls,
+    };
+  }
+  if (cap?.concurrencyOk === true && cap?.toolCallOk === true) {
+    return {
+      label: "并发+工具✓",
+      title: "3 路并发与工具调用均已实测通过",
+      cls: emeraldCls,
     };
   }
   if (cap?.toolCallOk === true) {
     return {
       label: "工具通",
       title: "工具调用已实测通过",
-      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75",
+      cls: emeraldCls,
+    };
+  }
+  const imgPx = (cap?.imageActualPx || "").trim();
+  if (imgPx) {
+    const imgModel = (cap?.imageModel || "").trim();
+    return {
+      label: `生图${imgPx}`,
+      title: imgModel
+        ? `实测生图模型 ${imgModel}，真实输出像素 ${imgPx}`
+        : `生图实测真实输出像素 ${imgPx}`,
+      cls: blueCls,
     };
   }
 

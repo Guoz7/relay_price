@@ -163,6 +163,7 @@ const POLICY_REDLINE_ZH: Record<string, string> = {
   geo_restricted: "限制大陆直连",
   quota_expiry: "额度/卡密有有效期",
   no_refund: "充值/封号不退款",
+  long_context_surcharge: "长上下文阶梯加价",
 };
 
 const POLICY_PERK_ZH: Record<string, { label: string; tone: "emerald" | "blue" }> = {
@@ -1163,65 +1164,131 @@ export function SiteDetailPage() {
 
   // Four-dimensional pitfall radar & verified capabilities (consumed from dossierExtra; hidden completely when empty)
   const capFp = dossierExtra?.capability ?? null;
-  const radarCapBadges: Array<{ key: string; label: string; cls: string }> = [];
+  const billingRatioTxt =
+    capFp?.billingRatio != null && Number.isFinite(capFp.billingRatio) && capFp.billingRatio > 0
+      ? Number(capFp.billingRatio.toFixed(2)).toString()
+      : "";
+  const radarCapBadges: Array<{ key: string; label: string; cls: string; title?: string }> = [];
   if (capFp) {
+    const emeraldBadgeCls =
+      "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300";
+    const roseBadgeCls =
+      "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300";
+    const amberBadgeCls =
+      "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300";
+    const blueBadgeCls =
+      "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300";
+
+    if (capFp.billingConsistent === true) {
+      radarCapBadges.push({
+        key: "billing",
+        label: "实扣与标价一致 ✓",
+        cls: emeraldBadgeCls,
+      });
+    } else if (capFp.billingConsistent === false) {
+      radarCapBadges.push({
+        key: "billing",
+        label: `⚠ 实扣偏高${billingRatioTxt ? ` ${billingRatioTxt}×` : ""}`,
+        cls: roseBadgeCls,
+        title: billingRatioTxt ? `实测扣费约为公开标价的 ${billingRatioTxt} 倍` : "实测扣费高于公开标价",
+      });
+    }
+    if (capFp.errorStillCharged === true) {
+      radarCapBadges.push({
+        key: "error-charge",
+        label: "⚠ 报错仍扣费",
+        cls: roseBadgeCls,
+        title: "实测请求报错时仍扣除余额",
+      });
+    }
     if (capFp.toolCallOk === true) {
       radarCapBadges.push({
         key: "tool",
         label: "工具调用 ✓",
-        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        cls: emeraldBadgeCls,
       });
     } else if (capFp.toolCallOk === false) {
       radarCapBadges.push({
         key: "tool",
-        label: "工具调用异常 ✗",
-        cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+        label: "⚠ 工具调用异常",
+        cls: roseBadgeCls,
       });
     }
     if (capFp.promptCacheHit === true) {
       radarCapBadges.push({
         key: "cache",
         label: "Prompt 缓存实测命中 ✓",
-        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        cls: emeraldBadgeCls,
       });
     } else if (capFp.promptCacheHit === false) {
       radarCapBadges.push({
         key: "cache",
         label: "缓存未命中",
-        cls: "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
+        cls: amberBadgeCls,
+      });
+    }
+    if (capFp.rateLimited429 === true) {
+      radarCapBadges.push({
+        key: "concurrency",
+        label: "⚠ 3路触发429",
+        cls: amberBadgeCls,
+        title: "3 路并发实测触发 429 限流",
+      });
+    } else if (capFp.concurrencyOk === true) {
+      radarCapBadges.push({
+        key: "concurrency",
+        label: "3路并发 ✓",
+        cls: emeraldBadgeCls,
+        title: "3 路并发实测通过",
+      });
+    }
+    if (capFp.context16kOk === true) {
+      radarCapBadges.push({
+        key: "context16k",
+        label: "16K长文 ✓",
+        cls: emeraldBadgeCls,
+        title: "16K 长上下文实测通过",
+      });
+    } else if (capFp.context16kOk === false) {
+      radarCapBadges.push({
+        key: "context16k",
+        label: "⚠ 16K长文异常",
+        cls: roseBadgeCls,
+        title: "16K 长上下文实测异常或截断",
       });
     }
     if (capFp.modelMatch === true) {
       radarCapBadges.push({
         key: "model",
-        label: "返回模型名一致 ✓",
-        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        label: "模型名一致 ✓",
+        cls: emeraldBadgeCls,
       });
     } else if (capFp.modelMatch === false) {
       radarCapBadges.push({
         key: "model",
-        label: "⚠ 返回模型名不一致",
-        cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+        label: "⚠ 模型名不一致",
+        cls: roseBadgeCls,
       });
     }
     if (capFp.thinkingOk === true) {
       radarCapBadges.push({
         key: "thinking",
         label: "思考链 ✓",
-        cls: "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300",
+        cls: blueBadgeCls,
       });
     }
-    if (capFp.billingConsistent === true) {
+    const imgPx = (capFp.imageActualPx || "").trim();
+    if (imgPx) {
+      const imgLatencyTxt =
+        capFp.imageLatencyMs != null && Number.isFinite(capFp.imageLatencyMs) && capFp.imageLatencyMs > 0
+          ? ` · ${(capFp.imageLatencyMs / 1000).toFixed(1)}s`
+          : "";
+      const imgModelTxt = (capFp.imageModel || "").trim();
       radarCapBadges.push({
-        key: "billing",
-        label: "实扣对账一致 ✓",
-        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
-      });
-    } else if (capFp.billingConsistent === false) {
-      radarCapBadges.push({
-        key: "billing",
-        label: "⚠ 实扣高于标价",
-        cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+        key: "image",
+        label: `生图实测 ${imgPx}${imgLatencyTxt}`,
+        cls: blueBadgeCls,
+        title: imgModelTxt ? `实测生图模型：${imgModelTxt}` : "实测生图真实输出像素",
       });
     }
   }
@@ -1402,42 +1469,76 @@ export function SiteDetailPage() {
   }
 
   const scenarioNotes: Array<{ key: string; text: string; tone: "emerald" | "amber" | "rose" | "blue" }> = [];
-  if (capFp?.modelMatch === false || capFp?.billingConsistent === false) {
+  const hasCriticalProbeAlert = Boolean(
+    capFp?.errorStillCharged === true ||
+      capFp?.billingConsistent === false ||
+      capFp?.modelMatch === false,
+  );
+  if (hasCriticalProbeAlert) {
     const issues = [
-      capFp.modelMatch === false ? "返回模型名不一致" : "",
-      capFp.billingConsistent === false ? "实扣高于标价" : "",
+      capFp?.errorStillCharged === true ? "报错仍扣费" : "",
+      capFp?.billingConsistent === false
+        ? `实扣偏高${billingRatioTxt ? `（${billingRatioTxt}×）` : ""}`
+        : "",
+      capFp?.modelMatch === false ? "模型名不一致" : "",
     ].filter(Boolean);
     scenarioNotes.push({
       key: "probe-alert",
-      text: `实测提醒：${issues.join("且")}，大额充值前请先小额核对`,
+      text: `实测提醒：${issues.join("、")}，大额充值前请先小额核对`,
       tone: "rose",
     });
-  } else if (capFp?.toolCallOk === false) {
+  }
+  if (capFp?.toolCallOk === false || capFp?.context16kOk === false) {
+    const workIssues = [
+      capFp.toolCallOk === false ? "工具调用异常" : "",
+      capFp.context16kOk === false ? "16K长文异常" : "",
+    ].filter(Boolean);
     scenarioNotes.push({
-      key: "tool-fail",
-      text: "编程提醒：工具调用实测异常，暂不建议直接用于 Agent / 编程工具",
+      key: "work-fail",
+      text: `编程提醒：${workIssues.join("且")}，暂不建议直接用于长上下文或编程工具`,
       tone: "rose",
     });
-  } else if (capFp?.toolCallOk === true && capFp?.promptCacheHit === true) {
+  } else if (capFp?.rateLimited429 === true) {
     scenarioNotes.push({
-      key: "coding-pass",
-      text: "编程适配：工具调用与缓存已实测通过",
-      tone: "emerald",
+      key: "concurrency-429",
+      text: "并发提醒：3路触发429，高并发或自动化任务建议控制频率",
+      tone: "amber",
     });
-  } else if (capFp?.toolCallOk === true) {
-    scenarioNotes.push({
-      key: "tool-pass",
-      text:
-        capFp.thinkingOk === true
-          ? "编程适配：工具调用与思考链已实测通过"
-          : "编程适配：工具调用已实测通过",
-      tone: "emerald",
-    });
+  } else if (!hasCriticalProbeAlert) {
+    if (capFp?.toolCallOk === true && capFp?.promptCacheHit === true) {
+      scenarioNotes.push({
+        key: "coding-pass",
+        text: "编程适配：工具调用与缓存已实测通过",
+        tone: "emerald",
+      });
+    } else if (capFp?.toolCallOk === true) {
+      scenarioNotes.push({
+        key: "tool-pass",
+        text:
+          capFp.thinkingOk === true
+            ? "编程适配：工具调用与思考链已实测通过"
+            : "编程适配：工具调用已实测通过",
+        tone: "emerald",
+      });
+    }
+    if (capFp?.context16kOk === true && capFp?.concurrencyOk === true) {
+      scenarioNotes.push({
+        key: "ctx-concurrency-pass",
+        text: "并发长文适配：16K长文与3路并发已通过",
+        tone: "emerald",
+      });
+    }
   }
   if (policyRedlineSet.has("ban_jailbreak")) {
     scenarioNotes.push({
       key: "tavern-ban",
       text: "酒馆提醒：站方明示禁止破甲，不适合角色扮演",
+      tone: "amber",
+    });
+  } else if (policyRedlineSet.has("long_context_surcharge")) {
+    scenarioNotes.push({
+      key: "long-ctx-surcharge",
+      text: "费用提醒：站方明示长上下文阶梯加价，长对话请留意折算成本",
       tone: "amber",
     });
   } else if (policyPerkSet.has("tavern_friendly")) {
@@ -1462,6 +1563,23 @@ export function SiteDetailPage() {
     scenarioNotes.push({
       key: "peak-solid",
       text: "主力适配：晚高峰稳定且实扣对账一致",
+      tone: "emerald",
+    });
+  } else if (scenarioNotes.length === 0 && !hasCriticalProbeAlert && capFp?.context16kOk === true) {
+    scenarioNotes.push({
+      key: "ctx16k-pass",
+      text: "长文适配：16K长文实测已通过",
+      tone: "emerald",
+    });
+  } else if (
+    scenarioNotes.length === 0 &&
+    !hasCriticalProbeAlert &&
+    capFp?.concurrencyOk === true &&
+    capFp.rateLimited429 !== true
+  ) {
+    scenarioNotes.push({
+      key: "concurrency-pass",
+      text: "并发适配：3路并发实测已通过",
       tone: "emerald",
     });
   } else if (scenarioNotes.length === 0 && policyPerkSet.has("invoice_ready")) {
@@ -2394,7 +2512,8 @@ export function SiteDetailPage() {
                   {radarCapBadges.map((item) => (
                     <span
                       key={item.key}
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${item.cls}`}
+                      title={item.title}
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium tnum ${item.cls}`}
                     >
                       {item.label}
                     </span>

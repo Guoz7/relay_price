@@ -1497,33 +1497,80 @@ def _sanitize_intel_time_of_day(raw: Any) -> dict[str, Any] | None:
     return out if out else None
 
 
+_IMAGE_PX_RE = re.compile(r"^\s*(\d{1,5})\s*[xX×*]\s*(\d{1,5})\s*$")
+
+
 def _sanitize_intel_capability(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     probed_at = str(raw.get("probedAt") or "").strip()
-    model = str(raw.get("model") or "").strip()
-    if (
-        not probed_at
-        or len(probed_at) > 40
-        or CPT.SECRET_RE.search(probed_at)
-        or not model
-        or len(model) > 80
-        or CPT.SECRET_RE.search(model)
-    ):
+    if not probed_at or len(probed_at) > 40 or CPT.SECRET_RE.search(probed_at):
         return None
+
+    image_model_raw = raw.get("imageModel")
+    image_model: str | None = None
+    if isinstance(image_model_raw, str):
+        im_clean = re.sub(r"\s+", " ", image_model_raw).strip()
+        if im_clean and len(im_clean) <= 80 and im_clean.lower() != "unknown" and not CPT.SECRET_RE.search(im_clean):
+            image_model = im_clean
+
+    model = re.sub(r"\s+", " ", str(raw.get("model") or "")).strip()
+    if not model or model.lower() == "unknown":
+        model = image_model or ""
+    if not model or len(model) > 80 or CPT.SECRET_RE.search(model):
+        return None
+
     out: dict[str, Any] = {"probedAt": probed_at, "model": model}
     metrics = 0
-    for key in ("modelMatch", "toolCallOk", "promptCacheHit", "thinkingOk", "billingConsistent"):
+    for key in (
+        "modelMatch",
+        "toolCallOk",
+        "promptCacheHit",
+        "thinkingOk",
+        "billingConsistent",
+        "errorStillCharged",
+        "concurrencyOk",
+        "rateLimited429",
+        "context16kOk",
+    ):
         val = raw.get(key)
         if isinstance(val, bool):
             out[key] = val
             metrics += 1
+
+    br = raw.get("billingRatio")
+    if isinstance(br, (int, float)) and not isinstance(br, bool) and math.isfinite(float(br)) and 0.0 <= float(br) <= 10000.0:
+        out["billingRatio"] = round(float(br), 4)
+        metrics += 1
+
+    if image_model:
+        out["imageModel"] = image_model
+
+    px_raw = raw.get("imageActualPx")
+    if isinstance(px_raw, str) and not CPT.SECRET_RE.search(px_raw):
+        px_m = _IMAGE_PX_RE.fullmatch(px_raw)
+        if px_m:
+            w, h = int(px_m.group(1)), int(px_m.group(2))
+            if 1 <= w <= 65536 and 1 <= h <= 65536:
+                out["imageActualPx"] = f"{w}x{h}"
+                metrics += 1
+
+    img_lat = raw.get("imageLatencyMs")
+    if (
+        isinstance(img_lat, (int, float))
+        and not isinstance(img_lat, bool)
+        and math.isfinite(float(img_lat))
+        and 0.0 <= float(img_lat) <= 600_000.0
+    ):
+        out["imageLatencyMs"] = int(round(float(img_lat)))
+        metrics += 1
+
     ttft = raw.get("ttftMs")
-    if isinstance(ttft, (int, float)) and not isinstance(ttft, bool) and math.isfinite(float(ttft)) and float(ttft) >= 0:
+    if isinstance(ttft, (int, float)) and not isinstance(ttft, bool) and math.isfinite(float(ttft)) and 0.0 <= float(ttft) <= 600_000.0:
         out["ttftMs"] = int(round(float(ttft)))
         metrics += 1
     tps = raw.get("tps")
-    if isinstance(tps, (int, float)) and not isinstance(tps, bool) and math.isfinite(float(tps)) and float(tps) >= 0:
+    if isinstance(tps, (int, float)) and not isinstance(tps, bool) and math.isfinite(float(tps)) and 0.0 <= float(tps) <= 100_000.0:
         out["tps"] = round(float(tps), 2)
         metrics += 1
     if metrics == 0:

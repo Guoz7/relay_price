@@ -24,6 +24,8 @@ data/ops/*
 !data/ops/external-monitors-facts.json
 !data/ops/station-intel-dimensions.json
 !data/ops/capability-fingerprints.json
+!data/ops/image-truth-fingerprints.json
+!data/ops/changes-90d-ledger.json
 data/*.log
 data/*.err
 data/alt-probe.json

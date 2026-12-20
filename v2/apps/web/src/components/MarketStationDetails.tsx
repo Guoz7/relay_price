@@ -218,7 +218,14 @@ const INTEL_REDLINE_SHORT: Record<string, { label: string; title: string }> = {
   geo_restricted: { label: "限大陆直连", title: "站方明示限制大陆直连" },
   quota_expiry: { label: "有有效期", title: "站方明示额度/卡密有有效期" },
   no_refund: { label: "不退款", title: "站方明示充值/封号不退款" },
+  long_context_surcharge: { label: "长文阶梯加价", title: "站方明示长上下文阶梯加价" },
 };
+
+function fmtImagePxShort(raw: string): string {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(raw);
+  if (!m) return raw;
+  return m[1] === m[2] ? `${m[1]}px` : `${m[1]}×${m[2]}`;
+}
 
 function ReportRowCompact({ item }: { item: VerifReportItem }) {
   const verdict = modelKey(item.verdict);
@@ -581,19 +588,55 @@ export function MarketStationDetails({
     const pills: Array<{ key: string; label: string; title?: string; cls: string }> = [];
     const cap = intelSig?.capability ?? extraDossier?.capability ?? null;
     if (cap) {
+      const emeraldPill =
+        "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300";
+      const rosePill =
+        "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300";
+      const amberPill =
+        "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300";
+      const bluePill =
+        "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300";
+
+      const ratioTxt =
+        cap.billingRatio != null && Number.isFinite(cap.billingRatio) && cap.billingRatio > 0
+          ? Number(cap.billingRatio.toFixed(2)).toString()
+          : "";
+      if (cap.billingConsistent === false) {
+        pills.push({
+          key: "cap-billing",
+          label: ratioTxt ? `⚠ 实扣偏高 ${ratioTxt}×` : "⚠ 实扣偏高",
+          title: ratioTxt ? `实测扣费约为公开标价的 ${ratioTxt} 倍` : "实测扣费高于公开标价",
+          cls: rosePill,
+        });
+      } else if (cap.billingConsistent === true) {
+        pills.push({
+          key: "cap-billing",
+          label: "实扣一致 ✓",
+          title: "实测扣费与公开标价一致",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.errorStillCharged === true) {
+        pills.push({
+          key: "cap-error-charge",
+          label: "⚠ 报错扣费",
+          title: "实测请求报错时仍扣除余额",
+          cls: rosePill,
+        });
+      }
       if (cap.toolCallOk === true) {
         pills.push({
           key: "cap-tool",
           label: "工具调用 ✓",
           title: cap.model ? `实测模型：${cap.model}` : "实测支持工具调用",
-          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+          cls: emeraldPill,
         });
       } else if (cap.toolCallOk === false) {
         pills.push({
           key: "cap-tool",
-          label: "工具调用异常 ✗",
+          label: "⚠ 工具调用异常",
           title: cap.model ? `实测模型 ${cap.model} 工具调用异常` : "实测工具调用异常",
-          cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+          cls: rosePill,
         });
       }
       if (cap.promptCacheHit === true) {
@@ -601,29 +644,59 @@ export function MarketStationDetails({
           key: "cap-cache",
           label: "缓存命中 ✓",
           title: "Prompt 缓存已实测命中",
-          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+          cls: emeraldPill,
         });
       } else if (cap.promptCacheHit === false) {
         pills.push({
           key: "cap-cache",
           label: "缓存未命中",
           title: "实测 Prompt 缓存未命中",
-          cls: "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
+          cls: amberPill,
+        });
+      }
+      if (cap.rateLimited429 === true) {
+        pills.push({
+          key: "cap-concurrency",
+          label: "⚠ 3路429",
+          title: "3 路并发实测触发 429 限流",
+          cls: amberPill,
+        });
+      } else if (cap.concurrencyOk === true) {
+        pills.push({
+          key: "cap-concurrency",
+          label: "3路并发 ✓",
+          title: "3 路并发实测通过",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.context16kOk === true) {
+        pills.push({
+          key: "cap-ctx16k",
+          label: "16K长文 ✓",
+          title: "16K 长上下文实测通过",
+          cls: emeraldPill,
+        });
+      } else if (cap.context16kOk === false) {
+        pills.push({
+          key: "cap-ctx16k",
+          label: "⚠ 16K长文异常",
+          title: "16K 长上下文实测异常或截断",
+          cls: rosePill,
         });
       }
       if (cap.modelMatch === false) {
         pills.push({
           key: "cap-model",
-          label: "返回模型异常",
+          label: "⚠ 模型名异常",
           title: "实测返回模型名与标称不一致",
-          cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+          cls: rosePill,
         });
       } else if (cap.modelMatch === true) {
         pills.push({
           key: "cap-model",
           label: "模型名一致 ✓",
           title: "实测返回模型名一致",
-          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+          cls: emeraldPill,
         });
       }
       if (cap.thinkingOk === true) {
@@ -631,22 +704,27 @@ export function MarketStationDetails({
           key: "cap-thinking",
           label: "思考链 ✓",
           title: "实测支持思考链输出",
-          cls: "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300",
+          cls: bluePill,
         });
       }
-      if (cap.billingConsistent === false) {
+      const imgPx = (cap.imageActualPx || "").trim();
+      if (imgPx) {
+        const imgModel = (cap.imageModel || "").trim();
+        const imgLatTxt =
+          cap.imageLatencyMs != null && Number.isFinite(cap.imageLatencyMs) && cap.imageLatencyMs > 0
+            ? `耗时 ${(cap.imageLatencyMs / 1000).toFixed(1)}s`
+            : "";
         pills.push({
-          key: "cap-billing",
-          label: "实扣高于标价",
-          title: "实测扣费高于公开标价",
-          cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
-        });
-      } else if (cap.billingConsistent === true) {
-        pills.push({
-          key: "cap-billing",
-          label: "实扣一致 ✓",
-          title: "实测扣费与公开标价一致",
-          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+          key: "cap-image",
+          label: `生图实测 ${fmtImagePxShort(imgPx)}`,
+          title: [
+            imgModel ? `实测生图模型：${imgModel}` : "",
+            `输出像素：${imgPx}`,
+            imgLatTxt,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          cls: bluePill,
         });
       }
     }

@@ -713,3 +713,216 @@ describe("S12 GET /api/v1/market row intelSignals & sidecar fallback (snapshot &
     },
   );
 });
+
+describe("S13 extended capability fingerprint fields (billing/error/concurrency/16k/image)", () => {
+  const S13_FULL_CAPABILITY = {
+    probedAt: "2026-12-20T14:30:00Z",
+    model: "claude-sonnet-5-5",
+    modelMatch: true,
+    toolCallOk: true,
+    promptCacheHit: true,
+    thinkingOk: true,
+    billingConsistent: false,
+    billingRatio: 1.65,
+    errorStillCharged: true,
+    concurrencyOk: false,
+    rateLimited429: true,
+    context16kOk: true,
+    imageModel: "gpt-image-2.6-flare",
+    imageActualPx: "1024x1024",
+    imageLatencyMs: 4280,
+    ttftMs: 490,
+    tps: 62.5,
+    source: "s13_probe",
+  };
+
+  it("sanitizes all 8 new capability fields and rejects invalid values", () => {
+    const raw = {
+      capability: {
+        probedAt: " 2026-12-20T14:30:00Z ",
+        model: " claude-sonnet-5-5 ",
+        billingRatio: 1.85,
+        errorStillCharged: true,
+        concurrencyOk: true,
+        rateLimited429: false,
+        context16kOk: true,
+        imageModel: "  gpt-image-2.6-flare  ",
+        imageActualPx: " 1024x1024 ",
+        imageLatencyMs: 3199.6,
+      },
+    } as unknown as RawStationDossierExtra;
+
+    const extra = formatStationDossierExtra(raw, false);
+    expect(extra).not.toBeNull();
+    const parsedExtra = StationDossierExtraSchema.parse(extra);
+    expect(parsedExtra.capability).toEqual({
+      probedAt: "2026-12-20T14:30:00Z",
+      model: "claude-sonnet-5-5",
+      billingRatio: 1.85,
+      errorStillCharged: true,
+      concurrencyOk: true,
+      rateLimited429: false,
+      context16kOk: true,
+      imageModel: "gpt-image-2.6-flare",
+      imageActualPx: "1024x1024",
+      imageLatencyMs: 3200,
+    });
+
+    const invalidOnly = {
+      capability: {
+        probedAt: "2026-12-20T14:30:00Z",
+        model: "claude-sonnet-5-5",
+        billingRatio: -1.5,
+        errorStillCharged: "yes",
+        concurrencyOk: 1,
+        rateLimited429: "true",
+        context16kOk: null,
+        imageModel: "   ",
+        imageActualPx: "",
+        imageLatencyMs: -50,
+      },
+    } as unknown as RawStationDossierExtra;
+
+    // All new fields invalid/null/empty -> buildMarketIntelSignals treats capability as empty -> null
+    expect(buildMarketIntelSignals(invalidOnly)).toBeNull();
+    const sanitizedInvalid = formatStationDossierExtra(invalidOnly, false);
+    expect(sanitizedInvalid?.capability).toEqual({
+      probedAt: "2026-12-20T14:30:00Z",
+      model: "claude-sonnet-5-5",
+      context16kOk: null,
+    });
+  });
+
+  it("emits capability in buildMarketIntelSignals when ONLY a single new field is present", () => {
+    const cases: Array<Record<string, unknown>> = [
+      { concurrencyOk: true },
+      { imageActualPx: "1024x1024" },
+      { errorStillCharged: true },
+      { rateLimited429: true },
+      { context16kOk: false },
+      { billingRatio: 1.4 },
+      { imageModel: "gpt-image-2.6-sunburst" },
+      { imageLatencyMs: 2800 },
+    ];
+
+    for (const metric of cases) {
+      const sig = buildMarketIntelSignals({
+        capability: {
+          probedAt: "2026-12-20T15:00:00Z",
+          model: "claude-sonnet-5-5",
+          ...metric,
+        },
+      });
+      expect(sig, `expected capability signal for ${JSON.stringify(metric)}`).not.toBeNull();
+      const parsed = MarketIntelSignalsSchema.parse(sig);
+      expect(parsed.capability).toEqual({
+        probedAt: "2026-12-20T15:00:00Z",
+        model: "claude-sonnet-5-5",
+        ...metric,
+      });
+    }
+  });
+
+  it.each([false, true])(
+    "passes through all S13 fields in /api/v1/sites/:domain while enforcing unrevealed redaction (useD1Site=%s)",
+    async (useD1Site) => {
+      const { env } = makeFixture({
+        useD1Site,
+        sidecarByDomain: {
+          [RICH_DOMAIN]: {
+            ...RICH_DOSSIER_EXTRA,
+            policy: {
+              redlines: ["no_refund", "long_context_surcharge"],
+              perks: ["invoice_ready"],
+              excerpt: EXCERPT_SECRET,
+            },
+            capability: S13_FULL_CAPABILITY,
+          },
+        },
+      });
+      const token = await encodeSiteToken(RICH_DOMAIN, env);
+
+      const anon = await apiGet<{ ok: true; dossierExtra: StationDossierExtra }>(
+        env,
+        `sites/${encodeURIComponent(token)}?revealed=1`,
+        false,
+      );
+      expect(anon.status).toBe(200);
+      const parsedAnon = SiteDetailResponseSchema.parse(anon.json);
+      expect(parsedAnon.dossierExtra?.capability).toEqual(S13_FULL_CAPABILITY);
+      expect(parsedAnon.dossierExtra?.policy).toEqual({
+        redlines: ["no_refund", "long_context_surcharge"],
+        perks: ["invoice_ready"],
+      });
+      for (const secret of [RICH_DOMAIN, SIBLING_A, SIBLING_B, EXCERPT_SECRET, "77889900"]) {
+        expect(anon.rawText, `Unauthenticated S13 /sites leaked "${secret}"`).not.toContain(secret);
+      }
+
+      const authed = await apiGet<{ ok: true; dossierExtra: StationDossierExtra }>(
+        env,
+        `sites/${encodeURIComponent(token)}`,
+        true,
+      );
+      expect(authed.status).toBe(200);
+      const parsedAuthed = SiteDetailResponseSchema.parse(authed.json);
+      expect(parsedAuthed.dossierExtra?.capability).toEqual(S13_FULL_CAPABILITY);
+      expect(parsedAuthed.dossierExtra?.policy?.excerpt).toBe(EXCERPT_SECRET);
+      expect(parsedAuthed.dossierExtra?.ownerCluster?.siblings).toEqual([SIBLING_A, SIBLING_B]);
+    },
+  );
+
+  it.each([false, true])(
+    "passes through S13 capability fields (including new-field-only probes) in /api/v1/market without leaking secrets (useD1Market=%s)",
+    async (useD1Market) => {
+      const { env } = makeFixture({
+        useD1Market,
+        sidecarByDomain: {
+          [RICH_DOMAIN]: {
+            ...RICH_DOSSIER_EXTRA,
+            policy: {
+              redlines: ["long_context_surcharge"],
+              excerpt: EXCERPT_SECRET,
+            },
+            capability: S13_FULL_CAPABILITY,
+          },
+          [PLAIN_DOMAIN]: {
+            capability: {
+              probedAt: "2026-12-20T15:10:00Z",
+              model: "gpt-image-2.6-flare",
+              concurrencyOk: true,
+              imageActualPx: "1024x1024",
+              imageModel: "gpt-image-2.6-flare",
+              imageLatencyMs: 3100,
+            },
+          },
+        },
+      });
+
+      for (const authed of [false, true]) {
+        const res = await apiGet<Record<string, unknown>>(env, "market?model=claude-sonnet-5-5", authed);
+        expect(res.status).toBe(200);
+        const parsed = MarketResponseSchema.parse(res.json);
+
+        const richRow = parsed.rows.find((r) => r.name === "IntelStation");
+        const plainRow = parsed.rows.find((r) => r.name === "PlainStation");
+
+        expect(richRow?.intelSignals?.capability).toEqual(S13_FULL_CAPABILITY);
+        expect(richRow?.intelSignals?.redlines).toEqual(["long_context_surcharge"]);
+        expect(plainRow?.intelSignals?.capability).toEqual({
+          probedAt: "2026-12-20T15:10:00Z",
+          model: "gpt-image-2.6-flare",
+          concurrencyOk: true,
+          imageActualPx: "1024x1024",
+          imageModel: "gpt-image-2.6-flare",
+          imageLatencyMs: 3100,
+        });
+
+        for (const forbidden of [SIBLING_A, SIBLING_B, EXCERPT_SECRET, '"siblings"', '"excerpt"']) {
+          expect(res.rawText, `S13 /market (useD1=${useD1Market}, authed=${authed}) leaked ${forbidden}`).not.toContain(
+            forbidden,
+          );
+        }
+      }
+    },
+  );
+});

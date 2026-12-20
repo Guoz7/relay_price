@@ -4,6 +4,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -451,6 +452,395 @@ class S12BuildModelEvidenceIntegrationTests(unittest.TestCase):
         self.assertNotIn("excerpt", doc["byDomain"]["s0.test"]["policy"])
         self.assertEqual(doc["byDomain"]["s0.test"]["policy"]["redlines"], ["no_refund"])
         self.assertEqual(doc["byDomain"]["s0.test"]["fullNotice"], notice_body)
+
+
+class S13PolicyLongContextSurchargeTests(unittest.TestCase):
+    def test_long_context_surcharge_positive_and_negation_guards(self):
+        positives = [
+            "提示：超过128k翻倍计费，请注意上下文长度。",
+            "Claude 超过 200k 按 2 倍计费。",
+            "本站文本模型长上下文按阶梯收费。",
+            "超长上下文将产生额外计费。",
+            "gpt-6-luna（超272K双倍计费）。",
+        ]
+        for text in positives:
+            pol = BSID.extract_policy_flags([text])
+            self.assertIsNotNone(pol, f"Expected surcharge hit for: {text}")
+            assert pol is not None
+            self.assertIn("long_context_surcharge", pol.get("redlines") or [], f"Missing flag for: {text}")
+            self.assertTrue(pol.get("excerpt"), f"Expected excerpt for: {text}")
+
+        negatives = [
+            "长上下文不翻倍，全长度统一单价。",
+            "本站无阶梯计费：超过 200k 不加价。",
+            "原生支持 1M 上下文，长上下文无需阶梯计费。",
+            "超过 272K 不额外收费，欢迎放心使用。",
+            "超过 128k 不双倍，无额外计费，且长上下文享阶梯优惠。",
+        ]
+        for text in negatives:
+            pol = BSID.extract_policy_flags([text])
+            redlines = (pol or {}).get("redlines") or []
+            self.assertNotIn("long_context_surcharge", redlines, f"False positive for: {text}")
+
+
+class S13DynamicOwnerClusterTests(unittest.TestCase):
+    def test_incremental_union_find_strong_signals_and_platform_template_exclusions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            clusters_csv = tmp_path / "owner-clusters.csv"
+            contacts_csv = tmp_path / "station-contacts.csv"
+
+            # Seed C0001 has seed1.test + seed2.test
+            clusters_csv.write_text(
+                "cluster_id,station_count,max_models,domains,station_names,shared_signals,agency_wholesale,invoice_supported\n"
+                'C0001,2,100,"seed1.test; seed2.test","S1; S2","pricing",,\n',
+                encoding="utf-8-sig",
+            )
+
+            # Contacts:
+            # - seed2.test & seed3.test share QQ 832403112 -> expands C0001 to 3 domains with signals [qq, pricing]
+            # - shop1.test & shop2.test share independent shop host pay.customboss.example
+            # - generic1.test & generic2.test share ONLY generic platforms (taobao.com, github.com, catfk.com, pay.ldxp.cn) + generic handle admin/support -> MUST NOT cluster!
+            # - tgwx1.test & tgwx2.test share Telegram @mybrand_relay & WeChat boss_wx99 -> new dynamic cluster A<6hex>
+            contacts_csv.write_text(
+                "domain,qq_groups,telegram,wechat,shop_urls,notice_excerpt\n"
+                'seed2.test,"832403112",,,,\n'
+                'seed3.test,"832403112",,,,\n'
+                'shop1.test,,,,"https://pay.customboss.example/buy",\n'
+                'shop2.test,,,,"https://www.pay.customboss.example/card",\n'
+                'generic1.test,"123456","https://t.me/admin","support","https://item.taobao.com/item.htm; https://github.com/org/repo; https://catfk.com/shop/a; https://pay.ldxp.cn/shop/a; https://feishu.cn/docs/1; https://linux.do/t/1",\n'
+                'generic2.test,"123456","https://t.me/admin","support","https://shop.taobao.com/x; https://github.com/other/repo; https://catfk.com/shop/b; https://pay.ldxp.cn/shop/b; https://feishu.cn/docs/2; https://linux.do/t/2",\n'
+                'tgwx1.test,,"https://t.me/MyBrand_Relay","VX:Boss_WX99",,\n'
+                'tgwx2.test,,"@mybrand_relay","boss_wx99",,\n',
+                encoding="utf-8-sig",
+            )
+
+            # top_up_link also links shop3.test into shop1/shop2 cluster!
+            top_up_links = {
+                "shop3.test": ["https://pay.customboss.example/topup"],
+                "generic1.test": ["https://stripe.com/pay", "https://alipay.com/order"],
+                "generic2.test": ["https://stripe.com/pay", "https://alipay.com/order"],
+            }
+
+            # Notices:
+            # - n1.test & n2.test share a unique >=60-char non-template notice -> new A<6hex> cluster
+            # - tpl1.test & tpl2.test share default "欢迎使用 New API" template -> MUST NOT cluster!
+            # - one1.test & one2.test share default "One API" template -> MUST NOT cluster!
+            # - mass0..mass30 (31 domains > 30 cap!) share identical notice -> MUST NOT cluster!
+            unique_notice = (
+                "【星云中转站专属公告】本站全线 Claude 与 DeepSeek 渠道均采用独享企业池直连，"
+                "支持按量实时明细核对，晚高峰自动切换日本与新加坡双线节点保障零中断。"
+            )
+            new_api_tpl = (
+                "欢迎使用 New API 开源大模型接口管理与分发系统，请管理员登录后前往系统设置页面修改站点名称、公告与默认倍率配置。"
+            )
+            one_api_tpl = (
+                "这是基于 One API 搭建的通用接口管理平台，首次部署后请及时修改管理员默认密码并完成渠道配置与令牌分发。"
+            )
+            mass_notice = (
+                "全网超过三十个独立站点同时照抄的一段通用免责与使用说明文本，长度超过六十个字符但因为命中次数超过三十次必须被过滤掉。"
+            )
+            texts_by_dom: dict[str, list[str]] = {
+                "n1.test": [unique_notice],
+                "n2.test": [f"<p>{unique_notice}</p>"],
+                "tpl1.test": [new_api_tpl],
+                "tpl2.test": [new_api_tpl],
+                "one1.test": [one_api_tpl],
+                "one2.test": [one_api_tpl],
+            }
+            for i in range(31):
+                texts_by_dom[f"mass{i:02d}.test"] = [mass_notice]
+
+            clusters, _, count, meta = BSID.build_owner_clusters(
+                clusters_csv,
+                contacts_csv=contacts_csv,
+                top_up_links=top_up_links,
+                texts_by_dom=texts_by_dom,
+            )
+
+            # Exactly 4 genuine clusters: expanded C0001 + shop(3) + tgwx(2) + notice(2)
+            self.assertEqual(count, 4)
+            self.assertEqual(meta["seedClusters"], 1)
+            self.assertEqual(meta["dynamicNewClusters"], 3)
+
+            # 1. Seed C0001 preserved and expanded via shared QQ
+            self.assertEqual(clusters["seed1.test"]["clusterId"], "C0001")
+            self.assertEqual(clusters["seed3.test"]["clusterId"], "C0001")
+            self.assertEqual(clusters["seed1.test"]["size"], 3)
+            self.assertEqual(clusters["seed1.test"]["signals"], ["qq", "pricing"])
+            self.assertEqual(clusters["seed1.test"]["siblings"], ["seed2.test", "seed3.test"])
+
+            # 2. Independent shop host cluster (from shop_urls + top_up_link)
+            shop_cid = clusters["shop1.test"]["clusterId"]
+            self.assertRegex(shop_cid, r"^A[0-9a-f]{6}$")
+            self.assertEqual(clusters["shop2.test"]["clusterId"], shop_cid)
+            self.assertEqual(clusters["shop3.test"]["clusterId"], shop_cid)
+            self.assertEqual(clusters["shop1.test"]["size"], 3)
+            self.assertEqual(clusters["shop1.test"]["signals"], ["shop"])
+            self.assertEqual(clusters["shop1.test"]["siblings"], ["shop2.test", "shop3.test"])
+
+            # 3. Telegram + WeChat dynamic cluster
+            tw_cid = clusters["tgwx1.test"]["clusterId"]
+            self.assertRegex(tw_cid, r"^A[0-9a-f]{6}$")
+            self.assertEqual(clusters["tgwx2.test"]["clusterId"], tw_cid)
+            self.assertEqual(clusters["tgwx1.test"]["signals"], ["wechat", "telegram"])
+
+            # 4. Non-template notice cluster
+            n_cid = clusters["n1.test"]["clusterId"]
+            self.assertRegex(n_cid, r"^A[0-9a-f]{6}$")
+            self.assertEqual(clusters["n2.test"]["clusterId"], n_cid)
+            self.assertEqual(clusters["n1.test"]["signals"], ["notice"])
+
+            # 5. Strictly excluded: generic platforms, default templates, and >30-domain mass notice
+            for excluded in ("generic1.test", "generic2.test", "tpl1.test", "tpl2.test", "one1.test", "one2.test", "mass00.test", "mass30.test"):
+                self.assertNotIn(excluded, clusters, f"{excluded} must NOT be clustered")
+
+            # 6. Zero PII/secrets in serialized cluster output
+            serialized = CPT.checked_json(clusters)
+            for pii in ("832403112", "mybrand_relay", "boss_wx99", "pay.customboss.example"):
+                self.assertNotIn(pii, serialized.lower())
+
+
+class S13Changes90dLedgerTests(unittest.TestCase):
+    def test_persistent_ledger_accumulates_dedups_and_prunes_older_than_90d(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ts_path = tmp_path / "missing-ts.json.gz"
+            ch_path = tmp_path / "changes.json"
+            ledger_path = tmp_path / "changes-90d-ledger.json"
+
+            # Run 1: events on 2026-09-01 and 2026-11-15
+            run1_changes = [
+                {"run_at": "2026-09-01T08:00:00+00:00", "type": "up", "domain": "alpha.test", "model": "deepseek-v4"},
+                {"run_at": "2026-11-15T12:00:00+00:00", "type": "up", "domain": "alpha.test", "model": "claude-sonnet-5-5"},
+                {"run_at": "2026-11-15T12:00:00+00:00", "type": "down", "domain": "alpha.test", "model": "gpt-6-astra"},
+                {"run_at": "2026-11-15T12:00:00+00:00", "type": "new", "domain": "alpha.test", "model": "ignored-new"},
+            ]
+            ch_path.write_text(json.dumps(run1_changes), encoding="utf-8")
+            tod1, _, _ = BSID.build_time_of_day(ts_path, ch_path, ledger_path=ledger_path, write_ledger=True)
+            self.assertTrue(ledger_path.is_file())
+            self.assertEqual(tod1["alpha.test"]["priceHikes90d"], 2)
+            self.assertEqual(tod1["alpha.test"]["priceDrops90d"], 1)
+
+            # Re-run with identical changes.json (different timezone suffix Z vs +00:00) -> strictly idempotent!
+            run1_dup = [dict(r, run_at=r["run_at"].replace("+00:00", "Z")) for r in run1_changes]
+            ch_path.write_text(json.dumps(run1_dup), encoding="utf-8")
+            tod1_dup, _, _ = BSID.build_time_of_day(ts_path, ch_path, ledger_path=ledger_path, write_ledger=True)
+            self.assertEqual(tod1_dup["alpha.test"]["priceHikes90d"], 2)
+            self.assertEqual(tod1_dup["alpha.test"]["priceDrops90d"], 1)
+
+            # Run 2: new rolling changes.json at 2026-12-20 (no longer contains Nov 15!)
+            # Expected:
+            # - 2026-09-01 is >90 days before 2026-12-20 -> pruned!
+            # - 2026-11-15 survives from persistent ledger!
+            # - 2026-12-20 merged on top!
+            run2_changes = [
+                {"run_at": "2026-12-20T10:00:00+00:00", "type": "up", "domain": "alpha.test", "model": "gpt-6.2-sol"},
+                {"run_at": "2026-12-20T10:00:00+00:00", "type": "removed", "domain": "alpha.test", "model": "legacy-model"},
+            ]
+            ch_path.write_text(json.dumps(run2_changes), encoding="utf-8")
+            tod2, _, _ = BSID.build_time_of_day(ts_path, ch_path, ledger_path=ledger_path, write_ledger=True)
+            # Nov 15 up + Dec 20 up = 2 (Sep 1 up pruned!); Nov 15 down = 1; Dec 20 removed = 1
+            self.assertEqual(tod2["alpha.test"]["priceHikes90d"], 2)
+            self.assertEqual(tod2["alpha.test"]["priceDrops90d"], 1)
+            self.assertEqual(tod2["alpha.test"]["modelsRemoved90d"], 1)
+
+            ledger_doc = json.loads(ledger_path.read_text(encoding="utf-8"))
+            CPT.checked_json(ledger_doc)
+            self.assertEqual(ledger_doc["schema"], BSID.CHANGES_LEDGER_SCHEMA)
+            self.assertEqual(ledger_doc["count"], 4)
+            ts_list = [row[0] for row in ledger_doc["entries"]]
+            self.assertNotIn("2026-09-01T08:00:00", ts_list)
+            self.assertIn("2026-11-15T12:00:00", ts_list)
+            self.assertIn("2026-12-20T10:00:00", ts_list)
+
+
+class S13CapabilityImageTruthAndSidecarTests(unittest.TestCase):
+    def setUp(self):
+        self.data = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.ops = self.data / "ops"
+        self.ops.mkdir()
+        self.raw = self.data / "raw"
+        self.raw.mkdir()
+        self.snap = self.data / "snap"
+        self.snap.mkdir()
+        self.enterContext(
+            mock.patch.multiple(
+                BME,
+                DATA_DIR=self.data,
+                RAW_DIR=self.raw,
+                SNAP_DIR=self.snap,
+                POSTLOGIN_FACTS_FILE=self.ops / "postlogin-l1-l2-facts.json",
+                SIGNUP_BONUS_FACTS_FILE=self.ops / "signup-bonus-facts.json",
+                OVERALL_STABILITY_FACTS_FILE=self.ops / "overall-stability-facts.json",
+                PUBLIC_TELEMETRY_FACTS_FILE=self.ops / "public-telemetry-facts.json",
+                MODEL_TRAFFIC_FACTS_FILE=self.ops / "model-traffic-facts.json",
+                PIPELINE_MANIFEST_FILE=self.ops / "pipeline-manifest.json",
+                EXTERNAL_MONITORS_FACTS_FILE=self.ops / "external-monitors-facts.json",
+            )
+        )
+        self.log = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def test_sanitize_intel_capability_validates_types_ranges_and_blocks_secrets(self):
+        good = BME._sanitize_intel_capability({
+            "probedAt": "2026-12-20T19:00:00Z",
+            "model": "deepseek-v4.1-flash",
+            "billingConsistent": True,
+            "billingRatio": 1.03456,
+            "errorStillCharged": False,
+            "concurrencyOk": True,
+            "rateLimited429": False,
+            "context16kOk": True,
+            "imageModel": "gpt-image-2.6-flare",
+            "imageActualPx": "1024×1024",
+            "imageLatencyMs": 4820,
+            "ttftMs": 410,
+            "tps": 78.4,
+            "source": "radar_cap_probe",
+        })
+        assert good is not None
+        self.assertEqual(good["billingRatio"], 1.0346)
+        self.assertFalse(good["errorStillCharged"])
+        self.assertTrue(good["concurrencyOk"])
+        self.assertFalse(good["rateLimited429"])
+        self.assertTrue(good["context16kOk"])
+        self.assertEqual(good["imageModel"], "gpt-image-2.6-flare")
+        self.assertEqual(good["imageActualPx"], "1024x1024")
+        self.assertEqual(good["imageLatencyMs"], 4820)
+
+        # Invalid ranges/types/secrets are stripped rather than leaked
+        bad = BME._sanitize_intel_capability({
+            "probedAt": "2026-12-20T19:00:00Z",
+            "model": "deepseek-v4.1-flash",
+            "billingRatio": -0.5,
+            "errorStillCharged": "yes",
+            "concurrencyOk": 1,
+            "rateLimited429": "false",
+            "context16kOk": None,
+            "imageModel": "sk-secret1234567890abcd",
+            "imageActualPx": "invalid_px",
+            "imageLatencyMs": -100,
+            "ttftMs": 500,
+        })
+        assert bad is not None
+        self.assertEqual(bad, {"probedAt": "2026-12-20T19:00:00Z", "model": "deepseek-v4.1-flash", "ttftMs": 500})
+
+    def test_end_to_end_image_truth_text_merge_and_image_only_into_dossier_extra(self):
+        rows = [
+            ["both.test", "Both", "A", 92, 1, "active", 0] + [None] * 11,
+            ["imgonly.test", "ImgOnly", "A", 88, 1, "active", 0] + [None] * 11,
+        ]
+        (self.snap / "stations.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
+
+        with gzip.open(self.raw / "both.test.json.gz", "wt", encoding="utf-8") as fh:
+            json.dump({
+                "domain": "both.test",
+                "system": "new-api",
+                "status": {"notice": "<p>注意：超过 128k 翻倍计费。</p>"},
+                "pricing": {"data": []},
+            }, fh)
+
+        (self.ops / "capability-fingerprints.json").write_text(
+            json.dumps({
+                "schema": "capability_fingerprints_v1",
+                "byDomain": {
+                    "both.test": {
+                        "probedAt": "2026-12-20T19:30:00Z",
+                        "model": "deepseek-v4.1-flash",
+                        "modelMatch": True,
+                        "toolCallOk": True,
+                        "billingConsistent": True,
+                        "billingRatio": 1.02,
+                        "errorStillCharged": False,
+                        "concurrencyOk": True,
+                        "rateLimited429": False,
+                        "context16kOk": True,
+                        "ttftMs": 450,
+                        "tps": 70.1,
+                        "source": "radar_cap_probe",
+                    }
+                },
+            }),
+            encoding="utf-8",
+        )
+        (self.ops / "image-truth-fingerprints.json").write_text(
+            json.dumps({
+                "schema": "image_truth_fingerprints_v1",
+                "generatedAt": "2026-12-20T19:45:00Z",
+                "byDomain": {
+                    "both.test": {
+                        "probedAt": "2026-12-20T19:40:00Z",
+                        "imageModel": "gpt-image-2.6-flare",
+                        "imageActualPx": "1024x1024",
+                        "imageLatencyMs": 5120,
+                    },
+                    "imgonly.test": {
+                        "probedAt": "2026-12-20T19:42:00Z",
+                        "imageModel": "gpt-image-2.6-sunburst",
+                        "imageActualPx": "2048x2048",
+                        "imageLatencyMs": 7300,
+                        "source": "radar_image_probe",
+                    },
+                },
+            }),
+            encoding="utf-8",
+        )
+
+        intel_doc = BSID.build_station_intel_dimensions(
+            raw_dir=self.raw,
+            contacts_csv=self.ops / "station-contacts.csv",
+            clusters_csv=self.ops / "owner-clusters.csv",
+            enrichment_file=self.data / "deep-enrichment.json",
+            timeseries_path=self.data / "timeseries.json.gz",
+            changes_path=self.data / "changes.json",
+            capability_path=self.ops / "capability-fingerprints.json",
+            image_truth_path=self.ops / "image-truth-fingerprints.json",
+            verifications_path=self.data / "verifications" / "latest.json",
+        )
+        BSID.write_checked_output(intel_doc, self.ops / "station-intel-dimensions.json")
+
+        # Also verify graceful handling when image-truth-fingerprints.json is empty/corrupt
+        empty_img = self.ops / "empty-img.json"
+        empty_img.write_text("", encoding="utf-8")
+        caps_empty, _, _ = BSID.build_capabilities(
+            self.ops / "capability-fingerprints.json",
+            self.data / "verifications" / "latest.json",
+            image_truth_path=empty_img,
+        )
+        self.assertIn("both.test", caps_empty)
+        self.assertNotIn("imgonly.test", caps_empty)
+
+        BME.main()
+
+        ev_doc = json.loads((self.snap / "evidence-stations.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(len(v) == 29 for v in ev_doc["s"].values()))
+
+        sidecar_raw = (self.snap / "station-dossier-extra.json").read_text(encoding="utf-8")
+        sidecar = json.loads(sidecar_raw)
+        CPT.checked_json(sidecar)
+
+        both = sidecar["byDomain"]["both.test"]
+        self.assertIn("long_context_surcharge", both["policy"]["redlines"])
+        cap_both = both["capability"]
+        self.assertEqual(cap_both["model"], "deepseek-v4.1-flash")
+        self.assertEqual(cap_both["billingRatio"], 1.02)
+        self.assertFalse(cap_both["errorStillCharged"])
+        self.assertTrue(cap_both["concurrencyOk"])
+        self.assertFalse(cap_both["rateLimited429"])
+        self.assertTrue(cap_both["context16kOk"])
+        self.assertEqual(cap_both["imageModel"], "gpt-image-2.6-flare")
+        self.assertEqual(cap_both["imageActualPx"], "1024x1024")
+        self.assertEqual(cap_both["imageLatencyMs"], 5120)
+
+        imgonly = sidecar["byDomain"]["imgonly.test"]
+        cap_img = imgonly["capability"]
+        self.assertEqual(cap_img["probedAt"], "2026-12-20T19:42:00Z")
+        self.assertEqual(cap_img["model"], "gpt-image-2.6-sunburst")
+        self.assertEqual(cap_img["imageModel"], "gpt-image-2.6-sunburst")
+        self.assertEqual(cap_img["imageActualPx"], "2048x2048")
+        self.assertEqual(cap_img["imageLatencyMs"], 7300)
+        self.assertNotIn("toolCallOk", cap_img)
+        self.assertNotIn("ttftMs", cap_img)
 
 
 if __name__ == "__main__":

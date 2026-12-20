@@ -1,12 +1,12 @@
 {
   "schema": "pipeline_manifest_v1",
-  "generatedAt": "2026-12-20T19:52:01Z",
+  "generatedAt": "2026-12-20T20:37:08Z",
   "overallStatus": "healthy",
   "stages": [
     {
       "name": "gate",
       "status": "ok",
-      "durationSec": 5.344,
+      "durationSec": 10.547,
       "note": "guards=5/5"
     }
   ],
@@ -42,8 +42,8 @@
     {
       "key": "postlogin_l1_l2",
       "label": "登录态起充与实测目录",
-      "count": 7769,
-      "updatedAt": "2026-12-20T14:55:14Z",
+      "count": 7829,
+      "updatedAt": "2026-12-20T20:18:24Z",
       "status": "ok"
     },
     {
@@ -63,8 +63,8 @@
     {
       "key": "model_traffic",
       "label": "全网与中转模型热度",
-      "count": 15654,
-      "updatedAt": "2026-12-20T17:49:46Z",
+      "count": 23074,
+      "updatedAt": "2026-12-20T20:19:26Z",
       "status": "ok"
     }
   ],
@@ -72,17 +72,17 @@
     {
       "name": "core_scale_non_regression",
       "passed": true,
-      "detail": "all thresholds met: pricedStations=8191/7500; evidenceStationsTotal=9497/8000; minTopup=1712/900; signupBonus=1319/1000; overallStability=9245/8000; publicTelemetry=5618/5000; verifiedStations=1684/900; aaOpenWeights=47/10"
+      "detail": "all thresholds met: pricedStations=8191/7500; evidenceStationsTotal=9497/8000; minTopup=1778/900; signupBonus=1319/1000; overallStability=9245/8000; publicTelemetry=5618/5000; verifiedStations=1684/900; aaOpenWeights=47/10"
     },
     {
       "name": "model_traffic_coverage",
       "passed": true,
-      "detail": "totalModels=15654/150"
+      "detail": "totalModels=23074/150"
     },
     {
       "name": "snapshot_size_redline",
       "passed": true,
-      "detail": "files=121 max=evidence-stations.json:6874903B limit=16777216B"
+      "detail": "files=121 max=evidence-stations.json:6888440B limit=16777216B"
     },
     {
       "name": "secret_leak_scan",

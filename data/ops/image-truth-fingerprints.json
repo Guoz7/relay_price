@@ -1,0 +1,321 @@
+{
+  "schema": "image_truth_fingerprints_v1",
+  "generatedAt": "2026-12-20T20:24:03Z",
+  "stats": {
+    "attempted": 82,
+    "probed": 44,
+    "exact1024": 20,
+    "downscaled": 0,
+    "higherRes": 24
+  },
+  "byDomain": {
+    "ai.dragonrajai.online": {
+      "probedAt": "2026-12-20T20:12:43Z",
+      "imageModel": "[诺诺]gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 12638
+    },
+    "ai.mowen.vip": {
+      "probedAt": "2026-12-20T20:12:53Z",
+      "imageModel": "Cogview-3-Flash",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 10757
+    },
+    "ai.qqliao.online": {
+      "probedAt": "2026-12-20T20:14:45Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 24709
+    },
+    "ai.shuixingyun.com": {
+      "probedAt": "2026-12-20T20:12:01Z",
+      "imageModel": "gpt-image-2.6",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 22356
+    },
+    "aiproapi.com": {
+      "probedAt": "2026-12-20T20:12:10Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 11514
+    },
+    "aiwork.fans": {
+      "probedAt": "2026-12-20T20:14:33Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 11894
+    },
+    "api.aiarden.com": {
+      "probedAt": "2026-12-20T20:14:51Z",
+      "imageModel": "gpt-image-2.6-flare",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 17284
+    },
+    "api.ekan8.com": {
+      "probedAt": "2026-12-20T20:11:56Z",
+      "imageModel": "gpt-image-2.5",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 20710
+    },
+    "api.etoky.com": {
+      "probedAt": "2026-12-20T20:15:11Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 25809
+    },
+    "api.fluxcode.ltd": {
+      "probedAt": "2026-12-20T20:13:14Z",
+      "imageModel": "gpt-image-2.5-flare",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 29492
+    },
+    "api.heilovehei.com": {
+      "probedAt": "2026-12-20T20:13:11Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 18122
+    },
+    "api.huiyan-ai.cn": {
+      "probedAt": "2026-12-20T20:11:57Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 19391
+    },
+    "api.ihy.ai": {
+      "probedAt": "2026-12-20T20:12:19Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 18266
+    },
+    "api.kssapi.com": {
+      "probedAt": "2026-12-20T20:13:34Z",
+      "imageModel": "gpt-image-2.5",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1536x1024",
+      "imageLatencyMs": 11986
+    },
+    "api.nekro.ai": {
+      "probedAt": "2026-12-20T20:12:38Z",
+      "imageModel": "gpt-image-2.6-flare",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 23488
+    },
+    "api.pangyu.asia": {
+      "probedAt": "2026-12-20T20:13:11Z",
+      "imageModel": "gpt-image-2.5",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 20909
+    },
+    "api.rivoapi.ai": {
+      "probedAt": "2026-12-20T20:14:54Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 20720
+    },
+    "api.sciprism.com": {
+      "probedAt": "2026-12-20T20:13:40Z",
+      "imageModel": "gpt-image-2-c",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 20603
+    },
+    "api.whenitreset.com": {
+      "probedAt": "2026-12-20T20:13:53Z",
+      "imageModel": "doubao-seedream-5-0-flash",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 7911
+    },
+    "api.wuju.love": {
+      "probedAt": "2026-12-20T20:12:35Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 23371
+    },
+    "api.xbyjs.top": {
+      "probedAt": "2026-12-20T20:13:55Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 30490
+    },
+    "api2.qimingx.net": {
+      "probedAt": "2026-12-20T20:13:43Z",
+      "imageModel": "[生图]gpt-image-2.5",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 26472
+    },
+    "apidock.ai": {
+      "probedAt": "2026-12-20T20:12:02Z",
+      "imageModel": "gpt-image-2.5-flare",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 26520
+    },
+    "apinan.cn": {
+      "probedAt": "2026-12-20T20:14:15Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 19780
+    },
+    "az.aizlapi.com": {
+      "probedAt": "2026-12-20T20:14:18Z",
+      "imageModel": "[0.02]逆/gpt-image-2-1k",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 10905
+    },
+    "cc.midlight.top": {
+      "probedAt": "2026-12-20T20:12:14Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 20014
+    },
+    "ethantoken.top": {
+      "probedAt": "2026-12-20T20:14:33Z",
+      "imageModel": "gpt-image-2.6-flare",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 14639
+    },
+    "faroapi.com": {
+      "probedAt": "2026-12-20T20:12:26Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 17908
+    },
+    "jumengai.de5.net": {
+      "probedAt": "2026-12-20T20:13:55Z",
+      "imageModel": "[按次]gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1536x1024",
+      "imageLatencyMs": 12638
+    },
+    "limao-api.com": {
+      "probedAt": "2026-12-20T20:14:16Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 17493
+    },
+    "newapi.agent108.work": {
+      "probedAt": "2026-12-20T20:12:49Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1536x1024",
+      "imageLatencyMs": 14420
+    },
+    "newapi.youkies.space": {
+      "probedAt": "2026-12-20T20:11:51Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1536x1024",
+      "imageLatencyMs": 14150
+    },
+    "oceanzoo.shop": {
+      "probedAt": "2026-12-20T20:14:21Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 17844
+    },
+    "othersapi.com": {
+      "probedAt": "2026-12-20T20:13:07Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 25656
+    },
+    "paw.v1chat.cc": {
+      "probedAt": "2026-12-20T20:12:10Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 10686
+    },
+    "qweapi.com": {
+      "probedAt": "2026-12-20T20:12:27Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1536x1024",
+      "imageLatencyMs": 11976
+    },
+    "sub2.ambi.vip": {
+      "probedAt": "2026-12-20T20:14:04Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 16531
+    },
+    "taodock.com": {
+      "probedAt": "2026-12-20T20:14:13Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 17321
+    },
+    "thefirstsnow.net": {
+      "probedAt": "2026-12-20T20:14:56Z",
+      "imageModel": "gpt-image-2.5",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 17218
+    },
+    "thefirstsnow.top": {
+      "probedAt": "2026-12-20T20:14:37Z",
+      "imageModel": "gpt-image-2.5",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 20326
+    },
+    "tokenbuddy.site": {
+      "probedAt": "2026-12-20T20:14:07Z",
+      "imageModel": "gpt-image-2.6-c",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1024x1024",
+      "imageLatencyMs": 24090
+    },
+    "vcvit.art": {
+      "probedAt": "2026-12-20T20:14:41Z",
+      "imageModel": "gpt-image-2-1k",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 27424
+    },
+    "vg.a3e.top": {
+      "probedAt": "2026-12-20T20:12:36Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1254x1254",
+      "imageLatencyMs": 15733
+    },
+    "waihub.top": {
+      "probedAt": "2026-12-20T20:12:42Z",
+      "imageModel": "gpt-image-2",
+      "requestedPx": "1024x1024",
+      "imageActualPx": "1536x1024",
+      "imageLatencyMs": 14888
+    }
+  }
+}

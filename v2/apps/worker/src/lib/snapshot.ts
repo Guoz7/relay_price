@@ -421,6 +421,15 @@ function sanitizeNullableNonNegNum(v: unknown): number | null | undefined {
   return undefined;
 }
 
+function sanitizeNullableTrimmedStr(v: unknown, maxLen = 120): string | null | undefined {
+  if (v === null) return null;
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, maxLen) : undefined;
+  }
+  return undefined;
+}
+
 function sanitizeStationPolicy(raw: unknown, revealed: boolean): StationPolicyFlags | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const p = raw as Record<string, unknown>;
@@ -502,6 +511,22 @@ function sanitizeStationCapability(raw: unknown): StationCapabilityFingerprint |
   if (thinkingOk !== undefined) out.thinkingOk = thinkingOk;
   const billingConsistent = sanitizeNullableBool(cap.billingConsistent);
   if (billingConsistent !== undefined) out.billingConsistent = billingConsistent;
+  const billingRatio = sanitizeNullableNonNegNum(cap.billingRatio);
+  if (billingRatio !== undefined) out.billingRatio = billingRatio;
+  const errorStillCharged = sanitizeNullableBool(cap.errorStillCharged);
+  if (errorStillCharged !== undefined) out.errorStillCharged = errorStillCharged;
+  const concurrencyOk = sanitizeNullableBool(cap.concurrencyOk);
+  if (concurrencyOk !== undefined) out.concurrencyOk = concurrencyOk;
+  const rateLimited429 = sanitizeNullableBool(cap.rateLimited429);
+  if (rateLimited429 !== undefined) out.rateLimited429 = rateLimited429;
+  const context16kOk = sanitizeNullableBool(cap.context16kOk);
+  if (context16kOk !== undefined) out.context16kOk = context16kOk;
+  const imageModel = sanitizeNullableTrimmedStr(cap.imageModel, 120);
+  if (imageModel !== undefined) out.imageModel = imageModel;
+  const imageActualPx = sanitizeNullableTrimmedStr(cap.imageActualPx, 40);
+  if (imageActualPx !== undefined) out.imageActualPx = imageActualPx;
+  const imageLatencyMs = sanitizeNullableNonNegInt(cap.imageLatencyMs);
+  if (imageLatencyMs !== undefined) out.imageLatencyMs = imageLatencyMs;
   const ttftMs = sanitizeNullableNonNegInt(cap.ttftMs);
   if (ttftMs !== undefined) out.ttftMs = ttftMs;
   const tps = sanitizeNullableNonNegNum(cap.tps);
@@ -519,6 +544,14 @@ function hasAnyCapabilityMetric(cap: StationCapabilityFingerprint): boolean {
     cap.promptCacheHit != null ||
     cap.thinkingOk != null ||
     cap.billingConsistent != null ||
+    cap.billingRatio != null ||
+    cap.errorStillCharged != null ||
+    cap.concurrencyOk != null ||
+    cap.rateLimited429 != null ||
+    cap.context16kOk != null ||
+    (typeof cap.imageModel === "string" && cap.imageModel.length > 0) ||
+    (typeof cap.imageActualPx === "string" && cap.imageActualPx.length > 0) ||
+    cap.imageLatencyMs != null ||
     cap.ttftMs != null ||
     cap.tps != null
   );
