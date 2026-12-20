@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { PRICE_ZONE_META, SELF_OPERATED_PROFILES } from "@relay/shared";
+import { PipelineManifestSchema, PRICE_ZONE_META, SELF_OPERATED_PROFILES } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
 import {
@@ -10,7 +10,7 @@ import {
   upsertPartnerEntry,
   type GovernanceLogAction,
 } from "../lib/partners.js";
-import { getAdsFromSnapshot, isD1QuotaError, loadCoreSnapshot, loadStationsSnapshot, type SnapAdSlot } from "../lib/snapshot.js";
+import { fetchInternalJson, getAdsFromSnapshot, isD1QuotaError, loadCoreSnapshot, loadStationsSnapshot, type SnapAdSlot } from "../lib/snapshot.js";
 import { loadEvidenceModel, loadEvidenceStations } from "../lib/curation.js";
 import {
   deleteLiveRateOverride,
@@ -1391,6 +1391,44 @@ publicAdRoutes.get("/governance/public", async (c) => {
     },
     logs,
   });
+});
+
+// The shared schema strips unlisted fields at every level. Also redact paths or
+// private identifiers embedded in otherwise allowed CI messages and labels.
+function publicPipelineText(text: string): string {
+  return /[\\/@\r\n]|\b(?:bearer\s+|sk-[\w-]{8,}|(?:password|token|secret|api[_-]?key)\s*[:=])|\b(?:\d{1,3}\.){3}\d{1,3}\b/i.test(text)
+    ? "[redacted]"
+    : text.slice(0, 400);
+}
+
+publicAdRoutes.get("/governance/pipeline-status", async (c) => {
+  c.header("Cache-Control", "public, max-age=60");
+  const raw = await fetchInternalJson<{ datasets?: unknown[] }>(c.env, "pipeline-manifest.json");
+  // Earlier CI snapshots called below-floor dataset counts "degraded".
+  if (Array.isArray(raw?.datasets)) {
+    for (const row of raw.datasets) {
+      if (row && typeof row === "object" && "status" in row && row.status === "degraded") row.status = "warn";
+    }
+  }
+  const parsed = PipelineManifestSchema.safeParse(raw);
+  if (!parsed.success) return c.json({ ok: true, manifest: null });
+  const manifest = parsed.data;
+  manifest.schema = publicPipelineText(manifest.schema);
+  manifest.generatedAt = publicPipelineText(manifest.generatedAt);
+  for (const stage of manifest.stages) {
+    stage.name = publicPipelineText(stage.name);
+    if (stage.note) stage.note = publicPipelineText(stage.note);
+  }
+  for (const dataset of manifest.datasets) {
+    dataset.key = publicPipelineText(dataset.key);
+    dataset.label = publicPipelineText(dataset.label);
+    if (dataset.updatedAt) dataset.updatedAt = publicPipelineText(dataset.updatedAt);
+  }
+  for (const guard of manifest.guards) {
+    guard.name = publicPipelineText(guard.name);
+    if (guard.detail) guard.detail = publicPipelineText(guard.detail);
+  }
+  return c.json({ ok: true, manifest });
 });
 
 // --- Admin Partner Registry & Governance Audit Log ---

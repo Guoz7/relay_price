@@ -19,6 +19,9 @@ data/ops/*
 !data/ops/signup-bonus-facts.json
 !data/ops/public-telemetry-facts.json
 !data/ops/overall-stability-facts.json
+!data/ops/model-traffic-facts.json
+!data/ops/pipeline-manifest.json
+!data/ops/external-monitors-facts.json
 data/*.log
 data/*.err
 data/alt-probe.json

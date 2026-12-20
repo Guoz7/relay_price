@@ -59,14 +59,17 @@ modelRoutes.get("/models", async (c) => {
   const shieldCtx = await resolveShieldContext(c);
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const pageSize = Math.min(authed ? 80 : 40, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
-    const snapModels = await queryModelsFromSnapshot(c.env, c.req.query(), page, pageSize, shieldCtx);
+    const query = c.req.query();
+    const requestedSort = (query.sort || "popular").trim().toLowerCase();
+    const snapModels = await queryModelsFromSnapshot(c.env, { ...query, sort: requestedSort }, page, pageSize, shieldCtx);
     if (snapModels) {
       return snapModels;
     }
 
     const db = c.env.DB;
     const family = (c.req.query("family") || "all").trim().toLowerCase();
-    const sort = (c.req.query("sort") || "popular").trim().toLowerCase();
+    // Heat scores exist only in the snapshot; D1 keeps the established popular order.
+    const sort = requestedSort === "heat" ? "popular" : requestedSort;
     const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const minStations = parseOptNum(c.req.query("minStations"));
     const offset = (page - 1) * pageSize;

@@ -28,9 +28,11 @@ import {
   PRICE_ZONE_META,
   SELF_OPERATED_PROFILES,
   formatRelativeTime,
+  type PipelineManifest,
   type PriceZone,
 } from "@relay/shared";
 import {
+  fetchGovernancePipelineStatus,
   fetchPublicGovernance,
   fetchRateAuditLog,
   type GovernanceLogAction,
@@ -66,8 +68,8 @@ const FOUR_IRON_LAWS: Array<{
     benchmark: "学 Wirecutter",
     title: "全部实测数据对未注册用户永久 100% 免费，拿完去第三方零阻拦",
     detail:
-      "P50/P95 延迟、并发与在线率、最低起充门槛、模型级实测回执、L1 免费实测沙盒与「10 秒配置中心」永久对未注册用户 100% 免费开放。用户拿完数据直接前往任意第三方官网自购零阻拦、零弹窗挽留。",
-    proofLink: { href: "/playground", label: "免注册试用 L1 实测沙盒 →" },
+      "P50/P95 延迟、并发与在线率、最低起充门槛、模型级实测回执、免费实测沙盒与「10 秒配置中心」永久对未注册用户 100% 免费开放。用户拿完数据直接前往任意第三方官网自购零阻拦、零弹窗挽留。",
+    proofLink: { href: "/playground", label: "免注册试用实测沙盒 →" },
   },
   {
     num: "铁律 4",
@@ -93,7 +95,7 @@ const CURATION_TIER_RULES: Array<{
     badgeCls:
       "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
     criteria: [
-      "满足「本模型已独立实测（非异常/降智）」或「站级 L2+/L4+ 实测 + 30 天在线 ≥ 97% + 中位延迟 ≤ 2.5s」",
+      "满足「本模型已独立实测（非异常/降智）」或「站级对话或深度实测通过 + 30 天在线 ≥ 97% + 中位延迟 ≤ 2.5s」",
       "近 30 天公开探活在线率 ≥ 95%，且未触发任何 Tier 3 警示条件",
       "试错门槛友好：支持 0 元免试，或起充门槛 ≤ ¥10（含未设高门槛）；不属于免费非生产体验组",
       "该模型在默认分组可用，非极低价异常（≥ 0.15x 中位价），无 24h 零调用死链",
@@ -224,7 +226,7 @@ const TTL_EXPIRATION_ROWS: Array<{
   },
   {
     gate: "⑤ 性能/缓存",
-    dimension: "单模型 TTFT、TPS 与双轮真缓存命中",
+    dimension: "单模型首字耗时、吐字速度与双轮缓存命中",
     ttl: "48h",
     onExpire: "撤回 独立实测 实测速度/真缓存通过态，等待下一轮双轮探针复测",
     displayRule: "声称支持缓存但双轮同前缀命中为 0 时识别假缓存并预警",
@@ -257,7 +259,7 @@ const SITE_TIERS: Array<{
     badge: "高质量自然站",
     badgeCls:
       "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
-    criteria: "近 30 天在线率高、首字延迟健康、通过 L2+/L4+ 实测或历史稳定，价格处于主流稳健/低价观察带。",
+    criteria: "近 30 天在线率高、首字延迟健康，站点通过实测或有稳定的历史记录，价格处于主流稳健或低价观察带。",
     treatment: "在个人性价比与生产主力场景中凭借真实指标自然排在前列；支持申请商务认证核验开票与合同资质。",
   },
   {
@@ -400,6 +402,45 @@ function zoneBadgeClass(tone: "rose" | "amber" | "slate" | "indigo" | "emerald")
   }
 }
 
+function PipelineStatusSection({ manifest }: { manifest: PipelineManifest }) {
+  const status = {
+    healthy: { label: "健康", color: "text-slate-700 dark:text-slate-200" },
+    degraded: { label: "部分降级", color: "text-amber-700 dark:text-amber-400" },
+    failed: { label: "运行失败", color: "text-rose-600 dark:text-rose-400" },
+  }[manifest.overallStatus];
+  const updated = formatRelativeTime(manifest.generatedAt);
+  const datasets = manifest.datasets.filter((item) => item.count > 0 && item.label && item.status !== "missing");
+  const guards = manifest.guards;
+  const passed = guards.filter((guard) => guard.passed).length;
+  return (
+    <section className="min-w-0 border-b border-slate-100 dark:border-slate-800">
+      <V3SectionHeader title="数据采集与质量门禁" right={updated && (
+        <time dateTime={manifest.generatedAt} title={manifest.generatedAt} className="text-[11px] text-slate-500 tnum dark:text-slate-400">
+          {updated === "刚刚更新" ? updated : `最近更新：${updated}`}
+        </time>
+      )} />
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-3.5 py-2 text-xs sm:px-4">
+        <span>最近运行：<strong className={status.color}>{status.label}</strong></span>
+        {guards.length > 0 && (
+          <span className="text-slate-600 tnum dark:text-slate-300">{passed}/{guards.length} 门禁通过</span>
+        )}
+      </div>
+      {datasets.length > 0 && (
+        <dl aria-label="采集覆盖规模" className="grid grid-cols-2 gap-x-4 border-t border-slate-100 px-3.5 py-1 text-xs sm:grid-cols-4 sm:px-4 dark:border-slate-800">
+          {datasets.map((item) => (
+            <div key={item.key} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1 py-1 [overflow-wrap:anywhere]">
+              <dt className="text-slate-500 dark:text-slate-400">
+                {item.label}{item.status !== "ok" && (item.status === "stale" ? "（已过期）" : "（待核实）")}
+              </dt>
+              <dd className="font-medium tnum">{item.count.toLocaleString("zh-CN")}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
+
 export function GovernancePage() {
   const [copiedEmail, setCopiedEmail] = useState(false);
 
@@ -411,6 +452,13 @@ export function GovernancePage() {
   });
 
   const gov = govQ.data;
+
+  const pipeline = useQuery({
+    queryKey: ["governance-pipeline-status"],
+    queryFn: fetchGovernancePipelineStatus,
+    staleTime: 60_000,
+    retry: 1,
+  });
 
   const auditQ = useQuery({
     queryKey: ["rate-audit-log"],
@@ -460,6 +508,10 @@ export function GovernancePage() {
         { label: "黑名单站点", value: policy?.blacklistCount ?? "—" },
         { label: "认证 / 合作", value: partnerStats ? partnerStats.certifiedCount + " / " + partnerStats.affiliateCount : "—" },
       ]} />
+
+      {pipeline.isSuccess && pipeline.data.ok && pipeline.data.manifest && (
+        <PipelineStatusSection manifest={pipeline.data.manifest} />
+      )}
 
       {/* Public rate-audit transparency log */}
       <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
@@ -678,7 +730,7 @@ export function GovernancePage() {
               href="/playground"
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
             >
-              <FlaskConical className="h-3.5 w-3.5" /> L1 免费实测沙盒
+              <FlaskConical className="h-3.5 w-3.5" /> 免费实测沙盒
             </Link>
             <Link
               href="/setup"
@@ -1053,7 +1105,7 @@ export function GovernancePage() {
             {
               title: "首字与响应延迟",
               pct: `${percent(weights?.latency)}`,
-              desc: "优先取实测 TTFT，否则取接口中位耗时；300ms 内满分 1.00，线性衰减至 3000ms 为 0。",
+              desc: "优先取实测首字耗时，否则取接口中位耗时；300ms 内满分 1.00，线性衰减至 3000ms 为 0。",
             },
             {
               title: "价格合理度",
@@ -1063,7 +1115,7 @@ export function GovernancePage() {
             {
               title: "信任与资历",
               pct: `${percent(weights?.trust)}`,
-              desc: "60% 实测认证等级（L4+ 1.0 / L2+ 0.85 / L1 0.35 / L0 0.15 / L2! 0）+ 40% 主域名注册时长（3 年满分）。",
+              desc: "60% 实测认证等级（深度实测通过 1.0 / 对话实测通过 0.85 / 站内观测 0.35 / 未人工实测 0.15 / 实测异常 0）+ 40% 主域名注册时长（3 年满分）。",
             },
             {
               title: "综合功能特性",

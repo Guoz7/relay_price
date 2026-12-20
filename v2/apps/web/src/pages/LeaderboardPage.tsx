@@ -59,7 +59,7 @@ import { ReviewDrawer } from "../components/ReviewDrawer";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 import { usePageSeo } from "../lib/usePageSeo";
 import { getUnifiedRating } from "../components/StationIdentity";
-import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
+import { fmtTokenShort, StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
 const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口碑", "响应速度", "防暗涨", "分组干净"];
 
@@ -439,13 +439,19 @@ function CacheRateCell({
 
 function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?: boolean }) {
   const rank = row.trafficRank;
+  const weekly = fmtTokenShort(row.weekTokens);
+  const usage = weekly && (
+    <span className="whitespace-nowrap text-[11px] text-slate-500 tnum dark:text-slate-400" title="站内公开的一周 Token 用量，不参与人气排序">
+      周耗 {weekly}
+    </span>
+  );
   if (rank != null && rank > 0) {
     const isHot = rank <= 200_000;
     const label = rank <= 50_000 ? "超热门大站" : rank <= 200_000 ? "热门大站" : "常用人气站";
     return (
       <div
         className="tnum"
-        title={`全球独立访问热度排名 #${rank.toLocaleString()}（${fmtRank(rank)}）；中转站普遍不公开真实总用量，以此客观反映站点规模`}
+        title={`全球独立访问热度排名 #${rank.toLocaleString()}（${fmtRank(rank)}），不代表站内调用量`}
       >
         <div
           className={`inline-flex items-center gap-1 font-semibold ${
@@ -456,12 +462,12 @@ function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?:
           <span>{label}</span>
         </div>
         <div className={compact ? "mt-0.5 text-[11px] leading-tight text-slate-400" : "mt-1 text-[11.5px] text-slate-400"}>
-          全网人气靠前
+          {usage ?? "全网人气靠前"}
         </div>
       </div>
     );
   }
-  return null;
+  return usage;
 }
 function isPageRestricted(error: unknown): boolean {
   return error instanceof ApiError &&
@@ -493,7 +499,7 @@ export function LeaderboardPage() {
   usePageSeo({
     title: "AI API 中转站稳定性与可达率排行榜 · 30 天实测 | RelayPrice",
     description:
-      "结合近 30 天只读探活在线率、可达率与首字延迟（TTFT）等公开信号，对 Claude、GPT、DeepSeek 等 AI API 中转站横向排序，并区分已验证、未实测与过期样本；评分不接受付费改分。",
+      "结合近 30 天只读探活在线率、可达率与首字延迟等公开信号，对 Claude、GPT、DeepSeek 等 AI API 中转站横向排序，并区分已验证、未实测与过期样本；评分不接受付费改分。",
     canonicalPath: "/stations",
   });
   const { compare, workspaceTabs, authToken, siteTokenMap, unfilteredMode } = useAppStore();
@@ -1144,6 +1150,7 @@ export function LeaderboardPage() {
                     (row.modelGroups && row.modelGroups.length > 0),
                 );
                 const tp = row.topupPrice;
+                const weekly = fmtTokenShort(row.weekTokens);
 
                 const isUltraLow =
                   (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
@@ -1207,6 +1214,9 @@ export function LeaderboardPage() {
                               </>
                             )}
                             <span className="text-slate-300">·</span>
+                            {weekly && (
+                              <span className="whitespace-nowrap tnum text-slate-500 dark:text-slate-400">周耗 {weekly} ·</span>
+                            )}
                             <button
                               type="button"
                               onClick={() => setReviewTarget({ domain: siteId, name: row.name || displayDomain })}

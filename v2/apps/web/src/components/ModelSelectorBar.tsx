@@ -8,8 +8,9 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { fmtMoney, type MarketModelTab } from "@relay/shared";
+import { fmtMoney, type MarketModelTab, type ModelTrafficMetrics } from "@relay/shared";
 import { fetchModelsCatalog } from "../lib/api";
+import { fmtTokenShort } from "./StationZeroOpenDossier";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -46,7 +47,29 @@ interface Props {
   stationCountForActive?: number | null;
   medianMonthlyCny?: number | null;
   totalModelsCount?: number | null;
+  modelTraffic?: ModelTrafficMetrics | null;
   onSelectModel: (slug: string) => void;
+}
+
+export function ModelTrafficSummary({ traffic, inline = false }: { traffic?: ModelTrafficMetrics | null; inline?: boolean }) {
+  if (!traffic) return null;
+  const { relay24hSr: rate, relay24hLatMs: latency } = traffic;
+  const weekly = fmtTokenShort(traffic.relayWeekTokens) ?? fmtTokenShort(traffic.orWeeklyTokens);
+  const success = rate != null && rate > 0 && rate <= 100 ? (rate < 0.1 ? "<0.1%" : `${Number(rate.toFixed(1))}%`) : null;
+  const delay = !inline && latency != null && Number.isFinite(latency) && latency > 0 ? `${latency}ms` : null;
+  const daily = [success, delay].filter(Boolean).join(" · ");
+  if (!daily && !weekly) return null;
+  const text = [daily && `全网 24h ${daily}`, weekly && `周耗 ${weekly}`].filter(Boolean).join(" · ");
+  return (
+    <span
+      className={`tnum text-slate-500 dark:text-slate-400 ${inline
+        ? "hidden xl:inline whitespace-nowrap"
+        : "col-span-2 block text-right text-[10.5px] leading-4 md:text-left md:mt-0.5"} ${delay ? "font-mono" : ""}`}
+      title={inline ? "全网汇总非单站" : "该模型在全网各站汇总实测，不代表任何单站稳定性"}
+    >
+      {inline && "· "}{text}
+    </span>
+  );
 }
 
 function useDebouncedText(val: string, delayMs: number): string {
@@ -74,6 +97,7 @@ export function ModelSelectorBar({
   stationCountForActive,
   medianMonthlyCny: _medianMonthlyCny,
   totalModelsCount,
+  modelTraffic,
   onSelectModel,
 }: Props) {
   const [familyTab, setFamilyTab] = useState("all");
@@ -313,6 +337,7 @@ export function ModelSelectorBar({
                 · 官网 {fmtMoney(resolvedModelMeta.officialInCny)}/{fmtMoney(resolvedModelMeta.officialOutCny)}
               </span>
             )}
+            <ModelTrafficSummary traffic={modelTraffic} inline />
           </div>
 
           {/* Prominent Always-Visible Direct Model Search Combobox across all 15,545 models */}

@@ -88,6 +88,7 @@ const BOT_BLOCKED_PUBLIC_PREFIXES = [
   "/api/v1/community",
   "/api/v1/quality",
   "/api/v1/governance/rate-audit-log",
+  "/api/v1/governance/pipeline-status",
 ];
 
 function matchesAnyPrefix(path: string, prefixes: readonly string[]): boolean {

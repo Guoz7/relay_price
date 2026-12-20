@@ -80,6 +80,9 @@ POSTLOGIN_FACTS_FILE = DATA_DIR / "ops" / "postlogin-l1-l2-facts.json"
 SIGNUP_BONUS_FACTS_FILE = DATA_DIR / "ops" / "signup-bonus-facts.json"
 OVERALL_STABILITY_FACTS_FILE = DATA_DIR / "ops" / "overall-stability-facts.json"
 PUBLIC_TELEMETRY_FACTS_FILE = DATA_DIR / "ops" / "public-telemetry-facts.json"
+MODEL_TRAFFIC_FACTS_FILE = DATA_DIR / "ops" / "model-traffic-facts.json"
+PIPELINE_MANIFEST_FILE = DATA_DIR / "ops" / "pipeline-manifest.json"
+EXTERNAL_MONITORS_FACTS_FILE = DATA_DIR / "ops" / "external-monitors-facts.json"
 RAW_DIR = DATA_DIR / "raw"
 SNAP_DIR = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
 
@@ -281,6 +284,86 @@ def _extract_pay_tokens(raw: Any, out: list[str], depth: int = 0, *, preserve_ex
 def _postlogin_topup_info(pl_facts: dict | None) -> dict:
     ti = pl_facts.get("topup_info") if isinstance(pl_facts, dict) else None
     return ti if isinstance(ti, dict) else {}
+
+
+def _fold_mirror_postlogin(
+    stations: set[str], postlogin: dict[str, Any], state: dict[str, Any], names: dict[str, str]
+) -> int:
+    """Prefer explicit aliases, else match a unique same-root brand or successful pricing hash."""
+    by_root: dict[str, list[str]] = {}
+    for domain in stations:
+        by_root.setdefault(PSL.registrable_root(domain), []).append(domain)
+
+    def brand(value: Any) -> str:
+        # Catalog display names already fall back to domain for generic software names.
+        return re.sub(r"\s+", "", str(value or "")).casefold()
+
+    def price_hash(info: dict) -> str | None:
+        return info.get("pricing_sha256") if info.get("last_pricing_http") == 200 else None
+
+    folded = 0
+    for mirror, source in sorted(postlogin.items()):
+        if mirror in stations or not isinstance(source, dict):
+            continue
+        if not (source.get("l2_models") or source.get("selectable_groups") or _postlogin_topup_info(source).get("min_topup")):
+            continue
+        info = state.get(mirror) if isinstance(state.get(mirror), dict) else {}
+        primary = str(info.get("mirror_of") or "").strip().lower()
+        if not primary:
+            candidates = by_root.get(PSL.registrable_root(mirror))
+            if not candidates or not re.fullmatch(r"[a-z0-9.-]+", mirror):
+                continue
+            labels = {brand(info.get(k)) for k in ("last_site_name", "site_name")}
+            try:
+                with gzip.open(RAW_DIR / f"{mirror}.json.gz", "rt", encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                if isinstance(raw, dict) and isinstance(raw.get("status"), dict):
+                    labels.add(brand(raw["status"].get("system_name")))
+            except (OSError, ValueError, EOFError):
+                pass
+            labels.discard("")
+            digest = price_hash(info)
+            hits = [d for d in candidates if (
+                (names.get(d) != d and brand(names.get(d)) in labels)
+                or (digest and isinstance(state.get(d), dict) and price_hash(state[d]) == digest)
+            )]
+            if len(hits) != 1:
+                continue
+            primary = hits[0]
+        if not primary or primary not in stations:
+            continue
+        existing = postlogin.get(primary)
+        target = dict(existing) if isinstance(existing, dict) else {}
+        changed = False
+        src_models = source.get("l2_models")
+        if (
+            not target.get("l2_models")
+            and source.get("l2_state") == "ok"
+            and isinstance(src_models, dict)
+            and type(src_models.get("count")) is int
+            and src_models["count"] > 0
+        ):
+            target["l2_models"] = src_models
+            target["l2_state"] = "ok"
+            # Preserve the L2 sample's own timestamp, not the primary's L1 timestamp.
+            target["_l2_observed_at"] = source.get("observed_at")
+            changed = True
+        groups = source.get("selectable_groups")
+        l1_ok = source.get("l1_state") in (None, "ok")
+        if l1_ok and not target.get("selectable_groups") and isinstance(groups, list) and groups:
+            target["selectable_groups"] = groups
+            changed = True
+        ti = _postlogin_topup_info(target)
+        mt = _valid_min_topup(_postlogin_topup_info(source).get("min_topup"))
+        if l1_ok and mt is not None and _valid_min_topup(ti.get("min_topup")) is None and not target.get("_mirror_min_topup"):
+            target["_mirror_min_topup"] = mt
+            # Count this mirror only if no primary source supplies the checkout minimum.
+            target["_mirror_topup_only"] = not changed
+        if changed or target.get("_mirror_min_topup"):
+            postlogin[primary] = target
+        if changed:
+            folded += 1
+    return folded
 
 
 def build_pay_methods(
@@ -1298,6 +1381,10 @@ def main() -> None:
     postlogin_map = load_json_dict(POSTLOGIN_FACTS_FILE, "stations")
     signup_bonus_map = load_json_dict(SIGNUP_BONUS_FACTS_FILE, "stations")
     overall_stability_map = load_json_dict(OVERALL_STABILITY_FACTS_FILE, "stations")
+    monitors_doc = load_json_dict(EXTERNAL_MONITORS_FACTS_FILE)
+    external_monitors_map = monitors_doc.get("monitors") or monitors_doc.get("stations") or monitors_doc.get("byDomain")
+    if not isinstance(external_monitors_map, dict) or monitors_doc.get("scope") not in (None, "station_external"):
+        external_monitors_map = {}
     shots_manifest_raw = load_json_dict(DATA_DIR / "shots" / "manifest.json", "stations")
     shots_map: dict[str, dict[str, Any]] = {
         str(k).strip().lower(): v
@@ -1320,7 +1407,9 @@ def main() -> None:
                 dom = str(row[0]).lower()
                 flags = int(row[6] or 0)
                 station_meta[dom] = {
+                    "name": str(row[1] or dom),
                     "has_free": bool(flags & 2),
+                    "status": row[5],
                     "topup_price": row[17],
                     "ds_in": row[32] if len(row) > 32 else None,
                     "fetched_at": row[35] if len(row) > 35 else None,
@@ -1520,6 +1609,10 @@ def main() -> None:
     feature_flag_hits: dict[str, int] = {flag: 0 for flag in CT.FEATURE_FLAG_ORDER}
 
     all_doms = set(station_meta.keys()) | set(raw_fetched_at.keys())
+    station_state = load_json_dict(DATA_DIR / "stations-state.json")
+    stats["l2_mirror_folded"] = _fold_mirror_postlogin(
+        all_doms, postlogin_map, station_state, {d: sm["name"] for d, sm in station_meta.items()}
+    )
     for dom in sorted(all_doms):
         sm = station_meta.get(dom) or {}
         enr = enrichment_map.get(dom) or {}
@@ -1570,7 +1663,13 @@ def main() -> None:
         min_topup, adopted_topup_fact = resolve_min_topup(
             dom, raw_min_topup, enr, st_slim, topup_note, notice_text, rtf_dict, pl_facts
         )
-        if _valid_min_topup(ti.get("min_topup")) is not None:
+        if min_topup is None:
+            min_topup = _valid_min_topup(pl_facts.get("_mirror_min_topup"))
+            if min_topup is not None:
+                stats["l1_min_topup_adopted"] += 1
+                if pl_facts.get("_mirror_topup_only"):
+                    stats["l2_mirror_folded"] += 1
+        elif _valid_min_topup(ti.get("min_topup")) is not None:
             stats["l1_min_topup_adopted"] += 1
         if adopted_topup_fact:
             stats["topup_facts_adopted"] += 1
@@ -1693,6 +1792,22 @@ def main() -> None:
             sp_checked = _norm_utc_iso(sp.get("checkedAt"))
             if any(x is not None for x in (sp_up_val, sp_status, sp_engine)):
                 status_page_meta = [sp_up_val, sp_status, sp_engine, sp_checked]
+        if status_page_meta is None and sm.get("status") == "active":
+            ext = external_monitors_map.get(dom)
+            if isinstance(ext, dict) and ext.get("scope") in (None, "station_external"):
+                # A monitor's unspecified uptime window is not an uptime24h measurement.
+                uptime = ext.get("uptime24h")
+                uptime = round(float(uptime), 2) if type(uptime) in (int, float) and 0 <= uptime <= 100 else None
+                status = str(ext.get("status") or "").strip().lower()[:24] or None
+                if status not in {"up", "down", "online", "offline", "operational", "degraded", "maintenance", "partial"}:
+                    status = None
+                if status is None and type(ext.get("online")) is bool:
+                    status = "up" if ext["online"] else "down"
+                checked_at = _norm_utc_iso(ext.get("checkedAt") or ext.get("observed_at"))
+                if checked_at and not re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?", checked_at):
+                    checked_at = None
+                if uptime is not None or status is not None:
+                    status_page_meta = [uptime, status, "external_monitor", checked_at]
 
         infra_rec = infra_profile_map.get(dom)
         infra_summary = None
@@ -1770,7 +1885,7 @@ def main() -> None:
                 protocols = [
                     s for s in endpoints[:8] if isinstance(s, str) and not SECRET_RE.search(s)
                 ] if isinstance(endpoints, list) else []
-                observed = pl_facts.get("observed_at")
+                observed = pl_facts.get("_l2_observed_at", pl_facts.get("observed_at"))
                 probed_at = observed[:24] if isinstance(observed, str) and not SECRET_RE.search(observed) else None
                 key_verified_models = [count, protocols, probed_at]
                 stats["l2_models_attached"] += 1
@@ -1821,6 +1936,12 @@ def main() -> None:
         not telemetry_path.is_file() or len(load_json_dict(telemetry_path, "byDomain")) < len(telemetry_domains)
     ):
         shutil.copyfile(PUBLIC_TELEMETRY_FACTS_FILE, telemetry_path)
+    for source, filename in (
+        (MODEL_TRAFFIC_FACTS_FILE, "model-traffic.json"),
+        (PIPELINE_MANIFEST_FILE, "pipeline-manifest.json"),
+    ):
+        if source.is_file():
+            shutil.copyfile(source, SNAP_DIR / filename)
     st_text = json.dumps(
         {
             "schema": 3,

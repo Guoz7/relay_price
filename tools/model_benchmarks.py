@@ -14,10 +14,12 @@ and never invent or extrapolate undisclosed rankings.
 
 Usage:
   python tools/model_benchmarks.py       # fetch & update data/model-benchmarks.json
+  python tools/model_benchmarks.py --force-overwrite  # skip non-regression guard
 """
 
 from __future__ import annotations
 
+import copy
 import csv
 import io
 import json
@@ -1034,6 +1036,247 @@ def build_benchmark_doc(
     }
 
 
+_GUARD_SOURCES: tuple[str, ...] = (
+    "aa_open_weights",
+    "aa_scored",
+    "vals_scored",
+    "or_perf",
+    "swebench_verified",
+    "aider_polyglot",
+)
+_OR_PERF_FIELDS: tuple[str, ...] = ("p50_latency_ms", "p50_throughput_tps", "p50_requests")
+
+
+def _safe_int_count(counts: dict[str, Any] | None, key: str) -> int:
+    if not isinstance(counts, dict):
+        return 0
+    value = counts.get(key)
+    if value is None or isinstance(value, bool):
+        return 0
+    if isinstance(value, (int, float)):
+        return int(value)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _is_degraded_count(source: str, prev_count: int, new_count: int) -> bool:
+    """Return True when `new_count` is an abnormal cliff regression from `prev_count`."""
+    if source == "aa_open_weights":
+        return prev_count >= 10 and new_count < max(10, int(prev_count * 0.5))
+    if source == "aa_scored":
+        return prev_count >= 20 and new_count < int(prev_count * 0.5)
+    if source == "vals_scored":
+        return prev_count >= 10 and new_count < int(prev_count * 0.5)
+    if source == "or_perf":
+        return prev_count >= 50 and new_count < int(prev_count * 0.5)
+    if source in ("swebench_verified", "aider_polyglot"):
+        return prev_count >= 10 and new_count < int(prev_count * 0.5)
+    if source == "total_models":
+        return prev_count >= 100 and new_count < int(prev_count * 0.7)
+    return False
+
+
+def _degrade_threshold(source: str, prev_count: int) -> int:
+    if source == "aa_open_weights":
+        return max(10, int(prev_count * 0.5))
+    if source == "total_models":
+        return int(prev_count * 0.7)
+    return int(prev_count * 0.5)
+
+
+def _is_healthy_prev_doc(doc: Any) -> bool:
+    if not isinstance(doc, dict):
+        return False
+    counts = doc.get("counts")
+    if not isinstance(counts, dict) or not counts:
+        return False
+    for key in ("total_models", *_GUARD_SOURCES):
+        value = counts.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return True
+    return False
+
+
+def _copy_prev_model_field(
+    prev_models: dict[str, Any],
+    new_models: dict[str, Any],
+    field: str,
+) -> None:
+    """Restore exactly one per-model field from `prev_models`, removing it where absent upstream."""
+    for key in set(prev_models) | set(new_models):
+        prev_ent = prev_models.get(key)
+        new_ent = new_models.get(key)
+        prev_val = prev_ent.get(field) if isinstance(prev_ent, dict) else None
+        if prev_val is not None:
+            if not isinstance(new_ent, dict):
+                new_ent = {}
+                new_models[key] = new_ent
+            new_ent[field] = copy.deepcopy(prev_val)
+        elif isinstance(new_ent, dict):
+            new_ent.pop(field, None)
+
+
+def _restore_leaderboard(
+    prev_leaderboards: dict[str, Any],
+    new_leaderboards: dict[str, Any],
+    key: str,
+) -> None:
+    if isinstance(prev_leaderboards, dict) and key in prev_leaderboards:
+        new_leaderboards[key] = copy.deepcopy(prev_leaderboards[key])
+
+
+def guard_against_regression(
+    new_doc: dict,
+    prev_doc: dict | None,
+) -> tuple[dict, list[str]]:
+    """Prevent transient fetch/parser failures from overwriting healthy benchmark data.
+
+    Returns `(final_doc, warnings)` without mutating either input document.
+    When a single source regresses, only that source's model fields, leaderboard
+    slices and counts are restored from `prev_doc`; other freshly refreshed sources
+    are preserved. A `total_models` cliff rolls back the entire document. Any
+    regression is recorded in top-level `degraded_sources` and reported on stderr.
+    """
+    warnings: list[str] = []
+    doc: dict[str, Any] = copy.deepcopy(new_doc) if isinstance(new_doc, dict) else {}
+    if not _is_healthy_prev_doc(prev_doc):
+        doc.pop("degraded_sources", None)
+        return doc, warnings
+
+    prev: dict[str, Any] = prev_doc  # type: ignore[assignment]
+    prev_counts = prev.get("counts") if isinstance(prev.get("counts"), dict) else {}
+    new_counts = doc.get("counts") if isinstance(doc.get("counts"), dict) else {}
+    doc["counts"] = new_counts
+
+    prev_total = _safe_int_count(prev_counts, "total_models")
+    new_total = _safe_int_count(new_counts, "total_models")
+    if _is_degraded_count("total_models", prev_total, new_total):
+        msg = (
+            f"non-regression guard: total_models dropped {prev_total} -> {new_total} "
+            f"(threshold {_degrade_threshold('total_models', prev_total)}); "
+            "rolling back entire document to previous healthy snapshot"
+        )
+        warnings.append(msg)
+        print(f"warn: {msg}", file=sys.stderr)
+        # Entire document is rolled back untouched; the warning log records the event.
+        return copy.deepcopy(prev), warnings
+
+    degraded: list[str] = []
+    for source in _GUARD_SOURCES:
+        prev_count = _safe_int_count(prev_counts, source)
+        new_count = _safe_int_count(new_counts, source)
+        if not _is_degraded_count(source, prev_count, new_count):
+            continue
+        degraded.append(source)
+        msg = (
+            f"non-regression guard: {source} dropped {prev_count} -> {new_count} "
+            f"(threshold {_degrade_threshold(source, prev_count)}); "
+            "restoring previous healthy slice"
+        )
+        warnings.append(msg)
+        print(f"warn: {msg}", file=sys.stderr)
+
+    if not degraded:
+        doc.pop("degraded_sources", None)
+        return doc, warnings
+
+    prev_models = prev.get("models") if isinstance(prev.get("models"), dict) else {}
+    new_models = doc.get("models")
+    if not isinstance(new_models, dict):
+        new_models = {}
+        doc["models"] = new_models
+    prev_lbs = prev.get("leaderboards") if isinstance(prev.get("leaderboards"), dict) else {}
+    new_lbs = doc.get("leaderboards")
+    if not isinstance(new_lbs, dict):
+        new_lbs = {}
+        doc["leaderboards"] = new_lbs
+
+    if "aa_scored" in degraded:
+        _copy_prev_model_field(prev_models, new_models, "aa")
+        _restore_leaderboard(prev_lbs, new_lbs, "aa_top")
+        _restore_leaderboard(prev_lbs, new_lbs, "aa_open_top")
+        new_counts["aa_scored"] = _safe_int_count(prev_counts, "aa_scored")
+        if "aa_open_weights" in prev_counts:
+            new_counts["aa_open_weights"] = _safe_int_count(prev_counts, "aa_open_weights")
+
+    if "aa_open_weights" in degraded:
+        if "aa_scored" not in degraded:
+            prev_open_keys: set[str] = set()
+            for key, prev_ent in prev_models.items():
+                if not isinstance(prev_ent, dict):
+                    continue
+                prev_aa = prev_ent.get("aa")
+                if isinstance(prev_aa, dict) and prev_aa.get("open_weights"):
+                    prev_open_keys.add(key)
+            for key in prev_open_keys:
+                prev_aa = prev_models[key].get("aa")
+                new_ent = new_models.get(key)
+                if not isinstance(new_ent, dict):
+                    new_ent = {}
+                    new_models[key] = new_ent
+                new_aa = new_ent.get("aa")
+                if isinstance(new_aa, dict) and new_aa.get("intelligence_index") is not None:
+                    # Keep freshly refreshed AA scores; only restore the lost open-weights flag.
+                    new_aa["open_weights"] = True
+                elif isinstance(prev_aa, dict):
+                    new_ent["aa"] = copy.deepcopy(prev_aa)
+                elif isinstance(new_aa, dict):
+                    new_aa["open_weights"] = True
+            for key, new_ent in new_models.items():
+                if key in prev_open_keys or not isinstance(new_ent, dict):
+                    continue
+                new_aa = new_ent.get("aa")
+                if isinstance(new_aa, dict):
+                    new_aa.pop("open_weights", None)
+        _restore_leaderboard(prev_lbs, new_lbs, "aa_open_top")
+        new_counts["aa_open_weights"] = _safe_int_count(prev_counts, "aa_open_weights")
+
+    if "vals_scored" in degraded:
+        _copy_prev_model_field(prev_models, new_models, "vals")
+        new_counts["vals_scored"] = _safe_int_count(prev_counts, "vals_scored")
+
+    if "or_perf" in degraded:
+        for key in set(prev_models) | set(new_models):
+            prev_ent = prev_models.get(key)
+            prev_or = prev_ent.get("openrouter") if isinstance(prev_ent, dict) else None
+            prev_perf = {
+                field: prev_or[field]
+                for field in _OR_PERF_FIELDS
+                if isinstance(prev_or, dict) and field in prev_or
+            }
+            new_ent = new_models.get(key)
+            new_or = new_ent.get("openrouter") if isinstance(new_ent, dict) else None
+            if isinstance(new_or, dict):
+                for field in _OR_PERF_FIELDS:
+                    new_or.pop(field, None)
+            if prev_perf:
+                if not isinstance(new_ent, dict):
+                    new_ent = {}
+                    new_models[key] = new_ent
+                if not isinstance(new_or, dict):
+                    new_or = {}
+                    new_ent["openrouter"] = new_or
+                for field, value in prev_perf.items():
+                    new_or[field] = copy.deepcopy(value)
+        _restore_leaderboard(prev_lbs, new_lbs, "or_speed_top")
+        new_counts["or_perf"] = _safe_int_count(prev_counts, "or_perf")
+
+    if "swebench_verified" in degraded:
+        _copy_prev_model_field(prev_models, new_models, "swebench_verified")
+        _restore_leaderboard(prev_lbs, new_lbs, "swebench_top")
+        new_counts["swebench_verified"] = _safe_int_count(prev_counts, "swebench_verified")
+
+    if "aider_polyglot" in degraded:
+        _copy_prev_model_field(prev_models, new_models, "aider")
+        _restore_leaderboard(prev_lbs, new_lbs, "aider_top")
+        new_counts["aider_polyglot"] = _safe_int_count(prev_counts, "aider_polyglot")
+
+    doc["degraded_sources"] = degraded
+    return doc, warnings
+
+
 def _fetch_latest_livebench() -> tuple[str | None, dict[str, Any] | None, str]:
     files = json.loads(_fetch_text(LIVEBENCH_CONTENTS_URL))
     names = sorted(x["name"] for x in files if isinstance(x, dict) and isinstance(x.get("name"), str))
@@ -1053,7 +1296,28 @@ def _fetch_latest_livebench() -> tuple[str | None, dict[str, Any] | None, str]:
     return csv_txt, cats, ver
 
 
-def main() -> None:
+def _load_prev_doc() -> dict[str, Any] | None:
+    if not OUT.exists():
+        return None
+    try:
+        doc = json.loads(OUT.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = list(sys.argv[1:] if argv is None else argv)
+    force_overwrite = False
+    for arg in args:
+        if arg == "--force-overwrite":
+            force_overwrite = True
+        elif arg in ("-h", "--help"):
+            print("usage: python tools/model_benchmarks.py [--force-overwrite]")
+            return
+        else:
+            print(f"warn: ignoring unknown argument: {arg}", file=sys.stderr)
+
     or_data = None
     aa_rows: list[dict[str, Any]] = []
     lb_rows: list[dict[str, Any]] = []
@@ -1095,9 +1359,21 @@ def main() -> None:
         sys.exit("error: all benchmark sources failed; keeping previous data/model-benchmarks.json")
 
     doc = build_benchmark_doc(or_data, aa_rows, lb_rows, swe_data, aider_rows)
+    if force_overwrite:
+        doc.pop("degraded_sources", None)
+        print("warn: --force-overwrite set; skipping non-regression guard", file=sys.stderr)
+    else:
+        doc, _guard_warnings = guard_against_regression(doc, _load_prev_doc())
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(json.dumps({"counts": doc["counts"], "out": str(OUT), "size_kb": round(OUT.stat().st_size / 1024, 1)}, ensure_ascii=False))
+    summary: dict[str, Any] = {
+        "counts": doc["counts"],
+        "out": str(OUT),
+        "size_kb": round(OUT.stat().st_size / 1024, 1),
+    }
+    if doc.get("degraded_sources"):
+        summary["degraded_sources"] = doc["degraded_sources"]
+    print(json.dumps(summary, ensure_ascii=False))
 
 
 if __name__ == "__main__":

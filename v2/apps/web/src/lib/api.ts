@@ -3,7 +3,9 @@ import type {
   MarketResponse,
   MarketRow,
   ModelGroupOffer,
+  ModelTrafficMetrics,
   PartnerTier,
+  PipelineManifest,
   PriceShieldMeta,
   PriceZone,
   PriceZoneMeta,
@@ -166,7 +168,7 @@ export interface RowTruth {
 export type MarketRowTruthed = MarketRow & RowTruth & { curation?: RowTruth; truth?: RowTruth };
 
 export type MarketResponseTruthed = Omit<MarketResponse, "rows" | "model"> & {
-  model: MarketResponse["model"] & { officialMonthlyCny?: number | null };
+  model: MarketResponse["model"] & { officialMonthlyCny?: number | null; traffic?: ModelTrafficMetrics | null };
   rows: MarketRowTruthed[];
 };
 
@@ -686,6 +688,7 @@ export interface ModelsCatalogRow {
   cheapest_monthly_cny: number | null;
   cheapest_domain: string | null;
   recommended_domain: string | null;
+  traffic?: ModelTrafficMetrics | null;
 }
 
 export interface ModelsCatalogResponse {
@@ -698,7 +701,7 @@ export interface ModelsCatalogResponse {
 export function fetchModelsCatalog(opts: {
   family?: string;
   q?: string;
-  sort?: "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
+  sort?: "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc" | "heat";
   maxMonthly?: string;
   minStations?: string;
   page?: number;
@@ -1144,6 +1147,7 @@ export interface LeaderboardRow {
   medianMs: number | null;
   stabilityScore: number;
   trafficRank: number | null;
+  weekTokens?: number | null;
   topupPrice: number | null;
   offPct: number | null;
   modelCount: number;
@@ -1992,6 +1996,10 @@ export interface AdminCreateGovernanceLogPayload {
 
 export function fetchPublicGovernance() {
   return fetchJson<PublicGovernanceResponse>(`${API_BASE}/governance/public`);
+}
+
+export function fetchGovernancePipelineStatus(): Promise<{ ok: true; manifest: PipelineManifest | null }> {
+  return fetchJson<{ ok: true; manifest: PipelineManifest | null }>(`${API_BASE}/governance/pipeline-status`);
 }
 
 export function adminListPartners(adminSecret: string) {

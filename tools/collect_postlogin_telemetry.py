@@ -26,7 +26,7 @@ SUB = ("/api/v1/auth/me", "/api/v1/channel-monitors", "/api/v1/channel-monitor-v
        "/api/v1/model-plaza", "/api/v1/channels/available", "/api/v1/usage/stats")
 NEW = ("/api/uptime/status", "/api/user/self")
 SECRET_RE = SECRET = re.compile(
-    r"(?i)sk-[a-z0-9]|bearer\s+|eyJ[\w-]+\.[\w-]+\.[\w-]+|@|"
+    r"(?i)(?<![a-z0-9])sk-[a-z0-9]|bearer\s+|eyJ[\w-]+\.[\w-]+\.[\w-]+|@|"
     r'\b(?:cookies?(?:_json)?|authorization|(?:(?:access|refresh|auth)[_-]?)?token|session(?:_id)?|'
     r'api[_-]?key|password|accountSecret)"?\s*[:=]|'
     r"[a-z0-9_-]{48,}")

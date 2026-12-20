@@ -19,6 +19,7 @@ import {
 import { fmtSecZh, formatRelativeTime } from "@relay/shared";
 import { useAppStore } from "../lib/store";
 import { ApiError, fetchSiteDetail, fetchSiteTelemetry, type SiteTelemetryResponse } from "../lib/api";
+import { fmtTokenShort } from "./StationZeroOpenDossier";
 
 export interface SiteCommunityTelemetryCardProps {
   domainParam: string;
@@ -29,26 +30,26 @@ function l0StatusBadge(status: string): { label: string; className: string; dotC
   switch (status) {
     case "healthy":
       return {
-        label: "L0 探活正常",
+        label: "站点巡检正常",
         className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
         dotClass: "bg-emerald-500",
       };
     case "degraded":
       return {
-        label: "L0 波动降级",
+        label: "站点有波动",
         className: "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
         dotClass: "bg-amber-500",
       };
     case "flagged":
     case "down":
       return {
-        label: "L0 异常预警",
+        label: "站点异常预警",
         className: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
         dotClass: "bg-rose-500",
       };
     default:
       return {
-        label: "L0 待巡检",
+        label: "站点待巡检",
         className: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
         dotClass: "bg-slate-400",
       };
@@ -136,13 +137,19 @@ export interface Evidence {
   } | null;
 }
 
-function fmtTokenShort(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n) || n <= 0) return "—";
-  if (n >= 1_000_000_000_000) return `${(n / 1_000_000_000_000).toFixed(2)}T`;
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(Math.round(n));
+const verdictLabels: Record<string, string> = {
+  authentic: "验真通过", verified_live: "实时可调用", pass: "通过", suspect: "存疑",
+  downgraded: "疑似降智", fake: "疑似套壳", fail: "未通过", failed: "未通过",
+};
+
+// Older snapshots include internal labels even in public summaries and alerts.
+function publicText(text: string): string {
+  return text.replace(/\bL0\s*探针/g, "站点巡检").replace(/\bL0\b/g, "站点巡检")
+    .replace(/\bL1\b/g, "站方自报").replace(/\bL2\b\+?/g, "外部实测")
+    .replace(/\bL3\b\+?/g, "密钥实测").replace(/\bL4\b\+?/g, "深度核验")
+    .replace(/\bTTFT\b/gi, "首字耗时").replace(/\bTPS\b/gi, "吐字速度")
+    .replace(/\bDAU\b/g, "日活跃用户").replace(/\bMAU\b/g, "月活跃用户")
+    .replace(/\bschema\b/gi, "数据格式").replace(/周吞吐/g, "周耗");
 }
 
 function computeAvg(vals: Array<number | null | undefined>): number | null {
@@ -171,6 +178,15 @@ export function SiteLoginStabilityBanner({
   const tele = data?.publicTelemetry ?? null;
   const channels = l1?.channels ?? [];
   const perfModels = tele?.perfByModel ?? [];
+  const weekly = fmtTokenShort(tele?.weekTokens);
+  const daily = fmtTokenShort(tele?.dailyAvgTokens);
+  const usage = [weekly && `周耗 ${weekly}`, daily && `日均 ${daily}`].filter(Boolean).join(" · ");
+  const summary = [
+    daily ? `日均 ${daily} Token` : weekly && `周耗 ${weekly} Token`,
+    tele?.perf24hSr != null && tele.perf24hSr > 0 && `24h 成功率 ${fmtPct(tele.perf24hSr)}`,
+    tele?.perf24hReqs != null && tele.perf24hReqs > 0 && `${tele.perf24hReqs} 次请求`,
+    !daily && l1?.concurrency != null && l1.concurrency > 0 && `并发 ${l1.concurrency}`,
+  ].filter(Boolean).join(" · ");
 
   const avg24 = data?.summary?.avgAvail24h ?? computeAvg(channels.map((c) => c.availability_24h));
   const avg7d = data?.summary?.avgAvail7d ?? computeAvg(channels.map((c) => c.availability_7d));
@@ -246,15 +262,15 @@ export function SiteLoginStabilityBanner({
             >
               <KeyRound className="h-3 w-3 shrink-0" />
               <span>
-                L3 Key实测 {passedSpotCount + passedKeyVerifCount}/{totalKeyTests}
-                {bestIq != null ? ` · IQ ${bestIq}` : ""}
-                {bestAuth != null ? ` · 真伪 ${bestAuth}` : ""}
+                密钥实测 {passedSpotCount + passedKeyVerifCount}/{totalKeyTests}
+                {bestIq != null && bestIq > 0 ? ` · 推理 ${bestIq}` : ""}
+                {bestAuth != null && bestAuth > 0 ? ` · 真伪 ${bestAuth}` : ""}
               </span>
             </button>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               <KeyRound className="h-2.5 w-2.5" />
-              L3 Key指纹待测
+              密钥指纹待测
             </span>
           )}
           {extVerifs.length > 0 && (
@@ -266,12 +282,12 @@ export function SiteLoginStabilityBanner({
               }}
               className="inline-flex items-center gap-1 rounded-md border border-indigo-200/80 bg-indigo-50/75 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
             >
-              L2 外源拨测 {extVerifs.length} 源
+              外部实测 {extVerifs.length} 条
             </button>
           )}
 
           {/* Post-login L1 Channels Stability Pill */}
-          {(channels.length > 0 || l1) && (
+          {(channels.length > 0 || (l1?.logged_in_groups.length ?? 0) > 0) && (
             <button
               type="button"
               onClick={() => {
@@ -281,16 +297,16 @@ export function SiteLoginStabilityBanner({
               className="inline-flex items-center gap-1 rounded-md border border-blue-200/80 bg-blue-50/75 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
             >
               <span>
-                {channels.length > 0 ? `通道 ${channels.length} 路` : `已登分组 ${l1?.logged_in_groups.length ?? 0}`}
-                {avg24 != null ? ` · 24h ${fmtPct(avg24)}` : ""}
-                {avg7d != null ? ` · 7d ${fmtPct(avg7d)}` : ""}
-                {medianChanLat != null ? ` · ${medianChanLat}ms` : ""}
+                {channels.length > 0 ? `站方自报通道 ${channels.length} 路` : `可见分组 ${l1?.logged_in_groups.length}`}
+                {avg24 != null && avg24 > 0 ? ` · 24h ${fmtPct(avg24)}` : ""}
+                {avg7d != null && avg7d > 0 ? ` · 7天 ${fmtPct(avg7d)}` : ""}
+                {medianChanLat != null && medianChanLat > 0 ? ` · ${medianChanLat}ms` : ""}
               </span>
             </button>
           )}
 
           {/* Token Throughput & 24h Request Success Pill */}
-          {(tele?.dailyAvgTokens != null || tele?.perf24hSr != null || l1?.concurrency != null) && (
+          {summary && (
             <button
               type="button"
               onClick={() => {
@@ -299,13 +315,7 @@ export function SiteLoginStabilityBanner({
               }}
               className="inline-flex items-center gap-1 rounded-md border border-teal-200/80 bg-teal-50/75 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100/80 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300"
             >
-              <span>
-                {tele?.dailyAvgTokens != null ? `日均 ${fmtTokenShort(tele.dailyAvgTokens)} Token` : ""}
-                {tele?.dailyAvgTokens != null && tele?.perf24hSr != null ? " · " : ""}
-                {tele?.perf24hSr != null ? `24h成功率 ${fmtPct(tele.perf24hSr)}` : ""}
-                {tele?.perf24hReqs != null ? ` (${tele.perf24hReqs}次)` : ""}
-                {!tele?.dailyAvgTokens && l1?.concurrency != null ? `并发 ${l1.concurrency}` : ""}
-              </span>
+              <span>{summary}</span>
             </button>
           )}
           {procurement.length > 0 && (
@@ -317,7 +327,7 @@ export function SiteLoginStabilityBanner({
               }}
               className="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-amber-50/75 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100/80 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
             >
-              <span>L4 实扣 {procurement.length} 条</span>
+              <span>实扣核验 {procurement.length} 条</span>
             </button>
           )}
         </div>
@@ -365,15 +375,15 @@ export function SiteLoginStabilityBanner({
             <>
               {/* Filter Sub-Tabs */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
-                <div className="inline-flex rounded-full border border-slate-200/80 bg-slate-50 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-950">
+                <div className="inline-flex max-w-full flex-wrap rounded-full border border-slate-200/80 bg-slate-50 p-0.5 text-[11px] tnum dark:border-slate-700 dark:bg-slate-950">
                   {(
                     [
-                      ["all", "全部分层"],
-                      ["spots", `L2/L3 实测 (${totalKeyTests + extVerifs.length})`],
-                      ["channels", `L1 通道 (${channels.length})`],
-                      ["tokens", `Token 稳态 (${perfModels.length})`],
+                      ["all", "全部", 0],
+                      ["spots", "实测记录", totalKeyTests + extVerifs.length],
+                      ["channels", "站内通道", channels.length],
+                      ["tokens", "模型用量", perfModels.length],
                     ] as const
-                  ).map(([id, lbl]) => (
+                  ).map(([id, lbl, count]) => (
                     <button
                       key={id}
                       type="button"
@@ -384,14 +394,16 @@ export function SiteLoginStabilityBanner({
                           : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                       }`}
                     >
-                      {lbl}
+                      {lbl}{count > 0 && ` (${count})`}
                     </button>
                   ))}
                 </div>
                 {l1 && (
                   <span className="text-[11px] text-slate-400 tnum">
-                    L1观测 {formatRelativeTime(l1.observed_at)} · 并发 {l1.concurrency ?? "—"} · 可见分组 {l1.logged_in_groups.length} 个
-                    {l1.usd_to_cny_rate != null ? ` · 站内折算 ¥${l1.usd_to_cny_rate}` : ""}
+                    站内观测 {formatRelativeTime(l1.observed_at)}
+                    {l1.concurrency != null && l1.concurrency > 0 && ` · 并发 ${l1.concurrency}`}
+                    {l1.logged_in_groups.length > 0 && ` · 可见分组 ${l1.logged_in_groups.length} 个`}
+                    {l1.usd_to_cny_rate != null && l1.usd_to_cny_rate > 0 && ` · 站内折算 ¥${l1.usd_to_cny_rate}`}
                   </span>
                 )}
               </div>
@@ -401,10 +413,10 @@ export function SiteLoginStabilityBanner({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
-                      🔑 Key 智商 / 真伪指纹与推理测试记录
+                      🔑 模型验真与推理测试记录
                     </h3>
                     <span className="text-[10.5px] text-slate-400">
-                      覆盖协议指纹、Thinking 签名、Tool Call 与动态逻辑题实测
+                      包含协议指纹、推理签名、工具调用与动态逻辑题实测
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 tnum">
@@ -421,7 +433,7 @@ export function SiteLoginStabilityBanner({
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="font-mono font-bold text-slate-900 dark:text-white truncate">
-                              {s.model_slug || "全站采样"} · {s.group_name || "default"}
+                              {s.model_slug || "全站采样"} · {s.group_name || "默认分组"}
                             </span>
                             <span
                               className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
@@ -434,11 +446,11 @@ export function SiteLoginStabilityBanner({
                             </span>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
-                            {s.iq_score != null && <b>IQ {s.iq_score}</b>}
-                            {s.authenticity_score != null && <b>真实性 {s.authenticity_score}</b>}
-                            {s.ttft_ms != null && <span>首字 {s.ttft_ms}ms</span>}
-                            {s.reasoning_tokens != null && <span>推理 {s.reasoning_tokens} tok</span>}
-                            <span className="text-slate-400">{s.source_kind} · {s.observed_at ? formatRelativeTime(s.observed_at) : ""}</span>
+                            {s.iq_score != null && s.iq_score > 0 && <b>推理得分 {s.iq_score}</b>}
+                            {s.authenticity_score != null && s.authenticity_score > 0 && <b>真实性 {s.authenticity_score}</b>}
+                            {s.ttft_ms != null && s.ttft_ms > 0 && <span className="font-mono">首字 {s.ttft_ms}ms</span>}
+                            {s.reasoning_tokens != null && s.reasoning_tokens > 0 && <span>推理 {s.reasoning_tokens} Token</span>}
+                            <span className="text-slate-400">{[publicText(s.source_kind || ""), formatRelativeTime(s.observed_at)].filter(Boolean).join(" · ")}</span>
                           </div>
                         </div>
                       );
@@ -459,25 +471,25 @@ export function SiteLoginStabilityBanner({
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="font-mono font-bold text-slate-900 dark:text-white truncate">
-                              {v.modelSlug || "站级"} · {v.sourceName}
+                              {v.modelSlug || "站级"} · {publicText(v.sourceName || "")}
                             </span>
                             <span
                               className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                 isBad ? "bg-rose-600 text-white" : isPass ? "bg-emerald-600 text-white" : "bg-slate-600 text-white"
                               }`}
                             >
-                              {v.verdict} ({v.tier})
+                              {verdictLabels[v.verdict?.toLowerCase()] ?? "待核实"} · {isKeyTestVerif(v) ? "密钥实测" : "外部实测"}
                             </span>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
-                            {v.iqPassed != null && v.iqTotal != null && <b>IQ {v.iqPassed}/{v.iqTotal}</b>}
-                            {v.cacheHitRate != null && <span>缓存命中 {Math.round(v.cacheHitRate * 100)}%</span>}
-                            {v.ttftMs != null && <span>首字 {Math.round(v.ttftMs)}ms</span>}
-                            {v.tps != null && <span>{Math.round(v.tps)} tok/s</span>}
-                            {v.uptime24h != null && <span>24h {Math.round(v.uptime24h)}%</span>}
+                            {v.iqPassed != null && v.iqTotal != null && v.iqTotal > 0 && <b>推理通过 {v.iqPassed}/{v.iqTotal}</b>}
+                            {v.cacheHitRate != null && v.cacheHitRate > 0 && <span>缓存命中 {Math.round(v.cacheHitRate * 100)}%</span>}
+                            {v.ttftMs != null && v.ttftMs > 0 && <span className="font-mono">首字 {Math.round(v.ttftMs)}ms</span>}
+                            {v.tps != null && v.tps > 0 && <span>吐字 {v.tps} Token/秒</span>}
+                            {v.uptime24h != null && v.uptime24h > 0 && <span>24h {fmtPct(v.uptime24h)}</span>}
                             <span className="text-slate-400">{formatRelativeTime(v.verifiedAt)}</span>
                           </div>
-                          {v.summary && <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-500">{v.summary}</p>}
+                          {v.summary && <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-500">{publicText(v.summary)}</p>}
                         </div>
                       );
                     })}
@@ -490,7 +502,7 @@ export function SiteLoginStabilityBanner({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
-                      📡 L1 站内通道稳定性明细 (仅公开脱敏统计)
+                      📡 站方自报通道稳定性明细（已脱敏）
                     </h3>
                     {l1.logged_in_groups.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1">
@@ -514,7 +526,7 @@ export function SiteLoginStabilityBanner({
                             <th className="px-2.5 py-1.5 text-left">频道 / 主模型</th>
                             <th className="px-2 py-1.5">24h 可用率</th>
                             <th className="px-2 py-1.5">7天可用率</th>
-                            <th className="px-2 py-1.5">主模型 / Ping (ms)</th>
+                            <th className="px-2 py-1.5">主模型 / 网络延迟 (ms)</th>
                             <th className="px-2 py-1.5">心跳脉冲</th>
                           </tr>
                         </thead>
@@ -538,22 +550,22 @@ export function SiteLoginStabilityBanner({
                     </div>
                   ) : (
                     <div className="rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
-                      已采集 L1 登录后并发（{l1.concurrency ?? "—"}）与可见分组（{l1.logged_in_groups.length} 个），当前暂无公开逐路通道延时表。
+                      暂无各通道的公开延迟数据。
                     </div>
                   )}
                 </div>
               )}
 
               {/* 3. Public Telemetry Token Throughput & Per-Model Stability */}
-              {(activeTab === "all" || activeTab === "tokens") && perfModels.length > 0 && (
+              {(activeTab === "all" || activeTab === "tokens") && (perfModels.length > 0 || usage) && (
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
-                      🪙 24h 模型级 Token 稳定性与承载吞吐
+                      🪙 站内公开用量与近 24 小时模型稳定性
                     </h3>
-                    {tele?.weekTokens != null && (
-                      <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tnum">
-                        周吞吐 {fmtTokenShort(tele.weekTokens)} · 日均 {fmtTokenShort(tele.dailyAvgTokens)} Token
+                    {usage && (
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tnum">
+                        {usage} Token
                       </span>
                     )}
                   </div>
@@ -568,9 +580,11 @@ export function SiteLoginStabilityBanner({
                             {m.model}
                           </div>
                           <div className="text-[10px] text-slate-500">
-                            {m.ttftSec != null ? `首字 ${m.ttftSec}s` : ""}
-                            {m.tps != null ? ` · ${m.tps} t/s` : ""}
-                            {m.reqs != null ? ` · ${m.reqs}次` : ""}
+                            {[
+                              m.ttftSec != null && m.ttftSec > 0 && `首字 ${m.ttftSec}s`,
+                              m.tps != null && m.tps > 0 && `吐字 ${m.tps} Token/秒`,
+                              m.reqs != null && m.reqs > 0 && `${m.reqs}次`,
+                            ].filter(Boolean).join(" · ")}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -599,12 +613,12 @@ export function SiteLoginStabilityBanner({
               {(activeTab === "all" || activeTab === "channels") && procurement.length > 0 && (
                 <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
                   <h3 className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
-                    🧾 L4 采购实扣三单对账 ({procurement.length} 条 · 仅公开脱敏核账结论)
+                    🧾 采购实扣三单对账 ({procurement.length} 条 · 仅公开脱敏核账结论)
                   </h3>
                   {procurement.map((r, i) => (
                     <p key={i} className="break-words text-[11px] text-slate-500">
                       {r.model_slug} / {r.group_name || "组未知"} ·{" "}
-                      {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "L4 实扣闭环" : "核验中"}
+                      {r.tier === "L4" && r.samples_20plus_ok && r.receipt_tri_match_ok ? "实扣已核验" : "核验中"}
                       {" · "}20 次样本{r.samples_20plus_ok ? "达标" : "待核"} · 三单{r.receipt_tri_match_ok ? "一致" : "待核"}
                       {r.effective_cny_rate != null && ` · 实付折算率 ${r.effective_cny_rate}`} · {formatRelativeTime(r.updated_at)}
                     </p>
@@ -653,8 +667,8 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
     return (
       <section className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-          <Activity className="h-3.5 w-3.5 animate-pulse text-blue-500" />
-          <span>正在加载近 24 小时社区实测遥测…</span>
+          <Activity className="h-3.5 w-3.5 animate-pulse text-blue-500 motion-reduce:animate-none" />
+          <span>正在加载近 24 小时社区实测数据…</span>
         </div>
       </section>
     );
@@ -670,7 +684,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1.5">
             <Activity className="h-3.5 w-3.5 text-slate-400" />
-            社区实测遥测暂时无法加载
+            社区实测数据暂时无法加载
           </span>
           <button
             type="button"
@@ -696,12 +710,12 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
   if (data.sampleCount === 0 && !alert.active && !alert.pendingReview && !emptyExpanded) {
     return (
       <section
-        aria-label="社区实测遥测"
+        aria-label="社区实测"
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Activity className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-          <span className="font-bold text-slate-900 dark:text-white">社区实测遥测</span>
+          <span className="font-bold text-slate-900 dark:text-white">社区实测</span>
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${badge.className}`}
           >
@@ -709,7 +723,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
             {badge.label}
           </span>
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            近 {data.windowHours}h 暂缺用户 BYOK 回传（使用上方「测 Key」可贡献首条脱敏样本）
+            近 {data.windowHours} 小时暂无用户自带密钥的实测记录，可通过「测 Key」分享脱敏样本。
           </span>
         </div>
         <button
@@ -726,7 +740,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
 
   return (
     <section
-      aria-label="社区实测遥测"
+      aria-label="社区实测"
       className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
     >
       {/* Card Header */}
@@ -738,7 +752,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
-                社区实测遥测
+                社区实测
               </h2>
               <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 近 {data.windowHours}h
@@ -756,10 +770,10 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 tnum">
+        {data.trustedUsers > 0 && <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 tnum">
           <Users className="h-3.5 w-3.5 text-slate-400" />
           <span>{data.trustedUsers} 位可信开发者</span>
-        </div>
+        </div>}
       </div>
 
       {/* Active Community Outage Alert Banner */}
@@ -772,7 +786,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
           <div className="min-w-0 text-xs">
             <div className="font-extrabold">社区实测异常预警</div>
             <p className="mt-0.5 leading-relaxed text-rose-800/95 dark:text-rose-200/90">
-              {alert.reason ||
+              {publicText(alert.reason || "") ||
                 `近 2 小时 ${alert.distinctTrustedFailUsers} 位可信开发者持续报错（异常权重 ${alert.weightedFailScore}），建议切至备用渠道或先小额测 Key。`}
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-rose-700/90 dark:text-rose-300/85 tnum">
@@ -792,18 +806,18 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
         >
           <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="min-w-0 text-xs">
-            <div className="font-bold">监测到用户报错，L0 探针复检中</div>
+            <div className="font-bold">监测到用户报错，正在复检站点</div>
             <p className="mt-0.5 text-[11.5px] leading-relaxed text-amber-800/90 dark:text-amber-200/85">
-              {alert.reason ||
-                `已收到 ${alert.distinctTrustedFailUsers} 位可信开发者报错，正在等待 30 分钟防误杀观察期与 L0 交叉复核，暂未公开标红。`}
+              {publicText(alert.reason || "") ||
+                `已收到 ${alert.distinctTrustedFailUsers} 位可信开发者报错，正在进行 30 分钟观察和站点复核，暂未判定为故障。`}
             </p>
           </div>
         </div>
       )}
 
       {/* High-Density 5-Metric Grid */}
-      <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-5 tnum">
-        <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
+      <div className="mt-3.5 grid grid-cols-2 gap-2.5 empty:hidden sm:grid-cols-5 tnum">
+        {data.sampleCount > 0 && <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
           <div className="flex items-center gap-1 text-[11px] text-slate-500">
             <Cpu className="h-3 w-3 text-slate-400" />
             <span>实测样本</span>
@@ -812,10 +826,10 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
             {data.sampleCount}
             <span className="ml-0.5 text-xs font-semibold text-slate-500">条</span>
           </div>
-          <div className="text-[10.5px] text-slate-400">{data.trustedUsers} 人贡献</div>
-        </div>
+          {data.trustedUsers > 0 && <div className="text-[10.5px] text-slate-400">{data.trustedUsers} 人贡献</div>}
+        </div>}
 
-        <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
+        {data.passRatePct != null && data.passRatePct > 0 && <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
           <div className="flex items-center gap-1 text-[11px] text-slate-500">
             <ShieldCheck className="h-3 w-3 text-slate-400" />
             <span>实测通过率</span>
@@ -826,38 +840,32 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
           <div className="text-[10.5px] text-slate-400">
             {data.sampleCount > 0 ? "加权去重统计" : "等待样本"}
           </div>
-        </div>
+        </div>}
 
-        <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
+        {data.medianTtftMs != null && data.medianTtftMs > 0 && <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
           <div className="flex items-center gap-1 text-[11px] text-slate-500">
             <Gauge className="h-3 w-3 text-slate-400" />
-            <span>中位 TTFT</span>
+            <span>首字耗时中位数</span>
           </div>
-          <div className="mt-1 text-base font-extrabold text-slate-900 dark:text-white">
-            {data.medianTtftMs != null ? (
-              <>
-                {Math.round(data.medianTtftMs)}
-                <span className="ml-0.5 text-[11px] font-semibold text-slate-500">ms</span>
-              </>
-            ) : (
-              "—"
-            )}
+          <div className="mt-1 font-mono text-base font-extrabold text-slate-900 dark:text-white">
+            {Math.round(data.medianTtftMs)}
+            <span className="ml-0.5 text-[11px] font-semibold text-slate-500">ms</span>
           </div>
           <div className="text-[10.5px] text-slate-400">{ttftSub ? `约 ${ttftSub}` : "首字响应中位"}</div>
-        </div>
+        </div>}
 
-        <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
+        {data.toolPassRatePct != null && data.toolPassRatePct > 0 && <div className="rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/45">
           <div className="flex items-center gap-1 text-[11px] text-slate-500">
             <Wrench className="h-3 w-3 text-slate-400" />
-            <span>Tool Call 通过</span>
+            <span>工具调用通过率</span>
           </div>
           <div className={`mt-1 text-base font-extrabold ${rateToneClass(data.toolPassRatePct)}`}>
             {fmtPct(data.toolPassRatePct)}
           </div>
           <div className="text-[10.5px] text-slate-400">函数调用核验</div>
-        </div>
+        </div>}
 
-        <div className="col-span-2 rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 sm:col-span-1 dark:border-slate-800 dark:bg-slate-950/45">
+        {data.cacheHitRatePct != null && data.cacheHitRatePct > 0 && <div className="col-span-2 rounded-xl border border-slate-100 bg-slate-50/75 px-3 py-2.5 sm:col-span-1 dark:border-slate-800 dark:bg-slate-950/45">
           <div className="flex items-center gap-1 text-[11px] text-slate-500">
             <DatabaseZap className="h-3 w-3 text-slate-400" />
             <span>缓存命中率</span>
@@ -865,8 +873,8 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
           <div className={`mt-1 text-base font-extrabold ${rateToneClass(data.cacheHitRatePct)}`}>
             {fmtPct(data.cacheHitRatePct)}
           </div>
-          <div className="text-[10.5px] text-slate-400">Prompt Cache</div>
-        </div>
+          <div className="text-[10.5px] text-slate-400">提示词缓存</div>
+        </div>}
       </div>
 
       {data.sampleCount === 0 && !alert.active && !alert.pendingReview && (
@@ -879,7 +887,7 @@ function CommunityTelemetry({ domainParam }: SiteCommunityTelemetryCardProps) {
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span>{data.antiPoisoningPolicy || "7天+实名权重 · L0交叉复核 · 30分钟防误杀延迟"}</span>
+          <span>{publicText(data.antiPoisoningPolicy || "7天+实名权重 · 站点巡检交叉复核 · 30分钟观察期")}</span>
         </span>
         <span className="text-[10.5px] text-slate-400">去敏回传 · 物理拒绝 Key/Token 字段</span>
       </div>

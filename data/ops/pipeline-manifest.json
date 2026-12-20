@@ -1,0 +1,98 @@
+{
+  "schema": "pipeline_manifest_v1",
+  "generatedAt": "2026-12-20T17:32:01Z",
+  "overallStatus": "healthy",
+  "stages": [
+    {
+      "name": "gate",
+      "status": "ok",
+      "durationSec": 4.797,
+      "note": "guards=5/5"
+    }
+  ],
+  "datasets": [
+    {
+      "key": "priced_stations",
+      "label": "活跃比价站点",
+      "count": 8787,
+      "updatedAt": "2026-12-20T08:20:22Z",
+      "status": "ok"
+    },
+    {
+      "key": "signup_bonus",
+      "label": "注册赠金与签到",
+      "count": 1782,
+      "updatedAt": "2026-12-20T14:55:14Z",
+      "status": "ok"
+    },
+    {
+      "key": "public_telemetry",
+      "label": "站点与模型公开流量",
+      "count": 5618,
+      "updatedAt": "2026-12-20T14:55:14Z",
+      "status": "ok"
+    },
+    {
+      "key": "overall_stability",
+      "label": "全站整体稳定性",
+      "count": 9884,
+      "updatedAt": "2026-12-20T14:55:14Z",
+      "status": "ok"
+    },
+    {
+      "key": "postlogin_l1_l2",
+      "label": "登录态起充与实测目录",
+      "count": 7769,
+      "updatedAt": "2026-12-20T14:55:14Z",
+      "status": "ok"
+    },
+    {
+      "key": "verifications",
+      "label": "验真与流式实测",
+      "count": 1684,
+      "updatedAt": "2026-12-20T17:18:33+00:00",
+      "status": "ok"
+    },
+    {
+      "key": "status_pages",
+      "label": "独立公开状态页",
+      "count": 865,
+      "updatedAt": "2026-12-20T14:56:22Z",
+      "status": "ok"
+    },
+    {
+      "key": "model_traffic",
+      "label": "全网与中转模型热度",
+      "count": 15646,
+      "updatedAt": "2026-12-20T17:24:53Z",
+      "status": "ok"
+    }
+  ],
+  "guards": [
+    {
+      "name": "core_scale_non_regression",
+      "passed": true,
+      "detail": "all thresholds met: pricedStations=8787/7500; evidenceStationsTotal=9428/8000; minTopup=1713/900; signupBonus=1320/1000; overallStability=9316/8000; publicTelemetry=5618/5000; verifiedStations=1684/900; aaOpenWeights=47/10"
+    },
+    {
+      "name": "model_traffic_coverage",
+      "passed": true,
+      "detail": "totalModels=15646/150"
+    },
+    {
+      "name": "snapshot_size_redline",
+      "passed": true,
+      "detail": "files=120 max=evidence-stations.json:6864980B limit=16777216B"
+    },
+    {
+      "name": "secret_leak_scan",
+      "passed": true,
+      "detail": "scanned=9 files=9 hits=0"
+    },
+    {
+      "name": "psl_domain_hygiene",
+      "passed": true,
+      "detail": "domains=37402 polluted=0 removed=0 changed=0"
+    }
+  ]
+}

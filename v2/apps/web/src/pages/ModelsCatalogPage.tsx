@@ -18,11 +18,12 @@ import {
 import { fmtMoney, fmtTenBudget } from "@relay/shared";
 import { ApiError, fetchModelsCatalog, isMaskedDomain, type ModelsCatalogRow } from "../lib/api";
 import { AuthGateWall } from "../components/AuthGateWall";
+import { ModelTrafficSummary } from "../components/ModelSelectorBar";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 import { useAppStore } from "../lib/store";
 import { usePageSeo } from "../lib/usePageSeo";
 
-type CatalogSort = "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
+type CatalogSort = "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc" | "heat";
 
 const FAMILY_CAPSULES: Array<{ id: string; label: string }> = [
   { id: "all", label: "全部" },
@@ -124,6 +125,7 @@ const CHANNEL_QUICK_ROUTES: ReadonlyArray<{
 
 const SORT_OPTIONS: Array<{ value: CatalogSort; label: string }> = [
   { value: "popular", label: "在售站最多" },
+  { value: "heat", label: "实测热度" },
   { value: "cheapest", label: "最低月费" },
   { value: "median_asc", label: "中位月费从低到高" },
   { value: "median_desc", label: "中位月费从高到低" },
@@ -174,6 +176,7 @@ export function ModelsCatalogPage() {
     const raw = initParams.get("sort");
     if (
       raw === "popular" ||
+      raw === "heat" ||
       raw === "cheapest" ||
       raw === "median_asc" ||
       raw === "median_desc" ||
@@ -374,12 +377,12 @@ export function ModelsCatalogPage() {
                 return (
                   <article key={`m-${r.slug}`} className="space-y-2.5 p-3.5">
                     {/* Top Row: Name + Family + Covered Stations */}
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Link
                             href={modelHref}
-                            className="break-words text-[14.5px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                            className="min-w-0 [overflow-wrap:anywhere] text-[14.5px] font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
                           >
                             {friendlyName}
                           </Link>
@@ -394,9 +397,9 @@ export function ModelsCatalogPage() {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-col items-end gap-1">
+                      <div className="flex max-w-[130px] flex-col items-end gap-1">
                         <span
-                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${fam.cls}`}
+                          className={`max-w-full truncate rounded-md px-2 py-0.5 text-[11px] font-semibold ${fam.cls}`}
                         >
                           {fam.label}
                         </span>
@@ -410,6 +413,7 @@ export function ModelsCatalogPage() {
                           {r.station_count.toLocaleString("zh-CN")} 家在售
                         </span>
                       </div>
+                      <ModelTrafficSummary traffic={r.traffic} />
                     </div>
 
                     {/* Price Comparison Strip */}
@@ -564,7 +568,7 @@ export function ModelsCatalogPage() {
                         </span>
                       </td>
 
-                      <td className="px-3 py-3.5 whitespace-nowrap tnum">
+                      <td className="px-3 py-2 whitespace-nowrap tnum">
                         <span
                           className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[13px] font-semibold ${
                             r.station_count >= 100
@@ -574,6 +578,7 @@ export function ModelsCatalogPage() {
                         >
                           {r.station_count.toLocaleString("zh-CN")} 家
                         </span>
+                        <ModelTrafficSummary traffic={r.traffic} />
                       </td>
 
                       <td className="hidden md:table-cell px-3 py-3.5 whitespace-nowrap tnum">

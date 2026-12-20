@@ -21,8 +21,10 @@ import html
 import json
 import re
 import sys
+import time
 import urllib.parse
 from collections import defaultdict
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -64,12 +66,49 @@ SOURCE_LABELS: dict[str, str] = {
     "apijiance": "绿光API检测",
     "welfare_hub": "公益站自动巡检",
     "helpaio": "HelpAIO 实测",
+    "ztest": "真测 ZTest 实测榜",
+    "llmtest": "LLMTest 置信监控",
     "manual": "人工复核",
 }
 
 
 _VALID_TLD_RE = re.compile(r"^(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$")
 _VALID_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_HTML_HEADERS = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+_SOURCE_ERRORS: ContextVar[list[str] | None] = ContextVar("source_errors", default=None)
+
+
+def _source_error(error: str) -> None:
+    errors = _SOURCE_ERRORS.get()
+    if errors is not None and error not in errors:
+        errors.append(error)
+
+
+def _check_response(response: tuple[int | None, bytes, str | None]) -> tuple[int | None, bytes, str | None]:
+    code, body, error = response
+    if code is not None and code != 200:
+        _source_error(f"HTTP {code}")
+    elif error or not body or code is None:
+        _source_error(error or "empty response")
+    return response
+
+
+def _get_external(url: str, ua: str, timeout: float, *, html_accept: bool = False) -> tuple[int | None, bytes, str | None]:
+    """Fetch an external monitor source and retain transport evidence for CLI reporting."""
+    if html_accept:
+        return _check_response(R._get(url, ua, timeout, _HTML_HEADERS))
+    return _check_response(R._get(url, ua, timeout))
+
+
+def _external_json(url: str, ua: str, timeout: float) -> Any:
+    code, body, _ = _get_external(url, ua, timeout)
+    if code != 200 or not body:
+        return None
+    try:
+        return json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        _source_error("invalid JSON")
+        return None
 
 
 def _is_valid_host(dom: str) -> bool:
@@ -539,7 +578,7 @@ def parse_hvoyai_tab_html(page_html: str, model_id: str, tab: str, probe_mode: s
 
 def fetch_hvoyai_attestations(ua: str, timeout: float = 10.0) -> list[dict[str, Any]]:
     """Read-only fetch of HvoyAI public leaderboard tabs (zero login, zero bypass)."""
-    code, body, _ = R._get("https://www.hvoyai.com/leaderboard/", ua, timeout)
+    code, body, _ = _get_external("https://www.hvoyai.com/leaderboard/", ua, timeout, html_accept=True)
     if code != 200 or not body:
         return []
     text = body.decode("utf-8", "replace")
@@ -562,14 +601,15 @@ def fetch_hvoyai_attestations(ua: str, timeout: float = 10.0) -> list[dict[str, 
     events: list[dict[str, Any]] = []
     with R.nowait_pool(8) as ex:
         futs = {
-            ex.submit(R._get, f"https://www.hvoyai.com/leaderboard/{urllib.parse.quote(tab)}/", ua, timeout): (tab, mid, mode)
+            ex.submit(R._get, f"https://www.hvoyai.com/leaderboard/{urllib.parse.quote(tab)}/", ua, timeout, _HTML_HEADERS): (tab, mid, mode)
             for tab, mid, mode in tabs
         }
         for fut in R.safe_completed(futs, 90.0):
             tab, mid, mode = futs[fut]
             try:
-                c, b, _ = fut.result()
-            except Exception:  # noqa: BLE001
+                c, b, _ = _check_response(fut.result())
+            except Exception as exc:  # noqa: BLE001
+                _source_error(type(exc).__name__)
                 continue
             if c == 200 and b:
                 events.extend(parse_hvoyai_tab_html(b.decode("utf-8", "replace"), mid, tab, mode, updated_at))
@@ -644,7 +684,7 @@ def parse_routerhubs_html(page_html: str, observed_at: str) -> list[dict[str, An
 
 
 def fetch_routerhubs_attestations(ua: str, timeout: float = 10.0) -> list[dict[str, Any]]:
-    code, body, _ = R._get("https://routerhubs.com/", ua, timeout)
+    code, body, _ = _get_external("https://routerhubs.com/", ua, timeout, html_accept=True)
     if code != 200 or not body:
         return []
     # Quantize timestamp to UTC date so repeated 6h syncs on unchanged state stay idempotent in events.jsonl
@@ -705,6 +745,9 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
         av6 = _fin_num(r.get("availability6h"))
         pk7 = _fin_num(r.get("peakAvailability7d"))
         ttft = _fin_num(r.get("latestTtftMs"))
+        # TTFT is not a full request latency; keep it separate when the board
+        # supplies no dedicated latency field.
+        latency = _fin_num(r.get("latestLatencyMs")) or _fin_num(r.get("latencyMs")) or _fin_num(r.get("latency_ms"))
         pk_ttft = _fin_num(r.get("peakAvgTtftMs"))
         tps = _fin_num(r.get("latestTps"))
         clean24 = _fin_num(r.get("cleanRate24h"))
@@ -733,6 +776,12 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
         elif raw_v == "fluctuating":
             verdict = "verified_live" if (av24 is not None and av24 >= 85.0 and fraud == 0) else "suspect"
             v_desc = "24h 可用率观测中（偶发波动）"
+        elif raw_v == "extra_context":
+            verdict = "verified_live" if av24 is not None and 85.0 <= av24 <= 100.0 else "suspect"
+            v_desc = "额外上下文提示（非真实性背书）"
+        elif raw_v in ("review", "signature_anomaly", "token_mismatch"):
+            verdict = "suspect"
+            v_desc = f"待复核（{raw_v}）"
         else:
             continue
         model = str(r.get("canonicalModel") or r.get("modelName") or "")
@@ -750,6 +799,8 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
             bits.append(f"真缓存命中 {cache_rate:.0%}")
         ts_raw = str(la.get("createdAt") or "").strip() or day_ts
         metrics_out: dict[str, Any] = {
+            "arena_verdict": raw_v or None,
+            "latency_ms": int(round(latency)) if latency and latency > 0 else None,
             "uptime_24h": round(av24, 2) if av24 is not None else None,
             "uptime_6h": round(av6, 2) if av6 is not None else None,
             "peak_uptime_7d": round(pk7, 2) if pk7 is not None else None,
@@ -785,14 +836,7 @@ def parse_aiapipk_board(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]
 
 def fetch_aiapipk_attestations(ua: str, timeout: float = 10.0) -> list[dict[str, Any]]:
     """Read-only fetch of AIAPIPK public arena verification JSON (zero login, zero bypass)."""
-    code, body, _ = R._get("https://aiapipk.com/api/arena/board", ua, timeout)
-    if code != 200 or not body:
-        return []
-    try:
-        doc = json.loads(body.decode("utf-8", "replace"))
-    except ValueError:
-        return []
-    return parse_aiapipk_board(doc)
+    return parse_aiapipk_board(_external_json("https://aiapipk.com/api/arena/board", ua, timeout))
 
 
 def parse_tokenscanai_stats(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
@@ -865,14 +909,12 @@ def parse_tokenscanai_stats(doc: Any, fallback_ts: str = "") -> list[dict[str, A
 
 def fetch_tokenscanai_attestations(ua: str, timeout: float = 12.0) -> list[dict[str, Any]]:
     """Read-only fetch of TokenAPI Scan public automated detection ledger."""
-    code, body, _ = R._get("https://tokenscanai.com/api/ranking/stats", ua, timeout)
-    if code != 200 or not body:
-        return []
-    try:
-        doc = json.loads(body.decode("utf-8", "replace"))
-    except ValueError:
-        return []
-    return parse_tokenscanai_stats(doc)
+    return parse_tokenscanai_stats(_external_json("https://tokenscanai.com/api/ranking/stats", ua, timeout))
+
+
+def _pulse_status(raw: Any) -> int | None:
+    code = raw.get("status") if isinstance(raw, dict) else raw
+    return int(code) if str(code) in ("0", "1", "2") else None
 
 
 def parse_relaypulse_status(doc: Any, fallback_ts: str = "") -> list[dict[str, Any]]:
@@ -883,31 +925,48 @@ def parse_relaypulse_status(doc: Any, fallback_ts: str = "") -> list[dict[str, A
     if not isinstance(groups, list):
         return []
     day_ts = fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
-    by_dom_best: dict[str, dict[str, Any]] = {}
+    by_pair: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     for g in groups:
         if not isinstance(g, dict):
             continue
         dom = norm_domain(str(g.get("probe_url") or g.get("provider_url") or ""))
-        if not dom or "." not in dom:
+        if not _is_valid_host(dom):
             continue
         layers = g.get("layers") if isinstance(g.get("layers"), list) else []
+        group = str(g.get("channel_name") or g.get("channel") or g.get("group") or g.get("service") or "").strip()
+        group_status = _pulse_status(g.get("current_status"))
         for lay in layers:
             if not isinstance(lay, dict):
                 continue
-            tl = lay.get("timeline") if isinstance(lay.get("timeline"), list) else []
-            valid_avails = [float(b["availability"]) for b in tl if isinstance(b, dict) and isinstance(b.get("availability"), (int, float)) and float(b["availability"]) >= 0]
-            valid_lats = [float(b["latency"]) for b in tl if isinstance(b, dict) and isinstance(b.get("latency"), (int, float)) and float(b["latency"]) > 0]
-            cs = lay.get("current_status") if isinstance(lay.get("current_status"), dict) else {}
-            st_code = cs.get("status")
-            cur_lat = _fin_num(cs.get("latency"))
-            if not valid_avails and st_code in (None, -1):
+            model = str(lay.get("request_model") or lay.get("model") or "").strip()
+            if not model:
                 continue
-            avail_pct = round(sum(valid_avails) / len(valid_avails), 2) if valid_avails else (100.0 if st_code == 1 else (50.0 if st_code == 2 else 0.0))
+            tl = lay.get("timeline") if isinstance(lay.get("timeline"), list) else []
+            valid_avails, valid_lats = [], []
+            for bucket in tl:
+                if not isinstance(bucket, dict):
+                    continue
+                avail = _fin_num(bucket.get("availability"))
+                latency = _fin_num(bucket.get("latency"))
+                if avail is not None and 0 <= avail <= 100:
+                    valid_avails.append(avail)
+                if latency is not None and latency > 0:
+                    valid_lats.append(latency)
+            cs = lay.get("current_status")
+            st_code = _pulse_status(cs)
+            # A shared channel status cannot prove that each sibling model is up.
+            if st_code is None and len(layers) == 1 and group_status is not None:
+                cs, st_code = g.get("current_status"), group_status
+            cur_lat = _fin_num(cs.get("latency")) if isinstance(cs, dict) else None
+            if not valid_avails and st_code is None:
+                continue
+            avail_pct = round(sum(valid_avails) / len(valid_avails), 2) if valid_avails else None
             lat_ms = int(round(sum(valid_lats) / len(valid_lats))) if valid_lats else (int(round(cur_lat)) if cur_lat and cur_lat > 0 else None)
-            model = str(lay.get("request_model") or lay.get("model") or "")
             samples = len(valid_avails) or 1
-            if avail_pct >= 95.0:
+            if avail_pct is None:
+                verdict = "verified_live" if st_code == 1 else "suspect"
+            elif avail_pct >= 95.0:
                 verdict = "authentic" if samples >= 12 else "verified_live"
             elif avail_pct >= 75.0:
                 verdict = "verified_live"
@@ -918,21 +977,31 @@ def parse_relaypulse_status(doc: Any, fallback_ts: str = "") -> list[dict[str, A
             rec = {
                 "dom": dom,
                 "model": model,
-                "group": str(g.get("channel_name") or g.get("service") or ""),
+                "group": group,
+                "status": st_code,
+                "group_status": group_status,
+                "vendor": lay.get("model_vendor"),
                 "verdict": verdict,
                 "avail": avail_pct,
                 "lat": lat_ms,
                 "samples": samples,
                 "board": str(g.get("board") or "all"),
             }
-            prev = by_dom_best.get(dom)
-            if not prev or (samples, avail_pct) > (prev["samples"], prev["avail"]):
-                by_dom_best[dom] = rec
+            key = (dom, P.canonical_model(model), group)
+            prev = by_pair.get(key)
+            if not prev or (samples, avail_pct if avail_pct is not None else -1) > (
+                prev["samples"], prev["avail"] if prev["avail"] is not None else -1
+            ):
+                by_pair[key] = rec
 
     events: list[dict[str, Any]] = []
-    for rec in by_dom_best.values():
-        lat_txt = f"，均延迟 {rec['lat']}ms" if rec["lat"] else ""
-        summary = f"RelayPulse 真Token拨测（{rec['model'] or '主力模型'}）：24h 可用率 {rec['avail']:.1f}%（{rec['samples']} 时段{lat_txt}）"
+    for rec in by_pair.values():
+        if rec["avail"] is not None:
+            detail = f"24h 可用率 {rec['avail']:.1f}%（{rec['samples']} 时段）"
+        else:
+            detail = "当前状态：" + {1: "在线", 2: "降级", 0: "不可用"}[rec["status"]]
+        lat_txt = f"，延迟 {rec['lat']}ms" if rec["lat"] else ""
+        summary = f"RelayPulse 真Token拨测（{rec['model']}）：{detail}{lat_txt}"
         events.append(make_event(
             domain=rec["dom"],
             model=rec["model"],
@@ -944,6 +1013,9 @@ def parse_relaypulse_status(doc: Any, fallback_ts: str = "") -> list[dict[str, A
             tier=f"external_{rec['board']}",
             summary=summary,
             metrics={
+                "current_status": rec["status"],
+                "group_status": rec["group_status"],
+                "model_vendor": rec["vendor"],
                 "uptime_24h": rec["avail"],
                 "latency_ms": rec["lat"],
                 "samples": rec["samples"],
@@ -954,14 +1026,7 @@ def parse_relaypulse_status(doc: Any, fallback_ts: str = "") -> list[dict[str, A
 
 
 def fetch_relaypulse_attestations(ua: str, timeout: float = 18.0) -> list[dict[str, Any]]:
-    code, body, _ = R._get("https://relaypulse.top/api/status?board=all", ua, timeout)
-    if code != 200 or not body:
-        return []
-    try:
-        doc = json.loads(body.decode("utf-8", "replace"))
-    except ValueError:
-        return []
-    return parse_relaypulse_status(doc)
+    return parse_relaypulse_status(_external_json("https://relaypulse.top/api/status?board=all", ua, timeout))
 
 
 def parse_chunduai_rank_html(page_html: str, fallback_ts: str = "") -> list[dict[str, Any]]:
@@ -974,12 +1039,12 @@ def parse_chunduai_rank_html(page_html: str, fallback_ts: str = "") -> list[dict
         if not m_host:
             continue
         dom = norm_domain(m_host.group(2) or m_host.group(1))
-        if not dom or "." not in dom or dom in seen:
+        if not _is_valid_host(dom) or dom in seen:
             continue
-        seen.add(dom)
         tds = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
         if len(tds) < 5:
             continue
+        seen.add(dom)
         grade = tds[1] if len(tds) > 1 else ""
         score_m = re.search(r"(\d+(?:\.\d+)?)", tds[2] if len(tds) > 2 else "")
         score_v = float(score_m.group(1)) if score_m else None
@@ -1015,42 +1080,155 @@ def parse_chunduai_rank_html(page_html: str, fallback_ts: str = "") -> list[dict
     return events
 
 
+def _cell_text(raw: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", raw)).split())
+
+
+def _chunduai_detail(dom: str, page: str) -> dict[str, Any] | None:
+    # A directory link isn't an attestation. Require matching identity, dated
+    # reports and a measured pass rate before supplementing the top 100.
+    title = re.search(r"<h1\b[^>]*>(.*?)</h1>", page, re.S | re.I)
+    if not title or _cell_text(title[1]) != f"{dom} 中转站评测":
+        return None
+    text = _cell_text(page)
+    stats = re.search(r"综合可信度为\s*([A-F][+-]?)。\s*(\d+)\s*份检测报告的中位分是\s*([\d.]+)\s*分，\s*([\d.]+)%\s*的报告通过", text)
+    dates = re.search(r"检测报告\s*\d+\s*份\s*\d{4}-\d{2}-\d{2}\s*至\s*(\d{4}-\d{2}-\d{2})", text)
+    if not stats or not dates:
+        return None
+    grade, count, score, passed = stats.groups()
+    try:
+        samples, purity, rate = int(count), float(score), float(passed)
+        observed = datetime.fromisoformat(dates[1]).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    if not samples or not (0 <= purity <= 100 and 0 <= rate <= 100):
+        return None
+    verdict = "verified_live" if grade[0] in "AB" and rate >= 85 and "没有报告出现严重问题" in text else "suspect"
+    return make_event(
+        domain=dom, verdict=verdict, source_type="external_attestation", source_name="chunduai",
+        verified_at=observed.isoformat(), tier="external_purity",
+        summary=f"纯度AI 评级 {grade}（中位纯度 {purity}，{samples} 次检测，通过率 {rate}%）",
+        metrics={"grade": grade, "purity_score": purity, "samples": samples, "pass_rate": round(rate / 100, 4)},
+        proof_url=f"https://chunduai.com/relay/{dom}",
+    )
+
+
 def fetch_chunduai_attestations(ua: str, timeout: float = 15.0) -> list[dict[str, Any]]:
-    code, body, _ = R._get("https://chunduai.com/rank", ua, timeout)
+    deadline = time.monotonic() + timeout
+    code, body, _ = _get_external("https://chunduai.com/rank", ua, timeout, html_accept=True)
     if code != 200 or not body:
         return []
-    return parse_chunduai_rank_html(body.decode("utf-8", "replace"))
+    events = parse_chunduai_rank_html(body.decode("utf-8", "replace"))
+    if not events or deadline - time.monotonic() < 1:
+        return events
+    # Rotate at most four detail requests per six-hour sync; never crawl the
+    # whole sitemap or allow arbitrary origins from its links.
+    sc, sb, _ = _check_response(R._get("https://chunduai.com/sitemap.xml", ua, min(3, deadline - time.monotonic()),
+                                     {"Accept": "application/xml,text/xml,*/*;q=0.8"}))
+    if sc != 200 or not sb:
+        return events
+    known = {e["domain"] for e in events}
+    paths = re.findall(r"<loc>\s*https://chunduai\.com/relay/([a-z0-9.-]+)/?\s*</loc>", sb.decode("utf-8", "replace"))
+    pending = sorted({d for d in paths if _is_valid_host(d) and norm_domain(d) not in known})
+    if not pending:
+        return events
+    start = (int(time.time() // 21600) * 4) % len(pending)
+    for dom in (pending[start:] + pending[:start])[:4]:
+        remaining = deadline - time.monotonic()
+        if remaining < 1:
+            break
+        code, body, _ = _get_external(f"https://chunduai.com/relay/{dom}", ua, min(3, remaining), html_accept=True)
+        if code != 200 or not body:
+            break
+        event = _chunduai_detail(dom, body.decode("utf-8", "replace"))
+        if event:
+            events.append(event)
+    return events
+
+
+_AISUCE_RELAY = re.compile(r'''href\s*=\s*["'](?:https?://aisuce\.cc/|/|\./)?relay\.php\?id=(\d+)(?=["'&#])''', re.I)
+_AISUCE_HOST = re.compile(r'''<span\b[^>]*class=["'][^"']*\bhost\b[^"']*["'][^>]*>(.*?)</span>''', re.I | re.S)
+
+
+def _aisuce_ms(cell: str) -> int | None:
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(ms|秒|s)", cell, re.I)
+    if not m:
+        return None
+    return round(float(m[1]) * (1 if m[2].lower() == "ms" else 1000))
 
 
 def parse_aisuce_html(page_html: str, fallback_ts: str = "") -> list[dict[str, Any]]:
     """Parse Ai速测 (`aisuce.cc`) capability/performance/consistency/TTFT leaderboard."""
-    events: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    by_model: dict[tuple[str, str], dict[str, Any]] = {}
+    by_id: dict[str, str] = {}
     day_ts = fallback_ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
-    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page_html, re.S | re.I):
-        m_host = re.search(r'<span class="host"[^>]*>([^<]+)</span>', tr, re.I)
-        if not m_host:
+    headers: dict[str, int] = {}
+    spanning_station: tuple[int, str, int] | None = None
+    for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", page_html, re.S | re.I):
+        ths = re.findall(r"<th\b[^>]*>(.*?)</th>", tr, re.S | re.I)
+        if ths:
+            headers = {_cell_text(x): i for i, x in enumerate(ths)}
+            spanning_station = None
             continue
-        dom = norm_domain(m_host.group(1))
-        if not _is_valid_host(dom) or dom in seen:
+        if "market-price-cell" in tr or "中转站 / 模型" in headers:
             continue
-        seen.add(dom)
-        tds = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
-        if len(tds) < 8:
+        cols = re.findall(r"<td\b([^>]*)>(.*?)</td>", tr, re.S | re.I)
+        cells = [col for _, col in cols]
+        if spanning_station:
+            idx, original, left = spanning_station
+            spanning_station = None
+            if not _AISUCE_RELAY.search(tr):
+                cells.insert(idx, original)
+                if left > 1:
+                    spanning_station = (idx, original, left - 1)
+        tds = [_cell_text(x) for x in cells]
+        # The model column also uses class=host for the vendor. Only accept
+        # identity from the relay cell (or the legacy station column).
+        legacy_idx = 0 if cells and _AISUCE_HOST.search(cells[0]) else 1
+        station = next((i for i, x in enumerate(cells) if _AISUCE_RELAY.search(x)), headers.get("中转站", legacy_idx))
+        if station >= len(cells):
             continue
-        best_model = tds[8] if len(tds) > 8 else ""
-        if best_model in ("查看", "详情", ""):
-            # Aisuce redesigned rows where td[8] is an action button ("查看") have shifted columns / model slugs in host
-            if best_model in ("查看", "详情"):
+        relay = _AISUCE_RELAY.search(cells[station])
+        rid = relay[1] if relay else ""
+        host = _AISUCE_HOST.search(cells[station])
+        if not relay and not host and "中转站" not in headers:
+            continue
+        candidate = _cell_text(host[1]) if host else tds[station]
+        dom = norm_domain(candidate)
+        if not _is_valid_host(dom) or dom == "relay.php":
+            if host or "." in candidate or not rid or rid not in by_id:
                 continue
-        sc_m = re.search(r"(\d+(?:\.\d+)?)", tds[2])
-        sc_v = float(sc_m.group(1)) if sc_m else None
-        has_risk = "有风险" in tds[2] or "异常" in tds[2]
-        lat_m = re.search(r"(\d+(?:\.\d+)?)\s*秒", tds[6])
-        ttft_m = re.search(r"(\d+(?:\.\d+)?)\s*秒", tds[7])
-        lat_ms = int(round(float(lat_m.group(1)) * 1000)) if lat_m else None
-        ttft_ms = int(round(float(ttft_m.group(1)) * 1000)) if ttft_m else None
-        if sc_v is None:
+            dom = by_id[rid]
+        if rid:
+            by_id[rid] = dom
+            if len(cells) == len(cols):
+                span = re.search(r'''\browspan\s*=\s*["']?(\d{1,3})\b''', cols[station][0], re.I)
+                if span and int(span[1]) > 1:
+                    spanning_station = (station, cells[station], int(span[1]) - 1)
+
+        detail = "模型" in headers or "result.php?" in tr or station == 2 or (station == 0 and bool(rid))
+        model_idx = headers.get("模型", headers.get("最佳模型", 1 if detail else 8))
+        best_model = ""
+        if model_idx < len(cells) and model_idx != station:
+            tag = re.search(r'''<span\b[^>]*class=["']tag["'][^>]*>(.*?)</span>''', cells[model_idx], re.S | re.I)
+            best_model = _cell_text(tag[1] if tag else _AISUCE_HOST.sub("", cells[model_idx]))
+        if best_model in ("查看", "详情", "前往", "-"):
+            best_model = ""
+        score_idx = headers.get("综合分", 2 if detail and station == 0 else station + 1)
+        if score_idx >= len(cells):
+            continue
+        score_text = tds[score_idx]
+        sc_m = re.match(r"(?:综合(?:分)?\s*[:：]?\s*)?(\d{1,3}(?:\.\d+)?)(?![\d.])", score_text)
+        if not sc_m or float(sc_m[1]) > 100:
+            continue
+        sc_v = float(sc_m[1])
+        has_risk = "有风险" in score_text or "异常" in score_text
+        lat_idx = headers.get("平均延迟", score_idx + 4)
+        ttft_idx = headers.get("首字最快", score_idx + 5)
+        lat_ms = _aisuce_ms(tds[lat_idx]) if lat_idx < len(tds) else None
+        ttft_ms = _aisuce_ms(tds[ttft_idx]) if ttft_idx < len(tds) else None
+        key = (dom, P.canonical_model(best_model) if best_model else "")
+        if key in by_model and not detail:
             continue
         if sc_v < 50.0:
             verdict = "downgraded"
@@ -1059,7 +1237,7 @@ def parse_aisuce_html(page_html: str, fallback_ts: str = "") -> list[dict[str, A
         else:
             verdict = "verified_live"
         summary = f"Ai速测综合 {sc_v:.1f} 分（{'有风险提示，' if has_risk else ''}最快首字 {ttft_ms/1000:.2f}s，均延迟 {lat_ms/1000:.2f}s）" if ttft_ms and lat_ms else f"Ai速测综合 {sc_v:.1f} 分"
-        events.append(make_event(
+        by_model[key] = make_event(
             domain=dom,
             model=best_model,
             verdict=verdict,
@@ -1073,13 +1251,13 @@ def parse_aisuce_html(page_html: str, fallback_ts: str = "") -> list[dict[str, A
                 "ttft_ms": ttft_ms,
                 "latency_ms": lat_ms,
             },
-            proof_url="https://aisuce.cc/",
-        ))
-    return events
+            proof_url=f"https://aisuce.cc/relay.php?id={rid}" if rid else "https://aisuce.cc/",
+        )
+    return list(by_model.values())
 
 
 def fetch_aisuce_attestations(ua: str, timeout: float = 18.0) -> list[dict[str, Any]]:
-    code, body, _ = R._get("https://aisuce.cc/", ua, timeout)
+    code, body, _ = _get_external("https://aisuce.cc/", ua, timeout, html_accept=True)
     if code != 200 or not body:
         return []
     return parse_aisuce_html(body.decode("utf-8", "replace"))
@@ -1144,14 +1322,7 @@ def parse_apijiance_sites(doc: Any, fallback_ts: str = "") -> list[dict[str, Any
 
 
 def fetch_apijiance_attestations(ua: str, timeout: float = 12.0) -> list[dict[str, Any]]:
-    code, body, _ = R._get("https://apijiance.com/api/sites", ua, timeout)
-    if code != 200 or not body:
-        return []
-    try:
-        doc = json.loads(body.decode("utf-8", "replace"))
-    except ValueError:
-        return []
-    return parse_apijiance_sites(doc)
+    return parse_apijiance_sites(_external_json("https://apijiance.com/api/sites", ua, timeout))
 
 
 def fetch_welfare_hub_attestations(ua: str, timeout: float = 12.0) -> list[dict[str, Any]]:
@@ -1167,14 +1338,9 @@ def fetch_welfare_hub_attestations(ua: str, timeout: float = 12.0) -> list[dict[
          "https://github.com/panxunying/ai-coding-welfare"),
     ]
     for s_url, l_url, proof in repos:
-        c1, b1, _ = R._get(s_url, ua, timeout)
-        c2, b2, _ = R._get(l_url, ua, timeout)
-        if c1 != 200 or c2 != 200 or not b1 or not b2:
-            continue
-        try:
-            sd = json.loads(b1.decode("utf-8", "replace"))
-            ld = json.loads(b2.decode("utf-8", "replace"))
-        except ValueError:
+        sd = _external_json(s_url, ua, timeout)
+        ld = _external_json(l_url, ua, timeout)
+        if sd is None or ld is None:
             continue
         s_list = sd.get("sites") if isinstance(sd, dict) else (sd if isinstance(sd, list) else [])
         id_to_dom: dict[str, str] = {}
@@ -1360,27 +1526,40 @@ def cmd_sync_external(args: argparse.Namespace) -> None:
     cfg = R.load_config()
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
     evs: list[dict[str, Any]] = []
-    hv = fetch_hvoyai_attestations(ua, args.timeout)
-    rh = fetch_routerhubs_attestations(ua, args.timeout)
-    pk = fetch_aiapipk_attestations(ua, args.timeout)
-    ts = fetch_tokenscanai_attestations(ua, args.timeout)
-    rp = fetch_relaypulse_attestations(ua, max(15.0, args.timeout))
-    cd = fetch_chunduai_attestations(ua, max(15.0, args.timeout))
-    au = fetch_aisuce_attestations(ua, max(18.0, args.timeout))
-    aj = fetch_apijiance_attestations(ua, args.timeout)
-    wh = fetch_welfare_hub_attestations(ua, args.timeout)
-    for chunk in (hv, rh, pk, ts, rp, cd, au, aj, wh):
-        evs.extend(chunk)
+    specs = [
+        ("hvoyai", fetch_hvoyai_attestations, args.timeout),
+        ("routerhubs", fetch_routerhubs_attestations, args.timeout),
+        ("aiapipk", fetch_aiapipk_attestations, args.timeout),
+        ("tokenscanai", fetch_tokenscanai_attestations, args.timeout),
+        ("relaypulse", fetch_relaypulse_attestations, max(15.0, args.timeout)),
+        ("chunduai", fetch_chunduai_attestations, max(15.0, args.timeout)),
+        ("aisuce", fetch_aisuce_attestations, max(18.0, args.timeout)),
+        ("apijiance", fetch_apijiance_attestations, args.timeout),
+        ("welfare_hub", fetch_welfare_hub_attestations, args.timeout),
+    ]
+    reports: list[dict[str, Any]] = []
+    for source, fetcher, timeout in specs:
+        errors: list[str] = []
+        token = _SOURCE_ERRORS.set(errors)
+        events: list[dict[str, Any]] = []
+        try:
+            events = fetcher(ua, timeout)
+        except Exception as exc:  # noqa: BLE001
+            _source_error(f"{type(exc).__name__}: {exc}")
+        finally:
+            _SOURCE_ERRORS.reset(token)
+        if not events and not errors:
+            errors.append("no usable events")
+        reports.append({"source": source, "ok": not errors, "events": len(events),
+                        "domains": len({e["domain"] for e in events}), "error": "; ".join(errors) or None})
+        evs.extend(events)
     added = append_events(evs)
     all_evs = load_events()
     latest = reduce_ledger(all_evs)
     save_latest(latest)
     print(json.dumps({
-        "fetched": {
-            "hvoyai": len(hv), "routerhubs": len(rh), "aiapipk": len(pk),
-            "tokenscanai": len(ts), "relaypulse": len(rp), "chunduai": len(cd),
-            "aisuce": len(au), "apijiance": len(aj), "welfare_hub": len(wh),
-        },
+        "fetched": {row["source"]: row["events"] for row in reports},
+        "sources": reports,
         "added_new_events": added,
         "total_events": latest["total_events"],
         "verified_stations": latest["verified_stations"],

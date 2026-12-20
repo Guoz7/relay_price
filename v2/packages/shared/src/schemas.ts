@@ -54,6 +54,7 @@ export const MarketPublicTelemetrySchema = z.object({
   perf24hReqs: z.number().nullable().optional(),
   perf24hSr: z.number().nullable().optional(),
   weekTokens: z.number().nullable().optional(),
+  modelWeekTokens: z.number().nullable().optional(),
   totalUsers: z.number().int().positive().nullable().optional(),
   modelPerf24h: z
     .object({
@@ -66,6 +67,57 @@ export const MarketPublicTelemetrySchema = z.object({
     .optional(),
 });
 export type MarketPublicTelemetry = z.infer<typeof MarketPublicTelemetrySchema>;
+
+export const ModelTrafficMetricsSchema = z.object({
+  orWeeklyTokens: z.number().nullable().optional(),
+  orWeeklyReqs: z.number().nullable().optional(),
+  orSpendSharePct: z.number().nullable().optional(),
+  orTokenSharePct: z.number().nullable().optional(),
+  relayWeekTokens: z.number().nullable().optional(),
+  relayWeekSites: z.number().int().nonnegative().nullable().optional(),
+  relay24hSr: z.number().min(0).max(100).nullable().optional(),
+  relay24hReqs: z.number().int().nonnegative().nullable().optional(),
+  relay24hLatMs: z.number().int().nonnegative().nullable().optional(),
+  relay24hSites: z.number().int().nonnegative().nullable().optional(),
+  keyVerifiedStations: z.number().int().nonnegative().nullable().optional(),
+  verifStations: z.number().int().nonnegative().nullable().optional(),
+  verifPassRate: z.number().min(0).max(100).nullable().optional(),
+  verifMedianTtftMs: z.number().int().nonnegative().nullable().optional(),
+  verifMedianTps: z.number().nonnegative().nullable().optional(),
+  heatScore: z.number().min(0).max(100).nullable().optional(),
+});
+export type ModelTrafficMetrics = z.infer<typeof ModelTrafficMetricsSchema>;
+
+export const PipelineManifestSchema = z.object({
+  schema: z.string(),
+  generatedAt: z.string(),
+  overallStatus: z.enum(["healthy", "degraded", "failed"]),
+  stages: z.array(
+    z.object({
+      name: z.string(),
+      status: z.enum(["ok", "skipped", "failed"]),
+      durationSec: z.number().optional(),
+      note: z.string().optional(),
+    }),
+  ),
+  datasets: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      count: z.number().int().nonnegative(),
+      updatedAt: z.string().nullable().optional(),
+      status: z.enum(["ok", "warn", "stale", "missing"]),
+    }),
+  ),
+  guards: z.array(
+    z.object({
+      name: z.string(),
+      passed: z.boolean(),
+      detail: z.string().optional(),
+    }),
+  ),
+});
+export type PipelineManifest = z.infer<typeof PipelineManifestSchema>;
 
 export const StationSignupBonusSchema = z.object({
   observedUsd: z.number().positive().nullable(),

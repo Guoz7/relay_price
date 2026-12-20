@@ -10,6 +10,8 @@ import {
   type ChannelTagId,
   type EvidenceGrade,
   type ModelGroupOffer,
+  type ModelTrafficMetrics,
+  ModelTrafficMetricsSchema,
   type PartnerTier,
   type PriceZone,
   type SevenGatePassport,
@@ -291,6 +293,7 @@ let cachedStations: StationsSnapshot | null = null;
 let cachedModels: ModelsSnapshot | null = null;
 const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
 let cachedAssetsRef: Fetcher | null = null;
+let cachedModelTraffic: { loadedAt: number; bySlug: Record<string, ModelTrafficMetrics> } | null = null;
 
 function ensureAssetsContext(env: Env): Fetcher | null {
   if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return null;
@@ -300,6 +303,7 @@ function ensureAssetsContext(env: Env): Fetcher | null {
     cachedStations = null;
     cachedModels = null;
     cachedMarkets.clear();
+    cachedModelTraffic = null;
   }
   cachedAssetsRef = env.ASSETS;
   return env.ASSETS;
@@ -311,7 +315,31 @@ export function resetSnapshotCacheForTests(): void {
   cachedModels = null;
   cachedMarkets.clear();
   cachedAssetsRef = null;
+  cachedModelTraffic = null;
   resetCurationCacheForTests();
+}
+
+/** Load CI-persisted model traffic metrics with a short per-isolate cache. */
+export async function loadModelTrafficSnapshot(env: Env): Promise<Record<string, ModelTrafficMetrics>> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return {};
+  if (cachedModelTraffic && Date.now() - cachedModelTraffic.loadedAt < 60_000) return cachedModelTraffic.bySlug;
+  const parsed = await fetchInternalJson<{ bySlug?: Record<string, ModelTrafficMetrics> }>(env, "model-traffic.json");
+  const bySlug = parsed?.bySlug && typeof parsed.bySlug === "object" && !Array.isArray(parsed.bySlug)
+    ? parsed.bySlug : {};
+  if (cachedAssetsRef === assets) cachedModelTraffic = { loadedAt: Date.now(), bySlug };
+  return bySlug;
+}
+
+// Validate and whitelist only emitted rows, not the entire 15k+ slug catalog on each cold start.
+function publicModelTraffic(metrics: ModelTrafficMetrics | undefined): ModelTrafficMetrics | null {
+  if (!metrics) return null;
+  const row = ModelTrafficMetricsSchema.safeParse(metrics);
+  return row.success && Object.keys(row.data).length ? row.data : null;
+}
+
+export function resetSnapshotCaches(): void {
+  resetSnapshotCacheForTests();
 }
 
 export function isD1QuotaError(err: unknown): boolean {
@@ -319,7 +347,7 @@ export function isD1QuotaError(err: unknown): boolean {
   return /D1_ERROR|exceeded.*limit|row read limit|write limit|quota|7500|too many/i.test(msg);
 }
 
-async function fetchInternalJson<T>(env: Env, filename: string): Promise<T | null> {
+export async function fetchInternalJson<T>(env: Env, filename: string): Promise<T | null> {
   const assets = ensureAssetsContext(env);
   if (!assets) return null;
   try {
@@ -974,11 +1002,12 @@ export async function queryMarketFromSnapshot(
   ]);
   if (!stations || !mSnap) return null;
 
-  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain] = await Promise.all([
+  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
     loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
+    loadModelTrafficSnapshot(env),
   ]);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
@@ -1521,6 +1550,7 @@ export async function queryMarketFromSnapshot(
           (ptResolved.perf24hReqs != null ||
             ptResolved.perf24hSr != null ||
             ptResolved.weekTokens != null ||
+            ptResolved.modelWeekTokens != null ||
             ptResolved.totalUsers != null ||
             ptResolved.modelPerf24h != null)
             ? {
@@ -1528,6 +1558,7 @@ export async function queryMarketFromSnapshot(
                 perf24hReqs: ptResolved.perf24hReqs,
                 perf24hSr: ptResolved.perf24hSr,
                 weekTokens: ptResolved.weekTokens,
+                modelWeekTokens: ptResolved.modelWeekTokens,
                 totalUsers: ptResolved.totalUsers,
                 modelPerf24h: ptResolved.modelPerf24h,
               }
@@ -1634,7 +1665,7 @@ export async function queryMarketFromSnapshot(
 
   return {
     ok: true as const,
-    model: { ...activeFlagship, officialMonthlyCny },
+    model: { ...activeFlagship, officialMonthlyCny, traffic: publicModelTraffic(modelTraffic[activeFlagship.slug]) },
     flagships: core.flagships.map((f) => ({
       ...f,
       officialMonthlyCny: calcOfficialMonthlyCny(f.officialInCny, f.officialOutCny, f.officialCacheCny),
@@ -1924,11 +1955,12 @@ export async function queryLeaderboardFromSnapshot(
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, evidenceStations, lbPartnerMap] = await Promise.all([
+  const [core, stations, evidenceStations, lbPartnerMap, publicTelemetryByDomain] = await Promise.all([
     loadCoreSnapshot(env),
     loadStationsSnapshot(env),
     loadEvidenceStations(env),
     loadPartnerRegistry(env),
+    loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
   ]);
   if (!core || !stations) return null;
 
@@ -2163,6 +2195,7 @@ export async function queryLeaderboardFromSnapshot(
         channelTags,
         dossier,
         passport,
+        weekTokens: resolvePublicTelemetryForModel(publicTelemetryByDomain[r.domainLower], "")?.weekTokens ?? null,
       };
     }),
   );
@@ -2205,7 +2238,11 @@ export async function queryModelsFromSnapshot(
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, mSnap] = await Promise.all([loadCoreSnapshot(env), loadModelsSnapshot(env)]);
+  const [core, mSnap, modelTraffic] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadModelsSnapshot(env),
+    loadModelTrafficSnapshot(env),
+  ]);
   if (!core || !mSnap) return null;
 
   const globalShield = shieldCtx?.active
@@ -2244,6 +2281,15 @@ export async function queryModelsFromSnapshot(
     if (sort === "median_asc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "ASC") || tie();
     if (sort === "median_desc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "DESC") || tie();
     if (sort === "official_asc") return cmpNumNullsLast(a.officialInCny, b.officialInCny, "ASC") || tie();
+    if (sort === "heat") {
+      const ah = modelTraffic[a.slug]?.heatScore;
+      const bh = modelTraffic[b.slug]?.heatScore;
+      return cmpNumNullsLast(
+        ah != null && ah >= 0 && ah <= 100 ? ah : null,
+        bh != null && bh >= 0 && bh <= 100 ? bh : null,
+        "DESC",
+      ) || tie();
+    }
     return b.isFlagship - a.isFlagship || tie();
   });
 
@@ -2281,6 +2327,7 @@ export async function queryModelsFromSnapshot(
       cheapest_monthly_cny: cheapestMonthly,
       cheapest_domain: cheapestDomain,
       recommended_domain: recommendedDomain,
+      traffic: publicModelTraffic(modelTraffic[m.slug]),
     };
   });
 

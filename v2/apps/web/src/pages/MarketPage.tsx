@@ -2724,6 +2724,7 @@ export function MarketPage({
           stationCountForActive={data?.model?.stationCount ?? null}
           medianMonthlyCny={data?.kpis.medianMonthlyCny ?? null}
           totalModelsCount={totalModelsCount}
+          modelTraffic={currentMarket?.model?.traffic}
           onSelectModel={(nextSlug) => {
             selectModelSlug(nextSlug);
             const fam =
