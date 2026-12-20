@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Link, useSearch } from "wouter";
 import {
   AlertTriangle,
@@ -27,10 +27,11 @@ import {
   Terminal,
   Zap,
 } from "lucide-react";
-import { useAppStore } from "../lib/store";
+import { appStore, useAppStore } from "../lib/store";
+import { TerminalApplyBlock, useConfigCopy } from "../components/ClientConfigModal";
 import { ToolsSubNav } from "../components/ToolsSubNav";
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3SectionHeader } from "../components/V3Primitives";
-import { buildAllClientConfigs } from "../lib/clientConfigTemplates";
+import { buildAllClientConfigs, normalizeRelayOrigin, type PreferredClientId } from "../lib/clientConfigTemplates";
 import { buildSelfOpUrl } from "../lib/utm";
 
 type ProviderMode = "custom" | "onekey";
@@ -43,6 +44,15 @@ type SetupClientId =
   | "openclaw_sdk";
 type ClineProviderMode = "openai" | "anthropic";
 type NodeSnippetMode = "fetch" | "sdk";
+
+const PREFERRED_CLIENT = {
+  claude_code: "claude_code",
+  codex_cli: "codex",
+  cursor: "cursor",
+  cline_roo: "cursor",
+  cherry_studio: "sdk",
+  openclaw_sdk: "sdk",
+} as const satisfies Record<SetupClientId, PreferredClientId>;
 
 interface OneKeyRoute {
   id: "agentied";
@@ -185,23 +195,9 @@ function normalizeUrls(raw: string, placeholderOrigin: string): {
   origin: string;
   v1Url: string;
 } {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!trimmed) {
-    return {
-      isPlaceholder: true,
-      origin: placeholderOrigin,
-      v1Url: `${placeholderOrigin}/v1`,
-    };
-  }
-  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  const stripped = withProto
-    .replace(/\/v1\/(?:chat\/completions|messages|responses)$/i, "")
-    .replace(/\/(?:chat\/completions|messages|responses)$/i, "")
-    .replace(/\/v1$/i, "")
-    .replace(/\/+$/, "");
-  const origin = stripped || placeholderOrigin;
+  const origin = normalizeRelayOrigin(raw, placeholderOrigin);
   return {
-    isPlaceholder: false,
+    isPlaceholder: !raw.trim(),
     origin,
     v1Url: `${origin}/v1`,
   };
@@ -209,39 +205,6 @@ function normalizeUrls(raw: string, placeholderOrigin: string): {
 
 function escDoubleQuoted(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ");
-}
-
-function escPowerShellSingle(s: string): string {
-  return s.replace(/'/g, "''").replace(/\r?\n/g, " ");
-}
-
-function escBashSingle(s: string): string {
-  return s.replace(/'/g, "'\"'\"'").replace(/\r?\n/g, " ");
-}
-
-function copyTextFallback(text: string): boolean {
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fall through to textarea fallback
-  }
-  try {
-    if (typeof document === "undefined") return false;
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 function maskKeyPreview(key: string): string {
@@ -417,10 +380,8 @@ export function SetupCenterPage() {
   const [clineProvider, setClineProvider] = useState<ClineProviderMode>("openai");
   const [nodeSnippetMode, setNodeSnippetMode] = useState<NodeSnippetMode>("fetch");
   const [cursorChecks, setCursorChecks] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showPitfalls, setShowPitfalls] = useState(false);
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
-  const hadUrlPrefill = useRef(false);
 
   const handleReset = () => {
     setMode("custom");
@@ -432,9 +393,12 @@ export function SetupCenterPage() {
     setApiKey("");
     setShowKey(false);
     setProtocolRaw("");
+    setClientTab("claude_code");
     setClineProvider("openai");
+    setNodeSnippetMode("fetch");
+    setCursorChecks({});
+    setShowPitfalls(false);
     setPrefillBanner(null);
-    setCopiedId(null);
   };
 
   // Sync URL query params (`mode`, `baseUrl`, `name`, `model`, `rawModel`, `group`, `client`, `protocol`)
@@ -452,15 +416,12 @@ export function SetupCenterPage() {
 
     // Never import credentials from a share URL. A previous vault match must not survive navigation.
     const hasAnyParam = Boolean(qMode || qBaseUrl || qName || qModel || qRawModel || qGroup || qClient || qProtocol || sp.has("apiKey"));
-    if (!hasAnyParam && !hadUrlPrefill.current) return;
-    hadUrlPrefill.current = hasAnyParam;
     handleReset();
     if (!hasAnyParam) return;
 
     let isAgentiedUrl = false;
     try {
-      const candidateUrl = /^https?:\/\//i.test(qBaseUrl) ? qBaseUrl : `https://${qBaseUrl}`;
-      const parsedUrl = new URL(candidateUrl);
+      const parsedUrl = new URL(normalizeRelayOrigin(qBaseUrl, ""));
       isAgentiedUrl = parsedUrl.origin === "https://agentied.top";
     } catch {
       // Invalid or absent addresses stay in the editable custom-provider flow.
@@ -495,12 +456,10 @@ export function SetupCenterPage() {
     const targetBase = (qMode === "onekey" && !isForeignOneKey) || (isAgentiedUrl && qMode !== "custom")
       ? ONEKEY_ROUTE.baseUrl
       : qBaseUrl;
-    const normQBase = targetBase
-      ? normalizeUrls(targetBase, "").origin.replace(/\/+$/, "").toLowerCase()
-      : "";
+    const normQBase = normalizeRelayOrigin(targetBase, "").toLowerCase();
     const normQName = qName.trim().toLowerCase();
     const matchedVault = vault.find((v) => {
-      const vOrig = normalizeUrls(v.baseUrl || `https://${v.domain}`, "").origin.replace(/\/+$/, "").toLowerCase();
+      const vOrig = normalizeRelayOrigin(v.baseUrl || `https://${v.domain}`, "").toLowerCase();
       if (normQBase) return vOrig === normQBase;
       if (normQName && v.name?.trim().toLowerCase() === normQName) return true;
       return false;
@@ -644,14 +603,6 @@ export function SetupCenterPage() {
     return null;
   }, [mode, protocolFlags, clientTab]);
 
-  const triggerCopy = (id: string, text: string) => {
-    copyTextFallback(text);
-    setCopiedId(id);
-    window.setTimeout(() => {
-      setCopiedId((cur) => (cur === id ? null : cur));
-    }, 1800);
-  };
-
   const handleCopyShareLink = () => {
     const params = new URLSearchParams();
     params.set("mode", mode);
@@ -686,21 +637,6 @@ export function SetupCenterPage() {
       providerName: pName,
       clineProvider,
     });
-    const {
-      claudeJson,
-      claudeBash,
-      claudePs,
-      cherryJson,
-      cursorSummary,
-      clineBaseUrl,
-      clineJson,
-      codexToml,
-      codexBash,
-      codexPs,
-      codexProbeCurl,
-      dotEnv,
-    } = unified;
-
     const pySdk = [
       `import time`,
       `from openai import OpenAI`,
@@ -764,23 +700,13 @@ export function SetupCenterPage() {
     ].join("\n");
 
     return {
-      claudeJson,
-      claudeBash,
-      claudePs,
-      cherryJson,
-      cursorSummary,
-      clineBaseUrl,
-      clineJson,
-      codexToml,
-      codexBash,
-      codexPs,
-      codexProbeCurl,
-      dotEnv,
+      ...unified,
       pySdk,
       nodeFetch,
       nodeSdk,
     };
   }, [urlInfo, displayKey, effectiveModel, providerDisplayName, clineProvider]);
+  const { copiedId, copyBlock: triggerCopy, copyFailed } = useConfigCopy(snippets, clientTab, queryRevision);
 
   const activeOneKeyOutboundUrl = useMemo(
     () =>
@@ -808,6 +734,7 @@ export function SetupCenterPage() {
             {copiedId === "share_link" ? "已复制链接" : "复制配置链接"}
           </button>
       } />
+      {copyFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">复制失败，请手动选择并复制内容。</p>}
 
       {/* Auto Pre-fill Notice from URL Query Params */}
       {prefillBanner && (
@@ -839,7 +766,10 @@ export function SetupCenterPage() {
         <V3Toolbar>
           <div className="flex min-w-0 flex-wrap gap-2">
             <V3SegmentedControl<ProviderMode> ariaLabel="通道来源" value={mode} options={[{value:"custom",label:"第三方站点"},{value:"onekey",label:"自营 agentied.top"}]} onChange={next => { if (mode !== next) setApiKey(""); setMode(next); }} />
-            <V3SegmentedControl<SetupClientId> ariaLabel="选择客户端" value={clientTab} options={CLIENT_TABS.map(t => ({value:t.id,label:t.label,title:t.sub}))} onChange={setClientTab} />
+            <V3SegmentedControl<SetupClientId> ariaLabel="选择客户端" value={clientTab} options={CLIENT_TABS.map(t => ({value:t.id,label:t.label,title:t.sub}))} onChange={(next) => {
+              setClientTab(next);
+              appStore.setPreferredClient(PREFERRED_CLIENT[next]);
+            }} />
           </div>
 
           <button
@@ -884,9 +814,9 @@ export function SetupCenterPage() {
         {mode === "custom" ? (
           <div className="space-y-3">
             {vault.length > 0 && (() => {
-              const curNormOrigin = urlInfo.origin.replace(/\/+$/, "").toLowerCase();
+              const curNormOrigin = urlInfo.origin.toLowerCase();
               const matchedVault = vault.find(
-                (v) => (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase() === curNormOrigin,
+                (v) => normalizeRelayOrigin(v.baseUrl || `https://${v.domain}`, "").toLowerCase() === curNormOrigin,
               );
               const multiKeys = (matchedVault?.keys ?? []).filter((k) => k.apiKey?.trim());
               return (
@@ -900,7 +830,7 @@ export function SetupCenterPage() {
                         从加密站点库带入：
                       </span>
                       {vault.slice(0, 8).map((v) => {
-                        const vOrig = (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase();
+                        const vOrig = normalizeRelayOrigin(v.baseUrl || `https://${v.domain}`, "").toLowerCase();
                         const isSel = vOrig === curNormOrigin;
                         return (
                           <button
@@ -973,7 +903,7 @@ export function SetupCenterPage() {
                   type="text"
                   value={customBaseUrl}
                   onChange={(e) => {
-                    if (normalizeUrls(e.target.value, "").origin !== urlInfo.origin) setApiKey("");
+                    if (normalizeRelayOrigin(e.target.value, "") !== urlInfo.origin) setApiKey("");
                     setCustomBaseUrl(e.target.value);
                   }}
                   placeholder="例如：https://api.example.com（或粘贴带 /v1 的地址）"
@@ -1296,6 +1226,16 @@ export function SetupCenterPage() {
 
         {/* Active Client Tab Content */}
         <div className="mt-4 space-y-4">
+          {(clientTab === "claude_code" || clientTab === "codex_cli" || clientTab === "openclaw_sdk") && (
+            <TerminalApplyBlock
+              key={queryRevision}
+              client={PREFERRED_CLIENT[clientTab]}
+              configs={snippets}
+              title="1 条命令安全写入"
+              placeholder={urlInfo.isPlaceholder || !hasRealKey}
+              inputs={[urlInfo.origin, effectiveModel, displayKey]}
+            />
+          )}
           {/* TAB 1: Claude Code */}
           {clientTab === "claude_code" && (
             <div className="space-y-3.5">

@@ -27,7 +27,10 @@ into split files under v2/apps/web/public/_internal_snap/:
      20: contactBadges (list[str], <=5 items, each <=22 chars),
      21: groupSummary (list[[groupName, ratio, mask, shortDesc]], <=6 items),
      22: rateEvidence (str|null, <=120 chars: verbatim site-own rate quote, or short anchor note such as
-         "anchor:2fam@7.3"; ALWAYS appended last, never inserted mid-tuple),
+         "anchor:2fam@7.3"),
+     23: statusPageMeta, 24: infraSummary,
+     25: postLoginGroupsCount (positive int|null),
+     26: keyVerifiedModels ([count, protocols, observedAt]|null; directory listing, not generation),
   ] } }
 
   rateFlag additionally allows (P1 conservative corroboration, see `refine_rate_*` helpers):
@@ -63,12 +66,14 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import channel_tags as CT  # noqa: E402
+from collect_postlogin_telemetry import SECRET_RE  # noqa: E402
 import enrich_rate_and_topup as ERT  # noqa: E402
 import pricing as P  # noqa: E402
 import pricing_math as PM  # noqa: E402
 import psl as PSL  # noqa: E402
 
 DATA_DIR = ROOT / "data"
+POSTLOGIN_FACTS_FILE = DATA_DIR / "ops" / "postlogin-l1-l2-facts.json"
 RAW_DIR = DATA_DIR / "raw"
 SNAP_DIR = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
 
@@ -267,12 +272,18 @@ def _extract_pay_tokens(raw: Any, out: list[str], depth: int = 0, *, preserve_ex
                 _extract_pay_tokens(v, out, depth + 1, preserve_exact_wechat=preserve_exact_wechat)
 
 
+def _postlogin_topup_info(pl_facts: dict | None) -> dict:
+    ti = pl_facts.get("topup_info") if isinstance(pl_facts, dict) else None
+    return ti if isinstance(ti, dict) else {}
+
+
 def build_pay_methods(
     cts: dict[str, Any] | None,
     enr: dict[str, Any] | None,
     st_slim: dict[str, Any] | None,
+    pl_facts: dict | None = None,
 ) -> list[str]:
-    """Union contacts, deep-enrichment pay_methods_raw, and status hints into canonical codes[:6]."""
+    """Merge authenticated checkout and public hints into canonical codes[:6]."""
     found: list[str] = []
 
     def _add(code: str) -> None:
@@ -284,6 +295,16 @@ def build_pay_methods(
     cts_d = cts if isinstance(cts, dict) else {}
     enr_d = enr if isinstance(enr, dict) else {}
     st_d = st_slim if isinstance(st_slim, dict) else {}
+
+    ti = _postlogin_topup_info(pl_facts)
+    pl_pay: list[str] = []
+    _extract_pay_tokens(ti.get("pay_methods"), pl_pay, preserve_exact_wechat=True)
+    if ti.get("enable_stripe_topup") is True:
+        _add("stripe")
+    for c in pl_pay:
+        _add(c)
+    if ti.get("enable_online_topup") is True:
+        _add("online")
 
     biz = cts_d.get("business") if isinstance(cts_d.get("business"), dict) else {}
     _extract_pay_tokens(biz.get("pay_methods"), found, preserve_exact_wechat=True)
@@ -300,12 +321,15 @@ def build_pay_methods(
     # Explicit False vetoes legacy tags; otherwise retain `stripe` only when backed by an
     # explicit enable flag or live custom/enrichment config.
     stripe_explicit_false = (
-        enr_d.get("enable_stripe_topup") is False
+        ti.get("enable_stripe_topup") is False
+        or enr_d.get("enable_stripe_topup") is False
         or st_d.get("enable_stripe_topup") is False
         or st_d.get("stripe_enabled") is False
     )
     stripe_authoritative = (not stripe_explicit_false) and (
-        enr_d.get("enable_stripe_topup") is True
+        ti.get("enable_stripe_topup") is True
+        or "stripe" in pl_pay
+        or enr_d.get("enable_stripe_topup") is True
         or st_d.get("enable_stripe_topup") is True
         or st_d.get("stripe_enabled") is True
         or ("stripe" in enr_pay)
@@ -392,8 +416,12 @@ def resolve_min_topup(
     topup_note: str,
     notice_text: str,
     rtf_dict: dict[str, Any] | None,
+    pl_facts: dict | None = None,
 ) -> tuple[float | None, bool]:
-    """Fallback chain: raw_min_topup -> enr.min_topup -> parse_min_topup(st_slim, texts) -> rate_topup_facts."""
+    """Prefer authenticated checkout, then raw/enrichment/text; the bool marks the rate-topup fallback."""
+    mt = _valid_min_topup(_postlogin_topup_info(pl_facts).get("min_topup"))
+    if mt is not None:
+        return mt, False
     mt = raw_min_topup.get(dom)
     if mt is not None:
         return mt, False
@@ -500,6 +528,24 @@ def classify_rate(
         return "AMBIGUOUS_73", extracted, None
 
     return "CLAIMED", extracted, None
+
+
+def adopt_postlogin_fx(
+    rate_flag: str, rate_extracted: float | None, topup_price: float | None, pl_facts: dict | None
+) -> tuple[str, float | None]:
+    """Use successful authenticated L1 exchange-rate evidence only for missing/ambiguous rates."""
+    facts = pl_facts if isinstance(pl_facts, dict) else {}
+    fx = facts.get("usd_to_cny_rate")
+    if rate_flag not in ("NULL_RATE", "AMBIGUOUS_73") or facts.get("l1_state") != "ok":
+        return rate_flag, rate_extracted
+    if type(fx) not in (int, float) or not 0.05 <= fx <= 30.0:
+        return rate_flag, rate_extracted
+    corroborated = (
+        rate_flag == "AMBIGUOUS_73"
+        and topup_price is not None and topup_price > 0
+        and abs(fx - topup_price) <= 0.08 * topup_price + 1e-12  # inclusive decimal boundary
+    )
+    return ("MULTI_SOURCE" if corroborated else "CLAIMED"), round(fx, 4)
 
 
 # ---------------------------------------------------------------------------
@@ -1205,6 +1251,7 @@ def main() -> None:
     infra_profile_map = load_json_dict(DATA_DIR / "infra-profile.json", "stations")
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
     rate_topup_facts_map = load_json_dict(DATA_DIR / "ops" / "rate-topup-facts.json", "stations")
+    postlogin_map = load_json_dict(POSTLOGIN_FACTS_FILE, "stations")
     shots_manifest_raw = load_json_dict(DATA_DIR / "shots" / "manifest.json", "stations")
     shots_map: dict[str, dict[str, Any]] = {
         str(k).strip().lower(): v
@@ -1411,6 +1458,10 @@ def main() -> None:
         "support_none": 0,
         "topup_facts_adopted": 0,
         "rate_facts_adopted": 0,
+        "l1_min_topup_adopted": 0,
+        "l1_pay_adopted": 0,
+        "l1_groups_attached": 0,
+        "l2_models_attached": 0,
         "notice_explicit_rate": 0,
         "anchor_inferred_73": 0,
         "anchor_review_73": 0,
@@ -1429,6 +1480,9 @@ def main() -> None:
         g1 = iframe_map.get(dom) or {}
         shot_ent = shots_map.get(dom)
         st_slim = raw_status_slim.get(dom)
+        pl_facts = postlogin_map.get(dom)
+        if not isinstance(pl_facts, dict):
+            pl_facts = {}
 
         if not isinstance(sp, dict) and isinstance(enr.get("built_in_uptime"), dict):
             bu = enr["built_in_uptime"]
@@ -1448,7 +1502,11 @@ def main() -> None:
                     "uptime24h": bu.get("uptime24h"),
                 }
 
-        pay_methods = build_pay_methods(cts, enr, st_slim)
+        pay_methods = build_pay_methods(cts, enr, st_slim, pl_facts)
+        ti = _postlogin_topup_info(pl_facts)
+        # Count stations whose public payment labels changed, including a Stripe removal.
+        if ti and pay_methods != build_pay_methods(cts, enr, st_slim):
+            stats["l1_pay_adopted"] += 1
 
         own_text_parts = [
             str(enr.get("notice_excerpt") or ""),
@@ -1462,8 +1520,10 @@ def main() -> None:
         rtf = rate_topup_facts_map.get(dom)
         rtf_dict = rtf if isinstance(rtf, dict) else {}
         min_topup, adopted_topup_fact = resolve_min_topup(
-            dom, raw_min_topup, enr, st_slim, topup_note, notice_text, rtf_dict
+            dom, raw_min_topup, enr, st_slim, topup_note, notice_text, rtf_dict, pl_facts
         )
+        if _valid_min_topup(ti.get("min_topup")) is not None:
+            stats["l1_min_topup_adopted"] += 1
         if adopted_topup_fact:
             stats["topup_facts_adopted"] += 1
 
@@ -1518,6 +1578,7 @@ def main() -> None:
                     stats["rate_facts_adopted"] += 1
         if corrected_topup_cny is not None:
             stats["rix_fx_corrected"] += 1
+        rate_flag, rate_extracted = adopt_postlogin_fx(rate_flag, rate_extracted, sm.get("topup_price"), pl_facts)
         flag_before_refine = rate_flag
         rate_flag, rate_extracted, rate_evidence, refine_note = refine_rate_with_evidence(
             rate_flag,
@@ -1640,6 +1701,25 @@ def main() -> None:
         contact_badges = build_contact_badges(cts, enr, sp if isinstance(sp, dict) else None)
         group_summary = raw_group_summary.get(dom) or []
 
+        groups = pl_facts.get("selectable_groups")
+        post_login_groups_count = len(groups) if isinstance(groups, list) and groups else None
+        if post_login_groups_count is not None:
+            stats["l1_groups_attached"] += 1
+
+        key_verified_models = None
+        models = pl_facts.get("l2_models")
+        if pl_facts.get("l2_state") == "ok" and isinstance(models, dict):
+            count = models.get("count")
+            if type(count) is int and count > 0:
+                endpoints = models.get("endpoints")
+                protocols = [
+                    s for s in endpoints[:8] if isinstance(s, str) and not SECRET_RE.search(s)
+                ] if isinstance(endpoints, list) else []
+                observed = pl_facts.get("observed_at")
+                probed_at = observed[:24] if isinstance(observed, str) and not SECRET_RE.search(observed) else None
+                key_verified_models = [count, protocols, probed_at]
+                stats["l2_models_attached"] += 1
+
         for tag in CT.mask_to_tags(channel_mask):
             channel_tag_hits[tag] += 1
         for flag in CT.decode_feature_flags(feature_flags):
@@ -1671,6 +1751,8 @@ def main() -> None:
             rate_evidence,         # 22 (<=120 chars verbatim site-own rate quote / short anchor note)
             status_page_meta,      # 23 ([uptime24h, status, engine, checkedAt] or null)
             infra_summary,         # 24 ([countryLabel, cdn, tlsValid(1/0), tlsDays, h3(1/0)] or null)
+            post_login_groups_count,  # 25
+            key_verified_models,      # 26 (only aggregate directory evidence; never key/model samples)
         ]
 
     # Write stations evidence file

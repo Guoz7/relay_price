@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -85,6 +85,29 @@ const MIN_TOPUP_PRESETS = ["¥1起充", "¥5起充", "¥10起充", "¥50起充"]
 const PAY_OPTIONS = ["支付宝", "微信", "USDT", "卡密", "银行卡/Stripe"];
 const GATE_OPTIONS = ["直接注册", "需邮箱验证", "需邀请码", "需实名", "暂停注册"];
 const LINE_TAGS = ["官转稳定", "Claude Code 可用", "有真缓存", "客服响应快", "偶发限流", "疑似降智/慢"];
+const isValidSkApiKey = (value: string): boolean => /^sk-[A-Za-z0-9_-]{13,253}$/.test(value.trim());
+
+type KeyContext = Required<Pick<VaultEntry, "model" | "protocol">> & { groupName: string };
+
+function resolveKeyContext(ctx: OpenSiteTab["quoteContext"], draft?: KeyContext, saved?: VaultEntry, apiKey?: string): KeyContext {
+  const savedKey = saved?.keys?.find((key) => key.apiKey === apiKey) || saved?.keys?.[0];
+  return {
+    model: ctx?.rawModel?.trim() || ctx?.modelSlug?.trim() || draft?.model.trim() ||
+      savedKey?.model?.trim() || saved?.model?.trim() || "claude-sonnet-5-5",
+    groupName: ctx?.groupName?.trim() || draft?.groupName.trim() || savedKey?.groupName?.trim() || "",
+    protocol: ctx?.protocol || draft?.protocol || savedKey?.protocol || saved?.protocol || "openai",
+  };
+}
+
+function saveWorkspaceKey(domain: string, name: string, key: Parameters<typeof appStore.addKeyToSite>[2]) {
+  const id = appStore.addKeyToSite(domain, name, key);
+  // addKeyToSite deduplicates existing keys without updating their model or protocol.
+  const stored = appStore.getSnapshot().vault.find((v) => v.domain === domain)?.keys?.find((k) => k.id === id);
+  if (stored && (stored.model !== key.model || stored.protocol !== key.protocol)) {
+    appStore.updateKeyInSite(domain, id, { model: key.model, protocol: key.protocol });
+  }
+  return id;
+}
 
 const SCALE_PRESETS: Array<{ value: number; label: string; hint: string }> = [
   { value: 1, label: "100%", hint: "原尺寸" },
@@ -1080,17 +1103,17 @@ export function MiniBrowserModal() {
   const [addDomainVal, setAddDomainVal] = useState("");
 
   // Multi-station Key manager & batch parallel tester state
-  type SiteKeyDraft = {
+  type SiteKeyDraft = KeyContext & {
     accountEmail: string;
     accountSecret: string;
     loginMethod: SiteLoginMethod;
     apiKey: string;
-    groupName: string;
-    model: string;
-    protocol: "openai" | "anthropic";
+    showHandoff?: boolean; // undefined until the user fills a Key; false once dismissed or cleared
     note: string;
   };
   const [keyDrafts, setKeyDrafts] = useState<Record<string, SiteKeyDraft>>({});
+  const keyDraftsRef = useRef(keyDrafts);
+  keyDraftsRef.current = keyDrafts;
   const [revealedDomains, setRevealedDomains] = useState<Record<string, boolean>>({});
   const [pwdVisibleDomains, setPwdVisibleDomains] = useState<Record<string, boolean>>({});
   const [testingDomains, setTestingDomains] = useState<Record<string, boolean>>({});
@@ -1199,7 +1222,15 @@ export function MiniBrowserModal() {
   const activeDomainRef = useRef(activeDomain);
   activeDomainRef.current = activeDomain;
   const authTokenRef = useRef(authToken);
-  authTokenRef.current = authToken;
+  useLayoutEffect(() => {
+    if (authTokenRef.current !== authToken) {
+      setKeyDrafts({});
+      setRevealedDomains({});
+      setPwdVisibleDomains({});
+      cloudHydratedRef.current.clear();
+      authTokenRef.current = authToken;
+    }
+  }, [authToken]);
   const qcRef = useRef(qc);
   qcRef.current = qc;
   const canQueryActiveSite = Boolean(
@@ -1248,6 +1279,7 @@ export function MiniBrowserModal() {
         const targetDom = matchedTab?.domain || rawSourceDom || host;
         const targetName = matchedTab?.name || rawSourceDom || host;
         const saved = snap.vault.find((v) => v.domain === targetDom);
+        const context = resolveKeyContext(matchedTab?.quoteContext, keyDraftsRef.current[targetDom], saved, apiKey);
 
         setKeyDrafts((prev) => ({
           ...prev,
@@ -1256,9 +1288,8 @@ export function MiniBrowserModal() {
             accountSecret: prev[targetDom]?.accountSecret ?? saved?.accountSecret ?? "",
             loginMethod: prev[targetDom]?.loginMethod ?? saved?.loginMethod ?? "email",
             apiKey,
-            groupName: prev[targetDom]?.groupName ?? saved?.keys?.[0]?.groupName ?? "",
-            model: prev[targetDom]?.model ?? saved?.model ?? "claude-sonnet-5-5",
-            protocol: prev[targetDom]?.protocol ?? saved?.protocol ?? "openai",
+            showHandoff: prev[targetDom]?.apiKey.trim() !== apiKey || prev[targetDom]?.showHandoff !== false,
+            ...context,
             note: prev[targetDom]?.note ?? saved?.note ?? "",
           },
         }));
@@ -1268,17 +1299,16 @@ export function MiniBrowserModal() {
         const canAutoBackupCloud = Boolean(
           authTokenRef.current &&
             targetDom &&
+            !matchedTab?.revealing &&
             !targetDom.startsWith("rp_") &&
             !isMaskedDomain(targetDom),
         );
         let triggeredCookieBackup = false;
         if (canAutoBackupCloud) {
-          appStore.addKeyToSite(targetDom, targetName, {
+          saveWorkspaceKey(targetDom, targetName, {
             label: "自动捕获 Key",
             apiKey,
-            groupName: saved?.keys?.[0]?.groupName || "",
-            model: saved?.model || "claude-sonnet-5-5",
-            protocol: saved?.protocol || "openai",
+            ...context,
           });
           if (isCompanionAtLeast160(appStore.getSnapshot().companionExtVersion)) {
             triggeredCookieBackup = true;
@@ -1350,6 +1380,7 @@ export function MiniBrowserModal() {
                 accountSecret: prev[targetDom]?.accountSecret || effectiveSecret || "",
                 loginMethod: prev[targetDom]?.loginMethod || prevV?.loginMethod || "email",
                 apiKey: prev[targetDom]?.apiKey || prevV?.apiKey || "",
+                showHandoff: prev[targetDom]?.showHandoff,
                 groupName: prev[targetDom]?.groupName || prevV?.keys?.[0]?.groupName || "",
                 model: prev[targetDom]?.model || prevV?.model || "claude-sonnet-5-5",
                 protocol: prev[targetDom]?.protocol || prevV?.protocol || "openai",
@@ -1452,6 +1483,7 @@ export function MiniBrowserModal() {
             accountSecret: prev[targetDom]?.accountSecret ?? prevV?.accountSecret ?? "",
             loginMethod: prev[targetDom]?.loginMethod ?? prevV?.loginMethod ?? "email",
             apiKey: firstImportedKey || prev[targetDom]?.apiKey || prevV?.apiKey || "",
+            showHandoff: firstImportedKey && firstImportedKey !== prev[targetDom]?.apiKey ? true : prev[targetDom]?.showHandoff,
             groupName: firstImportedGroup || groups[0]?.name || prev[targetDom]?.groupName || defaultGroup,
             model: prev[targetDom]?.model ?? prevV?.model ?? "claude-sonnet-5-5",
             protocol: prev[targetDom]?.protocol ?? prevV?.protocol ?? "openai",
@@ -1514,6 +1546,7 @@ export function MiniBrowserModal() {
               apiKey: fullKey,
               groupName: tGroup,
               model: prev[targetDom]?.model ?? prevV?.model ?? "claude-sonnet-5-5",
+              showHandoff: true,
               protocol: prev[targetDom]?.protocol ?? prevV?.protocol ?? "openai",
               note: prev[targetDom]?.note ?? prevV?.note ?? "",
             },
@@ -1917,6 +1950,7 @@ export function MiniBrowserModal() {
       if (cloudHydratedRef.current.has(hydrateKey)) continue;
       cloudHydratedRef.current.add(hydrateKey);
       void fetchDecryptedSiteBundle(dom, authToken).then((res) => {
+        if (appStore.getSnapshot().authToken !== authToken) return;
         if (!res) {
           cloudHydratedRef.current.delete(hydrateKey);
           return;
@@ -1983,7 +2017,8 @@ export function MiniBrowserModal() {
               accountEmail: effEmail || prev[dom]?.accountEmail || "",
               accountSecret: effPwd || prev[dom]?.accountSecret || "",
               loginMethod: prev[dom]?.loginMethod || prevV?.loginMethod || "email",
-              apiKey: effKey || prev[dom]?.apiKey || "",
+              apiKey: prev[dom]?.showHandoff !== undefined ? prev[dom]!.apiKey : effKey || prev[dom]?.apiKey || "",
+              showHandoff: prev[dom]?.showHandoff,
               groupName: prev[dom]?.groupName || prevV?.keys?.[0]?.groupName || "",
               model: prev[dom]?.model || prevV?.model || "claude-sonnet-5-5",
               protocol: prev[dom]?.protocol || prevV?.protocol || "openai",
@@ -2387,10 +2422,12 @@ export function MiniBrowserModal() {
   };
 
   const updateDraft = (domain: string, patch: Partial<SiteKeyDraft>) => {
-    setKeyDrafts((prev) => ({
-      ...prev,
-      [domain]: { ...getDraft(domain), ...patch },
-    }));
+    setKeyDrafts((prev) => {
+      const draft = prev[domain] ?? getDraft(domain);
+      const next = { ...draft, ...patch };
+      if (next.apiKey.trim() !== draft.apiKey.trim()) next.showHandoff = isValidSkApiKey(next.apiKey);
+      return { ...prev, [domain]: next };
+    });
   };
 
   const triggerSyncAccount = (tab: OpenSiteTab) => {
@@ -2525,13 +2562,13 @@ export function MiniBrowserModal() {
     });
   };
 
-  const runSingleKeyTest = async (tab: OpenSiteTab) => {
+  const runSingleKeyTest = async (tab: OpenSiteTab, context?: KeyContext) => {
     if (tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain)) {
       setWorkspaceNotice(`${tab.name} 正在安全解锁站点地址，请稍候片刻再测速`);
       setTimeout(() => setWorkspaceNotice(null), 3500);
       return false;
     }
-    const d = getDraft(tab.domain);
+    const d = { ...getDraft(tab.domain), ...context };
     const key = d.apiKey.trim();
     if (!key) {
       if (d.accountEmail.trim() || d.note.trim()) {
@@ -2556,7 +2593,7 @@ export function MiniBrowserModal() {
     const model = d.model.trim() || "claude-sonnet-5-5";
     const baseUrl = `https://${tab.domain}`;
     const prevVault = vault.find((v) => v.domain === tab.domain);
-    const savedKeyId = appStore.addKeyToSite(tab.domain, tab.name, {
+    const savedKeyId = saveWorkspaceKey(tab.domain, tab.name, {
       label: d.note.trim().slice(0, 24) || (d.groupName.trim() ? `${d.groupName.trim()} Key` : "站内回填 Key"),
       apiKey: key,
       groupName: d.groupName.trim(),
@@ -2707,6 +2744,7 @@ export function MiniBrowserModal() {
   const activeTabUnresolved = Boolean(
     !activeTab || activeTab.revealing || activeTab.domain.startsWith("rp_") || isMaskedDomain(activeTab.domain),
   );
+  const handoffDraft = keyDrafts[activeDomain];
 
   const advice = (() => {
     if (!st) {
@@ -3558,6 +3596,74 @@ export function MiniBrowserModal() {
                   返回网页
                 </button>
               </div>
+              {canQueryActiveSite && handoffDraft?.showHandoff && isValidSkApiKey(handoffDraft.apiKey) && (() => {
+                const apiKey = handoffDraft.apiKey.trim();
+                const saved = vault.find((v) => v.domain === activeDomain);
+                const { model, groupName, protocol } = resolveKeyContext(activeTab.quoteContext, handoffDraft, saved, apiKey);
+                const using = saved?.status === "using" && saved.keys?.some((k) => k.apiKey === apiKey);
+                const testing = testingDomains[activeDomain];
+                return (
+                  <section
+                    aria-label="拿到 Key，下一步"
+                    className="shrink-0 border-b border-emerald-200/80 bg-emerald-50/55 px-2 py-1.5 text-[11px] text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200"
+                  >
+                    <div className="flex items-center gap-1.5 px-1">
+                      <span className="shrink-0 font-semibold">已填入 Key</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-400" title={`${activeTab.name} · ${model} · ${groupName || "默认分组"}`}>
+                        {activeTab.name} · {model}{groupName && ` · ${groupName}`}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="关闭 Key 接力条"
+                        onClick={() => updateDraft(activeDomain, { showHandoff: false })}
+                        className="shrink-0 rounded p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-1 font-medium">
+                      <button
+                        type="button"
+                        disabled={testing}
+                        onClick={() => void runSingleKeyTest(activeTab, { model, groupName, protocol })}
+                        className="rounded-md bg-emerald-700 px-2 py-1.5 text-white hover:bg-emerald-800 disabled:opacity-60"
+                      >
+                        {testing ? "验真中…" : "5秒验真"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => appStore.openConfigGenerator({
+                          name: activeTab.name,
+                          baseUrl: `https://${activeTab.domain}`,
+                          apiKey,
+                          model,
+                          rawModel: model,
+                          group: groupName,
+                          protocol,
+                        })}
+                        className="rounded-md px-1 py-1.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+                      >
+                        一键配客户端
+                      </button>
+                      <button
+                        type="button"
+                        disabled={using}
+                        onClick={() => {
+                          saveWorkspaceKey(activeDomain, activeTab.name, {
+                            label: handoffDraft.note.trim().slice(0, 24) || (groupName ? `${groupName} Key` : "站内回填 Key"),
+                            apiKey, model, groupName, protocol,
+                          });
+                          const latest = appStore.getSnapshot().vault.find((v) => v.domain === activeDomain);
+                          if (latest && latest.status !== "using") appStore.upsertVault({ ...latest, status: "using" });
+                        }}
+                        className="rounded-md px-1 py-1.5 enabled:hover:bg-emerald-100 dark:enabled:hover:bg-emerald-900/50"
+                      >
+                        {using ? "✓ 已设主力" : "设为在用并盯盘"}
+                      </button>
+                    </div>
+                  </section>
+                );
+              })()}
               {/* Sidebar Sub-Nav (unified shadcn Tabs) */}
               <div className="border-b border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
                 <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as "advisor" | "intel" | "vault")}>

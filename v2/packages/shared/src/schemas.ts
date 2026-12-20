@@ -91,7 +91,19 @@ export const StationDossierSchema = z.object({
   lastAnnouncementAt: z.string().nullable(),
   channelTags: z.array(ChannelTagIdSchema),
   groupSummary: z.array(ModelGroupOfferSchema),
+  postLoginGroupsCount: z.number().int().positive().nullable().optional(),
+  keyVerifiedModels: z.object({
+    count: z.number().int().positive(),
+    protocols: z.array(z.string()),
+    probedAt: z.string().nullable(),
+  }).nullable().optional(),
 });
+
+// Keep the hand-written dossier interface in sync with the optional wire fields.
+type PostLoginDossier = Pick<z.infer<typeof StationDossierSchema>, "postLoginGroupsCount" | "keyVerifiedModels">;
+declare module "./channels.js" {
+  interface StationDossier extends PostLoginDossier {}
+}
 
 export const StationDimSchema = z.object({
   key: z.string(),

@@ -3,6 +3,8 @@
  * Shared by ClientConfigModal, SetupCenterPage, VerifyVaultPage, and MiniBrowserModal.
  */
 
+export type PreferredClientId = "claude_code" | "codex" | "cursor" | "sdk";
+
 export interface ClientConfigInput {
   origin: string;
   v1Url: string;
@@ -16,6 +18,8 @@ export interface UnifiedClientConfigs {
   claudeJson: string;
   claudeBash: string;
   claudePs: string;
+  claudeApplyBash: string;
+  claudeApplyPs: string;
   cherryJson: string;
   cursorSummary: string;
   clineBaseUrl: string;
@@ -23,16 +27,56 @@ export interface UnifiedClientConfigs {
   codexToml: string;
   codexBash: string;
   codexPs: string;
+  codexApplyBash: string;
+  codexApplyPs: string;
   codexProbeCurl: string;
   dotEnv: string;
+  dotEnvApplyBash: string;
+  dotEnvApplyPs: string;
   pySdk: string;
 }
 
+const TRAILING_PATH_RE = /(?:\/v1)?(?:\/(?:chat\/completions|messages|responses|models))?\/?$/i;
+
+function sanitizeSingleLine(raw: string): string {
+  return (raw || "").replace(/[\r\n\0]+/g, "").trim();
+}
+
 export function normalizeRelayOrigin(raw: string, fallback = "https://agentied.top"): string {
-  const s = (raw || "").trim();
+  const s = sanitizeSingleLine(raw);
   if (!s) return fallback;
   const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  return withProto.replace(/\/+$/, "").replace(/\/v1$/i, "");
+  try {
+    const u = new URL(withProto);
+    const cleanPath = u.pathname
+      .replace(TRAILING_PATH_RE, "")
+      .replace(/\/v1$/i, "")
+      .replace(/\/+$/, "");
+    return `${u.origin}${cleanPath}`;
+  } catch {
+    return withProto
+      .replace(/#.*$/, "")
+      .replace(/\?.*$/, "")
+      .replace(TRAILING_PATH_RE, "")
+      .replace(/\/v1$/i, "")
+      .replace(/\/+$/, "");
+  }
+}
+
+export function inferPreferredClient(opts: {
+  model?: string | null;
+  protocol?: "openai" | "anthropic" | null;
+  preferred?: PreferredClientId | null;
+}): PreferredClientId {
+  const m = (opts.model || "").trim().toLowerCase();
+  if (opts.protocol === "anthropic") return "claude_code";
+  if (/\bcodex\b/.test(m)) return "codex";
+  if (opts.preferred && ["claude_code", "codex", "cursor", "sdk"].includes(opts.preferred)) {
+    return opts.preferred;
+  }
+  if (/^(?:gpt-[56]|o[134](?:-|$))/.test(m)) return "codex";
+  if (m.includes("claude")) return "claude_code";
+  return "claude_code";
 }
 
 function escBashSingle(s: string): string {
@@ -69,10 +113,10 @@ export function buildOpenAiQuickEnv(baseUrl: string, apiKey: string, model?: str
 
 export function buildAllClientConfigs(input: ClientConfigInput): UnifiedClientConfigs {
   const origin = normalizeRelayOrigin(input.origin);
-  const v1Url = (input.v1Url || `${origin}/v1`).replace(/\/+$/, "");
-  const key = input.apiKey.trim() || "sk-你的API密钥";
-  const m = input.model.trim() || "claude-sonnet-5-5";
-  const pName = input.providerName.trim() || "Relay API";
+  const v1Url = sanitizeSingleLine(input.v1Url || `${origin}/v1`).replace(/\/+$/, "");
+  const key = sanitizeSingleLine(input.apiKey) || "sk-你的API密钥";
+  const m = sanitizeSingleLine(input.model) || "claude-sonnet-5-5";
+  const pName = sanitizeSingleLine(input.providerName) || "Relay API";
   const clineProvider = input.clineProvider ?? "openai";
 
   // 1. Claude Code
@@ -91,6 +135,8 @@ export function buildAllClientConfigs(input: ClientConfigInput): UnifiedClientCo
   );
   const claudeBash = `export ANTHROPIC_BASE_URL='${escBashSingle(origin)}' ANTHROPIC_AUTH_TOKEN='${escBashSingle(key)}' && claude --model '${escBashSingle(m)}'`;
   const claudePs = `$env:ANTHROPIC_BASE_URL='${escPowerShellSingle(origin)}'; $env:ANTHROPIC_AUTH_TOKEN='${escPowerShellSingle(key)}'; claude --model '${escPowerShellSingle(m)}'`;
+  const claudeApplyBash = `ANTHROPIC_BASE_URL='${escBashSingle(origin)}' ANTHROPIC_AUTH_TOKEN='${escBashSingle(key)}' ANTHROPIC_MODEL='${escBashSingle(m)}' node -e 'const fs=require("fs"),p=require("path"),f=p.join(require("os").homedir(),".claude","settings.json");fs.mkdirSync(p.dirname(f),{recursive:true});let d={};if(fs.existsSync(f)){fs.copyFileSync(f,f+".bak");try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}}d.env={...(d.env||{}),ANTHROPIC_BASE_URL:process.env.ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN:process.env.ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL:process.env.ANTHROPIC_MODEL,ANTHROPIC_DEFAULT_SONNET_MODEL:process.env.ANTHROPIC_MODEL,ANTHROPIC_DEFAULT_HAIKU_MODEL:process.env.ANTHROPIC_MODEL};fs.writeFileSync(f,JSON.stringify(d,null,2)+"\\n");console.log("OK:",f)'`;
+  const claudeApplyPs = `$f=Join-Path $HOME '.claude\\settings.json'; New-Item -ItemType Directory -Force (Split-Path $f)|Out-Null; $d=if(Test-Path $f){Copy-Item $f "$f.bak" -Force; Get-Content $f -Raw -Encoding UTF8|ConvertFrom-Json}else{[pscustomobject]@{}}; if(-not $d.env){$d|Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]@{}) -Force}; @{ANTHROPIC_BASE_URL='${escPowerShellSingle(origin)}';ANTHROPIC_AUTH_TOKEN='${escPowerShellSingle(key)}';ANTHROPIC_MODEL='${escPowerShellSingle(m)}';ANTHROPIC_DEFAULT_SONNET_MODEL='${escPowerShellSingle(m)}';ANTHROPIC_DEFAULT_HAIKU_MODEL='${escPowerShellSingle(m)}'}.GetEnumerator()|%{$d.env|Add-Member -NotePropertyName $_.Key -NotePropertyValue $_.Value -Force}; [System.IO.File]::WriteAllText($f, ($d|ConvertTo-Json -Depth 32)+"\`n", [System.Text.UTF8Encoding]::new($false)); Write-Host "OK: $f"`;
 
   // 2. Cherry Studio
   const cherryJson = JSON.stringify(
@@ -165,6 +211,8 @@ export function buildAllClientConfigs(input: ClientConfigInput): UnifiedClientCo
   ].join("\n");
   const codexBash = `export RELAY_API_KEY='${escBashSingle(key)}' && codex`;
   const codexPs = `$env:RELAY_API_KEY='${escPowerShellSingle(key)}'; codex`;
+  const codexApplyBash = `mkdir -p ~/.codex && (if [ -f ~/.codex/config.toml ]; then cp ~/.codex/config.toml ~/.codex/config.toml.bak; fi) && printf '%s\\n' '${escBashSingle(codexToml)}' > ~/.codex/config.toml && export RELAY_API_KEY='${escBashSingle(key)}' && echo "OK: ~/.codex/config.toml"`;
+  const codexApplyPs = `$f=Join-Path $HOME '.codex\\config.toml'; New-Item -ItemType Directory -Force (Split-Path $f)|Out-Null; if(Test-Path $f){Copy-Item $f "$f.bak" -Force}; $c=@'\n${codexToml}\n'@; [System.IO.File]::WriteAllText($f, $c+"\`n", [System.Text.UTF8Encoding]::new($false)); $env:RELAY_API_KEY='${escPowerShellSingle(key)}'; Write-Host "OK: $f"`;
   const codexProbeCurl = `curl -sS '${escBashSingle(v1Url)}/responses' \\\n  -H 'Authorization: Bearer ${escBashSingle(key)}' \\\n  -H 'Content-Type: application/json' \\\n  -d '${escBashSingle(JSON.stringify({ model: m, input: "Reply OK" }))}'`;
 
   // 6. OpenClaw / OpenAI SDK
@@ -174,6 +222,8 @@ export function buildAllClientConfigs(input: ClientConfigInput): UnifiedClientCo
     `OPENAI_API_KEY=${key}`,
     `OPENAI_MODEL=${m}`,
   ].join("\n");
+  const dotEnvApplyBash = `(if [ -f .env ]; then cp .env .env.bak; fi) && printf '\\n%s\\n' '${escBashSingle(dotEnv)}' >> .env && echo "OK: ./.env"`;
+  const dotEnvApplyPs = `$f=Join-Path (Get-Location) '.env'; if(Test-Path $f){Copy-Item $f "$f.bak" -Force}; $c=@'\n${dotEnv}\n'@; [System.IO.File]::AppendAllText($f, "\`n"+$c+"\`n", [System.Text.UTF8Encoding]::new($false)); Write-Host "OK: $f"`;
 
   const pySdk = [
     `import time`,
@@ -192,6 +242,8 @@ export function buildAllClientConfigs(input: ClientConfigInput): UnifiedClientCo
     claudeJson,
     claudeBash,
     claudePs,
+    claudeApplyBash,
+    claudeApplyPs,
     cherryJson,
     cursorSummary,
     clineBaseUrl,
@@ -199,8 +251,12 @@ export function buildAllClientConfigs(input: ClientConfigInput): UnifiedClientCo
     codexToml,
     codexBash,
     codexPs,
+    codexApplyBash,
+    codexApplyPs,
     codexProbeCurl,
     dotEnv,
+    dotEnvApplyBash,
+    dotEnvApplyPs,
     pySdk,
   };
 }

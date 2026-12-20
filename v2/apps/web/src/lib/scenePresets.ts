@@ -71,8 +71,9 @@ export const SCENE_PRESETS: readonly ScenePreset[] = [
 const VALID_SCENE_IDS = new Set<SceneId>(SCENE_PRESETS.map((p) => p.id));
 
 export function parseSceneId(raw: string | null | undefined): SceneId {
-  const clean = (raw || "").trim().toLowerCase() as SceneId;
-  return VALID_SCENE_IDS.has(clean) ? clean : "personal";
+  const clean = (raw || "").trim().toLowerCase();
+  if (clean === "reliable" || clean === "steady" || clean === "stable") return "production";
+  return VALID_SCENE_IDS.has(clean as SceneId) ? (clean as SceneId) : "personal";
 }
 
 export function getScenePreset(id: SceneId): ScenePreset {

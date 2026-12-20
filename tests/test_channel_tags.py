@@ -382,6 +382,7 @@ class Schema3EvidenceBuilderIntegrationTests(unittest.TestCase):
 
             with (
                 mock.patch.object(BME, "DATA_DIR", data_dir),
+                mock.patch.object(BME, "POSTLOGIN_FACTS_FILE", data_dir / "ops" / "postlogin-l1-l2-facts.json"),
                 mock.patch.object(BME, "RAW_DIR", raw_dir),
                 mock.patch.object(BME, "SNAP_DIR", snap_dir),
             ):
@@ -393,7 +394,8 @@ class Schema3EvidenceBuilderIntegrationTests(unittest.TestCase):
             self.assertIn("beta.example", st_doc["s"])
 
             a_tup = st_doc["s"]["alpha.example"]
-            self.assertEqual(len(a_tup), 25)  # [22]=rateEvidence, [23]=statusPageMeta, [24]=infra
+            self.assertEqual(len(a_tup), 27)
+            self.assertEqual(a_tup[25:], [None, None])
             # Indices 0..14 preserved
             self.assertEqual(a_tup[1], "2026-12-10T08:00:00Z")
             self.assertEqual(a_tup[2], "UNKNOWN")
@@ -441,7 +443,8 @@ class Schema3EvidenceBuilderIntegrationTests(unittest.TestCase):
 
             # beta.example has shots: [] -> hasShot MUST be False!
             b_tup = st_doc["s"]["beta.example"]
-            self.assertEqual(len(b_tup), 25)  # [22]=rateEvidence, [23]=statusPageMeta, [24]=infra
+            self.assertEqual(len(b_tup), 27)
+            self.assertEqual(b_tup[25:], [None, None])
             self.assertFalse(b_tup[16] & CT.FEATURE_FLAGS["hasShot"])
 
             # Verify evidence-m-claude-sonnet-5-5.json 5-element tuple
@@ -469,6 +472,7 @@ class Schema3EvidenceBuilderIntegrationTests(unittest.TestCase):
             (data_dir / "status-pages.json").unlink()
             with (
                 mock.patch.object(BME, "DATA_DIR", data_dir),
+                mock.patch.object(BME, "POSTLOGIN_FACTS_FILE", data_dir / "ops" / "postlogin-l1-l2-facts.json"),
                 mock.patch.object(BME, "RAW_DIR", raw_dir),
                 mock.patch.object(BME, "SNAP_DIR", snap_dir),
             ):

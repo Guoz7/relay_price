@@ -79,6 +79,7 @@ import {
   type ToolIntentId,
 } from "../lib/scenePresets";
 import { appStore, isSiteSavedInVault, useAppStore } from "../lib/store";
+import type { PreferredClientId } from "../lib/clientConfigTemplates";
 import { buildSelfOpUrl } from "../lib/utm";
 import { AuthGateWall } from "../components/AuthGateWall";
 import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
@@ -114,6 +115,13 @@ type KindOption = "token" | "call" | "all";
 type SortDir = "asc" | "desc";
 type DensityMode = "compact" | "comfortable";
 type ViewMode = "table" | "cards";
+
+const INTENT_CLIENT: Partial<Record<ToolIntentId, PreferredClientId>> = {
+  "claude-code": "claude_code", codex: "codex", cursor: "cursor", chat: "sdk",
+};
+const CLIENT_LABEL: Record<PreferredClientId, string> = {
+  claude_code: "Claude Code", codex: "Codex", cursor: "Cursor", sdk: "SDK",
+};
 
 // The responsive table and mobile cards coexist; mount only one copy of the active dossier.
 function useDesktopMarket() {
@@ -166,6 +174,9 @@ function parseTierParam(raw: string | null): CurationTierFilter {
  */
 function parseMarketSceneId(raw: string | null | undefined): SceneId {
   const clean = (raw || "").trim().toLowerCase();
+  if (clean === "reliable" || clean === "steady" || clean === "stable") {
+    return "production";
+  }
   if (SCENE_PRESETS.some((p) => p.id === clean)) {
     return parseSceneId(clean);
   }
@@ -270,10 +281,17 @@ function rateGuardReason(passport: SevenGatePassport | undefined): string {
   }
 }
 
+function comparableInput(row: MarketRow): number | null {
+  const { inputCny, kind } = row.quote;
+  if (kind === "call" || isRateGuarded(row.passport) || row.passport?.rateGrade === "L-D") return null;
+  return inputCny != null && Number.isFinite(inputCny) && inputCny >= 0 ? inputCny : null;
+}
+
 /** Column 2 · 本模型实付: official-API discount first, unit prices second, honest range when the rate is unverified. */
 function RowPriceCell({
   row,
   truth,
+  savedInput,
   expanded,
   onToggleDetail,
   sortField,
@@ -281,6 +299,7 @@ function RowPriceCell({
 }: {
   row: MarketRow;
   truth: RowTruth;
+  savedInput: number | null;
   expanded?: boolean;
   onToggleDetail?: () => void;
   sortField?: string;
@@ -288,7 +307,8 @@ function RowPriceCell({
 }) {
   const passport = row.passport;
   const guarded = !isRowFreeQuote(row) && isRateGuarded(passport);
-  return (
+  const input = comparableInput(row);
+  const price = (
     <PriceDisplay
       monthlyCny={row.quote.monthlyCny}
       inputCny={row.quote.inputCny}
@@ -308,6 +328,19 @@ function RowPriceCell({
       sortField={sortField}
       variant={variant}
     />
+  );
+  if (savedInput == null || savedInput <= 0 || input == null || input >= savedInput * 0.95) return price;
+  const saving = Math.min(input === 0 ? 100 : 99, Math.round((1 - input / savedInput) * 100));
+  return (
+    <div className="relative min-w-0 grow [&>div>div:last-child]:max-w-[calc(100%-82px)] [&>div>div:last-child]:min-h-[15px]">
+      {price}
+      <span
+        className="absolute bottom-0 right-0 whitespace-nowrap text-[10px] leading-[15px] text-emerald-600 tnum dark:text-emerald-400"
+        title={`按本页已存站中最低的同模型输入单价 ${fmtMoney(savedInput)}/百万 Token 对比，不含输出与缓存`}
+      >
+        比你在用省 {saving}%
+      </span>
+    </div>
   );
 }
 
@@ -590,19 +623,23 @@ function buildRowQuoteContext(
   modelSlug: string,
   displayName?: string,
 ) {
-  const isClaude = modelSlug.toLowerCase().includes("claude") && Boolean(row.hasAnthropic);
+  const slug = row.quote.modelSlug || modelSlug;
+  const protocols = row.quote.protocols ?? [];
+  const anthropic = protocols.includes("anthropic")
+    ? !protocols.includes("openai") || slug.toLowerCase().includes("claude")
+    : !protocols.length && slug.toLowerCase().includes("claude") && Boolean(row.hasAnthropic);
   const billingMode: "token" | "call" | "free" = row.quote.isFree
     ? "free"
     : row.quote.kind === "call"
       ? "call"
       : "token";
   return {
-    modelSlug: row.quote.modelSlug || modelSlug,
-    displayName: displayName || row.quote.modelSlug || modelSlug,
+    modelSlug: slug,
+    displayName: displayName || slug,
     rawModel: row.quote.rawModelName || undefined,
     groupName: row.quote.groupName || undefined,
     groupRatio: row.quote.groupRatio ?? null,
-    protocol: isClaude ? ("anthropic" as const) : ("openai" as const),
+    protocol: anthropic ? ("anthropic" as const) : ("openai" as const),
     billingMode,
     inputCny: row.quote.inputCny ?? null,
     outputCny: row.quote.outputCny ?? null,
@@ -616,6 +653,19 @@ function buildRowQuoteContext(
     probedTtftMs: row.hasModelProbedTtft ? (row.modelProbedTtftMs ?? null) : null,
     probedTps: row.hasModelProbedTtft ? (row.modelProbedTps ?? null) : null,
   };
+}
+
+function marketShield(row: MarketRow, modelSlug: string, modelCanonical?: string) {
+  return resolveAuthenticityShield({
+    verifLevel: row.verifLevel, modelVerifLevel: row.modelVerif?.level, modelVerdict: row.modelVerif?.verdict,
+    hasModelProbedTtft: readRowTruth(row).hasModelProbedTtft, verifReports: row.verifReports, modelSlug, modelCanonical,
+  });
+}
+
+function trialPriority(row: MarketRow) {
+  if (row.trialBadge === "free_trial" || row.hasFree || isRowFreeQuote(row)) return -1;
+  const amount = row.dossier?.minTopupCny ?? row.minTopupCny;
+  return amount != null && Number.isFinite(amount) && amount >= 0 ? amount : Infinity;
 }
 
 function buildMarketPlaygroundHref(row: MarketRow, activeModelSlug: string): string {
@@ -1057,6 +1107,79 @@ function cleanNumParam(raw: string): string {
   return trimmed;
 }
 
+const MARKET_NAV_KEY = "rp_market_nav_v1";
+
+// A URL alone cannot distinguish Back from a fresh visit to the same market.
+// Only the originating history entry carries the matching, tab-local marker.
+function readMarketNav() {
+  if (typeof window === "undefined" || window.location.pathname !== "/") return null;
+  try {
+    const entry = window.history.state?.[MARKET_NAV_KEY];
+    if (!entry) return null;
+    const saved = JSON.parse(sessionStorage.getItem(MARKET_NAV_KEY) || "null");
+    if (saved?.entry !== entry || saved.key !== window.location.pathname + window.location.search ||
+        !saved.restore || !Number.isFinite(saved.scrollY) || !Number.isSafeInteger(saved.page) || saved.page < 1) return null;
+    const text = (field: string): string => typeof saved[field] === "string" ? saved[field] : "";
+    const flag = (field: string) => saved[field] === true;
+    const sort = text("sort");
+    return {
+      scrollY: Math.max(0, saved.scrollY), page: Number(saved.page), model: text("model"),
+      sort: Object.hasOwn(DEFAULT_SORT_DIR, sort) ? sort : undefined,
+      dir: saved.dir === "asc" ? "asc" as const : "desc" as const,
+      tier: parseTierParam(text("tier")), toolIntent: parseToolIntentId(text("toolIntent")), goalMode: parseGoalModeId(text("goalMode")),
+      quickTask: (["code", "chat", "free"] as const).find((v) => v === saved.quickTask) ?? null,
+      lane: (["standard", "all", "caveat", "welfare"] as const).find((v) => v === saved.lane),
+      kind: (["token", "call", "all"] as const).find((v) => v === saved.kind),
+      highlightZone: PRICE_ZONE_ORDER.find((v) => v === saved.highlightZone) ?? null,
+      includeChannels: parseChannelTagCsv(text("includeChannels")), excludeChannels: parseChannelTagCsv(text("excludeChannels")),
+      budget: text("budget"), q: text("q"), minPrice: text("minPrice"), maxPrice: text("maxPrice"),
+      maxInput: text("maxInput"), maxOutput: text("maxOutput"), maxCache: text("maxCache"), maxTopup: text("maxTopup"),
+      flag,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function useMarketNavigation(snapshot: string, savedY: number | undefined, ready: boolean) {
+  const pending = useRef(savedY);
+  const initialSnapshot = useRef(snapshot);
+  useLayoutEffect(() => {
+    if (snapshot !== initialSnapshot.current) pending.current = undefined;
+    if (window.location.pathname !== "/") return;
+    const values = JSON.parse(snapshot);
+    const entry = window.history.state?.[MARKET_NAV_KEY] || Date.now().toString(36);
+    const save = (restore: boolean) => {
+      try {
+        sessionStorage.setItem(MARKET_NAV_KEY, JSON.stringify({ ...values, entry, restore, scrollY: window.scrollY }));
+      } catch { /* Storage may be disabled. */ }
+    };
+    try {
+      if (!window.history.state?.[MARKET_NAV_KEY]) {
+        window.history.replaceState({ ...window.history.state, [MARKET_NAV_KEY]: entry }, "");
+      }
+    } catch { return; }
+    const leave = () => save(true);
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) leave();
+    };
+    if (pending.current == null) save(false);
+    const frame = pending.current != null && ready ? window.requestAnimationFrame(() => {
+      if (pending.current == null || values.key !== window.location.pathname + window.location.search) return;
+      window.scrollTo({ top: pending.current, behavior: "instant" });
+      pending.current = undefined;
+      save(false);
+    }) : null;
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      if (frame != null) window.cancelAnimationFrame(frame);
+      window.removeEventListener("pagehide", onPageHide);
+      // Wouter has changed the path, but React has not removed the list yet.
+      if (window.location.pathname !== "/") leave();
+    };
+  }, [snapshot, ready]);
+}
+
 function SortBtn({
   field,
   label,
@@ -1220,7 +1343,7 @@ export function MarketPage({
   initialModelSlug,
   fromModelsCatalog,
 }: MarketPageProps & { params?: unknown } = {}) {
-  const { compare, authToken, siteTokenMap, unfilteredMode, vault } = useAppStore();
+  const { compare, authToken, siteTokenMap, unfilteredMode, vault, preferredClient } = useAppStore();
   const vaultDomainSet = useMemo(() => {
     const s = new Set<string>();
     for (const v of vault) {
@@ -1230,6 +1353,8 @@ export function MarketPage({
   }, [vault]);
   const searchStr = useSearch();
   const [, setLocation] = useLocation();
+  const [restoredNav] = useState(() => fromModelsCatalog ? null : readMarketNav());
+  const marketPath = typeof window !== "undefined" ? window.location.pathname + window.location.search : "/";
   const urlKind = useMemo<KindOption>(() => {
     const raw = (new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("kind") || "").trim().toLowerCase();
     if (raw === "call" || raw === "all" || raw === "token") return raw;
@@ -1281,22 +1406,23 @@ export function MarketPage({
   const initialPreset = getScenePreset(urlSceneId);
 
   const [scenePreset, setScenePreset] = useState<SceneId>(urlSceneId);
-  const [tier, setTier] = useState<CurationTierFilter>(urlTier);
-  const [toolIntent, setToolIntent] = useState<ToolIntentId | null>(urlToolIntent);
-  const [goalMode, setGoalMode] = useState<GoalModeId | null>(urlGoalMode);
+  const [tier, setTier] = useState<CurationTierFilter>(restoredNav?.tier ?? urlTier);
+  const [toolIntent, setToolIntent] = useState<ToolIntentId | null>(restoredNav ? restoredNav.toolIntent : urlToolIntent);
+  const [goalMode, setGoalMode] = useState<GoalModeId | null>(restoredNav ? restoredNav.goalMode : urlGoalMode);
   const [quickTask, setQuickTask] = useState<QuickTask>(() => {
+    if (restoredNav) return restoredNav.quickTask;
     if (!effectiveUrlModel) return "chat";
     const low = effectiveUrlModel.toLowerCase();
     if (low.includes("deepseek")) return "chat";
     if (low.includes("claude")) return "code";
     return null;
   });
-  const [model, setModel] = useState<string>(effectiveUrlModel || "deepseek-v4.1-flash");
-  const [sort, setSort] = useState<string>(initialPreset.defaultSort);
-  const [dir, setDir] = useState<SortDir>(initialPreset.defaultDir);
-  const [budget, setBudget] = useState("");
-  const [showHiddenCosts, setShowHiddenCosts] = useState<boolean>(initialPreset.autoShowHiddenCosts);
-  const [highlightZone, setHighlightZone] = useState<PriceZone | null>(null);
+  const [model, setModel] = useState<string>(effectiveUrlModel || restoredNav?.model || "deepseek-v4.1-flash");
+  const [sort, setSort] = useState<string>(restoredNav?.sort ?? initialPreset.defaultSort);
+  const [dir, setDir] = useState<SortDir>(restoredNav?.dir ?? initialPreset.defaultDir);
+  const [budget, setBudget] = useState(restoredNav?.budget ?? "");
+  const [showHiddenCosts, setShowHiddenCosts] = useState<boolean>(restoredNav?.flag("showHiddenCosts") ?? initialPreset.autoShowHiddenCosts);
+  const [highlightZone, setHighlightZone] = useState<PriceZone | null>(restoredNav?.highlightZone ?? null);
   const lastUrlSceneRef = useRef<SceneId>(urlSceneId);
   const lastUrlTierRef = useRef<CurationTierFilter>(urlTier);
   const lastUrlModelRef = useRef<string | null>(effectiveUrlModel);
@@ -1359,43 +1485,43 @@ export function MarketPage({
   const activePreset = useMemo(() => getScenePreset(scenePreset), [scenePreset]);
 
   // Progressive-disclosure toggles for secondary header panels (0px height by default, 1-click expand)
-  const [showLegend, setShowLegend] = useState(false);
-  const [corpusOpen, setCorpusOpen] = useState(false);
-  const [usageOpen, setUsageOpen] = useState<boolean>(() => Boolean(urlToolIntent || urlGoalMode));
+  const [showLegend, setShowLegend] = useState(restoredNav?.flag("showLegend") ?? false);
+  const [corpusOpen, setCorpusOpen] = useState(restoredNav?.flag("corpusOpen") ?? false);
+  const [usageOpen, setUsageOpen] = useState<boolean>(restoredNav?.flag("usageOpen") ?? Boolean(urlToolIntent || urlGoalMode));
 
   // High-density defaults: compact table view
-  const [density, setDensity] = useState<DensityMode>("compact");
-  const [viewMode, setViewMode] = useState<ViewMode>("table");
+  const [density, setDensity] = useState<DensityMode>(restoredNav?.flag("comfortable") ? "comfortable" : "compact");
+  const [viewMode, setViewMode] = useState<ViewMode>(restoredNav?.flag("cards") ? "cards" : "table");
 
   // Advanced price, channel & capability filter drawer + collapsible low-price watch
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [watchOpen, setWatchOpen] = useState(false);
-  const [lane, setLane] = useState<LaneOption>("standard");
-  const [kind, setKind] = useState<KindOption>(urlKind);
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [maxInput, setMaxInput] = useState("");
-  const [maxOutput, setMaxOutput] = useState("");
-  const [maxCache, setMaxCache] = useState("");
-  const [maxTopup, setMaxTopup] = useState("");
-  const [onlyVerified, setOnlyVerified] = useState(false);
-  const [onlyPartner, setOnlyPartner] = useState(false);
-  const [onlyFree, setOnlyFree] = useState(false);
-  const [onlyClean, setOnlyClean] = useState(false);
-  const [onlyCache, setOnlyCache] = useState(false);
-  const [onlyClaudeCode, setOnlyClaudeCode] = useState(false);
-  const [onlyVerifiedRate, setOnlyVerifiedRate] = useState(false);
-  const [onlyHasSupport, setOnlyHasSupport] = useState(false);
-  const [onlyLowTrial, setOnlyLowTrial] = useState(false);
-  const [onlyModelVerified, setOnlyModelVerified] = useState(false);
-  const [includeChannels, setIncludeChannels] = useState<ChannelTagId[]>(urlIncludeChannels);
-  const [excludeChannels, setExcludeChannels] = useState<ChannelTagId[]>(urlExcludeChannels);
-  const [onlyCheckin, setOnlyCheckin] = useState(false);
-  const [onlyOauth, setOnlyOauth] = useState(false);
-  const [dedup, setDedup] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(restoredNav?.flag("showAdvanced") ?? false);
+  const [watchOpen, setWatchOpen] = useState(restoredNav?.flag("watchOpen") ?? false);
+  const [lane, setLane] = useState<LaneOption>(restoredNav?.lane ?? "standard");
+  const [kind, setKind] = useState<KindOption>(restoredNav?.kind ?? urlKind);
+  const [minPrice, setMinPrice] = useState(restoredNav?.minPrice ?? "");
+  const [maxPrice, setMaxPrice] = useState(restoredNav?.maxPrice ?? "");
+  const [maxInput, setMaxInput] = useState(restoredNav?.maxInput ?? "");
+  const [maxOutput, setMaxOutput] = useState(restoredNav?.maxOutput ?? "");
+  const [maxCache, setMaxCache] = useState(restoredNav?.maxCache ?? "");
+  const [maxTopup, setMaxTopup] = useState(restoredNav?.maxTopup ?? "");
+  const [onlyVerified, setOnlyVerified] = useState(restoredNav?.flag("onlyVerified") ?? false);
+  const [onlyPartner, setOnlyPartner] = useState(restoredNav?.flag("onlyPartner") ?? false);
+  const [onlyFree, setOnlyFree] = useState(restoredNav?.flag("onlyFree") ?? false);
+  const [onlyClean, setOnlyClean] = useState(restoredNav?.flag("onlyClean") ?? false);
+  const [onlyCache, setOnlyCache] = useState(restoredNav?.flag("onlyCache") ?? false);
+  const [onlyClaudeCode, setOnlyClaudeCode] = useState(restoredNav?.flag("onlyClaudeCode") ?? false);
+  const [onlyVerifiedRate, setOnlyVerifiedRate] = useState(restoredNav?.flag("onlyVerifiedRate") ?? false);
+  const [onlyHasSupport, setOnlyHasSupport] = useState(restoredNav?.flag("onlyHasSupport") ?? false);
+  const [onlyLowTrial, setOnlyLowTrial] = useState(restoredNav?.flag("onlyLowTrial") ?? false);
+  const [onlyModelVerified, setOnlyModelVerified] = useState(restoredNav?.flag("onlyModelVerified") ?? false);
+  const [includeChannels, setIncludeChannels] = useState<ChannelTagId[]>(restoredNav?.includeChannels ?? urlIncludeChannels);
+  const [excludeChannels, setExcludeChannels] = useState<ChannelTagId[]>(restoredNav?.excludeChannels ?? urlExcludeChannels);
+  const [onlyCheckin, setOnlyCheckin] = useState(restoredNav?.flag("onlyCheckin") ?? false);
+  const [onlyOauth, setOnlyOauth] = useState(restoredNav?.flag("onlyOauth") ?? false);
+  const [dedup, setDedup] = useState(restoredNav?.flag("dedup") ?? true);
 
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
+  const [q, setQ] = useState(restoredNav?.q ?? "");
+  const [page, setPage] = useState(restoredNav?.page ?? 1);
 
   const desktopMarket = useDesktopMarket();
   const listId = useId();
@@ -1418,7 +1544,7 @@ export function MarketPage({
   const dMaxCache = useDebouncedValue(cleanNumParam(maxCache), 260);
   const dMaxTopup = useDebouncedValue(cleanNumParam(maxTopup), 260);
 
-  const { data, isLoading, isFetching, isError, error } = useQuery({
+  const { data, isLoading, isFetching, isPlaceholderData, isError, error } = useQuery({
     queryKey: [
       "market",
       scenePreset,
@@ -1499,10 +1625,52 @@ export function MarketPage({
       ) && count < 2,
   });
 
+  const currentMarket = !isError && !isPlaceholderData ? data : undefined;
+  useMarketNavigation(JSON.stringify({
+    key: marketPath, model, tier, toolIntent, goalMode, quickTask, sort, dir, budget, lane, kind, page, q,
+    minPrice, maxPrice, maxInput, maxOutput, maxCache, maxTopup,
+    onlyVerified, onlyPartner, onlyFree, onlyClean, onlyCache, onlyClaudeCode, onlyVerifiedRate,
+    onlyHasSupport, onlyLowTrial, onlyModelVerified, onlyCheckin, onlyOauth, dedup,
+    includeChannels: includeChannels.join(","), excludeChannels: excludeChannels.join(","),
+    showHiddenCosts, highlightZone, showLegend, corpusOpen, usageOpen, showAdvanced, watchOpen,
+    comfortable: density === "comfortable", cards: viewMode === "cards",
+  }), restoredNav?.scrollY, Boolean(currentMarket));
+
   const isPaginationLimit = isError && error instanceof ApiError && error.code === "pagination_limit";
   const isAuthRequired =
     isError && error instanceof ApiError && (error.status === 401 || error.code === "auth_required");
   const isAnonPreview = Boolean(data?.authGate?.required);
+
+  const savedInput = useMemo(() => {
+    if (!vaultDomainSet.size || !currentMarket) return null;
+    let lowest: number | null = null;
+    for (const row of currentMarket.rows) {
+      const price = comparableInput(row);
+      if (price == null || !isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken)) continue;
+      if (lowest == null || price < lowest) lowest = price;
+    }
+    return lowest;
+  }, [currentMarket, vaultDomainSet, vault, siteTokenMap]);
+
+  const trialSites = useMemo(() => {
+    if (!currentMarket) return [];
+    const { rows, model: activeModel } = currentMarket;
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      const id = (row.siteToken || row.domain).trim();
+      if (!id.startsWith("rp_") && (!id.includes(".") || isMaskedDomain(id))) return false;
+      if (row.isFlagged || row.curationTier === "tier3_caution" || row.quote.priceZone === "extreme-low-risk" || isRateGuarded(row.passport) ||
+          row.activity24h === "idle_24h" || row.passport?.registrationEnabled === false ||
+          marketShield(row, row.quote.modelSlug || activeModel.slug, activeModel.canonical).isAlert) return false;
+      const key = siteTokenMap[id] || (!row.domain || isMaskedDomain(row.domain) ? id : row.domain.toLowerCase());
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).sort((a, b) => trialPriority(a) - trialPriority(b)).slice(0, 3).map((row) => ({
+      domain: row.siteToken || row.domain, name: row.name, siteToken: row.siteToken,
+      quoteContext: buildRowQuoteContext(row, activeModel.slug, activeModel.displayName),
+    }));
+  }, [currentMarket, siteTokenMap]);
 
   const sceneFilterCounts = useMemo(() => {
     const zc = data?.priceZoneCounts;
@@ -1774,12 +1942,15 @@ export function MarketPage({
   const applyToolIntent = (id: ToolIntentId) => {
     const preset = getToolIntentPreset(id);
     if (!preset) return;
+    const client = INTENT_CLIENT[id];
     if (toolIntent === id) {
       setToolIntent(null);
+      if (client) appStore.setPreferredClient(null);
       if (preset.requireAnthropic) setOnlyClaudeCode(false);
       resetPage();
       return;
     }
+    if (client) appStore.setPreferredClient(client);
     setToolIntent(id);
     setQuickTask(id === "claude-code" ? "code" : id === "chat" ? "chat" : null);
     selectModelSlug(preset.defaultModel);
@@ -2178,10 +2349,7 @@ export function MarketPage({
     const onToggle = () => toggleExpand(siteId);
     const truth = readRowTruth(row);
     const modelSlug = row.quote.modelSlug || data?.model.slug || model;
-    const shield = resolveAuthenticityShield({
-      verifLevel: row.verifLevel, modelVerifLevel: row.modelVerif?.level, modelVerdict: row.modelVerif?.verdict,
-      hasModelProbedTtft: truth.hasModelProbedTtft, verifReports: row.verifReports, modelSlug, modelCanonical: data?.model.canonical,
-    });
+    const shield = marketShield(row, modelSlug, data?.model.canonical);
     const preview = () => appStore.openMiniBrowser(siteId, row.name, row.siteToken, false, buildRowQuoteContext(row, modelSlug, data?.model.displayName));
     return {
       controls, expanded, focus, preview,
@@ -2622,7 +2790,7 @@ export function MarketPage({
 
         {/* ═══ CLEAN LAYER 1 CONTROL TOOLBAR (Progressive Disclosure: Sort + Usage | Search + Filter Drawer + View) ═══ */}
         <div className="rp-no-print flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-3 sm:px-4 py-2 dark:border-slate-800 dark:bg-slate-950/40">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="rp-no-scrollbar flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto">
             {/* Primary Sort Segmented Control */}
             <div className="inline-flex shrink-0 rounded-lg bg-slate-100/90 p-0.5 text-[11.5px] dark:bg-slate-800/90">
               {(
@@ -2637,7 +2805,7 @@ export function MarketPage({
                   key={k}
                   type="button"
                   onClick={() => handleSort(k)}
-                  className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  className={`whitespace-nowrap rounded-md px-1.5 py-1 font-medium transition-colors lg:px-2.5 ${
                     sort === k
                       ? "bg-white font-semibold text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
                       : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
@@ -2661,16 +2829,25 @@ export function MarketPage({
                   : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               }`}
             >
-              <Terminal className="h-3 w-3 shrink-0 text-slate-400" />
+              <Terminal className="hidden h-3 w-3 shrink-0 text-slate-400 lg:block" />
               <span>
-                {toolIntent
-                  ? TOOL_INTENT_PRESETS.find((x) => x.id === toolIntent)?.label || "按用法"
-                  : goalMode
-                    ? GOAL_MODE_PRESETS.find((x) => x.id === goalMode)?.label || "按用法"
-                    : "按用法"}
+                {!usageOpen && preferredClient
+                  ? `按用法 · ${CLIENT_LABEL[preferredClient]}`
+                  : getToolIntentPreset(toolIntent)?.label ?? getGoalModePreset(goalMode)?.label ?? "按用法"}
               </span>
               {usageOpen ? <ChevronUp className="h-3 w-3 opacity-70" /> : <ChevronDown className="h-3 w-3 opacity-70" />}
             </button>
+
+            {trialSites.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => appStore.openMultiWorkspace(trialSites)}
+                title={`优先免试和低起充，同屏打开 ${trialSites.length} 家：${trialSites.map((site) => site.name).join("、")}`}
+                className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white"
+              >
+                3窗试水
+              </button>
+            )}
 
             {tier !== "all" && (
               <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
@@ -4230,6 +4407,7 @@ export function MarketPage({
                             <RowPriceCell
                               row={row}
                               truth={truth}
+                              savedInput={savedInput}
                               sortField={sort}
                             />
                           </td>
@@ -4624,6 +4802,7 @@ export function MarketPage({
                                 <RowPriceCell
                                   row={row}
                                   truth={truth}
+                                  savedInput={savedInput}
                                   sortField={sort}
                                 />
                                 {disclosure.stability}
@@ -4914,7 +5093,7 @@ export function MarketPage({
                             )}
 
                             <div className="mt-2.5 flex flex-wrap items-start justify-between gap-2 rounded-lg bg-slate-50/85 px-2.5 py-2 dark:bg-slate-950/60">
-                              <RowPriceCell row={row} truth={truth} sortField={sort} />
+                              <RowPriceCell row={row} truth={truth} savedInput={savedInput} sortField={sort} />
                               {disclosure.stability}
                             </div>
                             <div className="mt-2 flex flex-wrap items-start justify-between gap-2">

@@ -284,10 +284,18 @@ export function MarketStationDetails({
   const rowDetail = rowDetailQuery.data;
   const details = siteDetailQuery.data?.ok ? siteDetailQuery.data : undefined;
   const dossier: StationDossier | undefined = row.dossier ?? details?.station?.dossier ?? undefined;
+  const verifiedModels = dossier?.keyVerifiedModels;
+  const loginGroupsCount = dossier?.postLoginGroupsCount ?? 0;
+  const supportedClients = [
+    verifiedModels?.protocols.includes("anthropic") && "Claude 原生",
+    verifiedModels?.protocols.includes("openai-response") && "Codex Responses",
+    verifiedModels?.protocols.includes("gemini") && "Gemini 原生",
+  ].filter(Boolean).join(" / ");
   const passport = row.passport ?? details?.passport;
   const guarded = isRateGuarded(passport);
   const rateGate = passport?.gates?.find((g) => g.key === "rate");
   const rateExpired = Boolean(truth.rateExpired || rateGate?.expired);
+  const rateLabels = { "L-A": "实测核实", "L-B": "多源交叉", "L-C": "站方自报", "L-D": "汇率待核" };
 
   const quotes = useMemo(() => {
     if (rowDetail?.quotes && rowDetail.quotes.length > 0) return rowDetail.quotes;
@@ -500,7 +508,6 @@ export function MarketStationDetails({
         <div className="flex shrink-0 items-center gap-2">
           {smartTags.length > 0 && (
             <div className="flex items-center gap-1.5">
-              <span className="hidden sm:inline text-[11px] text-slate-400 dark:text-slate-500">智能标签</span>
               {smartTags.map((t) => (
                 <span
                   key={t.label}
@@ -548,7 +555,18 @@ export function MarketStationDetails({
               <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 tnum dark:text-slate-400">
                 {ageTxt && <span>{ageTxt}</span>}
                 {rankTxt && <span>· {rankTxt}</span>}
-                {row.modelCount > 0 && <span>· {row.modelCount}模</span>}
+                {verifiedModels && verifiedModels.count > 0 ? (
+                  <>
+                    <span
+                      className={verifiedModels.count < row.modelCount * 0.5 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}
+                      title={["默认 Key 的模型目录，非逐款调用测试", fmtUtcShort(verifiedModels.probedAt)].filter(Boolean).join(" · ")}
+                    >
+                      实测可调 {verifiedModels.count} 款
+                      {row.modelCount > 0 && row.modelCount !== verifiedModels.count && `（公开 ${row.modelCount} 款）`}
+                    </span>
+                    {supportedClients && <span>支持 {supportedClients}</span>}
+                  </>
+                ) : row.modelCount > 0 && <span>公开 {row.modelCount} 款</span>}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px]">
                 <span className={`font-medium ${sup.cls}`}>{sup.label}</span>
@@ -575,7 +593,7 @@ export function MarketStationDetails({
                         : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                     }`}
                   >
-                    {guarded ? "汇率待核" : passport.rateGrade}
+                    {guarded ? "汇率待核" : rateExpired ? "汇率核验已过期" : rateLabels[passport.rateGrade]}
                   </span>
                 )}
               </div>
@@ -825,6 +843,7 @@ export function MarketStationDetails({
                   分组：{activeGroupName}
                 </span>
               )}
+              {loginGroupsCount > 0 && <span className="tnum" title="该站登录后可选的全部分组">登录可选 {loginGroupsCount} 组</span>}
 
               <button
                 type="button"

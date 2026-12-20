@@ -60,7 +60,7 @@ import {
   type VaultEntry,
   type VaultKeyItem,
 } from "../lib/store";
-import { VaultAlertsPanel } from "../components/VaultAlertsPanel";
+import { reliableAlternativesHref, VaultAlertsPanel } from "../components/VaultAlertsPanel";
 import { VaultExportHelper } from "../components/VaultExportHelper";
 import { ToolsSubNav } from "../components/ToolsSubNav";
 import { buildClaudeCodeQuickEnv, buildOpenAiQuickEnv } from "../lib/clientConfigTemplates";
@@ -348,6 +348,13 @@ export function VerifyVaultPage() {
       return mapped.toLowerCase();
     }
     return null;
+  };
+
+  const getVaultBaseUrl = (v: VaultEntry): string | null => {
+    const domain = getKnownRealDomain(v);
+    if (!domain || /\brp_/i.test(domain) || !domain.includes(".")) return null;
+    const saved = v.baseUrl?.trim();
+    return saved && !isMaskedDomain(saved) && !/\brp_/i.test(saved) ? saved : `https://${domain}`;
   };
 
   const resolveRealSite = async (
@@ -888,7 +895,8 @@ export function VerifyVaultPage() {
     }> = [];
     for (const v of vault) {
       const siteName = detailByDomain.get(v.domain)?.station?.name || v.name;
-      const base = v.baseUrl || `https://${v.domain}`;
+      const base = getVaultBaseUrl(v);
+      if (!base) continue;
       const ks = v.keys && v.keys.length > 0 ? v.keys : [];
       for (const k of ks) {
         if (k.apiKey.trim() && k.lastTest?.ok) {
@@ -916,7 +924,7 @@ export function VerifyVaultPage() {
       }
     }
     return out.sort((a, b) => a.elapsedMs - b.elapsedMs);
-  }, [vault, detailByDomain]);
+  }, [vault, detailByDomain, siteTokenMap]);
 
   const buildFallbackSetupHref = (fb: {
     domain: string;
@@ -1964,6 +1972,24 @@ export function VerifyVaultPage() {
                 (!v.accountSecret?.trim() ||
                   v.accountSecret.trim() === resolveManagedSitePassword(unifiedProfile, v.domain));
               const primaryApiKey = (siteKeys[0]?.apiKey || v.apiKey || "").trim();
+              const configBaseUrl = getVaultBaseUrl(v);
+              const openClientConfig = (key = siteKeys[0]) => {
+                if (!configBaseUrl) return;
+                const activeModel = key?.model?.trim() || v.model?.trim();
+                appStore.openConfigGenerator({
+                  name: v.name,
+                  baseUrl: configBaseUrl,
+                  apiKey: key?.apiKey.trim() ?? primaryApiKey,
+                  model: activeModel,
+                  rawModel: activeModel,
+                  group: key?.groupName?.trim() || undefined,
+                  protocol: key?.protocol ?? v.protocol ?? "openai",
+                });
+              };
+              const failedKey = siteKeys.find((key) => key.lastTest?.ok === false);
+              const needsAlternative = curStatus === "paused" || v.lastTest?.ok === false || Boolean(failedKey);
+              const alternativeModel = failedKey?.lastTest?.model || failedKey?.model ||
+                (v.lastTest?.ok === false && v.lastTest.model) || siteKeys[0]?.model || v.model;
               const isTrackedCheckin = isCheckinTracked(v);
               const checkedInToday = v.lastCheckinDate === todayStr;
 
@@ -2332,8 +2358,8 @@ export function VerifyVaultPage() {
                           const isRev = Boolean(revealed[revKey]);
                           const tId = `${v.domain}:${k.id}`;
                           const isTesting = Boolean(testingMap[tId]);
-                          const ccSnippet = buildClaudeCodeQuickEnv(v.baseUrl || `https://${v.domain}`, k.apiKey, k.model);
-                          const envSnippet = buildOpenAiQuickEnv(v.baseUrl || `https://${v.domain}`, k.apiKey, k.model);
+                          const ccSnippet = configBaseUrl && buildClaudeCodeQuickEnv(configBaseUrl, k.apiKey, k.model);
+                          const envSnippet = configBaseUrl && buildOpenAiQuickEnv(configBaseUrl, k.apiKey, k.model);
 
                           return (
                             <div
@@ -2400,31 +2426,29 @@ export function VerifyVaultPage() {
                                   {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
                                   {isTesting ? "测速中…" : "测速"}
                                 </button>
-                                <Link
-                                  href={`/playground?mode=byok&baseUrl=${encodeURIComponent(v.baseUrl || `https://${v.domain}`)}&name=${encodeURIComponent(v.name || v.domain)}&model=${encodeURIComponent(k.model || v.model || "deepseek-v3.2")}`}
-                                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/75 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-                                  title="带入该站到实测沙盒，与其他站同题并发 PK"
-                                >
-                                  沙盒 PK ↗
-                                </Link>
+                                {configBaseUrl && (
+                                  <Link
+                                    href={`/playground?mode=byok&baseUrl=${encodeURIComponent(configBaseUrl)}&name=${encodeURIComponent(v.name || v.domain)}&model=${encodeURIComponent(k.model || v.model || "deepseek-v3.2")}`}
+                                    className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/75 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                    title="带入该站到实测沙盒，与其他站同题并发 PK"
+                                  >
+                                    沙盒 PK ↗
+                                  </Link>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    appStore.openConfigGenerator({
-                                      name: st?.name || v.name,
-                                      baseUrl: v.baseUrl || `https://${v.domain}`,
-                                      apiKey: k.apiKey,
-                                      model: k.model || v.model,
-                                    })
-                                  }
-                                  className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-indigo-200 bg-indigo-50/75 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                  disabled={!configBaseUrl}
+                                  title={configBaseUrl ? undefined : "请先解锁站点地址"}
+                                  onClick={() => openClientConfig(k)}
+                                  className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-indigo-200 bg-indigo-50/75 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
                                 >
                                   <Terminal className="h-3 w-3" />
                                   配端
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => copyText(`cc:${tId}`, ccSnippet, `已复制 ${v.name} (${k.label}) Claude Code 配置`)}
+                                  disabled={!ccSnippet}
+                                  onClick={() => ccSnippet && copyText(`cc:${tId}`, ccSnippet, `已复制 ${v.name} (${k.label}) Claude Code 配置`)}
                                   className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                   {copiedId === `cc:${tId}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -2432,7 +2456,8 @@ export function VerifyVaultPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => copyText(`env:${tId}`, envSnippet, `已复制 ${v.name} (${k.label}) .env 配置`)}
+                                  disabled={!envSnippet}
+                                  onClick={() => envSnippet && copyText(`env:${tId}`, envSnippet, `已复制 ${v.name} (${k.label}) .env 配置`)}
                                   className="inline-flex min-h-[34px] items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 sm:text-[10.5px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                   {copiedId === `env:${tId}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -2501,6 +2526,20 @@ export function VerifyVaultPage() {
                   <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 py-2 dark:border-slate-800">
                     <button type="button" disabled={!primaryApiKey} onClick={() => void runKeyTest(v, siteKeys[0])}>测速</button>
                     <button type="button" disabled={!primaryApiKey} onClick={() => void copyText(v.domain, primaryApiKey, "已复制 Key")}>复制 Key</button>
+                    <button
+                      type="button"
+                      disabled={!configBaseUrl}
+                      title={configBaseUrl ? undefined : "请先解锁站点地址"}
+                      onClick={() => openClientConfig()}
+                      className="font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline dark:text-blue-300"
+                    >
+                      配客户端
+                    </button>
+                    {needsAlternative && (
+                      <Link href={reliableAlternativesHref(alternativeModel)} className="font-medium text-blue-600 hover:underline dark:text-blue-300">
+                        找同模型平替 →
+                      </Link>
+                    )}
                     <details><summary className="cursor-pointer" aria-label="更多站点操作">⋯</summary>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {resolvedEmail && (

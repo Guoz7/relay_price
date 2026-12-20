@@ -34,7 +34,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import build as B  # noqa: E402
-from collect_postlogin_telemetry import shard_id  # noqa: E402
+from collect_postlogin_telemetry import SECRET_RE, shard_id  # noqa: E402
 import consumer as CM  # noqa: E402
 import contacts as CT  # noqa: E402
 import model_benchmarks as MB  # noqa: E402
@@ -110,6 +110,8 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
     contacts_map = CT.load_contacts(DATA)
     deep_enrich_doc = B.load_json(DATA / "deep-enrichment.json", {})
     deep_enrich_map = deep_enrich_doc.get("stations") if isinstance(deep_enrich_doc, dict) and isinstance(deep_enrich_doc.get("stations"), dict) else {}
+    pl_doc = B.load_json(DATA / "ops" / "postlogin-l1-l2-facts.json", {})
+    pl_map = pl_doc.get("stations") if isinstance(pl_doc, dict) and isinstance(pl_doc.get("stations"), dict) else {}
     infra_doc = B.load_json(DATA / "infra-profile.json", {})
     infra_map = infra_doc.get("stations") if isinstance(infra_doc, dict) and isinstance(infra_doc.get("stations"), dict) else {}
     status_pages_doc = B.load_json(DATA / "status-pages.json", {})
@@ -479,29 +481,48 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         if st.get("oidc_enabled") or raw_st.get("oidc_enabled"):
             oauth_list.append("OIDC")
 
+        pl_facts = pl_map.get(dom)
+        ti = pl_facts.get("topup_info") if isinstance(pl_facts, dict) else None
+        ti = ti if isinstance(ti, dict) else {}
+        pl_methods = ti.get("pay_methods")
+        pl_pay = [
+            pm.strip() for pm in pl_methods if isinstance(pm, str) and not SECRET_RE.search(pm)
+        ] if isinstance(pl_methods, list) else []
         stripe_veto = (
-            st_deep.get("enable_stripe_topup") is False
+            ti.get("enable_stripe_topup") is False
+            or st_deep.get("enable_stripe_topup") is False
             or st.get("enable_stripe_topup") is False
             or st.get("stripe_enabled") is False
             or raw_st.get("enable_stripe_topup") is False
             or raw_st.get("stripe_enabled") is False
         )
         stripe_ok = (not stripe_veto) and (
-            st_deep.get("enable_stripe_topup") is True
+            ti.get("enable_stripe_topup") is True
+            or any(pm.lower() == "stripe" for pm in pl_pay)
+            or st_deep.get("enable_stripe_topup") is True
             or st.get("enable_stripe_topup") is True
             or st.get("stripe_enabled") is True
             or raw_st.get("enable_stripe_topup") is True
             or raw_st.get("stripe_enabled") is True
         )
         pay_set: list[str] = []
-        for pm in list(st.get("payment_methods") or raw_st.get("payment_methods") or []) + list(biz.get("pay_methods") or []):
+        if ti.get("enable_stripe_topup") is True and stripe_ok:
+            pay_set.append("stripe")
+        for pm in pl_pay + list(st.get("payment_methods") or raw_st.get("payment_methods") or []) + list(biz.get("pay_methods") or []):
             pm_s = str(pm or "").strip()
             if not pm_s or pm_s.startswith(("{", "[")):
                 continue
-            if pm_s.lower() == "stripe" and not stripe_ok:
-                continue
+            if pm_s.lower() == "stripe":
+                if not stripe_ok:
+                    continue
+                pm_s = "stripe"
             if pm_s not in pay_set:
                 pay_set.append(pm_s)
+
+        min_topup = st.get("min_topup")
+        pl_min_topup = ti.get("min_topup")
+        if min_topup is None and _fin(pl_min_topup) and 0 < pl_min_topup <= 10000:
+            min_topup = round(pl_min_topup, 2)
 
         # Modality breakdown across this station's unique models
         mod_counts = {"chat": 0, "image": 0, "video": 0, "audio": 0, "embedding": 0}
@@ -546,7 +567,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             "billing": {
                 "payOnline": st.get("pay_online") if st.get("pay_online") is not None else st.get("enable_online_topup"),
                 "payMethods": pay_set[:8],
-                "minTopup": st.get("min_topup"),
+                "minTopup": min_topup,
                 "stripeUnitPrice": st.get("stripe_unit_price"),
                 "usdtRate": st.get("custom_usdt_rate"),
                 "quotaExpireEnabled": bool(st.get("quota_expire_enabled")),

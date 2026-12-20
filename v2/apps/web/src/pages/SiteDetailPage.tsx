@@ -389,6 +389,19 @@ export function SiteDetailPage() {
     reviewSummary,
     passport,
   } = detailQ.data;
+  const loginGroupsCount = station.dossier?.postLoginGroupsCount ?? 0;
+  const verifiedModels = station.dossier?.keyVerifiedModels;
+  const verifiedCount = verifiedModels?.count ?? 0;
+  const coverageLow = verifiedCount > 0 && station.modelCount > 0 && verifiedCount < station.modelCount * 0.5;
+  const verifiedProtocolNames: Record<string, string> = {
+    anthropic: "Claude 原生", "openai-response": "Codex Responses", gemini: "Gemini 原生", "image-generation": "图像生成",
+  };
+  const protocolList = verifiedModels?.protocols.map((p) => verifiedProtocolNames[p] ?? p).join(" / ");
+  const coverageTitle = [
+    "默认 Key 的模型目录，非逐款调用测试",
+    protocolList && `实测协议：${protocolList}`,
+    verifiedModels?.probedAt && `实测时间：${verifiedModels.probedAt}`,
+  ].filter(Boolean).join(" · ");
   const siteId = station.siteToken || rawParam;
   const isStationMasked = Boolean(station.isDomainMasked || isMaskedDomain(station.domain));
   const showMaskUnlock = isStationMasked && !revealed;
@@ -1166,7 +1179,13 @@ export function SiteDetailPage() {
     <div className="min-w-0 max-w-full [overflow-wrap:anywhere] space-y-3 pb-10">
       {/* Unified SelfApiPage-Aligned Command Header + Necessary First-Hand Bar */}
       <div className="space-y-1.5">
-        <V3PageHeader title={station.name} className="[&>div>div]:max-w-full" leading={<ScoreRingGauge score={station.score} isWarn={isWarn} title={unifiedRating.tooltip} />} subtitle={<>更新 {formatRelativeTime(station.fetchedAt)}</>} meta={<>
+        <V3PageHeader title={station.name} className="[&>div>div]:max-w-full" leading={<ScoreRingGauge score={station.score} isWarn={isWarn} title={unifiedRating.tooltip} />} subtitle={
+          <span className="tnum">
+            更新 {formatRelativeTime(station.fetchedAt)}
+            {loginGroupsCount > 0 && ` · 登录可选 ${loginGroupsCount} 组`}
+            {verifiedCount > 0 && ` · Key 实测可调 ${verifiedCount} 款`}
+          </span>
+        } meta={<>
             <PartnerTierBadge tier={stationPartnerTier} />
             <span
               className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${
@@ -1448,7 +1467,16 @@ export function SiteDetailPage() {
               </div>
             )}
             <div id="site-all-quotes-table">
-              <V3SectionHeader title="模型报价" count={quotesQ.data?.pagination.total} />
+              <V3SectionHeader title="模型报价" count={quotesQ.data?.pagination.total} right={verifiedCount > 0 ? (
+                <span
+                  title={coverageTitle}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium tnum ${coverageLow
+                    ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                    : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"}`}
+                >
+                  实测可调 {verifiedCount}{coverageLow && ` / 公开 ${station.modelCount}`} 款
+                </span>
+              ) : null} />
               <div className="p-4">
 
             {availableQuoteChannels.length > 0 && (
@@ -1571,7 +1599,7 @@ export function SiteDetailPage() {
                             <span className="text-slate-500">
                               {s.group} ×{s.groupRatio}
                             </span>
-                            <span className="font-bold text-rose-700 dark:text-rose-400">
+                            <span className="font-mono font-bold tnum text-slate-900 dark:text-white">
                               {s.kind === "call"
                                 ? `${fmtMoney(s.callCny)}/次`
                                 : `${fmtMoney(s.inputCny)} / ${fmtMoney(s.outputCny)}`}
@@ -1626,7 +1654,7 @@ export function SiteDetailPage() {
                         </div>
                       </div>
                       <div className="shrink-0 text-right">
-                        <div className="text-[13.5px] font-extrabold whitespace-nowrap text-rose-700 dark:text-rose-400">
+                        <div className="text-[13.5px] font-mono font-extrabold whitespace-nowrap text-slate-900 dark:text-white">
                           {r.kind === "call"
                             ? `${fmtMoney(r.call_cny)}/次`
                             : r.monthly_cny != null
@@ -1878,7 +1906,7 @@ export function SiteDetailPage() {
                             />
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-right font-extrabold whitespace-nowrap text-rose-700 dark:text-rose-400">
+                        <td className="px-3 py-2.5 text-right font-mono font-extrabold whitespace-nowrap text-slate-900 dark:text-white">
                           {r.kind === "call"
                             ? `${fmtMoney(r.call_cny)}/次`
                             : r.monthly_cny != null
@@ -1984,7 +2012,7 @@ export function SiteDetailPage() {
             </div>
           </>
         )}
-        {/* Tab 2: Dedicated First-Hand Evidence & L1 Channels */}
+        {/* Tab 2: Dedicated first-hand evidence and channel checks */}
         {tab === "evidence" && (
           <div className="space-y-4 p-4 sm:p-5">
             <V3SectionHeader title="实测与稳定性" />

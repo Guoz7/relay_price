@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import {
   AlertTriangle,
   Bell,
@@ -25,6 +26,11 @@ import {
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { V3SectionHeader, V3Toolbar, V3KpiStrip } from "./V3Primitives";
+
+export function reliableAlternativesHref(model?: string): string {
+  const slug = model?.trim();
+  return slug ? `/?model=${encodeURIComponent(slug)}&scene=reliable` : "/?scene=reliable";
+}
 
 function fmtAlertTime(iso: string): string {
   const ts = Date.parse(iso);
@@ -329,15 +335,23 @@ export function VaultAlertsPanel() {
                   </div>
                   <p className="mt-0.5 text-[11.5px] text-slate-600 dark:text-slate-300">{a.detail}</p>
                 </div>
-                {a.kind !== "price_drop" && (
-                  <button
-                    type="button"
-                    onClick={() => appStore.openConfigGenerator({ name: "Agentied API", baseUrl: "https://agentied.top" })}
-                    className="shrink-0 rounded-md bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Link
+                    href={reliableAlternativesHref(a.modelSlug?.trim() || a.modelName)}
+                    className="whitespace-nowrap text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-300"
                   >
-                    一键切备用配置 →
-                  </button>
-                )}
+                    找更稳平替 →
+                  </Link>
+                  {a.kind !== "price_drop" && (
+                    <button
+                      type="button"
+                      onClick={() => appStore.openConfigGenerator({ name: "Agentied API", baseUrl: "https://agentied.top" })}
+                      className="shrink-0 rounded-md bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      一键切备用配置 →
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
 

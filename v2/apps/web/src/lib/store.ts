@@ -25,6 +25,7 @@ import {
   loadVaultKeyFromSession,
 } from "./vaultCrypto";
 import type { E2eeSitePayload } from "./e2eeCloudVault";
+import type { PreferredClientId } from "./clientConfigTemplates";
 
 export interface VaultTestSnapshot {
   ok: boolean;
@@ -230,7 +231,17 @@ interface AppLocalState {
   inquiryModalContext: string | null;
   inquiryModalBudgetTier: "standard" | "quarter" | "custom" | null;
   configModalOpen: boolean;
-  configModalSite: { name?: string; baseUrl?: string; apiKey?: string; model?: string; rawModel?: string; group?: string } | null;
+  configModalSite: {
+    name?: string;
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+    rawModel?: string;
+    group?: string;
+    protocol?: "openai" | "anthropic";
+    client?: PreferredClientId;
+  } | null;
+  preferredClient: PreferredClientId | null;
   syncStatus: SyncStatus;
   syncError: string | null;
 }
@@ -267,6 +278,7 @@ const LS_MON = "rc_v2_monitor";
 const LS_CAPS = "rc_v2_captures";
 const LS_TOKEN = "rc_v2_auth_token";
 const LS_USER = "rc_v2_auth_user";
+const LS_PREF_CLIENT = "rc_v2_preferred_client";
 
 const DEFAULT_UNIFIED: UnifiedRegProfile = {
   email: "",
@@ -464,6 +476,14 @@ let state: AppLocalState = {
   inquiryModalBudgetTier: null,
   configModalOpen: false,
   configModalSite: null,
+  preferredClient: (() => {
+    try {
+      const v = localStorage.getItem(LS_PREF_CLIENT);
+      return v === "claude_code" || v === "codex" || v === "cursor" || v === "sdk" ? v : null;
+    } catch {
+      return null;
+    }
+  })(),
   syncStatus: "idle",
   syncError: null,
 };
@@ -1175,12 +1195,12 @@ export const appStore = {
     upsertWorkspaceTabAndOpen(domain, name, { focus: true, open: true, unpause: true, siteToken, quoteContext });
   },
   openMultiWorkspace(
-    sites: Array<{ domain: string; name: string; siteToken?: string }>,
+    sites: Array<{ domain: string; name: string; siteToken?: string; quoteContext?: WorkspaceQuoteContext }>,
     layout?: WorkspaceLayout,
     bypassAuthGate = false,
   ) {
     if (!bypassAuthGate && !state.authToken && !IS_LOCAL_DEV_OPEN) {
-      appStore.openAuthGate("登录后即可一键 4 窗同屏试水多家高稳中转站", "register");
+      appStore.openAuthGate("登录后即可一键多窗同屏试水多家高稳中转站", "register");
       return;
     }
     const now = Date.now();
@@ -1208,6 +1228,7 @@ export const appStore = {
         revealing: resolved.needsReveal,
         paused: false,
         addedAt: now + nextTabs.length,
+        quoteContext: s.quoteContext,
       });
       if (resolved.needsReveal) revealQueue.push(resolved.domain);
       if (nextTabs.length >= 6) break;
@@ -2324,8 +2345,28 @@ export const appStore = {
     emit();
   },
 
+  setPreferredClient(next: PreferredClientId | null) {
+    state = { ...state, preferredClient: next };
+    try {
+      if (next) localStorage.setItem(LS_PREF_CLIENT, next);
+      else localStorage.removeItem(LS_PREF_CLIENT);
+    } catch {
+      // ignore private mode
+    }
+    emit();
+  },
+
   openConfigGenerator(
-    site?: { name?: string; baseUrl?: string; apiKey?: string; model?: string; rawModel?: string; group?: string } | null,
+    site?: {
+      name?: string;
+      baseUrl?: string;
+      apiKey?: string;
+      model?: string;
+      rawModel?: string;
+      group?: string;
+      protocol?: "openai" | "anthropic";
+      client?: PreferredClientId;
+    } | null,
   ) {
     state = { ...state, configModalOpen: true, configModalSite: site || null };
     emit();

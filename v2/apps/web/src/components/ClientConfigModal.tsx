@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
   ArrowRight,
@@ -13,9 +13,13 @@ import {
   X,
 } from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
-import { buildAllClientConfigs } from "../lib/clientConfigTemplates";
-
-type ClientId = "claude_code" | "codex" | "cursor" | "sdk";
+import {
+  buildAllClientConfigs,
+  inferPreferredClient,
+  normalizeRelayOrigin,
+  type PreferredClientId as ClientId,
+  type UnifiedClientConfigs,
+} from "../lib/clientConfigTemplates";
 
 interface PresetProvider {
   id: string;
@@ -55,28 +59,133 @@ const MODEL_PRESETS = [
   "gemini-4-carbon",
 ];
 
-function normalizeOrigin(raw: string): string {
-  const s = raw.trim().replace(/\/+$/, "");
-  if (!s) return "https://agentied.top";
-  if (/^https?:\/\//i.test(s)) return s.replace(/\/v1$/i, "");
-  return `https://${s.replace(/\/v1$/i, "")}`;
+async function copyConfigText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return true;
+  }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.style.cssText = "position:fixed;opacity:0";
+  document.body.appendChild(field);
+  try {
+    field.select();
+    return document.execCommand("copy");
+  } finally {
+    field.remove();
+  }
+}
+
+// Invalidate late clipboard results on edits, navigation, tab changes and unmount.
+export function useConfigCopy(context: unknown, client: string, revision: unknown) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const attempt = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    setCopiedId(null);
+    setCopyFailed(false);
+    return () => {
+      attempt.current += 1;
+      window.clearTimeout(timer.current);
+    };
+  }, [context, client, revision]);
+
+  const copyBlock = async (id: string, text: string) => {
+    const current = ++attempt.current;
+    window.clearTimeout(timer.current);
+    setCopiedId(null);
+    setCopyFailed(false);
+    const copied = await copyConfigText(text).catch(() => false);
+    if (attempt.current !== current) return;
+    setCopiedId(copied ? id : null);
+    setCopyFailed(!copied);
+    timer.current = window.setTimeout(() => {
+      setCopiedId(null);
+      setCopyFailed(false);
+    }, 2400);
+  };
+  return { copiedId, copyBlock, copyFailed };
+}
+
+export function TerminalApplyBlock({ client, configs, title, placeholder, inputs }: {
+  client: Exclude<ClientId, "cursor">;
+  configs: UnifiedClientConfigs;
+  title: string;
+  placeholder: boolean;
+  inputs: string[];
+}) {
+  const [windows, setWindows] = useState(() => typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent));
+  const command = client === "claude_code"
+    ? windows ? configs.claudeApplyPs : configs.claudeApplyBash
+    : client === "codex"
+      ? windows ? configs.codexApplyPs : configs.codexApplyBash
+      : windows ? configs.dotEnvApplyPs : configs.dotEnvApplyBash;
+  const { copiedId, copyBlock, copyFailed } = useConfigCopy(configs, client, windows);
+  // Shared URLs can prefill inputs, but terminal commands require single-line values.
+  if (inputs.some((value) => /[\r\n\0]/.test(value))) {
+    return <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">请移除地址、模型或 Key 中的换行符后再生成写入命令。</p>;
+  }
+  const hint = client === "claude_code"
+    ? `写入 ~/.claude/settings.json${windows ? "" : "（需 Node.js）"}`
+    : client === "codex"
+      ? "替换 ~/.codex/config.toml，Key 仅在当前终端生效"
+      : "在项目目录运行，追加到 .env";
+
+  return (
+    <section className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">⚡ {title}（自动备份 .bak）</h3>
+        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800" role="group" aria-label="终端类型">
+          {[false, true].map((isWindows) => (
+            <button
+              key={String(isWindows)} type="button" aria-pressed={windows === isWindows}
+              onClick={() => setWindows(isWindows)}
+              className={`rounded-md px-2 py-1 font-medium ${windows === isWindows ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300" : "text-slate-500 dark:text-slate-400"}`}
+            >
+              {isWindows ? "Windows PowerShell" : "macOS / Linux"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-slate-600 dark:text-slate-300">{hint}。</p>
+        <button type="button" onClick={() => void copyBlock("apply", command)} className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500">
+          {copiedId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          {copiedId ? "已复制命令" : "复制写入命令"}
+        </button>
+      </div>
+      <p className="mt-1.5 text-slate-500 dark:text-slate-400" aria-live="polite">
+        {copyFailed ? "复制失败，请展开命令手动复制。" : placeholder ? "仅为模板，请先替换占位符再运行。" : "命令含 Key，可能留在终端历史中，请勿分享。"}
+      </p>
+      <details className="mt-1.5 text-slate-600 dark:text-slate-300">
+        <summary className="cursor-pointer">查看命令</summary>
+        <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-2.5 font-mono text-emerald-300">{command}</pre>
+      </details>
+    </section>
+  );
 }
 
 export function ClientConfigModal() {
-  const { configModalOpen, configModalSite, vault } = useAppStore();
+  const { configModalOpen, configModalSite, vault, preferredClient } = useAppStore();
   const [client, setClient] = useState<ClientId>("claude_code");
   const [baseUrl, setBaseUrl] = useState("https://agentied.top");
   const [providerName, setProviderName] = useState("Agentied API");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("deepseek-v4.1-flash");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Reset before paint so a retained lazy modal never exposes another site's draft.
   useLayoutEffect(() => {
     setApiKey(configModalOpen ? configModalSite?.apiKey || "" : "");
-    setModel(configModalSite?.rawModel || configModalSite?.model || "deepseek-v4.1-flash");
+    const effectiveModel = configModalSite?.rawModel || configModalSite?.model || "deepseek-v4.1-flash";
+    setModel(effectiveModel);
+    setClient(inferPreferredClient({
+      model: effectiveModel,
+      protocol: configModalSite?.protocol,
+      preferred: configModalSite?.client ?? preferredClient,
+    }));
     if (configModalSite?.baseUrl) {
-      setBaseUrl(normalizeOrigin(configModalSite.baseUrl));
+      setBaseUrl(normalizeRelayOrigin(configModalSite.baseUrl));
       setProviderName(
         configModalSite.group
           ? `${configModalSite.name || configModalSite.baseUrl} (${configModalSite.group})`
@@ -86,10 +195,10 @@ export function ClientConfigModal() {
       setBaseUrl("https://agentied.top");
       setProviderName("Agentied API");
     }
-    setCopiedId(null);
+    // Sample preference only on open/site change: a manual tab switch must not reset this draft.
   }, [configModalOpen, configModalSite]);
 
-  const cleanOrigin = useMemo(() => normalizeOrigin(baseUrl), [baseUrl]);
+  const cleanOrigin = useMemo(() => normalizeRelayOrigin(baseUrl), [baseUrl]);
   const isAgentied = useMemo(() => {
     try {
       return new URL(cleanOrigin).origin === "https://agentied.top";
@@ -100,14 +209,15 @@ export function ClientConfigModal() {
   const v1Url = `${cleanOrigin}/v1`;
   const displayKey = apiKey.trim() || "sk-你的API密钥";
 
+  const all = useMemo(() => buildAllClientConfigs({
+    origin: cleanOrigin,
+    v1Url,
+    apiKey: displayKey,
+    model,
+    providerName,
+  }), [cleanOrigin, v1Url, displayKey, model, providerName]);
+  const { copiedId, copyBlock, copyFailed } = useConfigCopy(all, client, configModalSite);
   const snippets = useMemo(() => {
-    const all = buildAllClientConfigs({
-      origin: cleanOrigin,
-      v1Url,
-      apiKey: displayKey,
-      model,
-      providerName,
-    });
     if (client === "claude_code") {
       return {
         primaryLabel: "~/.claude/settings.json（推荐持久化）",
@@ -146,7 +256,7 @@ export function ClientConfigModal() {
       tertiaryLabel: "Cherry Studio JSON 模板",
       tertiary: all.cherryJson,
     };
-  }, [client, cleanOrigin, v1Url, displayKey, model, providerName]);
+  }, [client, all, v1Url]);
 
   const setupCenterHref = useMemo(() => {
     const params = new URLSearchParams();
@@ -169,12 +279,6 @@ export function ClientConfigModal() {
   }, [cleanOrigin, isAgentied, providerName, model, client, configModalSite?.group]);
 
   if (!configModalOpen) return null;
-
-  const copyBlock = (id: string, text: string) => {
-    void navigator.clipboard?.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1600);
-  };
 
   return (
     <div
@@ -243,7 +347,7 @@ export function ClientConfigModal() {
             </div>
             <div className="grid grid-cols-1 gap-2">
               {RECOMMENDED_PROVIDERS.map((p) => {
-                const active = cleanOrigin === normalizeOrigin(p.baseUrl);
+                const active = cleanOrigin === normalizeRelayOrigin(p.baseUrl);
                 return (
                   <button
                     key={p.id}
@@ -252,7 +356,7 @@ export function ClientConfigModal() {
                       setBaseUrl(p.baseUrl);
                       setProviderName(p.name);
                       setModel(p.defaultModel);
-                      const matchedVault = vault.find((v) => normalizeOrigin(v.baseUrl || `https://${v.domain}`) === normalizeOrigin(p.baseUrl));
+                      const matchedVault = vault.find((v) => normalizeRelayOrigin(v.baseUrl || `https://${v.domain}`) === normalizeRelayOrigin(p.baseUrl));
                       setApiKey(matchedVault?.keys?.[0]?.apiKey || matchedVault?.apiKey || "");
                     }}
                     className={`rounded-xl border p-3 text-left transition ${
@@ -276,7 +380,7 @@ export function ClientConfigModal() {
 
             {vault.length > 0 && (() => {
               const selectedVault = vault.find(
-                (v) => normalizeOrigin(v.baseUrl || `https://${v.domain}`) === cleanOrigin,
+                (v) => normalizeRelayOrigin(v.baseUrl || `https://${v.domain}`) === cleanOrigin,
               );
               const multiKeys = (selectedVault?.keys ?? []).filter((k) => k.apiKey?.trim());
               return (
@@ -284,7 +388,7 @@ export function ClientConfigModal() {
                   <div className="rp-no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible">
                     <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-400">从 Vault 带入：</span>
                     {vault.slice(0, 8).map((v) => {
-                      const isSel = normalizeOrigin(v.baseUrl || `https://${v.domain}`) === cleanOrigin;
+                      const isSel = normalizeRelayOrigin(v.baseUrl || `https://${v.domain}`) === cleanOrigin;
                       return (
                         <button
                           key={v.domain}
@@ -348,7 +452,7 @@ export function ClientConfigModal() {
                 type="text"
                 value={baseUrl}
                 onChange={(e) => {
-                  if (normalizeOrigin(e.target.value) !== cleanOrigin) setApiKey("");
+                  if (normalizeRelayOrigin(e.target.value) !== cleanOrigin) setApiKey("");
                   setBaseUrl(e.target.value);
                 }}
                 placeholder="https://agentied.top"
@@ -397,7 +501,10 @@ export function ClientConfigModal() {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setClient(t.id)}
+                  onClick={() => {
+                    setClient(t.id);
+                    appStore.setPreferredClient(t.id);
+                  }}
                   className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-[12px] font-semibold transition sm:px-2 sm:py-1.5 ${
                     client === t.id
                       ? "bg-white text-blue-700 shadow-xs dark:bg-slate-900 dark:text-blue-300"
@@ -412,6 +519,16 @@ export function ClientConfigModal() {
 
           {/* Generated Snippets */}
           <div className="space-y-2.5 min-w-0">
+            {client !== "cursor" && (
+              <TerminalApplyBlock
+                client={client}
+                configs={all}
+                title="一键终端写入"
+                placeholder={!apiKey.trim()}
+                inputs={[cleanOrigin, model, displayKey]}
+              />
+            )}
+            {copyFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">复制失败，请手动选择并复制片段。</p>}
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3 sm:px-3.5 py-2 text-[11.5px] text-slate-400">
                 <span className="inline-flex min-w-0 items-center gap-1.5 font-mono">

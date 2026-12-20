@@ -418,9 +418,11 @@ export function VaultExportHelper() {
           <span className="whitespace-nowrap font-semibold text-slate-900 dark:text-white">
             零知识探针配置导出
           </span>
-          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 tnum dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900">
-            可导出 {verifiedStations.length}/{vault.length} 站
-          </span>
+          {vault.length > 0 && (
+            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 tnum dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900">
+              可导出 {verifiedStations.length}/{vault.length} 站
+            </span>
+          )}
           <span className="hidden sm:inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
             <Lock className="h-2.5 w-2.5 text-emerald-600" />
             纯本地零网络

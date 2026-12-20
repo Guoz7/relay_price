@@ -15,6 +15,7 @@ data/ops/*
 !data/ops/watchlist.json
 !data/ops/slo-report.json
 !data/ops/rate-topup-facts.json
+!data/ops/postlogin-l1-l2-facts.json
 data/*.log
 data/*.err
 data/alt-probe.json

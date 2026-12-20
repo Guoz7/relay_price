@@ -89,7 +89,7 @@ export interface EvidenceStationsRaw {
 
 /**
  * Decoded per-station evidence record from `_internal_snap/evidence-stations.json`.
- * Supports schema 3 (22-element tuple), schema 2 (14/15-element tuple), and legacy schema 1 (2-element tuple).
+ * Supports append-only schema 3 tuples and the shorter schema 2/1 records.
  */
 export interface EvidenceStationRecord {
   minTopupCny: number | null;
@@ -116,6 +116,8 @@ export interface EvidenceStationRecord {
   statusPageMeta?: StationStatusPageMeta | null;
   /** Public infrastructure summary (optional tuple index 24, backward compatible). */
   infra?: StationInfraSummary | null;
+  postLoginGroupsCount?: number | null;
+  keyVerifiedModels?: StationDossier["keyVerifiedModels"];
   hasSchema2: boolean;
   // Schema 3 zero-open dossier extensions (indices 15..21)
   channelMask?: number;
@@ -631,7 +633,7 @@ export function decodeModelGroupOffers(raw: unknown): ModelGroupOffer[] {
 }
 
 /**
- * Decodes a schema 3 (22-element), schema 2 (14/15-element), or legacy schema 1 (2-element)
+ * Decodes an append-only schema 3, schema 2 (14/15-element), or legacy schema 1 (2-element)
  * tuple from `evidence-stations.json`.
  */
 export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): EvidenceStationRecord {
@@ -732,6 +734,21 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     }
   }
 
+  const groupsCount = val.length > 25 ? val[25] : null;
+  const postLoginGroupsCount = typeof groupsCount === "number" && Number.isSafeInteger(groupsCount) && groupsCount > 0
+    ? groupsCount : null;
+  let keyVerifiedModels: StationDossier["keyVerifiedModels"] = null;
+  if (val.length > 26 && Array.isArray(val[26])) {
+    const [count, protocols, probedAt] = val[26];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count > 0 && Array.isArray(protocols)) {
+      keyVerifiedModels = {
+        count,
+        protocols: protocols.slice(0, 8).filter((p): p is string => typeof p === "string"),
+        probedAt: cleanString(probedAt)?.slice(0, 24) ?? null,
+      };
+    }
+  }
+
   return {
     minTopupCny,
     fetchedAt,
@@ -754,6 +771,8 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     rateEvidence,
     statusPageMeta,
     infra,
+    postLoginGroupsCount,
+    keyVerifiedModels,
     hasSchema2,
     channelMask,
     featureFlags,
@@ -803,6 +822,8 @@ export function buildStationDossier(ev: EvidenceStationRecord | null | undefined
     statusPageUrl: ev.statusPageUrl ?? null,
     statusPageMeta: ev.statusPageMeta ?? null,
     infra: ev.infra ?? null,
+    postLoginGroupsCount: ev.postLoginGroupsCount ?? null,
+    keyVerifiedModels: ev.keyVerifiedModels ?? null,
     noticeExcerpt: ev.noticeExcerpt ?? null,
     lastAnnouncementAt: ev.lastAnnouncementAt ?? null,
     channelTags: decodeChannelMask(ev.channelMask ?? 0),
@@ -849,6 +870,8 @@ export function sanitizeDossierForPublic(
   }
   return {
     ...dossier,
+    postLoginGroupsCount: dossier.postLoginGroupsCount ?? null,
+    keyVerifiedModels: dossier.keyVerifiedModels ?? null,
     statusPageUrl: domainMasked ? null : dossier.statusPageUrl,
     noticeExcerpt: domainMasked ? scrubTextForMaskedDomain(dossier.noticeExcerpt, realDomain) : dossier.noticeExcerpt,
     contactBadges: badges,
@@ -1070,6 +1093,8 @@ function applyLiveOverrideToRecord(
     lastAnnouncementAt: base?.lastAnnouncementAt ?? null,
     contactBadges: base?.contactBadges ?? [],
     groupSummary: base?.groupSummary ?? [],
+    postLoginGroupsCount: base?.postLoginGroupsCount ?? null,
+    keyVerifiedModels: base?.keyVerifiedModels ?? null,
     hasSchema3: base?.hasSchema3 ?? false,
   };
 }

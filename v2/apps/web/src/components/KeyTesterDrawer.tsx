@@ -25,6 +25,7 @@ import {
   verifyApiKey,
 } from "../lib/api";
 import { appStore, useAppStore, type VaultEntry } from "../lib/store";
+import { normalizeRelayOrigin } from "../lib/clientConfigTemplates";
 import {
   DRAWER_INK,
   DRAWER_MUTED,
@@ -85,6 +86,10 @@ const DEEP_CHECK_META: Record<
 };
 
 type VerifyMode = "quick" | "deep";
+
+function canWriteVault({ authToken, authUser, vaultOwner, authUnlocked }: ReturnType<typeof appStore.getSnapshot>) {
+  return (!authToken && !vaultOwner) || Boolean(authToken && authUnlocked && authUser && vaultOwner === authUser.username);
+}
 
 interface RunSnapshot {
   runId: number;
@@ -255,7 +260,9 @@ function evaluateModelFingerprint(
 }
 
 export function KeyTesterDrawer() {
-  const { keyTester, vault, authToken, authUnlocked } = useAppStore();
+  const state = useAppStore();
+  const { keyTester, vault, authToken, authUnlocked } = state;
+  const vaultWritable = canWriteVault(state);
   const qc = useQueryClient();
 
   const [mode, setMode] = useState<VerifyMode>("deep");
@@ -268,6 +275,7 @@ export function KeyTesterDrawer() {
   const [shareTelemetry, setShareTelemetry] = useState(false);
   const [telemetrySent, setTelemetrySent] = useState(false);
   const [savedConfirmed, setSavedConfirmed] = useState(false);
+  const [usingResult, setUsingResult] = useState<"saved" | "failed" | null>(null);
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<KeyVerifyResult | null>(null);
   const [deepRes, setDeepRes] = useState<DeepVerifyResponse | null>(null);
@@ -290,6 +298,7 @@ export function KeyTesterDrawer() {
     setLoading(false);
     setTelemetrySent(false);
     setSavedConfirmed(false);
+    setUsingResult(null);
     setRes(null);
     setDeepRes(null);
     setReceiptSnapshot(null);
@@ -382,7 +391,9 @@ export function KeyTesterDrawer() {
     snap: NonNullable<VaultEntry["lastTest"]>,
     noteDetail: string,
   ) => {
-    const existing = vault.find((v) => v.domain === frozen.domain);
+    const current = appStore.getSnapshot();
+    if (current.keyTester !== keyTester || frozen.runId !== activeRunIdRef.current || !canWriteVault(current)) return;
+    const existing = current.vault.find((v) => v.domain === frozen.domain);
     const existingKeys = Array.isArray(existing?.keys) ? [...existing.keys] : [];
     const groupLabel = (frozen.group || "").trim();
     const matchIdx = existingKeys.findIndex((k) => k.apiKey.trim() === frozen.apiKey);
@@ -410,7 +421,7 @@ export function KeyTesterDrawer() {
     appStore.upsertVault({
       domain: frozen.domain,
       name: keyTester.name,
-      baseUrl: frozen.baseUrl,
+      baseUrl: normalizeRelayOrigin(frozen.baseUrl),
       apiKey: frozen.apiKey,
       note: existing?.note || (groupLabel ? `关注分组: ${groupLabel}` : ""),
       model: frozen.model,
@@ -575,6 +586,7 @@ export function KeyTesterDrawer() {
     setDeepRes(null);
     setReceiptSnapshot(snapshot);
     setSavedConfirmed(false);
+    setUsingResult(null);
     setTelemetrySent(false);
 
     if (targetMode === "deep") {
@@ -692,6 +704,68 @@ export function KeyTesterDrawer() {
   const activeOk = mode === "deep" ? deepPassed : quickPassed;
   const formId = "key-tester-form";
 
+  const openTestedConfig = () => {
+    if (!receiptSnapshot || isReceiptStale || receiptSnapshot.runId !== activeRunIdRef.current) return;
+    const cleanOrigin = normalizeRelayOrigin(receiptSnapshot.baseUrl);
+    const testedModel = receiptSnapshot.model;
+    const effectiveProtocol = deepRes?.protocol ?? receiptSnapshot.protocol;
+    appStore.openConfigGenerator({
+      name: keyTester.name,
+      baseUrl: cleanOrigin,
+      apiKey: receiptSnapshot.apiKey,
+      model: testedModel,
+      rawModel: testedModel,
+      group: receiptSnapshot.group,
+      protocol: effectiveProtocol,
+    });
+    appStore.closeKeyTester();
+  };
+
+  const markUsing = () => {
+    const current = appStore.getSnapshot();
+    if (!receiptSnapshot || isReceiptStale || receiptSnapshot.runId !== activeRunIdRef.current ||
+        current.keyTester !== keyTester || !canWriteVault(current)) return;
+    const cleanOrigin = normalizeRelayOrigin(receiptSnapshot.baseUrl);
+    const domain = safeHostLabel(cleanOrigin, "").toLowerCase();
+    if (!domain || domain.includes("*") || domain.startsWith("rp_")) {
+      setUsingResult("failed");
+      return;
+    }
+    const existing = current.vault.find((v) => v.domain === domain);
+    // Marking the station is not consent to store the tested Key. Preserve any saved keys and their endpoint.
+    appStore.upsertVault({
+      domain,
+      name: existing?.name || (isBaseUrlEditedAway ? domain : keyTester.name),
+      baseUrl: existing?.baseUrl || cleanOrigin,
+      apiKey: "", // upsertVault preserves existing keys when keys is omitted.
+      note: existing?.note ?? (receiptSnapshot.group ? `关注分组: ${receiptSnapshot.group}` : ""),
+      model: existing?.model || receiptSnapshot.model,
+      protocol: existing?.protocol || deepRes?.protocol || receiptSnapshot.protocol,
+      status: "using",
+    });
+    const updated = appStore.getSnapshot().vault.find((v) => v.domain === domain);
+    setUsingResult(updated?.status === "using" ? "saved" : "failed");
+  };
+
+  const relayBar = receiptSnapshot && !isReceiptStale && (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-emerald-50/35 px-3.5 py-2.5 dark:border-slate-800 dark:bg-emerald-950/20">
+      <button type="button" onClick={openTestedConfig} className="font-semibold text-emerald-700 hover:underline dark:text-emerald-300">
+        带此 Key 一键配客户端 →
+      </button>
+      <button
+        type="button"
+        disabled={!vaultWritable || usingResult === "saved"}
+        onClick={markUsing}
+        className="text-[11.5px] font-medium text-slate-600 enabled:hover:underline dark:text-slate-300"
+        aria-live="polite"
+      >
+        {usingResult === "saved" ? "✓ 已设为在用" : "设为我的主力站"}
+      </button>
+      {!vaultWritable && <span className={DRAWER_MUTED}>请先解锁密码本</span>}
+      {usingResult === "failed" && <span role="alert" className="text-amber-700 dark:text-amber-300">未能保存，请检查站点地址。</span>}
+    </div>
+  );
+
   const formatMetricSummary = (id: DeepVerifyCheckId, item: DeepVerifyCheckItem) => {
     if (id === "ttft") {
       const a = item.ttftMs != null ? `${item.ttftMs}ms` : "—";
@@ -743,7 +817,7 @@ export function KeyTesterDrawer() {
       footer={
         <>
           <div className="flex flex-wrap items-center gap-2">
-            {activeOk && !savedConfirmed && receiptSnapshot && (
+            {activeOk && !savedConfirmed && receiptSnapshot && !isReceiptStale && vaultWritable && (
               <Button
                 type="button"
                 variant="outline"
@@ -759,7 +833,7 @@ export function KeyTesterDrawer() {
             )}
             {activeOk && savedConfirmed && (
               <Badge variant="success">
-                ✓ 已{authToken && authUnlocked ? "加密同步" : "暂存本机"}
+                ✓ 已{authToken && authUnlocked ? "存入密码本" : "暂存本机"}
               </Badge>
             )}
             {hasReceipt && activeOk && !isReceiptStale && (
@@ -784,16 +858,7 @@ export function KeyTesterDrawer() {
               type="button"
               variant="primary"
               size="sm"
-              onClick={() => {
-                appStore.openConfigGenerator({
-                  name: keyTester.name,
-                  baseUrl: receiptSnapshot.baseUrl,
-                  apiKey: receiptSnapshot.apiKey,
-                  model: receiptSnapshot.model,
-                  group: receiptSnapshot.group,
-                });
-                appStore.closeKeyTester();
-              }}
+              onClick={openTestedConfig}
             >
               <Wrench className="size-3.5" />
               用实测配置客户端 →
@@ -992,8 +1057,8 @@ export function KeyTesterDrawer() {
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                    <Checkbox checked={saveToVault} onCheckedChange={(c) => setSaveToVault(Boolean(c))} />
-                    <span>{authToken && authUnlocked ? "测通后加密同步密码本" : "测通后仅暂存本机浏览器"}</span>
+                    <Checkbox disabled={!vaultWritable} checked={vaultWritable && saveToVault} onCheckedChange={(c) => setSaveToVault(Boolean(c))} />
+                    <span>{!vaultWritable ? "请先解锁密码本再保存" : authToken && authUnlocked ? "测通后加密同步密码本" : "测通后仅暂存本机浏览器"}</span>
                   </label>
                   {authToken && !isBaseUrlEditedAway && (
                     <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-400">
@@ -1097,6 +1162,7 @@ export function KeyTesterDrawer() {
                   <ShieldCheck className="size-3" /> 改跑「自建行为抽测」核查 Tool / 缓存 / 指令 →
                 </Button>
               </div>
+              {quickValidReply && !isMismatch && relayBar}
             </Card>
           );
         })()}
@@ -1229,6 +1295,7 @@ export function KeyTesterDrawer() {
                   </TableBody>
                 </Table>
               )}
+              {!isDanger && relayBar}
             </Card>
           );
         })()}
