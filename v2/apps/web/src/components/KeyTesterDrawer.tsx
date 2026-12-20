@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -285,14 +285,16 @@ export function KeyTesterDrawer() {
     return () => clearTimeout(t);
   }, [res, deepRes]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     activeRunIdRef.current += 1;
+    setLoading(false);
+    setTelemetrySent(false);
+    setSavedConfirmed(false);
+    setRes(null);
+    setDeepRes(null);
+    setReceiptSnapshot(null);
+    setFormExpanded(true);
     if (!keyTester) {
-      setLoading(false);
-      setRes(null);
-      setDeepRes(null);
-      setReceiptSnapshot(null);
-      setFormExpanded(true);
       setApiKey("");
       return;
     }
@@ -331,7 +333,6 @@ export function KeyTesterDrawer() {
     const domainUnresolved =
       Boolean(keyTester.revealing) || keyTester.domain.startsWith("rp_") || keyTester.domain.includes("*");
 
-    setLoading(false);
     setBaseUrl(keyTester.baseUrl || saved?.baseUrl || (domainUnresolved ? "" : `https://${keyTester.domain}`));
     setApiKey(matchedGroupKey?.apiKey || fallbackUnscopedKey || "");
     setModel(targetModel);
@@ -339,13 +340,8 @@ export function KeyTesterDrawer() {
     // Strictly default unchecked: never silently save keys without explicit user opt-in
     setSaveToVault(false);
     setShareTelemetry(Boolean(authToken));
-    setTelemetrySent(false);
-    setSavedConfirmed(false);
     setSelectedChecks([...ALL_DEEP_CHECKS]);
-    setRes(null);
-    setDeepRes(null);
-    setReceiptSnapshot(null);
-    setFormExpanded(true);
+    return () => { activeRunIdRef.current += 1; };
   }, [keyTester, qc, authToken]);
 
   if (!keyTester) return null;
@@ -526,6 +522,7 @@ export function KeyTesterDrawer() {
     if (!authToken || !shareTelemetry) return;
     const targetDomain = resolveTelemetryTarget(payload.baseUrl, payload.domain);
     if (!targetDomain) return;
+    const runId = activeRunIdRef.current;
     void reportSiteTelemetry({
       domain: targetDomain,
       model: payload.model,
@@ -536,7 +533,7 @@ export function KeyTesterDrawer() {
       cacheHit: payload.cacheHit,
     })
       .then((r) => {
-        if (r?.ok) {
+        if (r?.ok && runId === activeRunIdRef.current) {
           setTelemetrySent(true);
           void qc.invalidateQueries({ queryKey: ["site-telemetry"] });
         }

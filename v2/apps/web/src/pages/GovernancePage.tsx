@@ -905,7 +905,7 @@ export function GovernancePage() {
               <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">{profile.pricingModelSummary}</p>
               <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
                 <Link
-                  href={`/site/${encodeURIComponent(profile.canonicalDomain)}`}
+                  href={`/s/${encodeURIComponent(profile.canonicalDomain)}`}
                   className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline dark:text-blue-400"
                 >
                   查看同源实时监控档案 <ArrowRight className="h-3 w-3" />

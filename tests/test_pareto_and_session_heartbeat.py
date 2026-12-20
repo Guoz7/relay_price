@@ -349,7 +349,10 @@ class SessionPricingHeartbeatTests(unittest.TestCase):
 
 class Gmail2ApiOtpIsolationTests(unittest.TestCase):
     def test_generic_email_verify_titles_never_cross_match_other_sites(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "relay_vault"))
+        relay_vault_dir = Path(__file__).resolve().parents[1] / "tools" / "relay_vault"
+        if not (relay_vault_dir / "gmail2api.py").is_file():
+            self.skipTest("local-only tools/relay_vault/gmail2api.py is gitignored and not present")
+        sys.path.insert(0, str(relay_vault_dir))
         import gmail2api as G2A  # noqa: E402
         import time
 

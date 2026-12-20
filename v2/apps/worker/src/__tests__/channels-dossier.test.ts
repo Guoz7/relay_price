@@ -21,6 +21,7 @@ import {
   buildStationDossier,
   decodeEvidenceStationTuple,
   loadEvidenceModel,
+  loadEvidenceStations,
   resetCurationCacheForTests,
   resolveRowChannelTags,
   sanitizeDossierForPublic,
@@ -258,6 +259,9 @@ function buildSchema3Assets(): Fetcher {
             ["官转直连", 1.0, CHANNEL_TAG_BITS.official_direct | CHANNEL_TAG_BITS.high_cache, "原生官转高缓存"],
             ["kiro-other", 0.4, CHANNEL_TAG_BITS.kiro, "仅限其他模型"],
           ], // 21 groupSummary
+          "1美元=1人民币", // 22 rateEvidence
+          [99.95, "operational", "uptime-kuma", freshIso], // 23 statusPageMeta
+          ["新加坡", "Cloudflare", 1, 82, 1], // 24 infra
         ],
         "kiro-only.example": [
           10,
@@ -552,6 +556,30 @@ describe("Schema 1/2/3 evidence decoding, dossier sanitization & model-level iso
     expect(d2!.statusPageUrl).toBeNull();
     expect(d2!.contactBadges).toContain("状态页");
     expect(d2!.channelTags).toEqual([]);
+    expect(d2!.statusPageMeta).toBeNull();
+    expect(d2!.infra).toBeNull();
+  });
+
+  it("decodes Schema 3 trailing statusPageMeta (idx 23) and infra (idx 24) while still scrubbing statusPageUrl", async () => {
+    const assets = buildSchema3Assets();
+    const env = { DB: createQuotaExceededDb(), ASSETS: assets } as unknown as Env;
+    const evStations = await loadEvidenceStations(env);
+    const rec = evStations.byDomain.get("direct-clean.example");
+    expect(rec).toBeDefined();
+    expect(rec?.statusPageMeta?.uptime24h).toBe(99.95);
+    expect(rec?.statusPageMeta?.status).toBe("operational");
+    expect(rec?.statusPageMeta?.engine).toBe("uptime-kuma");
+    expect(rec?.infra).toEqual({
+      country: "新加坡",
+      cdn: "Cloudflare",
+      tlsValid: true,
+      tlsDays: 82,
+      h3: true,
+    });
+    const pub = sanitizeDossierForPublic(buildStationDossier(rec), "direct-clean.example");
+    expect(pub?.statusPageUrl).toBeNull();
+    expect(pub?.statusPageMeta?.uptime24h).toBe(99.95);
+    expect(pub?.infra?.country).toBe("新加坡");
   });
 
   it("decodes Schema 3 station dossiers, scrubs real domains/status URLs, and isolates model vs station channel tags", async () => {

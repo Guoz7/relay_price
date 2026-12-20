@@ -1,6 +1,7 @@
 """Offline vault, browser interoperability and incremental publication regressions."""
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import importlib.util
 import io
 import json
 from pathlib import Path
@@ -16,6 +17,22 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import collect_postlogin_telemetry as C
 import sync_vault_and_l1_shards as S
+
+_HAS_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
+
+
+def _node_supports_strip_types() -> bool:
+    if not shutil.which("node"):
+        return False
+    try:
+        r = subprocess.run(
+            ["node", "--experimental-strip-types", "-e", "const x: number = 1;"],
+            capture_output=True,
+            timeout=10,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
 
 
 class SyncTests(unittest.TestCase):
@@ -146,14 +163,16 @@ class SyncTests(unittest.TestCase):
             S.check_schema(bad)
         sizes = [n for _, n in S.plaintext_parts([{}] * 501)]
         self.assertEqual(sizes, [500, 1])
-        bundle = S.encrypted_bundle([{"note": "中" * 70000}] * 2, self.password)
-        self.assertEqual(len(bundle["parts"]), 2)
-        self.assertEqual(len({p["vaultIv"] for p in bundle["parts"]}), 2)
-        self.assertTrue(all(len(p["vaultCipher"]) <= 480000 for p in bundle["parts"]))
+        if _HAS_CRYPTOGRAPHY:
+            bundle = S.encrypted_bundle([{"note": "中" * 70000}] * 2, self.password)
+            self.assertEqual(len(bundle["parts"]), 2)
+            self.assertEqual(len({p["vaultIv"] for p in bundle["parts"]}), 2)
+            self.assertTrue(all(len(p["vaultCipher"]) <= 480000 for p in bundle["parts"]))
         with self.assertRaises(ValueError):
             list(S.plaintext_parts([{"note": "x" * 360000}]))
 
-    @unittest.skipUnless(shutil.which("node"), "Web Crypto interoperability requires Node")
+    @unittest.skipUnless(_HAS_CRYPTOGRAPHY, "AES-GCM vault encryption requires optional cryptography package")
+    @unittest.skipUnless(_node_supports_strip_types(), "Web Crypto interoperability requires Node with --experimental-strip-types")
     def test_web_helper_decrypts_cli_output_and_rejects_tamper(self):
         dest = self.root / "bundle.json"
         pw = "中文-" + uuid4().hex

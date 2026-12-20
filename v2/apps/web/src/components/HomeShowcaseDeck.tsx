@@ -155,14 +155,16 @@ const RATING_PILL_TONE: Record<string, string> = {
   warn: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
 };
 
-const SHOWCASE_COLLAPSE_KEY = "rp.showcase.collapsed.v3";
+const SHOWCASE_COLLAPSE_KEY = "rp.showcase.collapsed.v4";
 
 function readInitialShowcaseCollapsed(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") return true;
   try {
-    return window.localStorage.getItem(SHOWCASE_COLLAPSE_KEY) === "1";
+    const saved = window.localStorage.getItem(SHOWCASE_COLLAPSE_KEY);
+    if (saved === "0") return false;
+    return true;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -544,17 +546,13 @@ export function HomeShowcaseDeck({
   if (collapsed) {
     return (
       <section
-        aria-label="精选推荐与站点历史数据滚动"
-        className="relative overflow-hidden flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200/85 bg-gradient-to-r from-sky-50/75 via-blue-50/35 to-slate-50/90 px-3.5 py-2 text-[11.5px] ring-1 ring-sky-900/[0.03] shadow-[0_1px_2px_rgba(14,116,144,0.04),0_6px_18px_-12px_rgba(37,99,235,0.14)] dark:border-slate-800 dark:from-slate-900 dark:to-slate-900"
+        aria-label="官方试运行与快捷工具"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-white/90 px-3 py-1.5 text-[11.5px] shadow-2xs dark:border-slate-800 dark:bg-slate-900/90"
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400/85 via-blue-500/70 to-cyan-400/60"
-        />
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">
             <Sparkles className="h-3 w-3 text-blue-500" />
-            <span>官方试运行</span>
+            <span>赞助 / 试运行</span>
           </span>
           {heroAds.map((slot) => {
             const { href: normalizedHref, external } = normalizeAdHref(slot.targetUrl);

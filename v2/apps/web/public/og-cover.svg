@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="ogTitle ogDesc">
+  <title id="ogTitle">RelayPrice · AI API 中转站公开报价比价与稳定性监测</title>
+  <desc id="ogDesc">实时监测 AI API 中转站公开单价、30 天在线稳定性与实测验证证据，一眼看清稳不稳、贵不贵。</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#f8fafc"/>
+      <stop offset="1" stop-color="#eef4ff"/>
+    </linearGradient>
+    <linearGradient id="accentBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1456d4"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#e2e8f0" stroke-width="1"/>
+    </pattern>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bgGrad)"/>
+  <rect width="1200" height="630" fill="url(#grid)" opacity="0.55"/>
+  <circle cx="1060" cy="70" r="240" fill="#dbeafe" opacity="0.45"/>
+  <circle cx="120" cy="590" r="200" fill="#e0e7ff" opacity="0.35"/>
+
+  <!-- Top brand row -->
+  <g transform="translate(72 56)">
+    <rect x="0" y="0" width="54" height="54" rx="15" fill="#1456d4"/>
+    <circle cx="27" cy="27" r="16" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+    <circle cx="27" cy="27" r="5" fill="#ffffff"/>
+    <text x="72" y="26" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="27" font-weight="700" fill="#0f172a">RelayPrice</text>
+    <text x="72" y="50" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="500" fill="#64748b">AI API 比价雷达 · 独立中立监测</text>
+  </g>
+
+  <!-- Main editorial headline -->
+  <g transform="translate(72 154)">
+    <rect x="0" y="0" width="132" height="32" rx="16" fill="#e8f0ff"/>
+    <text x="16" y="22" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="600" fill="#1456d4">2026 实时监测</text>
+
+    <text x="0" y="106" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="62" font-weight="800" fill="#0f172a">AI API 中转站公开报价</text>
+    <text x="0" y="178" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="62" font-weight="800" fill="#1456d4">比价与稳定性监测</text>
+
+    <text x="0" y="230" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="24" font-weight="500" fill="#475569">实时公开单价 · 30 天在线稳定性 · 实测验证证据 · 验真防跑路</text>
+  </g>
+
+  <!-- Metric cards -->
+  <g transform="translate(72 438)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="330" height="112" rx="20" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="22" y="24" width="8" height="64" rx="4" fill="#1456d4"/>
+    <text x="48" y="52" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#0f172a">公开单价对比</text>
+    <text x="48" y="82" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="500" fill="#64748b">输入 / 输出 / 缓存 每百万 Token</text>
+  </g>
+
+  <g transform="translate(426 438)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="330" height="112" rx="20" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="22" y="24" width="8" height="64" rx="4" fill="#0f766e"/>
+    <text x="48" y="52" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#0f172a">30 天在线稳定性</text>
+    <text x="48" y="82" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="500" fill="#64748b">在线率 · 首字延迟 · 实测记录</text>
+  </g>
+
+  <g transform="translate(780 438)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="348" height="112" rx="20" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <rect x="22" y="24" width="8" height="64" rx="4" fill="#7c3aed"/>
+    <text x="48" y="52" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#0f172a">一键测 Key 验真</text>
+    <text x="48" y="82" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="500" fill="#64748b">防偷换 · 防降智 · 防跑路</text>
+  </g>
+
+  <!-- Footer -->
+  <rect x="72" y="584" width="1056" height="2" fill="#e2e8f0"/>
+  <text x="72" y="610" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="500" fill="#64748b">RelayPrice · 独立中立的 AI 大模型 API 中转站比价与稳定性监测</text>
+  <text x="1128" y="610" text-anchor="end" font-family="Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="600" fill="#1456d4">agentied.work</text>
+</svg>

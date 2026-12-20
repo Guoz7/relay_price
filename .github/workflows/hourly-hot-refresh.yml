@@ -105,9 +105,12 @@ jobs:
           python v2/scripts/build_snapshots.py \
             --db-path /tmp/v2_hourly.sqlite \
             --ad-slots data/ad_slots.json \
-            --out-dir v2/apps/web/public/_internal_snap
+            --out-dir v2/apps/web/public/_internal_snap \
+            --skip-procurement
           python v2/scripts/build_model_evidence.py
+          python tools/build_procurement_catalog.py --compile-only
           test -s v2/apps/web/public/_internal_snap/evidence-stations.json
+          test -s v2/apps/web/public/_internal_snap/procurement-catalog.json
 
       - name: Build V2 web bundle & Worker _worker.js
         working-directory: v2

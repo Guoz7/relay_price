@@ -2173,7 +2173,7 @@ export function VerifyVaultPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Link
-                            href={`/site/${encodeURIComponent(v.domain)}`}
+                            href={`/s/${encodeURIComponent(v.domain)}`}
                             className="min-w-0 truncate text-sm font-extrabold text-slate-900 hover:text-blue-600 dark:text-white"
                           >
                             {st?.name || v.name}
@@ -2941,9 +2941,7 @@ export function VerifyVaultPage() {
                             </span>
                             <Link
                               href={
-                                row.siteToken
-                                  ? `/s/${encodeURIComponent(row.siteToken)}`
-                                  : `/site/${encodeURIComponent(row.domain)}`
+                                `/s/${encodeURIComponent(row.siteToken || row.domain)}`
                               }
                               className="truncate text-[12.5px] font-bold text-slate-900 hover:text-blue-600 dark:text-white"
                             >

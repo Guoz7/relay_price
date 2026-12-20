@@ -289,7 +289,24 @@ def build_pay_methods(
 
     biz = cts_d.get("business") if isinstance(cts_d.get("business"), dict) else {}
     _extract_pay_tokens(biz.get("pay_methods"), found, preserve_exact_wechat=True)
-    _extract_pay_tokens(enr_d.get("pay_methods_raw"), found)
+    enr_pay: list[str] = []
+    _extract_pay_tokens(enr_d.get("pay_methods_raw"), enr_pay)
+    for c in enr_pay:
+        _add(c)
+
+    custom_pay: list[str] = []
+    _extract_pay_tokens(st_d.get("CustomAvailablePayMethods"), custom_pay)
+
+    # New API `/api/status` ships with default `stripe_unit_price: 8.0` even when
+    # Stripe is disabled; legacy crawlers erroneously tagged `payment_methods: ['stripe']`.
+    # Only retain `stripe` when backed by an explicit enable flag or live custom/enrichment config.
+    stripe_authoritative = (
+        enr_d.get("enable_stripe_topup") is True
+        or st_d.get("enable_stripe_topup") is True
+        or st_d.get("stripe_enabled") is True
+        or ("stripe" in enr_pay)
+        or ("stripe" in custom_pay)
+    )
 
     if enr_d.get("enable_stripe_topup") is True:
         _add("stripe")
@@ -300,8 +317,9 @@ def build_pay_methods(
         _add("card_shop" if _CARD_SHOP_LINK_RE.search(enr_tu) else "online")
 
     _extract_pay_tokens(st_d.get("payment_methods"), found)
-    _extract_pay_tokens(st_d.get("CustomAvailablePayMethods"), found)
-    if st_d.get("enable_stripe_topup") is True:
+    for c in custom_pay:
+        _add(c)
+    if st_d.get("enable_stripe_topup") is True or st_d.get("stripe_enabled") is True:
         _add("stripe")
     if st_d.get("AlipayFaceToFaceEnabled") is True:
         _add("alipay")
@@ -314,6 +332,9 @@ def build_pay_methods(
         _add("card_shop" if _CARD_SHOP_LINK_RE.search(tu_link) else "online")
     if st_d.get("pay_online") is True or st_d.get("enable_online_topup") is True:
         _add("online")
+
+    if not stripe_authoritative and "stripe" in found:
+        found = [c for c in found if c != "stripe"]
 
     ordered = [c for c in found if c != "online"]
     if "online" in found:
@@ -1177,6 +1198,7 @@ def main() -> None:
     enrichment_map = load_json_dict(DATA_DIR / "deep-enrichment.json", "stations")
     contacts_map = load_json_dict(DATA_DIR / "station-contacts.json", "stations")
     status_pages_map = load_json_dict(DATA_DIR / "status-pages.json", "stations")
+    infra_profile_map = load_json_dict(DATA_DIR / "infra-profile.json", "stations")
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
     rate_topup_facts_map = load_json_dict(DATA_DIR / "ops" / "rate-topup-facts.json", "stations")
     shots_manifest_raw = load_json_dict(DATA_DIR / "shots" / "manifest.json", "stations")
@@ -1276,6 +1298,7 @@ def main() -> None:
                 "quota_min_topup": status.get("quota_min_topup"),
                 "enable_online_topup": status.get("enable_online_topup"),
                 "enable_stripe_topup": status.get("enable_stripe_topup"),
+                "stripe_enabled": status.get("stripe_enabled"),
                 "stripe_min_topup": status.get("stripe_min_topup"),
                 "stripe_unit_price": status.get("stripe_unit_price"),
                 "top_up_link": status.get("top_up_link"),
@@ -1540,6 +1563,39 @@ def main() -> None:
             return s
 
         status_page_url = str(sp.get("url"))[:120] if isinstance(sp, dict) and sp.get("url") else None
+        status_page_meta = None
+        if isinstance(sp, dict):
+            sp_up = sp.get("uptime24h")
+            sp_up_val: float | None = None
+            if isinstance(sp_up, (int, float)) and not isinstance(sp_up, bool) and 0.0 <= float(sp_up) <= 100.0:
+                sp_up_val = round(float(sp_up), 2)
+            sp_status = str(sp.get("status") or "").strip().lower()[:24] or None
+            sp_engine = str(sp.get("engine") or "").strip().lower()[:32] or None
+            sp_checked = _norm_utc_iso(sp.get("checkedAt"))
+            if any(x is not None for x in (sp_up_val, sp_status, sp_engine)):
+                status_page_meta = [sp_up_val, sp_status, sp_engine, sp_checked]
+
+        infra_rec = infra_profile_map.get(dom)
+        infra_summary = None
+        if isinstance(infra_rec, dict):
+            _CC_ZH = {
+                "US": "美国", "SG": "新加坡", "HK": "中国香港", "CN": "中国大陆",
+                "JP": "日本", "KR": "韩国", "TW": "中国台湾", "DE": "德国",
+                "GB": "英国", "FR": "法国", "CA": "加拿大", "NL": "荷兰",
+                "PL": "波兰", "AE": "阿联酋", "RU": "俄罗斯", "SC": "塞舌尔",
+                "AU": "澳大利亚", "IN": "印度", "MY": "马来西亚", "FI": "芬兰",
+            }
+            raw_cc = str(infra_rec.get("countryLabel") or infra_rec.get("country") or "").strip()
+            cc_zh = _CC_ZH.get(raw_cc.upper(), raw_cc)[:16] or None
+            cdn_val = str(infra_rec.get("cdn") or "").strip()[:28] or None
+            tls_v = infra_rec.get("tlsValid")
+            tls_valid_flag = 1 if tls_v is True else (0 if tls_v is False else None)
+            tls_d = infra_rec.get("tlsDays")
+            tls_days_val = int(tls_d) if isinstance(tls_d, (int, float)) and not isinstance(tls_d, bool) else None
+            h3_v = infra_rec.get("h3")
+            h3_flag = 1 if h3_v is True else (0 if h3_v is False else None)
+            if any(x is not None for x in (cc_zh, cdn_val, tls_valid_flag, h3_flag)):
+                infra_summary = [cc_zh, cdn_val, tls_valid_flag, tls_days_val, h3_flag]
         fetch_ts = [
             ts
             for ts in (
@@ -1602,7 +1658,9 @@ def main() -> None:
             last_announcement_at,  # 19 (YYYY-MM-DD or null)
             contact_badges,        # 20 (up to 5 concise verified contact/resource badges)
             group_summary,         # 21 (up to 6 [groupName, ratio, mask, shortDesc])
-            rate_evidence,         # 22 (<=120 chars verbatim site-own rate quote / short anchor note; ALWAYS last)
+            rate_evidence,         # 22 (<=120 chars verbatim site-own rate quote / short anchor note)
+            status_page_meta,      # 23 ([uptime24h, status, engine, checkedAt] or null)
+            infra_summary,         # 24 ([countryLabel, cdn, tlsValid(1/0), tlsDays, h3(1/0)] or null)
         ]
 
     # Write stations evidence file
@@ -1672,6 +1730,87 @@ def main() -> None:
             core_doc["flagships"].insert(idx, ds32_meta)
             core_path.write_text(json.dumps(core_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             print(f"Promoted deepseek-v3.2 into core.json flagships at index {idx}")
+
+    # Merge fresh external/self verification events from data/verifications/latest.json into core.json
+    verif_latest_path = DATA_DIR / "verifications" / "latest.json"
+    if core_doc and verif_latest_path.is_file():
+        try:
+            vdoc = json.loads(verif_latest_path.read_text(encoding="utf-8"))
+            vstations = vdoc.get("stations") if isinstance(vdoc, dict) else None
+            if isinstance(vstations, dict) and vstations:
+                existing_verifs = core_doc.get("verifications")
+                merged_verifs: dict[str, list[Any]] = dict(existing_verifs) if isinstance(existing_verifs, dict) else {}
+
+                def _fin_num(val: Any) -> bool:
+                    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+                updated_doms = 0
+                for dom_raw, vr in vstations.items():
+                    if not isinstance(vr, dict):
+                        continue
+                    dom = str(dom_raw or "").strip().lower()
+                    if not dom:
+                        continue
+                    ev_list = vr.get("recent_events")
+                    if not isinstance(ev_list, list) or not ev_list:
+                        continue
+                    by_key: dict[tuple[str, str], list[Any]] = {}
+                    # Seed with existing core tuples
+                    for old_t in merged_verifs.get(dom) or []:
+                        if isinstance(old_t, list) and len(old_t) >= 13:
+                            k = (str(old_t[9] or "").lower(), str(old_t[2] or "unknown").lower())
+                            prev = by_key.get(k)
+                            if prev is None or str(old_t[12] or "") > str(prev[12] or ""):
+                                by_key[k] = old_t
+                    # Merge fresh events from latest.json
+                    for ev in ev_list:
+                        if not isinstance(ev, dict):
+                            continue
+                        vsrc = str(ev.get("source_name") or vr.get("source_name") or "unknown").strip().lower()
+                        vmod = P.slugify(str(ev.get("model") or "unknown"))
+                        met = ev.get("metrics") or {}
+                        lat_val = met.get("ttft_ms") if _fin_num(met.get("ttft_ms")) else None
+                        up_val = (
+                            met.get("uptime_24h")
+                            if _fin_num(met.get("uptime_24h"))
+                            else (
+                                met.get("uptime_7d")
+                                if _fin_num(met.get("uptime_7d"))
+                                else (float(met["pass_rate"]) * 100.0 if _fin_num(met.get("pass_rate")) else None)
+                            )
+                        )
+                        v_at = str(ev.get("verified_at") or vr.get("verified_at") or "").strip()
+                        if not v_at:
+                            continue
+                        tup = [
+                            str(ev.get("tier") or ("L4" if ev.get("source_type") == "self_probe" else "L2")),
+                            str(ev.get("verdict") or vr.get("verdict") or "authentic"),
+                            vmod,
+                            round(float(up_val), 2) if _fin_num(up_val) else None,
+                            int(round(float(lat_val))) if _fin_num(lat_val) else None,
+                            round(float(met["tps"]), 2) if _fin_num(met.get("tps")) else None,
+                            round(float(met["cache_hit_rate"]), 4) if _fin_num(met.get("cache_hit_rate")) else None,
+                            int(met["iq_passed"]) if isinstance(met.get("iq_passed"), int) else None,
+                            int(met["iq_total"]) if isinstance(met.get("iq_total"), int) else None,
+                            vsrc,
+                            str(ev.get("summary") or "")[:240] or None,
+                            str(ev.get("proof_url") or "")[:240] or None,
+                            v_at,
+                        ]
+                        k = (vsrc, vmod)
+                        prev = by_key.get(k)
+                        if prev is None or v_at >= str(prev[12] or ""):
+                            by_key[k] = tup
+                    if by_key:
+                        sorted_tuples = sorted(by_key.values(), key=lambda t: str(t[12] or ""), reverse=True)[:6]
+                        merged_verifs[dom] = sorted_tuples
+                        updated_doms += 1
+                if updated_doms > 0:
+                    core_doc["verifications"] = merged_verifs
+                    core_path.write_text(json.dumps(core_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                    print(f"Merged fresh verifications into core.json ({updated_doms} domains updated, {len(merged_verifs)} total)")
+        except Exception as exc:
+            print(f"Warning: failed to merge verifications into core.json: {exc}")
 
     # Emit compact slo-report.json into _internal_snap/ when available
     slo_src = DATA_DIR / "ops" / "slo-report.json"

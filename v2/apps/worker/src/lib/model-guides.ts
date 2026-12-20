@@ -60,6 +60,9 @@ export interface ModelBuyingGuide {
   family: string;
   brandName: string;
   protocolHint: string;
+  category: "text" | "image" | "video";
+  pricingBasis: "token" | "per_call";
+  monthlyReferenceEnabled: boolean;
   titleTag: string;
   metaDescription: string;
   leadSummary: string;
@@ -83,6 +86,10 @@ interface RawModelGuideSpec {
   family: string;
   brandName: string;
   protocolHint: string;
+  category?: "text" | "image" | "video";
+  pricingBasis?: "token" | "per_call";
+  /** Legacy guides keep the pinned reference figure; new 2026 guides are unit-price only. */
+  monthlyReferenceEnabled?: boolean;
   refOfficialInCny: number;
   refOfficialOutCny: number;
   refOfficialCacheCny: number;
@@ -384,10 +391,11 @@ const TOP_MODEL_SPECS: Record<TopSeoModelSlug, RawModelGuideSpec> = {
     family: "claude",
     brandName: "Anthropic",
     protocolHint: "Anthropic /v1/messages 及兼容接口（注意上游对非默认 temperature 参数的校验约束）",
+    monthlyReferenceEnabled: false,
     refOfficialInCny: 53.36,
     refOfficialOutCny: 266.8,
     refOfficialCacheCny: 1.334,
-    titleHeadline: "Claude Fable 5.2 API 中转比价与高质量长文创作选站指南",
+    titleHeadline: "Claude Fable 5.2 API 中转哪家便宜？公开单价对比、稳定性评测与验真防跑路指南",
     leadSummary:
       "Claude Fable 5.2 是面向高水准文学叙事、深度母语级本地化润色、细腻情感交互与长篇非虚构写作场景的特化高端模型。由于其单百万输出 Token 官方定价处于行业顶峰，且全网具备真实稳定上游供货能力的渠道远少于常规 Sonnet 模型，选购时必须核实渠道的独立供货状态、采样参数兼容性与分组实际计费口径。",
     useCases: [
@@ -415,6 +423,10 @@ const TOP_MODEL_SPECS: Record<TopSeoModelSlug, RawModelGuideSpec> = {
       {
         q: "Claude Fable 5.2 适合用来写代码或跑自动化脚本吗？",
         a: "不建议。它的核心溢价集中在语言质感、叙事张力与人文语境把控上，输出单价约为 Sonnet 5.5 的四倍；软件工程与工具编排任务直接使用 Sonnet 5.5 或 Opus 5.5 既更擅长也划算得多。",
+      },
+      {
+        q: "如何判断一家中转站的 Claude Fable 5.2 稳不稳、值不值得长期充值？",
+        a: "先看 30 天在线率与首字延迟分位是否持续稳定，再用长文续写和非默认 temperature 行为做验真防跑路抽检，确认返回模型标识、缓存读取计费与公开单价一致；首次合作坚持小额按需试水，避免一次性大额预付。",
       },
       {
         q: "如何在长篇续写中大幅降低 Claude Fable 5.2 的使用成本？",
@@ -1099,6 +1111,255 @@ const TOP_MODEL_SPECS: Record<TopSeoModelSlug, RawModelGuideSpec> = {
   },
 };
 
+/**
+ * 2026 flagship model guides that are not part of the static Top-20 sitemap list
+ * but resolve to full dedicated guides (unit-price / per-call copy, zero monthly estimates)
+ * whenever the model exists in live snapshot/DB rows or is requested directly.
+ */
+const EXTRA_MODEL_GUIDE_SPECS: Record<string, RawModelGuideSpec> = {
+  "gpt-6.3-astra": {
+    canonical: "gpt-6.3-astra",
+    displayName: "GPT-6.3 Astra",
+    family: "gpt",
+    brandName: "OpenAI",
+    protocolHint: "OpenAI 原生 /v1/responses 与 /v1/chat/completions（长思考请使用流式并调高客户端超时）",
+    monthlyReferenceEnabled: false,
+    refOfficialInCny: 53.36,
+    refOfficialOutCny: 266.8,
+    refOfficialCacheCny: 2.668,
+    titleHeadline: "GPT-6.3 Astra API 中转哪家便宜？公开单价对比、稳定性评测与验真防跑路指南",
+    leadSummary:
+      "GPT-6.3 Astra 是 OpenAI 新一代面向高难度架构推演、跨模块疑难故障定位与长程 Agent 编排的旗舰推理模型。由于深度思考阶段会持续产生按输出计费的推理 Token，单看表面倍率很容易误判真实成本；挑选 AI API 中转站时应当同时核对每百万 Token 公开输入、输出与缓存读取单价、30 天在线稳定性、流式长耗时请求是否被网关截断，以及返回模型名与工具调用参数是否完整透传，按公开证据而不是口头承诺选站。",
+    useCases: [
+      "复杂系统架构设计与核心模块重构：一次性消化跨服务源码与业务约束，输出可逐步落地的拆分方案与接口迁移步骤，适合交由旗舰推理模型把关关键决策。",
+      "长程多工具 Agent 任务编排：在 Codex CLI 或自建 Agent 框架中连续调用终端、代码检索与测试工具，要求上游完整保留推理上下文并稳定回传函数参数。",
+      "高难度算法与并发故障根因分析：从海量堆栈、时序日志与多模块代码中还原竞态、死锁或事务边界漏洞，给出最小副作用的修复补丁。",
+      "高价值技术方案评审与安全审计：对权限模型、计费清算与数据合规流程做多步逻辑核查，降低上线后的返工与隐性风险。",
+    ],
+    buyingChecklist: [
+      "逐项对比每百万 Token 公开单价：分别查看输入、输出与缓存读取三列人民币报价，警惕只展示输入低价却在输出与推理 Token 上加价的渠道。",
+      "核验 /v1/responses 原生协议与流式保活：确认中转网关完整透传 reasoning_tokens、工具调用状态与长耗时 SSE 心跳，避免固定短超时导致 504 断流。",
+      "查看 30 天在线稳定性与首字延迟分位：优先选择持续实测样本充足、晚高峰在线率稳定且首字延迟波动可控的常规主力站，不轻信单次测速截图。",
+      "用深度探针做验真防跑路：核对响应 model 字段、严格 JSON 输出、算术推理与工具调用是否一致，首次充值坚持小额按需试水并保留消费明细。",
+    ],
+    pitfalls: [
+      "用 Sol 等轻量型号冒充 Astra：同代命名接近但采购成本相差数倍，不做指令遵循与推理深度抽检很难从简短闲聊中察觉。",
+      "只盯输入单价忽略输出与推理 Token：深度思考模型的输出账单占比往往超过一半，按旧习惯估算成本容易出现数倍偏差。",
+      "异常低价诱导大额预付后降级或失联：明显背离合理采购成本的长期折扣套餐常伴随偷换模型、限速或关站风险，务必分散渠道并保留证据。",
+    ],
+    faqs: [
+      {
+        q: "GPT-6.3 Astra API 中转哪家便宜？应该比较哪些公开指标？",
+        a: "不要只看单一输入标价，应在同一分组口径下比较每百万 Token 输入、输出与缓存读取单价，再结合 30 天在线稳定性、首字延迟分位与失败退款规则综合判断；把公开单价和真实小额账单交叉核对后再决定主力站。",
+      },
+      {
+        q: "如何做 GPT-6.3 Astra 中转稳定性评测，避免高峰期断流？",
+        a: "建议在下午与晚高峰各做一组带长上下文与工具调用的流式请求，记录首字耗时、总耗时、SSE 完成率与 429/504 比例；优先选择已实测记录持续更新、异常会自动切换上游并透传真实错误码的站点。",
+      },
+      {
+        q: "怎样验真防跑路，确认中转站没有用轻量模型冒充 GPT-6.3 Astra？",
+        a: "先用固定难度的多步算法与严格 JSON 任务测试推理一致性，再核对接口返回 model 字段、usage 中的推理 Token 明细以及工具调用参数是否完整；同时确认站点公开披露利益关系与调价记录，避免一次性大额预付。",
+      },
+      {
+        q: "GPT-6.3 Astra 的缓存命中怎么计费，长会话如何降低公开单价成本？",
+        a: "把稳定不变的系统提示词、工具定义与共享代码库上下文固定放在请求前缀，不频繁改动前段文本，再通过二次请求核查 cache 读取字段是否按公开缓存单价结算；配合按任务难度调整推理强度可减少无效输出消耗。",
+      },
+    ],
+  },
+
+  "gemini-4-argon": {
+    canonical: "gemini-4-argon",
+    displayName: "Gemini 4 Argon",
+    family: "gemini",
+    brandName: "Google Gemini",
+    protocolHint: "Gemini 原生 /v1beta 与 OpenAI 兼容接口（多模态文件与长上下文优先原生路径）",
+    monthlyReferenceEnabled: false,
+    refOfficialInCny: 13.34,
+    refOfficialOutCny: 66.7,
+    refOfficialCacheCny: 0.667,
+    titleHeadline: "Gemini 4 Argon API 中转哪家便宜？公开单价对比、稳定性评测与验真防跑路指南",
+    leadSummary:
+      "Gemini 4 Argon 是 Google 第四代旗舰矩阵中面向复杂多模态理解、超长上下文推理与高精度代码生成的核心型号。国内团队通过 AI API 中转站接入时，既要对比每百万 Token 公开输入、输出与缓存读取单价，也要核实上游是否为企业付费直连渠道、是否完整透传长上下文与多模态文件输入、30 天在线稳定性是否可靠，以及能否用验真探针排查以轻量型号顶包或超长请求被静默截断的风险。",
+    useCases: [
+      "超长技术文档、合同与研报综合研判：一次性载入数百页资料做跨章节对比、数据勾稽与风险点归纳，减少反复切片造成的上下文丢失。",
+      "原生多模态理解：直接输入 PDF、图表、界面截图或音视频内容，完成结构化摘要、缺陷识别与时间轴定位，适合尽调与内容审核场景。",
+      "大型代码库阅读与跨文件重构：结合长上下文窗口梳理调用链、依赖关系与潜在边界问题，输出可执行的修改计划与测试要点。",
+      "企业知识库与研发助手后端：作为高难度问答与复杂分析的主力模型，配合稳定上游线路服务内部研发、运营与客服团队。",
+    ],
+    buyingChecklist: [
+      "对比每百万 Token 公开单价与上下文档位：分别核对输入、输出与缓存读取的人民币报价，超长上下文是否另设高档位单价应以公开价表与实测账单为准。",
+      "确认付费直连接口与多模态透传：优先选择明确标注商业付费上游、能完整处理 PDF 与图片内容的常规分组，避开高峰期频繁资源耗尽的免费号池。",
+      "用 30 天在线稳定性与长请求完成率做筛选：重点观察大请求是否被网关超时截断、流式输出是否中途断连以及晚高峰首字延迟是否明显抖动。",
+      "做好验真防跑路抽检：核对返回 model 标识、多模态问答一致性与长上下文关键信息抽取准确率，首次充值小额试水并保存订单与消费明细。",
+    ],
+    pitfalls: [
+      "免费号池冒充商业专线：低质渠道用免费额度拼车，并发稍高就连续限流，且可能不保证长上下文与数据隐私。",
+      "最大输出被硬截断：部分廉价转发把单次输出限制在很小长度，长报告或完整代码生成写到一半戛然而止。",
+      "上下文档位与缓存单价未公示：只报基础输入价却在超长请求或输出阶段翻倍计费，导致真实账单远超公开单价对比时的预期。",
+    ],
+    faqs: [
+      {
+        q: "Gemini 4 Argon API 中转哪家便宜？公开单价对比该看哪些列？",
+        a: "优先在同一分组下核对每百万 Token 输入、输出与缓存读取单价，并确认超长上下文是否分档计价；再结合 30 天在线稳定性、最大输出放行长度与失败退款记录综合选择，避免被单一低价输入列误导。",
+      },
+      {
+        q: "如何评测 Gemini 4 Argon 中转站的稳定性？",
+        a: "用真实业务长度的多模态或长文本请求在高峰时段连续测试，观察首字延迟、整体完成率、断流与 429/504 比例，并核对流式返回的 finishReason 与 usage 明细是否完整；优先选择有持续实测样本的常规渠道。",
+      },
+      {
+        q: "怎样验真防跑路并确认不是轻量模型顶包？",
+        a: "用固定难度的跨章节信息抽取、图表读数与代码逻辑题做对比测试，同时检查响应返回的模型标识与 token 统计是否匹配；正规站点会公开上游与分组计费口径，并支持先小额试用再决定是否长期使用。",
+      },
+      {
+        q: "调用 Gemini 4 Argon 时上传大文件报 413 或超时怎么办？",
+        a: "先确认中转网关是否放宽了请求体大小与长连接超时，再检查所用分组是否支持对应的多模态文件类型；必要时改用原生 /v1beta 接口，并对超大文件做合理压缩或拆分，接入前先用小批量样本验证。",
+      },
+    ],
+  },
+
+  "qwen3.8-max": {
+    canonical: "qwen3.8-max",
+    displayName: "Qwen 3.8 Max",
+    family: "qwen",
+    brandName: "阿里云通义千问 (Alibaba Qwen)",
+    protocolHint: "DashScope OpenAI 兼容 /v1/chat/completions（留意混合思考开关与版本别名映射）",
+    monthlyReferenceEnabled: false,
+    refOfficialInCny: 12,
+    refOfficialOutCny: 36,
+    refOfficialCacheCny: 1.2,
+    titleHeadline: "Qwen 3.8 Max API 中转哪家便宜？公开单价对比、稳定性评测与验真防跑路指南",
+    leadSummary:
+      "Qwen 3.8 Max 是阿里云通义千问 3.8 代旗舰模型，面向中文企业知识库、复杂工具调用、多语种业务与高难度代码任务。选择 AI API 中转站时，应重点核对每百万 Token 公开输入、输出与缓存单价是否按人民币透明展示，模型标识是否准确映射至 qwen3.8-max，混合思考参数能否按需控制，以及站点 30 天在线稳定性与历史调价记录是否可查，避免用旧版本别名或小尺寸权重顶包。",
+    useCases: [
+      "中文企业知识库与复杂 RAG 问答：准确理解本土财税、电商与政务术语，结合检索结果输出带依据的结构化回答。",
+      "复杂工具调用与业务自动化：在 Agent 流程中串联数据库查询、表单写入与报表生成，要求函数参数 JSON 严格合法。",
+      "多语种跨境业务与商品内容治理：处理中英及东南亚语种商品文案、标题合规与客服质检任务，保持术语一致。",
+      "企业级代码辅助与数据分析：生成可执行 SQL、Python 与接口代码，并通过关闭或调节思考模式平衡响应速度与推理深度。",
+    ],
+    buyingChecklist: [
+      "确认精确型号标识与版本映射：核对站点目录中的 qwen3.8-max 与后台返回模型名是否一致，防止旧版别名或轻量版本混用。",
+      "对比每百万 Token 输入、输出与缓存单价：优先选择按人民币明码标价、缓存命中可单独核验的常规按量分组，避免美元额度与充值比例绕弯计费。",
+      "测试混合思考开关与响应延迟：通过实际请求确认可关闭或控制深度思考，避免常规分类任务被强制长思考拖慢并放大输出费用。",
+      "查看 30 天在线稳定性并做验真抽检：关注高峰时段成功率、首字延迟与失败退款；核对返回模型标识、工具调用与长上下文表现，小额试水后再扩大使用。",
+    ],
+    pitfalls: [
+      "只写 qwen-max 或旧版本别名偷换型号：目录名称看似相近但实际路由到旧版或小尺寸模型，复杂任务准确率明显下降。",
+      "强制开启思考且不透传控制参数：简单请求也被拖成慢响应，输出 Token 账单无故增加。",
+      "异常低价共享号池或短期免费额度：并发稍高就触发限流，额度耗尽或风控后渠道突然中断，影响生产稳定性。",
+    ],
+    faqs: [
+      {
+        q: "Qwen 3.8 Max API 中转哪家便宜？公开单价怎么对比才准确？",
+        a: "应在同一分组口径下对比每百万 Token 输入、输出与缓存读取单价，并核对该站是否明确标注 qwen3.8-max 精确版本；再结合 30 天在线稳定性、高峰延迟和失败退款记录判断，而不是只看宣传页上的单个最低数字。",
+      },
+      {
+        q: "如何做 Qwen 3.8 Max 中转稳定性评测？",
+        a: "挑选中文长文档问答、复杂 JSON 工具调用与批量并发三类真实请求在高峰时段测试，记录成功率、首字延迟、输出截断与限流比例；优先选择实测记录持续更新、异常有明确错误码的常规渠道。",
+      },
+      {
+        q: "怎样验真防跑路，确认不是旧版本或轻量模型顶包？",
+        a: "通过版本相关能力测试、严格格式指令和工具调用探针交叉验证，并核对接口响应中的 model 字段与 usage 明细；同时查看站点是否公开调价历史与利益披露，避免一次性大额预付。",
+      },
+      {
+        q: "调用 Qwen 3.8 Max 时如何避免思考模式拖慢响应？",
+        a: "在请求参数中按上游兼容规范显式设置思考控制项，并通过测 Key 或小额请求确认首字延迟确实回到合理区间；对简单分类与抽取任务关闭深度思考，只在复杂推理场景开启。",
+      },
+    ],
+  },
+
+  "minimax-m4": {
+    canonical: "minimax-m4",
+    displayName: "MiniMax M4",
+    family: "minimax",
+    brandName: "MiniMax",
+    protocolHint: "OpenAI 兼容 /v1/chat/completions 与 Anthropic 兼容接口（区分文本按量与媒体按次分组）",
+    monthlyReferenceEnabled: false,
+    refOfficialInCny: 4.9965,
+    refOfficialOutCny: 19.9853,
+    refOfficialCacheCny: 0.2995,
+    titleHeadline: "MiniMax M4 API 中转哪家便宜？公开单价对比、稳定性评测与验真防跑路指南",
+    leadSummary:
+      "MiniMax M4 是 MiniMax 新一代面向高并发对话、长上下文推理与代码辅助的文本主力模型。它的公开单价相对亲民，但不同中转站在分组倍率、缓存计费、并发限流与上游线路质量上差异很大；选购时应以每百万 Token 公开输入、输出、缓存单价和 30 天在线稳定性为依据，严格区分文本按量分组与视频等按次媒体分组，并用验真工具确认返回模型名与工具调用行为正常。",
+    useCases: [
+      "高并发客服与社区互动应用：支撑大量短文本对话、意图识别与内容审核，要求流式输出顺畅且限流阈值宽裕。",
+      "长上下文中文创作与摘要：处理长文改写、剧本设定延续与会议纪要整理，依赖稳定的缓存读取计费降低重复前缀成本。",
+      "日常代码辅助与自动化脚本：接入编码客户端完成接口联调、单元测试生成与日志排查，追求低延迟与可预期的公开单价。",
+      "语音或数字人系统的文本大脑：与下游语音合成衔接，需要首字响应稳定并为后续链路留出足够时间窗口。",
+    ],
+    buyingChecklist: [
+      "核对每百万 Token 公开单价与缓存列：分别查看输入、输出、缓存读取报价，确认缓存命中真实结算而不是只展示未缓存低价。",
+      "区分文本按量与媒体按次分组：选用纯文本按量常规组，避免误选按任务或按条计费的视频、语音分组导致账单口径混乱。",
+      "实测晚高峰并发与 30 天在线稳定性：关注 429 比例、首字延迟分位与流式断连情况，优先选择持续实测记录完整的渠道。",
+      "执行验真防跑路检查：核对返回模型标识与工具调用参数，避开异常低价拼车池与要求大额预付的陌生站点，先小额试水。",
+    ],
+    pitfalls: [
+      "模型映射指向旧版本：目录标为 MiniMax M4 但实际路由到更早版本或轻量变体，复杂指令与工具调用表现明显退化。",
+      "共享套餐导致晚高峰限速：低价拼车渠道在流量集中时大面积排队或返回 429，影响在线产品可用性。",
+      "文本与媒体分组混淆：把文本模型误放进按次计费分组，或把视频任务当文本调用，都会造成扣费异常与调用失败。",
+    ],
+    faqs: [
+      {
+        q: "MiniMax M4 API 中转哪家便宜？公开单价对比该关注什么？",
+        a: "重点比较每百万 Token 输入、输出与缓存读取单价是否清晰公示，再结合 30 天在线稳定性、并发限流阈值与失败退款政策筛选；不要只凭倍率名称判断，最好用小额请求核对实际账单。",
+      },
+      {
+        q: "如何评测 MiniMax M4 中转渠道的稳定性？",
+        a: "在晚高峰用多轮长上下文对话与带工具调用的请求连续测试，记录成功率、首字延迟、断流和限流情况，并核对缓存命中字段是否稳定返回；优先选择有持续实测样本与历史在线率记录的常规站。",
+      },
+      {
+        q: "怎样验真防跑路，避免买到降级模型？",
+        a: "用固定难度的指令遵循、严格 JSON 与工具调用用例测试，同时检查接口返回的 model 字段和 usage 统计；确认站点公开分组计费与调价记录，先小额按需充值，避免大额长期预付。",
+      },
+    ],
+  },
+
+  "deepseek-v4.1-flash-1214": {
+    canonical: "deepseek-v4.1-flash-1214",
+    displayName: "DeepSeek V4.1 Flash 1214",
+    family: "deepseek",
+    brandName: "DeepSeek",
+    protocolHint: "OpenAI 兼容 /v1/chat/completions 与 /v1/responses（多工具编排优先 Responses）",
+    monthlyReferenceEnabled: false,
+    refOfficialInCny: 1,
+    refOfficialOutCny: 4,
+    refOfficialCacheCny: 0.02,
+    titleHeadline: "DeepSeek V4.1 Flash 1214 API 中转哪家便宜？公开单价对比、稳定性评测与验真防跑路指南",
+    leadSummary:
+      "DeepSeek V4.1 Flash 1214 是 DeepSeek V4.1 Flash 系列在 1214 快照迭代的版本标识，延续低门槛按量定价、高并发吞吐与前缀缓存优惠，常用于代码补全、批处理清洗与多步 Agent 子任务。由于同一系列存在多个日期快照，挑选 AI API 中转站时更要确认站内是否明确区分型号标识、是否公开每百万 Token 输入输出与缓存单价、30 天在线稳定性是否可查，以及模型调整时能否通过验真探针及时发现。",
+    useCases: [
+      "IDE 代码补全与单文件重构：在高频低延迟场景中完成语法修正、函数改写与注释补全，要求首字响应平稳。",
+      "批量数据清洗与结构化抽取：处理日志、合同与客服工单的字段提取任务，重点关注缓存读取计费与高并发稳定性。",
+      "多步 Agent 子任务分发：作为工具调用路由层与轻量执行层，需要上游完整透传函数参数和工具结果。",
+      "知识库问答与内容改写：配合检索结果完成摘要、翻译与格式规范化，适合成本敏感型长期运行接口。",
+    ],
+    buyingChecklist: [
+      "核对精确版本标识：确认目录与后台实际路由均为 deepseek-v4.1-flash-1214 或站点明确说明的对应版本，防止与旧快照混用。",
+      "对比每百万 Token 公开单价与缓存读取价：选择人民币明码标价、缓存命中可独立核验的常规按量分组，避免充值比例放大实际成本。",
+      "实测工具调用与 Responses 兼容性：用带工具定义的请求检查参数透传、长输出截断与空回复风险，确认高峰期稳定性。",
+      "查看 30 天在线率并做验真抽检：关注首字延迟、失败退款与流量高峰表现，小额试水后再作为主备线路扩容。",
+    ],
+    pitfalls: [
+      "版本快照混淆：站内不同分组实际指向不同日期版本，却统一展示同一名称，导致评测结果不可复现。",
+      "短请求取整放大成本：部分网关对极短请求按最低整数额度计费，批量小任务实际单价远高于公开报价。",
+      "缓存未结算或工具参数被吞：多轮任务若未真实按缓存价计费，或工具调用被静默丢弃，会直接拉高成本并破坏自动化流程。",
+    ],
+    faqs: [
+      {
+        q: "DeepSeek V4.1 Flash 1214 API 中转哪家便宜？怎么对比公开单价？",
+        a: "应在相同分组口径下比较每百万 Token 输入、输出与缓存读取单价，同时确认型号标识是否明确对应 1214 版本；再结合 30 天在线稳定性、峰值延迟与失败退款规则综合筛选，并用小额账单复核。",
+      },
+      {
+        q: "如何做 DeepSeek V4.1 Flash 1214 中转稳定性评测？",
+        a: "在业务高峰时段用流式问答、长输出与带工具调用的请求连续测试，记录首字延迟、完成率、429 与截断比例；优先选择实测样本持续更新、缓存命中字段正常返回的常规渠道。",
+      },
+      {
+        q: "怎样验真防跑路，确认没有被替换成其他版本？",
+        a: "用版本相关能力与固定格式任务交叉核验，检查响应 model 字段、usage 明细与工具调用结构是否完整；同时核对站点公开调价记录与计费口径，保持小额按需充值并保留消费凭证。",
+      },
+    ],
+  },
+};
+
 function buildFamilyFallbackSpec(slug: string, stats: ModelGuideLiveStats): RawModelGuideSpec {
   const canonical = (stats.canonical || slug).trim();
   const displayName = (stats.displayName || canonical).trim();
@@ -1179,10 +1440,133 @@ function buildFamilyFallbackSpec(slug: string, stats: ModelGuideLiveStats): RawM
   };
 }
 
+function inferMediaCategory(slug: string, family: string): "image" | "video" | null {
+  const s = (slug || "").trim().toLowerCase();
+  const f = (family || "").trim().toLowerCase();
+  if (
+    /(^|[-_.\d])(video|kling|sora|veo|seedance|vidu|hailuo|runway|cogvideo|pika|luma|minimax-h3|wan\d[\d.]*)([-_.\d]|$)/.test(
+      s,
+    ) ||
+    s.includes("video") ||
+    s.startsWith("vidu") ||
+    s.startsWith("kling") ||
+    s.startsWith("sora-") ||
+    s.startsWith("veo-") ||
+    s.startsWith("seedance") ||
+    s.startsWith("wan3") ||
+    f === "video"
+  ) {
+    return "video";
+  }
+  if (
+    /(^|[-_.\d])(image|img|seedream|flux|nano-banana|midjourney|imagen|dall-e|dalle|cogview|kolors|recraft|ideogram)([-_.\d]|$)/.test(
+      s,
+    ) ||
+    s.includes("image") ||
+    s.startsWith("seedream") ||
+    s.startsWith("flux") ||
+    s.startsWith("nano-banana") ||
+    s.startsWith("midjourney") ||
+    s.startsWith("ideogram") ||
+    s.startsWith("recraft") ||
+    f === "image"
+  ) {
+    return "image";
+  }
+  return null;
+}
+
+function resolveMediaBrand(slug: string, fallback: string): string {
+  const s = slug.toLowerCase();
+  if (s.startsWith("gpt-image") || s.startsWith("dall-e") || s.startsWith("dalle") || s.startsWith("sora")) {
+    return "OpenAI";
+  }
+  if (s.startsWith("gemini") || s.startsWith("nano-banana") || s.startsWith("imagen")) return "Google Gemini";
+  if (s.startsWith("seedream") || s.startsWith("doubao") || s.startsWith("seedance")) return "字节跳动豆包 / 即梦";
+  if (s.startsWith("qwen")) return "阿里云通义千问 (Alibaba Qwen)";
+  if (s.startsWith("kling")) return "快手可灵 (Kling)";
+  if (s.startsWith("veo")) return "Google Veo";
+  if (s.startsWith("flux")) return "Black Forest Labs";
+  if (s.startsWith("midjourney")) return "Midjourney";
+  if (s.startsWith("grok")) return "xAI Grok";
+  if (s.startsWith("vidu")) return "生数科技 Vidu";
+  if (s.startsWith("wan")) return "阿里云通义万相";
+  if (s.startsWith("minimax")) return "MiniMax";
+  return fallback || "主流媒体生成模型厂商";
+}
+
+function buildMediaFallbackSpec(
+  slug: string,
+  stats: ModelGuideLiveStats,
+  brandName: string,
+  category: "image" | "video",
+): RawModelGuideSpec {
+  const canonical = (stats.canonical || slug).trim();
+  const displayName = (stats.displayName || canonical).trim();
+  const mediaWord = category === "video" ? "视频生成" : "图像生成";
+  const unitWord = category === "video" ? "按条成片 / 按秒或按任务" : "按张 / 按次";
+  const protocolHint =
+    category === "video"
+      ? "异步媒体任务接口（提交生成任务、轮询任务状态并获取成片地址，具体字段以站点公开文档为准）"
+      : "OpenAI 兼容 /v1/images/generations 等图像生成接口与站点媒体任务接口（以实际公开文档为准）";
+
+  return {
+    canonical,
+    displayName,
+    family: category,
+    brandName,
+    protocolHint,
+    category,
+    pricingBasis: "per_call",
+    monthlyReferenceEnabled: false,
+    refOfficialInCny: stats.officialInCny ?? 0,
+    refOfficialOutCny: stats.officialOutCny ?? 0,
+    refOfficialCacheCny: stats.officialCacheCny ?? 0,
+    titleHeadline: `${displayName} API 中转哪家便宜？按次公开单价对比、稳定性评测与验真防跑路指南`,
+    leadSummary: `${displayName}（接口调用标识：${canonical}）属于 ${brandName} 体系的${mediaWord}模型，常用于海报插画、电商素材、分镜概念图与批量创意生产。该类模型与文本对话模型采用完全不同的计费口径，通常${unitWord}计费，输出分辨率、清晰度、时长与并发队列都会影响最终单价；挑选 AI API 中转站时不能套用文本对话的计量方式，而应核对按次公开报价、任务成功率、失败是否自动退款、成片下载与排队耗时，以及 30 天在线稳定性与验真记录。`,
+    useCases: [
+      `电商主图、活动海报与社媒配图批量生成：按统一风格与尺寸规范持续产出素材，重点考察单次公开报价与批量并发时的成功率。`,
+      `游戏、动画与短片分镜概念设计：围绕角色设定与镜头描述反复迭代画面，需要渠道稳定支持多轮修改提示词并返回可用成片地址。`,
+      `营销素材 A/B 版本快速制作：同一主题批量生成多种构图与文案搭配，用于投放测试和社媒日常更新，强调按次成本透明可核算。`,
+      `创意工作台与自动化素材流水线接入：通过异步任务提交、状态轮询与结果下载接口批量处理需求，要求失败重试与退款规则清晰可查。`,
+    ],
+    buyingChecklist: [
+      `确认计费口径为${unitWord}：核对分组公开报价、分辨率与清晰度档位是否单独计价，避免把按次价格与文本按量价格混在一起比较。`,
+      `查看任务成功率与失败退款规则：优先选择明确说明生成失败、超时或内容审核拦截时是否自动退回额度的站点，并用小额任务实测账单。`,
+      `确认异步任务接口与结果保存能力：视频或批量出图通常需要提交任务后轮询状态，应验证任务编号查询、结果地址有效期与并发队列说明是否完整。`,
+      `实测出图或成片耗时并查看 30 天在线稳定性：记录排队时间、完成率与晚高峰表现，同时用验真方式核对返回模型与输出规格，防止被低配模型或低分辨率悄悄替换。`,
+    ],
+    pitfalls: [
+      "按文本单价误判媒体成本：媒体生成按任务或按张结算，只看看似很低的输入数字容易低估真实费用并选错分组。",
+      "失败任务不退款或重复扣费：部分网关在任务超时、审核拦截或轮询失败时仍扣额度，长期批量使用前必须核对消费明细。",
+      "异常低价渠道偷换低清模型或关站跑路：明显低于合理成本且要求大额预付的陌生站点风险极高，可能出现分辨率缩水、排队严重或突然失联。",
+    ],
+    faqs: [
+      {
+        q: `${displayName} API 中转哪家便宜？按次报价应该怎么对比？`,
+        a: `先统一到相同分辨率、清晰度与生成数量口径下比较单次公开报价，再核对失败是否退款、并发排队是否额外计费以及任务结果有效期；同时查看 30 天在线稳定性与实测记录，优先小额试水验证真实账单。`,
+      },
+      {
+        q: `如何做 ${displayName} 中转稳定性评测，避免生成任务排队超时？`,
+        a: `在晚高峰提交一批真实尺寸任务，记录提交成功率、平均排队时长、完成率、超时与失败原因，并观察是否支持稳定的任务状态轮询；优先选择持续更新实测样本、明确给出队列与超时说明的常规渠道。`,
+      },
+      {
+        q: `怎样验真防跑路，确认按次计费没有虚标或偷换模型？`,
+        a: `用固定提示词与规格生成样张，检查成片分辨率、细节一致性与任务返回的模型标识；同时核对公开报价、消费明细与退款记录是否一致，首次合作坚持小额按需充值并保存订单与对话凭证。`,
+      },
+      {
+        q: `调用 ${displayName} 遇到任务长时间处理中或查询失败怎么办？`,
+        a: `先核对站点公开的任务轮询间隔与最长等待时间，确认请求参数中的分辨率、时长等是否超出所选分组限制；若同一渠道高峰持续排队或频繁失败，应切换到有稳定实测记录且退款规则透明的备用分组。`,
+      },
+    ],
+  };
+}
+
 /**
  * Resolves a rich, original Chinese buying & pitfall-avoidance guide for any Top 20 SEO model
  * (even when snapshot/DB row is absent) or any indexed model present in snapshot/DB via family fallback.
- * Returns `null` only for unknown arbitrary slugs that are neither in Top 20 nor in snapshot/DB.
+ * Media models get a dedicated per-call pricing guide without text-token/monthly copy.
+ * Returns `null` only for unknown arbitrary slugs that are neither in Top 20, extra specs, nor in snapshot/DB.
  */
 export function getModelBuyingGuide(
   slug: string,
@@ -1195,14 +1579,32 @@ export function getModelBuyingGuide(
 
   const isTop = TOP_SEO_SLUG_SET.has(cleanSlug);
   const topSpec = isTop ? TOP_MODEL_SPECS[cleanSlug as TopSeoModelSlug] : undefined;
-  if (!topSpec && !liveStats) {
+  const extraSpec = topSpec ? undefined : EXTRA_MODEL_GUIDE_SPECS[cleanSlug];
+  const liveFamily = (liveStats?.family || "").trim().toLowerCase();
+  const mediaCategory = inferMediaCategory(cleanSlug, liveFamily);
+  const spec =
+    topSpec ??
+    extraSpec ??
+    (liveStats
+      ? mediaCategory
+        ? buildMediaFallbackSpec(
+            cleanSlug,
+            liveStats,
+            resolveMediaBrand(cleanSlug, liveFamily && liveFamily !== "other" ? liveFamily : "主流媒体生成模型厂商"),
+            mediaCategory,
+          )
+        : buildFamilyFallbackSpec(cleanSlug, liveStats)
+      : undefined);
+  if (!spec) {
     return null;
   }
-
-  const spec = topSpec ?? buildFamilyFallbackSpec(cleanSlug, liveStats!);
   const canonical = (liveStats?.canonical && liveStats.canonical.trim()) || spec.canonical;
   const displayName = (liveStats?.displayName && liveStats.displayName.trim()) || spec.displayName;
   const family = (liveStats?.family && liveStats.family.trim().toLowerCase()) || spec.family;
+  const category: "text" | "image" | "video" =
+    spec.category ?? (mediaCategory ?? (family === "image" ? "image" : family === "video" ? "video" : "text"));
+  const pricingBasis: "token" | "per_call" = spec.pricingBasis ?? (category === "text" ? "token" : "per_call");
+  const monthlyReferenceEnabled = pricingBasis === "token" && spec.monthlyReferenceEnabled !== false;
 
   const stationCount =
     liveStats?.stationCount != null && Number.isFinite(liveStats.stationCount) && liveStats.stationCount > 0
@@ -1235,14 +1637,19 @@ export function getModelBuyingGuide(
 
   const stationPart = stationCount != null ? `实时横评 ${stationCount.toLocaleString("zh-CN")} 家在售站点，` : "";
   const medianPart = medianMonthlyCny != null ? `全网合规中位月费约 ${fmtMoney(medianMonthlyCny)}/月，` : "";
-  const officialPart = `官方参考输入 ${fmtMoney(officialInCny)} / 输出 ${fmtMoney(officialOutCny)}（每百万 Token）。`;
+  const officialPart = `参考输入 ${fmtMoney(officialInCny)} / 输出 ${fmtMoney(officialOutCny)}（每百万 Token）。`;
 
   const titleTag =
-    medianMonthlyCny != null
+    monthlyReferenceEnabled && medianMonthlyCny != null
       ? `${spec.titleHeadline}（中位 ${fmtMoney(medianMonthlyCny)}/月）`
       : spec.titleHeadline;
 
-  const metaDescription = `${displayName} (${canonical}) API 中转站比价与稳定性监测：${stationPart}${medianPart}${officialPart}附缓存命中、工具调用与 1:1 人民币计费避坑清单。`;
+  const metaDescription =
+    category !== "text"
+      ? `${displayName} (${canonical}) API 中转哪家便宜？${stationPart}按次公开单价对比、任务成功率、30 天稳定性评测与验真防跑路核验清单，附${category === "video" ? "视频生成" : "图像生成"}计费口径与失败退款说明。`
+      : !monthlyReferenceEnabled
+        ? `${displayName} (${canonical}) API 中转哪家便宜？${stationPart}每百万 Token 公开单价对比：${officialPart}附 30 天稳定性评测、工具调用验真与防跑路核验清单。`
+        : `${displayName} (${canonical}) API 中转站比价与稳定性监测：${stationPart}${medianPart}${officialPart}附缓存命中、工具调用与 1:1 人民币计费避坑清单。`;
 
   return {
     slug: cleanSlug,
@@ -1252,6 +1659,9 @@ export function getModelBuyingGuide(
     family,
     brandName: spec.brandName,
     protocolHint: spec.protocolHint,
+    category,
+    pricingBasis,
+    monthlyReferenceEnabled,
     titleTag,
     metaDescription,
     leadSummary: spec.leadSummary,
@@ -1277,7 +1687,8 @@ export function getModelBuyingGuide(
 export function buildModelGuideJsonLd(
   guide: ModelBuyingGuide,
   canonicalUrl: string,
-  siteName = "RelayPrice",
+  _siteName = "RelayPrice",
+  imageUrl?: string,
 ): [Record<string, unknown>, Record<string, unknown>] {
   const { medianMonthlyCny, officialMonthlyCny, stationCount } = guide.statsSummary;
   const safeBaseLow =
@@ -1290,15 +1701,29 @@ export function buildModelGuideJsonLd(
     safeBaseLow,
     officialMonthlyCny != null && officialMonthlyCny > 0 ? officialMonthlyCny : Number((safeBaseLow * 1.5).toFixed(2)),
   );
+  let resolvedImageUrl = imageUrl?.trim() || "";
+  if (!resolvedImageUrl) {
+    try {
+      resolvedImageUrl = `${new URL(canonicalUrl).origin}/og-cover.png`;
+    } catch {
+      resolvedImageUrl = "https://agentied.work/og-cover.png";
+    }
+  }
 
   const productLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: `${guide.displayName} (${guide.canonical}) API 中转比价与稳定性档案`,
     description: guide.leadSummary,
+    image: [resolvedImageUrl],
     sku: guide.canonical,
     mpn: guide.slug,
-    category: "AI 大模型 API 接口服务",
+    category:
+      guide.category === "video"
+        ? "AI 视频生成 API 接口服务"
+        : guide.category === "image"
+          ? "AI 图像生成 API 接口服务"
+          : "AI 大模型 API 接口服务",
     brand: {
       "@type": "Brand",
       name: guide.brandName,
@@ -1309,13 +1734,9 @@ export function buildModelGuideJsonLd(
       priceCurrency: "CNY",
       lowPrice: safeBaseLow.toFixed(2),
       highPrice: safeHigh.toFixed(2),
-      offerCount: Math.max(1, stationCount ?? 1),
+      offerCount: Math.max(1, Math.round(stationCount ?? 1)),
       availability: "https://schema.org/InStock",
       url: canonicalUrl,
-      seller: {
-        "@type": "Organization",
-        name: siteName,
-      },
     },
   };
 
@@ -1348,33 +1769,79 @@ export function renderModelGuideSsrHtml(guide: ModelBuyingGuide, siteOrigin: str
 
   const stationText =
     stationCount != null ? `${stationCount.toLocaleString("zh-CN")} 家在售站点持续巡检中` : "全网主流在售中转渠道持续巡检中";
-  const medianText =
-    medianMonthlyCny != null ? `${fmtMoney(medianMonthlyCny)} / 月（标准化每日 50 轮、50% 缓存命中模型）` : "按实时在售合规渠道动态折算";
   const officialUnitText = `输入 ${fmtMoney(officialInCny)} · 输出 ${fmtMoney(officialOutCny)} · 缓存读取 ${fmtMoney(officialCacheCny)}（人民币 / 每百万 Token）`;
-  const officialMonText =
-    officialMonthlyCny != null ? `约 ${fmtMoney(officialMonthlyCny)} / 月` : "以官方最新公开牌价为准";
 
   const peerLinks = TOP_SEO_MODEL_SLUGS.filter((s) => s !== guide.slug).slice(0, 6);
 
-  const lines: string[] = [
-    `<section id="rp-ssr-guide" data-model-slug="${escapeGuideHtml(guide.slug)}" class="mx-auto max-w-5xl px-4 py-8 text-slate-800 dark:text-slate-200">`,
+  const headerLines: string[] = [
     `  <article>`,
     `    <header>`,
     `      <p class="text-xs font-semibold text-blue-600">${escapeGuideHtml(guide.brandName)} · 单模型全网 API 中转实时比价与选站指南</p>`,
     `      <h1 class="mt-1 text-2xl font-bold">${escapeGuideHtml(guide.titleTag)}</h1>`,
     `      <p class="mt-2 text-sm leading-relaxed">${escapeGuideHtml(guide.leadSummary)}</p>`,
     `    </header>`,
-    `    <section aria-label="合规行情与官方基准对比" class="mt-6">`,
-    `      <h2 class="text-lg font-bold">${escapeGuideHtml(guide.displayName)}（${escapeGuideHtml(guide.canonical)}）市场中位价格与协议基准</h2>`,
-    `      <dl class="mt-2 space-y-1 text-sm">`,
-    `        <div><dt class="inline font-semibold">标准模型标识：</dt><dd class="inline">${escapeGuideHtml(guide.canonical)}（归属家族：${escapeGuideHtml(guide.family)}）</dd></div>`,
-    `        <div><dt class="inline font-semibold">推荐接入协议：</dt><dd class="inline">${escapeGuideHtml(guide.protocolHint)}</dd></div>`,
-    `        <div><dt class="inline font-semibold">在售监测覆盖：</dt><dd class="inline">${escapeGuideHtml(stationText)}</dd></div>`,
-    `        <div><dt class="inline font-semibold">全网合规中位月费：</dt><dd class="inline">${escapeGuideHtml(medianText)}</dd></div>`,
-    `        <div><dt class="inline font-semibold">官方参考单价：</dt><dd class="inline">${escapeGuideHtml(officialUnitText)}（同口径直连月估 ${escapeGuideHtml(officialMonText)}）</dd></div>`,
-    `      </dl>`,
-    `      <p class="mt-2 text-xs text-slate-500">注：为维护健康市场秩序并防范异常风险盘误导，显著背离市场合理成本基准的超低价异常源已自动保护性过滤，本页仅统计合规在售渠道中位行情与官方公开基准。</p>`,
-    `    </section>`,
+  ];
+
+  let benchmarkLines: string[];
+  if (guide.category === "image" || guide.category === "video") {
+    const mediaWord = guide.category === "video" ? "视频生成" : "图像生成";
+    const unitText =
+      guide.category === "video"
+        ? "按条成片 / 按秒或按任务计费（以目标分组公开报价为准）"
+        : "按张 / 按次计费（以目标分组公开报价为准）";
+    benchmarkLines = [
+      `    <section aria-label="媒体模型计费口径与公开报价对比" class="mt-6">`,
+      `      <h2 class="text-lg font-bold">${escapeGuideHtml(guide.displayName)}（${escapeGuideHtml(guide.canonical)}）${mediaWord}计费口径与公开报价对比</h2>`,
+      `      <dl class="mt-2 space-y-1 text-sm">`,
+      `        <div><dt class="inline font-semibold">标准模型标识：</dt><dd class="inline">${escapeGuideHtml(guide.canonical)}（归属类别：${escapeGuideHtml(guide.category)}）</dd></div>`,
+      `        <div><dt class="inline font-semibold">推荐接入方式：</dt><dd class="inline">${escapeGuideHtml(guide.protocolHint)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">在售监测覆盖：</dt><dd class="inline">${escapeGuideHtml(stationText)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">公开计费口径：</dt><dd class="inline">${escapeGuideHtml(unitText)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">公开报价对比：</dt><dd class="inline">以目标分组实时明码标价为准，结合任务成功率与失败退款规则横向核对。</dd></div>`,
+      `      </dl>`,
+      `      <p class="mt-2 text-xs text-slate-500">注：本页仅展示按次公开报价、任务成功率与 30 天稳定性等可核验证据，不套用文本对话计量方式；仅对明确列入风险黑名单的渠道做隐藏处理，不重写、不抬高任何公开报价，实际扣费以分组报价与消费明细为准。</p>`,
+      `    </section>`,
+    ];
+  } else if (!guide.monthlyReferenceEnabled) {
+    benchmarkLines = [
+      `    <section aria-label="公开单价对比与协议基准" class="mt-6">`,
+      `      <h2 class="text-lg font-bold">${escapeGuideHtml(guide.displayName)}（${escapeGuideHtml(guide.canonical)}）公开单价对比与协议基准</h2>`,
+      `      <dl class="mt-2 space-y-1 text-sm">`,
+      `        <div><dt class="inline font-semibold">标准模型标识：</dt><dd class="inline">${escapeGuideHtml(guide.canonical)}（归属家族：${escapeGuideHtml(guide.family)}）</dd></div>`,
+      `        <div><dt class="inline font-semibold">推荐接入协议：</dt><dd class="inline">${escapeGuideHtml(guide.protocolHint)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">在售监测覆盖：</dt><dd class="inline">${escapeGuideHtml(stationText)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">公开单价基准：</dt><dd class="inline">${escapeGuideHtml(officialUnitText)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">公开单价对比口径：</dt><dd class="inline">按每百万 Token 输入、输出与缓存读取单价横向比较，以目标分组公开报价与真实账单为准。</dd></div>`,
+      `      </dl>`,
+      `      <p class="mt-2 text-xs text-slate-500">注：本页仅展示每百万 Token 公开单价、30 天在线稳定性与实测验证证据，不生成基于假设用量的推算报价；仅对明确列入风险黑名单的渠道做隐藏处理，不重写、不抬高任何公开报价。</p>`,
+      `    </section>`,
+    ];
+  } else {
+    const medianText =
+      medianMonthlyCny != null
+        ? `${fmtMoney(medianMonthlyCny)} / 月（标准化每日 50 轮、50% 缓存命中模型）`
+        : "按实时在售合规渠道动态折算";
+    const officialMonText =
+      officialMonthlyCny != null ? `约 ${fmtMoney(officialMonthlyCny)} / 月` : "以官方最新公开牌价为准";
+    benchmarkLines = [
+      `    <section aria-label="合规行情与官方基准对比" class="mt-6">`,
+      `      <h2 class="text-lg font-bold">${escapeGuideHtml(guide.displayName)}（${escapeGuideHtml(guide.canonical)}）市场中位价格与协议基准</h2>`,
+      `      <dl class="mt-2 space-y-1 text-sm">`,
+      `        <div><dt class="inline font-semibold">标准模型标识：</dt><dd class="inline">${escapeGuideHtml(guide.canonical)}（归属家族：${escapeGuideHtml(guide.family)}）</dd></div>`,
+      `        <div><dt class="inline font-semibold">推荐接入协议：</dt><dd class="inline">${escapeGuideHtml(guide.protocolHint)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">在售监测覆盖：</dt><dd class="inline">${escapeGuideHtml(stationText)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">全网合规中位月费：</dt><dd class="inline">${escapeGuideHtml(medianText)}</dd></div>`,
+      `        <div><dt class="inline font-semibold">官方参考单价：</dt><dd class="inline">${escapeGuideHtml(officialUnitText)}（同口径直连月估 ${escapeGuideHtml(officialMonText)}）</dd></div>`,
+      `      </dl>`,
+      `      <p class="mt-2 text-xs text-slate-500">注：仅对明确列入风险黑名单的渠道做隐藏处理，不重写、不抬高任何公开报价；本页展示公开单价、合规在售渠道参考行情与官方公开基准，实际扣费以所选分组报价与消费明细为准。</p>`,
+      `    </section>`,
+    ];
+  }
+
+  const lines: string[] = [
+    `<section id="rp-ssr-guide" data-model-slug="${escapeGuideHtml(guide.slug)}" class="mx-auto max-w-5xl px-4 py-8 text-slate-800 dark:text-slate-200">`,
+    ...headerLines,
+    ...benchmarkLines,
     `    <section aria-label="典型开发与生产适用场景" class="mt-6">`,
     `      <h2 class="text-lg font-bold">典型开发与生产适用场景</h2>`,
     `      <ul class="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed">`,
@@ -1406,7 +1873,7 @@ export function renderModelGuideSsrHtml(guide: ModelBuyingGuide, siteOrigin: str
     `      <h2 class="text-base font-bold">站内比价、多站横评与测 Key 验真入口</h2>`,
     `      <ul class="mt-2 flex flex-wrap gap-4">`,
     `        <li><a href="${escapeGuideHtml(`${originClean}/stations`)}">三旗舰横评与全站稳定性排行榜</a></li>`,
-    `        <li><a href="${escapeGuideHtml(`${originClean}/compare`)}">多站并排对比与月度预算测算</a></li>`,
+    `        <li><a href="${escapeGuideHtml(`${originClean}/compare`)}">多站并排对比公开单价与稳定性证据</a></li>`,
     `        <li><a href="${escapeGuideHtml(`${originClean}/models`)}">全模型库与按量实时比价目录</a></li>`,
     `        <li><a href="${escapeGuideHtml(`${originClean}/verify`)}">一键测 Key 深度四项验真与加密仓库</a></li>`,
     `      </ul>`,

@@ -18,6 +18,7 @@ import { fmtMoney, fmtTenBudget } from "@relay/shared";
 import { ApiError, fetchModelsCatalog, isMaskedDomain, type ModelsCatalogRow } from "../lib/api";
 import { AuthGateWall } from "../components/AuthGateWall";
 import { SelectionSubNav } from "../components/SelectionSubNav";
+import { usePageSeo } from "../lib/usePageSeo";
 
 type CatalogSort = "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
 
@@ -151,6 +152,12 @@ function buildPageNumbers(current: number, totalPages: number): Array<number | "
 }
 
 export function ModelsCatalogPage() {
+  usePageSeo({
+    title: "AI 模型 API 中转站报价目录 · 全模型单价对比 | RelayPrice",
+    description:
+      "RelayPrice 全模型 AI API 中转站报价目录：按品牌家族检索模型，对比全网站点公开输入、输出与缓存读取每百万 Token 单价、官网参考价与在售站数，点击进入统一比价榜核对渠道与分组。",
+    canonicalPath: "/models",
+  });
   const [, setLocation] = useLocation();
   const searchStr = useSearch();
   const initParams = useMemo(() => new URLSearchParams(searchStr || ""), [searchStr]);
@@ -254,8 +261,8 @@ export function ModelsCatalogPage() {
       {/* Ultra-Compact Top Command Bar (aligned with MarketPage / LeaderboardPage) */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white tnum">
-            全模型比价库
+          <h1 className="text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white tnum">
+            AI API 大模型中转价格库
           </h1>
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
             <Layers className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
@@ -267,7 +274,7 @@ export function ModelsCatalogPage() {
               {isLoading ? "筛选加载中…" : `当前命中 ${pagination.total.toLocaleString("zh-CN")} 款`}
             </span>
             <span className="hidden md:inline text-slate-400">
-              · 横跨官方价、全网最低与中位月估，点击进入统一比价榜
+              · 横跨官网参考价与全网站点公开报价，点击进入统一比价榜
             </span>
           </div>
         </div>
@@ -585,7 +592,7 @@ export function ModelsCatalogPage() {
                                 {pickLabel}：
                                 {canLinkPick ? (
                                   <Link
-                                    href={`/site/${encodeURIComponent(pickDomain)}`}
+                                    href={`/s/${encodeURIComponent(pickDomain)}`}
                                     className="text-blue-600 hover:underline dark:text-blue-400"
                                   >
                                     {pickDomain}

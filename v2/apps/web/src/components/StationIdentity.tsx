@@ -5,6 +5,7 @@ import { stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
 import { PARTNER_TIER_STYLE, resolvePartnerTier, type PartnerTier } from "../lib/partnerTier";
 import { appStore } from "../lib/store";
+import { ScoreRingGauge } from "./MarketDataVisuals";
 import { PartnerTierBadge } from "./PartnerTierBadge";
 
 export interface UnifiedRating {
@@ -95,44 +96,6 @@ export function getUnifiedRating(score: number, verifLevel = "L0", grade?: strin
   };
 }
 
-function MiniScoreRing({ score, tone }: { score: number; tone: UnifiedRating["tone"] }) {
-  const pct = Math.max(0, Math.min(100, score));
-  const r = 5.5;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - pct / 100);
-  const strokeCls =
-    tone === "warn"
-      ? "stroke-rose-500"
-      : score >= 70
-        ? "stroke-emerald-500"
-        : score >= 60
-          ? "stroke-blue-500"
-          : "stroke-amber-500";
-  return (
-    <svg className="h-3.5 w-3.5 shrink-0 -rotate-90" viewBox="0 0 14 14" aria-hidden="true">
-      <circle
-        cx="7"
-        cy="7"
-        r={r}
-        fill="none"
-        strokeWidth="2"
-        className="stroke-slate-200 dark:stroke-slate-700"
-      />
-      <circle
-        cx="7"
-        cy="7"
-        r={r}
-        fill="none"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeDasharray={circ}
-        strokeDashoffset={offset}
-        className={strokeCls}
-      />
-    </svg>
-  );
-}
-
 /** Colour is reserved for real risk: only the warning tone is tinted, everything else stays neutral. */
 const RATING_BADGE_STYLE: Record<UnifiedRating["tone"], string> = {
   verified: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
@@ -205,10 +168,7 @@ export function StationIdentity({
   hideScoreBadge = false,
 }: Props) {
   const rating = getUnifiedRating(score, verifLevel, grade);
-  const detailHref =
-    (siteToken
-      ? `/s/${encodeURIComponent(siteToken)}`
-      : `/site/${encodeURIComponent(domain)}`) + detailQuery;
+  const detailHref = `/s/${encodeURIComponent(siteToken || domain)}${detailQuery}`;
   const masked = isMaskedDomain(domain);
   const tier = resolvePartnerTier({ domain, partnerTier, isSelfOperated, isAffiliatePartner });
   const invoice = Boolean(supportsInvoice);
@@ -267,39 +227,41 @@ export function StationIdentity({
 
   if (compact) {
     return (
-      <div className="grid grid-cols-[26px_minmax(0,1fr)] items-start gap-2 min-w-0">
-        <div
-          className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold ring-1 select-none ${AVATAR_STYLE[rating.tone]}`}
-        >
-          {stationMonogram(name, domain)}
-        </div>
+      <div className="grid grid-cols-[30px_minmax(0,1fr)] items-start gap-2 min-w-0">
+        {!hideScoreBadge ? (
+          <div className="pt-0.5">
+            <ScoreRingGauge
+              score={rating.score}
+              isWarn={rating.tone === "warn"}
+              size={30}
+              title={rating.tooltip}
+            />
+          </div>
+        ) : (
+          <div
+            className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold ring-1 select-none ${AVATAR_STYLE[rating.tone]}`}
+          >
+            {stationMonogram(name, domain)}
+          </div>
+        )}
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
             {nameNode}
             <PartnerTierBadge tier={tier} compact />
-            {(!hideScoreBadge || rating.tone === "warn") && (
+            {rating.tone === "warn" && (
               <span
-                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-[2px] text-[10.5px] font-semibold leading-none tnum ${
-                  rating.tone === "warn"
-                    ? RATING_BADGE_STYLE.warn
-                    : rating.score >= 70
-                      ? "bg-emerald-50/85 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900"
-                      : rating.score >= 60
-                        ? "bg-blue-50/75 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-900"
-                        : RATING_BADGE_STYLE[rating.tone]
-                }`}
+                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-semibold leading-tight ${RATING_BADGE_STYLE.warn}`}
                 title={rating.tooltip}
               >
-                {rating.tone !== "warn" && <MiniScoreRing score={rating.score} tone={rating.tone} />}
-                <span>{rating.tone === "warn" ? "⚠ 预警" : rating.score}</span>
+                预警
               </span>
             )}
             {hasFree && (
               <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[2px] text-[10px] font-semibold leading-none text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
                 title={FREE_TRIAL_TITLE}
               >
-                免
+                免费试
               </span>
             )}
           </div>

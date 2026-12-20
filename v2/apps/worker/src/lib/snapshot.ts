@@ -67,7 +67,7 @@ import {
 } from "./curation.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
 import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
-import { loadPublicTelemetrySnapshot } from "./procurement-store.js";
+import { loadPublicTelemetrySnapshot, resolvePublicTelemetryForModel } from "./procurement-store.js";
 
 const INTERNAL_ORIGIN = "https://internal.local";
 
@@ -963,10 +963,11 @@ export async function queryMarketFromSnapshot(
   ]);
   if (!stations || !mSnap) return null;
 
-  const [partnerMap, evidenceStations, evidenceModel] = await Promise.all([
+  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
+    loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
   ]);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
@@ -1497,6 +1498,24 @@ export async function queryMarketFromSnapshot(
           activeFlagship.canonical,
           3,
         );
+        const ptResolved = resolvePublicTelemetryForModel(
+          publicTelemetryByDomain[r.s.domainLower],
+          activeFlagship.slug,
+        );
+        const publicTelemetry =
+          ptResolved &&
+          (ptResolved.perf24hReqs != null ||
+            ptResolved.perf24hSr != null ||
+            ptResolved.weekTokens != null ||
+            ptResolved.modelPerf24h != null)
+            ? {
+                observedAt: ptResolved.observedAt ?? null,
+                perf24hReqs: ptResolved.perf24hReqs,
+                perf24hSr: ptResolved.perf24hSr,
+                weekTokens: ptResolved.weekTokens,
+                modelPerf24h: ptResolved.modelPerf24h,
+              }
+            : null;
         return {
           domain: maskedDomain,
           siteToken,
@@ -1516,7 +1535,9 @@ export async function queryMarketFromSnapshot(
           lowPriceWatch: watchStations.has(r.s.domainLower),
           uptime30d: r.s.uptime30d,
           medianMs: r.s.medianMs,
+          p90Ms: r.s.p90Ms,
           hbStrip: r.s.hbStrip,
+          publicTelemetry,
           trafficRank: r.s.trafficRank,
           domainAgeDays: r.s.domainAgeDays,
           modelCount: r.s.modelCount,
@@ -3395,7 +3416,7 @@ export async function getSitemapSlugsFromSnapshot(env: Env): Promise<string[] | 
   const models = await loadModelsSnapshot(env);
   if (!models) return null;
   return models.list
-    .filter((m) => m.stationCount >= 3)
-    .slice(0, 600)
+    .filter((m) => m.stationCount >= 50)
+    .slice(0, 80)
     .map((m) => m.slug);
 }

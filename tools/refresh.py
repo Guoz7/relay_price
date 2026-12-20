@@ -821,7 +821,7 @@ def _extract_payment_methods(st: dict[str, Any], pay_online: bool | None) -> lis
         _add("suixingpay")
     if _flag(st.get("BuiltinMoneroPaymentEnabled")) is True:
         _add("monero")
-    if _pos_num(st.get("stripe_unit_price")) is not None or _flag(st.get("stripe_enabled")) is True:
+    if _flag(st.get("enable_stripe_topup")) is True or _flag(st.get("stripe_enabled")) is True:
         _add("stripe")
     if _pos_num(st.get("customUsdtRate")) is not None:
         _add("usdt")

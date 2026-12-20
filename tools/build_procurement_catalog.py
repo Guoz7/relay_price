@@ -38,7 +38,10 @@ if str(ROOT / "tools") not in sys.path:
 import build_top_media_procurement as BTM  # noqa: E402
 import build_full_procurement_suite as BFS  # noqa: E402
 import build_all_remaining_procurement as BAR  # noqa: E402
-import mcp_stage25_onboard as S25  # noqa: E402
+try:
+    import mcp_stage25_onboard as S25  # noqa: E402
+except ImportError:
+    S25 = None  # gitignored local-only onboarding helper; not required in --compile-only CI mode
 import pricing as P  # noqa: E402
 from procurement.cli.run import _finalize_manifest_action  # noqa: E402
 from procurement.lib.manifest import scan_dir_for_secret_leaks  # noqa: E402
@@ -127,11 +130,13 @@ TRACK_DEFS: list[dict[str, Any]] = [
     },
 ]
 
-# Append the 11 media tracks from build_top_media_procurement.py +top-media-runs-20261214.json
-_TOP_MEDIA_RUNS = {
-    item["slug"]: item
-    for item in json.loads((RUNS_ROOT / "top-media-runs-20261214.json").read_text(encoding="utf-8"))
-}
+# Append the 11 media tracks from build_top_media_procurement.py (+ top-media-runs-20261214.json when available locally)
+_TOP_MEDIA_PATH = RUNS_ROOT / "top-media-runs-20261214.json"
+_TOP_MEDIA_RUNS = (
+    {item["slug"]: item for item in json.loads(_TOP_MEDIA_PATH.read_text(encoding="utf-8"))}
+    if _TOP_MEDIA_PATH.is_file()
+    else {}
+)
 _BTM_SPECS = {s["slug"]: s for s in BTM.MEDIA_SPECS}
 
 _RETAIL_NOTES = {
@@ -148,8 +153,9 @@ _RETAIL_NOTES = {
     "kling-v2.6": "建议视频组上新零售 ¥2.0–2.8/次（精选 <= ¥1.20/次 源）",
 }
 
-for slug, run_meta in _TOP_MEDIA_RUNS.items():
-    spec = _BTM_SPECS[slug]
+for spec in BTM.MEDIA_SPECS:
+    slug = spec["slug"]
+    run_meta = _TOP_MEDIA_RUNS.get(slug) or {}
     is_vid = spec["category"] == "video"
     TRACK_DEFS.append(
         {
@@ -157,7 +163,7 @@ for slug, run_meta in _TOP_MEDIA_RUNS.items():
             "modelSlug": slug,
             "title": spec["title"],
             "category": spec["category"],
-            "runId": run_meta["run_id"],
+            "runId": run_meta.get("run_id") or "",
             "unitLabel": "元/次" if is_vid else "元/张",
             "officialCallCny": spec["official_call_cny"],
             "officialInputCny": None,
@@ -166,10 +172,14 @@ for slug, run_meta in _TOP_MEDIA_RUNS.items():
             "maxInputCny": spec["max_input_cny"],
             "maxOutputCny": spec["max_output_cny"],
             "monthlyVolume": spec["monthly_calls"],
-            "activeStationsCount": run_meta["active_stations"],
+            "activeStationsCount": run_meta.get("active_stations") or 0,
             "agentiedStatus": spec["agentied_status"],
             "retailPriceNote": _RETAIL_NOTES.get(slug, ""),
-            "notes": f"全网活跃供货 {run_meta['active_stations']} 站（按次 {run_meta['call_rows']} 条 / 按量 {run_meta['token_rows']} 条），SOP 硬门槛入围 {run_meta['shortlisted']} 站。",
+            "notes": (
+                f"全网活跃供货 {run_meta['active_stations']} 站（按次 {run_meta['call_rows']} 条 / 按量 {run_meta['token_rows']} 条），SOP 硬门槛入围 {run_meta['shortlisted']} 站。"
+                if run_meta
+                else "由最新快照自动编译的全网活跃供货商候选池。"
+            ),
             "pattern": spec["pattern"],
             "exclude": spec["exclude"],
             "uncensored_mode": None,
@@ -260,40 +270,50 @@ TRACK_DEFS.extend(
 )
 
 _EXT_PATH = RUNS_ROOT / "extended-suite-runs-20261214.json"
+_ALL_EXT_SPECS = BFS.NEW_SCAN_SPECS + BFS.EXISTING_SNAP_SPECS + BAR.EXTRA_SCAN_SPECS
+_EXT_SPECS_MAP = {s["slug"]: s for s in _ALL_EXT_SPECS}
+_EXT_RUNS_BY_SLUG: dict[str, dict[str, Any]] = {}
 if _EXT_PATH.is_file():
-    _EXT_SPECS_MAP = {s["slug"]: s for s in (BFS.NEW_SCAN_SPECS + BFS.EXISTING_SNAP_SPECS + BAR.EXTRA_SCAN_SPECS)}
-    for item in json.loads(_EXT_PATH.read_text(encoding="utf-8")):
-        slug = item["slug"]
-        if any(t["id"] == slug for t in TRACK_DEFS):
-            continue
-        sp = _EXT_SPECS_MAP.get(slug, {})
-        cat = item["category"]
-        TRACK_DEFS.append(
-            {
-                "id": slug,
-                "modelSlug": slug,
-                "title": item["title"],
-                "category": cat,
-                "runId": item["run_id"],
-                "unitLabel": "元/M token" if cat == "text" else ("元/次" if cat == "video" else "元/张"),
-                "officialCallCny": item.get("official_call_cny"),
-                "officialInputCny": item.get("official_in_cny"),
-                "officialOutputCny": item.get("official_out_cny"),
-                "maxCallCny": item.get("max_call_cny"),
-                "maxInputCny": item.get("max_input_cny"),
-                "maxOutputCny": item.get("max_output_cny"),
-                "monthlyVolume": item.get("monthly_volume") or 1000,
-                "activeStationsCount": item.get("active_stations") or 0,
-                "agentiedStatus": item.get("agentied_status") or "",
-                "retailPriceNote": item.get("retail_note") or "",
-                "notes": f"全网活跃供货 {item.get('active_stations', 0)} 站，SOP 硬门槛入围 {item.get('shortlisted', 0)} 站。",
-                "pattern": sp.get("pattern"),
-                "exclude": sp.get("exclude"),
-                "uncensored_mode": None,
-                "is_video": cat == "video",
-                "base_traps": [],
-            }
-        )
+    for _item in json.loads(_EXT_PATH.read_text(encoding="utf-8")):
+        _EXT_RUNS_BY_SLUG[_item["slug"]] = _item
+
+for sp in _ALL_EXT_SPECS:
+    slug = sp["slug"]
+    if any(t["id"] == slug for t in TRACK_DEFS):
+        continue
+    item = _EXT_RUNS_BY_SLUG.get(slug) or {}
+    cat = item.get("category") or sp["category"]
+    default_vol = sp.get("monthly_calls") or round((sp.get("monthly_input_m", 100) + sp.get("monthly_output_m", 20)), 1)
+    TRACK_DEFS.append(
+        {
+            "id": slug,
+            "modelSlug": slug,
+            "title": item.get("title") or sp["title"],
+            "category": cat,
+            "runId": item.get("run_id") or "",
+            "unitLabel": "元/M token" if cat == "text" else ("元/次" if cat == "video" else "元/张"),
+            "officialCallCny": item.get("official_call_cny", sp.get("official_call_cny")),
+            "officialInputCny": item.get("official_in_cny", sp.get("official_in_cny")),
+            "officialOutputCny": item.get("official_out_cny", sp.get("official_out_cny")),
+            "maxCallCny": item.get("max_call_cny", sp.get("max_call_cny")),
+            "maxInputCny": item.get("max_input_cny", sp.get("max_input_cny")),
+            "maxOutputCny": item.get("max_output_cny", sp.get("max_output_cny")),
+            "monthlyVolume": item.get("monthly_volume") or default_vol or 1000,
+            "activeStationsCount": item.get("active_stations") or 0,
+            "agentiedStatus": item.get("agentied_status") or sp.get("agentied_status") or "",
+            "retailPriceNote": item.get("retail_note") or sp.get("retail_note") or "",
+            "notes": (
+                f"全网活跃供货 {item.get('active_stations', 0)} 站，SOP 硬门槛入围 {item.get('shortlisted', 0)} 站。"
+                if item
+                else "由最新快照自动编译的全网活跃供货商候选池。"
+            ),
+            "pattern": sp.get("pattern"),
+            "exclude": sp.get("exclude"),
+            "uncensored_mode": None,
+            "is_video": cat == "video",
+            "base_traps": [],
+        }
+    )
 
 
 def _load_json(path: Path, default: Any = None) -> Any:
@@ -708,6 +728,8 @@ def main() -> None:
     fast_only = "--fast" in sys.argv
     live_by_domain: dict[str, dict[str, Any]] = {}
     if not compile_only:
+        if S25 is None:
+            raise RuntimeError("Live Stage 2.5 probing requires local-only tools/mcp_stage25_onboard.py (use --compile-only in CI)")
         fast_allow = {
             "ai.939593.xyz",
             "us.nikoapi.xyz",
@@ -922,7 +944,22 @@ def main() -> None:
         for r in stations_snap_list
         if isinstance(r, list) and len(r) > 5 and r[0]
     }
-    ev_stations_map = (_load_json(SNAP_DIR / "evidence-stations.json", {}) or {}).get("stations") or {}
+    _ev_doc = _load_json(SNAP_DIR / "evidence-stations.json", {}) or {}
+    _ev_raw_map = _ev_doc.get("s") if isinstance(_ev_doc.get("s"), dict) else (_ev_doc.get("stations") or {})
+    ev_stations_map: dict[str, dict[str, Any]] = {}
+    for _edom, _eval in (_ev_raw_map.items() if isinstance(_ev_raw_map, dict) else ()):
+        if isinstance(_eval, dict):
+            ev_stations_map[str(_edom).strip().lower()] = _eval
+        elif isinstance(_eval, list):
+            _rf_mask = int(_eval[8]) if len(_eval) > 8 and isinstance(_eval[8], int) else 0
+            ev_stations_map[str(_edom).strip().lower()] = {
+                "minTopupCny": _eval[0] if len(_eval) > 0 else None,
+                "rateFlag": _eval[5] if len(_eval) > 5 else "",
+                "emailVerify": bool(_rf_mask & 4),
+                "turnstile": bool(_rf_mask & 8),
+                "payMethods": _eval[9] if len(_eval) > 9 and isinstance(_eval[9], list) else [],
+                "contactBadges": _eval[20] if len(_eval) > 20 and isinstance(_eval[20], list) else [],
+            }
     public_tel_map = (_load_json(SNAP_DIR / "public-telemetry.json", {}) or {}).get("byDomain") or {}
     _unc_re = re.compile(r"uncensor|nsfw|无限制|无审查|成人|破甲", re.I)
     _aux_re = re.compile(r"(?:layers|async|beta|preview|test)$", re.I)
@@ -1403,7 +1440,7 @@ def main() -> None:
             "agentiedStatus": tdef["agentiedStatus"],
             "retailPriceNote": tdef["retailPriceNote"],
             "notes": tdef["notes"],
-            "activeStationsCount": tdef["activeStationsCount"],
+            "activeStationsCount": max(int(tdef["activeStationsCount"] or 0), len(rows_all)),
             "traps": traps,
             "isCustom": False,
             "updatedAt": now_iso,

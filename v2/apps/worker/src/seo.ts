@@ -1,4 +1,4 @@
-import { fmtDiscountZh, fmtMoney } from "@relay/shared";
+import { fmtDiscountZh } from "@relay/shared";
 import type { Env } from "./env.js";
 import {
   createSessionCookieHeader,
@@ -23,19 +23,150 @@ import {
   getSitemapSlugsFromSnapshot,
   getSnapshotModelBySlug,
   getSnapshotStationByDomain,
+  loadCoreSnapshot,
 } from "./lib/snapshot.js";
 
 function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function normalizeOrigin(env: Env, url: URL): string {
+  return (env.SITE_ORIGIN || url.origin).replace(/\/+$/, "");
+}
+
+function safeDecodeURIComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 interface SeoMeta {
   title: string;
   description: string;
   canonical: string;
+  status?: number;
   noindex?: boolean;
+  ogType?: string;
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
   ssrBodyHtml?: string;
+}
+
+const HUB_SSR_PATHS = new Set(["/", "/models", "/stations", "/free", "/leaderboard", "/compare"]);
+const HUB_BREADCRUMB_LABELS: Record<string, string> = {
+  "/": "首页",
+  "/models": "全模型比价库",
+  "/stations": "AI API 中转站排行榜",
+  "/free": "公益免费专区",
+  "/leaderboard": "AI API 中转站排行榜",
+  "/compare": "多站并排对比",
+};
+
+function buildHubJsonLd(origin: string, path: string, siteName: string): Array<Record<string, unknown>> {
+  const websiteLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: siteName,
+    url: `${origin}/`,
+    inLanguage: "zh-CN",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: `${origin}/?q={search_term_string}`,
+      },
+      "query-input": "required name=search_term_string",
+    },
+  };
+  const organizationLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: siteName,
+    url: `${origin}/`,
+    logo: `${origin}/favicon.svg`,
+    description: "AI API 中转站公开报价比价、30 天稳定性监测与实测验证平台",
+  };
+  const itemListElement: Array<Record<string, unknown>> = [
+    {
+      "@type": "ListItem",
+      position: 1,
+      name: "首页",
+      item: `${origin}/`,
+    },
+  ];
+  if (path !== "/") {
+    itemListElement.push({
+      "@type": "ListItem",
+      position: 2,
+      name: HUB_BREADCRUMB_LABELS[path] || path,
+      item: `${origin}${path}`,
+    });
+  }
+  const breadcrumbLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement,
+  };
+  return [websiteLd, organizationLd, breadcrumbLd];
+}
+
+function buildHubNavHtml(origin: string, heading?: string, summary?: string): string {
+  const modelLinks = TOP_SEO_MODEL_SLUGS.map(
+    (slug) =>
+      `<li><a href="${escHtml(`${origin}/model/${encodeURIComponent(slug)}`)}">${escHtml(slug)}</a></li>`,
+  ).join("");
+  const hubLinks: Array<[string, string]> = [
+    ["/", "首页实时比价"],
+    ["/models", "全模型比价库"],
+    ["/stations", "AI API 中转站排行榜"],
+    ["/compare", "多站并排对比"],
+    ["/free", "公益免费专区"],
+    ["/verify", "一键测 Key 验真"],
+    ["/trust", "避坑红黑榜与调价动态"],
+    ["/changes", "调价动态"],
+    ["/playground", "免注册实测沙盒"],
+    ["/setup", "10 秒客户端配置"],
+    ["/community", "实测广场"],
+    ["/governance", "透明治理宪章"],
+    ["/about", "评分方法与验真说明"],
+  ];
+  const hubAnchors = hubLinks
+    .map(([href, label]) => `<a href="${escHtml(`${origin}${href}`)}">${escHtml(label)}</a>`)
+    .join(" · ");
+  const parts: string[] = [
+    `<nav aria-label="热门模型与导航索引" id="rp-ssr-hub" class="mx-auto max-w-6xl px-4 py-6 text-sm text-slate-800 dark:text-slate-200">`,
+  ];
+  if (heading) {
+    parts.push(`<h1 class="text-xl font-bold">${escHtml(heading)}</h1>`);
+  }
+  if (summary) {
+    parts.push(`<p class="mt-2 leading-6">${escHtml(summary)}</p>`);
+  }
+  parts.push(
+    `<h2 class="mt-4 font-semibold">热门模型比价入口</h2>`,
+    `<ul class="mt-1 flex flex-wrap gap-2">${modelLinks}</ul>`,
+    `<p class="mt-3">站内导航：${hubAnchors}</p>`,
+    `</nav>`,
+  );
+  return parts.join("\n");
+}
+
+function withHubSeo(meta: SeoMeta, path: string, origin: string, siteName: string): SeoMeta {
+  if (!HUB_SSR_PATHS.has(path)) return meta;
+  return {
+    ...meta,
+    jsonLd: buildHubJsonLd(origin, path, siteName),
+    ssrBodyHtml: buildHubNavHtml(origin, meta.title, meta.description),
+  };
+}
+
+function withStaticPageSsr(meta: SeoMeta, origin: string): SeoMeta {
+  if (meta.ssrBodyHtml || meta.noindex) return meta;
+  return {
+    ...meta,
+    ssrBodyHtml: buildHubNavHtml(origin, meta.title, meta.description),
+  };
 }
 
 async function isDomainShieldedForSeo(env: Env, domain: string): Promise<boolean> {
@@ -50,24 +181,29 @@ async function isDomainShieldedForSeo(env: Env, domain: string): Promise<boolean
 }
 
 async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
-  const origin = env.SITE_ORIGIN || url.origin;
+  const origin = normalizeOrigin(env, url);
   const siteName = env.SITE_NAME || "RelayPrice · AI 中转比价与稳定性监测";
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const rawPath = url.pathname;
+  const normalizedPath = rawPath.replace(/\/+$/, "") || "/";
+  const path = normalizedPath === "/index.html" ? "/" : normalizedPath;
 
   if (path.startsWith("/s/")) {
     const rawParam = path.slice(3).split("/")[0] || "";
+    const decodedRaw = safeDecodeURIComponent(rawParam).trim();
+    const isOpaqueToken = decodedRaw.startsWith("rp_");
     const realDom = await resolveDomainParam(rawParam, env);
     if (realDom) {
-      if (await isDomainShieldedForSeo(env, realDom)) {
+      const normalizedDom = realDom.trim().toLowerCase();
+      if (await isDomainShieldedForSeo(env, normalizedDom)) {
         return {
           title: `受保护渠道档案 · ${siteName}`,
           description: "该渠道已纳入市场稳定保护范围，请登录并按订阅权限查看合规比价与稳定性数据。",
-          canonical: `${origin}/`,
+          canonical: "",
           noindex: true,
         };
       }
       let st: { name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number } | null = null;
-      const snap = await getSnapshotStationByDomain(env, realDom);
+      const snap = await getSnapshotStationByDomain(env, normalizedDom);
       if (snap) {
         st = {
           name: snap.name,
@@ -82,33 +218,42 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
           st = await env.DB.prepare(
             "SELECT name, grade, score, uptime_30d, off_pct, model_count FROM stations WHERE domain = ? LIMIT 1",
           )
-            .bind(realDom)
+            .bind(normalizedDom)
             .first<{ name: string; grade: string; score: number; uptime_30d: number | null; off_pct: number | null; model_count: number }>();
         } catch {
           st = null;
         }
       }
+      const canonicalSlug = isOpaqueToken ? decodedRaw : normalizedDom;
+      const canonicalUrl = `${origin}/s/${encodeURIComponent(canonicalSlug)}`;
       if (st) {
-        const masked = maskDomain(realDom);
+        const masked = maskDomain(normalizedDom);
         const up = st.uptime_30d != null ? `近30天在线 ${Math.round(st.uptime_30d)}%` : "自动巡检监测中";
         const disc = fmtDiscountZh(st.off_pct);
         return {
           title: `${st.name} (${masked}) 稳不稳？价格与稳定性档案 · ${siteName}`,
           description: `${st.name} 综合评分 ${st.grade} 级 ${st.score.toFixed(1)} 分，${up}，${disc}，收录 ${st.model_count} 款模型实时比价。`,
-          canonical: `${origin}/s/${encodeURIComponent(rawParam)}`,
+          canonical: canonicalUrl,
         };
       }
+      return {
+        title: `站点档案待核实 · ${siteName}`,
+        description: "该站点档案暂未收录或仍在核实中，请返回首页查看已收录 AI API 中转站的公开单价与 30 天稳定性监测。",
+        canonical: canonicalUrl,
+        status: 404,
+        noindex: true,
+      };
     }
   }
 
   if (path.startsWith("/site/")) {
-    const dom = decodeURIComponent(path.slice(6).split("/")[0] || "").toLowerCase();
+    const dom = safeDecodeURIComponent(path.slice(6).split("/")[0] || "").trim().toLowerCase();
     if (dom) {
       if (await isDomainShieldedForSeo(env, dom)) {
         return {
           title: `受保护渠道档案 · ${siteName}`,
           description: "该渠道已纳入市场稳定保护范围，请登录并按订阅权限查看合规比价与稳定性数据。",
-          canonical: `${origin}/`,
+          canonical: "",
           noindex: true,
         };
       }
@@ -134,6 +279,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
           st = null;
         }
       }
+      const canonicalUrl = `${origin}/site/${encodeURIComponent(dom)}`;
       if (st) {
         const masked = maskDomain(dom);
         const up = st.uptime_30d != null ? `近30天在线 ${Math.round(st.uptime_30d)}%` : "自动巡检监测中";
@@ -141,15 +287,22 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
         return {
           title: `${st.name} (${masked}) 稳不稳？价格与稳定性档案 · ${siteName}`,
           description: `${st.name} 综合评分 ${st.grade} 级 ${st.score.toFixed(1)} 分，${up}，${disc}，收录 ${st.model_count} 款模型实时比价。`,
-          canonical: `${origin}/`,
+          canonical: canonicalUrl,
           noindex: true,
         };
       }
+      return {
+        title: `站点档案待核实 · ${siteName}`,
+        description: "该站点档案暂未收录或仍在核实中，请返回首页查看已收录 AI API 中转站的公开单价与 30 天稳定性监测。",
+        canonical: canonicalUrl,
+        status: 404,
+        noindex: true,
+      };
     }
   }
 
   if (path.startsWith("/model/")) {
-    const slug = decodeURIComponent(path.slice(7).split("/")[0] || "").trim().toLowerCase();
+    const slug = safeDecodeURIComponent(path.slice(7).split("/")[0] || "").trim().toLowerCase();
     if (slug) {
       let m: {
         canonical: string;
@@ -219,15 +372,16 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
           title: `${guide.titleTag} · ${siteName}`,
           description: guide.metaDescription,
           canonical: canonicalUrl,
-          jsonLd: buildModelGuideJsonLd(guide, canonicalUrl, siteName),
+          ogType: "article",
+          jsonLd: buildModelGuideJsonLd(guide, canonicalUrl, siteName, `${origin}/og-cover.png`),
           ssrBodyHtml: renderModelGuideSsrHtml(guide, origin),
         };
       }
 
       if (m) {
         return {
-          title: `${m.display_name} (${m.canonical}) 全网中转站实时比价 · ${siteName}`,
-          description: `实时对比 ${m.station_count} 家在售站点，全网中位月费 ${fmtMoney(safeMedianMonthlyCny)}/月，支持按稳定性、预算与实测状态筛选。`,
+          title: `${m.display_name} (${m.canonical}) API 中转公开单价与稳定性评测 · ${siteName}`,
+          description: `对比 ${m.station_count} 家在售站点的每百万 Token 公开单价、30 天在线稳定性与实测验证证据，支持按稳定性、场景与实测状态筛选。`,
           canonical: `${origin}/model/${encodeURIComponent(slug)}`,
         };
       }
@@ -235,12 +389,17 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   }
 
   if (path === "/free") {
-    return {
-      title: `公益免费 AI API 专区（0元模型 / 注册体验金 / 每日签到） · ${siteName}`,
-      description:
-        "严选全网可 0 元起步、支持注册体验金与每日签到的活跃 AI API 公益站，内置站内密码本与 10 秒客户端配置，零门槛直接上手 Claude / GPT / DeepSeek / Gemini。",
-      canonical: `${origin}/free`,
-    };
+    return withHubSeo(
+      {
+        title: `公益免费 AI API 专区（0元模型 / 注册体验金 / 每日签到） · ${siteName}`,
+        description:
+          "严选全网可 0 元起步、支持注册体验金与每日签到的活跃 AI API 公益站，内置站内密码本与 10 秒客户端配置，零门槛直接上手 Claude / GPT / DeepSeek / Gemini。",
+        canonical: `${origin}/free`,
+      },
+      path,
+      origin,
+      siteName,
+    );
   }
   if (path === "/verify") {
     return {
@@ -322,9 +481,9 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   }
   if (path === "/about") {
     return {
-      title: `评分与计价方法 · 利益披露 · ${siteName}`,
+      title: `AI API 中转站防跑路与验真方法 · ${siteName}`,
       description:
-        "公开透明的 AI 中转站七维信誉评分公式、Stage 0/1/2 三档封顶与 L0–L3 真伪智商抽检规则、人民币月费换算口径与零优待中立利益披露。",
+        "公开透明的 AI 中转站七维信誉评分公式、Stage 0/1/2 三档封顶与 L0–L3 真伪智商抽检规则、人民币 1:1 公开单价核验口径与零优待中立利益披露。",
       canonical: `${origin}/about`,
     };
   }
@@ -337,38 +496,77 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     };
   }
   if (path === "/stations") {
-    return {
-      title: `三旗舰横评与全站排行榜 · ${siteName}`,
-      description: "按稳定靠谱分、Claude / GPT / DeepSeek 旗舰价格与 30 天在线率横评筛选全网 AI 中转站。",
-      canonical: `${origin}/stations`,
-    };
+    return withHubSeo(
+      {
+        title: `AI API 中转站排行榜与稳定性评测｜Claude / GPT / DeepSeek 推荐 · ${siteName}`,
+        description: "按稳定靠谱分、Claude / GPT / DeepSeek 旗舰公开单价与 30 天在线率横评筛选全网 AI API 中转站。",
+        canonical: `${origin}/stations`,
+      },
+      path,
+      origin,
+      siteName,
+    );
   }
   if (path === "/models") {
-    return {
-      title: `全模型库与按量实时比价 · ${siteName}`,
-      description: "浏览全网数百款大模型（Claude、GPT、Gemini、DeepSeek 等）的在售中转站数量、中位月费与实时单价对比。",
-      canonical: `${origin}/models`,
-    };
+    return withHubSeo(
+      {
+        title: `AI 大模型 API 中转站价格表与实时比价 · ${siteName}`,
+        description:
+          "浏览全网主流大模型（Claude、GPT、Gemini、DeepSeek 等）的在售中转站数量、每百万 Token 公开单价与 30 天稳定性实测对比。",
+        canonical: `${origin}/models`,
+      },
+      path,
+      origin,
+      siteName,
+    );
   }
   if (path === "/compare") {
+    return withHubSeo(
+      {
+        title: `AI API 中转站多站并排对比｜公开单价与稳定性证据 · ${siteName}`,
+        description: "最多选择 4 家 AI API 中转站并排对比公开单价、缓存单价、30 天稳定度与协议支持。",
+        canonical: `${origin}/compare`,
+      },
+      path,
+      origin,
+      siteName,
+    );
+  }
+  if (path === "/admin") {
     return {
-      title: `多站并排对比与月度预算测算 · ${siteName}`,
-      description: "最多选择 4 家 AI 中转站并排对比旗舰月费、缓存单价、30 天稳定度与协议支持。",
-      canonical: `${origin}/compare`,
+      title: `管理后台 · ${siteName}`,
+      description: "RelayPrice 内部数据管理后台，不对搜索引擎公开索引。",
+      canonical: `${origin}/admin`,
+      noindex: true,
     };
   }
 
+  if (path === "/") {
+    return withHubSeo(
+      {
+        title: `AI API 中转站比价与稳定性评测｜实时公开报价 · ${siteName}`,
+        description: "实时监测 AI API 中转站公开单价、30 天在线稳定性与实测验证证据，一眼看清稳不稳、贵不贵。",
+        canonical: `${origin}/`,
+      },
+      path,
+      origin,
+      siteName,
+    );
+  }
+
   return {
-    title: `${siteName} — 一眼看清稳不稳、便不便宜`,
-    description: "实时监测 5,000+ 家 AI API 中转站价格与 30 天在线稳定性，按月费用直算对比 Claude / GPT / DeepSeek / Gemini，内置站内开窗试用与测 Key 验真。",
-    canonical: `${origin}/`,
+    title: `页面未找到 · ${siteName}`,
+    description: "您访问的页面不存在或已迁移，请返回首页查看 AI API 中转站公开单价、30 天在线稳定性与实测验证证据。",
+    canonical: `${origin}${path}`,
+    status: 404,
+    noindex: true,
   };
 }
 
 export const INDEXNOW_KEY = "e4b7c92a8d1f4063a5c81e90b3f2d746";
 
 export function handleRobotsTxt(req: Request, env: Env): Response {
-  const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const origin = normalizeOrigin(env, new URL(req.url));
   const blockedAiScrapers = [
     "GPTBot",
     "ClaudeBot",
@@ -389,6 +587,7 @@ export function handleRobotsTxt(req: Request, env: Env): Response {
     "Disallow: /api/",
     "Disallow: /go/",
     "Disallow: /admin",
+    "Disallow: /index.html",
     "",
     ...blockedAiScrapers.flatMap((bot) => [`User-agent: ${bot}`, "Disallow: /", ""]),
     `Sitemap: ${origin}/sitemap.xml`,
@@ -414,7 +613,7 @@ export function handleIndexNowKey(): Response {
 }
 
 export function handleLlmsTxt(req: Request, env: Env): Response {
-  const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const origin = normalizeOrigin(env, new URL(req.url));
   const body = [
     "# RelayPrice (API 比价雷达)",
     "",
@@ -448,9 +647,23 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
   });
 }
 
+function formatSitemapLastmod(updatedAt: string | null | undefined, fallback: string): string {
+  if (!updatedAt || typeof updatedAt !== "string") return fallback;
+  const parsed = Date.parse(updatedAt.trim());
+  if (!Number.isFinite(parsed)) return fallback;
+  return new Date(parsed).toISOString().slice(0, 10);
+}
+
 export async function handleSitemapXml(req: Request, env: Env): Promise<Response> {
-  const origin = (env.SITE_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
+  const origin = normalizeOrigin(env, new URL(req.url));
   const today = new Date().toISOString().slice(0, 10);
+  let lastmod = today;
+  try {
+    const core = await loadCoreSnapshot(env);
+    lastmod = formatSitemapLastmod(core?.updatedAt, today);
+  } catch {
+    lastmod = today;
+  }
   const staticUrls: Array<{ loc: string; changefreq: string; priority: string }> = [
     { loc: "/", changefreq: "hourly", priority: "1.0" },
     { loc: "/free", changefreq: "hourly", priority: "0.95" },
@@ -480,9 +693,9 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     try {
       const res = await env.DB.prepare(
         `SELECT slug FROM models
-         WHERE station_count >= 3
+         WHERE station_count >= 50
          ORDER BY is_flagship DESC, flagship_order ASC, station_count DESC
-         LIMIT 600`,
+         LIMIT 80`,
       ).all<{ slug: string }>();
       modelSlugs = (res.results ?? []).map((r) => r.slug).filter(Boolean);
     } catch {
@@ -506,13 +719,13 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
   ];
   for (const u of staticUrls) {
     lines.push(
-      `  <url><loc>${escHtml(origin + u.loc)}</loc><lastmod>${today}</lastmod><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`,
+      `  <url><loc>${escHtml(origin + u.loc)}</loc><lastmod>${lastmod}</lastmod><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`,
     );
   }
   for (const slug of orderedModelSlugs) {
     const prio = topSlugSet.has(slug) ? "0.8" : "0.7";
     lines.push(
-      `  <url><loc>${escHtml(`${origin}/model/${encodeURIComponent(slug)}`)}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>${prio}</priority></url>`,
+      `  <url><loc>${escHtml(`${origin}/model/${encodeURIComponent(slug)}`)}</loc><lastmod>${lastmod}</lastmod><changefreq>daily</changefreq><priority>${prio}</priority></url>`,
     );
   }
   lines.push("</urlset>");
@@ -545,6 +758,8 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
   }
 
   const url = new URL(req.url);
+  const origin = normalizeOrigin(env, url);
+  const siteName = env.SITE_NAME || "RelayPrice · AI 中转比价与稳定性监测";
   const indexReq = new Request(new URL("/index.html", url.origin), { method: "GET" });
   const assetResp = await env.ASSETS.fetch(indexReq);
   if (!assetResp.ok) {
@@ -552,19 +767,56 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
   }
 
   const html = await assetResp.text();
-  const seo = await resolveSeoMeta(url, env);
+  const rawSeo = await resolveSeoMeta(url, env);
+  const seo = withStaticPageSsr(rawSeo, origin);
+  const status = seo.status ?? 200;
   const ldItems = Array.isArray(seo.jsonLd) ? seo.jsonLd : seo.jsonLd ? [seo.jsonLd] : [];
   const ldTag = ldItems
     .map((item) => `<script type="application/ld+json">${serializeJsonLd(item)}</script>`)
     .join("");
   const robotsTag = seo.noindex ? `<meta name="robots" content="noindex, nofollow" />` : "";
-  let injected = html
-    .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escHtml(seo.title)}</title>`)
-    .replace(
-      /<meta name="description" content="[^"]*"\s*\/?>/i,
-      () =>
-        `<meta name="description" content="${escHtml(seo.description)}" />${robotsTag}<link rel="canonical" href="${escHtml(seo.canonical)}" />${ldTag}`,
-    );
+  const canonicalTag = seo.canonical ? `<link rel="canonical" href="${escHtml(seo.canonical)}" />` : "";
+  const ogUrlTag = seo.canonical ? `<meta property="og:url" content="${escHtml(seo.canonical)}" />` : "";
+  const ogImage = `${origin}/og-cover.png`;
+  const ogType = seo.ogType || "website";
+  const headTags = [
+    `<meta name="description" content="${escHtml(seo.description)}" />`,
+    robotsTag,
+    canonicalTag,
+    `<meta property="og:type" content="${escHtml(ogType)}" />`,
+    `<meta property="og:site_name" content="${escHtml(siteName)}" />`,
+    `<meta property="og:locale" content="zh_CN" />`,
+    `<meta property="og:title" content="${escHtml(seo.title)}" />`,
+    `<meta property="og:description" content="${escHtml(seo.description)}" />`,
+    ogUrlTag,
+    `<meta property="og:image" content="${escHtml(ogImage)}" />`,
+    `<meta property="og:image:type" content="image/png" />`,
+    `<meta property="og:image:width" content="1200" />`,
+    `<meta property="og:image:height" content="630" />`,
+    `<meta property="og:image:alt" content="RelayPrice · AI API 中转站公开报价与稳定性监测" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escHtml(seo.title)}" />`,
+    `<meta name="twitter:description" content="${escHtml(seo.description)}" />`,
+    `<meta name="twitter:image" content="${escHtml(ogImage)}" />`,
+    ldTag,
+  ].join("");
+
+  // Strip pre-existing managed OG/Twitter defaults so SSR injection never duplicates tags.
+  const cleanedHtml = html
+    .replace(/<meta\s+property=["']og:[^"']*["'][^>]*>\s*/gi, "")
+    .replace(/<meta\s+name=["']twitter:[^"']*["'][^>]*>\s*/gi, "");
+
+  let injected = cleanedHtml.replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escHtml(seo.title)}</title>`);
+  const descMetaRe = /<meta\s+name=["']description["']\s+content="[^"]*"\s*\/?>/i;
+  if (descMetaRe.test(injected)) {
+    injected = injected.replace(descMetaRe, () => headTags);
+  } else if (/<\/title>/i.test(injected)) {
+    injected = injected.replace(/<\/title>/i, (m) => `${m}${headTags}`);
+  } else if (/<head[^>]*>/i.test(injected)) {
+    injected = injected.replace(/<head[^>]*>/i, (m) => `${m}${headTags}`);
+  } else {
+    injected = `${headTags}${injected}`;
+  }
 
   if (seo.ssrBodyHtml) {
     const rootDivRe = /<div\s+id=["']root["'][^>]*>\s*<\/div>/i;
@@ -582,6 +834,9 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   });
+  if (seo.noindex) {
+    headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
 
   if (isSearchEngineBot(ua)) {
     headers.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=1800");
@@ -591,7 +846,7 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
   }
 
   return new Response(injected, {
-    status: 200,
+    status,
     headers,
   });
 }

@@ -134,6 +134,8 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const backdropStart = useRef(false);
+  const imageVersion = useRef(0);
 
   const [imgSrc, setImgSrc] = useState<string | null>(null);
   const [masks, setMasks] = useState<MaskRect[]>(DEFAULT_WALLET_MASKS);
@@ -155,9 +157,9 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   const [proError, setProError] = useState<string | null>(null);
 
   const effectiveShotKind: SiteShotKind = kindOverride ?? CATEGORY_TO_SHOT_KIND[category];
-  const redactionGatePassed = walletChecked && apiKeyChecked;
+  const redactionGatePassed = masks.length > 0 && walletChecked && apiKeyChecked;
   const canUploadPro = Boolean(
-    imgSrc && walletChecked && apiKeyChecked && adminSecret.trim().length > 0 && !uploadingPro,
+    imgSrc && redactionGatePassed && adminSecret.trim().length > 0 && !uploadingPro,
   );
 
   const drawPreview = useCallback(() => {
@@ -215,27 +217,42 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
 
   useEffect(() => {
     drawPreview();
-  }, [drawPreview]);
+  }, [drawPreview, imgSrc]);
 
   const loadImageUrl = useCallback(
-    (url: string) => {
+    (url: string, version: number) => {
+      if (version !== imageVersion.current) return;
       setErr(null);
       setProSuccess(null);
       setProError(null);
       const img = new Image();
       img.onload = () => {
+        if (version !== imageVersion.current) return;
         imgRef.current = img;
         setImgSrc(url);
+        setMasks(DEFAULT_WALLET_MASKS);
+        setDragStart(null);
+        setDragNow(null);
         setWalletChecked(false);
         setApiKeyChecked(false);
         setBillingChecked(false);
-        setTimeout(() => drawPreview(), 20);
       };
-      img.onerror = () => setErr("图片读取失败，请重试或改用粘贴截图");
+      img.onerror = () => {
+        if (version === imageVersion.current) setErr("图片读取失败，请重试或改用粘贴截图");
+      };
       img.src = url;
     },
-    [drawPreview],
+    [],
   );
+
+  const loadFile = useCallback((file: File) => {
+    const version = ++imageVersion.current;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") loadImageUrl(reader.result, version);
+    };
+    reader.readAsDataURL(file);
+  }, [loadImageUrl]);
 
   // Support instant Ctrl+V clipboard paste (Snipaste / Win+Shift+S / WeChat)
   useEffect(() => {
@@ -247,11 +264,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
           const blob = it.getAsFile();
           if (blob) {
             e.preventDefault();
-            const reader = new FileReader();
-            reader.onload = () => {
-              if (typeof reader.result === "string") loadImageUrl(reader.result);
-            };
-            reader.readAsDataURL(blob);
+            loadFile(blob);
             return;
           }
         }
@@ -266,13 +279,14 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
       window.removeEventListener("paste", onPaste);
       window.removeEventListener("keydown", onKey);
     };
-  }, [loadImageUrl, onClose]);
+  }, [loadFile, onClose]);
 
   const handleScreenCapture = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       setErr("当前浏览器不支持一键屏幕截取，请直接按 Ctrl+V 粘贴截图或上传图片");
       return;
     }
+    const version = ++imageVersion.current;
     setCapturing(true);
     setErr(null);
     let stream: MediaStream | null = null;
@@ -296,7 +310,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
       const snap = c.toDataURL("image/png");
       stream.getTracks().forEach((t) => t.stop());
       stream = null;
-      loadImageUrl(snap);
+      loadImageUrl(snap, version);
     } catch (e: unknown) {
       stream?.getTracks().forEach((t) => t.stop());
       const msg = e instanceof Error ? e.message : "";
@@ -311,11 +325,8 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") loadImageUrl(reader.result);
-    };
-    reader.readAsDataURL(f);
+    e.currentTarget.value = "";
+    loadFile(f);
   };
 
   const getNormPt = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -358,7 +369,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
 
   const buildRedactedCanvas = (maxW: number): HTMLCanvasElement | null => {
     const img = imgRef.current;
-    if (!img) return null;
+    if (!img || masks.length === 0) return null;
     const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
     const cw = Math.max(1, Math.round(img.naturalWidth * scale));
     const ch = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -519,7 +530,14 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4"
+      onMouseDown={(e) => { backdropStart.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (backdropStart.current && e.target === e.currentTarget) onClose();
+        backdropStart.current = false;
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -630,6 +648,8 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                         type="button"
                         onClick={() => {
                           setMasks((prev) => prev.filter((x) => x.id !== m.id));
+                          setWalletChecked(false);
+                          setApiKeyChecked(false);
                           setProSuccess(null);
                           setProError(null);
                         }}
@@ -644,6 +664,8 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                   type="button"
                   onClick={() => {
                     setMasks(DEFAULT_WALLET_MASKS);
+                    setWalletChecked(false);
+                    setApiKeyChecked(false);
                     setProSuccess(null);
                     setProError(null);
                   }}
@@ -690,7 +712,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                       : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"
                   }`}
                 >
-                  {redactionGatePassed ? "必选项已核验" : "请手动勾选 2 项必选确认"}
+                  {masks.length === 0 ? "至少保留 1 个脱敏遮罩区域" : redactionGatePassed ? "必选项已核验" : "请手动勾选 2 项必选确认"}
                 </span>
               </div>
               <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
@@ -834,6 +856,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {!imgSrc
                     ? "请先截取、粘贴或上传图片后再执行直传。"
+                    : masks.length === 0 ? "至少保留 1 个脱敏遮罩区域"
                     : !redactionGatePassed
                       ? "请先勾选上方 RedactionGate 的两项必选脱敏核验后解锁上传按钮。"
                       : !adminSecret.trim()
@@ -876,7 +899,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
             ) : (
               <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
                 <ShieldAlert className="h-4 w-4" />
-                请先勾选上方 2 项脱敏必选项
+                {masks.length === 0 ? "至少保留 1 个脱敏遮罩区域" : "请先勾选上方 2 项脱敏必选项"}
               </span>
             )}
           </div>
@@ -885,6 +908,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
               <button
                 type="button"
                 onClick={handleDownload}
+                disabled={masks.length === 0}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 <Download className="h-3.5 w-3.5" /> 下载脱敏图
@@ -892,7 +916,7 @@ export function CaptureRedactorModal({ domain, name, onClose, onComplete }: Capt
             )}
             <button
               type="button"
-              disabled={!imgSrc}
+              disabled={!imgSrc || !redactionGatePassed}
               onClick={() => handleConfirm(false)}
               className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
             >

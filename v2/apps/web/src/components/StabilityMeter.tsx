@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, Gauge, KeyRound, Shield, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { AlertTriangle, Clock, KeyRound, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import {
   classifyTimestampFreshness,
   formatRelativeTime,
@@ -7,6 +7,7 @@ import {
   type TimestampFreshnessState,
 } from "@relay/shared";
 import type { RowTruth } from "../lib/api";
+import { HeartbeatBarChart, LatencyBadge } from "./MarketDataVisuals";
 
 export type AuthenticityTone =
   | "alert_fake"
@@ -235,7 +236,18 @@ interface Props {
   uptime30d: number | null;
   /** Median latency of the *price-scrape* request (a station-level HTTP call), not model output speed. */
   medianMs: number | null;
+  /** P90 tail latency of the price-scrape probe (ms), used to show response stability vs median. */
+  p90Ms?: number | null;
   hbStrip: string;
+  /** Independent public status page live telemetry when available. */
+  statusPageMeta?: {
+    uptime24h: number | null;
+    status: string | null;
+    engine: string | null;
+    checkedAt: string | null;
+  } | null;
+  /** Optional public telemetry snapshot (24h req volume / SR / weekly tokens). */
+  publicTelemetry?: MarketRow["publicTelemetry"];
   verifLevel?: string;
   verifTps?: number | null;
   verifTtftMs?: number | null;
@@ -602,6 +614,53 @@ export function AuthenticityFingerprintCell({
   );
 }
 
+export interface ExternalMonitorProof {
+  pct: number;
+  pctText: string;
+  source: string;
+  samplesText: string | null;
+  verifiedAt: string | null;
+  summary: string | null;
+  isRecent48h: boolean;
+}
+
+/**
+ * Extracts the strongest passing external continuous-monitor observation (e.g. TokenAPI Scan / RelayPulse)
+ * without claiming it is current-model verified or painting >48h historical records green.
+ */
+export function extractExternalMonitorProof(
+  verifReports?: MarketRow["verifReports"],
+): ExternalMonitorProof | null {
+  if (!verifReports || verifReports.length === 0) return null;
+  let best: ExternalMonitorProof | null = null;
+  for (const r of verifReports) {
+    if (!PASSING_VERDICTS.has(normVerdict(r.verdict))) continue;
+    if (r.uptime24h == null || !Number.isFinite(r.uptime24h)) continue;
+    const fresh = classifyTimestampFreshness(r.verifiedAt, {
+      staleAfterHours: 24,
+      expiredAfterHours: 48,
+    });
+    const isRecent48h = fresh.state === "fresh" || fresh.state === "stale";
+    const m = (r.summary || "").match(/(\d[\d,]*)\s*(?:次样本|时段)/);
+    const samplesText = m ? m[0].replace(/\s+/g, "") : null;
+    const pct = Math.round(r.uptime24h * 10) / 10;
+    const pctText = Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
+    const candidate: ExternalMonitorProof = {
+      pct,
+      pctText,
+      source: r.sourceName || "外部监测",
+      samplesText,
+      verifiedAt: r.verifiedAt ?? null,
+      summary: r.summary ?? null,
+      isRecent48h,
+    };
+    if (!best || (candidate.isRecent48h && !best.isRecent48h) || candidate.pct > best.pct) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 function uptimeTone(uptime30d: number | null, canPaintGreen = true): string {
   if (uptime30d == null) return "text-slate-400";
   if (uptime30d >= 95) return canPaintGreen ? "text-emerald-700 dark:text-emerald-400" : "text-slate-600 dark:text-slate-300";
@@ -609,10 +668,25 @@ function uptimeTone(uptime30d: number | null, canPaintGreen = true): string {
   return "text-rose-600 dark:text-rose-400";
 }
 
+function fmtCompactReqs(n: number | null | undefined): string | null {
+  if (n == null || !Number.isFinite(n) || n <= 0) return null;
+  if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(1)}亿`;
+  if (n >= 10_000) return `${(n / 10_000).toFixed(n >= 1_000_000 ? 0 : 1)}万`;
+  return String(Math.round(n));
+}
+
+function fmtCompactMs(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
 export function StabilityMeter({
   uptime30d,
   medianMs,
+  p90Ms,
   hbStrip,
+  statusPageMeta,
+  publicTelemetry,
   verifLevel = "L0",
   verifTps,
   verifTtftMs,
@@ -650,95 +724,190 @@ export function StabilityMeter({
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
     const tps = ttftMs != null && (truth?.modelProbedTps ?? 0) > 0 ? Math.round(truth!.modelProbedTps!) : null;
     if (marketObservation) {
-      // Structured icon/badge observation cell: never paints stale/expired/missing/future data green.
-      const httpSec = fmtSec(medianMs);
+      // Multi-evidence visual observation cell:
+      // Line 1: Status dot + 30d reachability % + response latency pill + sample depth
+      // Line 2: 12-bar Statuspage-style heartbeat chart + external monitor / status page proof + freshness
+      // Strictly never paints stale/expired/missing/future samples green.
       const absUtc = fmtAbsoluteUtcShort(fetchedAt);
+      const isFreshMuted = !obsFresh.canPaintGreen || sampleInfo.isZero;
+      const extProof = extractExternalMonitorProof(verifReports);
+      const spUptime =
+        statusPageMeta?.uptime24h != null && Number.isFinite(statusPageMeta.uptime24h)
+          ? Math.round(statusPageMeta.uptime24h * 10) / 10
+          : null;
+      const ptSr =
+        publicTelemetry?.modelPerf24h?.sr ??
+        publicTelemetry?.perf24hSr ??
+        null;
+      const ptReqs =
+        publicTelemetry?.modelPerf24h?.reqs ??
+        publicTelemetry?.perf24hReqs ??
+        null;
+      const ptReqsText = fmtCompactReqs(ptReqs);
+      const p90Text = fmtCompactMs(p90Ms);
+      const lowSampleWarn =
+        !sampleInfo.isZero &&
+        !sampleInfo.isUnknown &&
+        truth?.uptimeSamples != null &&
+        truth.uptimeSamples < 8;
+
       const uptimeDotCls =
         obsFresh.state === "future"
           ? "bg-rose-500"
-          : !obsFresh.canPaintGreen
-            ? obsFresh.state === "stale"
-              ? "bg-amber-500"
-              : "bg-slate-400"
-            : reachPct == null || sampleInfo.isZero
-              ? "bg-slate-300 dark:bg-slate-600"
-              : reachPct >= 95
-                ? "bg-emerald-500"
-                : reachPct >= 80
+          : reachPct != null && reachPct < 80
+            ? "bg-rose-500"
+            : !obsFresh.canPaintGreen
+              ? obsFresh.state === "stale"
+                ? "bg-amber-500"
+                : "bg-slate-400"
+              : reachPct == null || sampleInfo.isZero
+                ? "bg-slate-300 dark:bg-slate-600"
+                : lowSampleWarn
                   ? "bg-amber-500"
-                  : "bg-rose-500";
+                  : reachPct >= 95
+                    ? "bg-emerald-500"
+                    : "bg-amber-500";
+
       const uptimeTextCls =
         reachPct != null && reachPct < 80
           ? "text-rose-600 dark:text-rose-400"
-          : !obsFresh.canPaintGreen
-            ? obsFresh.state === "stale"
-              ? "text-amber-700 dark:text-amber-300"
-              : "text-slate-500 dark:text-slate-400"
-            : "text-slate-800 dark:text-slate-100";
+          : reachPct == null || sampleInfo.isZero
+            ? "text-slate-400 dark:text-slate-500"
+            : !obsFresh.canPaintGreen
+              ? obsFresh.state === "stale"
+                ? "text-slate-800 dark:text-slate-200"
+                : "text-slate-500 dark:text-slate-400"
+              : "text-slate-900 dark:text-slate-100";
+
       const tip = [
-        `历史站点观测：30 天可达率 ${uptime30d != null ? `${uptime30d}%` : "未知"}（${sampleInfo.text}，不代表当前模型可用）`,
-        medianMs != null ? `${SCRAPE_LATENCY_NOTE}：${medianMs} ms` : "",
-        ttftMs != null ? `模型历史首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "暂无模型首字记录",
-        `报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}，非模型测试时间）` : ""}`,
-        cacheCoverage != null ? `站点缓存计价覆盖率 ${cacheCoverage}%` : "",
-      ].filter(Boolean).join("；");
+        `近 30 天站点可达率 ${uptime30d != null ? `${uptime30d}%` : "待采样"}（${sampleInfo.text}，站级巡检不代表单模型实时可用）`,
+        medianMs != null ? `${SCRAPE_LATENCY_NOTE}：中位 ${medianMs} ms${p90Text ? ` / P90 ${p90Text}` : ""}` : "",
+        ttftMs != null ? `本模型真实首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "",
+        extProof
+          ? `外部监测（${extProof.source}）：通过率 ${extProof.pctText}${extProof.samplesText ? ` · ${extProof.samplesText}` : ""}${extProof.verifiedAt ? ` · ${formatRelativeTime(extProof.verifiedAt)}` : ""}`
+          : "",
+        ptSr != null || ptReqsText
+          ? `站点公开遥测：${ptSr != null ? `24h成功率 ${ptSr}%` : ""}${ptSr != null && ptReqsText ? " · " : ""}${ptReqsText ? `24h调用 ${ptReqsText}次` : ""}`
+          : "",
+        hasStatus
+          ? `独立公开状态页${spUptime != null ? `（24h可用率 ${spUptime}%）` : "（可追溯历史故障）"}`
+          : "",
+        `报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`,
+        hasHbTicks ? HB_LEGEND : "",
+      ]
+        .filter(Boolean)
+        .join("；");
+
+      const hasPrimaryProof = Boolean(extProof || ptSr != null || ptReqsText || hasStatus || p90Text);
 
       return (
-        <div className="min-w-0 space-y-1 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400" title={tip}>
-          {/* Line 1: Reachability + HTTP Latency */}
+        <div className="min-w-0 space-y-1.5 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400" title={tip}>
+          {/* Line 1: Bold Reachability % + Semantic Latency / Model TTFT Pill + Sample Depth */}
           <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${uptimeDotCls}`} />
-            <span className={`truncate font-semibold ${uptimeTextCls}`}>
-              {sampleInfo.isZero
-                ? "0 次 · 未测"
-                : uptime30d == null
-                  ? "可达率未知"
-                  : `30天 ${uptime30d}%`}
+            <span className={`h-2 w-2 shrink-0 rounded-full ${uptimeDotCls}`} />
+            <span className={`text-[13px] font-bold leading-none ${uptimeTextCls}`}>
+              {sampleInfo.isZero || uptime30d == null
+                ? "待采样"
+                : `${Number.isInteger(uptime30d) ? uptime30d : uptime30d.toFixed(1)}%`}
             </span>
-            {httpSec && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100/90 px-1 py-[1px] font-mono text-[10px] text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
-                <Gauge className="h-2.5 w-2.5 shrink-0 text-slate-400" />
-                {httpSec}
+            <LatencyBadge
+              medianMs={medianMs}
+              ttftMs={ttftMs}
+              tps={tps}
+              muted={isFreshMuted}
+            />
+            {lowSampleWarn ? (
+              <span
+                className="inline-flex shrink-0 items-center rounded bg-amber-50 px-1 py-[0.5px] text-[9.5px] font-semibold text-amber-700 ring-1 ring-amber-200/75 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+                title={`近 30 天仅采集到 ${truth?.uptimeSamples} 次有效巡检，样本偏少`}
+              >
+                仅{truth?.uptimeSamples}次
               </span>
-            )}
+            ) : !sampleInfo.isZero && !sampleInfo.isUnknown && truth?.uptimeSamples != null ? (
+              <span className="shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
+                {truth.uptimeSamples}次
+              </span>
+            ) : null}
           </div>
 
-          {/* Line 2 (optional): Model probed TTFT/TPS */}
-          {ttftMs != null && (
-            <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-              <span
-                className={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-[1px] text-[10px] font-medium ${
-                  ttftMs > SLOW_TTFT_MS
-                    ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/75 dark:bg-amber-950/45 dark:text-amber-300 dark:ring-amber-800/70"
-                    : "bg-blue-50/80 text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/45 dark:text-blue-300 dark:ring-blue-800/70"
+          {/* Line 2: 12-Bar Heartbeat Sparkchart + Multi-Source Stability Proof (External Monitor / Public Telemetry / Status Page / P90 Tail) */}
+          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+            <HeartbeatBarChart hbStrip={strip} muted={isFreshMuted} size="sm" />
+            {extProof ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenVerifReport?.();
+                }}
+                title={
+                  extProof.summary ||
+                  `${extProof.source} 外部监测通过率 ${extProof.pctText}（点击查看完整监测报告）`
+                }
+                className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-tight transition-colors ${
+                  extProof.isRecent48h
+                    ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70"
+                    : "bg-indigo-50/75 text-indigo-700 ring-1 ring-indigo-200/75 hover:bg-indigo-100/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:ring-indigo-800/70"
                 }`}
               >
-                <Zap className="h-2.5 w-2.5 shrink-0" />
-                <span className="truncate">
-                  首字 {fmtSec(ttftMs)}
-                  {tps != null ? ` · ${tps}t/s` : ""}
-                </span>
+                <span>外监{extProof.pctText}</span>
+              </button>
+            ) : ptSr != null || ptReqsText ? (
+              <span
+                className="inline-flex shrink-0 items-center rounded bg-sky-50/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
+                title={`站点公开运行遥测：${ptSr != null ? `24h成功率 ${ptSr}%` : ""}${ptReqsText ? ` · 24h调用 ${ptReqsText}次` : ""}`}
+              >
+                {ptSr != null ? `24h ${Number.isInteger(ptSr) ? ptSr : ptSr.toFixed(1)}%` : `24h ${ptReqsText}次`}
               </span>
-            </div>
-          )}
-
-          {/* Line 3: Freshness & Sample Depth */}
-          <div className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[10px]">
-            <span className={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-[1px] ${obsFresh.pillCls}`}>
-              {obsFresh.state === "future" ? (
-                <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-              ) : (
-                <Clock className="h-2.5 w-2.5 shrink-0 opacity-75" />
-              )}
-              <span className="truncate">{obsFresh.label}</span>
-            </span>
-            {!sampleInfo.isZero && (
+            ) : spUptime != null ? (
               <span
-                className={`shrink-0 text-[9.5px] ${
-                  sampleInfo.isLow ? "font-medium text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"
-                }`}
+                className="inline-flex shrink-0 items-center rounded bg-blue-50/85 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
+                title={`独立公开状态页 24h 可用率 ${spUptime}%`}
               >
-                {sampleInfo.isUnknown ? "样本未知" : `${sampleInfo.text}`}
+                状态页{Number.isInteger(spUptime) ? spUptime : spUptime.toFixed(1)}%
+              </span>
+            ) : hasStatus ? (
+              <span
+                className="inline-flex shrink-0 items-center rounded bg-blue-50/85 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
+                title="该站点提供独立公开状态页"
+              >
+                状态页
+              </span>
+            ) : p90Text ? (
+              <span
+                className="inline-flex shrink-0 items-center rounded bg-slate-100/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                title={`P90 慢请求响应 ${p90Text}（衡量尾延迟波动）`}
+              >
+                P90 {p90Text}
+              </span>
+            ) : activity24h === "active" ? (
+              <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                24h活跃
+              </span>
+            ) : (
+              <span
+                className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[0.5px] text-[9.5px] leading-tight ${obsFresh.pillCls}`}
+              >
+                {obsFresh.state === "future" ? (
+                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                ) : obsFresh.state === "stale" || obsFresh.state === "expired" ? (
+                  <Clock className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                ) : null}
+                <span>{obsFresh.shortLabel}</span>
+              </span>
+            )}
+            {hasPrimaryProof && (
+              <span
+                className={`truncate text-[9.5px] ${
+                  obsFresh.state === "future"
+                    ? "text-rose-500"
+                    : obsFresh.state === "stale"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-slate-400 dark:text-slate-500"
+                }`}
+                title={`报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`}
+              >
+                {extProof && hasStatus ? "·状态页" : obsFresh.shortLabel}
               </span>
             )}
           </div>

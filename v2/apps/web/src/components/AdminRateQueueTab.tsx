@@ -20,6 +20,47 @@ import { appStore } from "../lib/store";
 
 const QUICK_RATES = [1, 1.2, 1.5, 2, 7.2, 7.3];
 
+type Evidence = { grade: "L-A" | "L-B"; evidenceRef: string };
+const EMPTY_EVIDENCE: Evidence = { grade: "L-A", evidenceRef: "" };
+
+function invalidEvidence({ grade, evidenceRef }: Evidence) {
+  const length = evidenceRef.trim().length;
+  return (grade === "L-A" || length > 0) && length < 3;
+}
+
+function EvidenceFields({ value, onChange }: { value: Evidence; onChange: (next: Evidence) => void }) {
+  const fieldClass = "rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950";
+  const required = value.grade === "L-A";
+  return (
+    <>
+      <select
+        aria-label="核验等级"
+        value={value.grade}
+        onChange={(e) => onChange({ ...value, grade: e.target.value === "L-B" ? "L-B" : "L-A" })}
+        className={fieldClass}
+      >
+        <option value="L-A">L-A</option>
+        <option value="L-B">L-B</option>
+      </select>
+      <input
+        aria-label="凭证编号或情报 ID"
+        value={value.evidenceRef}
+        required={required}
+        maxLength={120}
+        aria-invalid={invalidEvidence(value)}
+        onChange={(e) => onChange({ ...value, evidenceRef: e.target.value })}
+        placeholder={`凭证编号/情报 ID（${required ? "必填" : "选填"}）`}
+        className={`w-44 ${fieldClass}`}
+      />
+      {invalidEvidence(value) && (
+        <span className="text-[11px] text-amber-700 dark:text-amber-300">
+          {required ? "L-A 必填凭证编号，至少 3 个字符" : "凭证编号至少 3 个字符或留空"}
+        </span>
+      )}
+    </>
+  );
+}
+
 const FLAG_META: Record<string, { label: string; cls: string }> = {
   USD_FX_CONFLICT: {
     label: "美元/汇率冲突",
@@ -46,6 +87,8 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
   const [draftRates, setDraftRates] = useState<Record<string, string>>({});
   const [draftMinTopups, setDraftMinTopups] = useState<Record<string, string>>({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [draftEvidence, setDraftEvidence] = useState<Record<string, Evidence>>({});
+  const [manualEvidence, setManualEvidence] = useState(EMPTY_EVIDENCE);
   const [manualDomain, setManualDomain] = useState("");
   const [manualRate, setManualRate] = useState("1");
   const [manualMinTopup, setManualMinTopup] = useState("");
@@ -73,16 +116,18 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
   };
 
   const upsertMut = useMutation({
-    mutationFn: (p: { domain: string; rateCny: number; minTopupCny?: number | null; note?: string }) =>
+    mutationFn: (p: Evidence & { domain: string; rateCny: number; minTopupCny?: number | null; note?: string }) =>
       upsertAdminRateOverride(secret, p.domain, {
         rateCny: p.rateCny,
         minTopupCny: p.minTopupCny ?? null,
         note: p.note,
+        grade: p.grade,
+        evidenceRef: p.evidenceRef.trim(),
       }),
     onSuccess: (res) => {
       setToast({
         kind: "ok",
-        text: `已实时核定 ${res.domain} 实付汇率 ¥${res.override.rateCny}=$1（L-A 立即生效，边缘缓存已刷新）`,
+        text: `已实时核定 ${res.domain} 实付汇率 ¥${res.override.rateCny}=$1（${res.override.grade} 立即生效，边缘缓存已刷新）`,
       });
       invalidateAll();
     },
@@ -103,6 +148,8 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
   });
 
   const submitRow = (item: AdminRateQueueItem, overrideRate?: number) => {
+    const evidence = draftEvidence[item.domain] ?? EMPTY_EVIDENCE;
+    if (invalidEvidence(evidence)) return;
     const rawRate = overrideRate != null ? String(overrideRate) : (draftRates[item.domain] ?? "").trim();
     const rateVal = Number(rawRate);
     if (!Number.isFinite(rateVal) || rateVal < 0.05 || rateVal > 20) {
@@ -112,6 +159,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
     const rawMin = (draftMinTopups[item.domain] ?? "").trim();
     const minVal = rawMin ? Number(rawMin) : null;
     upsertMut.mutate({
+      ...evidence,
       domain: item.domain,
       rateCny: rateVal,
       minTopupCny: minVal && Number.isFinite(minVal) && minVal > 0 ? minVal : null,
@@ -135,7 +183,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
             {summary?.flagshipTop30Pending ?? "—"} <span className="text-xs font-semibold">家</span>
           </div>
           <p className="mt-0.5 text-[11px] text-amber-700/90 dark:text-amber-300/80">
-            点行内「开窗免充核验」登免费号看充值页，点一下即可秒清
+            点行内「开窗免充核验」查看充值页，选择等级并填写对应凭证
           </p>
         </div>
 
@@ -216,10 +264,12 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
             placeholder="核验说明，如 免费号钱包页实测 ¥1=$1"
             className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
           />
+          <EvidenceFields value={manualEvidence} onChange={setManualEvidence} />
           <button
             type="button"
-            disabled={upsertMut.isPending || !manualDomain.trim()}
+            disabled={upsertMut.isPending || !manualDomain.trim() || invalidEvidence(manualEvidence)}
             onClick={() => {
+              if (invalidEvidence(manualEvidence)) return;
               const r = Number(manualRate);
               if (!Number.isFinite(r) || r < 0.05 || r > 20) {
                 setToast({ kind: "err", text: "实付汇率须在 0.05 ~ 20 之间" });
@@ -227,6 +277,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
               }
               const m = manualMinTopup.trim() ? Number(manualMinTopup) : null;
               upsertMut.mutate({
+                ...manualEvidence,
                 domain: manualDomain.trim(),
                 rateCny: r,
                 minTopupCny: m && Number.isFinite(m) && m > 0 ? m : null,
@@ -234,6 +285,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
               });
               setManualDomain("");
               setManualNote("");
+              setManualEvidence(EMPTY_EVIDENCE);
             }}
             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
@@ -299,6 +351,8 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
           ) : (
             queue.map((item) => {
               const fm = FLAG_META[item.rateFlag] ?? FLAG_META.NULL_RATE!;
+              const evidence = draftEvidence[item.domain] ?? EMPTY_EVIDENCE;
+              const blocked = upsertMut.isPending || invalidEvidence(evidence);
               return (
                 <div key={item.domain} className="p-3.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -355,12 +409,16 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
 
                   {/* Quick Inline Verification Controls */}
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <EvidenceFields
+                      value={evidence}
+                      onChange={(next) => setDraftEvidence((prev) => ({ ...prev, [item.domain]: next }))}
+                    />
                     <span className="text-[11px] font-semibold text-slate-500">秒核实付:</span>
                     {QUICK_RATES.map((r) => (
                       <button
                         key={r}
                         type="button"
-                        disabled={upsertMut.isPending}
+                        disabled={blocked}
                         onClick={() => submitRow(item, r)}
                         className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
@@ -395,7 +453,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
                     />
                     <button
                       type="button"
-                      disabled={upsertMut.isPending || !(draftRates[item.domain] ?? "").trim()}
+                      disabled={blocked || !(draftRates[item.domain] ?? "").trim()}
                       onClick={() => submitRow(item)}
                       className="rounded-md bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
                     >

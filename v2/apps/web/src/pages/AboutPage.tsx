@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { Check, Copy, Scale, ShieldCheck, Sparkles } from "lucide-react";
+import { usePageSeo } from "../lib/usePageSeo";
 
 const QQ_GROUP = "132871458";
 
@@ -43,6 +44,12 @@ const SCORE_DIMS = [
 ];
 
 export function AboutPage() {
+  usePageSeo({
+    title: "关于 RelayPrice · AI API 中转站独立比价与零加权中立承诺",
+    description:
+      "了解 RelayPrice 的评分与计价方法、防跑路与验真流程、每百万 Token 公开单价及缓存计费口径，以及利益披露与对自营及合作站零加权的独立承诺。",
+    canonicalPath: "/about",
+  });
   const [copied, setCopied] = useState(false);
 
   const copyQq = async () => {
@@ -63,7 +70,7 @@ export function AboutPage() {
           <span>公开可复核 · 绝不接受付费改分</span>
         </div>
         <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-          评分与计价方法 · 利益披露
+          AI API 中转站怎么选、防跑路与验真
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           RelayPrice（<code className="font-mono">agentied.work</code>）采用公开透明的<strong>「平台 + 自营」</strong>模式，每一项评分均基于可复核的公开只读接口、统一探活监控与独立真实调用探针结果。未实测站点严格封顶 B 级（&lt; 74 分），自然排序对自营站严格零加权（0% 身份加分），绝不卖分、绝不删差评。
@@ -199,7 +206,7 @@ export function AboutPage() {
 
       {/* Pricing & Cache Semantics */}
       <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">三、人民币月费换算、防踩雷与三值缓存口径</h2>
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">三、人民币计价口径、防踩雷与三值缓存口径</h2>
         <ul className="mt-2.5 list-disc space-y-2 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
           <li>
             <strong>双计费视角</strong>：对话 3:1 综合价 = (输入 × 3 + 输出 × 1) ÷ 4；编程缓存 7:2:1 综合价 = 70% 缓存读 + 20% 未缓存输入 + 10% 输出（贴近 Claude Code / Cursor / Agent 场景）。

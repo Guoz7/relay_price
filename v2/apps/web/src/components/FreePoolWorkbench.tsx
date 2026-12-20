@@ -285,12 +285,15 @@ function generateLocalProxyScript(
  * 启动: node free-pool-proxy.mjs
  * 客户端配置:
  *   Base URL : http://127.0.0.1:8787/v1
- *   API Key  : rp-local (任意非空字符)
+ *   API Key  : 启动时生成的本机令牌，或自行设置 PROXY_AUTH_TOKEN
  * 支持客户端: Claude Code / Cursor / Cherry Studio / OpenAI SDK
  */
 import http from "node:http";
+import { randomBytes } from "node:crypto";
 
 const PORT = Number(process.env.PORT || 8787);
+const configuredToken = process.env.PROXY_AUTH_TOKEN?.trim();
+const token = configuredToken || randomBytes(24).toString("hex");
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS || 45000);
 
 const CHANNELS = [
@@ -311,8 +314,10 @@ function readBody(req) {
   });
 }
 
-function setCors(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+function setCors(res, origin) {
+  res.setHeader("Vary", "Origin");
+  if (!origin || !/^http:\\/\\/(127\\.0\\.0\\.1|localhost)(:\\d+)?$/.test(origin)) return;
+  res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, x-api-key, anthropic-version");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
 }
@@ -379,10 +384,16 @@ async function handleChatFailover(rawBody, res, isAnthropic) {
 }
 
 const server = http.createServer(async (req, res) => {
-  setCors(res);
+  setCors(res, req.headers.origin);
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  if (req.headers.authorization !== \`Bearer \${token}\` && req.headers["x-api-key"] !== token) {
+    res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
+    res.end(JSON.stringify({ error: { message: "Missing or invalid local proxy token" } }));
     return;
   }
 
@@ -422,6 +433,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(\`RelayPrice Free Pool Proxy listening on http://127.0.0.1:\${PORT}/v1 (\${CHANNELS.length} channels)\`);
+  if (!configuredToken) console.log(\`本机令牌（请勿分享）：\${token}\`);
+  console.log(\`请求头示例：Authorization: Bearer <本机令牌> 或 x-api-key: <本机令牌>，可通过 PROXY_AUTH_TOKEN 指定令牌。\`);
 });
 `;
 }
@@ -1242,7 +1255,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
 
               <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                 运行 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">node free-pool-proxy.mjs</code>，外部客户端填同一个地址{" "}
-                <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">http://127.0.0.1:8787/v1</code> 即可自动跨 {Math.max(1, activeChannels.length)} 家公益站故障切换。
+                <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">http://127.0.0.1:8787/v1</code>，API Key 填终端生成的本机令牌（重启会更换，可用 PROXY_AUTH_TOKEN 固定），即可自动跨 {Math.max(1, activeChannels.length)} 家公益站故障切换。
               </p>
             </div>
           )}

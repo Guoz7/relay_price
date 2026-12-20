@@ -72,7 +72,7 @@ export function ModelSelectorBar({
   isError,
   totalMatched,
   stationCountForActive,
-  medianMonthlyCny,
+  medianMonthlyCny: _medianMonthlyCny,
   totalModelsCount,
   onSelectModel,
 }: Props) {
@@ -305,12 +305,12 @@ export function ModelSelectorBar({
             >
               {totalMatched != null ? `${totalMatched.toLocaleString()} 家可选` : "加载中…"}
             </span>
-            {medianMonthlyCny != null && (
+            {resolvedModelMeta?.officialInCny != null && resolvedModelMeta?.officialOutCny != null && (
               <span
                 className="hidden xl:inline whitespace-nowrap text-slate-400 dark:text-slate-500"
-                title={`按标准用量估算全网中位参考约 ${fmtMoney(medianMonthlyCny)}（辅助参考，列表优先对比每百万 Token 单价）`}
+                title={`官网参考价：输入 ${fmtMoney(resolvedModelMeta.officialInCny)} / 输出 ${fmtMoney(resolvedModelMeta.officialOutCny)} 每百万 Token`}
               >
-                · 按百万 Token 比价
+                · 官网 {fmtMoney(resolvedModelMeta.officialInCny)}/{fmtMoney(resolvedModelMeta.officialOutCny)}
               </span>
             )}
           </div>

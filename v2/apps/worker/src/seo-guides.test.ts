@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import app from "./index.js";
 import type { Env } from "./env.js";
@@ -14,6 +15,7 @@ import {
   serializeJsonLd,
 } from "./lib/model-guides.js";
 import { resetSnapshotCacheForTests } from "./lib/snapshot.js";
+import { encodeSiteToken } from "./lib/shield.js";
 
 function createMemoryKv(initial?: Record<string, string>): KVNamespace {
   const store = new Map<string, string>(Object.entries(initial ?? {}));
@@ -426,9 +428,11 @@ describe("Track 4: /model/:slug thick SSR SEO guides, dual JSON-LD, price-shield
 
       expect(productLd!["@context"]).toBe("https://schema.org");
       expect(productLd!["sku"]).toBe(slug);
+      expect(productLd!["image"]).toEqual(["https://agentied.work/og-cover.png"]);
       const offers = productLd!["offers"] as Record<string, unknown>;
       expect(offers["@type"]).toBe("AggregateOffer");
       expect(offers["priceCurrency"]).toBe("CNY");
+      expect("seller" in offers).toBe(false);
       const lowPrice = Number(offers["lowPrice"]);
       const highPrice = Number(offers["highPrice"]);
       expect(Number.isFinite(lowPrice) && lowPrice > 0).toBe(true);
@@ -526,5 +530,265 @@ describe("Track 4: /model/:slug thick SSR SEO guides, dual JSON-LD, price-shield
     );
     expect(modelLocs.slice(0, TOP_SEO_MODEL_SLUGS.length)).toEqual(expectedTopUrls);
     expect(modelLocs[TOP_SEO_MODEL_SLUGS.length]).toBe("https://agentied.work/model/qwen3.8-max");
+  });
+
+  it("⑤ strips query params from every route canonical and emits complete OpenGraph + Twitter tags", async () => {
+    const env = buildEnv();
+    const ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+    const cases = [
+      ["/?site=x&detail=y&sort=z&page=2&tier=pro", "https://agentied.work/"],
+      ["/models?sort=price&page=2&tier=pro&site=x", "https://agentied.work/models"],
+      ["/stations?sort=uptime&page=3&detail=y", "https://agentied.work/stations"],
+      ["/free?ref=abc&tier=pro", "https://agentied.work/free"],
+      ["/compare?site=a&detail=y&page=4", "https://agentied.work/compare"],
+      [
+        "/model/deepseek-v4.1-flash?site=x&detail=y&sort=z&page=2&tier=pro",
+        "https://agentied.work/model/deepseek-v4.1-flash",
+      ],
+    ] as const;
+
+    for (const [path, canonical] of cases) {
+      const res = await app.fetch(new Request(`https://agentied.work${path}`, { headers: { "User-Agent": ua } }), env);
+      expect(res.status, `GET ${path}`).toBe(200);
+      const html = await res.text();
+      expect(html, `canonical for ${path}`).toContain(`<link rel="canonical" href="${canonical}" />`);
+      expect(html).not.toContain(`<link rel="canonical" href="${canonical}?`);
+      expect(html).toContain('<meta property="og:type"');
+      expect(html).toContain('<meta property="og:title" content="');
+      expect(html).toContain('<meta property="og:description" content="');
+      expect(html).toContain(`<meta property="og:url" content="${canonical}" />`);
+      expect(html).toContain('<meta property="og:image" content="https://agentied.work/og-cover.png" />');
+      expect(html).toContain('<meta property="og:image:type" content="image/png" />');
+      expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />');
+      expect(html).toContain('<meta name="twitter:title" content="');
+      expect(html).toContain('<meta name="twitter:description" content="');
+      expect(html).toContain('<meta name="twitter:image" content="https://agentied.work/og-cover.png" />');
+    }
+
+    const homeHtml = await (
+      await app.fetch(new Request("https://agentied.work/", { headers: { "User-Agent": ua } }), env)
+    ).text();
+    expect(homeHtml).toContain("实时监测 AI API 中转站公开单价、30 天在线稳定性与实测验证证据，一眼看清稳不稳、贵不贵。");
+    expect(homeHtml).not.toContain("按月费用直算对比");
+  });
+
+  it("⑥ normalizes /s/:param canonical (preserving opaque rp_ tokens) and returns true 404 + X-Robots-Tag on unknown routes", async () => {
+    const env = buildEnv();
+    const ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+
+    const sRes = await app.fetch(
+      new Request("https://agentied.work/s/HEALTHY-MAINLINE.EXAMPLE?site=x&detail=y&tier=pro", {
+        headers: { "User-Agent": ua },
+      }),
+      env,
+    );
+    expect(sRes.status).toBe(200);
+    const sHtml = await sRes.text();
+    expect(sHtml).toContain('<link rel="canonical" href="https://agentied.work/s/healthy-mainline.example" />');
+    expect(sHtml).not.toContain("canonical\" href=\"https://agentied.work/s/HEALTHY-MAINLINE.EXAMPLE");
+
+    const opaqueToken = await encodeSiteToken("healthy-mainline.example", env);
+    const tokenRes = await app.fetch(
+      new Request(`https://agentied.work/s/${encodeURIComponent(opaqueToken)}?utm=1`, {
+        headers: { "User-Agent": ua },
+      }),
+      env,
+    );
+    expect(tokenRes.status).toBe(200);
+    const tokenHtml = await tokenRes.text();
+    expect(tokenHtml).toContain(`<link rel="canonical" href="https://agentied.work/s/${encodeURIComponent(opaqueToken)}" />`);
+    expect(tokenHtml).not.toContain("healthy-mainline.example");
+
+    const unknownStationRes = await app.fetch(
+      new Request("https://agentied.work/s/does-not-exist-station.example", {
+        headers: { "User-Agent": ua },
+      }),
+      env,
+    );
+    expect(unknownStationRes.status).toBe(404);
+    expect(unknownStationRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+
+    const adminRes = await app.fetch(new Request("https://agentied.work/admin?site=x&detail=y", { headers: { "User-Agent": ua } }), env);
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const adminHtml = await adminRes.text();
+    expect(adminHtml).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(adminHtml).toContain('<link rel="canonical" href="https://agentied.work/admin" />');
+
+    const unknownRes = await app.fetch(
+      new Request("https://agentied.work/this-route-does-not-exist?utm=1", { headers: { "User-Agent": ua } }),
+      env,
+    );
+    expect(unknownRes.status).toBe(404);
+    expect(unknownRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const unknownHtml = await unknownRes.text();
+    expect(unknownHtml).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(unknownHtml).toContain('<link rel="canonical" href="https://agentied.work/this-route-does-not-exist" />');
+    expect(unknownHtml).not.toContain('<link rel="canonical" href="https://agentied.work/" />');
+
+    const unknownModelRes = await app.fetch(
+      new Request("https://agentied.work/model/not-a-real-model-xyz?sort=z", { headers: { "User-Agent": ua } }),
+      env,
+    );
+    expect(unknownModelRes.status).toBe(404);
+    expect(unknownModelRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const unknownModelHtml = await unknownModelRes.text();
+    expect(unknownModelHtml).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(unknownModelHtml).toContain(
+      '<link rel="canonical" href="https://agentied.work/model/not-a-real-model-xyz" />',
+    );
+
+    // Malformed percent-encoding must not throw a 500 crawl error
+    const malformedRes = await app.fetch(
+      new Request("https://agentied.work/model/%E0%A4%A", { headers: { "User-Agent": ua } }),
+      env,
+    );
+    expect(malformedRes.status).toBe(404);
+    expect(malformedRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+  });
+
+  it("⑦ keeps robots.txt pinned rules and adds Disallow: /index.html", async () => {
+    const env = buildEnv();
+    const res = await app.fetch(new Request("https://agentied.work/robots.txt"), env);
+    expect(res.status).toBe(200);
+    const lines = (await res.text()).split(/\r?\n/).map((line) => line.trim());
+    expect(lines).toContain("Disallow: /index.html");
+    expect(lines).toContain("Disallow: /_internal_snap/");
+    expect(lines).toContain("Disallow: /api/");
+    expect(lines).not.toContain("Disallow: /api");
+    expect(lines).toContain("Disallow: /go/");
+    expect(lines).toContain("Disallow: /admin");
+    expect(lines).toContain("Sitemap: https://agentied.work/sitemap.xml");
+  });
+
+  it("⑧ uses real snapshot updatedAt for sitemap lastmod instead of fabricating today", async () => {
+    const env = buildEnv();
+    const res = await app.fetch(new Request("https://agentied.work/sitemap.xml"), env);
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    const lastmods = Array.from(xml.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)).map((m) => m[1]!);
+    expect(lastmods.length).toBeGreaterThan(20);
+    expect(new Set(lastmods)).toEqual(new Set(["2026-12-09"]));
+    expect(xml).not.toContain(`<lastmod>${new Date().toISOString().slice(0, 10)}</lastmod>`);
+  });
+
+  it("⑨ injects WebSite/SearchAction + Organization + BreadcrumbList and SSR hub nav on hub routes while keeping model pages at 2 JSON-LD blocks", async () => {
+    const env = buildEnv();
+    const ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+
+    for (const path of ["/", "/models", "/stations", "/free", "/compare"]) {
+      const res = await app.fetch(new Request(`https://agentied.work${path}`, { headers: { "User-Agent": ua } }), env);
+      expect(res.status, `GET ${path}`).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('<nav aria-label="热门模型与导航索引" id="rp-ssr-hub"');
+      const rootMatch = html.match(/<div[^>]*id="root"[^>]*>([\s\S]*?)<\/div>\s*(?:<script|<\/body>)/i);
+      expect(rootMatch, `#root must contain hub nav on ${path}`).not.toBeNull();
+      const rootInner = rootMatch![1]!;
+      expect(rootInner).toContain('id="rp-ssr-hub"');
+      expect(rootInner).toContain('href="https://agentied.work/model/deepseek-v4.1-flash"');
+      expect(rootInner).toContain('href="https://agentied.work/models"');
+      expect(rootInner).toContain('href="https://agentied.work/stations"');
+      expect(rootInner).toContain('href="https://agentied.work/compare"');
+
+      const blocks = extractJsonLdBlocks(html);
+      const types = blocks.map((b) => b["@type"]);
+      expect(types).toContain("WebSite");
+      expect(types).toContain("Organization");
+      expect(types).toContain("BreadcrumbList");
+      const website = blocks.find((b) => b["@type"] === "WebSite")!;
+      const action = website["potentialAction"] as Record<string, unknown>;
+      expect(action["@type"]).toBe("SearchAction");
+      expect(JSON.stringify(website)).toContain("/?q={search_term_string}");
+    }
+
+    const modelRes = await app.fetch(
+      new Request("https://agentied.work/model/deepseek-v4.1-flash", { headers: { "User-Agent": ua } }),
+      env,
+    );
+    const modelHtml = await modelRes.text();
+    expect(extractJsonLdBlocks(modelHtml).length).toBe(2);
+    expect(modelHtml).not.toContain('id="rp-ssr-hub"');
+  });
+
+  it("⑩ ships dedicated 2026 flagship guides with unit-price copy and media fallbacks without token/monthly text", () => {
+    const flagshipMeta: Record<string, string> = {
+      "gpt-6.3-astra": "gpt",
+      "gemini-4-argon": "gemini",
+      "qwen3.8-max": "qwen",
+      "minimax-m4": "minimax",
+      "deepseek-v4.1-flash-1214": "deepseek",
+      "claude-fable-5-2": "claude",
+    };
+    for (const [slug, family] of Object.entries(flagshipMeta)) {
+      const guide = getModelBuyingGuide(slug, {
+        canonical: slug,
+        displayName: slug,
+        family,
+        stationCount: 128,
+        medianMonthlyCny: 88.88,
+      });
+      expect(guide, `guide for ${slug}`).not.toBeNull();
+      expect(guide!.useCases.length).toBeGreaterThanOrEqual(3);
+      expect(guide!.buyingChecklist.length).toBeGreaterThanOrEqual(3);
+      expect(guide!.pitfalls.length).toBeGreaterThanOrEqual(2);
+      expect(guide!.faqs.length).toBeGreaterThanOrEqual(3);
+      const html = renderModelGuideSsrHtml(guide!, "https://agentied.work");
+      expect(countChineseChars(html), `${slug} zh chars`).toBeGreaterThanOrEqual(800);
+      expect(html, `${slug} unit price copy`).toContain("每百万 Token");
+      expect(html, `${slug} must not emit fake monthly estimates`).not.toMatch(/月费|月估|按月|每月|\/ 月|\/月/);
+      expect(html).not.toContain("88.88");
+      expect(html).toContain("API 中转哪家便宜");
+    }
+
+    const mediaGuide = getModelBuyingGuide("gpt-image-2.6-flare", {
+      canonical: "gpt-image-2.6-flare",
+      displayName: "GPT Image 2.6 Flare",
+      family: "gpt",
+      stationCount: 50,
+      medianMonthlyCny: 99,
+    });
+    expect(mediaGuide).not.toBeNull();
+    expect(mediaGuide!.category).toBe("image");
+    expect(mediaGuide!.pricingBasis).toBe("per_call");
+    const mediaHtml = renderModelGuideSsrHtml(mediaGuide!, "https://agentied.work");
+    expect(countChineseChars(mediaHtml)).toBeGreaterThanOrEqual(800);
+    expect(mediaHtml).toContain("按次");
+    expect(mediaHtml).toContain("30 天");
+    expect(mediaHtml).not.toContain("每百万 Token");
+    expect(mediaHtml).not.toContain("/v1/chat/completions");
+    expect(mediaHtml).not.toMatch(/月费|月估|按月|每月|\/ 月|\/月/);
+    expect(mediaHtml).not.toContain("99");
+
+    const videoGuide = getModelBuyingGuide("seedance-2.5", {
+      canonical: "seedance-2.5",
+      displayName: "Seedance 2.5",
+      family: "video",
+      stationCount: 20,
+    });
+    expect(videoGuide).not.toBeNull();
+    expect(videoGuide!.category).toBe("video");
+    expect(videoGuide!.pricingBasis).toBe("per_call");
+    const videoHtml = renderModelGuideSsrHtml(videoGuide!, "https://agentied.work");
+    expect(countChineseChars(videoHtml)).toBeGreaterThanOrEqual(800);
+    expect(videoHtml).toContain("按次");
+    expect(videoHtml).not.toContain("每百万 Token");
+    expect(videoHtml).not.toMatch(/月费|月估|按月|每月|\/ 月|\/月/);
+  });
+
+  it("⑪ ships real 1200x630 branded OpenGraph cover PNG + SVG assets referenced by SSR og:image & Product JSON-LD", () => {
+    const svg = readFileSync(new URL("../../web/public/og-cover.svg", import.meta.url), "utf8");
+    expect(svg).toContain('width="1200"');
+    expect(svg).toContain('height="630"');
+    expect(svg).toContain('viewBox="0 0 1200 630"');
+    expect(svg).toContain("RelayPrice");
+    expect(svg).toContain("AI API 中转站");
+    expect(svg).toContain("公开报价");
+    expect(svg).toContain("稳定性");
+
+    const png = readFileSync(new URL("../../web/public/og-cover.png", import.meta.url));
+    // PNG magic signature + IHDR width (1200) & height (630)
+    expect(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true);
+    expect(png.readUInt32BE(16)).toBe(1200);
+    expect(png.readUInt32BE(20)).toBe(630);
   });
 });

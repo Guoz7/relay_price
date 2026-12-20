@@ -860,9 +860,24 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 "gpt-6.2-astra",
                 "claude-fable-5-2",
                 "claude-haiku-5-5",
+                "qwen4-max",
+                "qwen3.8-max",
+                "qwen3.8-flash",
+                "qwen-image-3.0",
                 "seedream-5.5",
                 "doubao-seedream-5-5-261028",
             ]
+            # Always include all canonical procurement track slugs so clean CI runs never drop them
+            try:
+                if str(REPO_ROOT / "tools") not in sys.path:
+                    sys.path.insert(0, str(REPO_ROOT / "tools"))
+                import build_procurement_catalog as _bpc  # noqa: E402
+                for _td in getattr(_bpc, "TRACK_DEFS", []):
+                    _ms = str(_td.get("modelSlug") or "").strip()
+                    if _ms and _ms not in extra_hot_slugs:
+                        extra_hot_slugs.append(_ms)
+            except Exception as _bpc_err:
+                print(f"  [warn] unable to load procurement track slugs (non-fatal): {_bpc_err}")
             market_slugs_ordered: list[str] = []
             seen_mslugs: set[str] = set()
             for slug_cand in (
@@ -929,8 +944,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
 
     if not getattr(args, "skip_procurement", False):
         proc_builder = REPO_ROOT / "tools" / "build_procurement_catalog.py"
-        proc_runs = REPO_ROOT.parent / "procurement-runs"
-        if proc_builder.exists() and proc_runs.exists():
+        if proc_builder.exists():
             print("\n6. Incrementally refreshing procurement-catalog.json...")
             try:
                 subprocess.run(

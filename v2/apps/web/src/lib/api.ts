@@ -2109,6 +2109,8 @@ export function upsertAdminRateOverride(
     payments?: string[];
     trialBonus?: string | null;
     note?: string;
+    evidenceRef: string;
+    grade: "L-A" | "L-B";
   },
 ) {
   return fetchJson<{

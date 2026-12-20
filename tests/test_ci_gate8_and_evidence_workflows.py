@@ -105,9 +105,29 @@ class CiWorkflowEvidenceAndCacheTests(unittest.TestCase):
             )
             self.assertLess(
                 txt.index("python v2/scripts/build_model_evidence.py"),
-                txt.index("npm run build:web"),
-                f"{wf}: build_model_evidence.py must run before npm run build:web",
+                txt.index("python tools/build_procurement_catalog.py --compile-only"),
+                f"{wf}: build_procurement_catalog.py must run after build_model_evidence.py",
             )
+            self.assertIn("test -s v2/apps/web/public/_internal_snap/procurement-catalog.json", txt, wf)
+            self.assertLess(
+                txt.index("python tools/build_procurement_catalog.py --compile-only"),
+                txt.index("npm run build:web"),
+                f"{wf}: build_procurement_catalog.py must run before npm run build:web",
+            )
+
+    def test_procurement_catalog_includes_qwen4_max_and_is_ci_safe(self):
+        import build_procurement_catalog as BPC
+
+        ids = {t["id"] for t in BPC.TRACK_DEFS}
+        self.assertIn("qwen4-max", ids, "qwen4-max must be registered in procurement TRACK_DEFS")
+        q4 = next(t for t in BPC.TRACK_DEFS if t["id"] == "qwen4-max")
+        self.assertEqual(q4["category"], "text")
+        self.assertEqual(q4["modelSlug"], "qwen4-max")
+        self.assertIsNotNone(q4["pattern"])
+        self.assertTrue(q4["pattern"].search("qwen4-max"))
+        self.assertTrue(q4["pattern"].search("qwen-4-max"))
+        self.assertFalse(q4["exclude"].search("qwen4-max"))
+        self.assertTrue(q4["exclude"].search("qwen4-max-uncensored"))
 
     def test_hourly_and_daily_share_unified_snapshot_cache_prefix_and_guard_cold_cache(self):
         hourly = self._read("hourly-hot-refresh.yml")

@@ -348,7 +348,7 @@ def _extract_business_profile(
     if re.search(r"微信支付|微信充值|微信付款|wxpay", plain_all, re.I):
         if "wechat_pay" not in pay:
             pay.append("wechat_pay")
-    if st.get("stripe_enabled") is True or st.get("stripe_unit_price") or re.search(r"\bstripe\b", plain_all, re.I):
+    if st.get("enable_stripe_topup") is True or st.get("stripe_enabled") is True or re.search(r"\bstripe\b", plain_all, re.I):
         if "stripe" not in pay:
             pay.append("stripe")
     if st.get("customUsdtRate") or re.search(r"\busdt\b|trc20|erc20|加密货币", plain_all, re.I):

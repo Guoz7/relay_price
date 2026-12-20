@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams, useSearch } from "wouter";
+import { Link, useLocation, useParams, useSearch } from "wouter";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -66,6 +66,7 @@ import {
 } from "../lib/api";
 import { appStore, isSiteSavedInVault, useAppStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
+import { usePageSeo } from "../lib/usePageSeo";
 import { ChannelTagBadges } from "../components/ChannelTagBadges";
 import { SevenGateDetailCard, SevenGateStrip, SmartGateActionButton } from "../components/SevenGateStrip";
 import {
@@ -232,6 +233,7 @@ function resolveSelfOpProfile(domain: string | null | undefined) {
 
 export function SiteDetailPage() {
   const params = useParams<{ domain: string }>();
+  const [location] = useLocation();
   const searchStr = useSearch();
   const searchQs = new URLSearchParams(searchStr);
   const urlModelParam = (searchQs.get("model") || "").trim();
@@ -273,6 +275,29 @@ export function SiteDetailPage() {
   });
 
   const stationToken = detailQ.data?.ok ? detailQ.data.station.siteToken : undefined;
+
+  const seoStation = detailQ.data?.ok ? detailQ.data.station : null;
+  const seoStationName = seoStation?.name?.trim() || rawParam || "AI API 中转站";
+  const seoDomain = seoStation?.domain || rawParam;
+  const seoIsRawSitePath = location.startsWith("/site/");
+  const seoNormalizedParam = rawParam.startsWith("rp_") ? rawParam : rawParam.trim().toLowerCase();
+  const seoCanonicalSlug = seoNormalizedParam || seoStation?.siteToken || stationToken || "";
+  usePageSeo({
+    title: seoStation
+      ? `${seoStationName} (${seoDomain}) 中转站怎么样？价格、稳定性与验真档案 | RelayPrice`
+      : `${seoStationName} 中转站怎么样？价格、稳定性与验真档案 | RelayPrice`,
+    description: seoStation
+      ? `${seoStation.name} AI API 中转站档案：综合评分 ${seoStation.grade} 级 ${seoStation.score.toFixed(1)} 分，${
+          seoStation.uptime30d != null
+            ? `近 30 天在线率 ${Math.round(seoStation.uptime30d)}%`
+            : "近 30 天在线率监测中"
+        }，${fmtDiscountZh(seoStation.offPct)}；查看各模型每百万 Token 输入、输出与缓存公开单价、渠道来源标签及独立 Key 验真记录。`
+      : "查看 AI API 中转站的公开模型每百万 Token 单价、近 30 天在线稳定性、渠道标签与独立 Key 验真档案；数据来自公开只读接口与实测样本，不构成充值保证。",
+    canonicalPath: seoIsRawSitePath
+      ? `/site/${encodeURIComponent(rawParam.trim().toLowerCase())}`
+      : `/s/${encodeURIComponent(seoCanonicalSlug)}`,
+    noindex: seoIsRawSitePath,
+  });
 
   useEffect(() => {
     setSelectedGroupName(urlGroupParam || null);
@@ -2930,11 +2955,7 @@ export function SiteDetailPage() {
                     ) : (
                       <Link
                         key={sib}
-                        href={
-                          sib.startsWith("rp_")
-                            ? `/s/${encodeURIComponent(sib)}`
-                            : `/site/${encodeURIComponent(sib)}`
-                        }
+                        href={`/s/${encodeURIComponent(sib)}`}
                         className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 hover:underline dark:bg-indigo-950/60 dark:text-indigo-300"
                       >
                         {sib}
@@ -2997,9 +3018,7 @@ export function SiteDetailPage() {
                       </p>
                     )}
                     {colItems.map((alt) => {
-                const altHref = alt.siteToken
-                  ? `/s/${encodeURIComponent(alt.siteToken)}`
-                  : `/site/${encodeURIComponent(alt.domain)}`;
+                const altHref = `/s/${encodeURIComponent(alt.siteToken || alt.domain)}`;
                 const altSelfProfile = resolveSelfOpProfile(alt.domain);
                 const altSelfUrl = altSelfProfile
                   ? buildSelfOpUrl(`https://${altSelfProfile.canonicalDomain}/`, "steady_alt_card", {
@@ -3111,9 +3130,7 @@ export function SiteDetailPage() {
                     {historyQ.data.peers.map((p) => {
                       const pToken =
                         "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
-                      const pHref = pToken
-                        ? `/s/${encodeURIComponent(pToken)}`
-                        : `/site/${encodeURIComponent(p.domain)}`;
+                      const pHref = `/s/${encodeURIComponent(pToken || p.domain)}`;
                       return (
                         <div
                           key={`m-${pToken || p.domain}`}
@@ -3173,9 +3190,7 @@ export function SiteDetailPage() {
                         {historyQ.data.peers.map((p) => {
                           const pToken =
                             "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
-                          const pHref = pToken
-                            ? `/s/${encodeURIComponent(pToken)}`
-                            : `/site/${encodeURIComponent(p.domain)}`;
+                          const pHref = `/s/${encodeURIComponent(pToken || p.domain)}`;
                           return (
                             <tr key={pToken || p.domain}>
                               <td className="py-2.5 pr-3 font-semibold">

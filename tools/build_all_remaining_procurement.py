@@ -107,6 +107,21 @@ EXTRA_SCAN_SPECS: list[dict[str, Any]] = [
         "retail_note": "优先高并发 & 完整 tool_calls 通道",
     },
     {
+        "slug": "qwen4-max",
+        "title": "通义千问 Qwen 4 Max（阿里最新一代旗舰推理与编码）",
+        "category": "text",
+        "official_in_cny": 10.0,
+        "official_out_cny": 30.0,
+        "monthly_input_m": 200.0,
+        "monthly_output_m": 40.0,
+        "max_input_cny": 5.0,
+        "max_output_cny": 15.0,
+        "pattern": re.compile(r"(?:^|/)qwen[-_.]?4(?:\.0)?[-_.]max(?:-preview)?$", re.I),
+        "exclude": re.compile(r"(?:uncensored|nsfw|abliterated|free|破)", re.I),
+        "agentied_status": "阿里最新旗舰文本（全网 1,251+ 站已上线，国模旗舰采购重点）",
+        "retail_note": "对标阿里云百炼官方 ¥10/¥30 每百万 token，优先锁定 <= 0.15x–0.30x 高稳满血通道",
+    },
+    {
         "slug": "qwen3.8-flash",
         "title": "通义千问 Qwen 3.8 Flash（阿里高并发低延迟主力）",
         "category": "text",
@@ -204,6 +219,9 @@ EXTRA_KWS = (
     "deepseek-v3.2",
     "glm-5.4",
     "kimi-k3.1",
+    "qwen4-max",
+    "qwen-4-max",
+    "qwen4_max",
     "qwen3.8-flash",
     "minimax-m4",
     "hy4",
@@ -261,7 +279,7 @@ def main() -> None:
     lane_id = {"standard": 0, "caveat": 1, "welfare": 2}
     kind_id = {"token": 0, "call": 1}
 
-    def _process_pricing_doc(dom: str, doc: dict[str, Any]) -> tuple[str, dict[str, list[list[Any]]], dict[str, list[Any]]] | None:
+    def _process_pricing_doc(dom: str, doc: dict[str, Any], active_specs: list[dict[str, Any]] = EXTRA_SCAN_SPECS) -> tuple[str, dict[str, list[list[Any]]], dict[str, list[Any]]] | None:
         pricing = doc.get("pricing") if isinstance(doc.get("pricing"), dict) else {}
         items = pricing.get("data")
         gr_map = pricing.get("group_ratio") if isinstance(pricing.get("group_ratio"), dict) else {}
@@ -295,7 +313,7 @@ def main() -> None:
                 continue
 
             matched_sp: dict[str, Any] | None = None
-            for sp in EXTRA_SCAN_SPECS:
+            for sp in active_specs:
                 if sp["pattern"].search(mn):
                     if sp["exclude"] is not None and sp["exclude"].search(mn):
                         continue
@@ -398,40 +416,76 @@ def main() -> None:
 
     all_new_specs = BFS.NEW_SCAN_SPECS + BFS.EXISTING_SNAP_SPECS + EXTRA_SCAN_SPECS
     missing_snaps = [sp for sp in EXTRA_SCAN_SPECS if not (SNAP_DIR / f"market-{sp['slug']}.json").is_file()]
-    if "--rescan" in sys.argv or missing_snaps:
-        print(f"[1/4] Scanning {len(domain_to_idx)} local snapshots for gpt-6.3, ds-v3.2 & 8 CN flagships...", flush=True)
+    scan_specs = EXTRA_SCAN_SPECS if "--rescan" in sys.argv else missing_snaps
+    if scan_specs:
+        scan_slugs = {sp["slug"] for sp in scan_specs}
+        kw_by_slug = {
+            "gpt-6.3-astra": ("gpt-6.3", "gpt6.3"),
+            "deepseek-v3.2": ("deepseek-v3.2",),
+            "glm-5.4": ("glm-5.4",),
+            "kimi-k3.1-pro": ("kimi-k3.1",),
+            "qwen4-max": ("qwen4-max", "qwen-4-max", "qwen4_max", "qwen4.0-max"),
+            "qwen3.8-flash": ("qwen3.8-flash",),
+            "minimax-m4": ("minimax-m4",),
+            "hy4": ("hy4",),
+            "mimo-v2.6-pro": ("mimo-v2.6",),
+            "step-5": ("step-5",),
+            "doubao-seed-2.0": ("doubao-seed-2",),
+        }
+        active_kws = tuple(k for sl in scan_slugs for k in kw_by_slug.get(sl, (sl,)))
+
+        def _scan_one_targeted(dom: str):
+            gz = RAW_DIR / f"{dom}.json.gz"
+            if not gz.is_file():
+                return None
+            try:
+                txt = gzip.open(gz, "rt", encoding="utf-8").read()
+                low = txt.lower()
+                if not any(kw in low for kw in active_kws):
+                    return None
+                doc = json.loads(txt)
+            except Exception:
+                return None
+            return _process_pricing_doc(dom, doc, scan_specs)
+
+        print(f"[1/4] Scanning {len(domain_to_idx)} local snapshots for {sorted(scan_slugs)}...", flush=True)
         with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-            for res in ex.map(_scan_one, sorted(domain_to_idx.keys())):
+            for res in ex.map(_scan_one_targeted, sorted(domain_to_idx.keys())):
                 if res is None:
                     continue
                 dom, comp, ev = res
                 for sl, rows in comp.items():
-                    market_rows[sl].extend(rows)
+                    if sl in scan_slugs:
+                        market_rows[sl].extend(rows)
                 for sl, val in ev.items():
-                    evidence_map[sl][dom] = val
+                    if sl in scan_slugs:
+                        evidence_map[sl][dom] = val
 
         # 2. Live HTTP /api/pricing sweep on top 80 active + vault stations for brand-new gpt-6.3-astra
-        print("[2/4] Live-sweeping top 80 active + vault stations for brand-new `gpt-6.3-astra`...", flush=True)
-        vault_doms = list(((json.loads(VAULT_PATH.read_text(encoding="utf-8")) if VAULT_PATH.is_file() else {}).get("accounts") or {}).keys())
-        active_ranked.sort(key=lambda x: -x[0])
-        probe_doms = list(dict.fromkeys([d.lower() for d in vault_doms] + [d for _, d in active_ranked[:80]]))[:90]
-        live_hits_63 = 0
-        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-            for res in ex.map(_fetch_live_pricing, probe_doms):
-                if res is None:
-                    continue
-                dom, doc = res
-                parsed = _process_pricing_doc(dom, doc)
-                if parsed:
-                    _, comp, ev = parsed
-                    if comp.get("gpt-6.3-astra"):
-                        market_rows["gpt-6.3-astra"].extend(comp["gpt-6.3-astra"])
-                        live_hits_63 += 1
-                    if ev.get("gpt-6.3-astra"):
-                        evidence_map["gpt-6.3-astra"][dom] = ev["gpt-6.3-astra"]
-        print(f"      Found {live_hits_63} live stations currently listing `gpt-6.3-astra`!", flush=True)
+        if "gpt-6.3-astra" in scan_slugs:
+            print("[2/4] Live-sweeping top 80 active + vault stations for brand-new `gpt-6.3-astra`...", flush=True)
+            vault_doms = list(((json.loads(VAULT_PATH.read_text(encoding="utf-8")) if VAULT_PATH.is_file() else {}).get("accounts") or {}).keys())
+            active_ranked.sort(key=lambda x: -x[0])
+            probe_doms = list(dict.fromkeys([d.lower() for d in vault_doms] + [d for _, d in active_ranked[:80]]))[:90]
+            live_hits_63 = 0
+            with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+                for res in ex.map(_fetch_live_pricing, probe_doms):
+                    if res is None:
+                        continue
+                    dom, doc = res
+                    parsed = _process_pricing_doc(dom, doc)
+                    if parsed:
+                        _, comp, ev = parsed
+                        if comp.get("gpt-6.3-astra"):
+                            market_rows["gpt-6.3-astra"].extend(comp["gpt-6.3-astra"])
+                            live_hits_63 += 1
+                        if ev.get("gpt-6.3-astra"):
+                            evidence_map["gpt-6.3-astra"][dom] = ev["gpt-6.3-astra"]
+            print(f"      Found {live_hits_63} live stations currently listing `gpt-6.3-astra`!", flush=True)
+        else:
+            print("[2/4] Skipping gpt-6.3-astra live sweep (not in target scan specs).", flush=True)
 
-        for sp in EXTRA_SCAN_SPECS:
+        for sp in scan_specs:
             slug = sp["slug"]
             (SNAP_DIR / f"market-{slug}.json").write_text(
                 json.dumps({"schema": 1, "slug": slug, "rows": market_rows[slug]}, ensure_ascii=False, separators=(",", ":")),
@@ -500,10 +554,14 @@ def main() -> None:
 
     for sp in all_new_specs:
         slug = sp["slug"]
-        mq_data = json.loads((SNAP_DIR / f"market-{slug}.json").read_text(encoding="utf-8"))
-        dom_cnt = len({r[0] for r in mq_data.get("rows") or []})
-
+        mq_file = SNAP_DIR / f"market-{slug}.json"
         prev = completed_by_slug.get(slug)
+        if mq_file.is_file():
+            mq_data = json.loads(mq_file.read_text(encoding="utf-8"))
+            dom_cnt = len({r[0] for r in mq_data.get("rows") or []})
+        else:
+            dom_cnt = int((prev or {}).get("active_stations") or 0)
+
         if prev and (RUNS_ROOT / prev["run_id"] / "manifest.json").is_file():
             run_id = prev["run_id"]
             shortlist_cnt = prev["shortlisted"]

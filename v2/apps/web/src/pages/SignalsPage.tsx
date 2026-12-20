@@ -500,9 +500,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
               !changesQ.isFetching &&
               !changesQ.isError &&
               validChangeRows.map((r) => {
-                const chgHref = r.siteToken
-                  ? `/s/${encodeURIComponent(r.siteToken)}`
-                  : `/site/${encodeURIComponent(r.station_domain)}`;
+                const chgHref = `/s/${encodeURIComponent(r.siteToken || r.station_domain)}`;
                 return (
                   <article key={`m-chg-${r.id}`} className="space-y-1.5 px-3.5 py-3 text-xs tnum">
                     <div className="flex items-center gap-2">
@@ -614,9 +612,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                   !changesQ.isFetching &&
                   !changesQ.isError &&
                   validChangeRows.map((r) => {
-                    const chgHref = r.siteToken
-                      ? `/s/${encodeURIComponent(r.siteToken)}`
-                      : `/site/${encodeURIComponent(r.station_domain)}`;
+                    const chgHref = `/s/${encodeURIComponent(r.siteToken || r.station_domain)}`;
                     return (
                       <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-2.5 pl-4 pr-3">
@@ -777,9 +773,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                   "domainMasked" in r && typeof r.domainMasked === "string" && r.domainMasked
                     ? r.domainMasked
                     : r.domain;
-                const detailHref = r.siteToken
-                  ? `/s/${encodeURIComponent(r.siteToken)}`
-                  : `/site/${encodeURIComponent(r.domain)}`;
+                const detailHref = `/s/${encodeURIComponent(r.siteToken || r.domain)}`;
                 return (
                   <article key={`m-tr-${siteId}`} className="space-y-2.5 px-3.5 py-3">
                     <div className="flex items-start justify-between gap-2">

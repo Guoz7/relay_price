@@ -102,7 +102,7 @@ async function assessOutboundRisk(env: Env, domain: string): Promise<OutboundRis
     }
     if (extremeModels.length > 0) {
       reasons.push(
-        `${extremeModels.join(" / ")} 报价处于极低价风险带（低于同模型市场中位价 30%），请先小额试跑并核查稳定性与模型一致性`,
+        `${extremeModels.join(" / ")} 报价处于极低价风险带（低于同模型市场中位价 15%），请先小额试跑并核查稳定性与模型一致性`,
       );
     }
   }
@@ -112,7 +112,7 @@ async function assessOutboundRisk(env: Env, domain: string): Promise<OutboundRis
   }
 
   if (isExtremeLowRisk && reasons.length === 0) {
-    reasons.push("该站点处于极低价高风险价格带（< 30% 市场中位价），请先小额验证再投入正式流量");
+    reasons.push("该站点处于极低价高风险价格带（< 15% 市场中位价），请先小额验证再投入正式流量");
   }
 
   return {
@@ -133,7 +133,7 @@ function renderRiskConfirmHtml(domain: string, risk: OutboundRiskInfo, ticket: s
     ? risk.isExtremeLowRisk
       ? "风险预警 · 极低价高风险"
       : "风险预警站点"
-    : "极低价风险提示（< 30% 中位价）";
+    : "极低价风险提示（< 15% 中位价）";
   const reasonItems = risk.reasons
     .map((r) => `<li>${escapeHtml(r)}</li>`)
     .join("");
@@ -175,7 +175,7 @@ function renderRiskConfirmHtml(domain: string, risk: OutboundRiskInfo, ticket: s
       <p class="reasons-title">触发本次前置确认的原因</p>
       <ul>${reasonItems}</ul>
     </div>
-    <p class="note">RelayPrice 遵循透明中立原则，不以低价为由隐藏第三方渠道，但对预警或低于市场中位价 30% 的极低价通道进行前置风险提示。如用于生产业务，建议先查看近 30 天高稳对照；如需体验，请仅小额试跑并核对实际扣费与模型一致性。</p>
+    <p class="note">RelayPrice 遵循透明中立原则，不以低价为由隐藏第三方渠道，但对预警或低于市场中位价 15% 的极低价通道进行前置风险提示。如用于生产业务，建议先查看近 30 天高稳对照；如需体验，请仅小额试跑并核对实际扣费与模型一致性。</p>
     <div class="actions">
       <a class="btn-primary" href="/?scene=production">返回查看生产稳态对照 →</a>
       <a class="btn-secondary" href="${safeConfirmHref}" rel="noopener noreferrer">我已知晓风险，仍继续前往 ${escapedDomain}</a>

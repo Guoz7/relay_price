@@ -263,6 +263,21 @@ export interface ModelGroupOffer {
   desc: string | null;
 }
 
+export interface StationStatusPageMeta {
+  uptime24h: number | null;
+  status: string | null;
+  engine: string | null;
+  checkedAt: string | null;
+}
+
+export interface StationInfraSummary {
+  country: string | null;
+  cdn: string | null;
+  tlsValid: boolean | null;
+  tlsDays: number | null;
+  h3: boolean | null;
+}
+
 export interface StationDossier {
   systemLabel: string | null;
   registrationEnabled: boolean | null;
@@ -282,6 +297,8 @@ export interface StationDossier {
   supportSummary: string | null;
   contactBadges: string[];
   statusPageUrl: string | null;
+  statusPageMeta?: StationStatusPageMeta | null;
+  infra?: StationInfraSummary | null;
   noticeExcerpt: string | null;
   lastAnnouncementAt: string | null;
   channelTags: ChannelTagId[];

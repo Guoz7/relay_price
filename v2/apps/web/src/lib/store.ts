@@ -8,6 +8,7 @@ import {
   authRegister,
   authSyncVault,
   type AuthUserProfile,
+  type AuthVaultBlob,
   getCachedReveal,
   isMaskedDomain,
   revealSite,
@@ -23,7 +24,7 @@ import {
   generateSaltHex,
   loadVaultKeyFromSession,
 } from "./vaultCrypto";
-import { fetchDecryptedSiteBundle, saveEncryptedSiteBundle } from "./e2eeCloudVault";
+import type { E2eeSitePayload } from "./e2eeCloudVault";
 
 export interface VaultTestSnapshot {
   ok: boolean;
@@ -191,6 +192,7 @@ export type SyncStatus = "idle" | "syncing" | "synced" | "locked" | "error";
 interface AppLocalState {
   compare: string[];
   vault: VaultEntry[];
+  vaultOwner: string | null;
   unifiedProfile: UnifiedRegProfile;
   monitorLog: MonitorEvent[];
   workspaceTabs: OpenSiteTab[];
@@ -257,6 +259,9 @@ export function isSiteSavedInVault(
 
 const LS_CMP = "rc_v2_cmp";
 const LS_VAULT = "rc_v2_vault";
+const LS_VAULT_OWNER = "rc_v2_vault_owner";
+const LS_LOCAL_COPY = "rc_v2_vault_local_cipher";
+const SS_KEY_OWNER = "rc_v2_vault_key_owner";
 const LS_UNIFIED = "rc_v2_unified_profile";
 const LS_MON = "rc_v2_monitor";
 const LS_CAPS = "rc_v2_captures";
@@ -389,6 +394,9 @@ export function normalizeVaultEntry(raw: VaultEntry): VaultEntry {
 }
 
 let activeVaultCryptoKey: CryptoKey | null = null;
+let sessionGeneration = 0;
+let storageChangedInAnotherTab = false;
+const mirrorErrors = new Map<string, string>();
 let pendingCloudCipher: { cipher: string; iv: string } | null = null;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 const perDomainSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -402,7 +410,10 @@ function sanitizeUnifiedProfile(raw: Partial<UnifiedRegProfile> | null | undefin
   };
 }
 
+const storedUser = readLs<AuthUserProfile | null>(LS_USER, null);
+const storedOwner = readLs<string | null>(LS_VAULT_OWNER, null) ?? storedUser?.username;
 let state: AppLocalState = {
+  vaultOwner: typeof storedOwner === "string" ? storedOwner.trim().toLowerCase() || null : null,
   compare: (() => {
     const raw = readLs<unknown>(LS_CMP, []);
     return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
@@ -428,7 +439,7 @@ let state: AppLocalState = {
   companionExtVersion: null,
   extInstallModalOpen: false,
   siteTokenMap: {},
-  authUser: readLs<AuthUserProfile | null>(LS_USER, null),
+  authUser: storedUser,
   authToken: (() => {
     try {
       return localStorage.getItem(LS_TOKEN);
@@ -463,12 +474,11 @@ function emit() {
 }
 
 function persist() {
+  if (storageChangedInAnotherTab) return;
   try {
-    localStorage.setItem(LS_CMP, JSON.stringify(state.compare.slice(0, 4)));
-    // Security hardening: once logged in & E2EE cloud sync is unlocked, keep plaintext
-    // passwords and API keys strictly in memory + E2EE cloud ciphertext (do NOT leave
-    // plaintext credentials on disk in localStorage).
-    const hidePlaintextOnDisk = Boolean(state.authToken && state.authUnlocked);
+    // Ownership survives lock, token expiry and explicit unbinding. Only a never-bound
+    // local vault uses the original offline storage mode.
+    const hidePlaintextOnDisk = Boolean(state.vaultOwner || state.authToken);
     const vaultForDisk = hidePlaintextOnDisk
       ? state.vault.slice(0, 100).map((v) => ({
           ...v,
@@ -480,14 +490,17 @@ function persist() {
     const unifiedForDisk = hidePlaintextOnDisk
       ? { ...state.unifiedProfile, masterPassword: "" }
       : state.unifiedProfile;
+    if (state.vaultOwner) localStorage.setItem(LS_VAULT_OWNER, JSON.stringify(state.vaultOwner));
+    else localStorage.removeItem(LS_VAULT_OWNER);
     localStorage.setItem(LS_VAULT, JSON.stringify(vaultForDisk));
     localStorage.setItem(LS_UNIFIED, JSON.stringify(unifiedForDisk));
-    localStorage.setItem(LS_MON, JSON.stringify(state.monitorLog.slice(0, 80)));
-    localStorage.setItem(LS_CAPS, JSON.stringify(state.localCaptures.slice(0, 12)));
     if (state.authToken) localStorage.setItem(LS_TOKEN, state.authToken);
     else localStorage.removeItem(LS_TOKEN);
     if (state.authUser) localStorage.setItem(LS_USER, JSON.stringify(state.authUser));
     else localStorage.removeItem(LS_USER);
+    localStorage.setItem(LS_CMP, JSON.stringify(state.compare.slice(0, 4)));
+    localStorage.setItem(LS_MON, JSON.stringify(state.monitorLog.slice(0, 80)));
+    localStorage.setItem(LS_CAPS, JSON.stringify(state.localCaptures.slice(0, 12)));
   } catch {
     // ignore private mode / storage quota errors
   }
@@ -558,6 +571,23 @@ function scheduleCloudSync() {
   }, 750);
 }
 
+// The interactive bundle helper intentionally swallows errors and falls back to
+// the admin vault. A read-before-write must never cross that boundary.
+async function readMirror(url: string, token: string, key: CryptoKey): Promise<E2eeSitePayload | null> {
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("mirror_read_failed");
+  const doc = await response.json() as { ok?: boolean; item?: { cipher: string; iv: string } | null };
+  if (doc?.ok !== true) throw new Error("invalid_mirror_response");
+  if (doc.item === null) return null;
+  if (!doc.item?.cipher || !doc.item.iv) throw new Error("invalid_mirror_cipher");
+  const payload = await decryptVaultJson<E2eeSitePayload>(key, doc.item.cipher, doc.item.iv);
+  if (!payload?.domain || (payload.cookies != null && !Array.isArray(payload.cookies))) {
+    throw new Error("invalid_mirror_payload");
+  }
+  return payload;
+}
+
 /**
  * Debounced per-domain E2EE mirror sync into `vault_site_items`.
  * Always fetches existing cloud bundle first to preserve any stored session cookies.
@@ -574,7 +604,8 @@ function schedulePerDomainE2eeMirror(domain: string) {
   const timer = setTimeout(() => {
     perDomainSyncTimers.delete(dom);
     const token = state.authToken;
-    if (!token || !state.authUnlocked) return;
+    const key = activeVaultCryptoKey;
+    if (!token || !key || !state.authUnlocked || state.vaultOwner !== state.authUser?.username) return;
     const entry = state.vault.find((x) => x.domain === dom);
     if (!entry) return;
 
@@ -598,27 +629,42 @@ function schedulePerDomainE2eeMirror(domain: string) {
     const notes = (entry.note || "").trim();
 
     void (async () => {
+      const url = `${import.meta.env.VITE_API_BASE || "/api/v1"}/auth/vault/site/${encodeURIComponent(dom)}`;
+      const current = () => state.authToken === token && activeVaultCryptoKey === key &&
+        state.vault.includes(entry) && state.unifiedProfile === prof;
+      let writing = false;
       try {
-        const existing = await fetchDecryptedSiteBundle(dom, token).catch(() => null);
-        const existingCookies = Array.isArray(existing?.payload?.cookies)
-          ? existing.payload.cookies
-          : undefined;
-        await saveEncryptedSiteBundle(
-          dom,
-          {
-            domain: dom,
-            username,
-            email,
-            password,
-            apiKey,
-            keys,
-            ...(existingCookies && existingCookies.length > 0 ? { cookies: existingCookies } : {}),
-            notes,
-          },
-          token,
-        );
+        const existing = await readMirror(url, token, key);
+        if (!current()) return;
+        if (existing && existing.domain !== dom) throw new Error("mirror_domain_mismatch");
+        const encrypted = await encryptVaultJson(key, {
+          ...existing, domain: dom, username, email, password, apiKey, keys, notes,
+          updatedAt: new Date().toISOString(),
+        });
+        if (!current()) return;
+        writing = true;
+        const response = await fetch(url, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...encrypted, hasCookies: Boolean(existing?.cookies?.length), hasKey: Boolean(apiKey || keys.length),
+          }),
+        });
+        if (!response.ok || !(await response.json()).ok) throw new Error("mirror_write_failed");
+        if (!current()) return;
+        const previous = mirrorErrors.get(dom);
+        mirrorErrors.delete(dom);
+        if (previous && state.syncError === previous) {
+          const remaining = mirrorErrors.values().next().value ?? null;
+          state = { ...state, syncStatus: remaining ? "error" : "idle", syncError: remaining };
+          emit();
+        }
       } catch {
-        // silent fire-and-forget E2EE mirror
+        if (!current()) return;
+        const message = writing ? `${dom} 单站镜像写入失败，请重试` : `${dom} 单站镜像读取或解密失败，已停止覆盖，请重试`;
+        mirrorErrors.set(dom, message);
+        state = { ...state, syncStatus: "error", syncError: message };
+        emit();
       }
     })();
   }, 900);
@@ -626,18 +672,29 @@ function schedulePerDomainE2eeMirror(domain: string) {
   perDomainSyncTimers.set(dom, timer);
 }
 
-function resetAuthSessionState(clearLocal: boolean) {
+function clearSyncTimers() {
+  mirrorErrors.clear();
   if (syncTimer) {
     clearTimeout(syncTimer);
     syncTimer = null;
   }
   for (const t of perDomainSyncTimers.values()) clearTimeout(t);
   perDomainSyncTimers.clear();
+}
+
+function resetAuthSessionState(clearLocal: boolean, clearDisk = true) {
+  sessionGeneration++;
+  clearSyncTimers();
   activeVaultCryptoKey = null;
   pendingCloudCipher = null;
   clearVaultKeyFromSession();
+  try {
+    sessionStorage.removeItem(SS_KEY_OWNER);
+    sessionStorage.removeItem("rc_v2_unfiltered");
+  } catch { /* unavailable storage */ }
   state = {
     ...state,
+    vaultOwner: clearLocal ? null : state.vaultOwner ?? state.authUser?.username ?? "unknown-local",
     vault: clearLocal ? [] : state.vault,
     unifiedProfile: clearLocal ? { ...DEFAULT_UNIFIED } : state.unifiedProfile,
     monitorLog: clearLocal ? [] : state.monitorLog,
@@ -649,21 +706,95 @@ function resetAuthSessionState(clearLocal: boolean) {
     syncStatus: "idle",
     syncError: null,
     authModalOpen: false,
+    unfilteredMode: false,
+    pendingAuthAction: null,
+    keyTester: null,
+    configModalSite: null,
+    configModalOpen: false,
+    workspaceTabs: [],
+    workspaceOpen: false,
+    workspaceActive: null,
+    siteTokenMap: {},
+    realShowcase: null,
   };
-  persist();
-  if (clearLocal) {
-    try {
-      localStorage.removeItem(LS_VAULT);
-      localStorage.removeItem(LS_UNIFIED);
-      localStorage.removeItem(LS_MON);
-      localStorage.removeItem(LS_CAPS);
-      localStorage.removeItem(LS_CMP);
-      localStorage.removeItem("rc_v2_compare");
-    } catch {
-      // ignore storage errors
+  if (clearDisk) {
+    // Remove the session first, even if subsequent storage writes hit quota.
+    const remove = [LS_TOKEN, LS_USER, LS_VAULT, LS_UNIFIED];
+    if (clearLocal) remove.push(LS_VAULT_OWNER, LS_LOCAL_COPY, LS_MON, LS_CAPS, LS_CMP, "rc_v2_compare");
+    for (const key of remove) {
+      try { localStorage.removeItem(key); } catch { /* unavailable storage */ }
     }
+    if (!clearLocal) persist();
   }
   emit();
+}
+
+// A different tab signed out or switched accounts. Never re-persist stale data
+// over the new tab's storage, even on the next unrelated UI update.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || (event.key === LS_TOKEN && event.newValue !== state.authToken)) {
+      storageChangedInAnotherTab = Boolean(event.newValue);
+      resetAuthSessionState(true, false);
+    }
+  });
+}
+
+type VaultContents = { entries?: VaultEntry[]; unifiedProfile?: Partial<UnifiedRegProfile> };
+type LocalCopy = { owner: string; salt: string; cipher: string; iv: string };
+
+function localForUser(username: string, registering = false) {
+  const sameOwner = !state.vaultOwner || (!registering && state.vaultOwner === username);
+  return sameOwner ? { vault: state.vault, unifiedProfile: state.unifiedProfile } : {
+    vault: [], unifiedProfile: { ...DEFAULT_UNIFIED }, monitorLog: [], localCaptures: [],
+    keyTester: null, configModalSite: null, configModalOpen: false, realShowcase: null,
+    workspaceTabs: [], workspaceActive: null, workspaceOpen: false, siteTokenMap: {},
+  };
+}
+
+function mergedVault(username: string, cloud: VaultContents, copy?: VaultContents) {
+  const local = localForUser(username);
+  const entries = Array.isArray(cloud.entries) ? cloud.entries : [];
+  const saved = copy?.unifiedProfile;
+  const remote = cloud.unifiedProfile;
+  const profile = local.unifiedProfile;
+  return {
+    ...local,
+    vaultOwner: username,
+    vault: mergeVaultEntries(local.vault, copy?.entries ? mergeVaultEntries(copy.entries, entries) : entries),
+    unifiedProfile: {
+      email: profile.email || saved?.email || remote?.email || "",
+      username: profile.username || saved?.username || remote?.username || "",
+      masterPassword: profile.masterPassword || saved?.masterPassword || remote?.masterPassword || "",
+      perSiteDerived: saved?.perSiteDerived ?? remote?.perSiteDerived ?? profile.perSiteDerived,
+    },
+  };
+}
+
+async function readCloudVault(key: CryptoKey, blob: Pick<AuthVaultBlob, "cipher" | "iv">): Promise<VaultContents> {
+  if (!blob.cipher && !blob.iv) return {};
+  if (!blob.cipher || !blob.iv) throw new Error("云端保险箱密文不完整");
+  return decryptVaultJson<VaultContents>(key, blob.cipher, blob.iv);
+}
+
+function assertCurrentSession(generation: number) {
+  if (generation !== sessionGeneration) throw new Error("登录状态已变化，请重新操作");
+}
+
+async function activateVault(generation: number, key: CryptoKey, user: AuthUserProfile) {
+  assertCurrentSession(generation);
+  clearSyncTimers();
+  activeVaultCryptoKey = null;
+  clearVaultKeyFromSession();
+  await cacheVaultKeyInSession(key);
+  if (generation !== sessionGeneration) {
+    clearVaultKeyFromSession();
+    assertCurrentSession(generation);
+  }
+  try { sessionStorage.setItem(SS_KEY_OWNER, user.vaultSalt); } catch { /* memory only */ }
+  storageChangedInAnotherTab = false;
+  activeVaultCryptoKey = key;
+  pendingCloudCipher = null;
 }
 
 function normalizeSiteId(raw: string): string {
@@ -1430,6 +1561,7 @@ export const appStore = {
     scheduleCloudSync();
 
     if (asyncPending.length > 0) {
+      const generation = sessionGeneration;
       void Promise.all(
         asyncPending.map((item) =>
           revealSite(item.rawKey, "register")
@@ -1437,6 +1569,7 @@ export const appStore = {
             .catch(() => null),
         ),
       ).then((results) => {
+        if (generation !== sessionGeneration) return;
         const ready = results.filter((r): r is { domain: string; name: string; siteToken: string } => Boolean(r));
         if (ready.length > 0) {
           appStore.batchProvisionSites(ready);
@@ -1587,8 +1720,10 @@ export const appStore = {
   upsertVault(entry: Omit<VaultEntry, "savedAt">, opts?: { skipPerDomainMirror?: boolean }) {
     const resolved = resolveSiteTargetSync(entry.domain);
     if (resolved.needsReveal) {
+      const generation = sessionGeneration;
       void revealSite(resolved.domain, "register")
         .then((rev) => {
+          if (generation !== sessionGeneration) return;
           const realDom = rev.domain.trim().toLowerCase();
           if (!realDom || isOpaqueOrMaskedSiteId(realDom)) return;
           appStore.rememberSiteToken(resolved.domain, realDom);
@@ -1697,8 +1832,10 @@ export const appStore = {
       });
     };
     if (resolved.needsReveal) {
+      const generation = sessionGeneration;
       void revealSite(resolved.domain, "register")
         .then((rev) => {
+          if (generation !== sessionGeneration) return;
           appStore.rememberSiteToken(resolved.domain, rev.domain);
           saveForDomain(rev.domain);
         })
@@ -1888,6 +2025,7 @@ export const appStore = {
   },
 
   async registerAccount(username: string, password: string, displayName?: string, turnstileToken?: string) {
+    const generation = ++sessionGeneration;
     const cleanUser = username.trim().toLowerCase();
     const vaultSalt = generateSaltHex(16);
     const [authProof, vaultKey] = await Promise.all([
@@ -1896,15 +2034,20 @@ export const appStore = {
     ]);
     let cipher: string | null = null;
     let iv: string | null = null;
-    if (state.vault.length > 0 || state.unifiedProfile.email || state.unifiedProfile.masterPassword) {
+    assertCurrentSession(generation);
+    // A new registration is never the previous cloud identity, even if a deleted
+    // username has been recycled.
+    const local = localForUser(cleanUser, true);
+    if (local.vault.length > 0 || local.unifiedProfile.email || local.unifiedProfile.masterPassword) {
       const enc = await encryptVaultJson(vaultKey, {
         v: 2,
-        unifiedProfile: state.unifiedProfile,
-        entries: state.vault,
+        unifiedProfile: local.unifiedProfile,
+        entries: local.vault,
       });
       cipher = enc.cipher;
       iv = enc.iv;
     }
+    assertCurrentSession(generation);
     const resp = await authRegister({
       username: cleanUser,
       displayName: (displayName || cleanUser.split("@")[0] || cleanUser).trim(),
@@ -1912,14 +2055,15 @@ export const appStore = {
       vaultSalt,
       vaultCipher: cipher,
       vaultIv: iv,
-      siteCount: state.vault.length,
+      siteCount: local.vault.length,
       turnstileToken,
     });
-    activeVaultCryptoKey = vaultKey;
-    pendingCloudCipher = null;
-    await cacheVaultKeyInSession(vaultKey);
+    await activateVault(generation, vaultKey, resp.user);
+    assertCurrentSession(generation);
     state = {
       ...state,
+      ...local,
+      vaultOwner: resp.user.username,
       authToken: resp.token,
       authUser: resp.user,
       authUnlocked: true,
@@ -1934,39 +2078,22 @@ export const appStore = {
   },
 
   async loginAccount(username: string, password: string, turnstileToken?: string) {
+    const generation = ++sessionGeneration;
     const cleanUser = username.trim().toLowerCase();
     const authProof = await deriveAuthProof(cleanUser, password);
     const resp = await authLogin({ username: cleanUser, authProof, turnstileToken });
     const vaultKey = await deriveVaultKey(password, resp.user.vaultSalt);
 
-    let cloudEntries: VaultEntry[] = [];
-    let cloudUnified: Partial<UnifiedRegProfile> | null = null;
-    if (resp.vault.cipher && resp.vault.iv) {
-      const dec = await decryptVaultJson<{
-        v?: number;
-        unifiedProfile?: Partial<UnifiedRegProfile>;
-        entries?: VaultEntry[];
-      }>(vaultKey, resp.vault.cipher, resp.vault.iv);
-      if (Array.isArray(dec?.entries)) cloudEntries = dec.entries;
-      if (dec?.unifiedProfile) cloudUnified = dec.unifiedProfile;
-    }
-
-    const merged = mergeVaultEntries(state.vault, cloudEntries);
-    const mergedUnified: UnifiedRegProfile = {
-      ...DEFAULT_UNIFIED,
-      ...(cloudUnified ?? {}),
-      email: state.unifiedProfile.email || cloudUnified?.email || "",
-      username: state.unifiedProfile.username || cloudUnified?.username || "",
-      masterPassword: state.unifiedProfile.masterPassword || cloudUnified?.masterPassword || "",
-      perSiteDerived: cloudUnified?.perSiteDerived ?? state.unifiedProfile.perSiteDerived,
-    };
-    activeVaultCryptoKey = vaultKey;
-    pendingCloudCipher = null;
-    await cacheVaultKeyInSession(vaultKey);
+    const cloud = await readCloudVault(vaultKey, resp.vault);
+    const saved = readLs<LocalCopy | null>(LS_LOCAL_COPY, null);
+    const copy = saved && saved.owner === resp.user.username && saved.salt === resp.user.vaultSalt
+      ? await readCloudVault(vaultKey, saved) : undefined;
+    await activateVault(generation, vaultKey, resp.user);
+    assertCurrentSession(generation);
+    const merged = mergedVault(resp.user.username, cloud, copy);
     state = {
       ...state,
-      vault: merged,
-      unifiedProfile: mergedUnified,
+      ...merged,
       authToken: resp.token,
       authUser: resp.user,
       authUnlocked: true,
@@ -1977,43 +2104,24 @@ export const appStore = {
     emit();
 
     // If local browser had additional stations not yet in cloud, push merged ciphertext back
-    if (merged.length > cloudEntries.length) {
+    if (merged.vault.length > (cloud.entries?.length ?? 0) || copy) {
       await appStore.syncCloudVaultNow();
+      assertCurrentSession(generation);
     }
     appStore.resumePendingAuthAction();
     return resp.user;
   },
 
   async unlockVaultSession(password: string) {
-    if (!state.authUser) throw new Error("未登录账号");
-    const vaultKey = await deriveVaultKey(password, state.authUser.vaultSalt);
-    if (pendingCloudCipher) {
-      const dec = await decryptVaultJson<{
-        v?: number;
-        unifiedProfile?: Partial<UnifiedRegProfile>;
-        entries?: VaultEntry[];
-      }>(vaultKey, pendingCloudCipher.cipher, pendingCloudCipher.iv);
-      const cloudEntries = Array.isArray(dec?.entries) ? dec.entries : [];
-      const merged = mergeVaultEntries(state.vault, cloudEntries);
-      const cu = dec?.unifiedProfile;
-      state = {
-        ...state,
-        vault: merged,
-        unifiedProfile: cu
-          ? {
-              ...state.unifiedProfile,
-              email: state.unifiedProfile.email || cu.email || "",
-              username: state.unifiedProfile.username || cu.username || "",
-              masterPassword: state.unifiedProfile.masterPassword || cu.masterPassword || "",
-              perSiteDerived: cu.perSiteDerived ?? state.unifiedProfile.perSiteDerived,
-            }
-          : state.unifiedProfile,
-      };
-    }
-    activeVaultCryptoKey = vaultKey;
-    pendingCloudCipher = null;
-    await cacheVaultKeyInSession(vaultKey);
-    state = { ...state, authUnlocked: true, syncStatus: "synced", syncError: null };
+    const user = state.authUser;
+    if (!user || !state.authToken) throw new Error("未登录账号");
+    const generation = ++sessionGeneration;
+    const blob = pendingCloudCipher ?? (await authMe(state.authToken)).vault;
+    const vaultKey = await deriveVaultKey(password, user.vaultSalt);
+    const cloud = await readCloudVault(vaultKey, blob);
+    await activateVault(generation, vaultKey, user);
+    assertCurrentSession(generation);
+    state = { ...state, ...mergedVault(user.username, cloud), authUnlocked: true, syncStatus: "synced", syncError: null };
     persist();
     emit();
     appStore.resumePendingAuthAction();
@@ -2021,77 +2129,39 @@ export const appStore = {
 
   async restoreAuthSession() {
     if (!state.authToken) return;
+    const generation = ++sessionGeneration;
     try {
       const resp = await authMe(state.authToken);
-      const cachedKey = await loadVaultKeyFromSession();
+      if (generation !== sessionGeneration) return;
+      let cachedKey = await loadVaultKeyFromSession();
+      if (generation !== sessionGeneration) return;
+      if (cachedKey && sessionStorage.getItem(SS_KEY_OWNER) !== resp.user.vaultSalt) cachedKey = null;
+      let cloud: VaultContents = {};
       if (cachedKey) {
-        activeVaultCryptoKey = cachedKey;
-        let merged = state.vault;
-        if (resp.vault.cipher && resp.vault.iv) {
-          try {
-            const dec = await decryptVaultJson<{
-              v?: number;
-              unifiedProfile?: Partial<UnifiedRegProfile>;
-              entries?: VaultEntry[];
-            }>(cachedKey, resp.vault.cipher, resp.vault.iv);
-            if (Array.isArray(dec?.entries)) {
-              merged = mergeVaultEntries(state.vault, dec.entries);
-            }
-            if (dec?.unifiedProfile) {
-              const cu = dec.unifiedProfile;
-              state = {
-                ...state,
-                unifiedProfile: {
-                  ...state.unifiedProfile,
-                  email: state.unifiedProfile.email || cu.email || "",
-                  username: state.unifiedProfile.username || cu.username || "",
-                  masterPassword: state.unifiedProfile.masterPassword || cu.masterPassword || "",
-                  perSiteDerived: cu.perSiteDerived ?? state.unifiedProfile.perSiteDerived,
-                },
-              };
-            }
-          } catch {
-            // key mismatch -> ask to unlock
-            activeVaultCryptoKey = null;
-            clearVaultKeyFromSession();
-          }
+        try {
+          cloud = await readCloudVault(cachedKey, resp.vault);
+        } catch {
+          cachedKey = null;
         }
-        state = {
-          ...state,
-          vault: merged,
-          authUser: resp.user,
-          authUnlocked: Boolean(activeVaultCryptoKey),
-          syncStatus: activeVaultCryptoKey ? "synced" : "locked",
-          syncError: null,
-        };
-      } else {
-        if (resp.vault.cipher && resp.vault.iv) {
-          pendingCloudCipher = { cipher: resp.vault.cipher, iv: resp.vault.iv };
-        }
-        state = {
-          ...state,
-          authUser: resp.user,
-          authUnlocked: false,
-          syncStatus: "locked",
-          syncError: null,
-        };
       }
-      persist();
-      emit();
-    } catch {
-      // Expired or invalid session token -> cleanly revert to local mode without losing local data
-      clearVaultKeyFromSession();
-      activeVaultCryptoKey = null;
+      if (generation !== sessionGeneration) return;
+      if (!cachedKey) clearVaultKeyFromSession();
+      activeVaultCryptoKey = cachedKey;
+      pendingCloudCipher = !cachedKey && resp.vault.cipher && resp.vault.iv
+        ? { cipher: resp.vault.cipher, iv: resp.vault.iv } : null;
       state = {
         ...state,
-        authToken: null,
-        authUser: null,
-        authUnlocked: false,
-        syncStatus: "idle",
+        ...mergedVault(resp.user.username, cloud),
+        authUser: resp.user,
+        authUnlocked: Boolean(cachedKey),
+        syncStatus: cachedKey ? "synced" : "locked",
         syncError: null,
       };
       persist();
       emit();
+    } catch {
+      // Expired or invalid session token -> cleanly revert to local mode without losing local data
+      if (generation === sessionGeneration) resetAuthSessionState(false);
     }
   },
 
@@ -2099,22 +2169,29 @@ export const appStore = {
     const token = state.authToken;
     const user = state.authUser;
     const key = activeVaultCryptoKey;
-    if (!token || !user || !key) return;
-    state = { ...state, syncStatus: "syncing", syncError: null };
+    if (!token || !user || !key || !state.authUnlocked || state.vaultOwner !== user.username) return;
+    const entries = state.vault;
+    state = { ...state, syncStatus: "syncing", syncError: mirrorErrors.values().next().value ?? null };
     emit();
     try {
       const enc = await encryptVaultJson(key, {
         v: 2,
         unifiedProfile: state.unifiedProfile,
-        entries: state.vault,
+        entries,
       });
+      if (token !== state.authToken || key !== activeVaultCryptoKey) return;
       const res = await authSyncVault(token, {
         vaultCipher: enc.cipher,
         vaultIv: enc.iv,
-        siteCount: state.vault.length,
+        siteCount: entries.length,
         displayName: user.displayName,
       });
-      if (!state.authUser) return;
+      if (!state.authUser || token !== state.authToken || key !== activeVaultCryptoKey) return;
+      const saved = readLs<LocalCopy | null>(LS_LOCAL_COPY, null);
+      if (saved?.owner === user.username && saved.salt === user.vaultSalt) {
+        try { localStorage.removeItem(LS_LOCAL_COPY); } catch { /* unavailable storage */ }
+      }
+      const mirrorError = mirrorErrors.values().next().value ?? null;
       state = {
         ...state,
         authUser: {
@@ -2123,12 +2200,13 @@ export const appStore = {
           siteCount: res.siteCount,
           updatedAt: res.updatedAt,
         },
-        syncStatus: "synced",
-        syncError: null,
+        syncStatus: mirrorError ? "error" : "synced",
+        syncError: mirrorError,
       };
       persist();
       emit();
     } catch (e: unknown) {
+      if (token !== state.authToken || key !== activeVaultCryptoKey) return;
       state = {
         ...state,
         syncStatus: "error",
@@ -2160,7 +2238,7 @@ export const appStore = {
     }
     pendingCloudCipher = null;
     const res = await authClearVault(token);
-    if (!state.authUser) return;
+    if (!state.authUser || token !== state.authToken) return;
     state = {
       ...state,
       authUser: {
@@ -2190,25 +2268,29 @@ export const appStore = {
     }
     const proof = await deriveAuthProof(user.username, password);
     await authDeleteAccount(token, proof);
-    resetAuthSessionState(clearLocal);
+    if (token === state.authToken) resetAuthSessionState(clearLocal);
   },
 
-  async logoutAccount(clearLocal = false) {
+  async logoutAccount(clearLocal = true) {
     const tok = state.authToken;
-    if (tok) {
+    const user = state.authUser;
+    const key = activeVaultCryptoKey;
+    const copy = !clearLocal && key && user && user.username === state.vaultOwner
+      ? encryptVaultJson(key, { v: 2, entries: state.vault, unifiedProfile: state.unifiedProfile }) : null;
+    resetAuthSessionState(clearLocal);
+    const generation = sessionGeneration;
+    const logout = tok ? authLogout(tok).catch(() => undefined) : undefined;
+    if (copy && user) {
       try {
-        await authLogout(tok);
+        const encrypted = await copy;
+        if (generation === sessionGeneration) {
+          localStorage.setItem(LS_LOCAL_COPY, JSON.stringify({ owner: user.username, salt: user.vaultSalt, ...encrypted }));
+        }
       } catch {
-        // ignore network errors on logout
+        throw new Error("已退出登录，但本机加密副本保存失败，凭据仅保留在当前页面");
       }
     }
-    try {
-      sessionStorage.removeItem("rc_v2_unfiltered");
-    } catch {
-      // ignore
-    }
-    state = { ...state, unfilteredMode: false };
-    resetAuthSessionState(clearLocal);
+    await logout;
   },
 
   setUnfilteredMode(enabled: boolean) {

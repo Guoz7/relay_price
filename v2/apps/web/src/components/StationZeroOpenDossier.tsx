@@ -44,6 +44,7 @@ function deriveMissingEnrichFields(
 const PAY_METHOD_ZH: Record<string, string> = {
   alipay: "支付宝",
   wechat: "微信",
+  wechat_pay: "微信",
   wxpay: "微信",
   stripe: "Stripe",
   usdt: "USDT",
@@ -52,8 +53,28 @@ const PAY_METHOD_ZH: Record<string, string> = {
   card_shop: "发卡网",
   exchange_code: "兑换码",
   cdk: "兑换码",
+  redeem: "兑换码",
   paypal: "PayPal",
   apple_pay: "Apple Pay",
+  bank_transfer: "银行转账",
+  credit_card: "银行卡",
+  card: "银行卡",
+  online: "在线充值",
+  topup: "在线充值",
+};
+
+const PAY_METHOD_PRIORITY: Record<string, number> = {
+  支付宝: 1,
+  微信: 2,
+  Stripe: 3,
+  USDT: 4,
+  PayPal: 5,
+  发卡网: 6,
+  兑换码: 7,
+  易支付: 8,
+  银行卡: 9,
+  银行转账: 10,
+  在线充值: 20,
 };
 
 export function formatPayMethods(methods?: readonly string[] | null, max = 3): string {
@@ -69,6 +90,7 @@ export function formatPayMethods(methods?: readonly string[] | null, max = 3): s
     }
   }
   if (labels.length === 0) return "";
+  labels.sort((a, b) => (PAY_METHOD_PRIORITY[a] ?? 15) - (PAY_METHOD_PRIORITY[b] ?? 15));
   return labels.slice(0, max).join("/") + (labels.length > max ? `+${labels.length - max}` : "");
 }
 

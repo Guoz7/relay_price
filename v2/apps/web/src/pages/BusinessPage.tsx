@@ -355,7 +355,7 @@ export function BusinessPage() {
                 访问 {TRIAL_DOMAIN} <ArrowUpRight className="h-3.5 w-3.5" />
               </a>
               <Link
-                href={`/site/${TRIAL_DOMAIN}`}
+                href={`/s/${TRIAL_DOMAIN}`}
                 className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 sm:min-h-0 sm:flex-none sm:px-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 公开报价档案
@@ -431,7 +431,7 @@ export function BusinessPage() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
                               <Link
-                                href={`/site/${encodeURIComponent(targetKey)}`}
+                                href={`/s/${encodeURIComponent(targetKey)}`}
                                 className="block truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
                               >
                                 {row.name || row.domain}
@@ -503,7 +503,7 @@ export function BusinessPage() {
                             >
                               <td className="px-4 py-2">
                                 <Link
-                                  href={`/site/${encodeURIComponent(targetKey)}`}
+                                  href={`/s/${encodeURIComponent(targetKey)}`}
                                   className="font-semibold text-slate-900 hover:text-blue-600 hover:underline dark:text-white dark:hover:text-blue-400"
                                 >
                                   {row.name || row.domain}

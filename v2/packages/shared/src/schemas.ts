@@ -34,6 +34,38 @@ export const ModelGroupOfferSchema = z.object({
   desc: z.string().nullable(),
 });
 
+export const StationStatusPageMetaSchema = z.object({
+  uptime24h: z.number().nullable(),
+  status: z.string().nullable(),
+  engine: z.string().nullable(),
+  checkedAt: z.string().nullable(),
+});
+
+export const StationInfraSummarySchema = z.object({
+  country: z.string().nullable(),
+  cdn: z.string().nullable(),
+  tlsValid: z.boolean().nullable(),
+  tlsDays: z.number().nullable(),
+  h3: z.boolean().nullable(),
+});
+
+export const MarketPublicTelemetrySchema = z.object({
+  observedAt: z.string().nullable().optional(),
+  perf24hReqs: z.number().nullable().optional(),
+  perf24hSr: z.number().nullable().optional(),
+  weekTokens: z.number().nullable().optional(),
+  modelPerf24h: z
+    .object({
+      model: z.string(),
+      sr: z.number(),
+      reqs: z.number().optional(),
+      latMs: z.number().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+export type MarketPublicTelemetry = z.infer<typeof MarketPublicTelemetrySchema>;
+
 export const StationDossierSchema = z.object({
   systemLabel: z.string().nullable(),
   registrationEnabled: z.boolean().nullable(),
@@ -53,6 +85,8 @@ export const StationDossierSchema = z.object({
   supportSummary: z.string().nullable(),
   contactBadges: z.array(z.string()),
   statusPageUrl: z.string().nullable(),
+  statusPageMeta: StationStatusPageMetaSchema.nullable().optional(),
+  infra: StationInfraSummarySchema.nullable().optional(),
   noticeExcerpt: z.string().nullable(),
   lastAnnouncementAt: z.string().nullable(),
   channelTags: z.array(ChannelTagIdSchema),
@@ -229,7 +263,9 @@ export const MarketRowSchema = z.object({
   lowPriceWatch: z.boolean().optional(),
   uptime30d: z.number().nullable(),
   medianMs: z.number().nullable(),
+  p90Ms: z.number().nullable().optional(),
   hbStrip: z.string(),
+  publicTelemetry: MarketPublicTelemetrySchema.nullable().optional(),
   trafficRank: z.number().nullable(),
   domainAgeDays: z.number().nullable(),
   modelCount: z.number(),

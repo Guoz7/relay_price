@@ -15,6 +15,7 @@ import {
 import { appStore, useAppStore } from "../lib/store";
 import { ChannelTagBadges } from "../components/ChannelTagBadges";
 import { formatPayMethods } from "../components/StationZeroOpenDossier";
+import { usePageSeo } from "../lib/usePageSeo";
 
 type CompareStationExt = CompareResponse["stations"][number] & {
   verif_ttft_ms?: number | null;
@@ -109,6 +110,12 @@ function getSupportGradeMeta(grade?: "FULL" | "BASIC" | "DOCS_ONLY" | "NONE" | n
 }
 
 export function ComparePage() {
+  usePageSeo({
+    title: "AI API 中转站横向对比 PK · 公开单价、延迟与验证证据 | RelayPrice",
+    description:
+      "在 AI API 中转站之间横向对比：并排查看公开按量单价、实测延迟、7-Gate 验真、渠道来源、起充与支付方式、客服公告与风险预警，用同一口径选出更稳定的中转站。",
+    canonicalPath: "/compare",
+  });
   const { compare, siteTokenMap } = useAppStore();
   const [, setLocation] = useLocation();
   const wouterSearch = useSearch();
@@ -232,7 +239,7 @@ export function ComparePage() {
           还没有加入对比的站点
         </h1>
         <p className="mx-auto mt-1 max-w-md text-[12px] leading-relaxed text-slate-500">
-          在选站列表点任意 2–4 家站点的「+对比」，即可在此并排 PK 稳定性、速度与主力模型月费。
+          在选站列表点任意 2–4 家站点的「+对比」，即可在此并排 PK 稳定性、速度与公开单价。
         </p>
         <Link
           href="/"
@@ -308,11 +315,11 @@ export function ComparePage() {
     <div className="min-w-0 space-y-2 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            站点并排对比 PK
+          <h1 className="text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
+            AI API 中转站并排对比 PK
           </h1>
           <span className="text-[11.5px] leading-tight text-slate-500 dark:text-slate-400">
-            免开站横向对比渠道来源、7-Gate 核验、起充支付、客服公告、实测速度与主力模型月费（绿标更优）
+            免开站横向对比渠道来源、7-Gate 核验、起充支付、客服公告、实测速度与公开报价证据（绿标更优）
           </span>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -640,7 +647,7 @@ export function ComparePage() {
             {data.models.length > 0 && (
               <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
                 <div className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2 text-xs font-bold text-slate-700 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-200">
-                  主力模型月费 PK
+                  主力模型参考花费 PK
                 </div>
                 <div className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
                   {data.models.map((m) => {

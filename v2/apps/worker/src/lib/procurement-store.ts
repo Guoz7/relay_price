@@ -294,7 +294,7 @@ function computeCapacityScore(
   return { capacityScore: null, capacityLabel: null };
 }
 
-function resolvePublicTelemetryForModel(
+export function resolvePublicTelemetryForModel(
   raw: RawPublicTelemetryEntry | undefined,
   modelSlug: string,
 ): PublicStationTelemetry | null {

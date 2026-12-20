@@ -19,6 +19,8 @@ import {
   type RateFlag,
   type SevenGatePassport,
   type StationDossier,
+  type StationInfraSummary,
+  type StationStatusPageMeta,
   type SupportGrade,
   type TrialBadge,
   type TrialGrade,
@@ -110,6 +112,10 @@ export interface EvidenceStationRecord {
   correctedTopupCny?: number | null;
   /** Verbatim notice / top-up page evidence for the rate (optional tuple index 22, backward compatible). */
   rateEvidence?: string | null;
+  /** Independent status page live telemetry (optional tuple index 23, backward compatible). */
+  statusPageMeta?: StationStatusPageMeta | null;
+  /** Public infrastructure summary (optional tuple index 24, backward compatible). */
+  infra?: StationInfraSummary | null;
   hasSchema2: boolean;
   // Schema 3 zero-open dossier extensions (indices 15..21)
   channelMask?: number;
@@ -699,6 +705,32 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
   const groupSummary = decodeModelGroupOffers(val[21]);
   // Optional trailing index 22 (rateEvidence). Legacy 22-length tuples simply do not have it.
   const rateEvidence = val.length > 22 ? cleanString(val[22]) : null;
+  // Optional trailing index 23 (statusPageMeta: [uptime24h, status, engine, checkedAt])
+  let statusPageMeta: StationStatusPageMeta | null = null;
+  if (val.length > 23 && Array.isArray(val[23])) {
+    const spArr = val[23] as unknown[];
+    const spUp = sanitizeNonNegNumber(spArr[0]);
+    const uptime24h = spUp != null && spUp <= 100 ? spUp : null;
+    const status = cleanString(spArr[1]);
+    const engine = cleanString(spArr[2]);
+    const checkedAt = cleanString(spArr[3]);
+    if (uptime24h != null || status || engine) {
+      statusPageMeta = { uptime24h, status, engine, checkedAt };
+    }
+  }
+  // Optional trailing index 24 (infra: [country, cdn, tlsValid(1/0), tlsDays, h3(1/0)])
+  let infra: StationInfraSummary | null = null;
+  if (val.length > 24 && Array.isArray(val[24])) {
+    const infArr = val[24] as unknown[];
+    const country = cleanString(infArr[0]);
+    const cdn = cleanString(infArr[1]);
+    const tlsValid = infArr[2] === 1 || infArr[2] === true ? true : infArr[2] === 0 || infArr[2] === false ? false : null;
+    const tlsDays = typeof infArr[3] === "number" && Number.isFinite(infArr[3]) ? Math.round(infArr[3]) : null;
+    const h3 = infArr[4] === 1 || infArr[4] === true ? true : infArr[4] === 0 || infArr[4] === false ? false : null;
+    if (country || cdn || tlsValid != null || h3 != null) {
+      infra = { country, cdn, tlsValid, tlsDays, h3 };
+    }
+  }
 
   return {
     minTopupCny,
@@ -720,6 +752,8 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     enrichedAt,
     correctedTopupCny,
     rateEvidence,
+    statusPageMeta,
+    infra,
     hasSchema2,
     channelMask,
     featureFlags,
@@ -767,6 +801,8 @@ export function buildStationDossier(ev: EvidenceStationRecord | null | undefined
     supportSummary: ev.supportSummary ?? null,
     contactBadges: Array.isArray(ev.contactBadges) ? [...ev.contactBadges] : [],
     statusPageUrl: ev.statusPageUrl ?? null,
+    statusPageMeta: ev.statusPageMeta ?? null,
+    infra: ev.infra ?? null,
     noticeExcerpt: ev.noticeExcerpt ?? null,
     lastAnnouncementAt: ev.lastAnnouncementAt ?? null,
     channelTags: decodeChannelMask(ev.channelMask ?? 0),

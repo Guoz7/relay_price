@@ -8,6 +8,7 @@ import {
   type SevenGatePassport,
 } from "@relay/shared";
 import type { RowTruth } from "../lib/api";
+import { OfficialPriceScaleBar } from "./MarketDataVisuals";
 
 /**
  * True when the station's topup rate is unverified (L-D) or conflicting, so a CNY unit price would be a guess.
@@ -182,21 +183,26 @@ export function PriceDisplay({
     const outRange = fmtRange(truth?.cnyOutRange);
     if (variant === "output") {
       main = (
-        <span className="font-semibold text-slate-500 dark:text-slate-400">
-          {isFiniteNum(rawOut) ? `原站 ${fmtUsd(rawOut)}/M` : "见明细"}
+        <span className="font-semibold text-slate-600 dark:text-slate-300">
+          {isFiniteNum(rawOut) ? `${fmtUsd(rawOut)}/M` : "见明细"}
         </span>
       );
       sub = <span>{outRange ? `${outRange} 待核` : "汇率未核实"}</span>;
     } else {
       main = (
-        <span className="font-semibold text-slate-500 dark:text-slate-400">
-          {isFiniteNum(rawIn) ? `原站 ${fmtUsd(rawIn)}/M` : isPerCall ? "按次 · 汇率未核实" : "汇率未核实"}
+        <span className="font-semibold text-slate-700 dark:text-slate-200">
+          {inRange ? inRange : isFiniteNum(rawIn) ? `原站 ${fmtUsd(rawIn)}/M` : isPerCall ? "按次 · 待核" : "汇率待核"}
         </span>
       );
-      sub = inRange ? (
-        <span>{inRange} 汇率未核</span>
-      ) : (
-        <span>{guardReason || "充值汇率未核实，不折算人民币"}</span>
+      sub = (
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <OfficialPriceScaleBar fold={null} rateGuarded compact />
+          {isFiniteNum(rawIn) && inRange && (
+            <span className="truncate font-mono text-[10px] text-slate-400">
+              {fmtUsd(rawIn)}
+            </span>
+          )}
+        </span>
       );
     }
     tip = [
@@ -209,10 +215,10 @@ export function PriceDisplay({
   } else if (isFree) {
     if (variant === "output") {
       main = <span className="font-semibold text-emerald-700 dark:text-emerald-400">¥0</span>;
-      sub = <span>建议非生产使用</span>;
+      sub = <span>非生产体验</span>;
     } else {
-      main = <span className="font-semibold text-emerald-700 dark:text-emerald-400">免费</span>;
-      sub = <span>{isPerCall ? "0 元按次调用" : "0 元体验通道"}</span>;
+      main = <span className="text-[14.5px] font-bold text-emerald-700 dark:text-emerald-400">¥0 免费</span>;
+      sub = <OfficialPriceScaleBar fold={0} isFree compact />;
     }
   } else if (isPerCall) {
     const callsForTen = callCny != null && callCny > 0 ? Math.floor(10 / callCny) : null;
@@ -229,7 +235,7 @@ export function PriceDisplay({
       sub = (
         <span className="inline-flex items-center gap-1 truncate">
           <span className="truncate">
-            {callsForTen != null && callsForTen > 0 ? `¥10约${callsForTen.toLocaleString()}次` : "按次扣费"}
+            {callsForTen != null && callsForTen > 0 ? `¥10≈${callsForTen.toLocaleString()}次` : "按次扣费"}
           </span>
           {rateSourceHint}
         </span>
@@ -239,42 +245,21 @@ export function PriceDisplay({
   } else {
     const fold = truth?.officialDiscountFold;
     const showFold = isFiniteNum(fold) && fold > 0 && fold < 10;
-    const foldTone = !showFold
-      ? null
-      : fold <= 3.0
-        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
-        : fold <= 6.5
-          ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900"
-          : "bg-slate-100 text-slate-700 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700";
-    const foldBadge = showFold && foldTone ? (
-      <span
-        className={`inline-flex shrink-0 items-center rounded px-1.5 py-[1px] text-[10.5px] font-semibold leading-tight ${foldTone}`}
-        title={`按同等用量估算，约为官网 API 价格的 ${Math.round(fold * 10)}%`}
-      >
-        官网{fmtFold(fold)}折
-      </span>
-    ) : isFiniteNum(fold) && fold >= 10 ? (
-      <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-        ≥官网价
-      </span>
-    ) : null;
-
-    const cacheTxt = isFiniteNum(cacheCny) ? `缓 ${fmtCompactCny(cacheCny)}` : "缓未公开";
+    const cacheTxt = isFiniteNum(cacheCny) ? `缓${fmtCompactCny(cacheCny)}` : null;
     const inVal = fmtCompactCny(inputCny);
     const outVal = fmtCompactCny(outputCny);
 
     if (variant === "input") {
       main = (
-        <span className="inline-flex items-baseline gap-0.5 text-[15.5px] font-bold tracking-tight text-slate-900 dark:text-white">
+        <span className="inline-flex items-baseline gap-0.5 text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
           <span>{inVal}</span>
           <span className="text-[10.5px] font-normal text-slate-400">/M</span>
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1 truncate">
-          {foldBadge}
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
           {rateSourceHint}
-          {!foldBadge && !rateSourceHint && <span className="truncate">输入单价</span>}
         </span>
       );
     } else if (variant === "output") {
@@ -303,35 +288,34 @@ export function PriceDisplay({
       main = (
         <span className="text-[14.5px] font-bold tracking-tight">
           {fmtCompactCny(cacheCny)}
-          <span className="ml-0.5 text-[11px] font-normal text-slate-400">缓/M</span>
+          <span className="ml-0.5 text-[10.5px] font-normal text-slate-400">缓/M</span>
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1 truncate">
-          {foldBadge}
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
           {rateSourceHint}
-          <span className="truncate">
-            入 {inVal} · 出 {outVal}
-          </span>
         </span>
       );
     } else {
       main = (
-        <span className="inline-flex items-baseline gap-0.5 text-[14px] font-bold tracking-tight">
+        <span className="inline-flex items-baseline gap-0.5 text-[14.5px] font-bold tracking-tight">
           <span className={sortField === "output" ? "font-semibold text-slate-700 dark:text-slate-300" : undefined}>{inVal}</span>
-          <span className="text-[10.5px] font-normal text-slate-400">入</span>
+          <span className="text-[10px] font-normal text-slate-400">入</span>
           <span className="mx-0.5 text-[11px] font-normal text-slate-300 dark:text-slate-600">/</span>
           <span className={sortField === "output" ? "text-[14.5px] font-bold text-slate-950 dark:text-white" : "font-semibold text-slate-800 dark:text-slate-200"}>
             {outVal}
           </span>
-          <span className="text-[10.5px] font-normal text-slate-400">出</span>
+          <span className="text-[10px] font-normal text-slate-400">出</span>
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1 truncate">
-          {foldBadge}
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
           {rateSourceHint}
-          <span className="truncate">{cacheTxt}</span>
+          {cacheTxt && !isExpiredRate && (
+            <span className="truncate text-[10px] text-slate-400 dark:text-slate-500">{cacheTxt}</span>
+          )}
         </span>
       );
     }

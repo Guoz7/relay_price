@@ -54,6 +54,7 @@ import { PartnerTierBadge } from "../components/PartnerTierBadge";
 import { PriceShieldBanner } from "../components/PriceShieldBanner";
 import { ReviewDrawer } from "../components/ReviewDrawer";
 import { SelectionSubNav } from "../components/SelectionSubNav";
+import { usePageSeo } from "../lib/usePageSeo";
 import { getUnifiedRating } from "../components/StationIdentity";
 import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
@@ -636,6 +637,12 @@ function LeaderboardPaginationLimitCard({ onResetPage }: { onResetPage: () => vo
 }
 
 export function LeaderboardPage() {
+  usePageSeo({
+    title: "AI API 中转站稳定性与可达率排行榜 · 30 天实测 | RelayPrice",
+    description:
+      "结合近 30 天只读探活在线率、可达率与首字延迟（TTFT）等公开信号，对 Claude、GPT、DeepSeek 等 AI API 中转站横向排序，并区分已验证、未实测与过期样本；评分不接受付费改分。",
+    canonicalPath: "/stations",
+  });
   const { compare, workspaceTabs, authToken, siteTokenMap, unfilteredMode } = useAppStore();
   const [, setLocation] = useLocation();
   const searchStr = useSearch();
@@ -913,8 +920,8 @@ export function LeaderboardPage() {
       {/* Ultra-Compact Top Command Bar (100% aligned with MarketPage `/`) */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            全库站点横评
+          <h1 className="text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
+            AI API 中转站稳定性与可达率排行榜
           </h1>
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
             <span>
@@ -1513,9 +1520,7 @@ export function LeaderboardPage() {
                 const tierAccentCls = partnerTierAccentCellClass(rowPartnerTier);
                 const siteId = row.siteToken || row.domain;
                 const displayDomain = row.domainMasked || row.domain;
-                const detailHref = row.siteToken
-                  ? `/s/${encodeURIComponent(row.siteToken)}`
-                  : `/site/${encodeURIComponent(row.domain)}`;
+                const detailHref = `/s/${encodeURIComponent(row.siteToken || row.domain)}`;
                 const masked = isMaskedDomain(displayDomain);
                 const mappedDom = siteTokenMap[siteId];
                 const isCmp =
@@ -1996,9 +2001,7 @@ export function LeaderboardPage() {
                 const tierAccentCls = partnerTierAccentCellClass(rowPartnerTier);
                 const siteId = row.siteToken || row.domain;
                 const displayDomain = row.domainMasked || row.domain;
-                const detailHref = row.siteToken
-                  ? `/s/${encodeURIComponent(row.siteToken)}`
-                  : `/site/${encodeURIComponent(row.domain)}`;
+                const detailHref = `/s/${encodeURIComponent(row.siteToken || row.domain)}`;
                 const masked = isMaskedDomain(displayDomain);
                 const mappedDom = siteTokenMap[siteId];
                 const isCmp =
@@ -2464,9 +2467,7 @@ export function LeaderboardPage() {
               </button>
               <Link
                 href={
-                  inspectRow.siteToken
-                    ? `/s/${encodeURIComponent(inspectRow.siteToken)}`
-                    : `/site/${encodeURIComponent(inspectRow.domain)}`
+                  `/s/${encodeURIComponent(inspectRow.siteToken || inspectRow.domain)}`
                 }
                 onClick={() => setInspectRow(null)}
                 className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 sm:min-h-0 sm:flex-none"

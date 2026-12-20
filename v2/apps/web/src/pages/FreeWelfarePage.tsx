@@ -54,6 +54,7 @@ import {
 } from "../components/FreePoolWorkbench";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
 import { StabilityMeter } from "../components/StabilityMeter";
+import { usePageSeo } from "../lib/usePageSeo";
 
 type FreeSortKey = "recommend" | "speed" | "scale";
 type FreePageTab = "directory" | "invoke";
@@ -213,9 +214,7 @@ function resolveCleanDomainSync(
 }
 
 function getDetailHref(row: LeaderboardRow): string {
-  return row.siteToken
-    ? `/s/${encodeURIComponent(row.siteToken)}`
-    : `/site/${encodeURIComponent(row.domain)}`;
+  return `/s/${encodeURIComponent(row.siteToken || row.domain)}`;
 }
 
 interface ModelChipItem {
@@ -368,6 +367,12 @@ function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
 }
 
 export function FreeWelfarePage() {
+  usePageSeo({
+    title: "免费 AI API 中转站与福利公益池实测 · 每日更新 | RelayPrice",
+    description:
+      "实时汇总免费 AI API 中转站与福利公益池：0 元模型、注册体验金、每日签到与 OAuth 可用渠道，标注每站免费额度与使用限制；0 元不等于无限量，请按公开规则小额核对后再用于生产。",
+    canonicalPath: "/free",
+  });
   const { vault, unifiedProfile, siteTokenMap, authToken, authUnlocked } = useAppStore();
   const searchStr = useSearch();
   const [, setLocation] = useLocation();
@@ -1033,8 +1038,8 @@ export function FreeWelfarePage() {
       {/* Row 1: Ultra-Compact 48px Command Bar */}
       <header className="flex min-h-[44px] flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-[22px]">
-            公益免费 AI 专区
+          <h1 className="text-[20px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-[22px]">
+            免费 AI API 中转与公益免费专区
           </h1>
           <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-x-1.5 overflow-x-auto text-[11.5px] text-slate-500 tnum sm:flex-wrap sm:overflow-visible dark:text-slate-400">
             <span className="shrink-0 whitespace-nowrap font-medium text-slate-700 dark:text-slate-200">
