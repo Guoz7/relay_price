@@ -161023,7 +161023,7 @@
    "system": "new-api"
   },
   "open.codexcn.org": {
-   "collected_at": "2026-12-13T14:49:55+00:00",
+   "collected_at": "2026-12-20T15:50:28+00:00",
    "domain": "open.codexcn.org",
    "families": [
     "openai"
@@ -161045,8 +161045,6 @@
    "model_count": 15,
    "models": [
     "codex-auto-review",
-    "gpt-4o-audio-preview",
-    "gpt-4o-realtime-preview",
     "gpt-5.4",
     "gpt-5.4-mini",
     "gpt-5.5",
@@ -161058,9 +161056,11 @@
     "gpt-6.1-sol",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
-    "gpt-6.3-astra"
+    "gpt-6.3-astra",
+    "gpt-4o-audio-preview",
+    "gpt-4o-realtime-preview"
    ],
-   "source": "authenticated_recovery",
+   "source": "authenticated_v1_models",
    "system": "new-api"
   },
   "openai66.top": {
@@ -214002,7 +214002,7 @@
    }
   },
   "yunshuapi.online": {
-   "collected_at": "2026-12-13T14:54:54+00:00",
+   "collected_at": "2026-12-20T15:50:28+00:00",
    "domain": "yunshuapi.online",
    "families": [
     "openai"
@@ -214039,7 +214039,7 @@
     "gpt-6.2-sol",
     "gpt-6.3-astra"
    ],
-   "source": "authenticated_recovery",
+   "source": "authenticated_pricing",
    "system": "new-api"
   },
   "yunshuapi.org": {
@@ -218515,5 +218515,5 @@
    }
   }
  },
- "updated_at": "2026-12-20T14:24:39+00:00"
+ "updated_at": "2026-12-20T15:51:06+00:00"
 }
