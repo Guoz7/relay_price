@@ -1,42 +1,42 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-18T22:31:54Z",
+  "generated_at": "2026-12-19T21:47:08Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
     "t01_size": 1000,
-    "full_corpus_size": 23421
+    "full_corpus_size": 37203
   },
   "slos": {
     "gate1_iframe_coverage_t01": {
-      "value": 100.0,
+      "value": 99.6,
       "unit": "%",
       "target": ">= 90%",
       "status": "pass",
-      "numerator": 1000,
+      "numerator": 996,
       "denominator": 1000,
       "t0_pct": 100.0,
       "t0_hit": 150
     },
     "gate3_rate_verified_coverage_t01": {
-      "value": 27.2,
+      "value": 17.9,
       "unit": "%",
       "target": ">= 60%",
       "status": "warn",
-      "numerator": 272,
+      "numerator": 179,
       "denominator": 1000,
-      "t0_pct": 25.33,
-      "t0_hit": 38
+      "t0_pct": 16.67,
+      "t0_hit": 25
     },
     "gate6_topup_known_coverage_t01": {
-      "value": 3.8,
+      "value": 2.5,
       "unit": "%",
       "target": ">= 40%",
       "status": "breach",
-      "numerator": 38,
+      "numerator": 25,
       "denominator": 1000,
-      "t0_pct": 2.67,
-      "t0_hit": 4
+      "t0_pct": 1.33,
+      "t0_hit": 2
     },
     "freshness_stale_pct": {
       "value": 100.0,
@@ -49,26 +49,26 @@
       "window_hours": 72.0
     },
     "rate_conflict_pct": {
-      "value": 2.0,
+      "value": 1.3,
       "unit": "%",
       "target": "<= 10%",
       "status": "pass",
-      "numerator": 20,
+      "numerator": 13,
       "denominator": 1000
     },
     "verified_pool_count": {
-      "value": 151,
+      "value": 254,
       "unit": "stations",
       "target": ">= 300",
       "status": "warn",
       "snapshot_l2_l4_count": 0
     },
     "shots_coverage_t01": {
-      "value": 0.2,
+      "value": 0.0,
       "unit": "%",
       "target": ">= 15%",
       "status": "breach",
-      "numerator": 2,
+      "numerator": 0,
       "denominator": 1000,
       "t0_pct": 0.0,
       "t0_hit": 0,
@@ -89,8 +89,8 @@
     "t1": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 836,
-      "ACTIVE_VERIFIED": 14,
+      "ACTIVE_ENRICHED": 835,
+      "ACTIVE_VERIFIED": 15,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
@@ -99,22 +99,22 @@
     "t01": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 985,
-      "ACTIVE_VERIFIED": 15,
+      "ACTIVE_ENRICHED": 984,
+      "ACTIVE_VERIFIED": 16,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
       "FLAGGED": 0
     },
     "full_corpus": {
-      "DISCOVERED": 0,
-      "ACTIVE_LIGHT": 3,
-      "ACTIVE_ENRICHED": 7642,
-      "ACTIVE_VERIFIED": 151,
-      "DEGRADED": 15569,
+      "DISCOVERED": 512,
+      "ACTIVE_LIGHT": 14702,
+      "ACTIVE_ENRICHED": 10839,
+      "ACTIVE_VERIFIED": 254,
+      "DEGRADED": 10839,
       "ISOLATED": 0,
       "ARCHIVED": 0,
-      "FLAGGED": 56
+      "FLAGGED": 57
     }
   },
   "circuit_breaker": {
