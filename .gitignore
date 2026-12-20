@@ -22,6 +22,8 @@ data/ops/*
 !data/ops/model-traffic-facts.json
 !data/ops/pipeline-manifest.json
 !data/ops/external-monitors-facts.json
+!data/ops/station-intel-dimensions.json
+!data/ops/capability-fingerprints.json
 data/*.log
 data/*.err
 data/alt-probe.json

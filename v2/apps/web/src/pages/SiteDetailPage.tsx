@@ -156,6 +156,48 @@ function translateLoginMethods(rawList: readonly string[] | null | undefined): s
   return out;
 }
 
+const POLICY_REDLINE_ZH: Record<string, string> = {
+  ban_jailbreak: "禁破甲/越狱（违规封号）",
+  ban_reverse: "禁逆向/蒸馏",
+  ban_shared_key: "禁多人共享/转卖",
+  geo_restricted: "限制大陆直连",
+  quota_expiry: "额度/卡密有有效期",
+  no_refund: "充值/封号不退款",
+};
+
+const POLICY_PERK_ZH: Record<string, { label: string; tone: "emerald" | "blue" }> = {
+  tavern_friendly: { label: "支持酒馆/角色扮演", tone: "emerald" },
+  invoice_ready: { label: "支持开票/对公", tone: "emerald" },
+  cache_claimed: { label: "站方声明支持缓存", tone: "blue" },
+  agency_wholesale: { label: "支持大额批发/代理", tone: "blue" },
+};
+
+const CLUSTER_SIGNAL_ZH: Record<string, string> = {
+  qq: "同客服群",
+  shop: "同发卡站",
+  wechat: "同微信",
+  telegram: "同 TG",
+  pricing: "同源价表",
+  notice: "同公告",
+};
+
+function fmtShortMonthDay(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const trimmed = iso.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) return `${isoMatch[2]}-${isoMatch[3]}`;
+  const ts = Date.parse(trimmed);
+  if (!Number.isFinite(ts)) return null;
+  const d = new Date(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${mm}-${dd}`;
+}
+
+function fmtRateCompact(rate: number): string {
+  return Number.isInteger(rate) ? String(rate) : String(Number(rate.toFixed(1)));
+}
+
 function normalizeTokenPath(raw: string | null | undefined): string {
   const trimmed = (raw || "").trim();
   if (!trimmed) return "/console/token";
@@ -1119,6 +1161,326 @@ export function SiteDetailPage() {
       (intelNotice || intelNoticeLocked || intelLoginMethods.length > 0 || hasIntelContactsRow),
   );
 
+  // Four-dimensional pitfall radar & verified capabilities (consumed from dossierExtra; hidden completely when empty)
+  const capFp = dossierExtra?.capability ?? null;
+  const radarCapBadges: Array<{ key: string; label: string; cls: string }> = [];
+  if (capFp) {
+    if (capFp.toolCallOk === true) {
+      radarCapBadges.push({
+        key: "tool",
+        label: "工具调用 ✓",
+        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+      });
+    } else if (capFp.toolCallOk === false) {
+      radarCapBadges.push({
+        key: "tool",
+        label: "工具调用异常 ✗",
+        cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+      });
+    }
+    if (capFp.promptCacheHit === true) {
+      radarCapBadges.push({
+        key: "cache",
+        label: "Prompt 缓存实测命中 ✓",
+        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+      });
+    } else if (capFp.promptCacheHit === false) {
+      radarCapBadges.push({
+        key: "cache",
+        label: "缓存未命中",
+        cls: "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
+      });
+    }
+    if (capFp.modelMatch === true) {
+      radarCapBadges.push({
+        key: "model",
+        label: "返回模型名一致 ✓",
+        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+      });
+    } else if (capFp.modelMatch === false) {
+      radarCapBadges.push({
+        key: "model",
+        label: "⚠ 返回模型名不一致",
+        cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+      });
+    }
+    if (capFp.thinkingOk === true) {
+      radarCapBadges.push({
+        key: "thinking",
+        label: "思考链 ✓",
+        cls: "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300",
+      });
+    }
+    if (capFp.billingConsistent === true) {
+      radarCapBadges.push({
+        key: "billing",
+        label: "实扣对账一致 ✓",
+        cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+      });
+    } else if (capFp.billingConsistent === false) {
+      radarCapBadges.push({
+        key: "billing",
+        label: "⚠ 实扣高于标价",
+        cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+      });
+    }
+  }
+  const capModelName = (capFp?.model || "").trim();
+  const capDateLabel = fmtShortMonthDay(capFp?.probedAt);
+  const capProbeMeta = capModelName
+    ? `实测 ${capModelName}${capDateLabel ? ` · ${capDateLabel}` : ""}`
+    : capDateLabel
+      ? `实测 · ${capDateLabel}`
+      : "";
+
+  const tod = dossierExtra?.timeOfDay ?? null;
+  const peakValid = Boolean(
+    tod && (tod.peakSamples ?? 0) >= 3 && tod.peakRate != null && Number.isFinite(tod.peakRate),
+  );
+  const dayValid = Boolean(
+    tod && (tod.daySamples ?? 0) >= 3 && tod.dayRate != null && Number.isFinite(tod.dayRate),
+  );
+  const offpeakValid = Boolean(
+    tod && (tod.offpeakSamples ?? 0) >= 3 && tod.offpeakRate != null && Number.isFinite(tod.offpeakRate),
+  );
+  const peakDropVsOffpeak =
+    peakValid && offpeakValid ? tod!.offpeakRate! - tod!.peakRate! : null;
+  const peakStatusBadge = peakValid
+    ? peakDropVsOffpeak != null && peakDropVsOffpeak >= 10
+      ? {
+          label: "晚高峰偏波动",
+          cls: "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300",
+        }
+      : tod!.peakRate! >= 98
+        ? {
+            label: "晚高峰稳",
+            cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+          }
+        : null
+    : null;
+  const todSlots: Array<{
+    key: string;
+    label: string;
+    rateText: string;
+    msText: string | null;
+    rateTone: string;
+    status: { label: string; cls: string } | null;
+  }> = [];
+  if (peakValid) {
+    const peakRateVal = tod!.peakRate!;
+    todSlots.push({
+      key: "peak",
+      label: "晚高峰 (20–24点)",
+      rateText: `${fmtRateCompact(peakRateVal)}%`,
+      msText:
+        tod!.peakMedianMs != null && Number.isFinite(tod!.peakMedianMs) && tod!.peakMedianMs > 0
+          ? `${Math.round(tod!.peakMedianMs)}ms`
+          : null,
+      rateTone:
+        (peakDropVsOffpeak != null && peakDropVsOffpeak >= 10) || peakRateVal < 90
+          ? "text-amber-700 dark:text-amber-300"
+          : peakRateVal >= 98
+            ? "text-emerald-700 dark:text-emerald-300"
+            : "text-slate-900 dark:text-slate-100",
+      status: peakStatusBadge,
+    });
+  }
+  if (dayValid) {
+    const dayRateVal = tod!.dayRate!;
+    todSlots.push({
+      key: "day",
+      label: "白天 (09–20点)",
+      rateText: `${fmtRateCompact(dayRateVal)}%`,
+      msText: null,
+      rateTone:
+        dayRateVal < 90
+          ? "text-amber-700 dark:text-amber-300"
+          : "text-slate-900 dark:text-slate-100",
+      status: null,
+    });
+  }
+  if (offpeakValid) {
+    const offpeakRateVal = tod!.offpeakRate!;
+    todSlots.push({
+      key: "offpeak",
+      label: "凌晨 (00–09点)",
+      rateText: `${fmtRateCompact(offpeakRateVal)}%`,
+      msText: null,
+      rateTone:
+        offpeakRateVal < 90
+          ? "text-amber-700 dark:text-amber-300"
+          : "text-slate-900 dark:text-slate-100",
+      status: null,
+    });
+  }
+  const history90dItems: Array<{ key: string; label: string; cls: string }> = [];
+  if (tod?.priceHikes90d != null && Number.isFinite(tod.priceHikes90d) && tod.priceHikes90d > 0) {
+    history90dItems.push({
+      key: "hikes",
+      label: `90天涨价 ${tod.priceHikes90d} 次`,
+      cls: "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300",
+    });
+  }
+  if (tod?.priceDrops90d != null && Number.isFinite(tod.priceDrops90d) && tod.priceDrops90d > 0) {
+    history90dItems.push({
+      key: "drops",
+      label: `降价 ${tod.priceDrops90d} 次`,
+      cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+    });
+  }
+  if (tod?.modelsRemoved90d != null && Number.isFinite(tod.modelsRemoved90d) && tod.modelsRemoved90d > 0) {
+    history90dItems.push({
+      key: "removed",
+      label: `下架模型 ${tod.modelsRemoved90d} 次`,
+      cls: "border-slate-200/85 bg-slate-100/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+    });
+  }
+
+  const policyFlags = dossierExtra?.policy ?? null;
+  const policyRedlineSet = new Set<string>();
+  const policyRedlineItems: Array<{ key: string; label: string }> = [];
+  for (const raw of policyFlags?.redlines ?? []) {
+    const k = raw.trim().toLowerCase();
+    const label = POLICY_REDLINE_ZH[k];
+    if (!label || policyRedlineSet.has(k)) continue;
+    policyRedlineSet.add(k);
+    policyRedlineItems.push({ key: k, label });
+  }
+  const policyPerkSet = new Set<string>();
+  const policyPerkItems: Array<{ key: string; label: string; tone: "emerald" | "blue" }> = [];
+  for (const raw of policyFlags?.perks ?? []) {
+    const k = raw.trim().toLowerCase();
+    const meta = POLICY_PERK_ZH[k];
+    if (!meta || policyPerkSet.has(k)) continue;
+    policyPerkSet.add(k);
+    policyPerkItems.push({ key: k, label: meta.label, tone: meta.tone });
+  }
+  const rawPolicyExcerpt = (policyFlags?.excerpt || "").trim();
+  const policyExcerpt =
+    hasUnlockedDomain && rawPolicyExcerpt && !isMaskedDomain(rawPolicyExcerpt)
+      ? rawPolicyExcerpt
+      : "";
+  const hasPolicyRow = Boolean(
+    policyRedlineItems.length > 0 || policyPerkItems.length > 0 || policyExcerpt,
+  );
+
+  const ownerCluster =
+    dossierExtra?.ownerCluster &&
+    Number.isFinite(dossierExtra.ownerCluster.size) &&
+    dossierExtra.ownerCluster.size >= 2
+      ? dossierExtra.ownerCluster
+      : null;
+  const clusterSignalLabels: string[] = [];
+  if (ownerCluster) {
+    for (const raw of ownerCluster.signals ?? []) {
+      const label = CLUSTER_SIGNAL_ZH[raw.trim().toLowerCase()];
+      if (label && !clusterSignalLabels.includes(label)) {
+        clusterSignalLabels.push(label);
+      }
+    }
+  }
+  const unlockedClusterSiblings: string[] = [];
+  if (ownerCluster && hasUnlockedDomain) {
+    const selfDomainLow = effectiveDomain.trim().toLowerCase();
+    const seenSib = new Set<string>();
+    for (const raw of ownerCluster.siblings ?? []) {
+      const clean = raw.trim();
+      const low = clean.toLowerCase();
+      if (
+        !clean ||
+        !clean.includes(".") ||
+        isMaskedDomain(clean) ||
+        low.startsWith("rp_") ||
+        low === selfDomainLow ||
+        seenSib.has(low)
+      ) {
+        continue;
+      }
+      seenSib.add(low);
+      unlockedClusterSiblings.push(clean);
+    }
+  }
+
+  const scenarioNotes: Array<{ key: string; text: string; tone: "emerald" | "amber" | "rose" | "blue" }> = [];
+  if (capFp?.modelMatch === false || capFp?.billingConsistent === false) {
+    const issues = [
+      capFp.modelMatch === false ? "返回模型名不一致" : "",
+      capFp.billingConsistent === false ? "实扣高于标价" : "",
+    ].filter(Boolean);
+    scenarioNotes.push({
+      key: "probe-alert",
+      text: `实测提醒：${issues.join("且")}，大额充值前请先小额核对`,
+      tone: "rose",
+    });
+  } else if (capFp?.toolCallOk === false) {
+    scenarioNotes.push({
+      key: "tool-fail",
+      text: "编程提醒：工具调用实测异常，暂不建议直接用于 Agent / 编程工具",
+      tone: "rose",
+    });
+  } else if (capFp?.toolCallOk === true && capFp?.promptCacheHit === true) {
+    scenarioNotes.push({
+      key: "coding-pass",
+      text: "编程适配：工具调用与缓存已实测通过",
+      tone: "emerald",
+    });
+  } else if (capFp?.toolCallOk === true) {
+    scenarioNotes.push({
+      key: "tool-pass",
+      text:
+        capFp.thinkingOk === true
+          ? "编程适配：工具调用与思考链已实测通过"
+          : "编程适配：工具调用已实测通过",
+      tone: "emerald",
+    });
+  }
+  if (policyRedlineSet.has("ban_jailbreak")) {
+    scenarioNotes.push({
+      key: "tavern-ban",
+      text: "酒馆提醒：站方明示禁止破甲，不适合角色扮演",
+      tone: "amber",
+    });
+  } else if (policyPerkSet.has("tavern_friendly")) {
+    scenarioNotes.push({
+      key: "tavern-ok",
+      text: "酒馆适配：站方明示支持酒馆/角色扮演",
+      tone: "emerald",
+    });
+  }
+  if (scenarioNotes.length < 2 && peakDropVsOffpeak != null && peakDropVsOffpeak >= 10) {
+    scenarioNotes.push({
+      key: "peak-drop",
+      text: `晚间提醒：晚高峰较凌晨掉稳 ${Math.round(peakDropVsOffpeak)}%，夜间高频任务建议准备备选`,
+      tone: "amber",
+    });
+  } else if (
+    scenarioNotes.length === 0 &&
+    peakValid &&
+    tod!.peakRate! >= 98 &&
+    capFp?.billingConsistent === true
+  ) {
+    scenarioNotes.push({
+      key: "peak-solid",
+      text: "主力适配：晚高峰稳定且实扣对账一致",
+      tone: "emerald",
+    });
+  } else if (scenarioNotes.length === 0 && policyPerkSet.has("invoice_ready")) {
+    scenarioNotes.push({
+      key: "team-invoice",
+      text: "团队适配：站方支持开票/对公采购",
+      tone: "blue",
+    });
+  }
+  const topScenarioNotes = scenarioNotes.slice(0, 2);
+
+  const hasRadarSection = Boolean(
+    radarCapBadges.length > 0 ||
+      todSlots.length > 0 ||
+      history90dItems.length > 0 ||
+      hasPolicyRow ||
+      ownerCluster,
+  );
+
   const buildSiteSetupHref = (modelSlug?: string, rawModel?: string | null, groupName?: string | null) => {
     const qs = new URLSearchParams();
     qs.set("mode", isSelfOperated ? "onekey" : "custom");
@@ -1999,6 +2361,219 @@ export function SiteDetailPage() {
                     已收录 {maskedContactSummary}，可在对方官网控制台查看
                   </p>
                 )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Four-Dimensional Pitfall Radar & Verified Capabilities (single-layer hairline panel; hidden when empty) */}
+      {hasRadarSection && (
+        <section
+          aria-label="避坑雷达与实测能力"
+          className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+            <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+              避坑雷达与实测能力
+            </h2>
+            {capProbeMeta && radarCapBadges.length > 0 && (
+              <span className="max-w-full truncate font-mono text-[11px] text-slate-400 tnum dark:text-slate-500">
+                {capProbeMeta}
+              </span>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {radarCapBadges.length > 0 && (
+              <div className="space-y-1.5 px-3.5 py-2.5 sm:px-4">
+                <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  真实能力实测
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {radarCapBadges.map((item) => (
+                    <span
+                      key={item.key}
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${item.cls}`}
+                    >
+                      {item.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(todSlots.length > 0 || history90dItems.length > 0) && (
+              <div className="space-y-2.5 px-3.5 py-2.5 sm:px-4">
+                {todSlots.length > 0 && (
+                  <div>
+                    <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                      分时段稳定性（北京时间）
+                    </div>
+                    <div
+                      className={`mt-2 grid divide-x divide-slate-100 dark:divide-slate-800 ${
+                        todSlots.length === 1
+                          ? "grid-cols-1"
+                          : todSlots.length === 2
+                            ? "grid-cols-2"
+                            : "grid-cols-3"
+                      }`}
+                    >
+                      {todSlots.map((slot) => (
+                        <div key={slot.key} className="min-w-0 px-2.5 first:pl-0 last:pr-0">
+                          <div className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                            {slot.label}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tnum">
+                            <span className={`text-[15px] font-bold leading-tight ${slot.rateTone}`}>
+                              {slot.rateText}
+                            </span>
+                            {slot.msText && (
+                              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                {slot.msText}
+                              </span>
+                            )}
+                          </div>
+                          {slot.status && (
+                            <span
+                              className={`mt-1 inline-flex items-center rounded border px-1.5 py-px text-[10px] font-medium ${slot.status.cls}`}
+                            >
+                              {slot.status.label}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {history90dItems.length > 0 && (
+                  <div
+                    className={`flex flex-wrap items-center gap-1.5 ${
+                      todSlots.length > 0
+                        ? "border-t border-slate-100 pt-2 dark:border-slate-800"
+                        : ""
+                    }`}
+                  >
+                    <span className="shrink-0 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                      近 90 天调价记录
+                    </span>
+                    {history90dItems.map((item) => (
+                      <span
+                        key={item.key}
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium tnum ${item.cls}`}
+                      >
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasPolicyRow && (
+              <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
+                <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  封号红线与政策边界
+                </div>
+                {(policyRedlineItems.length > 0 || policyPerkItems.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {policyRedlineItems.map((item) => (
+                      <span
+                        key={item.key}
+                        className="inline-flex items-center rounded-md border border-amber-200/90 bg-amber-50/85 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
+                      >
+                        {item.label}
+                      </span>
+                    ))}
+                    {policyPerkItems.map((item) => (
+                      <span
+                        key={item.key}
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                          item.tone === "emerald"
+                            ? "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {policyExcerpt && (
+                  <p className="border-l-2 border-slate-200 pl-2.5 text-[11.5px] leading-relaxed text-slate-500 break-words dark:border-slate-700 dark:text-slate-400">
+                    “{policyExcerpt}”
+                  </p>
+                )}
+              </div>
+            )}
+
+            {ownerCluster && (
+              <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    同主关联图谱
+                  </span>
+                  <span className="text-[12px] font-semibold text-slate-800 tnum dark:text-slate-100">
+                    同源关联共 {ownerCluster.size} 个域名
+                  </span>
+                  {clusterSignalLabels.map((sig) => (
+                    <span
+                      key={sig}
+                      className="inline-flex items-center rounded border border-slate-200/85 bg-slate-50/80 px-1.5 py-px text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                    >
+                      {sig}
+                    </span>
+                  ))}
+                </div>
+                {!hasUnlockedDomain ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-500 dark:text-slate-400">
+                    <span>解锁后可查看关联域名，防同一运营方连坐</span>
+                    <button
+                      type="button"
+                      disabled={revealing}
+                      onClick={() => void handleUnlockDomain()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      <Unlock className="h-3 w-3" />
+                      <span>{revealing ? "解锁中…" : "解锁查看"}</span>
+                    </button>
+                  </div>
+                ) : unlockedClusterSiblings.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {unlockedClusterSiblings.map((sib) => (
+                      <Link
+                        key={sib}
+                        href={`/site/${encodeURIComponent(sib)}`}
+                        className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200/90 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800/70 dark:text-blue-300 dark:hover:border-blue-700"
+                      >
+                        <span className="truncate">{sib}</span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0" />
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {topScenarioNotes.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-50/45 px-3.5 py-2 text-[11.5px] sm:px-4 dark:bg-slate-950/30">
+                {topScenarioNotes.map((note) => (
+                  <span
+                    key={note.key}
+                    className={`font-medium ${
+                      note.tone === "rose"
+                        ? "text-rose-700 dark:text-rose-300"
+                        : note.tone === "amber"
+                          ? "text-amber-800 dark:text-amber-300"
+                          : note.tone === "blue"
+                            ? "text-blue-700 dark:text-blue-300"
+                            : "text-emerald-700 dark:text-emerald-300"
+                    }`}
+                  >
+                    {note.text}
+                  </span>
+                ))}
               </div>
             )}
           </div>

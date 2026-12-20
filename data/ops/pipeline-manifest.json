@@ -1,12 +1,12 @@
 {
   "schema": "pipeline_manifest_v1",
-  "generatedAt": "2026-12-20T18:46:18Z",
+  "generatedAt": "2026-12-20T19:52:01Z",
   "overallStatus": "healthy",
   "stages": [
     {
       "name": "gate",
       "status": "ok",
-      "durationSec": 5.375,
+      "durationSec": 5.344,
       "note": "guards=5/5"
     }
   ],

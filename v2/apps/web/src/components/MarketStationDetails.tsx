@@ -211,6 +211,15 @@ function translateLoginMethods(rawList: readonly string[] | null | undefined): s
   return out;
 }
 
+const INTEL_REDLINE_SHORT: Record<string, { label: string; title: string }> = {
+  ban_jailbreak: { label: "禁破甲", title: "站方明示红线：禁破甲/越狱（违规封号）" },
+  ban_reverse: { label: "禁逆向", title: "站方明示红线：禁逆向/蒸馏" },
+  ban_shared_key: { label: "禁共享", title: "站方明示红线：禁多人共享/转卖" },
+  geo_restricted: { label: "限大陆直连", title: "站方明示限制大陆直连" },
+  quota_expiry: { label: "有有效期", title: "站方明示额度/卡密有有效期" },
+  no_refund: { label: "不退款", title: "站方明示充值/封号不退款" },
+};
+
 function ReportRowCompact({ item }: { item: VerifReportItem }) {
   const verdict = modelKey(item.verdict);
   const isAlert = ALERT_VERDICT_RE.test(verdict);
@@ -565,6 +574,155 @@ export function MarketStationDetails({
   const hasDossierStrip = Boolean(
     noticeText || loginMethodLabels.length > 0 || dossier?.registrationEnabled === false,
   );
+
+  const intelSig = row.intelSignals ?? null;
+  const extraDossier = details?.dossierExtra ?? null;
+  const intelQuickPills = useMemo(() => {
+    const pills: Array<{ key: string; label: string; title?: string; cls: string }> = [];
+    const cap = intelSig?.capability ?? extraDossier?.capability ?? null;
+    if (cap) {
+      if (cap.toolCallOk === true) {
+        pills.push({
+          key: "cap-tool",
+          label: "工具调用 ✓",
+          title: cap.model ? `实测模型：${cap.model}` : "实测支持工具调用",
+          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        });
+      } else if (cap.toolCallOk === false) {
+        pills.push({
+          key: "cap-tool",
+          label: "工具调用异常 ✗",
+          title: cap.model ? `实测模型 ${cap.model} 工具调用异常` : "实测工具调用异常",
+          cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+        });
+      }
+      if (cap.promptCacheHit === true) {
+        pills.push({
+          key: "cap-cache",
+          label: "缓存命中 ✓",
+          title: "Prompt 缓存已实测命中",
+          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        });
+      } else if (cap.promptCacheHit === false) {
+        pills.push({
+          key: "cap-cache",
+          label: "缓存未命中",
+          title: "实测 Prompt 缓存未命中",
+          cls: "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
+        });
+      }
+      if (cap.modelMatch === false) {
+        pills.push({
+          key: "cap-model",
+          label: "返回模型异常",
+          title: "实测返回模型名与标称不一致",
+          cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+        });
+      } else if (cap.modelMatch === true) {
+        pills.push({
+          key: "cap-model",
+          label: "模型名一致 ✓",
+          title: "实测返回模型名一致",
+          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        });
+      }
+      if (cap.thinkingOk === true) {
+        pills.push({
+          key: "cap-thinking",
+          label: "思考链 ✓",
+          title: "实测支持思考链输出",
+          cls: "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300",
+        });
+      }
+      if (cap.billingConsistent === false) {
+        pills.push({
+          key: "cap-billing",
+          label: "实扣高于标价",
+          title: "实测扣费高于公开标价",
+          cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+        });
+      } else if (cap.billingConsistent === true) {
+        pills.push({
+          key: "cap-billing",
+          label: "实扣一致 ✓",
+          title: "实测扣费与公开标价一致",
+          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+        });
+      }
+    }
+
+    const peakRate = intelSig?.peakRate ?? extraDossier?.timeOfDay?.peakRate ?? null;
+    const rawPeakSamples = intelSig?.peakSamples ?? extraDossier?.timeOfDay?.peakSamples;
+    const peakDropPct =
+      intelSig?.peakDropPct ??
+      (extraDossier?.timeOfDay?.offpeakRate != null &&
+      extraDossier?.timeOfDay?.peakRate != null &&
+      (extraDossier.timeOfDay.offpeakSamples ?? 0) >= 3
+        ? extraDossier.timeOfDay.offpeakRate - extraDossier.timeOfDay.peakRate
+        : null);
+    if (
+      peakRate != null &&
+      Number.isFinite(peakRate) &&
+      (rawPeakSamples == null || rawPeakSamples >= 3)
+    ) {
+      const peakStr = Number.isInteger(peakRate) ? String(peakRate) : String(Number(peakRate.toFixed(1)));
+      const peakWeak = (peakDropPct != null && peakDropPct >= 10) || peakRate < 90;
+      pills.push({
+        key: "peak-rate",
+        label: `晚高峰 ${peakStr}%`,
+        title:
+          peakDropPct != null && peakDropPct >= 10
+            ? `北京时间晚高峰（20–24点）成功率 ${peakStr}%，较凌晨下降 ${Math.round(peakDropPct)}%`
+            : `北京时间晚高峰（20–24点）实测成功率 ${peakStr}%`,
+        cls: peakWeak
+          ? "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
+          : peakRate >= 98
+            ? "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+            : "border-slate-200/85 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200",
+      });
+    }
+
+    const hikes90d = intelSig?.priceHikes90d ?? extraDossier?.timeOfDay?.priceHikes90d ?? 0;
+    if (Number.isFinite(hikes90d) && hikes90d > 0) {
+      pills.push({
+        key: "hikes-90d",
+        label: `90天涨价 ${hikes90d} 次`,
+        title: `近 90 天公开报价监测到上调 ${hikes90d} 次`,
+        cls: "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300",
+      });
+    }
+
+    const rawRedlines = intelSig?.redlines?.length
+      ? intelSig.redlines
+      : (extraDossier?.policy?.redlines ?? []);
+    const seenRedlines = new Set<string>();
+    for (const raw of rawRedlines) {
+      const k = raw.trim().toLowerCase();
+      if (!k || seenRedlines.has(k)) continue;
+      const meta = INTEL_REDLINE_SHORT[k];
+      if (!meta) continue;
+      seenRedlines.add(k);
+      pills.push({
+        key: `redline-${k}`,
+        label: meta.label,
+        title: meta.title,
+        cls: "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300",
+      });
+    }
+
+    const clusterSize = intelSig?.clusterSize ?? extraDossier?.ownerCluster?.size ?? null;
+    if (clusterSize != null && Number.isFinite(clusterSize) && clusterSize >= 2) {
+      const n = Math.round(clusterSize);
+      pills.push({
+        key: "owner-cluster",
+        label: `同源关联 ${n} 站`,
+        title: `检测到同源关联共 ${n} 个域名，可在站点档案查看同主图谱`,
+        cls: "border-slate-200/85 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200",
+      });
+    }
+
+    return pills;
+  }, [intelSig, extraDossier]);
 
   const startKeyTest = () =>
     appStore.openKeyTester(
@@ -950,6 +1108,24 @@ export function MarketStationDetails({
           </div>
         </div>
       </div>
+
+      {/* Hairline Risk & Capability Quick Summary (no nested cards; hidden completely when empty) */}
+      {intelQuickPills.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5 text-[11px] dark:border-slate-800">
+          <span className="shrink-0 font-medium text-slate-400 dark:text-slate-500">
+            避坑与实测速览
+          </span>
+          {intelQuickPills.map((pill) => (
+            <span
+              key={pill.key}
+              title={pill.title}
+              className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-medium tnum ${pill.cls}`}
+            >
+              {pill.label}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Hairline Login Methods & Station Announcement Strip (no nested cards; hidden when empty) */}
       {hasDossierStrip && (

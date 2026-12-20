@@ -1,0 +1,715 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  MarketIntelSignalsSchema,
+  MarketResponseSchema,
+  SiteDetailResponseSchema,
+  StationDossierExtraSchema,
+  type MarketIntelSignals,
+  type StationDossierExtra,
+} from "@relay/shared";
+import app from "../index.js";
+import type { Env } from "../env.js";
+import { createSessionCookieHeader, encodeSiteToken, resetApiRateLimitForTests } from "../lib/shield.js";
+import { resetProcurementCacheForTests } from "../lib/procurement-store.js";
+import {
+  buildMarketIntelSignals,
+  formatStationDossierExtra,
+  queryMarketFromSnapshot,
+  resetSnapshotCaches,
+  type RawStationDossierExtra,
+} from "../lib/snapshot.js";
+
+const ORIGIN = "https://agentied.work";
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
+const AUTH_TOKEN = "c".repeat(64);
+
+const RICH_DOMAIN = "intel-station.example";
+const PLAIN_DOMAIN = "plain-station.example";
+const SIBLING_A = "hidden-sibling-alpha.example";
+const SIBLING_B = "hidden-sibling-beta.example";
+const EXCERPT_SECRET = "禁止并发访问 intel-station.example，加群 77889900 联系站长";
+
+const RICH_DOSSIER_EXTRA: RawStationDossierExtra = {
+  fullNotice: "本站 intel-station.example 公告正文：充值不支持退款，禁止共享 Key。",
+  docsUrl: "https://docs.intel-station.example/guide",
+  shopUrl: "https://shop.intel-station.example/topup",
+  supportUrl: "https://support.intel-station.example/ticket",
+  qqGroups: ["77889900"],
+  telegram: ["https://t.me/intel_station_ops"],
+  wechat: ["wx_intel_admin"],
+  discord: "https://discord.gg/intelstation",
+  loginMethods: ["email", "github"],
+  tokenPath: "/console/token",
+  policy: {
+    redlines: ["no_refund", "ban_concurrent", "ban_resell"],
+    perks: ["checkin_daily", "free_trial"],
+    excerpt: EXCERPT_SECRET,
+  },
+  ownerCluster: {
+    clusterId: "cluster_ops_09",
+    size: 3,
+    signals: ["same_qq_group", "same_icp_holder"],
+    siblings: [SIBLING_A, SIBLING_B],
+  },
+  timeOfDay: {
+    peakRate: 80,
+    peakSamples: 12,
+    peakMedianMs: 1450,
+    dayRate: 96.5,
+    daySamples: 20,
+    offpeakRate: 100,
+    offpeakSamples: 10,
+    priceHikes90d: 2,
+    priceDrops90d: 1,
+    modelsRemoved90d: 3,
+  },
+  capability: {
+    probedAt: "2026-12-20T08:00:00Z",
+    model: "claude-sonnet-5-5",
+    modelMatch: true,
+    toolCallOk: true,
+    promptCacheHit: false,
+    thinkingOk: true,
+    billingConsistent: true,
+    ttftMs: 520,
+    tps: 58.4,
+    source: "live_probe",
+  },
+};
+
+const PLAIN_LEGACY_EXTRA: RawStationDossierExtra = {
+  fullNotice: "旧版 sidecar，无四维情报字段。",
+  tokenPath: "/keys",
+  loginMethods: ["email"],
+};
+
+function makeFixture(opts?: {
+  useD1Site?: boolean;
+  useD1Market?: boolean;
+  omitSidecar?: boolean;
+  sidecarByDomain?: Record<string, RawStationDossierExtra>;
+}) {
+  const docs: Record<string, unknown> = {
+    "core.json": {
+      schema: 1,
+      dataVersion: "s12",
+      updatedAt: "2026-12-20T12:00:00Z",
+      corpus: {
+        totalIndexed: 2,
+        activeGateways: 2,
+        pricedStations: 2,
+        totalModels: 1,
+        verifiedStations: 2,
+        flaggedStations: 0,
+        freeStations: 0,
+      },
+      flagships: [
+        {
+          slug: "claude-sonnet-5-5",
+          canonical: "claude-sonnet-5-5",
+          displayName: "Claude Sonnet 5.5",
+          family: "claude",
+          stationCount: 2,
+          officialInCny: 13.34,
+          officialOutCny: 66.7,
+          officialCacheCny: 0.667,
+          medianMonthlyCny: 22,
+        },
+      ],
+      families: [{ id: "claude", count: 1 }],
+      adSlots: [],
+      changes: [],
+      verifications: {},
+    },
+    "stations.json": {
+      schema: 1,
+      rows: [
+        [
+          RICH_DOMAIN,
+          "IntelStation",
+          "A",
+          91,
+          1,
+          "active",
+          16,
+          null,
+          99.2,
+          480,
+          920,
+          "oooooooooooo",
+          42000,
+          365,
+          94,
+          75,
+          55,
+          1.0,
+          "L2+",
+          58,
+          520,
+          0.7,
+          140,
+          3,
+          80,
+          20,
+          2.0,
+          10.0,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "84,82,80,85,80,75,88",
+          "2026-12-20T00:00:00Z",
+          "2026-12-20T00:00:00Z",
+          null,
+          2,
+          4.5,
+          `https://${RICH_DOMAIN}`,
+          null,
+        ],
+        [
+          PLAIN_DOMAIN,
+          "PlainStation",
+          "B",
+          80,
+          1,
+          "active",
+          16,
+          null,
+          98.5,
+          620,
+          1100,
+          "oooooooooooo",
+          80000,
+          200,
+          88,
+          70,
+          50,
+          1.0,
+          "L1",
+          null,
+          null,
+          null,
+          80,
+          2,
+          60,
+          24,
+          2.4,
+          12.0,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "78,75,78,76,75,80,80",
+          "2026-12-20T00:00:00Z",
+          "2026-12-20T00:00:00Z",
+          null,
+          0,
+          null,
+          `https://${PLAIN_DOMAIN}`,
+          null,
+        ],
+      ],
+    },
+    "models.json": {
+      schema: 1,
+      rows: [
+        ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 13.34, 66.7, 0.667, 2, 22, 20, RICH_DOMAIN, RICH_DOMAIN],
+      ],
+    },
+  };
+
+  if (!opts?.useD1Market) {
+    docs["market-claude-sonnet-5-5.json"] = {
+      slug: "claude-sonnet-5-5",
+      rows: [
+        [0, "default", 1, 0, 0, 2.0, 10.0, 0.2, null, 20.0, 75, 0],
+        [1, "default", 1, 0, 0, 2.4, 12.0, 0.24, null, 24.0, 70, 0],
+      ],
+    };
+  }
+
+  if (!opts?.omitSidecar) {
+    docs["station-dossier-extra.json"] = {
+      schema: "station_dossier_extra_v1",
+      generatedAt: "2026-12-20T12:00:00Z",
+      byDomain: opts?.sidecarByDomain ?? {
+        [RICH_DOMAIN]: RICH_DOSSIER_EXTRA,
+        [PLAIN_DOMAIN]: PLAIN_LEGACY_EXTRA,
+      },
+    };
+  }
+
+  const d1SiteRow = {
+    domain: RICH_DOMAIN,
+    name: "IntelStation",
+    score: 91,
+    grade: "A",
+    stage: 1,
+    status: "active",
+    is_flagged: 0,
+    flag_reason: null,
+    uptime_30d: 99.2,
+    median_ms: 480,
+    p90_ms: 920,
+    hb_strip: "oooooooooooo",
+    traffic_rank: 42000,
+    domain_age_days: 365,
+    stability_score: 94,
+    off_pct: 75,
+    cheaper_pct: 55,
+    topup_price: 1.0,
+    topup_note: null,
+    verif_level: "L2+",
+    verif_tps: 58,
+    verif_ttft_ms: 520,
+    verif_cache_rate: 0.7,
+    model_count: 140,
+    group_count: 3,
+    has_free: 0,
+    has_web_chat: 1,
+    has_caveat_groups: 0,
+    endpoints_json: "[]",
+    tags_json: "[]",
+    groups_json: "[]",
+    dims_json: "[]",
+    contacts_json: "{}",
+    server_address: `https://${RICH_DOMAIN}`,
+    docs_url: `https://docs.${RICH_DOMAIN}`,
+    fetched_at: "2026-12-20T00:00:00Z",
+  };
+
+  const d1ModelRow = {
+    slug: "claude-sonnet-5-5",
+    canonical: "claude-sonnet-5-5",
+    display_name: "Claude Sonnet 5.5",
+    family: "claude",
+    station_count: 2,
+    official_in_cny: 13.34,
+    official_out_cny: 66.7,
+    official_cache_cny: 0.667,
+    median_monthly_cny: 22,
+  };
+
+  const d1MarketRows = [
+    {
+      domain: RICH_DOMAIN,
+      name: "IntelStation",
+      grade: "A",
+      score: 91,
+      verif_level: "L2+",
+      is_flagged: 0,
+      uptime_30d: 99.2,
+      median_ms: 480,
+      hb_strip: "oooooooooooo",
+      traffic_rank: 42000,
+      domain_age_days: 365,
+      model_count: 140,
+      group_count: 3,
+      has_free: 0,
+      has_web_chat: 1,
+      has_caveat_groups: 0,
+      has_anthropic: 1,
+      topup_price: 1.0,
+      cache_coverage: 80,
+      verif_tps: 58,
+      verif_ttft_ms: 520,
+      verif_cache_rate: 0.7,
+      dims_compact: "84,82,80,85,80,75,88",
+      stability_score: 94,
+      fetched_at: "2026-12-20T00:00:00Z",
+      model_slug: "claude-sonnet-5-5",
+      group_name: "default",
+      group_ratio: 1,
+      lane: "standard",
+      kind: "token",
+      input_cny: 2.0,
+      output_cny: 10.0,
+      cache_cny: 0.2,
+      call_cny: null,
+      monthly_cny: 20.0,
+      savings_pct: 75,
+      is_free: 0,
+      mirror_count: 1,
+      all_domains: RICH_DOMAIN,
+      review_count: 2,
+      review_avg: 4.5,
+    },
+    {
+      domain: PLAIN_DOMAIN,
+      name: "PlainStation",
+      grade: "B",
+      score: 80,
+      verif_level: "L1",
+      is_flagged: 0,
+      uptime_30d: 98.5,
+      median_ms: 620,
+      hb_strip: "oooooooooooo",
+      traffic_rank: 80000,
+      domain_age_days: 200,
+      model_count: 80,
+      group_count: 2,
+      has_free: 0,
+      has_web_chat: 1,
+      has_caveat_groups: 0,
+      has_anthropic: 1,
+      topup_price: 1.0,
+      cache_coverage: 60,
+      verif_tps: null,
+      verif_ttft_ms: null,
+      verif_cache_rate: null,
+      dims_compact: "78,75,78,76,75,80,80",
+      stability_score: 88,
+      fetched_at: "2026-12-20T00:00:00Z",
+      model_slug: "claude-sonnet-5-5",
+      group_name: "default",
+      group_ratio: 1,
+      lane: "standard",
+      kind: "token",
+      input_cny: 2.4,
+      output_cny: 12.0,
+      cache_cny: 0.24,
+      call_cny: null,
+      monthly_cny: 24.0,
+      savings_pct: 70,
+      is_free: 0,
+      mirror_count: 1,
+      all_domains: PLAIN_DOMAIN,
+      review_count: 0,
+      review_avg: null,
+    },
+  ];
+
+  const env = {
+    SHIELD_SECRET: "s12-intel-secret",
+    SITE_ORIGIN: ORIGIN,
+    SITE_NAME: "RelayPrice",
+    ASSETS: {
+      async fetch(req: Request) {
+        const pathname = new URL(req.url).pathname;
+        const name = pathname.replace(/^\/_internal_snap\//, "");
+        return docs[name] ? Response.json(docs[name]) : new Response(null, { status: 404 });
+      },
+    } as unknown as Fetcher,
+    AUTH_KV: {
+      async get(key: string, type?: string) {
+        if (key.startsWith("s:")) {
+          const val = { username: "alice@example.test", expires_at: "2099-01-01T00:00:00Z" };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        return null;
+      },
+      async put() {},
+      async delete() {},
+    } as unknown as KVNamespace,
+    DB: {
+      prepare(sql: string) {
+        return {
+          bind(..._args: unknown[]) {
+            return this;
+          },
+          async first() {
+            if (opts?.useD1Site && sql.includes("FROM stations s") && sql.includes("station_details")) {
+              return d1SiteRow;
+            }
+            if (sql.includes("FROM models") && sql.includes("WHERE slug = ?")) {
+              return d1ModelRow;
+            }
+            if (sql.includes("COUNT(DISTINCT")) {
+              return { cnt: d1MarketRows.length };
+            }
+            if (sql.includes("AS total_matched")) {
+              return { total_matched: d1MarketRows.length, verified_cnt: 1, free_cnt: 0 };
+            }
+            if (sql.includes("AS total_indexed")) {
+              return {
+                total_indexed: 2,
+                active_gateways: 2,
+                priced_stations: 2,
+                verified_stations: 1,
+                flagged_stations: 0,
+              };
+            }
+            if (sql.includes("FROM meta")) {
+              return { value: "2026-12-20T12:00:00Z" };
+            }
+            if (sql.includes("FROM reviews")) {
+              return { cnt: 0, avg_rating: null };
+            }
+            return null;
+          },
+          async all() {
+            if (sql.includes("FROM models") && sql.includes("is_flagship = 1")) {
+              return { results: [d1ModelRow] };
+            }
+            if (sql.includes("WITH base AS")) {
+              return { results: d1MarketRows };
+            }
+            if (sql.includes("GROUP BY family")) {
+              return { results: [{ family: "claude", cnt: 1 }] };
+            }
+            return { results: [] };
+          },
+          async run() {
+            return { success: true };
+          },
+        };
+      },
+    } as unknown as D1Database,
+  } as unknown as Env;
+
+  return { env, docs };
+}
+
+async function apiGet<T>(env: Env, path: string, authed = false): Promise<{ status: number; rawText: string; json: T }> {
+  const headers = new Headers({
+    "User-Agent": BROWSER_UA,
+    "CF-Connecting-IP": "198.51.100.22",
+    "Sec-Fetch-Site": "same-origin",
+  });
+  const cookie = await createSessionCookieHeader(new Request(ORIGIN, { headers }), env);
+  headers.set("Cookie", cookie.split(";")[0]!);
+  if (authed) {
+    headers.set("X-RP-Auth", AUTH_TOKEN);
+  }
+  const resp = await app.fetch(new Request(`${ORIGIN}/api/v1/${path}`, { headers }), env);
+  const rawText = await resp.text();
+  return { status: resp.status, rawText, json: JSON.parse(rawText) as T };
+}
+
+beforeEach(() => {
+  resetSnapshotCaches();
+  resetProcurementCacheForTests();
+  resetApiRateLimitForTests();
+});
+
+describe("S12 pure helpers: buildMarketIntelSignals & formatStationDossierExtra", () => {
+  it("extracts full market intel signals with rounded peakDropPct and excludes excerpt/siblings", () => {
+    const signals = buildMarketIntelSignals(RICH_DOSSIER_EXTRA);
+    expect(signals).not.toBeNull();
+    const parsed = MarketIntelSignalsSchema.parse(signals);
+    expect(parsed).toEqual({
+      redlines: ["no_refund", "ban_concurrent", "ban_resell"],
+      perks: ["checkin_daily", "free_trial"],
+      peakRate: 80,
+      peakSamples: 12,
+      peakDropPct: 20,
+      clusterSize: 3,
+      priceHikes90d: 2,
+      capability: RICH_DOSSIER_EXTRA.capability,
+    });
+    const serialized = JSON.stringify(parsed);
+    expect(serialized).not.toContain(EXCERPT_SECRET);
+    expect(serialized).not.toContain(SIBLING_A);
+    expect(serialized).not.toContain(SIBLING_B);
+    expect(serialized).not.toContain("excerpt");
+    expect(serialized).not.toContain("siblings");
+  });
+
+  it("enforces sample thresholds (>=3), clusterSize>=2, priceHikes90d>0, non-empty capability, and returns null when empty", () => {
+    expect(buildMarketIntelSignals(null)).toBeNull();
+    expect(buildMarketIntelSignals(undefined)).toBeNull();
+    expect(buildMarketIntelSignals(PLAIN_LEGACY_EXTRA)).toBeNull();
+
+    // Excerpt-only policy & insufficient samples & size<2 & zero hikes & all-null capability -> strictly null
+    expect(
+      buildMarketIntelSignals({
+        policy: { excerpt: "secret.example 公告" },
+        ownerCluster: { clusterId: "c1", size: 1 as unknown as number, siblings: ["a.example"] },
+        timeOfDay: {
+          peakRate: 70,
+          peakSamples: 2,
+          offpeakRate: 100,
+          offpeakSamples: 10,
+          priceHikes90d: 0,
+        },
+        capability: {
+          probedAt: "2026-12-20T00:00:00Z",
+          model: "claude-sonnet-5-5",
+          modelMatch: null,
+          toolCallOk: null,
+          promptCacheHit: null,
+        },
+      }),
+    ).toBeNull();
+
+    // peakSamples >= 3 but offpeakSamples < 3: emits peakRate & peakSamples without peakDropPct
+    expect(
+      buildMarketIntelSignals({
+        timeOfDay: {
+          peakRate: 87.23,
+          peakSamples: 5,
+          offpeakRate: 99.5,
+          offpeakSamples: 2,
+        },
+      }),
+    ).toEqual({ peakRate: 87.23, peakSamples: 5 });
+
+    // Fractional rounding for peakDropPct + false boolean capability metric preserved
+    expect(
+      buildMarketIntelSignals({
+        timeOfDay: {
+          peakRate: 87.23,
+          peakSamples: 5,
+          offpeakRate: 99.5,
+          offpeakSamples: 4,
+        },
+        capability: {
+          probedAt: "2026-12-20T01:00:00Z",
+          model: "claude-sonnet-5-5",
+          modelMatch: false,
+        },
+      }),
+    ).toEqual({
+      peakRate: 87.23,
+      peakSamples: 5,
+      peakDropPct: 12.3,
+      capability: {
+        probedAt: "2026-12-20T01:00:00Z",
+        model: "claude-sonnet-5-5",
+        modelMatch: false,
+      },
+    });
+  });
+
+  it("omits policy completely when !revealed if only excerpt exists, and truncates long excerpts to 180 chars", () => {
+    const longExcerpt = "A".repeat(220);
+    const hidden = formatStationDossierExtra({ policy: { excerpt: longExcerpt } }, false);
+    expect(hidden?.policy).toBeUndefined();
+
+    const revealed = formatStationDossierExtra({ policy: { excerpt: longExcerpt } }, true);
+    expect(revealed?.policy?.excerpt).toHaveLength(180);
+    expect(() => StationDossierExtraSchema.parse(revealed)).not.toThrow();
+  });
+});
+
+describe("S12 GET /api/v1/sites/:domain four-dimension intel & strict redaction (snapshot & D1)", () => {
+  it.each([false, true])(
+    "redacts policy.excerpt and ownerCluster.siblings when unauthenticated, and returns full intel when unlocked (useD1Site=%s)",
+    async (useD1Site) => {
+      const { env } = makeFixture({ useD1Site });
+      const token = await encodeSiteToken(RICH_DOMAIN, env);
+
+      // 1. Unauthenticated caller (even with forged ?revealed=1)
+      const anon = await apiGet<{ ok: true; dossierExtra: StationDossierExtra }>(
+        env,
+        `sites/${encodeURIComponent(token)}?revealed=1`,
+        false,
+      );
+      expect(anon.status).toBe(200);
+      const parsedAnon = SiteDetailResponseSchema.parse(anon.json);
+      const anonExtra = parsedAnon.dossierExtra!;
+
+      // Safe intel dimensions are exposed before unlock
+      expect(anonExtra.policy).toEqual({
+        redlines: ["no_refund", "ban_concurrent", "ban_resell"],
+        perks: ["checkin_daily", "free_trial"],
+      });
+      expect("excerpt" in (anonExtra.policy ?? {})).toBe(false);
+      expect(anonExtra.policy?.excerpt).toBeUndefined();
+
+      expect(anonExtra.ownerCluster).toEqual({
+        clusterId: "cluster_ops_09",
+        size: 3,
+        signals: ["same_qq_group", "same_icp_holder"],
+      });
+      expect("siblings" in (anonExtra.ownerCluster ?? {})).toBe(false);
+      expect(anonExtra.ownerCluster?.siblings).toBeUndefined();
+
+      expect(anonExtra.timeOfDay).toEqual(RICH_DOSSIER_EXTRA.timeOfDay);
+      expect(anonExtra.capability).toEqual(RICH_DOSSIER_EXTRA.capability);
+
+      // Raw HTTP payload MUST NOT leak excerpt, siblings, fullNotice, URLs, or real domain
+      for (const secret of [
+        RICH_DOMAIN,
+        SIBLING_A,
+        SIBLING_B,
+        EXCERPT_SECRET,
+        "77889900",
+        "intel_station_ops",
+        "wx_intel_admin",
+        "discord.gg/intelstation",
+        "docs.intel-station",
+      ]) {
+        expect(anon.rawText, `Unauthenticated /sites leaked "${secret}"`).not.toContain(secret);
+      }
+
+      // 2. Authenticated / unlocked caller receives full policy.excerpt & ownerCluster.siblings
+      const authed = await apiGet<{ ok: true; dossierExtra: StationDossierExtra }>(
+        env,
+        `sites/${encodeURIComponent(token)}`,
+        true,
+      );
+      expect(authed.status).toBe(200);
+      const parsedAuthed = SiteDetailResponseSchema.parse(authed.json);
+      const authedExtra = StationDossierExtraSchema.parse(parsedAuthed.dossierExtra);
+
+      expect(authedExtra.policy).toEqual(RICH_DOSSIER_EXTRA.policy);
+      expect(authedExtra.ownerCluster).toEqual(RICH_DOSSIER_EXTRA.ownerCluster);
+      expect(authedExtra.timeOfDay).toEqual(RICH_DOSSIER_EXTRA.timeOfDay);
+      expect(authedExtra.capability).toEqual(RICH_DOSSIER_EXTRA.capability);
+    },
+  );
+});
+
+describe("S12 GET /api/v1/market row intelSignals & sidecar fallback (snapshot & D1)", () => {
+  it.each([false, true])(
+    "attaches lightweight intelSignals without siblings/excerpt on both anon and authed calls (useD1Market=%s)",
+    async (useD1Market) => {
+      const { env } = makeFixture({ useD1Market });
+
+      if (useD1Market) {
+        // Confirm snapshot path actually misses and routes to D1
+        expect(await queryMarketFromSnapshot(env, { model: "claude-sonnet-5-5" }, 1, 20)).toBeNull();
+      }
+
+      for (const authed of [false, true]) {
+        const res = await apiGet<Record<string, unknown>>(env, "market?model=claude-sonnet-5-5", authed);
+        expect(res.status).toBe(200);
+        const parsed = MarketResponseSchema.parse(res.json);
+
+        const richRow = parsed.rows.find((r) => r.name === "IntelStation");
+        const plainRow = parsed.rows.find((r) => r.name === "PlainStation");
+        expect(richRow).toBeDefined();
+        expect(plainRow).toBeDefined();
+
+        expect(richRow?.intelSignals).toEqual<MarketIntelSignals>({
+          redlines: ["no_refund", "ban_concurrent", "ban_resell"],
+          perks: ["checkin_daily", "free_trial"],
+          peakRate: 80,
+          peakSamples: 12,
+          peakDropPct: 20,
+          clusterSize: 3,
+          priceHikes90d: 2,
+          capability: RICH_DOSSIER_EXTRA.capability,
+        });
+        expect(plainRow?.intelSignals).toBeNull();
+
+        // /market MUST NEVER leak siblings or excerpt regardless of auth state
+        for (const forbidden of [SIBLING_A, SIBLING_B, EXCERPT_SECRET, '"siblings"', '"excerpt"']) {
+          expect(res.rawText, `/market (useD1=${useD1Market}, authed=${authed}) leaked ${forbidden}`).not.toContain(
+            forbidden,
+          );
+        }
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "degrades gracefully with intelSignals=null when station-dossier-extra.json is absent (useD1Market=%s)",
+    async (useD1Market) => {
+      const { env } = makeFixture({ useD1Market, omitSidecar: true });
+      const res = await apiGet<Record<string, unknown>>(env, "market?model=claude-sonnet-5-5", false);
+      expect(res.status).toBe(200);
+      const parsed = MarketResponseSchema.parse(res.json);
+      expect(parsed.rows.length).toBe(2);
+      for (const row of parsed.rows) {
+        expect(row.intelSignals).toBeNull();
+      }
+    },
+  );
+});

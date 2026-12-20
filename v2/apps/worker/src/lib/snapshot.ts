@@ -9,14 +9,19 @@ import {
   calcSavingsVsOfficialPct,
   type ChannelTagId,
   type EvidenceGrade,
+  type MarketIntelSignals,
   type ModelGroupOffer,
   type ModelTrafficMetrics,
   ModelTrafficMetricsSchema,
   type PartnerTier,
   type PriceZone,
   type SevenGatePassport,
+  type StationCapabilityFingerprint,
   type StationDossier,
   type StationDossierExtra,
+  type StationOwnerCluster,
+  type StationPolicyFlags,
+  type StationTimeOfDayStability,
   type VerifReportItem,
 } from "@relay/shared";
 import type { Env } from "../env.js";
@@ -292,10 +297,17 @@ export interface MarketQuotesSnapshot {
 let cachedCore: CoreSnapshot | null = null;
 let cachedStations: StationsSnapshot | null = null;
 let cachedModels: ModelsSnapshot | null = null;
+export interface RawStationDossierExtra extends StationDossierExtra {
+  policy?: StationPolicyFlags | null;
+  ownerCluster?: StationOwnerCluster | null;
+  timeOfDay?: StationTimeOfDayStability | null;
+  capability?: StationCapabilityFingerprint | null;
+}
+
 const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
 let cachedAssetsRef: Fetcher | null = null;
 let cachedModelTraffic: { loadedAt: number; bySlug: Record<string, ModelTrafficMetrics> } | null = null;
-let cachedStationDossierExtra: { loadedAt: number; byDomain: Record<string, StationDossierExtra> } | null = null;
+let cachedStationDossierExtra: { loadedAt: number; byDomain: Record<string, RawStationDossierExtra> } | null = null;
 
 function ensureAssetsContext(env: Env): Fetcher | null {
   if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return null;
@@ -336,13 +348,13 @@ export async function loadModelTrafficSnapshot(env: Env): Promise<Record<string,
 }
 
 /** Load sidecar station dossier extra snapshot with a 60s per-isolate TTL cache. */
-export async function loadStationDossierExtraSnapshot(env: Env): Promise<Record<string, StationDossierExtra>> {
+export async function loadStationDossierExtraSnapshot(env: Env): Promise<Record<string, RawStationDossierExtra>> {
   const assets = ensureAssetsContext(env);
   if (!assets) return {};
   if (cachedStationDossierExtra && Date.now() - cachedStationDossierExtra.loadedAt < 60_000) {
     return cachedStationDossierExtra.byDomain;
   }
-  const parsed = await fetchInternalJson<{ byDomain?: Record<string, StationDossierExtra> }>(
+  const parsed = await fetchInternalJson<{ byDomain?: Record<string, RawStationDossierExtra> }>(
     env,
     "station-dossier-extra.json",
   );
@@ -370,13 +382,155 @@ function safePublicHttpUrl(raw: unknown): string | null {
   }
 }
 
+function sanitizeStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed.length > 0) out.push(trimmed);
+  }
+  return out;
+}
+
+function sanitizeRatePct(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100) return v;
+  return undefined;
+}
+
+function sanitizeNonNegInt(v: unknown): number | undefined {
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return Math.round(v);
+  return undefined;
+}
+
+function sanitizeNullableNonNegInt(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  return sanitizeNonNegInt(v);
+}
+
+function sanitizeNullableBool(v: unknown): boolean | null | undefined {
+  if (v === null) return null;
+  if (typeof v === "boolean") return v;
+  return undefined;
+}
+
+function sanitizeNullableNonNegNum(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+  return undefined;
+}
+
+function sanitizeStationPolicy(raw: unknown, revealed: boolean): StationPolicyFlags | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const p = raw as Record<string, unknown>;
+  const redlines = sanitizeStringList(p.redlines);
+  const perks = sanitizeStringList(p.perks);
+  const excerptRaw = revealed && typeof p.excerpt === "string" ? p.excerpt.trim().slice(0, 180) : "";
+
+  const out: StationPolicyFlags = {};
+  if (redlines.length > 0) out.redlines = redlines;
+  if (perks.length > 0) out.perks = perks;
+  if (revealed && excerptRaw.length > 0) out.excerpt = excerptRaw;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeStationOwnerCluster(raw: unknown, revealed: boolean): StationOwnerCluster | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const oc = raw as Record<string, unknown>;
+  const clusterId = typeof oc.clusterId === "string" ? oc.clusterId.trim() : "";
+  const size = typeof oc.size === "number" && Number.isInteger(oc.size) && oc.size >= 2 ? oc.size : null;
+  if (!clusterId || size === null) return undefined;
+
+  const signals = sanitizeStringList(oc.signals);
+  const out: StationOwnerCluster = { clusterId, size };
+  if (signals.length > 0) out.signals = signals;
+  if (revealed) {
+    const siblings = sanitizeStringList(oc.siblings);
+    if (siblings.length > 0) out.siblings = siblings;
+  }
+  return out;
+}
+
+function sanitizeStationTimeOfDay(raw: unknown): StationTimeOfDayStability | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const t = raw as Record<string, unknown>;
+  const out: StationTimeOfDayStability = {};
+
+  const peakRate = sanitizeRatePct(t.peakRate);
+  if (peakRate !== undefined) out.peakRate = peakRate;
+  const peakSamples = sanitizeNonNegInt(t.peakSamples);
+  if (peakSamples !== undefined) out.peakSamples = peakSamples;
+  const peakMedianMs = sanitizeNullableNonNegInt(t.peakMedianMs);
+  if (peakMedianMs !== undefined) out.peakMedianMs = peakMedianMs;
+
+  const dayRate = sanitizeRatePct(t.dayRate);
+  if (dayRate !== undefined) out.dayRate = dayRate;
+  const daySamples = sanitizeNonNegInt(t.daySamples);
+  if (daySamples !== undefined) out.daySamples = daySamples;
+
+  const offpeakRate = sanitizeRatePct(t.offpeakRate);
+  if (offpeakRate !== undefined) out.offpeakRate = offpeakRate;
+  const offpeakSamples = sanitizeNonNegInt(t.offpeakSamples);
+  if (offpeakSamples !== undefined) out.offpeakSamples = offpeakSamples;
+
+  const priceHikes90d = sanitizeNonNegInt(t.priceHikes90d);
+  if (priceHikes90d !== undefined) out.priceHikes90d = priceHikes90d;
+  const priceDrops90d = sanitizeNonNegInt(t.priceDrops90d);
+  if (priceDrops90d !== undefined) out.priceDrops90d = priceDrops90d;
+  const modelsRemoved90d = sanitizeNonNegInt(t.modelsRemoved90d);
+  if (modelsRemoved90d !== undefined) out.modelsRemoved90d = modelsRemoved90d;
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeStationCapability(raw: unknown): StationCapabilityFingerprint | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const cap = raw as Record<string, unknown>;
+  const probedAt = typeof cap.probedAt === "string" ? cap.probedAt.trim() : "";
+  const model = typeof cap.model === "string" ? cap.model.trim() : "";
+  if (!probedAt || !model) return undefined;
+
+  const out: StationCapabilityFingerprint = { probedAt, model };
+  const modelMatch = sanitizeNullableBool(cap.modelMatch);
+  if (modelMatch !== undefined) out.modelMatch = modelMatch;
+  const toolCallOk = sanitizeNullableBool(cap.toolCallOk);
+  if (toolCallOk !== undefined) out.toolCallOk = toolCallOk;
+  const promptCacheHit = sanitizeNullableBool(cap.promptCacheHit);
+  if (promptCacheHit !== undefined) out.promptCacheHit = promptCacheHit;
+  const thinkingOk = sanitizeNullableBool(cap.thinkingOk);
+  if (thinkingOk !== undefined) out.thinkingOk = thinkingOk;
+  const billingConsistent = sanitizeNullableBool(cap.billingConsistent);
+  if (billingConsistent !== undefined) out.billingConsistent = billingConsistent;
+  const ttftMs = sanitizeNullableNonNegInt(cap.ttftMs);
+  if (ttftMs !== undefined) out.ttftMs = ttftMs;
+  const tps = sanitizeNullableNonNegNum(cap.tps);
+  if (tps !== undefined) out.tps = tps;
+  if (typeof cap.source === "string" && cap.source.trim().length > 0) {
+    out.source = cap.source.trim();
+  }
+  return out;
+}
+
+function hasAnyCapabilityMetric(cap: StationCapabilityFingerprint): boolean {
+  return (
+    cap.modelMatch != null ||
+    cap.toolCallOk != null ||
+    cap.promptCacheHit != null ||
+    cap.thinkingOk != null ||
+    cap.billingConsistent != null ||
+    cap.ttftMs != null ||
+    cap.tps != null
+  );
+}
+
 /**
  * Formats sidecar `station-dossier-extra.json` entry with strict anti-scraping redaction.
  * When `!revealed` (domain is masked / caller is unauthenticated), NEVER leaks real URLs,
- * community handles, or raw `fullNotice` — only returns counts, loginMethods, tokenPath, and hasFullNotice.
+ * community handles, raw `fullNotice`, `policy.excerpt`, or `ownerCluster.siblings`.
  */
 export function formatStationDossierExtra(
-  raw: StationDossierExtra | null | undefined,
+  raw: RawStationDossierExtra | null | undefined,
   revealed: boolean,
 ): StationDossierExtra | null {
   if (!raw || typeof raw !== "object") return null;
@@ -407,12 +561,24 @@ export function formatStationDossierExtra(
     community: qqGroups.length + telegram.length + wechat.length + (discord ? 1 : 0),
   };
 
+  const policy = sanitizeStationPolicy(raw.policy, revealed);
+  const ownerCluster = sanitizeStationOwnerCluster(raw.ownerCluster, revealed);
+  const timeOfDay = sanitizeStationTimeOfDay(raw.timeOfDay);
+  const capability = sanitizeStationCapability(raw.capability);
+  const intelBlocks = {
+    ...(policy ? { policy } : {}),
+    ...(ownerCluster ? { ownerCluster } : {}),
+    ...(timeOfDay ? { timeOfDay } : {}),
+    ...(capability ? { capability } : {}),
+  };
+
   if (!revealed) {
     return {
       hasFullNotice,
       loginMethods,
       tokenPath,
       contactCounts,
+      ...intelBlocks,
     };
   }
 
@@ -429,7 +595,66 @@ export function formatStationDossierExtra(
     loginMethods,
     tokenPath,
     contactCounts,
+    ...intelBlocks,
   };
+}
+
+/**
+ * Extracts lightweight, strictly redacted intel signals for `/api/v1/market` rows
+ * from the in-memory `station-dossier-extra.json` sidecar (0 extra D1 reads).
+ * NEVER emits `policy.excerpt`, `ownerCluster.siblings`, URLs, or community handles.
+ * Returns `null` when no meaningful signal is present.
+ */
+export function buildMarketIntelSignals(
+  raw: RawStationDossierExtra | null | undefined,
+): MarketIntelSignals | null {
+  if (!raw || typeof raw !== "object") return null;
+
+  const out: MarketIntelSignals = {};
+
+  const policy = sanitizeStationPolicy(raw.policy, false);
+  if (policy?.redlines && policy.redlines.length > 0) {
+    out.redlines = policy.redlines;
+  }
+  if (policy?.perks && policy.perks.length > 0) {
+    out.perks = policy.perks;
+  }
+
+  const tod = sanitizeStationTimeOfDay(raw.timeOfDay);
+  if (tod) {
+    const hasEnoughPeak = typeof tod.peakSamples === "number" && tod.peakSamples >= 3;
+    const hasEnoughOffpeak = typeof tod.offpeakSamples === "number" && tod.offpeakSamples >= 3;
+    if (hasEnoughPeak && tod.peakRate != null) {
+      out.peakRate = tod.peakRate;
+      out.peakSamples = tod.peakSamples;
+    }
+    if (hasEnoughPeak && hasEnoughOffpeak && tod.offpeakRate != null && tod.peakRate != null) {
+      const drop = Math.round((tod.offpeakRate - tod.peakRate) * 10) / 10;
+      out.peakDropPct = Object.is(drop, -0) ? 0 : drop;
+    }
+    if (typeof tod.priceHikes90d === "number" && tod.priceHikes90d > 0) {
+      out.priceHikes90d = tod.priceHikes90d;
+    }
+  }
+
+  const rawCluster = raw.ownerCluster;
+  if (
+    rawCluster &&
+    typeof rawCluster === "object" &&
+    !Array.isArray(rawCluster) &&
+    typeof rawCluster.size === "number" &&
+    Number.isInteger(rawCluster.size) &&
+    rawCluster.size >= 2
+  ) {
+    out.clusterSize = rawCluster.size;
+  }
+
+  const cap = sanitizeStationCapability(raw.capability);
+  if (cap && hasAnyCapabilityMetric(cap)) {
+    out.capability = cap;
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 export const UNCENSORED_MODEL_RE =
@@ -1187,12 +1412,13 @@ export async function queryMarketFromSnapshot(
   ]);
   if (!stations || !mSnap) return null;
 
-  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic] = await Promise.all([
+  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
     loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
     loadModelTrafficSnapshot(env),
+    loadStationDossierExtraSnapshot(env),
   ]);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
@@ -1791,6 +2017,9 @@ export async function queryMarketFromSnapshot(
           channelTags,
           modelGroups,
           dossier,
+          intelSignals: buildMarketIntelSignals(
+            dossierExtraMap[r.s.domainLower] ?? dossierExtraMap[r.s.domain],
+          ),
           cacheCoverage: r.s.cacheCoverage,
           mirrorCount: dedup ? r.mirrorCount : 1,
           mirrorDomains: [] as string[],

@@ -330,6 +330,61 @@ export const VerifReportItemSchema = z.object({
 });
 export type VerifReportItem = z.infer<typeof VerifReportItemSchema>;
 
+export const StationPolicyFlagsSchema = z.object({
+  redlines: z.array(z.string()).optional(),
+  perks: z.array(z.string()).optional(),
+  excerpt: z.string().max(180).nullable().optional(),
+});
+export type StationPolicyFlags = z.infer<typeof StationPolicyFlagsSchema>;
+
+export const StationOwnerClusterSchema = z.object({
+  clusterId: z.string(),
+  size: z.number().int().min(2),
+  signals: z.array(z.string()).optional(),
+  siblings: z.array(z.string()).optional(),
+});
+export type StationOwnerCluster = z.infer<typeof StationOwnerClusterSchema>;
+
+export const StationTimeOfDayStabilitySchema = z.object({
+  peakRate: z.number().min(0).max(100).nullable().optional(),
+  peakSamples: z.number().int().nonnegative().optional(),
+  peakMedianMs: z.number().int().nonnegative().nullable().optional(),
+  dayRate: z.number().min(0).max(100).nullable().optional(),
+  daySamples: z.number().int().nonnegative().optional(),
+  offpeakRate: z.number().min(0).max(100).nullable().optional(),
+  offpeakSamples: z.number().int().nonnegative().optional(),
+  priceHikes90d: z.number().int().nonnegative().optional(),
+  priceDrops90d: z.number().int().nonnegative().optional(),
+  modelsRemoved90d: z.number().int().nonnegative().optional(),
+});
+export type StationTimeOfDayStability = z.infer<typeof StationTimeOfDayStabilitySchema>;
+
+export const StationCapabilityFingerprintSchema = z.object({
+  probedAt: z.string(),
+  model: z.string(),
+  modelMatch: z.boolean().nullable().optional(),
+  toolCallOk: z.boolean().nullable().optional(),
+  promptCacheHit: z.boolean().nullable().optional(),
+  thinkingOk: z.boolean().nullable().optional(),
+  billingConsistent: z.boolean().nullable().optional(),
+  ttftMs: z.number().int().nonnegative().nullable().optional(),
+  tps: z.number().nonnegative().nullable().optional(),
+  source: z.string().optional(),
+});
+export type StationCapabilityFingerprint = z.infer<typeof StationCapabilityFingerprintSchema>;
+
+export const MarketIntelSignalsSchema = z.object({
+  redlines: z.array(z.string()).optional(),
+  perks: z.array(z.string()).optional(),
+  peakRate: z.number().min(0).max(100).nullable().optional(),
+  peakSamples: z.number().int().nonnegative().optional(),
+  peakDropPct: z.number().nullable().optional(),
+  clusterSize: z.number().int().min(2).nullable().optional(),
+  priceHikes90d: z.number().int().nonnegative().optional(),
+  capability: StationCapabilityFingerprintSchema.nullable().optional(),
+});
+export type MarketIntelSignals = z.infer<typeof MarketIntelSignalsSchema>;
+
 export const MarketRowSchema = z.object({
   domain: z.string(),
   siteToken: z.string().optional(),
@@ -394,6 +449,7 @@ export const MarketRowSchema = z.object({
   channelTags: z.array(ChannelTagIdSchema).optional(),
   modelGroups: z.array(ModelGroupOfferSchema).optional(),
   dossier: StationDossierSchema.nullable().optional(),
+  intelSignals: MarketIntelSignalsSchema.nullable().optional(),
   cacheCoverage: z.number().nullable().optional(),
   mirrorCount: z.number().optional(),
   mirrorDomains: z.array(z.string()).optional(),
@@ -640,6 +696,10 @@ export const StationDossierExtraSchema = z.object({
       community: z.number().int().nonnegative(),
     })
     .optional(),
+  policy: StationPolicyFlagsSchema.nullable().optional(),
+  ownerCluster: StationOwnerClusterSchema.nullable().optional(),
+  timeOfDay: StationTimeOfDayStabilitySchema.nullable().optional(),
+  capability: StationCapabilityFingerprintSchema.nullable().optional(),
 });
 export type StationDossierExtra = z.infer<typeof StationDossierExtraSchema>;
 

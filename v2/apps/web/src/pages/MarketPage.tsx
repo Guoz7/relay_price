@@ -355,6 +355,106 @@ function supportLabel(row: MarketRow): string {
   return grade && summary ? summary : "";
 }
 
+interface MarketIntelMicroBadge {
+  label: string;
+  title: string;
+  cls: string;
+}
+
+/** P0 restrained micro-badge: strictly at most 1 highest-signal item (0-value / unprobed renders nothing). */
+function resolveMarketIntelMicroBadge(
+  sig: MarketRow["intelSignals"],
+): MarketIntelMicroBadge | null {
+  if (!sig) return null;
+  const cap = sig.capability ?? null;
+  const redlines = new Set((sig.redlines ?? []).map((r) => r.trim().toLowerCase()));
+
+  // 1. Real probe anomalies
+  if (cap?.toolCallOk === false) {
+    return {
+      label: "⚠ 工具异常",
+      title: "实测工具调用异常，展开详情查看避坑与实测速览",
+      cls: "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+    };
+  }
+  if (cap?.modelMatch === false) {
+    return {
+      label: "⚠ 模型异常",
+      title: "实测返回模型名与标称不一致，展开详情查看避坑与实测速览",
+      cls: "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+    };
+  }
+  if (cap?.billingConsistent === false) {
+    return {
+      label: "⚠ 实扣偏高",
+      title: "实测扣费高于公开标价，展开详情查看避坑与实测速览",
+      cls: "bg-rose-50 text-rose-700 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+    };
+  }
+
+  // 2. High-impact explicit policy redlines
+  if (redlines.has("ban_jailbreak")) {
+    return {
+      label: "禁破甲",
+      title: "站方明示红线：禁破甲/越狱（违规封号）",
+      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+    };
+  }
+  if (redlines.has("no_refund")) {
+    return {
+      label: "不退款",
+      title: "站方明示红线：充值或封号不退款",
+      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+    };
+  }
+
+  // 3. Evening peak drop (>= 12% lower than off-peak)
+  const validPeakSamples = sig.peakSamples == null || sig.peakSamples >= 3;
+  if (
+    validPeakSamples &&
+    sig.peakDropPct != null &&
+    Number.isFinite(sig.peakDropPct) &&
+    sig.peakDropPct >= 12 &&
+    sig.peakRate != null &&
+    Number.isFinite(sig.peakRate)
+  ) {
+    const roundedPeak = Math.round(sig.peakRate);
+    return {
+      label: `晚高峰 ${roundedPeak}%`,
+      title: `北京时间晚高峰（20–24点）成功率 ${roundedPeak}%，较凌晨下降 ${Math.round(sig.peakDropPct)}%`,
+      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+    };
+  }
+
+  // 4. Verified high-value capabilities
+  if (cap?.promptCacheHit === true) {
+    return {
+      label: "缓存命中",
+      title: "Prompt 缓存已实测命中",
+      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75",
+    };
+  }
+  if (cap?.toolCallOk === true) {
+    return {
+      label: "工具通",
+      title: "工具调用已实测通过",
+      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75",
+    };
+  }
+
+  // 5. Same-owner cluster (>= 2 domains)
+  if (sig.clusterSize != null && Number.isFinite(sig.clusterSize) && sig.clusterSize >= 2) {
+    const count = Math.round(sig.clusterSize);
+    return {
+      label: `同主 ${count} 站`,
+      title: `检测到同源关联共 ${count} 个域名，展开或进入档案查看同主图谱`,
+      cls: "bg-slate-100 text-slate-600 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+    };
+  }
+
+  return null;
+}
+
 /** Column 5 · 实力 · 验真: Station age/traffic/scale + 7-dim mini sparkbar + real verification proof (zero protocol jargon). */
 function StationStrengthCell({
   row,
@@ -385,6 +485,7 @@ function StationStrengthCell({
   const isHotTraffic = row.trafficRank != null && row.trafficRank > 0 && row.trafficRank <= 100_000;
   const weekTokens = fmtTokenShort(row.publicTelemetry?.weekTokens);
   const reportCount = row.verifReports?.length ?? 0;
+  const intelBadge = resolveMarketIntelMicroBadge(row.intelSignals);
   const infra = row.dossier?.infra;
   const infraShort = (() => {
     if (!infra) return null;
@@ -408,6 +509,7 @@ function StationStrengthCell({
       ? `基础设施：${[infra.country, infra.cdn, infra.tlsValid === true ? "TLS有效" : infra.tlsValid === false ? "TLS异常" : null].filter(Boolean).join(" / ")}`
       : "",
     reportCount > 0 ? `已收录 ${reportCount} 条外部/人工实测记录（点击查看）` : "",
+    intelBadge?.title || "",
     row.reviewCount > 0 && row.reviewAvg != null ? `社区口碑 ★${row.reviewAvg}（${row.reviewCount} 条评价）` : "",
   ]
     .filter(Boolean)
@@ -482,10 +584,17 @@ function StationStrengthCell({
         ) : null}
       </div>
 
-      {/* Line 2: 7-Dim Visual Capability Sparkbars + Clickable Evidence / Scale Chip */}
+      {/* Line 2: 7-Dim Visual Capability Sparkbars + High-Signal Intel Micro-Badge OR Clickable Evidence / Scale Chip */}
       <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
         {row.dims && row.dims.length > 0 && <SevenDimSparkBars dims={row.dims} compact />}
-        {reportCount > 0 && !shield.isAlert && shield.tone !== "model_verified" ? (
+        {intelBadge ? (
+          <span
+            className={`inline-flex max-w-[104px] shrink-0 items-center truncate rounded px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight ring-1 tnum ${intelBadge.cls}`}
+            title={intelBadge.title}
+          >
+            {intelBadge.label}
+          </span>
+        ) : reportCount > 0 && !shield.isAlert && shield.tone !== "model_verified" ? (
           <button
             type="button"
             onClick={(e) => {

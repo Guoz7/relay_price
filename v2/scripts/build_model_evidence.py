@@ -966,7 +966,7 @@ _NOTICE_PAY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
-DOSSIER_EXTRA_MAX_BYTES = 4 * 1024 * 1024
+DOSSIER_EXTRA_MAX_BYTES = 6 * 1024 * 1024
 _MD_NOISE_RE = re.compile(r"[#>*`~]+")
 _BOILERPLATE_STRIP_RE = re.compile(r"[\s!！。.,，~～\-—·:：\"'“”‘’()（）\[\]【】]+")
 _BOILERPLATE_NOTICES = frozenset({
@@ -1368,6 +1368,172 @@ def extract_pay_methods_from_notice(text: Any) -> list[str]:
     return found
 
 
+def load_station_intel_dimensions(path: Path) -> dict[str, dict[str, Any]]:
+    """Load offline 4-dimension station intel snapshot; return {} safely when absent."""
+    if not path.is_file():
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    mapping = doc.get("byDomain") if isinstance(doc.get("byDomain"), dict) else doc.get("stations")
+    if not isinstance(mapping, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for raw_dom, rec in mapping.items():
+        dom = str(raw_dom or "").strip().lower()
+        if not dom or CPT.SECRET_RE.search(dom) or not isinstance(rec, dict) or not rec:
+            continue
+        out[dom] = rec
+    return out
+
+
+def _clean_intel_str_list(raw: Any, *, max_items: int = 8, max_len: int = 64) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        s = re.sub(r"\s+", " ", item).strip()
+        if not s or len(s) > max_len or CPT.SECRET_RE.search(s):
+            continue
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+            if len(out) >= max_items:
+                break
+    return out
+
+
+def _sanitize_intel_policy(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    redlines = _clean_intel_str_list(raw.get("redlines"), max_items=10, max_len=32)
+    perks = _clean_intel_str_list(raw.get("perks"), max_items=10, max_len=32)
+    if not redlines and not perks:
+        return None
+    out: dict[str, Any] = {}
+    if redlines:
+        out["redlines"] = redlines
+        ex = raw.get("excerpt")
+        if isinstance(ex, str):
+            ex_clean = _truncate(re.sub(r"\s+", " ", ex).strip(), 150)
+            if ex_clean and not CPT.SECRET_RE.search(ex_clean):
+                out["excerpt"] = ex_clean
+    if perks:
+        out["perks"] = perks
+    return out
+
+
+def _sanitize_intel_owner_cluster(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    cid = str(raw.get("clusterId") or "").strip()
+    size = raw.get("size")
+    if not cid or len(cid) > 48 or CPT.SECRET_RE.search(cid):
+        return None
+    if type(size) is not int or size < 2:
+        return None
+    out: dict[str, Any] = {"clusterId": cid, "size": size}
+    signals = _clean_intel_str_list(raw.get("signals"), max_items=8, max_len=24)
+    if signals:
+        out["signals"] = signals
+    siblings = [
+        s for s in _clean_intel_str_list(raw.get("siblings"), max_items=5, max_len=128)
+        if "." in s and "@" not in s
+    ]
+    if siblings:
+        out["siblings"] = siblings
+    return out
+
+
+def _sanitize_intel_time_of_day(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+
+    def _rate(val: Any) -> float | None:
+        if val is None:
+            return None
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
+            f = float(val)
+            if 0.0 <= f <= 100.0:
+                return round(f, 1)
+        return None
+
+    def _nonneg_int(val: Any) -> int | None:
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)) and float(val) >= 0:
+            return int(round(float(val)))
+        return None
+
+    has_ts = any(k in raw for k in ("peakSamples", "daySamples", "offpeakSamples"))
+    if has_ts:
+        p_s = _nonneg_int(raw.get("peakSamples")) or 0
+        d_s = _nonneg_int(raw.get("daySamples")) or 0
+        o_s = _nonneg_int(raw.get("offpeakSamples")) or 0
+        if p_s > 0 or d_s > 0 or o_s > 0:
+            p_rate = _rate(raw.get("peakRate")) if p_s >= 3 else None
+            d_rate = _rate(raw.get("dayRate")) if d_s >= 3 else None
+            o_rate = _rate(raw.get("offpeakRate")) if o_s >= 3 else None
+            p_ms = _nonneg_int(raw.get("peakMedianMs")) if p_s >= 3 else None
+            out["peakRate"] = p_rate
+            out["peakSamples"] = p_s
+            if p_ms is not None:
+                out["peakMedianMs"] = p_ms
+            out["dayRate"] = d_rate
+            out["daySamples"] = d_s
+            out["offpeakRate"] = o_rate
+            out["offpeakSamples"] = o_s
+
+    for key in ("priceHikes90d", "priceDrops90d", "modelsRemoved90d"):
+        cnt = _nonneg_int(raw.get(key))
+        if cnt is not None and cnt > 0:
+            out[key] = cnt
+
+    return out if out else None
+
+
+def _sanitize_intel_capability(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    probed_at = str(raw.get("probedAt") or "").strip()
+    model = str(raw.get("model") or "").strip()
+    if (
+        not probed_at
+        or len(probed_at) > 40
+        or CPT.SECRET_RE.search(probed_at)
+        or not model
+        or len(model) > 80
+        or CPT.SECRET_RE.search(model)
+    ):
+        return None
+    out: dict[str, Any] = {"probedAt": probed_at, "model": model}
+    metrics = 0
+    for key in ("modelMatch", "toolCallOk", "promptCacheHit", "thinkingOk", "billingConsistent"):
+        val = raw.get(key)
+        if isinstance(val, bool):
+            out[key] = val
+            metrics += 1
+    ttft = raw.get("ttftMs")
+    if isinstance(ttft, (int, float)) and not isinstance(ttft, bool) and math.isfinite(float(ttft)) and float(ttft) >= 0:
+        out["ttftMs"] = int(round(float(ttft)))
+        metrics += 1
+    tps = raw.get("tps")
+    if isinstance(tps, (int, float)) and not isinstance(tps, bool) and math.isfinite(float(tps)) and float(tps) >= 0:
+        out["tps"] = round(float(tps), 2)
+        metrics += 1
+    if metrics == 0:
+        return None
+    src = str(raw.get("source") or "").strip()
+    if src and len(src) <= 48 and not CPT.SECRET_RE.search(src):
+        out["source"] = src
+    return out
+
+
 def build_station_dossier_extra_entry(
     *,
     full_notice: str | None,
@@ -1380,6 +1546,10 @@ def build_station_dossier_extra_entry(
     discord: str | None,
     login_methods: list[str],
     token_path: str | None,
+    policy: dict[str, Any] | None = None,
+    owner_cluster: dict[str, Any] | None = None,
+    time_of_day: dict[str, Any] | None = None,
+    capability: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble a compact, secret-free per-station dossier-extra record."""
     entry: dict[str, Any] = {}
@@ -1403,6 +1573,18 @@ def build_station_dossier_extra_entry(
         entry["loginMethods"] = login_methods
     if token_path and re.fullmatch(r"/[A-Za-z0-9/_-]{1,64}", token_path):
         entry["tokenPath"] = token_path
+    clean_policy = _sanitize_intel_policy(policy)
+    if clean_policy:
+        entry["policy"] = clean_policy
+    clean_cluster = _sanitize_intel_owner_cluster(owner_cluster)
+    if clean_cluster:
+        entry["ownerCluster"] = clean_cluster
+    clean_tod = _sanitize_intel_time_of_day(time_of_day)
+    if clean_tod:
+        entry["timeOfDay"] = clean_tod
+    clean_cap = _sanitize_intel_capability(capability)
+    if clean_cap:
+        entry["capability"] = clean_cap
     return entry
 
 
@@ -1411,7 +1593,7 @@ def serialize_station_dossier_extra(
     generated_at: str | None = None,
     max_bytes: int = DOSSIER_EXTRA_MAX_BYTES,
 ) -> str:
-    """Serialize station-dossier-extra.json through CPT.checked_json with a strict <= 4 MiB ceiling."""
+    """Serialize station-dossier-extra.json through CPT.checked_json with a strict <= 6 MiB ceiling."""
     stamp = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     clean_map: dict[str, dict[str, Any]] = {}
     for dom, rec in sorted(by_domain.items()):
@@ -1432,26 +1614,66 @@ def serialize_station_dossier_extra(
     if len(raw.encode("utf-8")) <= max_bytes:
         return raw
 
-    # Trim notices progressively if snapshot ever approaches the 4 MiB ceiling
+    # Step 1: Trim low-priority policy excerpts & empty/null nested keys first
+    trimmed: dict[str, dict[str, Any]] = {}
+    for dom, rec in clean_map.items():
+        copy = dict(rec)
+        if isinstance(copy.get("policy"), dict):
+            pol = {k: v for k, v in copy["policy"].items() if k != "excerpt" and v not in (None, [], "")}
+            if pol:
+                copy["policy"] = pol
+            else:
+                copy.pop("policy", None)
+        if isinstance(copy.get("timeOfDay"), dict):
+            tod = {k: v for k, v in copy["timeOfDay"].items() if v is not None}
+            if tod:
+                copy["timeOfDay"] = tod
+            else:
+                copy.pop("timeOfDay", None)
+        trimmed[dom] = copy
+    raw = _encode(trimmed)
+    if len(raw.encode("utf-8")) <= max_bytes:
+        return raw
+
+    # Step 2: Trim fullNotice progressively if snapshot still approaches ceiling
     for cap in (400, 260, 160):
-        trimmed: dict[str, dict[str, Any]] = {}
-        for dom, rec in clean_map.items():
+        step_map: dict[str, dict[str, Any]] = {}
+        for dom, rec in trimmed.items():
             copy = dict(rec)
             fn = copy.get("fullNotice")
             if isinstance(fn, str) and len(fn) > cap:
                 copy["fullNotice"] = _truncate(fn, cap)
-            trimmed[dom] = copy
+            step_map[dom] = copy
+        trimmed = step_map
         raw = _encode(trimmed)
         if len(raw.encode("utf-8")) <= max_bytes:
             return raw
 
-    # Final fallback: drop bare default-only entries (only tokenPath == "/console/token")
+    # Step 3: Drop bare default-only entries (only tokenPath == "/console/token")
     pruned = {
         dom: rec
         for dom, rec in trimmed.items()
         if not (len(rec) == 1 and rec.get("tokenPath") == "/console/token")
     }
     raw = _encode(pruned)
+    if len(raw.encode("utf-8")) <= max_bytes:
+        return raw
+
+    # Step 4: Drop low-sample timeOfDay entries that carry no >=3 rate and no 90d counts
+    slimmed: dict[str, dict[str, Any]] = {}
+    for dom, rec in pruned.items():
+        copy = dict(rec)
+        tod = copy.get("timeOfDay")
+        if isinstance(tod, dict):
+            has_signal = any(
+                tod.get(k) is not None
+                for k in ("peakRate", "dayRate", "offpeakRate", "priceHikes90d", "priceDrops90d", "modelsRemoved90d")
+            )
+            if not has_signal:
+                copy.pop("timeOfDay", None)
+        if copy:
+            slimmed[dom] = copy
+    raw = _encode(slimmed)
     if len(raw.encode("utf-8")) > max_bytes:
         raise ValueError(f"station-dossier-extra.json exceeds {max_bytes} bytes ({len(raw.encode('utf-8'))})")
     return raw
@@ -1861,6 +2083,7 @@ def main() -> None:
     enrichment_map = load_json_dict(DATA_DIR / "deep-enrichment.json", "stations")
     contacts_map = load_json_dict(DATA_DIR / "station-contacts.json", "stations")
     csv_contacts_map = load_station_contacts_csv(DATA_DIR / "ops" / "station-contacts.csv")
+    intel_dims_map = load_station_intel_dimensions(DATA_DIR / "ops" / "station-intel-dimensions.json")
     status_pages_map = load_json_dict(DATA_DIR / "status-pages.json", "stations")
     infra_profile_map = load_json_dict(DATA_DIR / "infra-profile.json", "stations")
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
@@ -2107,6 +2330,7 @@ def main() -> None:
         "overall_stability_attached": 0,
         "notice_pay_backfilled": 0,
         "dossier_extra_count": 0,
+        "intel_dimensions_attached": 0,
     }
     rate_audit: dict[str, dict[str, Any]] = {}
     channel_tag_hits: dict[str, int] = {tag: 0 for tag in CT.CHANNEL_TAG_ORDER}
@@ -2499,6 +2723,7 @@ def main() -> None:
         extra_discord = csv_c.get("discord") or _extract_discord_url(cts.get("discord"))
         extra_login = extract_login_methods(st_slim, enr)
         extra_token_path = derive_token_path(raw_system_map.get(dom) or enr.get("system"), st_slim, system_label)
+        intel_rec = intel_dims_map.get(dom) or {}
         extra_entry = build_station_dossier_extra_entry(
             full_notice=full_notice,
             docs_url=extra_docs_url,
@@ -2510,10 +2735,16 @@ def main() -> None:
             discord=extra_discord,
             login_methods=extra_login,
             token_path=extra_token_path,
+            policy=intel_rec.get("policy"),
+            owner_cluster=intel_rec.get("ownerCluster"),
+            time_of_day=intel_rec.get("timeOfDay"),
+            capability=intel_rec.get("capability"),
         )
         if extra_entry:
             dossier_extra_by_domain[dom] = extra_entry
             stats["dossier_extra_count"] += 1
+            if any(k in extra_entry for k in ("policy", "ownerCluster", "timeOfDay", "capability")):
+                stats["intel_dimensions_attached"] += 1
 
     # Write stations evidence file
     SNAP_DIR.mkdir(parents=True, exist_ok=True)

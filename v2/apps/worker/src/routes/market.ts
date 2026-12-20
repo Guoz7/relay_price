@@ -24,7 +24,9 @@ import {
   resolveDomainParam,
 } from "../lib/shield.js";
 import {
+  buildMarketIntelSignals,
   isD1QuotaError,
+  loadStationDossierExtraSnapshot,
   matchesMarketScene,
   normalizeMarketScene,
   queryMarketFromSnapshot,
@@ -733,6 +735,7 @@ marketRoutes.get("/market", async (c) => {
       evidenceStations,
       evidenceModel,
       verifsRes,
+      dossierExtraMap,
     ] = await Promise.all([
       db
         .prepare(
@@ -887,6 +890,7 @@ marketRoutes.get("/market", async (c) => {
           verified_at: string | null;
         }>()
         .catch(() => ({ results: [] })),
+      loadStationDossierExtraSnapshot(c.env),
     ]);
 
     const verifsByDomain = new Map<string, CurationVerifRecord[]>();
@@ -1298,6 +1302,9 @@ marketRoutes.get("/market", async (c) => {
           channelTags,
           modelGroups,
           dossier,
+          intelSignals: buildMarketIntelSignals(
+            dossierExtraMap[(r.domain || "").trim().toLowerCase()] ?? dossierExtraMap[r.domain],
+          ),
           cacheCoverage: r.cache_coverage,
           mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
           mirrorDomains: [] as string[],
