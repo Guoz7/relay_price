@@ -274,7 +274,18 @@ export function ModelsCatalogPage() {
 
   return (
     <V3WorkspaceFrame className="min-w-0 tnum">
-      <V3PageHeader leading={<SelectionSubNav />} title="全模型库" />
+      <V3PageHeader
+        leading={<SelectionSubNav />}
+        title="全模型库"
+        actions={
+          <Link
+            href="/uncensored"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-200 dark:hover:text-blue-400"
+          >
+            无审查顶级模型汇总 →
+          </Link>
+        }
+      />
       <V3KpiStrip items={[{label:"收录模型",value:corpusTotal.toLocaleString(),hidden:!corpusTotal},{label:"符合条件",value:pagination.total.toLocaleString(),hidden:!pagination.total}]} />
       <V3Toolbar>
           <div className="relative min-w-0 w-full sm:min-w-[240px] sm:max-w-sm sm:flex-1">

@@ -16,6 +16,7 @@ import {
   type PriceZone,
   type SevenGatePassport,
   type StationDossier,
+  type StationDossierExtra,
   type VerifReportItem,
 } from "@relay/shared";
 import type { Env } from "../env.js";
@@ -294,6 +295,7 @@ let cachedModels: ModelsSnapshot | null = null;
 const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
 let cachedAssetsRef: Fetcher | null = null;
 let cachedModelTraffic: { loadedAt: number; bySlug: Record<string, ModelTrafficMetrics> } | null = null;
+let cachedStationDossierExtra: { loadedAt: number; byDomain: Record<string, StationDossierExtra> } | null = null;
 
 function ensureAssetsContext(env: Env): Fetcher | null {
   if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return null;
@@ -304,6 +306,7 @@ function ensureAssetsContext(env: Env): Fetcher | null {
     cachedModels = null;
     cachedMarkets.clear();
     cachedModelTraffic = null;
+    cachedStationDossierExtra = null;
   }
   cachedAssetsRef = env.ASSETS;
   return env.ASSETS;
@@ -316,6 +319,7 @@ export function resetSnapshotCacheForTests(): void {
   cachedMarkets.clear();
   cachedAssetsRef = null;
   cachedModelTraffic = null;
+  cachedStationDossierExtra = null;
   resetCurationCacheForTests();
 }
 
@@ -329,6 +333,187 @@ export async function loadModelTrafficSnapshot(env: Env): Promise<Record<string,
     ? parsed.bySlug : {};
   if (cachedAssetsRef === assets) cachedModelTraffic = { loadedAt: Date.now(), bySlug };
   return bySlug;
+}
+
+/** Load sidecar station dossier extra snapshot with a 60s per-isolate TTL cache. */
+export async function loadStationDossierExtraSnapshot(env: Env): Promise<Record<string, StationDossierExtra>> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return {};
+  if (cachedStationDossierExtra && Date.now() - cachedStationDossierExtra.loadedAt < 60_000) {
+    return cachedStationDossierExtra.byDomain;
+  }
+  const parsed = await fetchInternalJson<{ byDomain?: Record<string, StationDossierExtra> }>(
+    env,
+    "station-dossier-extra.json",
+  );
+  const byDomain =
+    parsed?.byDomain && typeof parsed.byDomain === "object" && !Array.isArray(parsed.byDomain)
+      ? parsed.byDomain
+      : {};
+  if (cachedAssetsRef === assets) {
+    cachedStationDossierExtra = { loadedAt: Date.now(), byDomain };
+  }
+  return byDomain;
+}
+
+function safePublicHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s || s.length > 240) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (!u.hostname || !u.hostname.includes(".")) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Formats sidecar `station-dossier-extra.json` entry with strict anti-scraping redaction.
+ * When `!revealed` (domain is masked / caller is unauthenticated), NEVER leaks real URLs,
+ * community handles, or raw `fullNotice` — only returns counts, loginMethods, tokenPath, and hasFullNotice.
+ */
+export function formatStationDossierExtra(
+  raw: StationDossierExtra | null | undefined,
+  revealed: boolean,
+): StationDossierExtra | null {
+  if (!raw || typeof raw !== "object") return null;
+  const fullNoticeRaw = typeof raw.fullNotice === "string" ? raw.fullNotice.trim().slice(0, 700) : "";
+  const hasFullNotice = fullNoticeRaw.length > 0;
+  const docsUrl = safePublicHttpUrl(raw.docsUrl);
+  const shopUrl = safePublicHttpUrl(raw.shopUrl);
+  const supportUrl = safePublicHttpUrl(raw.supportUrl);
+  const qqGroups = Array.isArray(raw.qqGroups)
+    ? raw.qqGroups.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim()).slice(0, 2)
+    : [];
+  const telegram = Array.isArray(raw.telegram)
+    ? raw.telegram.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim()).slice(0, 2)
+    : [];
+  const wechat = Array.isArray(raw.wechat)
+    ? raw.wechat.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim()).slice(0, 2)
+    : [];
+  const discord = safePublicHttpUrl(raw.discord);
+  const loginMethods = Array.isArray(raw.loginMethods)
+    ? raw.loginMethods.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim())
+    : [];
+  const rawTokenPath = typeof raw.tokenPath === "string" ? raw.tokenPath.trim() : "";
+  const tokenPath = /^\/[a-z0-9/_-]{1,64}$/i.test(rawTokenPath) ? rawTokenPath : null;
+  const contactCounts = {
+    docs: docsUrl ? 1 : 0,
+    shop: shopUrl ? 1 : 0,
+    support: supportUrl ? 1 : 0,
+    community: qqGroups.length + telegram.length + wechat.length + (discord ? 1 : 0),
+  };
+
+  if (!revealed) {
+    return {
+      hasFullNotice,
+      loginMethods,
+      tokenPath,
+      contactCounts,
+    };
+  }
+
+  return {
+    fullNotice: hasFullNotice ? fullNoticeRaw : null,
+    hasFullNotice,
+    docsUrl,
+    shopUrl,
+    supportUrl,
+    qqGroups,
+    telegram,
+    wechat,
+    discord,
+    loginMethods,
+    tokenPath,
+    contactCounts,
+  };
+}
+
+export const UNCENSORED_MODEL_RE =
+  /(?:uncensor|abliterat|heretic|spicy|nsfw|unfiltered|no[-_\s]?filter|no[-_\s]?censor|无审查|无限制|破限|破甲|不审核|无过滤|宽审|venice-uncensored|dolphin)/i;
+export const VIDEO_MODALITY_RE =
+  /(?:video|i2v|t2v|r2v|wan3|wan2|wan-|w3\.0|kling|seedance|sora|veo|hailuo|vidu|animate|minimax-h3)/i;
+export const IMAGE_MODALITY_RE =
+  /(?:image|seedream|flux|sdxl|novelai|illustrious|pony|z-image|midjourney|mj_|banana|kontext)/i;
+export const UNCENSORED_PRICE_GUARD_MAX_CNY = 50_000;
+
+export type ModelModality = "text" | "image" | "video";
+export type UncensoredTag = "abliterated" | "spicy" | "nsfw" | "unrestricted" | "uncensored";
+
+export interface ModalityCounts {
+  all: number;
+  text: number;
+  image: number;
+  video: number;
+}
+
+export function isUncensoredParam(raw: string | undefined): boolean {
+  const v = (raw || "").trim().toLowerCase();
+  return v === "1" || v === "true";
+}
+
+export function normalizeModalityParam(raw: string | undefined): "all" | ModelModality {
+  const v = (raw || "").trim().toLowerCase();
+  if (v === "text" || v === "image" || v === "video") return v;
+  return "all";
+}
+
+function modelLabelText(m: {
+  slug?: string | null;
+  canonical?: string | null;
+  displayName?: string | null;
+  display_name?: string | null;
+}): string {
+  return `${m.slug || ""} ${m.canonical || ""} ${m.displayName ?? m.display_name ?? ""}`;
+}
+
+/** Strict positive explicit match on slug, canonical, or display_name only (never infers standard models). */
+export function isExplicitUncensoredModel(m: {
+  slug?: string | null;
+  canonical?: string | null;
+  displayName?: string | null;
+  display_name?: string | null;
+}): boolean {
+  return (
+    UNCENSORED_MODEL_RE.test(m.slug || "") ||
+    UNCENSORED_MODEL_RE.test(m.canonical || "") ||
+    UNCENSORED_MODEL_RE.test(m.displayName ?? m.display_name ?? "")
+  );
+}
+
+export function classifyModelModality(m: {
+  slug?: string | null;
+  canonical?: string | null;
+  displayName?: string | null;
+  display_name?: string | null;
+}): ModelModality {
+  const text = modelLabelText(m);
+  if (VIDEO_MODALITY_RE.test(text)) return "video";
+  if (IMAGE_MODALITY_RE.test(text)) return "image";
+  return "text";
+}
+
+export function classifyUncensoredTag(m: {
+  slug?: string | null;
+  canonical?: string | null;
+  displayName?: string | null;
+  display_name?: string | null;
+}): UncensoredTag {
+  const text = modelLabelText(m);
+  if (/(?:abliterat|heretic)/i.test(text)) return "abliterated";
+  if (/spicy/i.test(text)) return "spicy";
+  if (/nsfw/i.test(text)) return "nsfw";
+  if (/(?:无限制|无审查|破甲|破限|宽审|不审核|无过滤)/.test(text)) return "unrestricted";
+  return "uncensored";
+}
+
+export function guardUncensoredMonthlyPrice(val: number | null | undefined, uncensored: boolean): number | null {
+  if (val == null || !Number.isFinite(val)) return null;
+  if (uncensored && val > UNCENSORED_PRICE_GUARD_MAX_CNY) return null;
+  return val;
 }
 
 // Validate and whitelist only emitted rows, not the entire 15k+ slug catalog on each cold start.
@@ -2254,22 +2439,44 @@ export async function queryModelsFromSnapshot(
   const q = (query.q || "").trim().toLowerCase();
   const maxMonthly = parseOptNum(query.maxMonthly);
   const minStations = parseOptNum(query.minStations);
+  const uncensored = isUncensoredParam(query.uncensored);
+  const modalityFilter = normalizeModalityParam(query.modality);
 
   const modelScores = new Map<string, number>();
-  const filtered = mSnap.list.filter((m) => {
-    if (family !== "all" && m.family !== family) return false;
+  const baseMatched = mSnap.list.filter((m) => {
+    if (uncensored && !isExplicitUncensoredModel(m)) return false;
     if (q) {
       const s = scoreModelMatch(m, q);
       if (s <= 0) return false;
       modelScores.set(m.slug, s);
     }
     if (maxMonthly !== null) {
-      const ref = m.medianMonthlyCny ?? m.cheapestMonthlyCny;
+      const ref =
+        guardUncensoredMonthlyPrice(m.medianMonthlyCny, uncensored) ??
+        guardUncensoredMonthlyPrice(m.cheapestMonthlyCny, uncensored);
       if (ref == null || ref > maxMonthly) return false;
     }
     if (minStations !== null && m.stationCount < Math.floor(minStations)) return false;
     return true;
   });
+
+  let modalityCounts: ModalityCounts | undefined;
+  if (uncensored) {
+    modalityCounts = { all: 0, text: 0, image: 0, video: 0 };
+    for (const m of baseMatched) {
+      const mod = classifyModelModality(m);
+      modalityCounts.all++;
+      modalityCounts[mod]++;
+    }
+  }
+
+  const modalityMatched =
+    modalityFilter === "all"
+      ? baseMatched
+      : baseMatched.filter((m) => classifyModelModality(m) === modalityFilter);
+
+  const filtered =
+    family === "all" ? modalityMatched : modalityMatched.filter((m) => m.family === family);
 
   filtered.sort((a, b) => {
     const tie = () => b.stationCount - a.stationCount || a.canonical.localeCompare(b.canonical);
@@ -2277,9 +2484,33 @@ export async function queryModelsFromSnapshot(
       const scoreDiff = (modelScores.get(b.slug) ?? 0) - (modelScores.get(a.slug) ?? 0);
       if (scoreDiff !== 0) return scoreDiff;
     }
-    if (sort === "cheapest") return cmpNumNullsLast(a.cheapestMonthlyCny, b.cheapestMonthlyCny, "ASC") || tie();
-    if (sort === "median_asc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "ASC") || tie();
-    if (sort === "median_desc") return cmpNumNullsLast(a.medianMonthlyCny, b.medianMonthlyCny, "DESC") || tie();
+    if (sort === "cheapest") {
+      return (
+        cmpNumNullsLast(
+          guardUncensoredMonthlyPrice(a.cheapestMonthlyCny, uncensored),
+          guardUncensoredMonthlyPrice(b.cheapestMonthlyCny, uncensored),
+          "ASC",
+        ) || tie()
+      );
+    }
+    if (sort === "median_asc") {
+      return (
+        cmpNumNullsLast(
+          guardUncensoredMonthlyPrice(a.medianMonthlyCny, uncensored),
+          guardUncensoredMonthlyPrice(b.medianMonthlyCny, uncensored),
+          "ASC",
+        ) || tie()
+      );
+    }
+    if (sort === "median_desc") {
+      return (
+        cmpNumNullsLast(
+          guardUncensoredMonthlyPrice(a.medianMonthlyCny, uncensored),
+          guardUncensoredMonthlyPrice(b.medianMonthlyCny, uncensored),
+          "DESC",
+        ) || tie()
+      );
+    }
     if (sort === "official_asc") return cmpNumNullsLast(a.officialInCny, b.officialInCny, "ASC") || tie();
     if (sort === "heat") {
       const ah = modelTraffic[a.slug]?.heatScore;
@@ -2297,7 +2528,8 @@ export async function queryModelsFromSnapshot(
   const offset = (page - 1) * pageSize;
   const rows = filtered.slice(offset, offset + pageSize).map((m) => {
     let cheapestDomain: string | null = m.cheapestDomain ? maskDomain(m.cheapestDomain) : null;
-    let cheapestMonthly: number | null = m.cheapestMonthlyCny;
+    let cheapestMonthly: number | null = guardUncensoredMonthlyPrice(m.cheapestMonthlyCny, uncensored);
+    const medianMonthly: number | null = guardUncensoredMonthlyPrice(m.medianMonthlyCny, uncensored);
     let recommendedDomain: string | null = m.recommendedDomain ? maskDomain(m.recommendedDomain) : null;
 
     if (shieldCtx?.active) {
@@ -2313,6 +2545,7 @@ export async function queryModelsFromSnapshot(
       }
     }
 
+    const isUncensoredHit = uncensored || isExplicitUncensoredModel(m);
     return {
       slug: m.slug,
       canonical: m.canonical,
@@ -2323,18 +2556,38 @@ export async function queryModelsFromSnapshot(
       official_out_cny: m.officialOutCny,
       official_cache_cny: m.officialCacheCny,
       station_count: m.stationCount,
-      median_monthly_cny: m.medianMonthlyCny,
+      median_monthly_cny: medianMonthly,
       cheapest_monthly_cny: cheapestMonthly,
       cheapest_domain: cheapestDomain,
       recommended_domain: recommendedDomain,
       traffic: publicModelTraffic(modelTraffic[m.slug]),
+      ...(isUncensoredHit
+        ? {
+            modality: classifyModelModality(m),
+            uncensoredTag: classifyUncensoredTag(m),
+          }
+        : {}),
     };
   });
 
-  const families = [{ id: "all", count: core.corpus.totalModels }, ...core.families];
+  let families: Array<{ id: string; count: number }>;
+  if (uncensored) {
+    const famMap = new Map<string, number>();
+    for (const m of modalityMatched) {
+      famMap.set(m.family, (famMap.get(m.family) ?? 0) + 1);
+    }
+    const sortedFams = Array.from(famMap.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([id, count]) => ({ id, count }));
+    families = [{ id: "all", count: modalityMatched.length }, ...sortedFams];
+  } else {
+    families = [{ id: "all", count: core.corpus.totalModels }, ...core.families];
+  }
+
   return {
     ok: true as const,
     families,
+    ...(modalityCounts ? { modalityCounts } : {}),
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows,
   };
@@ -3021,16 +3274,24 @@ export async function querySiteDetailFromSnapshot(
   env: Env,
   domain: string,
   shieldCtx?: ShieldRequestContext,
+  revealedOverride?: boolean,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, partnerMap, evidenceStations] = await Promise.all([
+  const [core, stations, partnerMap, evidenceStations, dossierExtraMap] = await Promise.all([
     loadCoreSnapshot(env),
     loadStationsSnapshot(env),
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
+    loadStationDossierExtraSnapshot(env),
   ]);
   if (!core || !stations) return null;
   const st = stations.byDomain.get(domain.toLowerCase());
   if (!st) return { ok: false, error: "station_not_found", domain: maskDomain(domain) };
+
+  const revealed = revealedOverride ?? Boolean(shieldCtx?.username);
+  const dossierExtra = formatStationDossierExtra(
+    dossierExtraMap[st.domainLower] ?? dossierExtraMap[st.domain],
+    revealed,
+  );
 
   const evSt = lookupEvidenceStation(evidenceStations, st.domainLower);
   const { effectiveTopupPrice: siteEffectiveTopup, scale: siteFxScale } = resolveCorrectedTopupScale(st.topupPrice, evSt);
@@ -3289,6 +3550,7 @@ export async function querySiteDetailFromSnapshot(
     recentHealthDays: [],
     reviewSummary: { count: st.reviewCount, avg: st.reviewAvg },
     passport,
+    dossierExtra,
   };
 }
 

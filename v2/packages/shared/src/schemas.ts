@@ -620,6 +620,29 @@ export const SanitizedSupplyPoolSchema = z.object({
 
 export type SanitizedSupplyPool = z.infer<typeof SanitizedSupplyPoolSchema>;
 
+export const StationDossierExtraSchema = z.object({
+  fullNotice: z.string().max(700).nullable().optional(),
+  hasFullNotice: z.boolean().optional(),
+  docsUrl: z.string().nullable().optional(),
+  shopUrl: z.string().nullable().optional(),
+  supportUrl: z.string().nullable().optional(),
+  qqGroups: z.array(z.string()).optional(),
+  telegram: z.array(z.string()).optional(),
+  wechat: z.array(z.string()).optional(),
+  discord: z.string().nullable().optional(),
+  loginMethods: z.array(z.string()).optional(),
+  tokenPath: z.string().nullable().optional(),
+  contactCounts: z
+    .object({
+      docs: z.number().int().nonnegative(),
+      shop: z.number().int().nonnegative(),
+      support: z.number().int().nonnegative(),
+      community: z.number().int().nonnegative(),
+    })
+    .optional(),
+});
+export type StationDossierExtra = z.infer<typeof StationDossierExtraSchema>;
+
 export const SiteDetailResponseSchema = z.object({
   ok: z.literal(true),
   station: z.object({
@@ -756,6 +779,7 @@ export const SiteDetailResponseSchema = z.object({
   passport: SevenGatePassportSchema.optional(),
   supplyPool: SanitizedSupplyPoolSchema.optional(),
   observations: z.record(z.any()).optional(),
+  dossierExtra: StationDossierExtraSchema.nullable().optional(),
 });
 
 export type SiteDetailResponse = z.infer<typeof SiteDetailResponseSchema>;

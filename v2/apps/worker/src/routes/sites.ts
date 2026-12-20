@@ -14,9 +14,11 @@ import {
   type CoreSnapshot,
   buildSteadyAlternatives,
   deriveStationPriceZone,
+  formatStationDossierExtra,
   getSnapshotStationByDomain,
   isD1QuotaError,
   loadCoreSnapshot,
+  loadStationDossierExtraSnapshot,
   loadStationsSnapshot,
   querySiteDetailFromSnapshot,
   querySiteHistoryFromSnapshot,
@@ -169,6 +171,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       return priceShieldedJson(c, shieldCtx.policy);
     }
   }
+  const revealed = Boolean(shieldCtx.username);
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
     try {
       const db = c.env.DB;
@@ -182,12 +185,12 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .bind(dom)
         .first<StationRow>();
       if (!st) {
-        const snapshot = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx);
+        const snapshot = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
         if (snapshot?.ok) return { ...snapshot, observations: await loadSiteObservations(c.env, dom) };
         return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
       }
 
-    const [flagshipQuotes, verifsRes, healthDays, reviewAgg, partnerMap, coreSnap, evidenceStations] = await Promise.all([
+    const [flagshipQuotes, verifsRes, healthDays, reviewAgg, partnerMap, coreSnap, evidenceStations, dossierExtraMap] = await Promise.all([
       db
         .prepare(
           `SELECT q.model_slug, m.canonical, m.display_name, m.median_monthly_cny, q.group_name,
@@ -251,9 +254,14 @@ siteRoutes.get("/sites/:domain", async (c) => {
       loadPartnerRegistry(c.env),
       loadCoreSnapshot(c.env),
       loadEvidenceStations(c.env),
+      loadStationDossierExtraSnapshot(c.env),
     ]);
 
     const evSt = lookupEvidenceStation(evidenceStations, st.domain);
+    const dossierExtra = formatStationDossierExtra(
+      dossierExtraMap[st.domain.toLowerCase()] ?? dossierExtraMap[st.domain],
+      revealed,
+    );
     schedulePassiveDemandEnrich(c, st.domain, evSt);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
     const stationChannelTags = dossier?.channelTags ?? [];
@@ -513,11 +521,12 @@ siteRoutes.get("/sites/:domain", async (c) => {
         avg: reviewAgg?.avg_rating != null ? Math.round(reviewAgg.avg_rating * 10) / 10 : null,
       },
       passport,
+      dossierExtra,
       ...(supplyPool ? { supplyPool } : {}),
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
-        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx);
+        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
         if (snapDetail) {
           if ((snapDetail as { ok?: boolean }).ok === true && c.env.AUTH_KV) {
             const evStations = await loadEvidenceStations(c.env);

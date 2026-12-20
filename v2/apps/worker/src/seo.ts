@@ -520,6 +520,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       siteName,
     );
   }
+  if (path === "/uncensored") {
+    return {
+      title: "无审查与高自由顶级模型汇总 · 中转雷达",
+      description:
+        "汇总中转站公开价目中站方显式标注无审查、去拒绝（Uncensored / Abliterated / Heretic / Spicy / NSFW / 无限制）的文本、生图与视频模型，支持按模态与厂商筛选比价；仅收录站方明确标注的型号，不对标准模型做猜测。",
+      canonical: `${origin}/uncensored`,
+    };
+  }
   if (path === "/compare") {
     return withHubSeo(
       {

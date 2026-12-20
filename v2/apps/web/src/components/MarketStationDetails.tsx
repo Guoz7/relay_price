@@ -8,12 +8,12 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   ExternalLink,
   FlaskConical,
   GitBranch,
-  Globe,
   KeyRound,
   Play,
   ShieldAlert,
@@ -178,6 +178,39 @@ function supportShort(grade?: StationDossier["supportGrade"]): { label: string; 
   }
 }
 
+const LOGIN_METHOD_ZH: Record<string, string> = {
+  github: "GitHub 登录",
+  linuxdo: "LinuxDo 登录",
+  "linux.do": "LinuxDo 登录",
+  wechat: "微信登录",
+  wx: "微信登录",
+  "微信": "微信登录",
+  "微信登录": "微信登录",
+  telegram: "Telegram",
+  tg: "Telegram",
+  oidc: "第三方 SSO",
+  sso: "第三方 SSO",
+  oauth: "第三方 SSO",
+  email: "邮箱注册",
+  "邮箱": "邮箱注册",
+  "邮箱注册": "邮箱注册",
+  google: "Google 登录",
+  discord: "Discord 登录",
+  passkey: "通行密钥",
+};
+
+function translateLoginMethods(rawList: readonly string[] | null | undefined): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const out: string[] = [];
+  for (const item of rawList) {
+    const raw = String(item || "").trim();
+    if (!raw) continue;
+    const label = LOGIN_METHOD_ZH[raw.toLowerCase()] || LOGIN_METHOD_ZH[raw] || raw;
+    if (!out.includes(label)) out.push(label);
+  }
+  return out;
+}
+
 function ReportRowCompact({ item }: { item: VerifReportItem }) {
   const verdict = modelKey(item.verdict);
   const isAlert = ALERT_VERDICT_RE.test(verdict);
@@ -250,11 +283,13 @@ export function MarketStationDetails({
 
   const [selectedQuoteKey, setSelectedQuoteKey] = useState<string | null>(null);
   const [copiedModel, setCopiedModel] = useState(false);
+  const [noticeExpanded, setNoticeExpanded] = useState(false);
   // Complex technical panels are strictly hidden by default unless user explicitly clicked a deep-dive trigger
   const [moreOpen, setMoreOpen] = useState(focus === "passport" || focus === "verif" || focus === "mirrors");
 
   useEffect(() => {
     setSelectedQuoteKey(null);
+    setNoticeExpanded(false);
   }, [siteId, modelSlug, row.quote.groupName]);
 
   useEffect(() => {
@@ -469,13 +504,67 @@ export function MarketStationDetails({
   }, [siteId, modelSlug, activeGroupName]);
 
   const handleCopyModel = () => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(rawModelName).then(() => {
-        setCopiedModel(true);
-        window.setTimeout(() => setCopiedModel(false), 1500);
-      });
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(rawModelName)
+        .then(() => {
+          setCopiedModel(true);
+          window.setTimeout(() => setCopiedModel(false), 1500);
+        })
+        .catch(() => {
+          // Clipboard permission denied; never claim success
+        });
     }
   };
+
+  const openWindowForKey = () => {
+    const isDefaultRowGroup =
+      !selectedQuoteKey ||
+      activeGroupName.trim().toLowerCase() === (row.quote.groupName || "").trim().toLowerCase();
+    if (isDefaultRowGroup) {
+      onPreview();
+      return;
+    }
+    const protocols = row.quote.protocols ?? [];
+    const anthropic = protocols.includes("anthropic")
+      ? !protocols.includes("openai") || modelSlug.toLowerCase().includes("claude")
+      : !protocols.length && modelSlug.toLowerCase().includes("claude") && Boolean(row.hasAnthropic);
+    const billingMode: "token" | "call" | "free" = isFree
+      ? "free"
+      : isPerCall
+        ? "call"
+        : "token";
+    appStore.openMiniBrowser(siteId, row.name, row.siteToken, false, {
+      modelSlug,
+      displayName: model.displayName || modelSlug,
+      rawModel: rawModelName || undefined,
+      groupName: activeGroupName || undefined,
+      groupRatio: selectedQuote?.groupRatio ?? row.quote.groupRatio ?? null,
+      protocol: anthropic ? "anthropic" : "openai",
+      billingMode,
+      inputCny: selectedQuote?.inputCny ?? row.quote.inputCny ?? null,
+      outputCny: selectedQuote?.outputCny ?? row.quote.outputCny ?? null,
+      cacheCny: selectedQuote?.cacheCny ?? row.quote.cacheCny ?? null,
+      callCny: selectedQuote?.callCny ?? row.quote.callCny ?? null,
+      monthlyCny: selectedQuote?.monthlyCny ?? row.quote.monthlyCny ?? null,
+      savingsPct: selectedQuote?.savingsPct ?? row.quote.savingsPct ?? null,
+      topupPrice: effectiveTopup ?? null,
+      minTopupCny: minTopup ?? null,
+      rateEvidence: row.rateEvidence ?? null,
+      probedTtftMs: truth.hasModelProbedTtft ? (truth.modelProbedTtftMs ?? null) : null,
+      probedTps: truth.hasModelProbedTtft ? (truth.modelProbedTps ?? null) : null,
+    });
+  };
+
+  const rawLoginMethods = details?.dossierExtra?.loginMethods?.length
+    ? details.dossierExtra.loginMethods
+    : (dossier?.oauthProviders ?? []);
+  const loginMethodLabels = translateLoginMethods(rawLoginMethods);
+  const noticeText = (details?.dossierExtra?.fullNotice || dossier?.noticeExcerpt || "").trim();
+  const isNoticeLong = noticeText.length > 90;
+  const hasDossierStrip = Boolean(
+    noticeText || loginMethodLabels.length > 0 || dossier?.registrationEnabled === false,
+  );
 
   const startKeyTest = () =>
     appStore.openKeyTester(
@@ -725,8 +814,8 @@ export function MarketStationDetails({
         </div>
 
         {/* Right Column (7/12): Clean Standard Official vs Station Price Comparison Table */}
-        <div className="flex flex-col justify-between gap-2.5 lg:col-span-7">
-          <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="flex min-w-0 flex-col justify-between gap-2.5 lg:col-span-7">
+          <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900/90">
             {isPerCall ? (
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 tnum">
                 <div>
@@ -808,7 +897,7 @@ export function MarketStationDetails({
             )}
           </div>
 
-          {/* Compact Footer Meta + Multi-Group Switcher + Quick Actions */}
+          {/* Compact Footer Meta: Multi-Group Switcher + Copy Model ID */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               {/* Multi-group quick pills when station has >1 groups for this model */}
@@ -858,41 +947,110 @@ export function MarketStationDetails({
                 <span className="max-w-[140px] truncate">{rawModelName}</span>
               </button>
             </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={startKeyTest}
-                className="inline-flex items-center gap-1 rounded-lg border border-blue-200/90 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300"
-              >
-                <KeyRound className="h-3 w-3" />
-                <span>Key验真</span>
-              </button>
-              <button
-                type="button"
-                onClick={onPreview}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <Globe className="h-3 w-3" />
-                <span>开窗预览</span>
-              </button>
-              <Link
-                href={playgroundHref}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <Play className="h-3 w-3" />
-                <span>试跑</span>
-              </Link>
-              <button
-                type="button"
-                onClick={onOutbound}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
-              >
-                <span>去官网</span>
-                <ArrowUpRight className="h-3 w-3" />
-              </button>
-            </div>
           </div>
+        </div>
+      </div>
+
+      {/* Hairline Login Methods & Station Announcement Strip (no nested cards; hidden when empty) */}
+      {hasDossierStrip && (
+        <div className="mt-2.5 space-y-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+          {(loginMethodLabels.length > 0 || dossier?.registrationEnabled === false) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="shrink-0 font-medium text-slate-400 dark:text-slate-500">登录方式</span>
+              {loginMethodLabels.map((label) => (
+                <span
+                  key={label}
+                  className="inline-flex items-center rounded border border-slate-200/85 bg-white px-1.5 py-px text-[10.5px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  {label}
+                </span>
+              ))}
+              {dossier?.registrationEnabled === false && (
+                <span className="inline-flex items-center rounded border border-rose-200 bg-rose-50 px-1.5 py-px text-[10.5px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300">
+                  暂停注册
+                </span>
+              )}
+            </div>
+          )}
+
+          {noticeText && (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-medium text-slate-400 dark:text-slate-500">
+                  站方公告
+                  {dossier?.lastAnnouncementAt ? ` · ${dossier.lastAnnouncementAt}` : ""}
+                </span>
+                {isNoticeLong && (
+                  <button
+                    type="button"
+                    onClick={() => setNoticeExpanded((v) => !v)}
+                    aria-expanded={noticeExpanded}
+                    className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    <span>{noticeExpanded ? "收起" : "展开全文"}</span>
+                    {noticeExpanded ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                )}
+              </div>
+              <p
+                className={`whitespace-pre-line break-words text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 ${
+                  isNoticeLong && !noticeExpanded ? "line-clamp-2" : ""
+                }`}
+              >
+                {noticeText}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Unified Hairline Action Bar: Primary In-Site Key Creation + Full Dossier Link + Quick Tools */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={openWindowForKey}
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+          >
+            <Zap className="h-3.5 w-3.5 shrink-0" />
+            <span>站内开窗建 Key</span>
+          </button>
+          <Link
+            href={detailHref}
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200/90 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-950"
+          >
+            <span>全息档案与贴 Key 配端 →</span>
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={startKeyTest}
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <KeyRound className="h-3 w-3 shrink-0" />
+            <span>Key验真</span>
+          </button>
+          <Link
+            href={playgroundHref}
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Play className="h-3 w-3 shrink-0" />
+            <span>试跑</span>
+          </Link>
+          <button
+            type="button"
+            onClick={onOutbound}
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700"
+          >
+            <span>去官网</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
+          </button>
         </div>
       </div>
 

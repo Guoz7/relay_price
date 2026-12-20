@@ -9,11 +9,18 @@ import {
   maskDomain,
 } from "../lib/shield.js";
 import {
+  classifyModelModality,
+  classifyUncensoredTag,
+  guardUncensoredMonthlyPrice,
   isD1QuotaError,
+  isExplicitUncensoredModel,
+  isUncensoredParam,
+  normalizeModalityParam,
   queryModelDetailFromSnapshot,
   queryModelsFromSnapshot,
   querySearchFromSnapshot,
   resolveStationGovernanceMeta,
+  type ModalityCounts,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
 import { buildSqlModelSearchPredicate, scoreModelMatch } from "../lib/model-search.js";
@@ -72,7 +79,189 @@ modelRoutes.get("/models", async (c) => {
     const sort = requestedSort === "heat" ? "popular" : requestedSort;
     const maxMonthly = parseOptNum(c.req.query("maxMonthly"));
     const minStations = parseOptNum(c.req.query("minStations"));
+    const uncensored = isUncensoredParam(c.req.query("uncensored"));
+    const modalityFilter = normalizeModalityParam(c.req.query("modality"));
     const offset = (page - 1) * pageSize;
+
+    const globalShield = shieldCtx.active
+      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
+      : { domains: new Set<string>(), reasons: new Map<string, string>() };
+
+    const formatD1ModelRow = (r: Record<string, unknown>, forceUncensoredFields: boolean) => {
+      const rawCheapDom = typeof r.cheapest_domain === "string" ? r.cheapest_domain.trim().toLowerCase() : "";
+      const rawRecDom = typeof r.recommended_domain === "string" ? r.recommended_domain.trim().toLowerCase() : "";
+      const rawMed = typeof r.median_monthly_cny === "number" ? r.median_monthly_cny : null;
+      const rawCheapMon = typeof r.cheapest_monthly_cny === "number" ? r.cheapest_monthly_cny : null;
+      const medOut = guardUncensoredMonthlyPrice(rawMed, uncensored);
+      let cheapMon = guardUncensoredMonthlyPrice(rawCheapMon, uncensored);
+      let cheapDomOut: string | null = rawCheapDom ? maskDomain(rawCheapDom) : null;
+      let recDomOut: string | null = rawRecDom ? maskDomain(rawRecDom) : null;
+
+      if (shieldCtx.active) {
+        // Only an explicit safety/fraud blacklist hides a station; low-price stations stay visible.
+        if (rawCheapDom && isDomainInShieldSet(rawCheapDom, shieldCtx.policy, globalShield)) {
+          cheapDomOut = null;
+          cheapMon = null;
+        }
+        if (rawRecDom && isDomainInShieldSet(rawRecDom, shieldCtx.policy, globalShield)) {
+          recDomOut = null;
+        }
+      }
+
+      const labelLike = {
+        slug: typeof r.slug === "string" ? r.slug : "",
+        canonical: typeof r.canonical === "string" ? r.canonical : "",
+        display_name: typeof r.display_name === "string" ? r.display_name : "",
+      };
+      const isHit = forceUncensoredFields || isExplicitUncensoredModel(labelLike);
+      return {
+        ...r,
+        median_monthly_cny: medOut,
+        cheapest_monthly_cny: cheapMon,
+        cheapest_domain: cheapDomOut,
+        recommended_domain: recDomOut,
+        ...(isHit
+          ? {
+              modality: classifyModelModality(labelLike),
+              uncensoredTag: classifyUncensoredTag(labelLike),
+            }
+          : {}),
+      };
+    };
+
+    if (uncensored || modalityFilter !== "all") {
+      const scanWhere: string[] = ["station_count > 0"];
+      const scanParams: unknown[] = [];
+      if (q) {
+        const pred = buildSqlModelSearchPredicate(q);
+        if (pred) {
+          scanWhere.push(pred.clause);
+          scanParams.push(...pred.params);
+        } else {
+          scanWhere.push("(LOWER(canonical) LIKE ? OR LOWER(display_name) LIKE ? OR LOWER(slug) LIKE ?)");
+          scanParams.push(`%${q}%`, `%${q}%`, `%${q}%`);
+        }
+      }
+      if (minStations !== null) {
+        scanWhere.push("station_count >= ?");
+        scanParams.push(Math.floor(minStations));
+      }
+      const scanRes = await db
+        .prepare(
+          `SELECT slug, canonical, display_name, family, is_flagship, official_in_cny, official_out_cny, official_cache_cny,
+                  station_count, median_monthly_cny, cheapest_monthly_cny, cheapest_domain, recommended_domain
+           FROM models WHERE ${scanWhere.join(" AND ")}`,
+        )
+        .bind(...scanParams)
+        .all<Record<string, unknown>>();
+
+      const allRows = (scanRes.results ?? []) as Array<Record<string, unknown>>;
+      const baseMatched = allRows.filter((r) => {
+        const labelLike = {
+          slug: typeof r.slug === "string" ? r.slug : "",
+          canonical: typeof r.canonical === "string" ? r.canonical : "",
+          display_name: typeof r.display_name === "string" ? r.display_name : "",
+        };
+        if (uncensored && !isExplicitUncensoredModel(labelLike)) return false;
+        if (maxMonthly !== null) {
+          const med = guardUncensoredMonthlyPrice(
+            typeof r.median_monthly_cny === "number" ? r.median_monthly_cny : null,
+            uncensored,
+          );
+          const chp = guardUncensoredMonthlyPrice(
+            typeof r.cheapest_monthly_cny === "number" ? r.cheapest_monthly_cny : null,
+            uncensored,
+          );
+          const ref = med ?? chp;
+          if (ref == null || ref > maxMonthly) return false;
+        }
+        return true;
+      });
+
+      let modalityCounts: ModalityCounts | undefined;
+      if (uncensored) {
+        modalityCounts = { all: 0, text: 0, image: 0, video: 0 };
+        for (const r of baseMatched) {
+          const mod = classifyModelModality({
+            slug: typeof r.slug === "string" ? r.slug : "",
+            canonical: typeof r.canonical === "string" ? r.canonical : "",
+            display_name: typeof r.display_name === "string" ? r.display_name : "",
+          });
+          modalityCounts.all++;
+          modalityCounts[mod]++;
+        }
+      }
+
+      const modalityMatched =
+        modalityFilter === "all"
+          ? baseMatched
+          : baseMatched.filter(
+              (r) =>
+                classifyModelModality({
+                  slug: typeof r.slug === "string" ? r.slug : "",
+                  canonical: typeof r.canonical === "string" ? r.canonical : "",
+                  display_name: typeof r.display_name === "string" ? r.display_name : "",
+                }) === modalityFilter,
+            );
+
+      const filtered =
+        family === "all"
+          ? modalityMatched
+          : modalityMatched.filter((r) => String(r.family || "other").toLowerCase() === family);
+
+      const cmpNum = (a: number | null, b: number | null, dir: "ASC" | "DESC") => {
+        if (a == null && b == null) return 0;
+        if (a == null) return 1;
+        if (b == null) return -1;
+        return dir === "ASC" ? a - b : b - a;
+      };
+      filtered.sort((a, b) => {
+        const aCnt = Number(a.station_count || 0);
+        const bCnt = Number(b.station_count || 0);
+        const aCan = String(a.canonical || "");
+        const bCan = String(b.canonical || "");
+        const tie = () => bCnt - aCnt || aCan.localeCompare(bCan);
+        const aChp = guardUncensoredMonthlyPrice(typeof a.cheapest_monthly_cny === "number" ? a.cheapest_monthly_cny : null, uncensored);
+        const bChp = guardUncensoredMonthlyPrice(typeof b.cheapest_monthly_cny === "number" ? b.cheapest_monthly_cny : null, uncensored);
+        const aMed = guardUncensoredMonthlyPrice(typeof a.median_monthly_cny === "number" ? a.median_monthly_cny : null, uncensored);
+        const bMed = guardUncensoredMonthlyPrice(typeof b.median_monthly_cny === "number" ? b.median_monthly_cny : null, uncensored);
+        if (sort === "cheapest") return cmpNum(aChp, bChp, "ASC") || tie();
+        if (sort === "median_asc") return cmpNum(aMed, bMed, "ASC") || tie();
+        if (sort === "median_desc") return cmpNum(aMed, bMed, "DESC") || tie();
+        if (sort === "official_asc") {
+          return (
+            cmpNum(
+              typeof a.official_in_cny === "number" ? a.official_in_cny : null,
+              typeof b.official_in_cny === "number" ? b.official_in_cny : null,
+              "ASC",
+            ) || tie()
+          );
+        }
+        return Number(b.is_flagship || 0) - Number(a.is_flagship || 0) || tie();
+      });
+
+      const famMap = new Map<string, number>();
+      for (const r of modalityMatched) {
+        const f = String(r.family || "other").toLowerCase();
+        famMap.set(f, (famMap.get(f) ?? 0) + 1);
+      }
+      const families = [
+        { id: "all", count: modalityMatched.length },
+        ...Array.from(famMap.entries())
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .map(([id, count]) => ({ id, count })),
+      ];
+
+      const total = filtered.length;
+      const maskedRows = filtered.slice(offset, offset + pageSize).map((r) => formatD1ModelRow(r, uncensored));
+      return {
+        ok: true as const,
+        families,
+        ...(modalityCounts ? { modalityCounts } : {}),
+        pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+        rows: maskedRows,
+      };
+    }
 
     const where: string[] = ["station_count > 0"];
     const params: unknown[] = [];
@@ -136,36 +325,7 @@ modelRoutes.get("/models", async (c) => {
     ];
 
     const total = cnt?.cnt ?? 0;
-    const globalShield = shieldCtx.active
-      ? await getGlobalShieldedDomains(c.env, shieldCtx.policy)
-      : { domains: new Set<string>(), reasons: new Map<string, string>() };
-    const maskedRows = (rows.results ?? []).map((r: Record<string, unknown>) => {
-      const rawCheapDom = typeof r.cheapest_domain === "string" ? r.cheapest_domain.trim().toLowerCase() : "";
-      const rawRecDom = typeof r.recommended_domain === "string" ? r.recommended_domain.trim().toLowerCase() : "";
-      const slugVal = typeof r.slug === "string" ? r.slug : "";
-      const medVal = typeof r.median_monthly_cny === "number" ? r.median_monthly_cny : null;
-      let cheapMon = typeof r.cheapest_monthly_cny === "number" ? r.cheapest_monthly_cny : null;
-      let cheapDomOut: string | null = rawCheapDom ? maskDomain(rawCheapDom) : null;
-      let recDomOut: string | null = rawRecDom ? maskDomain(rawRecDom) : null;
-
-      if (shieldCtx.active) {
-        // Only an explicit safety/fraud blacklist hides a station; low-price stations stay visible.
-        if (rawCheapDom && isDomainInShieldSet(rawCheapDom, shieldCtx.policy, globalShield)) {
-          cheapDomOut = null;
-          cheapMon = null;
-        }
-        if (rawRecDom && isDomainInShieldSet(rawRecDom, shieldCtx.policy, globalShield)) {
-          recDomOut = null;
-        }
-      }
-
-      return {
-        ...r,
-        cheapest_monthly_cny: cheapMon,
-        cheapest_domain: cheapDomOut,
-        recommended_domain: recDomOut,
-      };
-    });
+    const maskedRows = (rows.results ?? []).map((r: Record<string, unknown>) => formatD1ModelRow(r, false));
     return {
       ok: true as const,
       families,

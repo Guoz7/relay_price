@@ -10,6 +10,8 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileCheck2,
   FlaskConical,
   Info,
@@ -24,6 +26,7 @@ import {
   Unlock,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import {
   CHANNEL_TAG_MAP,
@@ -59,7 +62,7 @@ import {
   type SiteLivePriceCheckResponse,
   type SteadyAlternative,
 } from "../lib/api";
-import { appStore, isSiteSavedInVault, useAppStore } from "../lib/store";
+import { appStore, isSiteSavedInVault, useAppStore, type WorkspaceQuoteContext } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 import { usePageSeo } from "../lib/usePageSeo";
 import { ChannelTagBadges } from "../components/ChannelTagBadges";
@@ -118,6 +121,87 @@ function translatePayMethods(rawList: unknown): string[] {
     if (!out.includes(label)) out.push(label);
   }
   return out;
+}
+
+const LOGIN_METHOD_ZH: Record<string, string> = {
+  github: "GitHub 登录",
+  linuxdo: "LinuxDo 登录",
+  "linux.do": "LinuxDo 登录",
+  wechat: "微信登录",
+  wx: "微信登录",
+  "微信": "微信登录",
+  "微信登录": "微信登录",
+  telegram: "Telegram",
+  tg: "Telegram",
+  oidc: "第三方 SSO",
+  sso: "第三方 SSO",
+  oauth: "第三方 SSO",
+  email: "邮箱注册",
+  "邮箱": "邮箱注册",
+  "邮箱注册": "邮箱注册",
+  google: "Google 登录",
+  discord: "Discord 登录",
+  passkey: "通行密钥",
+};
+
+function translateLoginMethods(rawList: readonly string[] | null | undefined): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const out: string[] = [];
+  for (const item of rawList) {
+    const raw = String(item || "").trim();
+    if (!raw) continue;
+    const label = LOGIN_METHOD_ZH[raw.toLowerCase()] || LOGIN_METHOD_ZH[raw] || raw;
+    if (!out.includes(label)) out.push(label);
+  }
+  return out;
+}
+
+function normalizeTokenPath(raw: string | null | undefined): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "/console/token";
+  const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  if (withSlash.startsWith("//") || /\s/.test(withSlash)) return "/console/token";
+  return withSlash;
+}
+
+function safeExternalUrl(raw: string | null | undefined): string | null {
+  const trimmed = (raw || "").trim();
+  if (!trimmed || isMaskedDomain(trimmed)) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.trim().toLowerCase();
+    if (!host || isMaskedDomain(host) || host.startsWith("rp_")) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function copyTextStrict(txt: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(txt);
+      return true;
+    } catch {
+      // fall through to execCommand fallback
+    }
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -242,7 +326,8 @@ export function SiteDetailPage() {
   const urlGroupParam = (searchQs.get("group") || "").trim();
   const decodedParam = decodeURIComponent(params.domain || "").trim();
   const rawParam = decodedParam.startsWith("rp_") ? decodedParam : decodedParam.toLowerCase();
-  const { compare, siteTokenMap, authToken, vault } = useAppStore();
+  const { compare, siteTokenMap, authToken, authUnlocked, authUser, vaultOwner, vault, companionExtVersion } =
+    useAppStore();
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<"quotes" | "evidence" | "dossier" | "history">("quotes");
@@ -255,6 +340,13 @@ export function SiteDetailPage() {
   const [qPage, setQPage] = useState(1);
   const [expandedQuoteKey, setExpandedQuoteKey] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<string | null>(null);
+  const [quickKeyInput, setQuickKeyInput] = useState("");
+  const [quickKeyVisible, setQuickKeyVisible] = useState(false);
+  const [quickKeyGroup, setQuickKeyGroup] = useState<string>(urlGroupParam || "");
+  const [quickKeyMsg, setQuickKeyMsg] = useState<{ tone: "error" | "info"; text: string } | null>(null);
+  const [quickKeyBusy, setQuickKeyBusy] = useState(false);
+  const [noticeExpanded, setNoticeExpanded] = useState(false);
+  const [contactCopyState, setContactCopyState] = useState<{ key: string; ok: boolean } | null>(null);
 
   const [revealed, setRevealed] = useState<RevealSiteResponse | null>(() =>
     rawParam ? getCachedReveal(rawParam) : null,
@@ -309,11 +401,22 @@ export function SiteDetailPage() {
     setRevealErr("");
     setLiveCheck(null);
     setLiveCheckErr("");
+    setQuickKeyInput("");
+    setQuickKeyVisible(false);
+    setQuickKeyGroup(urlGroupParam || "");
+    setQuickKeyMsg(null);
+    setQuickKeyBusy(false);
+    setNoticeExpanded(false);
+    setContactCopyState(null);
     setRevealed(
       (stationToken ? getCachedReveal(stationToken) : null) ||
         (rawParam ? getCachedReveal(rawParam) : null),
     );
   }, [rawParam, stationToken, urlGroupParam]);
+
+  useEffect(() => {
+    setQuickKeyGroup(selectedGroupName || "");
+  }, [selectedGroupName]);
 
   const toggleQuoteChannel = (tag: ChannelTagId) => {
     setQuoteChannels((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
@@ -388,6 +491,7 @@ export function SiteDetailPage() {
     recentHealthDays,
     reviewSummary,
     passport,
+    dossierExtra = null,
   } = detailQ.data;
   const loginGroupsCount = station.dossier?.postLoginGroupsCount ?? 0;
   const verifiedModels = station.dossier?.keyVerifiedModels;
@@ -749,6 +853,271 @@ export function SiteDetailPage() {
       group: selectedGroupName || undefined,
       protocol: primaryModelSlug.toLowerCase().includes("claude") && cap.anthropicApi ? "anthropic" : "openai",
     });
+
+  const safeTokenPath = normalizeTokenPath(dossierExtra?.tokenPath);
+  const hasUnlockedDomain =
+    !showMaskUnlock &&
+    Boolean(effectiveDomain) &&
+    !isMaskedDomain(effectiveDomain) &&
+    !effectiveDomain.startsWith("rp_");
+  const deepTokenUrl = (() => {
+    if (!hasUnlockedDomain) return null;
+    try {
+      const origin = new URL(baseUrl).origin;
+      const host = new URL(origin).hostname.trim().toLowerCase();
+      if (!host || isMaskedDomain(host) || host.startsWith("rp_")) return null;
+      return `${origin}${safeTokenPath}`;
+    } catch {
+      const dom = effectiveDomain.trim().toLowerCase();
+      if (!dom || isMaskedDomain(dom) || dom.startsWith("rp_")) return null;
+      return `https://${dom}${safeTokenPath}`;
+    }
+  })();
+
+  const handleOpenWindowForKey = () => {
+    const activeGroup = quickKeyGroup.trim() || selectedGroupName || focusedFlagship?.groupName || undefined;
+    const matchedGroup = activeGroup
+      ? station.groups.find((g) => g.name.trim().toLowerCase() === activeGroup.toLowerCase())
+      : undefined;
+    const inferredProto: "openai" | "anthropic" =
+      primaryModelSlug.toLowerCase().includes("claude") && cap.anthropicApi ? "anthropic" : "openai";
+    const quoteContext: WorkspaceQuoteContext = {
+      modelSlug: primaryModelSlug,
+      displayName: focusedFlagship?.displayName || primaryModelSlug,
+      rawModel: primaryRawModel || undefined,
+      groupName: activeGroup,
+      groupRatio: matchedGroup?.ratio ?? null,
+      protocol: inferredProto,
+      inputCny: focusedFlagship?.inputCny ?? null,
+      outputCny: focusedFlagship?.outputCny ?? null,
+      cacheCny: focusedFlagship?.cacheCny ?? null,
+      monthlyCny: focusedFlagship?.monthlyCny ?? null,
+      savingsPct: focusedFlagship?.savingsPct ?? null,
+      topupPrice: station.topupPrice ?? null,
+      minTopupCny: station.dossier?.minTopupCny ?? minTopupCny ?? null,
+      rateEvidence: passport?.rateEvidence ?? null,
+      probedTtftMs: station.verifTtftMs ?? latestVerification?.ttftMs ?? null,
+      probedTps: station.verifTps ?? latestVerification?.tps ?? null,
+    };
+    appStore.openMiniBrowser(siteId, station.name, station.siteToken, false, quoteContext);
+  };
+
+  const handleQuickKeyIngest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (quickKeyBusy) return;
+    const trimmedKey = quickKeyInput.trim();
+    if (!trimmedKey) {
+      setQuickKeyMsg({ tone: "error", text: "请先贴入你在该站创建的 API Key（例如 sk-...）" });
+      return;
+    }
+    if (trimmedKey.length < 6) {
+      setQuickKeyMsg({ tone: "error", text: "API Key 长度至少 6 位，请检查是否完整粘贴" });
+      return;
+    }
+
+    let targetDomain = hasUnlockedDomain ? effectiveDomain.trim().toLowerCase() : "";
+    let targetBaseUrl = hasUnlockedDomain ? baseUrl : "";
+
+    if (!targetDomain) {
+      if (!authToken) {
+        setQuickKeyMsg({
+          tone: "error",
+          text: "请先免费登录解锁该站真实地址，解锁后再点击「验真并配端」",
+        });
+        appStore.openAuthGate(
+          "免费登录后即可解锁站点真实地址，并将 Key 加密存入密码本后发起 3 秒验真与配端",
+          "register",
+        );
+        return;
+      }
+      setQuickKeyBusy(true);
+      setQuickKeyMsg(null);
+      try {
+        const res = await revealSite(siteId, "token");
+        setRevealed(res);
+        appStore.rememberSiteToken(siteId, res.domain);
+        targetDomain = res.domain.trim().toLowerCase();
+        targetBaseUrl = (res.baseUrl || `https://${targetDomain}`).trim().replace(/\/+$/, "");
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.code === "auth_required")) {
+          setQuickKeyMsg({
+            tone: "error",
+            text: "请先免费登录解锁该站真实地址，解锁后再点击「验真并配端」",
+          });
+          appStore.openAuthGate(
+            "免费登录后即可解锁站点真实地址，并将 Key 加密存入密码本后发起 3 秒验真与配端",
+            "register",
+          );
+          return;
+        }
+        setQuickKeyMsg({ tone: "error", text: formatRevealError(err) });
+        return;
+      } finally {
+        setQuickKeyBusy(false);
+      }
+    }
+
+    if (
+      !targetDomain ||
+      !targetDomain.includes(".") ||
+      isMaskedDomain(targetDomain) ||
+      targetDomain.startsWith("rp_")
+    ) {
+      setQuickKeyMsg({ tone: "error", text: "未能解析站点真实域名，请先解锁站点地址后重试" });
+      return;
+    }
+
+    const cleanGroup = quickKeyGroup.trim();
+    const targetModelId = primaryRawModel || primaryModelSlug;
+    const inferredProto: "openai" | "anthropic" =
+      primaryModelSlug.toLowerCase().includes("claude") && cap.anthropicApi ? "anthropic" : "openai";
+
+    const keyId = appStore.addKeyToSite(targetDomain, station.name, {
+      label: cleanGroup ? `${cleanGroup} Key` : "站内纳管 Key",
+      apiKey: trimmedKey,
+      groupName: cleanGroup,
+      model: targetModelId,
+      protocol: inferredProto,
+      lastTest: null,
+    });
+
+    const savedEntry = appStore.getSnapshot().vault.find((v) => v.domain === targetDomain);
+    const savedKeys = savedEntry?.keys ?? [];
+    const hitIdx = savedKeys.findIndex((k) => k.id === keyId || k.apiKey.trim() === trimmedKey);
+    if (!savedEntry || hitIdx < 0) {
+      setQuickKeyMsg({ tone: "error", text: "未能保存到密码本，请刷新后重试" });
+      return;
+    }
+    const hitKey = savedKeys[hitIdx]!;
+    const needsMetaUpdate =
+      (hitKey.groupName || "") !== cleanGroup ||
+      hitKey.model !== targetModelId ||
+      hitKey.protocol !== inferredProto;
+    if (hitIdx > 0 || needsMetaUpdate) {
+      const reordered = [
+        { ...hitKey, groupName: cleanGroup, model: targetModelId, protocol: inferredProto },
+        ...savedKeys.filter((_, idx) => idx !== hitIdx),
+      ];
+      appStore.upsertVault({
+        ...savedEntry,
+        baseUrl: targetBaseUrl || savedEntry.baseUrl,
+        apiKey: trimmedKey,
+        model: targetModelId,
+        protocol: inferredProto,
+        keys: reordered,
+      });
+    }
+
+    setQuickKeyInput("");
+    setQuickKeyVisible(false);
+    const vaultCloudLocked = Boolean(
+      authToken && (!authUnlocked || (vaultOwner && authUser && vaultOwner !== authUser.username)),
+    );
+    setQuickKeyMsg({
+      tone: "info",
+      text: vaultCloudLocked
+        ? "已填入验真抽屉（云端密码本当前未解锁，解锁后才会加密同步到云端）"
+        : !authToken
+          ? vaultOwner
+            ? "已填入本次会话，登录后自动打开 3 秒验真与一键配端"
+            : "已存入本机密码本，登录后自动打开 3 秒验真与一键配端"
+          : "已加密存入密码本，正在打开 3 秒验真与配端抽屉",
+    });
+
+    appStore.openKeyTester(targetDomain, station.name, targetBaseUrl || `https://${targetDomain}`, {
+      model: primaryModelSlug,
+      rawModel: primaryRawModel || undefined,
+      group: cleanGroup || undefined,
+      protocol: inferredProto,
+    });
+  };
+
+  const handleCopyContact = async (copyKey: string, value: string) => {
+    const ok = await copyTextStrict(value);
+    setContactCopyState({ key: copyKey, ok });
+    window.setTimeout(() => {
+      setContactCopyState((prev) => (prev?.key === copyKey ? null : prev));
+    }, ok ? 1800 : 2800);
+  };
+
+  const intelNotice = dossierExtra
+    ? (dossierExtra.fullNotice || "").trim() || (station.dossier?.noticeExcerpt || "").trim()
+    : "";
+  const intelNoticeLocked = Boolean(
+    dossierExtra && !intelNotice && dossierExtra.hasFullNotice && !hasUnlockedDomain,
+  );
+  const intelLoginMethods = dossierExtra ? translateLoginMethods(dossierExtra.loginMethods) : [];
+  const intelLinks: Array<{ key: string; label: string; href: string }> = [];
+  const intelCopyContacts: Array<{ key: string; label: string; value: string }> = [];
+  if (dossierExtra && hasUnlockedDomain) {
+    const docsHref = safeExternalUrl(dossierExtra.docsUrl);
+    if (docsHref) intelLinks.push({ key: "docs", label: "站方文档", href: docsHref });
+    const shopHref = safeExternalUrl(dossierExtra.shopUrl);
+    if (shopHref) intelLinks.push({ key: "shop", label: "充值 / 发卡入口", href: shopHref });
+    const supportHref = safeExternalUrl(dossierExtra.supportUrl);
+    if (supportHref) intelLinks.push({ key: "support", label: "客服 / 工单", href: supportHref });
+    const discordRaw = (dossierExtra.discord || "").trim();
+    const discordHref = safeExternalUrl(discordRaw);
+    if (discordHref) {
+      intelLinks.push({ key: "discord", label: "Discord", href: discordHref });
+    } else if (discordRaw && !isMaskedDomain(discordRaw)) {
+      intelCopyContacts.push({ key: "discord:0", label: "Discord", value: discordRaw });
+    }
+    (dossierExtra.qqGroups ?? []).forEach((item, idx) => {
+      const val = item.trim();
+      if (val && !isMaskedDomain(val)) {
+        intelCopyContacts.push({ key: `qq:${idx}`, label: "QQ 群", value: val });
+      }
+    });
+    (dossierExtra.telegram ?? []).forEach((item, idx) => {
+      const val = item.trim();
+      if (val && !isMaskedDomain(val)) {
+        intelCopyContacts.push({ key: `tg:${idx}`, label: "Telegram", value: val });
+      }
+    });
+    (dossierExtra.wechat ?? []).forEach((item, idx) => {
+      const val = item.trim();
+      if (val && !isMaskedDomain(val)) {
+        intelCopyContacts.push({ key: `wx:${idx}`, label: "微信", value: val });
+      }
+    });
+  }
+  const intelCounts = dossierExtra
+    ? {
+        docs: dossierExtra.contactCounts?.docs ?? (dossierExtra.docsUrl?.trim() ? 1 : 0),
+        shop: dossierExtra.contactCounts?.shop ?? (dossierExtra.shopUrl?.trim() ? 1 : 0),
+        support: dossierExtra.contactCounts?.support ?? (dossierExtra.supportUrl?.trim() ? 1 : 0),
+        community:
+          dossierExtra.contactCounts?.community ??
+          (dossierExtra.qqGroups?.filter((s) => s.trim()).length ?? 0) +
+            (dossierExtra.telegram?.filter((s) => s.trim()).length ?? 0) +
+            (dossierExtra.wechat?.filter((s) => s.trim()).length ?? 0) +
+            (dossierExtra.discord?.trim() ? 1 : 0),
+      }
+    : null;
+  const maskedContactParts = intelCounts
+    ? [
+        intelCounts.docs > 0 ? "站方文档" : "",
+        intelCounts.shop > 0 ? "充值/发卡入口" : "",
+        intelCounts.support > 0 ? "客服/工单" : "",
+        intelCounts.community > 0
+          ? intelCounts.community > 1
+            ? `${intelCounts.community} 个客服/社区群`
+            : "客服/社区群"
+          : "",
+      ].filter(Boolean)
+    : [];
+  const maskedContactSummary = maskedContactParts.join("、");
+  const hasIntelContactsRow = Boolean(
+    dossierExtra &&
+      (!hasUnlockedDomain
+        ? maskedContactParts.length > 0
+        : intelLinks.length > 0 || intelCopyContacts.length > 0 || maskedContactParts.length > 0),
+  );
+  const hasIntelSection = Boolean(
+    dossierExtra &&
+      (intelNotice || intelNoticeLocked || intelLoginMethods.length > 0 || hasIntelContactsRow),
+  );
 
   const buildSiteSetupHref = (modelSlug?: string, rawModel?: string | null, groupName?: string | null) => {
     const qs = new URLSearchParams();
@@ -1337,6 +1706,303 @@ export function SiteDetailPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Top In-Place Action Bar: Get Key & Connect Client (flat single-layer hairline bar) */}
+      <section
+        aria-label="快速拿 Key 并接入客户端"
+        className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
+          <div className="min-w-0">
+            <h2 className="text-[13px] font-semibold text-slate-900 dark:text-white">
+              快速拿 Key 并接入客户端
+            </h2>
+            <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+              站内开窗直接拿 Key，或贴入已有 Key 完成 3 秒验真与一行配端
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenWindowForKey}
+              className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+            >
+              <Zap className="h-3.5 w-3.5 shrink-0" />
+              <span>站内开窗建 Key</span>
+            </button>
+            {hasUnlockedDomain && deepTokenUrl ? (
+              <a
+                href={deepTokenUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300"
+              >
+                <span>直达令牌页建 Key</span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled={revealing}
+                onClick={() => void handleUnlockDomain()}
+                className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <Unlock className="h-3.5 w-3.5 shrink-0" />
+                <span>{revealing ? "解锁中…" : "解锁直达令牌页"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => void handleQuickKeyIngest(e)}
+          className="border-t border-slate-100 bg-slate-50/45 px-3.5 py-2.5 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35"
+        >
+          <div className="mb-2 text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+            刚在对方站建好 Key？直接贴入 → 3 秒验真 + 生成配端命令 + 加密存入密码本
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <input
+                type={quickKeyVisible ? "text" : "password"}
+                value={quickKeyInput}
+                onChange={(e) => {
+                  setQuickKeyInput(e.target.value);
+                  if (quickKeyMsg) setQuickKeyMsg(null);
+                }}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="贴入 sk-... 仅存本地加密密码本，不上传明文"
+                aria-label="贴入站点 API Key"
+                className="min-h-[34px] w-full rounded-lg border border-slate-200/90 bg-white py-1.5 pl-3 pr-9 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() => setQuickKeyVisible((v) => !v)}
+                aria-label={quickKeyVisible ? "隐藏 Key" : "显示 Key"}
+                className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                {quickKeyVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+            {station.groups.length > 0 && (
+              <select
+                value={quickKeyGroup}
+                onChange={(e) => setQuickKeyGroup(e.target.value)}
+                aria-label="选择 Key 所属分组"
+                className="min-h-[34px] w-full shrink-0 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-44 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <option value="">分组（可选）</option>
+                {station.groups.map((g) => (
+                  <option key={g.name} value={g.name}>
+                    {g.name} (×{g.ratio})
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="submit"
+              disabled={quickKeyBusy}
+              className="inline-flex min-h-[34px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 sm:w-auto dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>{quickKeyBusy ? "处理中…" : "验真并配端"}</span>
+            </button>
+          </div>
+          {quickKeyMsg && (
+            <p
+              role={quickKeyMsg.tone === "error" ? "alert" : "status"}
+              className={`mt-1.5 text-[11.5px] ${
+                quickKeyMsg.tone === "error"
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {quickKeyMsg.text}
+            </p>
+          )}
+        </form>
+
+        {!companionExtVersion && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-2 text-[11.5px] text-slate-500 sm:px-4 dark:border-slate-800 dark:text-slate-400">
+            <span className="min-w-0">
+              安装 60KB 中转雷达伴侣，可免切站直接在站内一键建 Key 并同步余额
+            </span>
+            <button
+              type="button"
+              onClick={() => appStore.setExtInstallModalOpen(true)}
+              className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              安装伴侣 →
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Station Complete Intelligence (hairline strip consuming dossierExtra; hidden completely when empty) */}
+      {hasIntelSection && (
+        <section
+          aria-label="站方完整情报"
+          className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+            <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+              站方完整情报
+            </h2>
+            {station.dossier?.lastAnnouncementAt && (
+              <span className="text-[11px] text-slate-400 tnum">
+                公告更新 {station.dossier.lastAnnouncementAt}
+              </span>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {(intelNotice || intelNoticeLocked) && (
+              <div className="px-3.5 py-2.5 sm:px-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    站方公告与活动
+                  </span>
+                  {intelNotice && intelNotice.length > 140 && (
+                    <button
+                      type="button"
+                      onClick={() => setNoticeExpanded((v) => !v)}
+                      aria-expanded={noticeExpanded}
+                      className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      <span>{noticeExpanded ? "收起" : "展开完整公告"}</span>
+                      {noticeExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+                {intelNotice ? (
+                  <p
+                    className={`mt-1 whitespace-pre-line break-words text-[12px] leading-relaxed text-slate-600 dark:text-slate-300 ${
+                      intelNotice.length > 140 && !noticeExpanded ? "line-clamp-3" : ""
+                    }`}
+                  >
+                    {intelNotice}
+                  </p>
+                ) : (
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-slate-500 dark:text-slate-400">
+                    <span>已收录完整站方公告，解锁站点后可查看全文</span>
+                    <button
+                      type="button"
+                      disabled={revealing}
+                      onClick={() => void handleUnlockDomain()}
+                      className="font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
+                    >
+                      {revealing ? "解锁中…" : "解锁查看"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {intelLoginMethods.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 sm:px-4">
+                <span className="shrink-0 text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  支持登录方式
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {intelLoginMethods.map((label) => (
+                    <span
+                      key={label}
+                      className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {hasIntelContactsRow && (
+              <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
+                <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  官方直达与社区客服
+                </div>
+                {!hasUnlockedDomain ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-600 dark:text-slate-300">
+                    <span>已收录 {maskedContactSummary}，解锁后可直达</span>
+                    <button
+                      type="button"
+                      disabled={revealing}
+                      onClick={() => void handleUnlockDomain()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      <Unlock className="h-3 w-3" />
+                      <span>{revealing ? "解锁中…" : "解锁直达"}</span>
+                    </button>
+                  </div>
+                ) : intelLinks.length > 0 || intelCopyContacts.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {intelLinks.map((lnk) => (
+                      <a
+                        key={lnk.key}
+                        href={lnk.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:border-blue-700"
+                      >
+                        <span>{lnk.label}</span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0" />
+                      </a>
+                    ))}
+                    {intelCopyContacts.map((item) => {
+                      const isThisCopied = contactCopyState?.key === item.key && contactCopyState.ok;
+                      const isThisFailed = contactCopyState?.key === item.key && !contactCopyState.ok;
+                      return (
+                        <span
+                          key={item.key}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-200/85 bg-slate-50/75 px-2.5 py-1 text-[11.5px] text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+                        >
+                          <span className="shrink-0 text-slate-500 dark:text-slate-400">{item.label}</span>
+                          <span className="min-w-0 break-all font-mono font-medium select-all">{item.value}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyContact(item.key, item.value)}
+                            title={isThisFailed ? "浏览器拒绝剪贴板写入，请手动选中复制" : `复制 ${item.label}`}
+                            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                              isThisCopied
+                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : isThisFailed
+                                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                  : "text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                            }`}
+                          >
+                            {isThisCopied ? (
+                              <>
+                                <Check className="h-3 w-3 shrink-0" />
+                                <span>已复制</span>
+                              </>
+                            ) : isThisFailed ? (
+                              <span>复制失败</span>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3 shrink-0" />
+                                <span>复制</span>
+                              </>
+                            )}
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-slate-500 dark:text-slate-400">
+                    已收录 {maskedContactSummary}，可在对方官网控制台查看
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {/* Unified Tabbed Workspace (Exact SelfApiPage structure: Tabs -> Toolbar & Alerts FIRST -> 3 Showcase Cards + Full Quotes Table) */}

@@ -50,9 +50,12 @@ Zero guessing, zero fabricated activity or free-trial data.
 """
 from __future__ import annotations
 
+import csv
 import glob
 import gzip
 import html as html_mod
+import io
+import ipaddress
 import json
 import math
 import os
@@ -62,6 +65,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
@@ -69,6 +73,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import channel_tags as CT  # noqa: E402
+import collect_postlogin_telemetry as CPT  # noqa: E402
 from collect_postlogin_telemetry import SECRET_RE  # noqa: E402
 import enrich_rate_and_topup as ERT  # noqa: E402
 import pricing as P  # noqa: E402
@@ -906,11 +911,62 @@ def load_json_dict(path: Path, inner_key: str | None = None) -> dict[str, Any]:
 
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+_HTML_SCRIPT_STYLE_RE = re.compile(r"<(?:script|style)\b[^>]*>[\s\S]*?</(?:script|style)>", re.I)
+_HTML_BLOCK_TAG_RE = re.compile(r"</?(?:br|p|div|li|ul|ol|tr|td|th|h[1-6]|blockquote|section|article|hr)\b[^>]*>", re.I)
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _URL_RE = re.compile(r"https?://\S+", re.I)
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_KV_SECRET_RE = re.compile(
+    r'(?i)\b(?:cookies?(?:_json)?|authorization|(?:(?:access|refresh|auth)[_-]?)?token|session(?:_id)?|'
+    r'api[_-]?key|password|accountSecret)"?\s*[:=]\s*[^\s,;，；。!！?？]{1,120}'
+)
+_SK_SECRET_RE = re.compile(r"(?i)(?<![a-z0-9])sk-[a-z0-9_-]{4,}")
+_BEARER_SECRET_RE = re.compile(r"(?i)\bbearer\s+[a-z0-9._-]{4,}")
+_JWT_SECRET_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b")
+_LONG_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{48,}")
 _SECRET_RE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,})\b"
 )
+_SECRET_QUERY_KEY_RE = re.compile(
+    r"(?:^|[_-])(?:token|key|secret|auth|authkey|password|passwd|pwd|cookie|session|sig|signature|jwt|apikey|access[_-]?token|refresh[_-]?token)$",
+    re.I,
+)
+_PRIVATE_HOST_SUFFIXES = (".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa", ".arpa")
+_TG_ALLOWED_HOSTS = frozenset({"t.me", "telegram.me", "telegram.dog"})
+_DISCORD_ALLOWED_HOSTS = frozenset({"discord.gg", "discord.com", "discordapp.com"})
+_WECHAT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
+_WECHAT_PREFIX_RE = re.compile(r"^(?:vx|wx|wechat|微信(?:号|客服)?)\s*[:：]\s*", re.I)
+_NOTICE_CLAUSE_SPLIT_RE = re.compile(r"[。！!；;\n,，]+")
+_PAY_NEGATION_RE = re.compile(r"(?:暂不支持|不支持|停止|停用|已关闭|关闭|取消|禁止|无法使用|未开通|不可用)")
+_PAY_POSITIVE_OVERRIDE_RE = re.compile(r"(?:已恢复|现支持|仅支持|改用|请使用|目前支持|恢复支持)")
+_NOTICE_PAY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("alipay", re.compile(r"(支付宝|(?<![a-z0-9])(?:alipay|zfb)(?![a-z0-9]))", re.I)),
+    (
+        "wechat_pay",
+        re.compile(
+            r"(微信支付|微信充值|微信付款|微信收款|微信扫码付|(?<![a-z0-9])(?:wxpay|wechat[\s_-]?pay)(?![a-z0-9]))|"
+            r"支付宝\s*[、/与和及+]\s*(微信)(?!客服|群|号|联系|公众号)|"
+            r"(微信)\s*[、/与和及+]\s*支付宝|"
+            r"(?<![不未暂无非])(?:支持|开通|可用|支付方式|充值方式)[^。！!；;\n,，]{0,16}(微信)(?!客服|群|号|联系|公众号)",
+            re.I,
+        ),
+    ),
+    (
+        "usdt",
+        re.compile(
+            r"((?<![a-z0-9])(?:usdt|trc[-_]?20|erc[-_]?20)(?![a-z0-9])|泰达币|数字货币(?:支付|充值)?|加密货币(?:支付|充值)?)",
+            re.I,
+        ),
+    ),
+    (
+        "card",
+        re.compile(
+            r"(发卡网?|卡密(?:充值|兑换|购买)?|兑换码|(?<![a-z0-9])(?:cdk|visa|mastercard|unionpay)(?![a-z0-9])|银行卡|信用卡|银联)",
+            re.I,
+        ),
+    ),
+)
+DOSSIER_EXTRA_MAX_BYTES = 4 * 1024 * 1024
 _MD_NOISE_RE = re.compile(r"[#>*`~]+")
 _BOILERPLATE_STRIP_RE = re.compile(r"[\s!！。.,，~～\-—·:：\"'“”‘’()（）\[\]【】]+")
 _BOILERPLATE_NOTICES = frozenset({
@@ -969,6 +1025,436 @@ def clean_notice_excerpt(candidates: list[Any], max_len: int = 120) -> str | Non
             continue
         return cleaned
     return None
+
+
+def _is_private_or_invalid_host(host: str) -> bool:
+    h = host.strip().lower().rstrip(".")
+    if not h or h == "localhost" or "." not in h:
+        return True
+    if any(h.endswith(suf) for suf in _PRIVATE_HOST_SUFFIXES):
+        return True
+    if any(ch.isspace() or ord(ch) < 32 for ch in h):
+        return True
+    bare_ip = h[1:-1] if (h.startswith("[") and h.endswith("]")) else h
+    try:
+        ip = ipaddress.ip_address(bare_ip)
+        return not ip.is_global
+    except ValueError:
+        pass
+    return not bool(re.fullmatch(r"[a-z0-9.-]{3,253}", h))
+
+
+def sanitize_public_url(raw: Any, max_len: int = 240) -> str | None:
+    """Validate and return a clean public http(s) URL; reject javascript:/private/secret-bearing URLs."""
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip().strip("\"'<>()（）[]【】").rstrip(".,;，。；)）]】")
+    if not s or len(s) > max_len or "@" in s:
+        return None
+    try:
+        parsed = urlsplit(s)
+    except ValueError:
+        return None
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("https", "http"):
+        return None
+    if parsed.username or parsed.password:
+        return None
+    host = parsed.hostname or ""
+    if _is_private_or_invalid_host(host):
+        return None
+    for k, v in parse_qsl(parsed.query, keep_blank_values=True):
+        if _SECRET_QUERY_KEY_RE.search(k.strip()):
+            return None
+        if CPT.SECRET_RE.search(v):
+            return None
+    if parsed.fragment and CPT.SECRET_RE.search(parsed.fragment):
+        return None
+    if CPT.SECRET_RE.search(s):
+        return None
+    return s
+
+
+def _split_url_candidates(raw: Any) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        out: list[str] = []
+        for item in raw:
+            out.extend(_split_url_candidates(item))
+        return out
+    if not isinstance(raw, str):
+        return []
+    parts = re.split(r"[;\n|\s]+", raw.strip())
+    return [p for p in parts if p]
+
+
+def pick_public_url(*sources: Any) -> str | None:
+    """Pick the best valid public URL across sources, strictly preferring https:// over http://."""
+    http_fallback: str | None = None
+    for src in sources:
+        for cand in _split_url_candidates(src):
+            clean = sanitize_public_url(cand)
+            if not clean:
+                continue
+            if clean.lower().startswith("https://"):
+                return clean
+            if http_fallback is None:
+                http_fallback = clean
+    return http_fallback
+
+
+def _strip_html_to_text(raw: Any) -> str:
+    if raw is None:
+        return ""
+    s = html_mod.unescape(str(raw))
+    s = _HTML_SCRIPT_STYLE_RE.sub(" ", s)
+    s = _HTML_BLOCK_TAG_RE.sub(" ", s)
+    s = _MD_LINK_RE.sub(r"\1", s)
+    s = _HTML_TAG_RE.sub(" ", s)
+    return s
+
+
+def clean_full_notice(candidates: list[Any], max_len: int = 600) -> str | None:
+    """Clean HTML/markdown notice text up to max_len chars while strictly scrubbing secrets/emails."""
+    for cand in candidates:
+        if cand is None:
+            continue
+        s = _strip_html_to_text(cand)
+        if not s.strip():
+            continue
+        s = _EMAIL_RE.sub("[已脱敏]", s)
+        s = _JWT_SECRET_RE.sub("[已脱敏]", s)
+        s = _SK_SECRET_RE.sub("[已脱敏]", s)
+        s = _BEARER_SECRET_RE.sub("[已脱敏]", s)
+        s = _KV_SECRET_RE.sub("[已脱敏]", s)
+        s = _LONG_TOKEN_RE.sub("[已脱敏]", s)
+        # Strip any remaining CPT.SECRET_RE hits (e.g. bare '@' or partial keywords)
+        s = CPT.SECRET_RE.sub(" ", s)
+        s = _MD_NOISE_RE.sub(" ", s)
+        s = re.sub(r"(?:\[已脱敏\]\s*){2,}", "[已脱敏] ", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        if not s:
+            continue
+        # Ensure removing redaction markers still leaves meaningful non-boilerplate text
+        without_redacted = s.replace("[已脱敏]", "")
+        bare = _BOILERPLATE_STRIP_RE.sub("", without_redacted).lower()
+        if bare in _BOILERPLATE_NOTICES:
+            continue
+        cleaned = _truncate(s, max_len)
+        if CPT.SECRET_RE.search(cleaned):
+            cleaned = re.sub(r"\s+", " ", CPT.SECRET_RE.sub(" ", cleaned)).strip()
+        if not cleaned or CPT.SECRET_RE.search(cleaned):
+            continue
+        return cleaned
+    return None
+
+
+def _extract_qq_groups(raw: Any, limit: int = 2) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    items = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+    for item in items:
+        for part in re.split(r"[;,\n|/、]+", str(item or "")):
+            s = part.strip()
+            if not s or "http://" in s.lower() or "https://" in s.lower() or CPT.SECRET_RE.search(s):
+                continue
+            for m in _QQ_DIGITS_RE.finditer(s):
+                num = m.group(1)
+                if num not in seen:
+                    seen.add(num)
+                    out.append(num)
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
+def _extract_telegram_links(raw: Any, limit: int = 2) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    items = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+    for item in items:
+        for part in re.split(r"[;,\n|\s]+", str(item or "")):
+            s = part.strip().rstrip(".,;，。；)）")
+            if not s:
+                continue
+            if s.startswith("@") and re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{2,31}", s):
+                s = f"https://t.me/{s[1:]}"
+            elif re.match(r"^(?:t\.me|telegram\.me|telegram\.dog)/", s, re.I):
+                s = f"https://{s}"
+            clean = sanitize_public_url(s)
+            if not clean:
+                continue
+            host = (urlsplit(clean).hostname or "").lower()
+            if host not in _TG_ALLOWED_HOSTS:
+                continue
+            key = clean.lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(clean)
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def _extract_wechat_ids(raw: Any, limit: int = 2) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    items = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+    for item in items:
+        for part in re.split(r"[;,\n|/、]+", str(item or "")):
+            s = _WECHAT_PREFIX_RE.sub("", part.strip()).strip()
+            if not s or "http://" in s.lower() or "https://" in s.lower() or "@" in s:
+                continue
+            if CPT.SECRET_RE.search(s) or not _WECHAT_ID_RE.fullmatch(s):
+                continue
+            key = s.lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(s)
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def _extract_discord_url(raw: Any) -> str | None:
+    items = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+    for item in items:
+        for part in re.split(r"[;,\n|\s]+", str(item or "")):
+            s = part.strip().rstrip(".,;，。；)）")
+            if not s:
+                continue
+            if re.match(r"^(?:discord\.gg|discord\.com/invite|discordapp\.com/invite)/", s, re.I):
+                s = f"https://{s}"
+            clean = sanitize_public_url(s)
+            if not clean:
+                continue
+            host = (urlsplit(clean).hostname or "").lower()
+            if host in _DISCORD_ALLOWED_HOSTS:
+                return clean
+    return None
+
+
+def load_station_contacts_csv(path: Path) -> dict[str, dict[str, Any]]:
+    """Safely read station-contacts.csv (utf-8-sig, NUL-cleaned) and extract public business fields only.
+
+    Never emits personal `emails` or `qq_accounts` to prevent privacy leakage.
+    """
+    if not path.is_file():
+        return {}
+    raw_text = path.read_text(encoding="utf-8-sig", errors="replace").replace("\x00", "")
+    result: dict[str, dict[str, Any]] = {}
+    reader = csv.DictReader(io.StringIO(raw_text))
+    for row in reader:
+        if not isinstance(row, dict):
+            continue
+        dom = str(row.get("domain") or "").strip().lower()
+        if not dom or "." not in dom or CPT.SECRET_RE.search(dom):
+            continue
+        docs_url = pick_public_url(row.get("docs_urls"))
+        shop_url = pick_public_url(row.get("shop_urls"))
+        support_url = pick_public_url(row.get("support_urls"))
+        qq_groups = _extract_qq_groups(row.get("qq_groups"), limit=2)
+        telegram = _extract_telegram_links(row.get("telegram"), limit=2)
+        wechat = _extract_wechat_ids(row.get("wechat"), limit=2)
+        discord = _extract_discord_url(row.get("discord"))
+        notice_excerpt = clean_full_notice([row.get("notice_excerpt")], max_len=600)
+        entry: dict[str, Any] = {
+            "docsUrl": docs_url,
+            "shopUrl": shop_url,
+            "supportUrl": support_url,
+            "qqGroups": qq_groups,
+            "telegram": telegram,
+            "wechat": wechat,
+            "discord": discord,
+            "noticeExcerpt": notice_excerpt,
+        }
+        result[dom] = entry
+    return result
+
+
+def extract_login_methods(
+    status: dict[str, Any] | None,
+    enrichment: dict[str, Any] | None = None,
+) -> list[str]:
+    """Merge OAuth / OIDC / email login methods from station status flags."""
+    st = status if isinstance(status, dict) else {}
+    enr = enrichment if isinstance(enrichment, dict) else {}
+    has_any_signal = bool(st) or any(
+        enr.get(k) is not None
+        for k in ("github_oauth", "linuxdo_oauth", "telegram_oauth", "wechat_login", "oidc_enabled", "email_verification", "email_verify_enabled", "register_enabled", "registration_enabled")
+    )
+    if not has_any_signal:
+        return []
+
+    methods: list[str] = []
+
+    def _add(m: str) -> None:
+        if m not in methods:
+            methods.append(m)
+
+    email_ver = st.get("email_verification") or enr.get("email_verification") or enr.get("email_verify_enabled")
+    pwd_disabled = st.get("password_login_enabled") is False
+    reg_disabled = st.get("register_enabled") is False and enr.get("registration_enabled") is not True
+    if email_ver or (bool(st) and not pwd_disabled and not reg_disabled):
+        _add("email")
+    if st.get("github_oauth") or enr.get("github_oauth"):
+        _add("github")
+    if st.get("linuxdo_oauth") or st.get("linuxdo_oauth_enabled") or enr.get("linuxdo_oauth"):
+        _add("linuxdo")
+    if st.get("telegram_oauth") or enr.get("telegram_oauth"):
+        _add("telegram")
+    if st.get("wechat_login") or enr.get("wechat_login"):
+        _add("wechat")
+    if st.get("oidc_enabled") or enr.get("oidc_enabled"):
+        _add("oidc")
+    return methods
+
+
+def derive_token_path(
+    raw_system: Any,
+    status: dict[str, Any] | None = None,
+    system_label: str | None = None,
+) -> str:
+    """Derive API key creation deep-link path by station engine."""
+    st = status if isinstance(status, dict) else {}
+    probes = (
+        str(raw_system or ""),
+        str(system_label or ""),
+        str(st.get("version") or ""),
+        str(st.get("system_name") or ""),
+    )
+    if any("sub2api" in p.lower() for p in probes):
+        return "/keys"
+    return "/console/token"
+
+
+def extract_pay_methods_from_notice(text: Any) -> list[str]:
+    """Extract canonical pay methods (alipay/wechat_pay/usdt/card) from cleaned notice/footer text.
+
+    Skips any mention preceded in the same clause by negation phrases (不支持/暂不支持/停止/...).
+    """
+    if not text:
+        return []
+    plain = _strip_html_to_text(text)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    if not plain:
+        return []
+    found: list[str] = []
+    for clause in _NOTICE_CLAUSE_SPLIT_RE.split(plain):
+        c = clause.strip()
+        if not c:
+            continue
+        for code, pat in _NOTICE_PAY_PATTERNS:
+            if code in found:
+                continue
+            for m in pat.finditer(c):
+                # Anchor prefix before the actual payment keyword group (not a leading verb like "支持")
+                anchor = m.start()
+                for gi in range(1, len(m.groups()) + 1):
+                    if m.group(gi) is not None:
+                        anchor = m.start(gi)
+                        break
+                prefix = c[max(0, anchor - 32) : anchor]
+                neg = list(_PAY_NEGATION_RE.finditer(prefix))
+                if neg:
+                    tail_after_neg = prefix[neg[-1].end() :]
+                    if not _PAY_POSITIVE_OVERRIDE_RE.search(tail_after_neg):
+                        continue
+                found.append(code)
+                break
+    order = {code: idx for idx, (code, _) in enumerate(_NOTICE_PAY_PATTERNS)}
+    found.sort(key=lambda code: order.get(code, 99))
+    return found
+
+
+def build_station_dossier_extra_entry(
+    *,
+    full_notice: str | None,
+    docs_url: str | None,
+    shop_url: str | None,
+    support_url: str | None,
+    qq_groups: list[str],
+    telegram: list[str],
+    wechat: list[str],
+    discord: str | None,
+    login_methods: list[str],
+    token_path: str | None,
+) -> dict[str, Any]:
+    """Assemble a compact, secret-free per-station dossier-extra record."""
+    entry: dict[str, Any] = {}
+    if full_notice and not CPT.SECRET_RE.search(full_notice):
+        entry["fullNotice"] = _truncate(full_notice, 600)
+    if docs_url and not CPT.SECRET_RE.search(docs_url):
+        entry["docsUrl"] = docs_url
+    if shop_url and not CPT.SECRET_RE.search(shop_url):
+        entry["shopUrl"] = shop_url
+    if support_url and not CPT.SECRET_RE.search(support_url):
+        entry["supportUrl"] = support_url
+    if qq_groups:
+        entry["qqGroups"] = qq_groups[:2]
+    if telegram:
+        entry["telegram"] = telegram[:2]
+    if wechat:
+        entry["wechat"] = wechat[:2]
+    if discord and not CPT.SECRET_RE.search(discord):
+        entry["discord"] = discord
+    if login_methods:
+        entry["loginMethods"] = login_methods
+    if token_path and re.fullmatch(r"/[A-Za-z0-9/_-]{1,64}", token_path):
+        entry["tokenPath"] = token_path
+    return entry
+
+
+def serialize_station_dossier_extra(
+    by_domain: dict[str, dict[str, Any]],
+    generated_at: str | None = None,
+    max_bytes: int = DOSSIER_EXTRA_MAX_BYTES,
+) -> str:
+    """Serialize station-dossier-extra.json through CPT.checked_json with a strict <= 4 MiB ceiling."""
+    stamp = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    clean_map: dict[str, dict[str, Any]] = {}
+    for dom, rec in sorted(by_domain.items()):
+        if not dom or CPT.SECRET_RE.search(dom) or not isinstance(rec, dict) or not rec:
+            continue
+        clean_map[dom] = dict(rec)
+
+    def _encode(mapping: dict[str, dict[str, Any]]) -> str:
+        return CPT.checked_json(
+            {
+                "schema": "station_dossier_extra_v1",
+                "generatedAt": stamp,
+                "byDomain": mapping,
+            }
+        )
+
+    raw = _encode(clean_map)
+    if len(raw.encode("utf-8")) <= max_bytes:
+        return raw
+
+    # Trim notices progressively if snapshot ever approaches the 4 MiB ceiling
+    for cap in (400, 260, 160):
+        trimmed: dict[str, dict[str, Any]] = {}
+        for dom, rec in clean_map.items():
+            copy = dict(rec)
+            fn = copy.get("fullNotice")
+            if isinstance(fn, str) and len(fn) > cap:
+                copy["fullNotice"] = _truncate(fn, cap)
+            trimmed[dom] = copy
+        raw = _encode(trimmed)
+        if len(raw.encode("utf-8")) <= max_bytes:
+            return raw
+
+    # Final fallback: drop bare default-only entries (only tokenPath == "/console/token")
+    pruned = {
+        dom: rec
+        for dom, rec in trimmed.items()
+        if not (len(rec) == 1 and rec.get("tokenPath") == "/console/token")
+    }
+    raw = _encode(pruned)
+    if len(raw.encode("utf-8")) > max_bytes:
+        raise ValueError(f"station-dossier-extra.json exceeds {max_bytes} bytes ({len(raw.encode('utf-8'))})")
+    return raw
 
 
 def _parse_date_value(val: Any) -> str | None:
@@ -1374,6 +1860,7 @@ def main() -> None:
     # Load deterministic local assets
     enrichment_map = load_json_dict(DATA_DIR / "deep-enrichment.json", "stations")
     contacts_map = load_json_dict(DATA_DIR / "station-contacts.json", "stations")
+    csv_contacts_map = load_station_contacts_csv(DATA_DIR / "ops" / "station-contacts.csv")
     status_pages_map = load_json_dict(DATA_DIR / "status-pages.json", "stations")
     infra_profile_map = load_json_dict(DATA_DIR / "infra-profile.json", "stations")
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
@@ -1426,6 +1913,8 @@ def main() -> None:
     raw_group_summary: dict[str, list[list[Any]]] = {}
     raw_ann_texts: dict[str, list[str]] = {}
     raw_last_ann: dict[str, str] = {}
+    raw_full_notice: dict[str, str] = {}
+    raw_footer_text: dict[str, str] = {}
     official_prices = load_official_prices(SNAP_DIR / "models.json")
     raw_anchor_samples: dict[str, dict[str, dict[str, Any]]] = {}
     models_ev: dict[str, dict[str, list]] = {slug: {} for slug in sorted(tracked_slugs)}
@@ -1468,6 +1957,8 @@ def main() -> None:
                 "linuxdo_oauth_enabled": status.get("linuxdo_oauth_enabled"),
                 "telegram_oauth": status.get("telegram_oauth"),
                 "wechat_login": status.get("wechat_login"),
+                "oidc_enabled": status.get("oidc_enabled"),
+                "password_login_enabled": status.get("password_login_enabled"),
                 "checkin_enabled": status.get("checkin_enabled"),
                 "web_playground": status.get("web_playground"),
                 "enable_drawing": status.get("enable_drawing"),
@@ -1500,6 +1991,16 @@ def main() -> None:
             last_ann = parse_last_announcement_at(status, shots_map.get(dom))
             if last_ann:
                 raw_last_ann[dom] = last_ann
+            st_full_notice = clean_full_notice([status.get("notice"), status.get("system_notice")], max_len=600)
+            if st_full_notice:
+                raw_full_notice[dom] = st_full_notice
+            footer_parts = [
+                _strip_html_to_text(x).strip()
+                for x in (status.get("footer_html"), status.get("footer_excerpt"))
+                if isinstance(x, str) and x.strip()
+            ]
+            if footer_parts:
+                raw_footer_text[dom] = " ".join(footer_parts)[:600]
 
         enr = enrichment_map.get(dom) or {}
         topup_note = (station_meta.get(dom) or {}).get("topup_note") or ""
@@ -1582,6 +2083,7 @@ def main() -> None:
 
     # Build unified per-station 7-Gate + Schema 3 dossier tuples for ALL stations in stations.json
     stations_ev: dict[str, list] = {}
+    dossier_extra_by_domain: dict[str, dict[str, Any]] = {}
     stats = {
         "gate1_probed": 0,
         "rix_fx_corrected": 0,
@@ -1603,6 +2105,8 @@ def main() -> None:
         "rate_evidence_attached": 0,
         "signup_bonus_attached": 0,
         "overall_stability_attached": 0,
+        "notice_pay_backfilled": 0,
+        "dossier_extra_count": 0,
     }
     rate_audit: dict[str, dict[str, Any]] = {}
     channel_tag_hits: dict[str, int] = {tag: 0 for tag in CT.CHANNEL_TAG_ORDER}
@@ -1617,6 +2121,7 @@ def main() -> None:
         sm = station_meta.get(dom) or {}
         enr = enrichment_map.get(dom) or {}
         cts = contacts_map.get(dom) or {}
+        csv_c = csv_contacts_map.get(dom) or {}
         sp = status_pages_map.get(dom)
         g1 = iframe_map.get(dom) or {}
         shot_ent = shots_map.get(dom)
@@ -1648,6 +2153,32 @@ def main() -> None:
         # Count stations whose public payment labels changed, including a Stripe removal.
         if ti and pay_methods != build_pay_methods(cts, enr, st_slim):
             stats["l1_pay_adopted"] += 1
+
+        full_notice = clean_full_notice(
+            [
+                raw_full_notice.get(dom),
+                csv_c.get("noticeExcerpt"),
+                cts.get("notice_excerpt"),
+                enr.get("notice_excerpt"),
+                *(raw_ann_texts.get(dom) or []),
+            ],
+            max_len=600,
+        )
+        if not any(p != "online" for p in pay_methods):
+            notice_pay_blob = " ".join(p for p in (full_notice, raw_footer_text.get(dom)) if p)
+            inferred_pay = extract_pay_methods_from_notice(notice_pay_blob)
+            if inferred_pay:
+                has_online = "online" in pay_methods
+                merged_pay = [p for p in pay_methods if p != "online"]
+                for code in inferred_pay:
+                    if code == "wechat_pay" and "wechat" in merged_pay:
+                        continue
+                    if code not in merged_pay:
+                        merged_pay.append(code)
+                if has_online:
+                    merged_pay.append("online")
+                pay_methods = merged_pay[:6]
+                stats["notice_pay_backfilled"] += 1
 
         own_text_parts = [
             str(enr.get("notice_excerpt") or ""),
@@ -1927,6 +2458,63 @@ def main() -> None:
             overall_stability,        # 28 (optional S9 stability facts)
         ]
 
+        # Build compact sidecar entry for station-dossier-extra.json (never touches 29-tuple length)
+        extra_docs_url = pick_public_url(
+            csv_c.get("docsUrl"),
+            (st_slim or {}).get("docs_link") if isinstance(st_slim, dict) else None,
+            cts.get("docs_urls"),
+            enr.get("doc_url"),
+        )
+        extra_shop_url = pick_public_url(
+            (st_slim or {}).get("top_up_link") if isinstance(st_slim, dict) else None,
+            csv_c.get("shopUrl"),
+            cts.get("shop_urls"),
+            enr.get("status_topup_link"),
+        )
+        extra_support_url = pick_public_url(
+            csv_c.get("supportUrl"),
+            cts.get("support_urls"),
+        )
+        extra_qq = list(csv_c.get("qqGroups") or [])
+        if len(extra_qq) < 2:
+            for num in _extract_qq_groups([cts.get("qq_groups"), enr.get("qq_groups")], limit=2):
+                if num not in extra_qq:
+                    extra_qq.append(num)
+                if len(extra_qq) >= 2:
+                    break
+        extra_tg = list(csv_c.get("telegram") or [])
+        if len(extra_tg) < 2:
+            for link in _extract_telegram_links([cts.get("telegram"), enr.get("telegram")], limit=2):
+                if link.lower() not in {x.lower() for x in extra_tg}:
+                    extra_tg.append(link)
+                if len(extra_tg) >= 2:
+                    break
+        extra_wx = list(csv_c.get("wechat") or [])
+        if len(extra_wx) < 2:
+            for wid in _extract_wechat_ids(cts.get("wechat"), limit=2):
+                if wid.lower() not in {x.lower() for x in extra_wx}:
+                    extra_wx.append(wid)
+                if len(extra_wx) >= 2:
+                    break
+        extra_discord = csv_c.get("discord") or _extract_discord_url(cts.get("discord"))
+        extra_login = extract_login_methods(st_slim, enr)
+        extra_token_path = derive_token_path(raw_system_map.get(dom) or enr.get("system"), st_slim, system_label)
+        extra_entry = build_station_dossier_extra_entry(
+            full_notice=full_notice,
+            docs_url=extra_docs_url,
+            shop_url=extra_shop_url,
+            support_url=extra_support_url,
+            qq_groups=extra_qq,
+            telegram=extra_tg,
+            wechat=extra_wx,
+            discord=extra_discord,
+            login_methods=extra_login,
+            token_path=extra_token_path,
+        )
+        if extra_entry:
+            dossier_extra_by_domain[dom] = extra_entry
+            stats["dossier_extra_count"] += 1
+
     # Write stations evidence file
     SNAP_DIR.mkdir(parents=True, exist_ok=True)
     # Restore a missing or thinner CI snapshot without replacing an equally complete one.
@@ -1953,6 +2541,9 @@ def main() -> None:
         separators=(",", ":"),
     )
     (SNAP_DIR / "evidence-stations.json").write_text(st_text, encoding="utf-8")
+
+    dossier_extra_text = serialize_station_dossier_extra(dossier_extra_by_domain)
+    (SNAP_DIR / "station-dossier-extra.json").write_text(dossier_extra_text, encoding="utf-8")
 
     written_models = 0
     total_model_bytes = 0

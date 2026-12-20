@@ -689,11 +689,14 @@ export interface ModelsCatalogRow {
   cheapest_domain: string | null;
   recommended_domain: string | null;
   traffic?: ModelTrafficMetrics | null;
+  modality?: "text" | "image" | "video";
+  uncensoredTag?: "abliterated" | "uncensored" | "spicy" | "nsfw" | "unrestricted" | null;
 }
 
 export interface ModelsCatalogResponse {
   ok: true;
   families?: Array<{ id: string; count: number }>;
+  modalityCounts?: { all: number; text: number; image: number; video: number };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: ModelsCatalogRow[];
 }
@@ -704,6 +707,8 @@ export function fetchModelsCatalog(opts: {
   sort?: "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc" | "heat";
   maxMonthly?: string;
   minStations?: string;
+  uncensored?: boolean;
+  modality?: "all" | "text" | "image" | "video";
   page?: number;
   pageSize?: number;
 }) {
@@ -713,6 +718,8 @@ export function fetchModelsCatalog(opts: {
   if (opts.sort) qs.set("sort", opts.sort);
   if (opts.maxMonthly) qs.set("maxMonthly", opts.maxMonthly);
   if (opts.minStations) qs.set("minStations", opts.minStations);
+  if (opts.uncensored) qs.set("uncensored", "1");
+  if (opts.modality && opts.modality !== "all") qs.set("modality", opts.modality);
   qs.set("page", String(opts.page || 1));
   qs.set("pageSize", String(opts.pageSize || 40));
   return fetchJson<ModelsCatalogResponse>(`${API_BASE}/models?${qs.toString()}`);

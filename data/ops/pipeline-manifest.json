@@ -1,12 +1,12 @@
 {
   "schema": "pipeline_manifest_v1",
-  "generatedAt": "2026-12-20T17:53:52Z",
+  "generatedAt": "2026-12-20T18:46:18Z",
   "overallStatus": "healthy",
   "stages": [
     {
       "name": "gate",
       "status": "ok",
-      "durationSec": 5.829,
+      "durationSec": 5.375,
       "note": "guards=5/5"
     }
   ],
@@ -82,7 +82,7 @@
     {
       "name": "snapshot_size_redline",
       "passed": true,
-      "detail": "files=120 max=evidence-stations.json:6873947B limit=16777216B"
+      "detail": "files=121 max=evidence-stations.json:6874903B limit=16777216B"
     },
     {
       "name": "secret_leak_scan",

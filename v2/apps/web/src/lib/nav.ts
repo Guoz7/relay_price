@@ -30,6 +30,7 @@ export function isSelectionPath(loc: string): boolean {
     loc === "/" ||
     loc.startsWith("/stations") ||
     loc.startsWith("/models") ||
+    loc.startsWith("/uncensored") ||
     loc.startsWith("/model/") ||
     loc.startsWith("/site/") ||
     loc.startsWith("/s/") ||
@@ -76,6 +77,7 @@ export const SELECTION_TABS: readonly SubNavTab[] = [
   },
   { href: "/stations", label: "三旗舰横评", isActive: (loc) => loc.startsWith("/stations") },
   { href: "/models", label: "全模型库", isActive: (loc) => loc.startsWith("/models") },
+  { href: "/uncensored", label: "无审查模型", isActive: (loc) => loc.startsWith("/uncensored") },
   { href: "/trust", label: "避坑红黑榜", isActive: (loc) => loc.startsWith("/trust") },
   { href: "/changes", label: "调价监控", isActive: (loc) => loc.startsWith("/changes") },
 ];

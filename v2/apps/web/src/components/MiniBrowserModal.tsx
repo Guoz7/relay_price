@@ -191,6 +191,16 @@ function getBrandRootLabel(host: string): string {
   return secondLast;
 }
 
+interface AcctSyncState {
+  loggedIn: boolean;
+  balanceText?: string;
+  balance?: number | null;
+  engine?: string;
+  defaultGroup?: string;
+  groups: VaultGroupItem[];
+  syncedAt: number;
+}
+
 interface SiteViewportProps {
   tab: OpenSiteTab;
   active: boolean;
@@ -205,6 +215,14 @@ interface SiteViewportProps {
   resolvedUsername?: string;
   resolvedPwd?: string;
   companionExtVersion: string | null;
+  acctSync?: AcctSyncState;
+  selectedGroup?: string;
+  syncingAccount?: boolean;
+  creatingToken?: boolean;
+  onSelectGroup?: (group: string) => void;
+  onSyncAccount?: () => void;
+  onQuickCreateToken?: (group?: string) => void;
+  onFrameLoaded?: () => void;
   onOpenExtModal: () => void;
   onAutofillNotify: (msg: string) => void;
   onFocus: () => void;
@@ -233,6 +251,14 @@ function SiteViewport({
   resolvedUsername = "",
   resolvedPwd = "",
   companionExtVersion,
+  acctSync,
+  selectedGroup = "",
+  syncingAccount = false,
+  creatingToken = false,
+  onSelectGroup,
+  onSyncAccount,
+  onQuickCreateToken,
+  onFrameLoaded,
   onOpenExtModal,
   onAutofillNotify,
   onFocus,
@@ -342,6 +368,7 @@ function SiteViewport({
       ms,
       detail: `观察舱加载完成 (${fmtSecZh(ms)})`,
     });
+    onFrameLoaded?.();
   };
 
   const resolveOutboundUrl = (path = "") => {
@@ -752,6 +779,122 @@ function SiteViewport({
         </div>
       </div>
 
+      {/* Active Pane Single-Row Quick Create Key Strip (36px hairline, zero nested cards) */}
+      {active && companionConnected && !isUnresolved && !tab.paused && (() => {
+        const isLoggedIn = Boolean(acctSync?.loggedIn);
+        if (!isLoggedIn) {
+          return (
+            <div
+              aria-label="登录态同步提示条"
+              className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-2.5 text-[11px] dark:border-slate-800 dark:bg-slate-900/75"
+            >
+              <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">
+                在下方登录后可 1 秒直建 Key · 遇 Google/GitHub 或掉登请点右上「真窗登录」
+              </span>
+              <button
+                type="button"
+                disabled={syncingAccount}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSyncAccount?.();
+                }}
+                className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <RefreshCw className={`h-3 w-3 ${syncingAccount ? "animate-spin" : ""}`} />
+                <span>{syncingAccount ? "同步中…" : "同步登录态"}</span>
+              </button>
+            </div>
+          );
+        }
+
+        const syncedGroups =
+          acctSync && acctSync.groups.length > 0
+            ? acctSync.groups
+            : Array.isArray(vaultEntry?.usableGroups)
+              ? vaultEntry.usableGroups
+              : [];
+        const recommendedGroup = tab.quoteContext?.groupName?.trim() || "";
+        const matchedRec = recommendedGroup
+          ? syncedGroups.find((g) => g.name.toLowerCase() === recommendedGroup.toLowerCase())?.name || ""
+          : "";
+        const effectiveGroup =
+          selectedGroup.trim() ||
+          matchedRec ||
+          acctSync?.defaultGroup?.trim() ||
+          syncedGroups[0]?.name ||
+          recommendedGroup ||
+          "default";
+        const groupOptions: VaultGroupItem[] = syncedGroups.some((g) => g.name === effectiveGroup)
+          ? syncedGroups
+          : [{ name: effectiveGroup, ratio: null, desc: "" }, ...syncedGroups];
+        const balanceLabel =
+          (acctSync?.balanceText || "").trim() ||
+          (typeof acctSync?.balance === "number" && Number.isFinite(acctSync.balance)
+            ? `$${acctSync.balance.toFixed(2)}`
+            : "") ||
+          (vaultEntry?.balanceNote || "").trim();
+
+        return (
+          <div
+            aria-label="站内直建 Key 快捷条"
+            className="rp-no-scrollbar flex h-9 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-emerald-200/80 bg-emerald-50/45 px-2.5 text-[11.5px] dark:border-emerald-900/60 dark:bg-emerald-950/25"
+          >
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>已登录</span>
+              </span>
+              {balanceLabel && (
+                <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-700 tnum dark:text-slate-200">
+                  {balanceLabel}
+                </span>
+              )}
+              <select
+                aria-label="选择建 Key 分组"
+                value={effectiveGroup}
+                onChange={(e) => onSelectGroup?.(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                className="h-6 max-w-[152px] min-w-[82px] truncate rounded-md border border-slate-200 bg-white px-1.5 text-[11px] font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                {groupOptions.map((g) => (
+                  <option key={g.name} value={g.name}>
+                    {g.name}
+                    {g.ratio != null ? ` (${g.ratio}x)` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={creatingToken}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickCreateToken?.(effectiveGroup);
+                }}
+                className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-600 px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {creatingToken && <Loader2 className="h-3 w-3 animate-spin" />}
+                <span>{creatingToken ? "直建中…" : "⚡ 一键直建 Key 并配端"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={syncingAccount}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSyncAccount?.();
+                }}
+                title="同步最新余额、分组与 Key"
+                aria-label="同步最新余额与 Key"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <RefreshCw className={`h-3 w-3 ${syncingAccount ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Viewport Body */}
       <div
         className="relative flex-1 min-h-0 overflow-hidden bg-white dark:bg-slate-950"
@@ -1122,6 +1265,10 @@ export function MiniBrowserModal() {
   const [savingCloudDomains, setSavingCloudDomains] = useState<Record<string, boolean>>({});
   const [createTokenNameByDomain, setCreateTokenNameByDomain] = useState<Record<string, string>>({});
   const [syncNoteByDomain, setSyncNoteByDomain] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [acctSyncByDomain, setAcctSyncByDomain] = useState<Record<string, AcctSyncState>>({});
+  const acctSyncByDomainRef = useRef(acctSyncByDomain);
+  acctSyncByDomainRef.current = acctSyncByDomain;
+  const lastAutoProbeRef = useRef<Record<string, number>>({});
   const [paneNavRequests, setPaneNavRequests] = useState<Record<string, { path: string; nonce: number }>>({});
   const cloudHydratedRef = useRef<Set<string>>(new Set());
   const [batchTesting, setBatchTesting] = useState(false);
@@ -1227,6 +1374,8 @@ export function MiniBrowserModal() {
       setKeyDrafts({});
       setRevealedDomains({});
       setPwdVisibleDomains({});
+      setAcctSyncByDomain({});
+      lastAutoProbeRef.current = {};
       cloudHydratedRef.current.clear();
       authTokenRef.current = authToken;
     }
@@ -1403,16 +1552,23 @@ export function MiniBrowserModal() {
         const reqDomain = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
         const targetDom = reqDomain || activeDomainRef.current;
         if (!targetDom) return;
+        const isAutoProbe = typeof msg.requestId === "string" && msg.requestId.startsWith("auto-probe-");
         setSyncingDomains((prev) => ({ ...prev, [targetDom]: false }));
         const ok = Boolean(msg.ok);
         const loggedIn = Boolean(msg.loggedIn);
         if (!ok || !loggedIn) {
-          const reason = typeof msg.reason === "string" ? msg.reason : "";
-          const errText =
-            reason === "no_matching_frame"
-              ? "请先在左侧窗口打开该站点后再同步"
-              : "未检测到登录态：请先在左侧登录；如遇 GitHub/Google OAuth 或人机盾拦截，请点左下角「伴侣真窗」原生登录后再同步";
-          setSyncNoteByDomain((prev) => ({ ...prev, [targetDom]: { ok: false, text: errText } }));
+          setAcctSyncByDomain((prev) => ({
+            ...prev,
+            [targetDom]: { loggedIn: false, groups: [], syncedAt: Date.now() },
+          }));
+          if (!isAutoProbe) {
+            const reason = typeof msg.reason === "string" ? msg.reason : "";
+            const errText =
+              reason === "no_matching_frame"
+                ? "请先在左侧窗口打开该站点后再同步"
+                : "未检测到登录态：请先在左侧登录；如遇 GitHub/Google OAuth 或人机盾拦截，请点左下角「伴侣真窗」原生登录后再同步";
+            setSyncNoteByDomain((prev) => ({ ...prev, [targetDom]: { ok: false, text: errText } }));
+          }
           return;
         }
 
@@ -1422,7 +1578,11 @@ export function MiniBrowserModal() {
         const siteName = tabObj?.name || prevV?.name || targetDom;
         const username = typeof msg.username === "string" ? msg.username.trim() : "";
         const email = typeof msg.email === "string" ? msg.email.trim() : "";
-        const balanceText = typeof msg.balanceText === "string" ? msg.balanceText.trim() : "";
+        const rawBalanceNum = typeof msg.balance === "number" && Number.isFinite(msg.balance) ? msg.balance : null;
+        const balanceText =
+          (typeof msg.balanceText === "string" ? msg.balanceText.trim() : "") ||
+          (rawBalanceNum !== null ? `$${rawBalanceNum.toFixed(2)}` : "");
+        const engine = typeof msg.engine === "string" ? msg.engine.trim() : "";
         const defaultGroup = typeof msg.defaultGroup === "string" ? msg.defaultGroup.trim() : "default";
         const rawGroups = Array.isArray(msg.groups) ? (msg.groups as Array<Record<string, unknown>>) : [];
         const groups: VaultGroupItem[] = rawGroups
@@ -1433,6 +1593,19 @@ export function MiniBrowserModal() {
           }))
           .filter((g) => g.name.length > 0);
         const rawTokens = Array.isArray(msg.tokens) ? (msg.tokens as Array<Record<string, unknown>>) : [];
+
+        setAcctSyncByDomain((prev) => ({
+          ...prev,
+          [targetDom]: {
+            loggedIn: true,
+            balanceText,
+            balance: rawBalanceNum,
+            engine,
+            defaultGroup,
+            groups,
+            syncedAt: Date.now(),
+          },
+        }));
 
         appStore.upsertVault({
           ...(prevV ?? {
@@ -1476,31 +1649,50 @@ export function MiniBrowserModal() {
           }
         }
 
-        setKeyDrafts((prev) => ({
-          ...prev,
-          [targetDom]: {
-            accountEmail: email || username || prev[targetDom]?.accountEmail || prevV?.accountEmail || "",
-            accountSecret: prev[targetDom]?.accountSecret ?? prevV?.accountSecret ?? "",
-            loginMethod: prev[targetDom]?.loginMethod ?? prevV?.loginMethod ?? "email",
-            apiKey: firstImportedKey || prev[targetDom]?.apiKey || prevV?.apiKey || "",
-            showHandoff: firstImportedKey && firstImportedKey !== prev[targetDom]?.apiKey ? true : prev[targetDom]?.showHandoff,
-            groupName: firstImportedGroup || groups[0]?.name || prev[targetDom]?.groupName || defaultGroup,
-            model: prev[targetDom]?.model ?? prevV?.model ?? "claude-sonnet-5-5",
-            protocol: prev[targetDom]?.protocol ?? prevV?.protocol ?? "openai",
-            note: prev[targetDom]?.note ?? prevV?.note ?? "",
-          },
-        }));
+        const recGroup = tabObj?.quoteContext?.groupName?.trim() || "";
+        const matchedRecGroup = recGroup
+          ? groups.find((g) => g.name.toLowerCase() === recGroup.toLowerCase())?.name || ""
+          : "";
 
-        const parts = [
-          balanceText ? `余额 ${balanceText}` : "",
-          `同步 ${groups.length} 个分组`,
-          importedCount > 0 ? `导入 ${importedCount} 把可用 Key` : "",
-          maskedCount > 0 ? `${maskedCount} 把站方已掩码（去左侧令牌页点复制可自动回填）` : "",
-        ].filter(Boolean);
-        setSyncNoteByDomain((prev) => ({
-          ...prev,
-          [targetDom]: { ok: true, text: `✓ ${parts.join(" · ") || "已同步登录态"}` },
-        }));
+        setKeyDrafts((prev) => {
+          const prevGrp = prev[targetDom]?.groupName?.trim() || "";
+          const prevGrpValid = prevGrp && groups.some((g) => g.name === prevGrp);
+          const resolvedGroup =
+            matchedRecGroup ||
+            (prevGrpValid ? prevGrp : "") ||
+            firstImportedGroup ||
+            groups[0]?.name ||
+            prevGrp ||
+            defaultGroup;
+          return {
+            ...prev,
+            [targetDom]: {
+              accountEmail: email || username || prev[targetDom]?.accountEmail || prevV?.accountEmail || "",
+              accountSecret: prev[targetDom]?.accountSecret ?? prevV?.accountSecret ?? "",
+              loginMethod: prev[targetDom]?.loginMethod ?? prevV?.loginMethod ?? "email",
+              apiKey: firstImportedKey || prev[targetDom]?.apiKey || prevV?.apiKey || "",
+              showHandoff:
+                firstImportedKey && firstImportedKey !== prev[targetDom]?.apiKey ? true : prev[targetDom]?.showHandoff,
+              groupName: resolvedGroup,
+              model: prev[targetDom]?.model ?? prevV?.model ?? "claude-sonnet-5-5",
+              protocol: prev[targetDom]?.protocol ?? prevV?.protocol ?? "openai",
+              note: prev[targetDom]?.note ?? prevV?.note ?? "",
+            },
+          };
+        });
+
+        if (!isAutoProbe) {
+          const parts = [
+            balanceText ? `余额 ${balanceText}` : "",
+            `同步 ${groups.length} 个分组`,
+            importedCount > 0 ? `导入 ${importedCount} 把可用 Key` : "",
+            maskedCount > 0 ? `${maskedCount} 把站方已掩码（去左侧令牌页点复制可自动回填）` : "",
+          ].filter(Boolean);
+          setSyncNoteByDomain((prev) => ({
+            ...prev,
+            [targetDom]: { ok: true, text: `✓ ${parts.join(" · ") || "已同步登录态"}` },
+          }));
+        }
       } else if (msg.type === "RELAYPRICE_CREATE_TOKEN_RESULT") {
         const reqDomain = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
         const targetDom = reqDomain || activeDomainRef.current;
@@ -1529,6 +1721,22 @@ export function MiniBrowserModal() {
         const prevV = snapNow.vault.find((v) => v.domain === targetDom);
         const siteName = tabObj?.name || prevV?.name || targetDom;
 
+        setAcctSyncByDomain((prev) => {
+          const cur = prev[targetDom];
+          return {
+            ...prev,
+            [targetDom]: {
+              loggedIn: true,
+              balanceText: cur?.balanceText,
+              balance: cur?.balance,
+              engine: (typeof msg.engine === "string" && msg.engine.trim()) || cur?.engine,
+              defaultGroup: cur?.defaultGroup || tGroup,
+              groups: cur?.groups ?? prevV?.usableGroups ?? [],
+              syncedAt: Date.now(),
+            },
+          };
+        });
+
         if (fullKey) {
           appStore.addKeyToSite(targetDom, siteName, {
             label: tName,
@@ -1551,6 +1759,7 @@ export function MiniBrowserModal() {
               note: prev[targetDom]?.note ?? prevV?.note ?? "",
             },
           }));
+          setSidebarOpen(true);
           setCreateTokenNameByDomain((prev) => ({ ...prev, [targetDom]: "" }));
           const autoSyncCookies = Boolean(
             authTokenRef.current &&
@@ -2430,6 +2639,37 @@ export function MiniBrowserModal() {
     });
   };
 
+  const triggerSilentAccountProbe = (tab: OpenSiteTab) => {
+    if (tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain)) return;
+    if (!isCompanionAtLeast150(companionExtVersion)) return;
+    if (acctSyncByDomainRef.current[tab.domain]?.loggedIn) return;
+    const now = Date.now();
+    const last = lastAutoProbeRef.current[tab.domain] ?? 0;
+    if (now - last < 3000) return;
+    lastAutoProbeRef.current[tab.domain] = now;
+    window.postMessage(
+      {
+        type: "RELAYPRICE_SYNC_ACCOUNT_REQUEST",
+        requestId: `auto-probe-${tab.domain}-${now}`,
+        targetOrigin: `https://${tab.domain}`,
+        domain: tab.domain,
+        revealMasked: false,
+      },
+      window.location.origin,
+    );
+  };
+
+  useEffect(() => {
+    if (!workspaceOpen || !activeTab) return;
+    if (activeTab.revealing || activeTab.domain.startsWith("rp_") || isMaskedDomain(activeTab.domain)) return;
+    if (!isCompanionAtLeast150(companionExtVersion)) return;
+    if (acctSyncByDomainRef.current[activeTab.domain]?.loggedIn) return;
+    const timer = window.setTimeout(() => {
+      triggerSilentAccountProbe(activeTab);
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [workspaceOpen, activeTab, companionExtVersion]);
+
   const triggerSyncAccount = (tab: OpenSiteTab) => {
     if (tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain)) return;
     if (!isCompanionAtLeast150(companionExtVersion)) {
@@ -2459,7 +2699,7 @@ export function MiniBrowserModal() {
     }, 10000);
   };
 
-  const triggerCreateToken = (tab: OpenSiteTab) => {
+  const triggerCreateToken = (tab: OpenSiteTab, groupOverride?: string) => {
     if (tab.revealing || tab.domain.startsWith("rp_") || isMaskedDomain(tab.domain)) return;
     if (!isCompanionAtLeast150(companionExtVersion)) {
       navigatePaneInSite(tab.domain, "/token");
@@ -2470,7 +2710,10 @@ export function MiniBrowserModal() {
       return;
     }
     const d = getDraft(tab.domain);
-    const chosenGroup = d.groupName.trim() || "default";
+    const chosenGroup = (groupOverride || "").trim() || d.groupName.trim() || "default";
+    if (groupOverride && groupOverride.trim() && groupOverride.trim() !== d.groupName.trim()) {
+      updateDraft(tab.domain, { groupName: chosenGroup });
+    }
     const tokenName = (createTokenNameByDomain[tab.domain] || "").trim() || `rp-${chosenGroup}`;
     setCreatingTokenDomains((prev) => ({ ...prev, [tab.domain]: true }));
     setSyncNoteByDomain((prev) => ({ ...prev, [tab.domain]: { ok: true, text: `正在以分组「${chosenGroup}」创建令牌…` } }));
@@ -3500,6 +3743,20 @@ export function MiniBrowserModal() {
                       resolvedUsername={resolvedUsername}
                       resolvedPwd={resolvedPwd}
                       companionExtVersion={companionExtVersion}
+                      acctSync={acctSyncByDomain[t.domain]}
+                      selectedGroup={
+                        draft?.groupName ||
+                        t.quoteContext?.groupName ||
+                        acctSyncByDomain[t.domain]?.defaultGroup ||
+                        savedEntry?.usableGroups?.[0]?.name ||
+                        ""
+                      }
+                      syncingAccount={Boolean(syncingDomains[t.domain])}
+                      creatingToken={Boolean(creatingTokenDomains[t.domain])}
+                      onSelectGroup={(group) => updateDraft(t.domain, { groupName: group })}
+                      onSyncAccount={() => triggerSyncAccount(t)}
+                      onQuickCreateToken={(group) => triggerCreateToken(t, group)}
+                      onFrameLoaded={() => triggerSilentAccountProbe(t)}
                       onOpenExtModal={() => appStore.setExtInstallModalOpen(true)}
                       onAutofillNotify={(msg) => {
                         setWorkspaceNotice(msg);

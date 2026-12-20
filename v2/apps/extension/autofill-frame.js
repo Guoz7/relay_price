@@ -1772,6 +1772,225 @@
     return clean.startsWith("sk-") ? clean : `sk-${clean}`;
   }
 
+  function normalizeStoredBearerToken(raw) {
+    if (typeof raw !== "string") return "";
+    let s = raw.trim();
+    if (!s) return "";
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    if (/^Bearer\s+/i.test(s)) {
+      s = s.replace(/^Bearer\s+/i, "").trim();
+    }
+    if (s.length < 16 || s.length > 4096 || /\s/.test(s)) return "";
+    return s;
+  }
+
+  function extractTokenFromParsedObj(obj, depth = 0) {
+    if (!obj || typeof obj !== "object" || depth > 3) return "";
+    const directKeys = ["access_token", "accessToken", "token", "sub2api_token", "auth_token", "authToken", "jwt"];
+    for (const k of directKeys) {
+      if (typeof obj[k] === "string") {
+        const tok = normalizeStoredBearerToken(obj[k]);
+        if (tok) return tok;
+      }
+    }
+    const nestedKeys = ["state", "data", "auth", "user", "session"];
+    for (const k of nestedKeys) {
+      if (obj[k] && typeof obj[k] === "object") {
+        const found = extractTokenFromParsedObj(obj[k], depth + 1);
+        if (found) return found;
+      }
+    }
+    return "";
+  }
+
+  // Strictly same-origin read-only lookup for Sub2API JWT Bearer tokens in volatile
+  // browser storage; never persisted and never sent outside window.location.origin.
+  function getStoredSub2ApiAuthToken() {
+    const directKeys = [
+      "access_token",
+      "token",
+      "sub2api_token",
+      "auth_token",
+      "authToken",
+      "accessToken",
+      "jwt_token",
+      "sub2api_access_token",
+    ];
+    const jsonKeys = ["auth", "sub2api_auth", "auth-storage", "pinia-auth", "persist:auth", "user"];
+    const stores = [];
+    try {
+      if (window.localStorage) stores.push(window.localStorage);
+    } catch {
+      // Storage blocked
+    }
+    try {
+      if (window.sessionStorage) stores.push(window.sessionStorage);
+    } catch {
+      // Storage blocked
+    }
+
+    for (const store of stores) {
+      for (const key of directKeys) {
+        try {
+          const raw = store.getItem(key);
+          if (!raw) continue;
+          const direct = normalizeStoredBearerToken(raw);
+          if (direct) return direct;
+          if (raw.trim().startsWith("{")) {
+            const parsed = JSON.parse(raw);
+            const nested = extractTokenFromParsedObj(parsed);
+            if (nested) return nested;
+          }
+        } catch {
+          // Ignore individual key read/parse errors
+        }
+      }
+      for (const key of jsonKeys) {
+        try {
+          const raw = store.getItem(key);
+          if (!raw || !raw.trim().startsWith("{")) continue;
+          const parsed = JSON.parse(raw);
+          const nested = extractTokenFromParsedObj(parsed);
+          if (nested) return nested;
+        } catch {
+          // Ignore JSON parse errors
+        }
+      }
+    }
+    return "";
+  }
+
+  function formatBearerHeader(raw) {
+    const tok = normalizeStoredBearerToken(raw);
+    return tok ? `Bearer ${tok}` : "";
+  }
+
+  function isSub2ApiEnvelopeError(doc) {
+    if (!doc || typeof doc !== "object") return true;
+    if (doc.success === false) return true;
+    if (typeof doc.code === "number" && doc.code !== 0 && doc.code !== 200) return true;
+    return false;
+  }
+
+  function extractSub2ApiUserObj(doc) {
+    if (!doc || typeof doc !== "object" || isSub2ApiEnvelopeError(doc)) return null;
+    const unwrapped = unwrapJsonData(doc);
+    const candidate =
+      unwrapped && typeof unwrapped === "object" && unwrapped.user && typeof unwrapped.user === "object"
+        ? unwrapped.user
+        : unwrapped && typeof unwrapped === "object"
+          ? unwrapped
+          : null;
+    if (!candidate || typeof candidate !== "object") return null;
+    const hasIdentity =
+      (candidate.id !== undefined && candidate.id !== null) ||
+      (typeof candidate.email === "string" && candidate.email.trim().length > 0) ||
+      (typeof candidate.username === "string" && candidate.username.trim().length > 0) ||
+      toFiniteNum(candidate.balance) !== null;
+    return hasIdentity ? candidate : null;
+  }
+
+  async function fetchSub2ApiMe(passedAuthHeader = "") {
+    const passedHdr = formatBearerHeader(passedAuthHeader);
+    const storedHdr = formatBearerHeader(getStoredSub2ApiAuthToken());
+    const attempts = [];
+    if (passedHdr) attempts.push(passedHdr);
+    if (storedHdr && storedHdr !== passedHdr) attempts.push(storedHdr);
+    if (attempts.length === 0) attempts.push("");
+
+    for (const hdr of attempts) {
+      const doc = await safeSameOriginRawJson("/api/v1/auth/me", 5000, "", hdr);
+      const userObj = extractSub2ApiUserObj(doc);
+      if (userObj) {
+        return { me: userObj, authHeader: hdr };
+      }
+    }
+    return null;
+  }
+
+  function extractSub2ApiList(doc, preferredKeys = ["items", "list", "keys", "groups", "data"]) {
+    if (!doc || typeof doc !== "object" || isSub2ApiEnvelopeError(doc)) return [];
+    const unwrapped = unwrapJsonData(doc);
+    if (Array.isArray(unwrapped)) return unwrapped;
+    if (unwrapped && typeof unwrapped === "object") {
+      for (const k of preferredKeys) {
+        if (Array.isArray(unwrapped[k])) return unwrapped[k];
+      }
+    }
+    for (const k of preferredKeys) {
+      if (Array.isArray(doc[k])) return doc[k];
+    }
+    return [];
+  }
+
+  function normalizeSub2ApiGroups(groupsDoc) {
+    const rawList = extractSub2ApiList(groupsDoc, ["items", "groups", "list", "data"]);
+    const out = [];
+    const seen = new Set();
+
+    if (rawList.length > 0) {
+      for (const item of rawList) {
+        if (typeof item === "string" && item.trim()) {
+          const name = item.trim().slice(0, 48);
+          if (seen.has(name)) continue;
+          seen.add(name);
+          out.push({ id: null, name, ratio: null, desc: "" });
+        } else if (item && typeof item === "object") {
+          const rawName = item.name || item.group_name || item.slug || item.title || (item.id !== undefined ? String(item.id) : "");
+          const name = String(rawName || "").trim().slice(0, 48);
+          if (!name || seen.has(name)) continue;
+          seen.add(name);
+          const id = item.id !== undefined && item.id !== null ? item.id : null;
+          const ratio = toFiniteNum(
+            item.rate_multiplier !== undefined
+              ? item.rate_multiplier
+              : item.multiplier !== undefined
+                ? item.multiplier
+                : item.price_multiplier !== undefined
+                  ? item.price_multiplier
+                  : item.ratio,
+          );
+          const descRaw = item.description || item.desc || item.platform || "";
+          const desc = typeof descRaw === "string" ? descRaw.trim().slice(0, 60) : "";
+          out.push({ id, name, ratio, desc });
+        }
+        if (out.length >= 24) break;
+      }
+      return out;
+    }
+
+    const unwrapped = unwrapJsonData(groupsDoc);
+    if (unwrapped && typeof unwrapped === "object" && !Array.isArray(unwrapped)) {
+      for (const [gName, gVal] of Object.entries(unwrapped)) {
+        const name = String(gName || "").trim().slice(0, 48);
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        const id = gVal && typeof gVal === "object" && gVal.id !== undefined && gVal.id !== null ? gVal.id : null;
+        const ratio =
+          gVal && typeof gVal === "object"
+            ? toFiniteNum(gVal.rate_multiplier ?? gVal.multiplier ?? gVal.ratio)
+            : toFiniteNum(gVal);
+        const desc =
+          gVal && typeof gVal === "object" && typeof (gVal.description || gVal.desc) === "string"
+            ? String(gVal.description || gVal.desc).trim().slice(0, 60)
+            : "";
+        out.push({ id, name, ratio, desc });
+        if (out.length >= 24) break;
+      }
+    }
+    return out;
+  }
+
+  function normalizeSub2ApiStatus(rawStatus) {
+    if (typeof rawStatus === "number" && Number.isFinite(rawStatus)) return rawStatus;
+    if (typeof rawStatus === "boolean") return rawStatus ? 1 : 0;
+    const s = String(rawStatus || "").trim().toLowerCase();
+    if (!s || s === "active" || s === "enabled" || s === "normal" || s === "1" || s === "true") return 1;
+    return 0;
+  }
+
   async function tryRevealTokenKey(tokenId, uid, authHeader = "") {
     if (tokenId === undefined || tokenId === null) return "";
     const res = await safeSameOriginPostJson(`/api/token/${encodeURIComponent(String(tokenId))}/key`, {}, 5000, uid, authHeader);
@@ -1787,6 +2006,112 @@
     return normalizeFullApiKey(candidate);
   }
 
+  async function performSub2ApiAccountSync(domain, passedAuthHeader) {
+    const subAuth = await fetchSub2ApiMe(passedAuthHeader);
+    if (!subAuth) {
+      return {
+        ok: false,
+        loggedIn: false,
+        domain,
+        reason: "not_logged_in",
+      };
+    }
+
+    const me = subAuth.me;
+    const authHdr = subAuth.authHeader;
+    const [groupsDoc, keysDoc] = await Promise.all([
+      safeSameOriginRawJson("/api/v1/groups/available", 5000, "", authHdr),
+      safeSameOriginRawJson("/api/v1/keys?page=1&page_size=30", 6000, "", authHdr),
+    ]);
+
+    const groups = normalizeSub2ApiGroups(groupsDoc);
+    const groupNameById = new Map();
+    for (const g of groups) {
+      if (g.id !== null && g.id !== undefined) {
+        groupNameById.set(String(g.id), g.name);
+      }
+    }
+
+    const defaultGroup =
+      (typeof me.default_group === "string" && me.default_group.trim()) ||
+      (typeof me.group === "string" && me.group.trim()) ||
+      (groups[0] && groups[0].name) ||
+      "default";
+
+    const balanceVal = toFiniteNum(
+      me.balance !== undefined
+        ? me.balance
+        : me.remain_balance !== undefined
+          ? me.remain_balance
+          : me.credit !== undefined
+            ? me.credit
+            : me.quota,
+    );
+    const currencyRaw = String(me.currency || me.quota_display_type || "").trim().toUpperCase();
+    const curPrefix = currencyRaw === "CNY" || currencyRaw === "RMB" ? "¥" : "$";
+    const balance = balanceVal !== null ? Math.round(balanceVal * 10000) / 10000 : null;
+    const balanceText = balanceVal !== null ? `${curPrefix}${balanceVal.toFixed(2)}` : "";
+
+    const rawKeys = extractSub2ApiList(keysDoc, ["items", "keys", "list", "data"]);
+    const tokens = [];
+    for (const t of rawKeys.slice(0, 20)) {
+      if (!t || typeof t !== "object") continue;
+      const tid = t.id !== undefined && t.id !== null ? String(t.id) : "";
+      const name =
+        typeof t.name === "string" && t.name.trim()
+          ? t.name.trim().slice(0, 48)
+          : `Key #${tid || tokens.length + 1}`;
+      const rawGroup =
+        (t.group && typeof t.group === "object" && typeof t.group.name === "string" && t.group.name.trim()) ||
+        (typeof t.group_name === "string" && t.group_name.trim()) ||
+        (typeof t.group === "string" && t.group.trim()) ||
+        (t.group_id !== undefined && t.group_id !== null ? groupNameById.get(String(t.group_id)) || "" : "") ||
+        defaultGroup;
+      const group = String(rawGroup).slice(0, 48);
+      const status = normalizeSub2ApiStatus(t.status);
+      const rawKeyStr =
+        typeof t.key === "string"
+          ? t.key
+          : typeof t.api_key === "string"
+            ? t.api_key
+            : typeof t.token === "string"
+              ? t.token
+              : "";
+      const fullKey = normalizeFullApiKey(rawKeyStr);
+      const quotaLimit = toFiniteNum(t.quota_limit ?? t.quota ?? t.remain_quota);
+      const unlimitedQuota = t.unlimited_quota === true || quotaLimit === null || quotaLimit <= 0;
+      const remainQuotaText = unlimitedQuota ? "无限额" : `${curPrefix}${quotaLimit.toFixed(2)}`;
+
+      tokens.push({
+        id: tid,
+        name,
+        key: fullKey,
+        isMasked: !fullKey,
+        group,
+        status,
+        unlimitedQuota,
+        remainQuotaText,
+      });
+    }
+
+    return {
+      ok: true,
+      loggedIn: true,
+      engine: "sub2api",
+      domain,
+      userId: me.id !== undefined && me.id !== null ? String(me.id) : "",
+      username: typeof me.username === "string" ? me.username.trim().slice(0, 64) : "",
+      email: typeof me.email === "string" ? me.email.trim().slice(0, 120) : "",
+      defaultGroup: defaultGroup.slice(0, 48),
+      balance,
+      balanceText,
+      quotaDisplayType: currencyRaw || "USD",
+      groups,
+      tokens,
+      reason: "ok",
+    };
+  }
+
   async function performAccountGroupTokenSync(msg) {
     const domain = window.location.hostname;
     const authHeader = msg && typeof msg.authHeader === "string" ? msg.authHeader.trim() : "";
@@ -1800,12 +2125,7 @@
     const st = statusData && typeof statusData === "object" ? statusData : {};
     const me = selfData && typeof selfData === "object" ? selfData : null;
     if (!me) {
-      return {
-        ok: false,
-        loggedIn: false,
-        domain,
-        reason: "not_logged_in",
-      };
+      return performSub2ApiAccountSync(domain, authHeader);
     }
 
     const uid = me.id !== undefined && me.id !== null ? String(me.id) : (passedUid || getStoredNewApiUserId());
@@ -1824,6 +2144,10 @@
     const quotaDisplayType = String(st.quota_display_type || "").trim().toUpperCase();
     const curPrefix = quotaDisplayType === "CNY" ? "¥" : "$";
     const rawQuota = toFiniteNum(me.quota);
+    const balance =
+      rawQuota !== null && quotaPerUnit > 0
+        ? Math.round((rawQuota / quotaPerUnit) * 10000) / 10000
+        : null;
     const balanceText =
       rawQuota !== null && quotaPerUnit > 0
         ? `${curPrefix}${(rawQuota / quotaPerUnit).toFixed(2)}`
@@ -1890,16 +2214,177 @@
     return {
       ok: true,
       loggedIn: true,
+      engine: "new-api",
       domain,
       userId: uid,
       username: typeof me.username === "string" ? me.username.trim().slice(0, 64) : "",
       email: typeof me.email === "string" ? me.email.trim().slice(0, 120) : "",
       defaultGroup,
+      balance,
       balanceText,
       quotaDisplayType,
       groups,
       tokens,
       reason: "ok",
+    };
+  }
+
+  function extractKeyAndIdFromCreateDoc(doc) {
+    if (!doc || typeof doc !== "object") return { key: "", id: "", obj: null };
+    const unwrapped = unwrapJsonData(doc);
+    if (typeof unwrapped === "string") {
+      return { key: normalizeFullApiKey(unwrapped), id: "", obj: null };
+    }
+    const obj =
+      unwrapped && typeof unwrapped === "object"
+        ? unwrapped.item && typeof unwrapped.item === "object"
+          ? unwrapped.item
+          : unwrapped.token && typeof unwrapped.token === "object"
+            ? unwrapped.token
+            : unwrapped
+        : doc;
+    const rawKey =
+      (typeof obj.key === "string" && obj.key) ||
+      (typeof obj.api_key === "string" && obj.api_key) ||
+      (typeof obj.token === "string" && obj.token) ||
+      (typeof obj.secret === "string" && obj.secret) ||
+      (typeof doc.key === "string" && doc.key) ||
+      "";
+    const rawId =
+      obj.id !== undefined && obj.id !== null
+        ? String(obj.id).trim()
+        : doc.id !== undefined && doc.id !== null
+          ? String(doc.id).trim()
+          : "";
+    return { key: normalizeFullApiKey(rawKey), id: rawId, obj };
+  }
+
+  async function performSub2ApiCreateToken(msg, domain, passedAuthHeader) {
+    const subAuth = await fetchSub2ApiMe(passedAuthHeader);
+    if (!subAuth) {
+      return { ok: false, loggedIn: false, domain, reason: "not_logged_in" };
+    }
+    const authHdr = subAuth.authHeader;
+
+    const groupsDoc = await safeSameOriginRawJson("/api/v1/groups/available", 5000, "", authHdr);
+    const availableGroups = normalizeSub2ApiGroups(groupsDoc);
+    const reqGroup = typeof msg.group === "string" ? msg.group.trim().slice(0, 64) : "";
+
+    let matchedGroup = null;
+    if (reqGroup) {
+      matchedGroup =
+        availableGroups.find((g) => g.name === reqGroup) ||
+        availableGroups.find((g) => g.name.toLowerCase() === reqGroup.toLowerCase()) ||
+        availableGroups.find((g) => g.id !== null && String(g.id) === reqGroup) ||
+        null;
+    }
+    if (!matchedGroup && availableGroups.length > 0 && (!reqGroup || reqGroup.toLowerCase() === "default")) {
+      matchedGroup = availableGroups[0];
+    }
+
+    const resolvedGroupName = (matchedGroup && matchedGroup.name) || reqGroup || "default";
+    let resolvedGroupId = matchedGroup && matchedGroup.id !== null && matchedGroup.id !== undefined ? matchedGroup.id : null;
+    if (resolvedGroupId === null && /^\d+$/.test(reqGroup)) {
+      resolvedGroupId = Number(reqGroup);
+    } else if (typeof resolvedGroupId === "string" && /^\d+$/.test(resolvedGroupId)) {
+      resolvedGroupId = Number(resolvedGroupId);
+    }
+
+    const name =
+      typeof msg.name === "string" && msg.name.trim()
+        ? msg.name.trim().slice(0, 48)
+        : `rp-${resolvedGroupName.slice(0, 20)}-${Date.now().toString(36).slice(-4)}`;
+
+    const primaryPayload = {
+      name,
+      ...(resolvedGroupId !== null ? { group_id: resolvedGroupId } : {}),
+      ...(resolvedGroupName ? { group: resolvedGroupName } : {}),
+    };
+
+    const isSubPostOk = (res) =>
+      Boolean(res && res.ok && (!res.doc || !isSub2ApiEnvelopeError(res.doc)));
+
+    let createRes = await safeSameOriginPostJson("/api/v1/keys", primaryPayload, 6500, "", authHdr);
+    if (!isSubPostOk(createRes) && (createRes.status === 400 || createRes.status === 422 || (createRes.doc && isSub2ApiEnvelopeError(createRes.doc)))) {
+      const fallbackPayload =
+        resolvedGroupId !== null
+          ? { name, group_id: resolvedGroupId }
+          : { name };
+      const retryRes = await safeSameOriginPostJson("/api/v1/keys", fallbackPayload, 6500, "", authHdr);
+      if (isSubPostOk(retryRes)) {
+        createRes = retryRes;
+      }
+    }
+
+    if (!isSubPostOk(createRes)) {
+      const errMsg =
+        (createRes.doc && typeof createRes.doc.message === "string" && createRes.doc.message) ||
+        (createRes.doc && typeof createRes.doc.error === "string" && createRes.doc.error) ||
+        createRes.raw ||
+        `HTTP ${createRes.status || 0}`;
+      return {
+        ok: false,
+        loggedIn: true,
+        engine: "sub2api",
+        domain,
+        reason: "create_rejected",
+        error: redactSecretText(errMsg),
+      };
+    }
+
+    const direct = extractKeyAndIdFromCreateDoc(createRes.doc);
+    let tid = direct.id;
+    let fullKey = direct.key;
+    let resolvedName =
+      direct.obj && typeof direct.obj.name === "string" && direct.obj.name.trim()
+        ? direct.obj.name.trim()
+        : name;
+    let finalGroup =
+      (direct.obj && direct.obj.group && typeof direct.obj.group === "object" && typeof direct.obj.group.name === "string" && direct.obj.group.name.trim()) ||
+      (direct.obj && typeof direct.obj.group_name === "string" && direct.obj.group_name.trim()) ||
+      (direct.obj && typeof direct.obj.group === "string" && direct.obj.group.trim()) ||
+      resolvedGroupName;
+
+    if (!fullKey) {
+      const listDoc = await safeSameOriginRawJson("/api/v1/keys?page=1&page_size=10", 6000, "", authHdr);
+      const list = extractSub2ApiList(listDoc, ["items", "keys", "list", "data"]);
+      const matched =
+        (tid ? list.find((t) => t && typeof t === "object" && String(t.id ?? "") === tid) : null) ||
+        list.find((t) => t && typeof t === "object" && String(t.name || "").trim() === name) ||
+        list[0] ||
+        null;
+      if (matched) {
+        if (!tid && matched.id !== undefined && matched.id !== null) tid = String(matched.id);
+        fullKey = normalizeFullApiKey(matched.key || matched.api_key || matched.token || "");
+        if (typeof matched.name === "string" && matched.name.trim()) resolvedName = matched.name.trim();
+        const mg =
+          (matched.group && typeof matched.group === "object" && typeof matched.group.name === "string" && matched.group.name.trim()) ||
+          (typeof matched.group_name === "string" && matched.group_name.trim()) ||
+          (typeof matched.group === "string" && matched.group.trim());
+        if (mg) finalGroup = mg;
+      }
+    }
+
+    if (!fullKey && tid) {
+      const detailDoc = await safeSameOriginRawJson(`/api/v1/keys/${encodeURIComponent(tid)}`, 5000, "", authHdr);
+      const fromDetail = extractKeyAndIdFromCreateDoc(detailDoc);
+      if (fromDetail.key) fullKey = fromDetail.key;
+    }
+
+    return {
+      ok: true,
+      loggedIn: true,
+      engine: "sub2api",
+      domain,
+      token: {
+        id: tid,
+        name: resolvedName,
+        key: fullKey,
+        isMasked: !fullKey,
+        group: finalGroup,
+        unlimitedQuota: true,
+      },
+      reason: fullKey ? "ok" : "created_masked",
     };
   }
 
@@ -1910,7 +2395,7 @@
     const selfData = await safeSameOriginJson("/api/user/self", 5000, passedUid, authHeader);
     const me = selfData && typeof selfData === "object" ? selfData : null;
     if (!me) {
-      return { ok: false, loggedIn: false, domain, reason: "not_logged_in" };
+      return performSub2ApiCreateToken(msg, domain, authHeader);
     }
     const uid = me.id !== undefined && me.id !== null ? String(me.id) : (passedUid || getStoredNewApiUserId());
     if (uid) cachedNewApiUserId = uid;
@@ -1951,10 +2436,51 @@
       return {
         ok: false,
         loggedIn: true,
+        engine: "new-api",
         domain,
         reason: "create_rejected",
         error: redactSecretText(errMsg),
       };
+    }
+
+    // Prefer immediate key/id returned directly by POST /api/token/ to bypass list cache lag
+    const direct = extractKeyAndIdFromCreateDoc(createRes.doc);
+    if (direct.key) {
+      return {
+        ok: true,
+        loggedIn: true,
+        engine: "new-api",
+        domain,
+        token: {
+          id: direct.id,
+          name: direct.obj && typeof direct.obj.name === "string" && direct.obj.name.trim() ? direct.obj.name.trim() : name,
+          key: direct.key,
+          isMasked: false,
+          group: direct.obj && typeof direct.obj.group === "string" && direct.obj.group.trim() ? direct.obj.group.trim() : group,
+          unlimitedQuota: direct.obj && typeof direct.obj.unlimited_quota === "boolean" ? direct.obj.unlimited_quota : unlimitedQuota,
+        },
+        reason: "ok",
+      };
+    }
+    if (direct.id) {
+      const directRevealed = await tryRevealTokenKey(direct.id, uid, authHeader);
+      if (directRevealed) {
+        return {
+          ok: true,
+          loggedIn: true,
+          engine: "new-api",
+          domain,
+          token: {
+            id: direct.id,
+            name: direct.obj && typeof direct.obj.name === "string" && direct.obj.name.trim() ? direct.obj.name.trim() : name,
+            key: directRevealed,
+            isMasked: false,
+            group: direct.obj && typeof direct.obj.group === "string" && direct.obj.group.trim() ? direct.obj.group.trim() : group,
+            unlimitedQuota: direct.obj && typeof direct.obj.unlimited_quota === "boolean" ? direct.obj.unlimited_quota : unlimitedQuota,
+          },
+          reason: "ok",
+        };
+      }
     }
 
     // Re-read latest tokens (both p=0 and p=1 for compatibility across New-API versions)
@@ -1966,6 +2492,7 @@
     const list1 = extractTokenList(td1);
     const list = list0.length >= list1.length ? list0 : list1;
     const matched =
+      (direct.id ? list.find((t) => t && typeof t === "object" && String(t.id ?? "") === direct.id) : null) ||
       list.find((t) => t && typeof t === "object" && String(t.name || "").trim() === name) ||
       list[0] ||
       null;
@@ -1974,13 +2501,14 @@
       return {
         ok: true,
         loggedIn: true,
+        engine: "new-api",
         domain,
-        token: { id: "", name, key: "", isMasked: true, group, unlimitedQuota },
+        token: { id: direct.id, name, key: "", isMasked: true, group, unlimitedQuota },
         reason: "created_no_list",
       };
     }
 
-    const tid = matched.id !== undefined && matched.id !== null ? String(matched.id) : "";
+    const tid = matched.id !== undefined && matched.id !== null ? String(matched.id) : direct.id;
     let fullKey = normalizeFullApiKey(matched.key);
     if (!fullKey && tid) {
       fullKey = await tryRevealTokenKey(tid, uid, authHeader);
@@ -1989,6 +2517,7 @@
     return {
       ok: true,
       loggedIn: true,
+      engine: "new-api",
       domain,
       token: {
         id: tid,

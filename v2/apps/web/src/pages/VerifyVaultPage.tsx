@@ -29,6 +29,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
   Terminal,
   Trash2,
   Unlink,
@@ -137,6 +138,60 @@ function maskSecret(raw: string): string {
   if (!s) return "未填写";
   if (s.length <= 10) return `${s.slice(0, 2)}••••${s.slice(-2)}`;
   return `${s.slice(0, 7)}••••••${s.slice(-4)}`;
+}
+
+function hasPlaintextApiKey(raw?: string | null): boolean {
+  const s = (raw || "").trim();
+  if (!s || s.length < 8) return false;
+  if (/[•*]/.test(s)) return false;
+  return true;
+}
+
+function productionAltHref(model?: string | null, fallbackRoot = false): string {
+  const m = (model || "").trim();
+  if (m) return `/?model=${encodeURIComponent(m)}&scene=production`;
+  return fallbackRoot ? "/" : "/?scene=production";
+}
+
+interface PatrolItemResult {
+  domain: string;
+  name: string;
+  ok: boolean;
+  elapsedMs: number;
+  httpStatus: number;
+  model: string;
+  error?: string;
+}
+
+function verifyKeyWithAbort(
+  body: Parameters<typeof verifyApiKey>[0],
+  signal: AbortSignal,
+): Promise<{ aborted: true } | { aborted: false; result: KeyVerifyResult }> {
+  if (signal.aborted) return Promise.resolve({ aborted: true });
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      resolve({ aborted: true });
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    verifyApiKey(body).then(
+      (result) => {
+        signal.removeEventListener("abort", onAbort);
+        if (settled) return;
+        settled = true;
+        resolve(signal.aborted ? { aborted: true } : { aborted: false, result });
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        if (settled) return;
+        settled = true;
+        if (signal.aborted) resolve({ aborted: true });
+        else reject(err);
+      },
+    );
+  });
 }
 
 function parseInitialRadarTicket(): string {
@@ -287,11 +342,37 @@ export function VerifyVaultPage() {
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [testingMap, setTestingMap] = useState<Record<string, boolean>>({});
   const [batchTesting, setBatchTesting] = useState(false);
+  const [patrolRunning, setPatrolRunning] = useState(false);
+  const [patrolCurrentName, setPatrolCurrentName] = useState<string | null>(null);
+  const [patrolProgress, setPatrolProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  const [patrolResults, setPatrolResults] = useState<PatrolItemResult[]>([]);
+  const [patrolStopped, setPatrolStopped] = useState(false);
+  const patrolAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const manageMenuRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      patrolAbortRef.current?.abort();
+      patrolAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    patrolAbortRef.current?.abort();
+    patrolAbortRef.current = null;
+    setPatrolRunning(false);
+    setPatrolCurrentName(null);
+    setPatrolResults([]);
+    setPatrolProgress({ done: 0, total: 0 });
+    setPatrolStopped(false);
+  }, [authUser?.username, authUnlocked]);
 
   useEffect(() => {
     if (!manageMenuOpen) return;
@@ -561,6 +642,167 @@ export function VerifyVaultPage() {
       setBatchTesting(false);
     }
   };
+
+  // Eligible sites for 1-click multi-site key patrol (real domain + plaintext primary Key; zero-hidden!)
+  const inspectableVaultSites = useMemo(() => {
+    const out: Array<{
+      entry: VaultEntry;
+      keyItem?: VaultKeyItem;
+      baseUrl: string;
+      apiKey: string;
+      model: string;
+      protocol: "openai" | "anthropic";
+      siteName: string;
+    }> = [];
+    for (const v of vault) {
+      const base = getVaultBaseUrl(v);
+      if (!base) continue;
+      const plainKeyItem = (v.keys ?? []).find((k) => hasPlaintextApiKey(k.apiKey));
+      const rawKey = plainKeyItem ? plainKeyItem.apiKey.trim() : hasPlaintextApiKey(v.apiKey) ? v.apiKey.trim() : "";
+      if (!rawKey) continue;
+      out.push({
+        entry: v,
+        keyItem: plainKeyItem,
+        baseUrl: base,
+        apiKey: rawKey,
+        model: (plainKeyItem?.model || v.model || "claude-sonnet-5-5").trim() || "claude-sonnet-5-5",
+        protocol: plainKeyItem?.protocol || v.protocol || "openai",
+        siteName: detailByDomain.get(v.domain)?.station?.name || v.name,
+      });
+    }
+    return out;
+  }, [vault, detailByDomain, siteTokenMap]);
+
+  const handleStopPatrol = () => {
+    patrolAbortRef.current?.abort();
+    patrolAbortRef.current = null;
+    setPatrolStopped(true);
+    setPatrolRunning(false);
+    setPatrolCurrentName(null);
+  };
+
+  const handlePatrolAllKeys = async () => {
+    const targets = [...inspectableVaultSites];
+    if (targets.length === 0) return;
+    patrolAbortRef.current?.abort();
+    const controller = new AbortController();
+    patrolAbortRef.current = controller;
+    setPatrolRunning(true);
+    setPatrolStopped(false);
+    setPatrolResults([]);
+    setPatrolProgress({ done: 0, total: targets.length });
+    setPatrolCurrentName(targets[0]!.siteName);
+
+    let done = 0;
+    try {
+      for (const target of targets) {
+        if (controller.signal.aborted || !mountedRef.current) break;
+        setPatrolCurrentName(target.siteName);
+        const testKeyId = target.keyItem?.id ? `${target.entry.domain}:${target.keyItem.id}` : target.entry.domain;
+        setTestingMap((p) => ({ ...p, [testKeyId]: true }));
+        try {
+          const outcome = await verifyKeyWithAbort(
+            {
+              baseUrl: target.baseUrl,
+              apiKey: target.apiKey,
+              model: target.model,
+              protocol: target.protocol,
+              radarTicket: radarTicket || undefined,
+            },
+            controller.signal,
+          );
+          if (outcome.aborted || controller.signal.aborted || !mountedRef.current) {
+            break;
+          }
+          const out = outcome.result;
+          if (out.welfare_webhook) {
+            setRadarWebhook((prev) => mergeRadarWebhook(prev, out.welfare_webhook));
+          }
+          appStore.updateVaultTest(
+            target.entry.domain,
+            {
+              ok: out.ok,
+              elapsedMs: out.elapsedMs,
+              httpStatus: out.httpStatus,
+              model: target.model,
+              returnedModel: out.returnedModel ?? null,
+              error: out.error,
+              testedAt: out.checkedAt || new Date().toISOString(),
+            },
+            target.keyItem?.id,
+          );
+          appStore.logMonitor({
+            domain: target.entry.domain,
+            name: target.siteName,
+            kind: "key_test",
+            ok: out.ok,
+            ms: out.elapsedMs,
+            detail: out.ok
+              ? `[全库巡检] ${target.model} 通畅 (${fmtSecZh(out.elapsedMs)})`
+              : `[全库巡检] 异常 (HTTP ${out.httpStatus || "超时"}): ${(out.error || out.replyPreview || "").slice(0, 60)}`,
+          });
+          done += 1;
+          const itemResult: PatrolItemResult = {
+            domain: target.entry.domain,
+            name: target.siteName,
+            ok: out.ok,
+            elapsedMs: out.elapsedMs,
+            httpStatus: out.httpStatus,
+            model: target.model,
+            error: out.ok
+              ? undefined
+              : (out.error || out.replyPreview || (out.httpStatus ? `HTTP ${out.httpStatus}` : "连接失败")).slice(0, 90),
+          };
+          setPatrolResults((prev) => [...prev, itemResult]);
+          setPatrolProgress({ done, total: targets.length });
+        } catch (err) {
+          if (controller.signal.aborted || !mountedRef.current) break;
+          const errMsg = err instanceof Error ? err.message : "检测失败";
+          appStore.updateVaultTest(
+            target.entry.domain,
+            {
+              ok: false,
+              elapsedMs: 0,
+              httpStatus: 0,
+              model: target.model,
+              error: errMsg,
+              testedAt: new Date().toISOString(),
+            },
+            target.keyItem?.id,
+          );
+          done += 1;
+          setPatrolResults((prev) => [
+            ...prev,
+            {
+              domain: target.entry.domain,
+              name: target.siteName,
+              ok: false,
+              elapsedMs: 0,
+              httpStatus: 0,
+              model: target.model,
+              error: errMsg.slice(0, 90),
+            },
+          ]);
+          setPatrolProgress({ done, total: targets.length });
+        } finally {
+          if (mountedRef.current) {
+            setTestingMap((p) => ({ ...p, [testKeyId]: false }));
+          }
+        }
+      }
+    } finally {
+      if (patrolAbortRef.current === controller) {
+        patrolAbortRef.current = null;
+      }
+      if (mountedRef.current) {
+        setPatrolRunning(false);
+        setPatrolCurrentName(null);
+      }
+    }
+  };
+
+  const patrolOkCount = useMemo(() => patrolResults.filter((r) => r.ok).length, [patrolResults]);
+  const patrolFailedItems = useMemo(() => patrolResults.filter((r) => !r.ok), [patrolResults]);
 
   const parseHost = (rawUrl: string): string => {
     const trimmed = rawUrl.trim();
@@ -1092,7 +1334,29 @@ export function VerifyVaultPage() {
     <div className="min-w-0 space-y-2 pb-10">
       <V3WorkspaceFrame overflowVisible>
       <V3PageHeader leading={<ToolsSubNav />} title="密码本与 Key" subtitle="管理站点账号、密钥与实测状态" actions={<><button type="button" onClick={() => setManualFormOpen((o) => !o)} className="rounded-md bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white">{manualFormOpen ? "收起录入" : "添加站点"}</button><button type="button" disabled={vault.length === 0 || batchTesting} onClick={handleBatchTestAll} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">{batchTesting ? "测速中…" : "批量测速"}</button></>} />
-      <V3Toolbar><Link href="/free?tab=invoke" className="text-xs font-semibold text-blue-600 dark:text-blue-300">多站聚合直调</Link><details className="min-w-0"><summary className="cursor-pointer text-xs font-semibold">工具与同步</summary>
+      <V3Toolbar>
+        {inspectableVaultSites.length > 0 && (
+          patrolRunning ? (
+            <button
+              type="button"
+              onClick={handleStopPatrol}
+              className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              停止巡检 ({patrolProgress.done}/{patrolProgress.total})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handlePatrolAllKeys()}
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              一键巡检全部在用 Key ({inspectableVaultSites.length})
+            </button>
+          )
+        )}
+        <Link href="/free?tab=invoke" className="text-xs font-semibold text-blue-600 dark:text-blue-300">多站聚合直调</Link><details className="min-w-0"><summary className="cursor-pointer text-xs font-semibold">工具与同步</summary>
           <div className="mt-2 text-xs">
             {authUser && authUnlocked ? (
               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
@@ -1180,6 +1444,102 @@ export function VerifyVaultPage() {
           </button>
         </div>
       </details></V3Toolbar>
+
+      {/* Live Multi-Site Key Patrol Summary & Honest Failure Routing (zero-hidden when idle) */}
+      {(patrolRunning || patrolResults.length > 0) && (
+        <div
+          aria-live="polite"
+          className="border-b border-slate-100 bg-slate-50/60 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/50"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 tnum">
+              {patrolRunning ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    巡检中 {patrolProgress.done}/{patrolProgress.total}
+                    {patrolCurrentName ? ` · ${patrolCurrentName}` : ""}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {patrolFailedItems.length === 0 ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                  )}
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    {patrolStopped ? "巡检已停止" : "全库巡检完成"}
+                  </span>
+                </>
+              )}
+              <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                正常 {patrolOkCount} 家
+              </span>
+              <span className="text-slate-300 dark:text-slate-600">/</span>
+              <span
+                className={
+                  patrolFailedItems.length > 0
+                    ? "font-semibold text-rose-600 dark:text-rose-400"
+                    : "text-slate-500 dark:text-slate-400"
+                }
+              >
+                异常 {patrolFailedItems.length} 家
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {patrolRunning ? (
+                <button
+                  type="button"
+                  onClick={handleStopPatrol}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-300"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" /> 停止
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="收起巡检摘要"
+                  onClick={() => {
+                    setPatrolResults([]);
+                    setPatrolProgress({ done: 0, total: 0 });
+                    setPatrolStopped(false);
+                  }}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {patrolFailedItems.length > 0 && (
+            <div className="mt-2 divide-y divide-rose-100/80 dark:divide-rose-950/60">
+              {patrolFailedItems.map((item) => (
+                <div
+                  key={item.domain}
+                  className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-rose-500 bg-rose-50/50 px-2.5 py-1.5 text-[11.5px] dark:bg-rose-950/25"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-bold text-rose-700 dark:text-rose-300">{item.name}</span>
+                    <span className="ml-1.5 font-mono text-[10.5px] text-slate-500">{item.domain}</span>
+                    <span className="ml-2 text-rose-600/90 dark:text-rose-300/90">
+                      {item.httpStatus ? `HTTP ${item.httpStatus}` : "检测失败"}
+                      {item.error ? ` · ${item.error}` : ""}
+                    </span>
+                  </div>
+                  <Link
+                    href={productionAltHref(item.model)}
+                    className="shrink-0 whitespace-nowrap font-semibold text-blue-600 hover:underline dark:text-blue-300"
+                  >
+                    找同稳平替 →
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div className="rounded-xl border border-blue-200 bg-blue-50/90 px-3.5 py-2 text-[12px] font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/70 dark:text-blue-200">
@@ -1990,6 +2350,14 @@ export function VerifyVaultPage() {
               const needsAlternative = curStatus === "paused" || v.lastTest?.ok === false || Boolean(failedKey);
               const alternativeModel = failedKey?.lastTest?.model || failedKey?.model ||
                 (v.lastTest?.ok === false && v.lastTest.model) || siteKeys[0]?.model || v.model;
+              const recordedModel = (
+                failedKey?.lastTest?.model ||
+                v.keys?.find((k) => k.model?.trim())?.model ||
+                v.lastTest?.model ||
+                v.model ||
+                ""
+              ).trim();
+              const hasModelOrKey = Boolean(recordedModel || primaryApiKey || siteKeys.length > 0);
               const isTrackedCheckin = isCheckinTracked(v);
               const checkedInToday = v.lastCheckinDate === todayStr;
 
@@ -2529,13 +2897,26 @@ export function VerifyVaultPage() {
                     <button
                       type="button"
                       disabled={!configBaseUrl}
-                      title={configBaseUrl ? undefined : "请先解锁站点地址"}
+                      title={configBaseUrl ? "一键生成 Claude Code / Codex / Cursor 等客户端配置" : "请先解锁站点地址"}
                       onClick={() => openClientConfig()}
-                      className="font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline dark:text-blue-300"
+                      className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline dark:text-blue-300"
                     >
-                      配客户端
+                      <Terminal className="h-3 w-3" />
+                      配端
                     </button>
-                    {needsAlternative && (
+                    {hasModelOrKey && (
+                      <Link
+                        href={productionAltHref(recordedModel, true)}
+                        className={`font-medium hover:underline ${
+                          needsAlternative
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-emerald-700 dark:text-emerald-400"
+                        }`}
+                      >
+                        找更便宜平替 ↗
+                      </Link>
+                    )}
+                    {needsAlternative && !hasModelOrKey && (
                       <Link href={reliableAlternativesHref(alternativeModel)} className="font-medium text-blue-600 hover:underline dark:text-blue-300">
                         找同模型平替 →
                       </Link>

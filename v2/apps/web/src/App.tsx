@@ -18,6 +18,7 @@ const ClientConfigModal = lazyWithRecovery(() =>
 const FreeWelfarePage = lazyWithRecovery(() => import("./pages/FreeWelfarePage").then((m) => ({ default: m.FreeWelfarePage })));
 const LeaderboardPage = lazyWithRecovery(() => import("./pages/LeaderboardPage").then((m) => ({ default: m.LeaderboardPage })));
 const ModelsCatalogPage = lazyWithRecovery(() => import("./pages/ModelsCatalogPage").then((m) => ({ default: m.ModelsCatalogPage })));
+const UncensoredModelsPage = lazyWithRecovery(() => import("./pages/UncensoredModelsPage").then((m) => ({ default: m.UncensoredModelsPage })));
 const SetupCenterPage = lazyWithRecovery(() => import("./pages/SetupCenterPage").then((m) => ({ default: m.SetupCenterPage })));
 const PlaygroundPage = lazyWithRecovery(() => import("./pages/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
 const SelfApiPage = lazyWithRecovery(() => import("./pages/SelfApiPage").then((m) => ({ default: m.SelfApiPage })));
@@ -119,6 +120,11 @@ const ROUTE_SEO_DEFAULTS: Record<string, { title: string; description: string; n
     description:
       "查看中转雷达的推广位规范、返佣合作披露与广告标识规则；商业合作不参与评分与自然排序。",
   },
+  "/uncensored": {
+    title: "无审查顶级模型汇总 · 文本/生图/视频显式无审查比价 | 中转雷达",
+    description:
+      "汇总全网中转站显式标称无审查（uncensored / abliterated / spicy / nsfw / 无限制）的顶级文本、生图与视频模型，实时对比在售站数与价格。",
+  },
   "/admin": {
     title: "中转雷达运营数据后台",
     description: "中转雷达内部运营数据后台。",
@@ -156,6 +162,8 @@ function PageRoutes() {
         <Route path="/stations/" component={LeaderboardPage} />
         <Route path="/models" component={ModelsCatalogPage} />
         <Route path="/models/" component={ModelsCatalogPage} />
+        <Route path="/uncensored" component={UncensoredModelsPage} />
+        <Route path="/uncensored/" component={UncensoredModelsPage} />
         <Route path="/setup" component={SetupCenterPage} />
         <Route path="/setup/" component={SetupCenterPage} />
         <Route path="/playground" component={PlaygroundPage} />
