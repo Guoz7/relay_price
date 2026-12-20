@@ -78,8 +78,8 @@ class PostLoginIntegrationTests(unittest.TestCase):
             rows = json.loads(payload)["s"]
             self.assertEqual(rows[domains[0]][0], 5)
             self.assertEqual(rows[domains[0]][5:7], ["CLAIMED", 1.2346])
-            self.assertEqual(rows[domains[0]][25:], [2, [12, protocols[:8], timestamp[:24]]])
-            self.assertEqual(rows[domains[1]][25:], [None, None])
+            self.assertEqual(rows[domains[0]][25:27], [2, [12, protocols[:8], timestamp[:24]]])
+            self.assertEqual(rows[domains[1]][25:27], [None, None])
             self.assertIsNone(rows[domains[2]][26])
 
     def test_d1_billing_profile_round_trip(self):

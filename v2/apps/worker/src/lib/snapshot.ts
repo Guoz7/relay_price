@@ -1352,6 +1352,9 @@ export async function queryMarketFromSnapshot(
             passport: x.curation.passport,
             hasFree: x.cand.s.hasFree,
             modelVerif: x.curation.modelVerif,
+            dossier: x.dossier,
+            uptime30d: x.cand.s.uptime30d,
+            hbStrip: x.cand.s.hbStrip,
           },
           vetoFilters,
         ),
@@ -1518,12 +1521,14 @@ export async function queryMarketFromSnapshot(
           (ptResolved.perf24hReqs != null ||
             ptResolved.perf24hSr != null ||
             ptResolved.weekTokens != null ||
+            ptResolved.totalUsers != null ||
             ptResolved.modelPerf24h != null)
             ? {
                 observedAt: ptResolved.observedAt ?? null,
                 perf24hReqs: ptResolved.perf24hReqs,
                 perf24hSr: ptResolved.perf24hSr,
                 weekTokens: ptResolved.weekTokens,
+                totalUsers: ptResolved.totalUsers,
                 modelPerf24h: ptResolved.modelPerf24h,
               }
             : null;

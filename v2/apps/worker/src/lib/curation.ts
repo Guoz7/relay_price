@@ -20,6 +20,8 @@ import {
   type SevenGatePassport,
   type StationDossier,
   type StationInfraSummary,
+  type StationOverallStability,
+  type StationSignupBonus,
   type StationStatusPageMeta,
   type SupportGrade,
   type TrialBadge,
@@ -118,6 +120,8 @@ export interface EvidenceStationRecord {
   infra?: StationInfraSummary | null;
   postLoginGroupsCount?: number | null;
   keyVerifiedModels?: StationDossier["keyVerifiedModels"];
+  signupBonus?: StationSignupBonus | null;
+  overallStability?: StationOverallStability | null;
   hasSchema2: boolean;
   // Schema 3 zero-open dossier extensions (indices 15..21)
   channelMask?: number;
@@ -204,12 +208,17 @@ export interface VetoFilters {
   onlyHasSupport?: boolean;
   onlyLowTrial?: boolean;
   onlyModelVerified?: boolean;
+  onlyBonus?: boolean;
+  onlyStable99?: boolean;
 }
 
 export interface VetoFilterableRow {
   passport?: SevenGatePassport | null;
   hasFree?: boolean;
   modelVerif?: Pick<ModelVerifSummary, "level"> | null;
+  dossier?: StationDossier | null;
+  uptime30d?: number | null;
+  hbStrip?: string | null;
 }
 
 /**
@@ -632,6 +641,33 @@ export function decodeModelGroupOffers(raw: unknown): ModelGroupOffer[] {
   return out;
 }
 
+function decodeSignupBonus(raw: unknown): StationSignupBonus | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const amount = (v: unknown) => typeof v === "number" && v >= 0.05 && v <= 100 ? v : null;
+  const observedUsd = amount(raw[0]);
+  const declaredUsd = amount(raw[1]);
+  const checkinEnabled = raw[2] === 1;
+  if (observedUsd == null && declaredUsd == null && !checkinEnabled) return null;
+  // Only a compact ISO timestamp may cross the public boundary, never free text.
+  const observedAt = typeof raw[3] === "string" && /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}[Z.+-]?)?$/.test(raw[3])
+    ? raw[3] : null;
+  return { observedUsd, declaredUsd, checkinEnabled, observedAt };
+}
+
+function decodeOverallStability(raw: unknown): StationOverallStability | null {
+  if (!Array.isArray(raw) || raw.length !== 5) return null;
+  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+  const uptime = sanitizeNonNegNumber(raw[0]);
+  const uptime7d = uptime != null && uptime <= 100 ? uptime : null;
+  const samples30d = count(raw[1]);
+  const stableDays = count(raw[2]);
+  const latency = count(raw[3]);
+  const liveStatusMs = latency != null && latency >= 1 && latency <= 60000 ? latency : null;
+  const cfChallenged = raw[4] === 1;
+  if (uptime7d == null && samples30d == null && stableDays == null && liveStatusMs == null && !cfChallenged) return null;
+  return { uptime7d, samples30d, stableDays, liveStatusMs, cfChallenged };
+}
+
 /**
  * Decodes an append-only schema 3, schema 2 (14/15-element), or legacy schema 1 (2-element)
  * tuple from `evidence-stations.json`.
@@ -773,6 +809,8 @@ export function decodeEvidenceStationTuple(val: EvidenceStationRawTuple): Eviden
     infra,
     postLoginGroupsCount,
     keyVerifiedModels,
+    signupBonus: decodeSignupBonus(val[27]),
+    overallStability: decodeOverallStability(val[28]),
     hasSchema2,
     channelMask,
     featureFlags,
@@ -824,6 +862,8 @@ export function buildStationDossier(ev: EvidenceStationRecord | null | undefined
     infra: ev.infra ?? null,
     postLoginGroupsCount: ev.postLoginGroupsCount ?? null,
     keyVerifiedModels: ev.keyVerifiedModels ?? null,
+    signupBonus: ev.signupBonus ?? null,
+    overallStability: ev.overallStability ?? null,
     noticeExcerpt: ev.noticeExcerpt ?? null,
     lastAnnouncementAt: ev.lastAnnouncementAt ?? null,
     channelTags: decodeChannelMask(ev.channelMask ?? 0),
@@ -872,6 +912,8 @@ export function sanitizeDossierForPublic(
     ...dossier,
     postLoginGroupsCount: dossier.postLoginGroupsCount ?? null,
     keyVerifiedModels: dossier.keyVerifiedModels ?? null,
+    signupBonus: dossier.signupBonus ?? null,
+    overallStability: dossier.overallStability ?? null,
     statusPageUrl: domainMasked ? null : dossier.statusPageUrl,
     noticeExcerpt: domainMasked ? scrubTextForMaskedDomain(dossier.noticeExcerpt, realDomain) : dossier.noticeExcerpt,
     contactBadges: badges,
@@ -1095,6 +1137,8 @@ function applyLiveOverrideToRecord(
     groupSummary: base?.groupSummary ?? [],
     postLoginGroupsCount: base?.postLoginGroupsCount ?? null,
     keyVerifiedModels: base?.keyVerifiedModels ?? null,
+    signupBonus: base?.signupBonus ?? null,
+    overallStability: base?.overallStability ?? null,
     hasSchema3: base?.hasSchema3 ?? false,
   };
 }
@@ -1246,6 +1290,8 @@ export function parseVetoFilters(query: Record<string, string | undefined>): Vet
     onlyHasSupport: isOn(query.onlyHasSupport),
     onlyLowTrial: isOn(query.onlyLowTrial),
     onlyModelVerified: isOn(query.onlyModelVerified),
+    onlyBonus: isOn(query.onlyBonus),
+    onlyStable99: isOn(query.onlyStable99),
   };
 }
 
@@ -1254,12 +1300,14 @@ export function hasAnyVetoFilter(filters: VetoFilters): boolean {
     filters.onlyVerifiedRate ||
       filters.onlyHasSupport ||
       filters.onlyLowTrial ||
-      filters.onlyModelVerified,
+      filters.onlyModelVerified ||
+      filters.onlyBonus ||
+      filters.onlyStable99,
   );
 }
 
 /**
- * Evaluates the 4 One-Click Veto Filters against a curated row.
+ * Evaluates the One-Click Veto Filters against a curated row.
  */
 export function matchesVetoFilters(row: VetoFilterableRow, filters: VetoFilters): boolean {
   if (filters.onlyVerifiedRate) {
@@ -1277,6 +1325,14 @@ export function matchesVetoFilters(row: VetoFilterableRow, filters: VetoFilters)
   }
   if (filters.onlyModelVerified) {
     if (row.modelVerif?.level !== "model_verified") return false;
+  }
+  if (filters.onlyBonus) {
+    const bonus = row.dossier?.signupBonus;
+    if (!((bonus?.observedUsd ?? 0) > 0 || (bonus?.declaredUsd ?? 0) > 0)) return false;
+  }
+  if (filters.onlyStable99) {
+    if (row.uptime30d == null || !Number.isFinite(row.uptime30d) || row.uptime30d < 99) return false;
+    if ((row.dossier?.overallStability?.samples30d ?? 0) < 8 && countHeartbeatSamples(row.hbStrip) < 8) return false;
   }
   return true;
 }

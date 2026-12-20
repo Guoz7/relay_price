@@ -54,6 +54,7 @@ export const MarketPublicTelemetrySchema = z.object({
   perf24hReqs: z.number().nullable().optional(),
   perf24hSr: z.number().nullable().optional(),
   weekTokens: z.number().nullable().optional(),
+  totalUsers: z.number().int().positive().nullable().optional(),
   modelPerf24h: z
     .object({
       model: z.string(),
@@ -65,6 +66,23 @@ export const MarketPublicTelemetrySchema = z.object({
     .optional(),
 });
 export type MarketPublicTelemetry = z.infer<typeof MarketPublicTelemetrySchema>;
+
+export const StationSignupBonusSchema = z.object({
+  observedUsd: z.number().positive().nullable(),
+  declaredUsd: z.number().positive().nullable(),
+  checkinEnabled: z.boolean().optional(),
+  observedAt: z.string().nullable(),
+});
+export type StationSignupBonus = z.infer<typeof StationSignupBonusSchema>;
+
+export const StationOverallStabilitySchema = z.object({
+  uptime7d: z.number().min(0).max(100).nullable(),
+  samples30d: z.number().int().nonnegative().nullable(),
+  stableDays: z.number().int().nonnegative().nullable(),
+  liveStatusMs: z.number().int().positive().nullable(),
+  cfChallenged: z.boolean().optional(),
+});
+export type StationOverallStability = z.infer<typeof StationOverallStabilitySchema>;
 
 export const StationDossierSchema = z.object({
   systemLabel: z.string().nullable(),
@@ -97,10 +115,15 @@ export const StationDossierSchema = z.object({
     protocols: z.array(z.string()),
     probedAt: z.string().nullable(),
   }).nullable().optional(),
+  signupBonus: StationSignupBonusSchema.nullable().optional(),
+  overallStability: StationOverallStabilitySchema.nullable().optional(),
 });
 
 // Keep the hand-written dossier interface in sync with the optional wire fields.
-type PostLoginDossier = Pick<z.infer<typeof StationDossierSchema>, "postLoginGroupsCount" | "keyVerifiedModels">;
+type PostLoginDossier = Pick<
+  z.infer<typeof StationDossierSchema>,
+  "postLoginGroupsCount" | "keyVerifiedModels" | "signupBonus" | "overallStability"
+>;
 declare module "./channels.js" {
   interface StationDossier extends PostLoginDossier {}
 }

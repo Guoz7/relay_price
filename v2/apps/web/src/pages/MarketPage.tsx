@@ -95,7 +95,7 @@ import { PartnerTierBadge } from "../components/PartnerTierBadge";
 import { MarketStationDetails, type MarketDetailFocus } from "../components/MarketStationDetails";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
 import { resolveAuthenticityShield, StabilityMeter, type AuthenticityShieldState } from "../components/StabilityMeter";
-import { formatPayMethods } from "../components/StationZeroOpenDossier";
+import { CHECKIN_TIP, fmtTokenShort, formatPayMethods, hasDailyCheckin, signupBonusFacts } from "../components/StationZeroOpenDossier";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
 import { ModelSelectorBar } from "../components/ModelSelectorBar";
@@ -161,7 +161,7 @@ function isRecordClick(event: MouseEvent<HTMLElement>) {
 }
 
 const TIER1_CRITERIA_TOOLTIP =
-  "100% 公开客观准入标准（零自营加权）：本模型已单独实测（或站级 L2+/L4+ 且 30 天在线 ≥97% & 延迟 ≤2.5s）、30 天在线 ≥95%、默认组可用、非极低价异常且无高额起充锁死（≤¥10 或可免试）。";
+  "公开准入标准（零自营加权）：本模型已单独实测（或站级已实测且 30 天在线 ≥97% & 延迟 ≤2.5s）、30 天在线 ≥95%、默认组可用、非极低价异常且无高额起充锁死（≤¥10 或可免试）。";
 
 function parseTierParam(raw: string | null): CurationTierFilter {
   if (raw === "tier1" || raw === "tier2" || raw === "tier3" || raw === "all") return raw;
@@ -217,7 +217,7 @@ function formatMinTopupShort(val: number | null | undefined): string {
 function marketTrial(row: MarketRow) {
   const amount = row.dossier?.minTopupCny ?? row.minTopupCny;
   const minAmt = formatMinTopupShort(amount);
-  const canFree = row.hasFree || row.trialBadge === "free_trial";
+  const canFree = row.hasFree || row.trialBadge === "free_trial" || isRowFreeQuote(row);
   const band = amount == null || !minAmt ? "unknown" : amount <= 10 ? "low" : amount < 50 ? "mid" : "high";
   return { minAmt, canFree, band };
 }
@@ -383,6 +383,7 @@ function StationStrengthCell({
       ? `Top ${fmtTrafficRank(row.trafficRank).replace(/名$/, "")}`
       : null;
   const isHotTraffic = row.trafficRank != null && row.trafficRank > 0 && row.trafficRank <= 100_000;
+  const weekTokens = fmtTokenShort(row.publicTelemetry?.weekTokens);
   const reportCount = row.verifReports?.length ?? 0;
   const infra = row.dossier?.infra;
   const infraShort = (() => {
@@ -399,7 +400,9 @@ function StationStrengthCell({
 
   const mainTip = [
     hasAge ? `域名资历：${fmtAgeShort(days)}` : "",
-    row.trafficRank ? `全球访问热度 ${fmtRank(row.trafficRank)}` : "",
+    trafficTxt ? `全球访问热度 ${fmtRank(row.trafficRank!)}` : "",
+    weekTokens ? `站内公开周耗 ${weekTokens} Token` : "",
+    trafficTxt || weekTokens ? "访问热度 ≠ 站内调用量" : "",
     row.modelCount > 0 ? `全站收录 ${row.modelCount} 款模型 · ${row.groupCount} 个分组` : "",
     infra
       ? `基础设施：${[infra.country, infra.cdn, infra.tlsValid === true ? "TLS有效" : infra.tlsValid === false ? "TLS异常" : null].filter(Boolean).join(" / ")}`
@@ -460,7 +463,9 @@ function StationStrengthCell({
           <span className="shrink-0 text-slate-500 dark:text-slate-400">已收录</span>
         )}
 
-        {trafficTxt ? (
+        {weekTokens ? (
+          <span className="truncate text-[10.5px] font-medium text-slate-600 tnum dark:text-slate-300">周耗 {weekTokens}</span>
+        ) : trafficTxt ? (
           <span
             className={`truncate text-[10.5px] ${
               isHotTraffic
@@ -496,7 +501,7 @@ function StationStrengthCell({
           >
             <span>{shield.tone === "station_verified" ? "站级实测" : `实测${reportCount}条`}</span>
           </button>
-        ) : trafficTxt && row.modelCount > 0 ? (
+        ) : (weekTokens || trafficTxt) && row.modelCount > 0 ? (
           <span className="truncate text-[10.5px] text-slate-400 dark:text-slate-500">
             {row.modelCount}模{row.groupCount > 1 ? `·${row.groupCount}组` : ""}
           </span>
@@ -523,10 +528,11 @@ function StationStrengthCell({
 }
 
 /** Column 6 · 试错 · 保障: Entry barrier (free trial / min topup), FX verification, support channel & payment methods. */
-function TrialSupportCell({ row }: { row: MarketRow }) {
+function TrialSupportCell({ row, entryInHeader = false }: { row: MarketRow; entryInHeader?: boolean }) {
   const passport = row.passport;
   const dossier = row.dossier;
-  const { minAmt, canFree, band } = marketTrial(row);
+  const { minAmt, canFree } = marketTrial(row);
+  const { observed, declared } = signupBonusFacts(dossier?.signupBonus);
   const rateGrade = passport?.rateGrade;
   const rateVerified = !passport?.rateExpired && (rateGrade === "L-A" || rateGrade === "L-B");
   const rateUnverified = isRateGuarded(passport);
@@ -546,8 +552,12 @@ function TrialSupportCell({ row }: { row: MarketRow }) {
   const payShort = formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 2);
 
   const tip = [
-    canFree ? "支持免费模型或体验额度，可先 0 元试跑" : minAmt ? `最低起充 ¥${minAmt}` : "起充门槛未披露",
-    rateVerified ? `汇率已核实 (${rateGrade})` : rateUnverified ? "充值汇率待核实" : "",
+    observed && `${observed.label}：${observed.title}`,
+    declared && `${declared.label}：${declared.title}`,
+    hasDailyCheckin(dossier) && CHECKIN_TIP,
+    canFree && "支持免费模型或体验额度，可先 0 元试跑",
+    minAmt ? `最低起充 ¥${minAmt}` : "起充门槛未披露",
+    rateVerified ? "汇率已核实" : rateUnverified ? "充值汇率待核实" : "",
     supportLabel(row) ? `售后渠道：${supportLabel(row)}` : `售后：${supportInfo.text}`,
     payShort ? `支付方式：${formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 5)}` : "",
     row.quote.defaultGroupAvailable === true
@@ -563,31 +573,7 @@ function TrialSupportCell({ row }: { row: MarketRow }) {
     <div className="min-w-0 space-y-1.5 tnum" title={tip}>
       {/* Line 1: Entry Barrier + FX / Direct Trust Signal */}
       <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-        {canFree ? (
-          <span className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75">
-            {band === "low" ? `可免试·¥${minAmt}起` : "可免试"}
-          </span>
-        ) : minAmt ? (
-          <span
-            className={`inline-flex shrink-0 items-center rounded px-1.5 py-[1px] text-[10px] font-semibold leading-tight ring-1 ${
-              band === "low"
-                ? "bg-teal-50 text-teal-700 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
-                : band === "mid"
-                  ? "bg-slate-100 text-slate-700 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
-                  : "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/75"
-            }`}
-          >
-            ¥{minAmt}起充
-          </span>
-        ) : row.quote.defaultGroupAvailable === true ? (
-          <span className="inline-flex shrink-0 items-center rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-            默认直连
-          </span>
-        ) : (
-          <span className="inline-flex shrink-0 items-center rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-            按量计费
-          </span>
-        )}
+        {!entryInHeader && <TrialBadgeChip row={row} title={tip} />}
 
         {rateVerified ? (
           <span className="inline-flex shrink-0 items-center rounded bg-emerald-50/75 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/60">
@@ -744,15 +730,27 @@ function RawModelCopyChip({
   );
 }
 
-function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnknown?: boolean }) {
+function TrialBadgeChip({ row, title }: { row: MarketRow; title?: string }) {
   const { minAmt: amt, canFree, band } = marketTrial(row);
+  const gift = signupBonusFacts(row.dossier?.signupBonus).primary;
+  const checkin = hasDailyCheckin(row.dossier);
+  if (gift || checkin) {
+    return (
+      <span
+        className={`max-w-full truncate rounded px-1.5 py-[1px] text-[10px] font-semibold leading-tight ring-1 tnum ${gift ? `font-mono ${gift.chipCls}` : "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"}`}
+        title={title ?? [gift?.title, checkin && CHECKIN_TIP, amt && `最低起充 ¥${amt}`].filter(Boolean).join(" · ")}
+      >
+        {gift?.label ?? "可日签"}
+      </span>
+    );
+  }
   if (canFree) {
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
-        title="支持免费模型或新客体验额度，可先 0 元试跑"
+        title={title ?? "支持免费模型或新客体验额度，可先 0 元试跑"}
       >
-        可免试
+        {band === "low" && Number(amt) > 0 ? `可免试·¥${amt}起` : "可免试"}
       </span>
     );
   }
@@ -760,7 +758,7 @@ function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnkn
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-teal-50 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-teal-700 ring-1 ring-teal-200/80 tnum dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
-        title={`低起充（≤¥10）：最低起充 ¥${amt}`}
+        title={title ?? `低起充（≤¥10）：最低起充 ¥${amt}`}
       >
         ¥{amt}起充
       </span>
@@ -770,7 +768,7 @@ function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnkn
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-700 ring-1 ring-slate-200/90 tnum dark:bg-slate-800/90 dark:text-slate-300 dark:ring-slate-700/80"
-        title={`中起充（高于 ¥10、低于 ¥50）：最低起充 ¥${amt}，无免费试测额度`}
+        title={title ?? `中起充（高于 ¥10、低于 ¥50）：最低起充 ¥${amt}`}
       >
         ¥{amt}起充
       </span>
@@ -780,23 +778,17 @@ function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnkn
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 tnum dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
-        title={`高起充（≥¥50）：最低起充 ¥${amt} 且无免费试测额度，充值前建议先查口碑或用沙盒对比`}
+        title={title ?? `高起充（≥¥50）：最低起充 ¥${amt}，充值前建议先查口碑或用沙盒对比`}
       >
-        ¥{amt}起充·无免试
+        ¥{amt}起充
       </span>
     );
   }
-  if (showUnknown) {
-    return (
-      <span
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100/85 px-1.5 py-[1px] text-[10px] font-normal leading-tight text-slate-400 dark:bg-slate-800/80 dark:text-slate-500"
-        title="该站公开接口未披露最低起充门槛，建议注册后在充值页确认"
-      >
-        起充未明
-      </span>
-    );
-  }
-  return null;
+  return (
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300" title={title}>
+      {row.quote.defaultGroupAvailable === true ? "默认直连" : row.quote.kind === "call" ? "按次计费" : "按量计费"}
+    </span>
+  );
 }
 
 const PRICE_ZONE_ORDER: readonly PriceZone[] = [
@@ -1065,7 +1057,7 @@ const SORT_LABELS: Record<string, string> = {
   topup: "¥/美元站内额度",
   speed: "响应速度",
   uptime: "网站可达率",
-  traffic: "流量名次",
+  traffic: "访问热度",
   models: "模型数量",
 };
 
@@ -1507,6 +1499,8 @@ export function MarketPage({
   const [onlyVerified, setOnlyVerified] = useState(restoredNav?.flag("onlyVerified") ?? false);
   const [onlyPartner, setOnlyPartner] = useState(restoredNav?.flag("onlyPartner") ?? false);
   const [onlyFree, setOnlyFree] = useState(restoredNav?.flag("onlyFree") ?? false);
+  const [onlyBonus, setOnlyBonus] = useState(restoredNav?.flag("onlyBonus") ?? false);
+  const [onlyStable99, setOnlyStable99] = useState(restoredNav?.flag("onlyStable99") ?? false);
   const [onlyClean, setOnlyClean] = useState(restoredNav?.flag("onlyClean") ?? false);
   const [onlyCache, setOnlyCache] = useState(restoredNav?.flag("onlyCache") ?? false);
   const [onlyClaudeCode, setOnlyClaudeCode] = useState(restoredNav?.flag("onlyClaudeCode") ?? false);
@@ -1564,6 +1558,8 @@ export function MarketPage({
       onlyVerified,
       onlyPartner,
       onlyFree,
+      onlyBonus,
+      onlyStable99,
       onlyClean,
       onlyCache,
       onlyClaudeCode,
@@ -1600,6 +1596,8 @@ export function MarketPage({
         onlyVerified,
         onlyPartner,
         onlyFree,
+        onlyBonus,
+        onlyStable99,
         onlyClean,
         onlyCache,
         onlyClaudeCode,
@@ -1629,7 +1627,7 @@ export function MarketPage({
   useMarketNavigation(JSON.stringify({
     key: marketPath, model, tier, toolIntent, goalMode, quickTask, sort, dir, budget, lane, kind, page, q,
     minPrice, maxPrice, maxInput, maxOutput, maxCache, maxTopup,
-    onlyVerified, onlyPartner, onlyFree, onlyClean, onlyCache, onlyClaudeCode, onlyVerifiedRate,
+    onlyVerified, onlyPartner, onlyFree, onlyBonus, onlyStable99, onlyClean, onlyCache, onlyClaudeCode, onlyVerifiedRate,
     onlyHasSupport, onlyLowTrial, onlyModelVerified, onlyCheckin, onlyOauth, dedup,
     includeChannels: includeChannels.join(","), excludeChannels: excludeChannels.join(","),
     showHiddenCosts, highlightZone, showLegend, corpusOpen, usageOpen, showAdvanced, watchOpen,
@@ -1868,6 +1866,8 @@ export function MarketPage({
     setMaxTopup("");
     setOnlyVerified(false);
     setOnlyFree(false);
+    setOnlyBonus(false);
+    setOnlyStable99(false);
     setOnlyClean(false);
     setOnlyCache(false);
     setOnlyClaudeCode(false);
@@ -2155,6 +2155,10 @@ export function MarketPage({
 
   const activeAdvancedCount = activeAdvancedChips.length;
   const activeVetoCount =
+    (onlyFree ? 1 : 0) +
+    (onlyBonus ? 1 : 0) +
+    (onlyStable99 ? 1 : 0) +
+    (onlyVerified ? 1 : 0) +
     (onlyVerifiedRate ? 1 : 0) +
     (onlyHasSupport ? 1 : 0) +
     (onlyLowTrial ? 1 : 0) +
@@ -2182,9 +2186,16 @@ export function MarketPage({
         label: "0 元免费试",
         clear: () => {
           setOnlyFree(false);
+          setQuickTask((task) => task === "free" ? null : task);
           resetPage();
         },
       });
+    }
+    if (onlyBonus) {
+      chips.push({ key: "onlyBonus", label: "有赠金", clear: () => { setOnlyBonus(false); resetPage(); } });
+    }
+    if (onlyStable99) {
+      chips.push({ key: "onlyStable99", label: "高稳 ≥99%", clear: () => { setOnlyStable99(false); resetPage(); } });
     }
     if (onlyPartner) {
       chips.push({
@@ -2206,7 +2217,7 @@ export function MarketPage({
     if (onlyVerifiedRate) {
       chips.push({
         key: "onlyVerifiedRate",
-        label: "汇率已核实 (L-A/B)",
+        label: "汇率已核实",
         clear: () => {
           setOnlyVerifiedRate(false);
           resetPage();
@@ -2288,6 +2299,9 @@ export function MarketPage({
     activeAdvancedChips,
     budget,
     onlyFree,
+    onlyBonus,
+    onlyStable99,
+    onlyPartner,
     highlightZone,
     onlyVerifiedRate,
     onlyHasSupport,
@@ -2375,7 +2389,10 @@ export function MarketPage({
         <StabilityMeter
           scope="model"
           marketObservation
+          modelSlug={modelSlug}
           uptime30d={row.uptime30d}
+          uptime7d={row.dossier?.overallStability?.uptime7d}
+          stableDays={row.dossier?.overallStability?.stableDays}
           medianMs={row.medianMs}
           p90Ms={row.p90Ms}
           hbStrip={row.hbStrip}
@@ -2437,6 +2454,20 @@ export function MarketPage({
             {data!.curationSummary!.modelVerifiedCount}
           </span>
         )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => { setOnlyStable99((v) => !v); resetPage(); }}
+        aria-pressed={onlyStable99}
+        title="近 30 天网站可达率 ≥99%，且至少 8 次巡检样本；站级指标，不代表单模型可用"
+        className={`${visibilityCls} shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors tnum ${
+          onlyStable99
+            ? "border-emerald-600 bg-emerald-600 font-semibold text-white"
+            : "border-slate-200/90 bg-white text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        }`}
+      >
+        高稳 ≥99%
       </button>
 
       <button
@@ -2898,7 +2929,6 @@ export function MarketPage({
               const drawerBadgeCount =
                 activeFilterCount +
                 (tier !== "all" ? 1 : 0) +
-                (onlyPartner ? 1 : 0) +
                 (scenePreset !== "all" ? 1 : 0);
               return (
                 <button
@@ -3386,7 +3416,7 @@ export function MarketPage({
                     setOnlyVerifiedRate((v) => !v);
                     resetPage();
                   }}
-                  title="仅保留充值汇率已实测（L-A）或公告/多源交叉确认（L-B）的站点，剔除疑似默认 7.3 与未知汇率"
+                  title="仅保留充值汇率已实测或经公告、多方信息交叉确认的站点"
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                     onlyVerifiedRate
                       ? "border-emerald-500 bg-emerald-600 text-white shadow-2xs"
@@ -3398,7 +3428,7 @@ export function MarketPage({
                   ) : (
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/70" />
                   )}
-                  <span>汇率已核实 (L-A/B)</span>
+                  <span>汇率已核实</span>
                 </button>
 
                 <button
@@ -3428,6 +3458,7 @@ export function MarketPage({
                   aria-pressed={onlyFree}
                   onClick={() => {
                     setOnlyFree((v) => !v);
+                    setQuickTask((task) => task === "free" ? null : task);
                     resetPage();
                   }}
                   title="仅保留明确支持 0 元免起充 / 免费额度的站点（与下方低起充/卡密独立筛选）"
@@ -3443,6 +3474,21 @@ export function MarketPage({
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/70" />
                   )}
                   <span>仅 0 元免试</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={onlyBonus}
+                  onClick={() => { setOnlyBonus((v) => !v); resetPage(); }}
+                  title="含站方声明或新号实测到账的赠金、体验金，不含仅可签到的站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    onlyBonus
+                      ? "border-amber-500 bg-amber-600 text-white"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-amber-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  {onlyBonus ? <Check className="h-2.5 w-2.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-amber-500/70" />}
+                  <span>有赠金</span>
                 </button>
 
                 <button
@@ -3513,6 +3559,11 @@ export function MarketPage({
                   <button
                     type="button"
                     onClick={() => {
+                      setOnlyFree(false);
+                      setQuickTask((task) => task === "free" ? null : task);
+                      setOnlyBonus(false);
+                      setOnlyStable99(false);
+                      setOnlyVerified(false);
                       setOnlyVerifiedRate(false);
                       setOnlyHasSupport(false);
                       setOnlyLowTrial(false);
@@ -4062,7 +4113,7 @@ export function MarketPage({
                           实力 · 验真
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                            title="域名资历、全球流量热度、七维能力柱图及实测/预警记录"
+                            title="域名资历、站内周耗或全球访问热度、七维能力柱图及实测/预警记录"
                           >
                             <HelpCircle className="h-3 w-3" />
                           </span>
@@ -4073,7 +4124,7 @@ export function MarketPage({
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
-                          title="按全球流量热度名次排序"
+                          title="按全球访问热度名次排序，不按站内周耗排序"
                         />
                       </div>
                     </th>
@@ -4717,11 +4768,6 @@ export function MarketPage({
                                     {rating.badgeText}
                                   </span>
                                 )}
-                                {freeForThisModel && (
-                                  <span className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1.5 py-[2px] text-[10.5px] font-semibold leading-none text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                    可免试
-                                  </span>
-                                )}
                                 {row.supportsInvoice && (
                                   <span className="inline-flex shrink-0 items-center rounded bg-teal-50 px-1 py-[2px] text-[10.5px] font-medium leading-none text-teal-700 ring-1 ring-teal-200/70 dark:bg-teal-950/60 dark:text-teal-300">
                                     可开票
@@ -4812,7 +4858,7 @@ export function MarketPage({
                               {/* Line 2: Strength & 7-Dim + Trial & Support */}
                               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800/80">
                                 {disclosure.evidence}
-                                <TrialSupportCell row={row} />
+                                <TrialSupportCell row={row} entryInHeader />
                               </div>
 
                               {/* Optional Risk / Channel Tags / Non-standard Model Alias */}
@@ -5101,7 +5147,7 @@ export function MarketPage({
                               <TrialSupportCell row={row} />
                             </div>
 
-                            {(showAlias || isFlaggedRow || row.trialBadge) && (
+                            {(showAlias || isFlaggedRow) && (
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                 {showAlias && row.quote.rawModelName && (
                                   <RawModelCopyChip
@@ -5115,7 +5161,6 @@ export function MarketPage({
                                     ⚠ 被标记异常，疑似套壳 / 降智
                                   </span>
                                 )}
-                                <TrialBadgeChip row={row} showUnknown />
                               </div>
                             )}
 

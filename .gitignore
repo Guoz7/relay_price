@@ -16,6 +16,9 @@ data/ops/*
 !data/ops/slo-report.json
 !data/ops/rate-topup-facts.json
 !data/ops/postlogin-l1-l2-facts.json
+!data/ops/signup-bonus-facts.json
+!data/ops/public-telemetry-facts.json
+!data/ops/overall-stability-facts.json
 data/*.log
 data/*.err
 data/alt-probe.json

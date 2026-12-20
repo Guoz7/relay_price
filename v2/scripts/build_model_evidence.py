@@ -31,6 +31,8 @@ into split files under v2/apps/web/public/_internal_snap/:
      23: statusPageMeta, 24: infraSummary,
      25: postLoginGroupsCount (positive int|null),
      26: keyVerifiedModels ([count, protocols, observedAt]|null; directory listing, not generation),
+     27: signupBonus ([observedUsd, declaredUsd, checkinEnabled, observedAt]|null),
+     28: overallStability ([uptime7d, samples30d, stableDays, liveStatusMs, cfChallenged]|null),
   ] } }
 
   rateFlag additionally allows (P1 conservative corroboration, see `refine_rate_*` helpers):
@@ -55,6 +57,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,6 +77,9 @@ import psl as PSL  # noqa: E402
 
 DATA_DIR = ROOT / "data"
 POSTLOGIN_FACTS_FILE = DATA_DIR / "ops" / "postlogin-l1-l2-facts.json"
+SIGNUP_BONUS_FACTS_FILE = DATA_DIR / "ops" / "signup-bonus-facts.json"
+OVERALL_STABILITY_FACTS_FILE = DATA_DIR / "ops" / "overall-stability-facts.json"
+PUBLIC_TELEMETRY_FACTS_FILE = DATA_DIR / "ops" / "public-telemetry-facts.json"
 RAW_DIR = DATA_DIR / "raw"
 SNAP_DIR = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
 
@@ -1234,6 +1240,44 @@ def build_model_groups(
     return groups_mask, out
 
 
+def _signup_bonus_tuple(facts: Any) -> list[Any] | None:
+    if not isinstance(facts, dict):
+        return None
+
+    def amount(value: Any) -> float | None:
+        return value if type(value) in (int, float) and 0.05 <= value <= 100 else None
+
+    observed = amount(facts.get("observed_usd"))
+    declared = amount(facts.get("declared_usd"))
+    checkin = facts.get("checkin_enabled") is True
+    if observed is None and declared is None and not checkin:
+        return None  # A timestamp alone is not evidence of a bonus.
+    stamp = facts.get("observed_at")
+    observed_at = stamp[:20] or None if isinstance(stamp, str) and not SECRET_RE.search(stamp) else None
+    return [observed, declared, int(checkin), observed_at]
+
+
+def _overall_stability_tuple(facts: Any) -> list[Any] | None:
+    if not isinstance(facts, dict):
+        return None
+
+    def count(value: Any) -> int | None:
+        return value if type(value) is int and 0 <= value <= 2**53 - 1 else None
+
+    uptime = facts.get("uptime7d")
+    latency = facts.get("liveStatusMs")
+    metrics = [
+        uptime if type(uptime) in (int, float) and 0 <= uptime <= 100 else None,
+        count(facts.get("samples30d")),
+        count(facts.get("stableDays")),
+        latency if type(latency) is int and 1 <= latency <= 60000 else None,
+    ]
+    challenged = facts.get("cfChallenged") is True
+    if not challenged and all(metric is None for metric in metrics):
+        return None
+    return [*metrics, int(challenged)]
+
+
 def main() -> None:
     tracked_slugs = set(EXTRA_TRACKED_SLUGS)
     core_path = SNAP_DIR / "core.json"
@@ -1252,6 +1296,8 @@ def main() -> None:
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
     rate_topup_facts_map = load_json_dict(DATA_DIR / "ops" / "rate-topup-facts.json", "stations")
     postlogin_map = load_json_dict(POSTLOGIN_FACTS_FILE, "stations")
+    signup_bonus_map = load_json_dict(SIGNUP_BONUS_FACTS_FILE, "stations")
+    overall_stability_map = load_json_dict(OVERALL_STABILITY_FACTS_FILE, "stations")
     shots_manifest_raw = load_json_dict(DATA_DIR / "shots" / "manifest.json", "stations")
     shots_map: dict[str, dict[str, Any]] = {
         str(k).strip().lower(): v
@@ -1466,6 +1512,8 @@ def main() -> None:
         "anchor_inferred_73": 0,
         "anchor_review_73": 0,
         "rate_evidence_attached": 0,
+        "signup_bonus_attached": 0,
+        "overall_stability_attached": 0,
     }
     rate_audit: dict[str, dict[str, Any]] = {}
     channel_tag_hits: dict[str, int] = {tag: 0 for tag in CT.CHANNEL_TAG_ORDER}
@@ -1701,6 +1749,13 @@ def main() -> None:
         contact_badges = build_contact_badges(cts, enr, sp if isinstance(sp, dict) else None)
         group_summary = raw_group_summary.get(dom) or []
 
+        signup_bonus = _signup_bonus_tuple(signup_bonus_map.get(dom))
+        if signup_bonus is not None:
+            stats["signup_bonus_attached"] += 1
+        overall_stability = _overall_stability_tuple(overall_stability_map.get(dom))
+        if overall_stability is not None:
+            stats["overall_stability_attached"] += 1
+
         groups = pl_facts.get("selectable_groups")
         post_login_groups_count = len(groups) if isinstance(groups, list) and groups else None
         if post_login_groups_count is not None:
@@ -1753,10 +1808,19 @@ def main() -> None:
             infra_summary,         # 24 ([countryLabel, cdn, tlsValid(1/0), tlsDays, h3(1/0)] or null)
             post_login_groups_count,  # 25
             key_verified_models,      # 26 (only aggregate directory evidence; never key/model samples)
+            signup_bonus,             # 27 (optional S9 signup bonus facts)
+            overall_stability,        # 28 (optional S9 stability facts)
         ]
 
     # Write stations evidence file
     SNAP_DIR.mkdir(parents=True, exist_ok=True)
+    # Restore a missing or thinner CI snapshot without replacing an equally complete one.
+    telemetry_path = SNAP_DIR / "public-telemetry.json"
+    telemetry_domains = load_json_dict(PUBLIC_TELEMETRY_FACTS_FILE).get("byDomain")
+    if isinstance(telemetry_domains, dict) and (
+        not telemetry_path.is_file() or len(load_json_dict(telemetry_path, "byDomain")) < len(telemetry_domains)
+    ):
+        shutil.copyfile(PUBLIC_TELEMETRY_FACTS_FILE, telemetry_path)
     st_text = json.dumps(
         {
             "schema": 3,
@@ -1873,7 +1937,8 @@ def main() -> None:
                                 continue
                             vsrc = str(ev.get("source_name") or vr.get("source_name") or "unknown").strip().lower()
                             vmod = P.slugify(str(ev.get("model") or "unknown"))
-                            met = ev.get("metrics") or {}
+                            # latest.json flattens metrics, while original events nest them.
+                            met = ev.get("metrics") if isinstance(ev.get("metrics"), dict) else ev
                             lat_val = met.get("ttft_ms") if _fin_num(met.get("ttft_ms")) else (met.get("latency_ms") if _fin_num(met.get("latency_ms")) else None)
                             up_val = (
                                 met.get("uptime_24h")
@@ -1887,9 +1952,19 @@ def main() -> None:
                             v_at = str(ev.get("verified_at") or vr.get("verified_at") or "").strip()
                             if not v_at:
                                 continue
+                            raw_tier = str(ev.get("tier") or "").strip()
+                            verdict = str(ev.get("verdict") or vr.get("verdict") or "authentic")
+                            event_tier = raw_tier or ("L4" if ev.get("source_type") == "self_probe" else "L2")
+                            # Streaming/TTFT evidence is not an authenticity test. Keep lower external tiers.
+                            if raw_tier == "L3_free_balance":
+                                event_tier = "L3"
+                                if verdict == "authentic":
+                                    verdict = "verified_live"
+                            elif verdict == "verified_live" and event_tier.startswith("L4"):
+                                event_tier = "L3"
                             tup = [
-                                str(ev.get("tier") or ("L4" if ev.get("source_type") == "self_probe" else "L2")),
-                                str(ev.get("verdict") or vr.get("verdict") or "authentic"),
+                                event_tier,
+                                verdict,
                                 vmod,
                                 round(float(up_val), 2) if _fin_num(up_val) else None,
                                 int(round(float(lat_val))) if _fin_num(lat_val) else None,

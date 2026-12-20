@@ -234,6 +234,8 @@ export function AuthenticityShieldPill({
 
 interface Props {
   uptime30d: number | null;
+  uptime7d?: number | null;
+  stableDays?: number | null;
   /** Median latency of the *price-scrape* request (a station-level HTTP call), not model output speed. */
   medianMs: number | null;
   /** P90 tail latency of the price-scrape probe (ms), used to show response stability vs median. */
@@ -523,30 +525,18 @@ export function AuthenticityFingerprintCell({
           >
             {sourceTag}
           </span>
-        ) : shieldState.tone === "station_verified" ? (
-          <span className="truncate text-[10.5px] font-medium text-teal-700/85 dark:text-teal-400">
-            {verifLevel || "L2+"}
-          </span>
-        ) : !shieldState.isAlert ? (
-          <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-400 dark:text-slate-500">
-            <span>{verifLevel || "L0"}</span>
-            {onOpenKeyTester && (
-              <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenKeyTester();
-                  }}
-                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                  title="用自己的 API Key 实测当前模型的真伪智商、协议指纹与缓存命中率"
-                >
-                  Key验真
-                </button>
-              </>
-            )}
-          </span>
+        ) : !shieldState.isAlert && onOpenKeyTester ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenKeyTester();
+            }}
+            className="text-[10.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+            title="用自己的 API Key 实测当前模型的真伪智商、协议指纹与缓存命中率"
+          >
+            Key验真
+          </button>
         ) : null}
         {rawModelAliasMismatch && (
           <span
@@ -682,6 +672,8 @@ function fmtCompactMs(ms: number | null | undefined): string | null {
 
 export function StabilityMeter({
   uptime30d,
+  uptime7d,
+  stableDays,
   medianMs,
   p90Ms,
   hbStrip,
@@ -719,6 +711,13 @@ export function StabilityMeter({
 
   const obsFresh = resolveObservationFreshness(fetchedAt);
   const sampleInfo = formatSampleLabel(truth?.uptimeSamples);
+  const weekRate = !sampleInfo.isZero && uptime7d != null && uptime7d > 0 && uptime7d <= 100
+    ? `${Number(uptime7d.toFixed(1))}%` : null;
+  const streak = !sampleInfo.isZero && stableDays != null && Number.isSafeInteger(stableDays) && stableDays >= 2 ? stableDays : null;
+  const stationTrend = [
+    weekRate && `近 7 天可达率 ${weekRate}（站级巡检）`,
+    streak && `站级巡检连续稳定 ${streak} 天`,
+  ].filter(Boolean).join("；");
 
   if (scope === "model") {
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
@@ -735,15 +734,18 @@ export function StabilityMeter({
         statusPageMeta?.uptime24h != null && Number.isFinite(statusPageMeta.uptime24h)
           ? Math.round(statusPageMeta.uptime24h * 10) / 10
           : null;
-      const ptSr =
-        publicTelemetry?.modelPerf24h?.sr ??
-        publicTelemetry?.perf24hSr ??
-        null;
-      const ptReqs =
-        publicTelemetry?.modelPerf24h?.reqs ??
-        publicTelemetry?.perf24hReqs ??
-        null;
-      const ptReqsText = fmtCompactReqs(ptReqs);
+      // Never pair a model's success rate with station-wide request counts (or vice versa).
+      const modelPerf = publicTelemetry?.modelPerf24h;
+      const useModel = modelPerf && modelSlug && modelPerf.model.trim().toLowerCase() === modelSlug.trim().toLowerCase() &&
+        modelPerf.reqs !== 0 && (modelPerf.sr > 0 || (modelPerf.reqs ?? 0) > 0);
+      const rate = useModel ? modelPerf.sr : publicTelemetry?.perf24hSr;
+      const requests = useModel ? modelPerf.reqs : publicTelemetry?.perf24hReqs;
+      const ptSr = requests !== 0 && rate != null && rate > 0 && rate <= 100 ? rate : null;
+      const ptReqsText = fmtCompactReqs(requests);
+      const ptScope = useModel ? "本模型" : "全站";
+      const telemetryTip = [ptSr != null && `24h成功率 ${ptSr}%`, ptReqsText && `24h调用 ${ptReqsText}次`].filter(Boolean).join(" · ");
+      const statusChecked = fmtAbsoluteUtcShort(statusPageMeta?.checkedAt);
+      const statusTip = `独立公开状态页${spUptime != null ? ` 24h 可用率 ${spUptime}%` : ""}${statusChecked ? ` · 检测于 ${statusChecked}` : ""}`;
       const p90Text = fmtCompactMs(p90Ms);
       const lowSampleWarn =
         !sampleInfo.isZero &&
@@ -781,17 +783,14 @@ export function StabilityMeter({
 
       const tip = [
         `近 30 天站点可达率 ${uptime30d != null ? `${uptime30d}%` : "待采样"}（${sampleInfo.text}，站级巡检不代表单模型实时可用）`,
+        stationTrend,
         medianMs != null ? `${SCRAPE_LATENCY_NOTE}：中位 ${medianMs} ms${p90Text ? ` / P90 ${p90Text}` : ""}` : "",
         ttftMs != null ? `本模型真实首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "",
         extProof
           ? `外部监测（${extProof.source}）：通过率 ${extProof.pctText}${extProof.samplesText ? ` · ${extProof.samplesText}` : ""}${extProof.verifiedAt ? ` · ${formatRelativeTime(extProof.verifiedAt)}` : ""}`
           : "",
-        ptSr != null || ptReqsText
-          ? `站点公开遥测：${ptSr != null ? `24h成功率 ${ptSr}%` : ""}${ptSr != null && ptReqsText ? " · " : ""}${ptReqsText ? `24h调用 ${ptReqsText}次` : ""}`
-          : "",
-        hasStatus
-          ? `独立公开状态页${spUptime != null ? `（24h可用率 ${spUptime}%）` : "（可追溯历史故障）"}`
-          : "",
+        telemetryTip && `${ptScope}公开遥测：${telemetryTip}`,
+        hasStatus || spUptime != null ? statusTip : "",
         `报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`,
         hasHbTicks ? HB_LEGEND : "",
       ]
@@ -803,7 +802,7 @@ export function StabilityMeter({
       return (
         <div className="min-w-0 space-y-1.5 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400" title={tip}>
           {/* Line 1: Bold Reachability % + Semantic Latency / Model TTFT Pill + Sample Depth */}
-          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+          <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
             <span className={`h-2 w-2 shrink-0 rounded-full ${uptimeDotCls}`} />
             <span className={`text-[13px] font-bold leading-none ${uptimeTextCls}`}>
               {sampleInfo.isZero || uptime30d == null
@@ -828,10 +827,13 @@ export function StabilityMeter({
                 {truth.uptimeSamples}次
               </span>
             ) : null}
+            {!isFreshMuted && weekRate && (
+              <span className="truncate text-[10px] text-slate-400 dark:text-slate-500">· 7天 {weekRate}</span>
+            )}
           </div>
 
           {/* Line 2: 12-Bar Heartbeat Sparkchart + Multi-Source Stability Proof (External Monitor / Public Telemetry / Status Page / P90 Tail) */}
-          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+          <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
             <HeartbeatBarChart hbStrip={strip} muted={isFreshMuted} size="sm" />
             {extProof ? (
               <button
@@ -855,14 +857,14 @@ export function StabilityMeter({
             ) : ptSr != null || ptReqsText ? (
               <span
                 className="inline-flex shrink-0 items-center rounded bg-sky-50/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
-                title={`站点公开运行遥测：${ptSr != null ? `24h成功率 ${ptSr}%` : ""}${ptReqsText ? ` · 24h调用 ${ptReqsText}次` : ""}`}
+                title={`${ptScope}公开运行遥测：${telemetryTip}`}
               >
-                {ptSr != null ? `24h ${Number.isInteger(ptSr) ? ptSr : ptSr.toFixed(1)}%` : `24h ${ptReqsText}次`}
+                {ptScope} 24h {ptSr != null ? `${Number(ptSr.toFixed(1))}%` : `${ptReqsText}次`}
               </span>
             ) : spUptime != null ? (
               <span
                 className="inline-flex shrink-0 items-center rounded bg-blue-50/85 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
-                title={`独立公开状态页 24h 可用率 ${spUptime}%`}
+                title={statusTip}
               >
                 状态页{Number.isInteger(spUptime) ? spUptime : spUptime.toFixed(1)}%
               </span>
@@ -895,6 +897,9 @@ export function StabilityMeter({
                 ) : null}
                 <span>{obsFresh.shortLabel}</span>
               </span>
+            )}
+            {!isFreshMuted && streak && (
+              <span className="truncate text-[9.5px] text-slate-400 dark:text-slate-500">· 稳 {streak} 天</span>
             )}
             {hasPrimaryProof && (
               <span
@@ -956,11 +961,12 @@ export function StabilityMeter({
           : isModelVerified
             ? `本模型已通过真伪/可用性验证${truth?.modelProbeSource ? `（来源：${truth.modelProbeSource}）` : ""}，暂无首字耗时记录`
             : isStationVerif
-              ? `该站已通过站级真实对话验证（${verifLevel}），但尚未对当前模型单独发起测速`
+              ? "该站已通过站级真实对话验证，但尚未对当前模型单独发起测速"
               : "尚未对当前模型单独发起真实对话测速，展示内容为站级巡检可达率、采样次数与接口响应参考",
       reachPct != null
         ? `网站可达 ${reachPct}%：近 30 天抓价接口成功率（${sampleInfo.text}）`
         : `暂无抓价可达率数据（${sampleInfo.text}）`,
+      stationTrend,
       httpSec ? `${SCRAPE_LATENCY_NOTE}：${httpSec}` : "暂无抓价响应耗时记录",
       probe24hPct != null ? `外部真Token 24h 在线率：${probe24hPct}%` : "",
       cacheCoverage != null ? `全站价目表支持缓存计费覆盖率：${Math.round(cacheCoverage)}%` : "",
@@ -1028,8 +1034,8 @@ export function StabilityMeter({
             </span>
           ) : isModelVerified ? (
             <span className="truncate font-semibold text-emerald-700 dark:text-emerald-400">
-              ✓ 本模型已验{reachPct != null ? ` · ${reachPct}%` : ""}
-              {httpSec ? ` · ${httpSec}` : ""}
+              ✓ 本模型已验{reachPct != null ? ` · 网站可达 ${reachPct}%` : ""}
+              {httpSec ? ` · 接口 ${httpSec}` : ""}
             </span>
           ) : lowUptime ? (
             <>
@@ -1138,7 +1144,7 @@ export function StabilityMeter({
               本模型24h {probe24hPct}%
             </span>
           ) : !hideGroupHint && defaultGroupAvailable === true ? (
-            <span className="shrink-0 text-slate-500 dark:text-slate-400">default直连</span>
+            <span className="shrink-0 text-slate-500 dark:text-slate-400">默认直连</span>
           ) : !hideGroupHint && defaultGroupAvailable === false ? (
             <span className="shrink-0 text-amber-600/90 dark:text-amber-400">需切分组</span>
           ) : hasHbTicks ? (
@@ -1194,6 +1200,7 @@ export function StabilityMeter({
   const tipParts = [
     isProbed ? "该站点已通过站级真实对话验证（未必覆盖每个模型）" : "近 30 天公开接口自动巡检在线率",
     `样本数：${sampleInfo.text}`,
+    stationTrend,
     `采样时间：${obsFresh.label}${fetchedAt ? `（${fetchedAt}）` : ""}`,
     probedTtftMs != null ? `站级验证首字 ${fmtSec(probedTtftMs)}` : medianMs != null ? `${SCRAPE_LATENCY_NOTE}：${fmtSec(medianMs)}` : "",
     verifTps ? `站级验证生成速度约 ${verifTps} 字/秒` : "",

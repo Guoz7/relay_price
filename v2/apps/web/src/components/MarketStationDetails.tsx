@@ -50,7 +50,7 @@ import {
 import { isRateGuarded } from "./PriceDisplay";
 import { SevenGateDetailCard } from "./SevenGateStrip";
 import { extractExternalMonitorProof } from "./StabilityMeter";
-import { formatPayMethods } from "./StationZeroOpenDossier";
+import { CHECKIN_TIP, fmtTokenShort, formatPayMethods, hasDailyCheckin, signupBonusFacts } from "./StationZeroOpenDossier";
 
 export type MarketDetailFocus = "overview" | "price" | "mirrors" | "passport" | "verif";
 
@@ -432,6 +432,20 @@ export function MarketStationDetails({
   const effectiveTopup = rowDetail?.station?.topupPrice ?? row.topupPrice;
   const minTopup = dossier?.minTopupCny ?? row.minTopupCny;
   const payShort = formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 3);
+  const gift = signupBonusFacts(dossier?.signupBonus).primary;
+  const checkin = hasDailyCheckin(dossier);
+  const billing = [minTopup != null ? `¥${minTopup}起充` : row.hasFree ? "支持免费试" : "起充未标", payShort, checkin && "可日签"].filter(Boolean).join(" · ");
+  const telemetry = row.publicTelemetry;
+  const requests = fmtCompactCount(telemetry?.perf24hReqs);
+  const successRate = telemetry?.perf24hSr;
+  const weekTokens = fmtTokenShort(telemetry?.weekTokens);
+  const users = fmtTokenShort(telemetry?.totalUsers)?.replace(/K$/, "k");
+  const telemetryBits = [
+    successRate != null && successRate > 0 && successRate <= 100 && telemetry?.perf24hReqs !== 0 && `24h成功率 ${successRate}%`,
+    requests && `24h调用 ${requests}次`,
+    weekTokens && `周耗 ${weekTokens}`,
+    users && `${users} 用户`,
+  ].filter((bit): bit is string => Boolean(bit));
   const sup = supportShort(dossier?.supportGrade ?? passport?.supportGrade);
   const ageTxt = fmtAgeZh(row.domainAgeDays);
   const rankTxt = fmtRankZh(row.trafficRank);
@@ -607,9 +621,9 @@ export function MarketStationDetails({
                     ? "充值汇率未核实"
                     : "按站内标价折算"}
               </div>
-              <div className="mt-1 truncate text-[10.5px] text-slate-500 tnum dark:text-slate-400">
-                {minTopup != null ? `¥${minTopup}起充` : row.hasFree ? "支持免费试" : "起充未标"}
-                {payShort ? ` · ${payShort}` : ""}
+              <div className="mt-1 min-w-0 break-words text-[10.5px] text-slate-500 tnum dark:text-slate-400" title={[gift?.title, billing, checkin && CHECKIN_TIP].filter(Boolean).join(" · ")}>
+                {gift && <><span className={`font-mono font-semibold ${gift.textCls}`}>{gift.label}</span> · </>}
+                {billing}
               </div>
             </div>
           </div>
@@ -670,30 +684,19 @@ export function MarketStationDetails({
               )}
             </div>
 
-            {row.publicTelemetry &&
-              (row.publicTelemetry.perf24hReqs != null ||
-                row.publicTelemetry.perf24hSr != null ||
-                row.publicTelemetry.weekTokens != null) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-sky-50/75 px-2.5 py-1.5 text-[11px] text-sky-900 ring-1 ring-sky-200/70 dark:bg-sky-950/35 dark:text-sky-200 dark:ring-sky-800/60">
-                  <span className="truncate tnum">
-                    <strong className="font-semibold">公开运行遥测</strong>
-                    {row.publicTelemetry.perf24hSr != null
-                      ? ` · 24h成功率 ${row.publicTelemetry.perf24hSr}%`
-                      : ""}
-                    {fmtCompactCount(row.publicTelemetry.perf24hReqs)
-                      ? ` · 24h调用 ${fmtCompactCount(row.publicTelemetry.perf24hReqs)}次`
-                      : ""}
-                    {row.publicTelemetry.weekTokens != null && row.publicTelemetry.weekTokens > 0
-                      ? ` · 周吞吐 ${(row.publicTelemetry.weekTokens / 1_000_000).toFixed(1)}M`
-                      : ""}
+            {telemetry && telemetryBits.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-sky-50/75 px-2.5 py-1.5 text-[11px] text-sky-900 ring-1 ring-sky-200/70 dark:bg-sky-950/35 dark:text-sky-200 dark:ring-sky-800/60">
+                <span className="min-w-0 tnum" title={[weekTokens && "周耗为站内一周的 Token 消耗量", users && "用户数由站方公开，未独立核验"].filter(Boolean).join(" · ") || undefined}>
+                  <strong className="font-semibold">公开运行遥测</strong>
+                  {telemetryBits.map((bit) => <span key={bit} className="inline-block whitespace-nowrap"> · {bit}</span>)}
+                </span>
+                {telemetry.observedAt && (
+                  <span className="shrink-0 text-[10px] text-sky-700/80 dark:text-sky-300/80">
+                    {formatRelativeTime(telemetry.observedAt)}
                   </span>
-                  {row.publicTelemetry.observedAt && (
-                    <span className="shrink-0 text-[10px] text-sky-700/80 dark:text-sky-300/80">
-                      {formatRelativeTime(row.publicTelemetry.observedAt)}
-                    </span>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
             {extMonitorProof && (
               <div className="flex items-center justify-between gap-2 rounded-lg bg-indigo-50/65 px-2.5 py-1.5 text-[11px] text-indigo-800 ring-1 ring-indigo-200/70 dark:bg-indigo-950/35 dark:text-indigo-200 dark:ring-indigo-800/60">

@@ -117,6 +117,8 @@ export interface MarketQueryParams {
   maxTopup?: string;
   onlyVerified?: boolean;
   onlyFree?: boolean;
+  onlyBonus?: boolean;
+  onlyStable99?: boolean;
   onlyWeb?: boolean;
   onlyClean?: boolean;
   onlyCache?: boolean;
@@ -231,6 +233,8 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponseTruthed
   if (p.maxTopup) qs.set("maxTopup", p.maxTopup);
   if (p.onlyVerified) qs.set("onlyVerified", "1");
   if (p.onlyFree) qs.set("onlyFree", "1");
+  if (p.onlyBonus) qs.set("onlyBonus", "1");
+  if (p.onlyStable99) qs.set("onlyStable99", "1");
   if (p.onlyWeb) qs.set("onlyWeb", "1");
   if (p.onlyClean) qs.set("onlyClean", "1");
   if (p.onlyCache) qs.set("onlyCache", "1");

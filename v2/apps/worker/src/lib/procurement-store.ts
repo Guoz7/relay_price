@@ -136,6 +136,7 @@ export interface PublicModelPerf {
 
 export interface PublicStationTelemetry {
   observedAt?: string;
+  totalUsers?: number | null;
   weekTokens?: number | null;
   dailyAvgTokens?: number | null;
   modelWeekTokens?: number | null;
@@ -151,6 +152,7 @@ export interface PublicStationTelemetry {
 
 interface RawPublicTelemetryEntry {
   observedAt?: string;
+  totalUsers?: number;
   weekTokens?: number;
   weekByModel?: Record<string, number>;
   perf24hReqs?: number;
@@ -311,6 +313,8 @@ export function resolvePublicTelemetryForModel(
   const { capacityScore, capacityLabel } = computeCapacityScore(dailyAvgTokens, perf24hReqs);
   return {
     observedAt: raw.observedAt,
+    totalUsers: typeof raw.totalUsers === "number" && Number.isSafeInteger(raw.totalUsers) && raw.totalUsers > 0
+      ? raw.totalUsers : null,
     weekTokens,
     dailyAvgTokens,
     modelWeekTokens,

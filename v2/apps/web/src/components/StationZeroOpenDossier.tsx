@@ -94,6 +94,39 @@ export function formatPayMethods(methods?: readonly string[] | null, max = 3): s
   return labels.slice(0, max).join("/") + (labels.length > max ? `+${labels.length - max}` : "");
 }
 
+const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+export function fmtTokenShort(n?: number | null): string | null {
+  return n != null && Number.isFinite(n) && n >= 1 ? compactCount.format(n) : null;
+}
+
+const usdCredit = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, useGrouping: false });
+
+/** Keep both sources for the dossier, but show only one amount in compact slots. */
+export function signupBonusFacts(bonus: StationDossier["signupBonus"], legacyDeclaredUsd?: number) {
+  const observedUsd = bonus?.observedUsd;
+  const declaredUsd = bonus?.declaredUsd ?? legacyDeclaredUsd;
+  const observed = observedUsd != null && Number.isFinite(observedUsd) && observedUsd > 0 ? {
+    label: `实测到账 $${usdCredit.format(observedUsd)}`,
+    title: ["新号注册零消耗实测到账，仅代表样本", bonus?.observedAt?.slice(0, 10)].filter(Boolean).join(" · "),
+    textCls: "text-emerald-700 dark:text-emerald-300",
+    chipCls: "bg-emerald-50 text-emerald-700 border-emerald-200/80 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/75 dark:ring-emerald-800/75",
+  } : null;
+  const declared = declaredUsd != null && Number.isFinite(declaredUsd) && declaredUsd > 0 ? {
+    label: `站方称送 $${usdCredit.format(declaredUsd)}`,
+    title: observed ? "站方公开接口声明，以实测样本为参考" : "站方公开接口声明，未实测到账",
+    textCls: "text-amber-700 dark:text-amber-300",
+    chipCls: "bg-amber-50 text-amber-800 border-amber-200/85 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/75 dark:ring-amber-800/75",
+  } : null;
+  return { observed, declared, primary: observed ?? declared };
+}
+
+export const CHECKIN_TIP = "站方接口标注开启每日签到，额度未实测";
+
+export function hasDailyCheckin(dossier?: StationDossier | null): boolean {
+  return Boolean(dossier?.checkinEnabled || dossier?.signupBonus?.checkinEnabled);
+}
+
 function supportTone(grade: StationDossier["supportGrade"]): string {
   if (grade === "FULL") {
     return "border-emerald-200/85 bg-emerald-50/75 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300";
@@ -160,6 +193,9 @@ export function StationZeroOpenDossier({
     return null;
   }
 
+  const gift = signupBonusFacts(dossier?.signupBonus).primary;
+  const checkin = hasDailyCheckin(dossier);
+
   // 1) Compact single-line inline strip inside table rows (zero clutter, zero clicks needed)
   if (mode === "inline-strip") {
     const payText = formatPayMethods(dossier?.payMethods, 2);
@@ -196,6 +232,9 @@ export function StationZeroOpenDossier({
         title: `探测到的最低起充门槛 ¥${dossier.minTopupCny}`,
       });
     }
+    if (gift) {
+      pills.push({ key: "gift", text: gift.label, title: gift.title, cls: `max-w-full truncate font-mono tnum ${gift.chipCls}` });
+    }
     if (payText) {
       pills.push({
         key: "pay",
@@ -212,12 +251,12 @@ export function StationZeroOpenDossier({
         title: `支持免填表快捷登录：${dossier?.oauthProviders.join(" / ")}`,
       });
     }
-    if (dossier?.checkinEnabled) {
+    if (checkin) {
       pills.push({
         key: "checkin",
-        text: "可签到",
-        cls: "border-emerald-200/85 bg-emerald-50/75 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300",
-        title: "/api/status 探测确认开启每日签到领额度功能",
+        text: "可日签",
+        cls: "border-slate-200/85 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+        title: CHECKIN_TIP,
       });
     }
     if (dossier?.supportSummary && dossier.supportGrade && dossier.supportGrade !== "NONE") {
@@ -421,9 +460,14 @@ export function StationZeroOpenDossier({
                 自用站
               </span>
             )}
-            {dossier?.checkinEnabled && (
-              <span className="rounded bg-emerald-50 px-1.5 py-0.2 font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                每日签到
+            {gift && mode === "expanded-panel" && (
+              <span className={`max-w-full truncate rounded px-1.5 py-0.2 font-mono font-semibold tnum ${gift.chipCls}`} title={gift.title}>
+                {gift.label}
+              </span>
+            )}
+            {checkin && (
+              <span title={CHECKIN_TIP} className="rounded bg-slate-100 px-1.5 py-0.2 font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                可日签
               </span>
             )}
             {dossier?.subscriptionEnabled && (

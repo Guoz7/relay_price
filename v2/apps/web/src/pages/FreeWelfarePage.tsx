@@ -53,6 +53,7 @@ import {
   type FreePoolQuickAddSeed,
 } from "../components/FreePoolWorkbench";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
+import { CHECKIN_TIP, hasDailyCheckin, signupBonusFacts } from "../components/StationZeroOpenDossier";
 import { LatencyBadge, ScoreRingGauge, OfficialPriceScaleBar, SevenDimSparkBars, SevenGateBar } from "../components/MarketDataVisuals";
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3KpiStrip, V3SegmentedControl, V3EmptyState, V3SectionHeader } from "../components/V3Primitives";
 import { usePageSeo } from "../lib/usePageSeo";
@@ -156,34 +157,40 @@ function extractTrialBadge(row: LeaderboardRow): string | null {
     const cnyMatch = text.match(
       /(注册送|新人送|送|赠|体验金|福利金)[^\d¥￥$]{0,6}[¥￥]\s*(\d+(?:\.\d{1,2})?)/i,
     );
-    if (cnyMatch?.[2]) {
-      const prefix = /注册送|新人送/.test(cnyMatch[1] ?? "") ? "注册送" : "体验金";
-      return `${prefix} ¥${cnyMatch[2]}`;
+    if (cnyMatch?.[2] && Number(cnyMatch[2]) > 0) {
+      return `站方称送 ¥${Number(cnyMatch[2])}`;
     }
     const yuanMatch = text.match(
-      /(注册送|新人送|送|赠|体验金|福利金)[^\d]{0,6}(\d+(?:\.\d{1,2})?)\s*元/i,
+      /(注册送|新人送|送|赠|体验金|福利金)[^\d$]{0,6}(\d+(?:\.\d{1,2})?)\s*元/i,
     );
-    if (yuanMatch?.[2]) {
-      const prefix = /注册送|新人送/.test(yuanMatch[1] ?? "") ? "注册送" : "体验金";
-      return `${prefix} ¥${yuanMatch[2]}`;
+    if (yuanMatch?.[2] && Number(yuanMatch[2]) > 0) {
+      return `站方称送 ¥${Number(yuanMatch[2])}`;
     }
     const usdMatch = text.match(
       /(注册送|新人送|送|赠|体验金|福利金)[^\d$]{0,6}\$\s*(\d+(?:\.\d{1,2})?)/i,
     );
-    if (usdMatch?.[2]) {
-      const prefix = /注册送|新人送/.test(usdMatch[1] ?? "") ? "注册送" : "体验金";
-      return `${prefix} $${usdMatch[2]}`;
+    if (usdMatch?.[2] && Number(usdMatch[2]) > 0) {
+      return `站方称送 $${Number(usdMatch[2])}`;
     }
-  }
-  if (row.passport?.trialGrade === "FREE" || row.dossier?.minTopupCny === 0) {
-    return "0元起试";
   }
   return null;
 }
 
+function trialGift(row: LeaderboardRow) {
+  const gift = signupBonusFacts(row.dossier?.signupBonus).primary;
+  if (gift) return gift;
+  const label = extractTrialBadge(row);
+  return label ? {
+    label,
+    title: "根据站方公开试水门槛或公告提取，未实测到账",
+    chipCls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80",
+    textCls: "text-amber-700 dark:text-amber-300",
+  } : null;
+}
+
 function hasTrialGift(row: LeaderboardRow): boolean {
   return (
-    extractTrialBadge(row) !== null ||
+    trialGift(row) !== null ||
     row.passport?.trialGrade === "FREE" ||
     row.dossier?.minTopupCny === 0
   );
@@ -284,8 +291,8 @@ interface ClaimPillItem {
 function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
   const pills: ClaimPillItem[] = [];
   const regState = getRegistrationState(row);
-  const trialBadge = extractTrialBadge(row);
-  const checkinSupported = Boolean(row.dossier?.checkinEnabled);
+  const gift = trialGift(row);
+  const checkinSupported = hasDailyCheckin(row.dossier);
   const rawOauth = (row.dossier?.oauthProviders ?? []).filter((p) => Boolean(p && p.trim()));
   const formattedOauth = rawOauth.map(formatOauthProvider);
   const noticeRedeem = hasNoticeRedeemHint(row);
@@ -300,22 +307,24 @@ function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
     });
   }
 
-  if (trialBadge) {
+  if (gift) {
     pills.push({
       key: "trial",
-      label: trialBadge,
-      title: "根据站方公开试水门槛 / 公告提取",
-      cls: "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80",
+      label: gift.label,
+      title: gift.title,
+      cls: `max-w-full whitespace-nowrap font-mono tnum ${gift.chipCls}`,
       icon: "gift",
     });
+  } else if (row.passport?.trialGrade === "FREE" || row.dossier?.minTopupCny === 0) {
+    pills.push({ key: "free", label: "0元起试", cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700 tnum" });
   }
 
   if (checkinSupported) {
     pills.push({
       key: "checkin",
-      label: "每日签到",
-      title: "支持每日签到领取免费额度",
-      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80",
+      label: "可日签",
+      title: CHECKIN_TIP,
+      cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
       icon: "checkin",
     });
   }
@@ -343,7 +352,7 @@ function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
   }
 
   if (
-    !trialBadge &&
+    !gift && row.passport?.trialGrade !== "FREE" &&
     row.dossier?.minTopupCny != null &&
     row.dossier.minTopupCny > 0
   ) {
@@ -636,7 +645,7 @@ export function FreeWelfarePage() {
   const handleAddToPool = async (row: LeaderboardRow) => {
     const siteId = row.siteToken || row.domain;
     const displayName = row.name || row.domainMasked || row.domain;
-    const checkinSupported = Boolean(row.dossier?.checkinEnabled);
+    const checkinSupported = hasDailyCheckin(row.dossier);
     let cleanDom = resolveCleanDomainSync(row, siteTokenMap);
 
     if (cleanDom && hasVaultApiKey(vaultByDomain.get(cleanDom))) {
@@ -693,7 +702,7 @@ export function FreeWelfarePage() {
 
     const derivedPassword = resolveManagedSitePassword(unifiedProfile, cleanDom);
     const unifiedEmail = unifiedProfile.email.trim() || unifiedProfile.username.trim();
-    const trialBadge = extractTrialBadge(row);
+    const trialBadge = trialGift(row)?.label;
     const defaultNote = [
       "公益免费站",
       checkinSupported ? "可每日签到" : "",
@@ -850,7 +859,8 @@ export function FreeWelfarePage() {
     isSaving: boolean,
   ) => {
     const regState = getRegistrationState(row);
-    const checkinSupported = Boolean(row.dossier?.checkinEnabled);
+    const checkinSupported = hasDailyCheckin(row.dossier);
+    const gift = trialGift(row);
     const rawOauth = (row.dossier?.oauthProviders ?? []).filter((p) => Boolean(p && p.trim()));
     const oauthFormatted = rawOauth.map(formatOauthProvider);
     const minTopupCny = row.dossier?.minTopupCny;
@@ -898,16 +908,11 @@ export function FreeWelfarePage() {
               </span>
             )}
 
-            <span
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${
-                checkinSupported
-                  ? "bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80"
-                  : "bg-slate-100 text-slate-500 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700"
-              }`}
-            >
-              <CalendarCheck className="h-3 w-3 shrink-0" />
-              {checkinSupported ? "支持每日签到" : "签到未标注"}
-            </span>
+            {checkinSupported && (
+              <span title={CHECKIN_TIP} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">
+                <CalendarCheck className="h-3 w-3 shrink-0" /> 可日签
+              </span>
+            )}
 
             {oauthFormatted.length > 0 ? (
               <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-950/55 dark:text-sky-300 dark:ring-sky-800/80">
@@ -949,11 +954,12 @@ export function FreeWelfarePage() {
             )}
           </div>
 
-          {(trialSummary || trialDetail) && (
+          {(gift || trialSummary || trialDetail) && (
             <div className="flex items-start gap-1.5 rounded-md bg-amber-50/70 px-2.5 py-1.5 text-[11.5px] text-amber-900 ring-1 ring-amber-200/75 dark:bg-amber-950/35 dark:text-amber-200 dark:ring-amber-800/60">
               <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <p className="min-w-0 break-words leading-snug">
-                <span className="font-semibold">试水 / 体验金摘录：</span>
+                {gift && <span className={`block font-mono font-semibold tnum ${gift.textCls}`} title={gift.title}>{gift.label}</span>}
+                {(trialSummary || trialDetail) && <span className="font-semibold">试水 / 体验金摘录：</span>}
                 <span>{trialSummary}</span>
                 {trialDetail && trialDetail !== trialSummary && (
                   <span className="text-amber-800/85 dark:text-amber-300/85">
@@ -1285,7 +1291,7 @@ export function FreeWelfarePage() {
                 >
                   <Gift className="h-3 w-3 shrink-0" />
                   <span>注册即送</span>
-                  {rows.length > 0 && (
+                  {trialGiftCountOnPage > 0 && (
                     <span
                       className={`rounded px-1 font-mono text-[10px] tnum ${
                         onlyTrialGift

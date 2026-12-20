@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-12-20T07:40:19Z",
+ "generated_at": "2026-12-20T14:56:22Z",
  "station_count": 865,
  "by_engine": {
   "custom-status": 252,
-  "uptime-kuma": 109,
+  "uptime-kuma": 104,
   "statuspage": 2,
   "betterstack": 16,
-  "new-api-uptime": 465,
+  "new-api-uptime": 470,
   "nezha": 10,
   "uptimerobot": 6,
   "relay-monitor": 5
@@ -224,7 +224,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:31Z"
+   "checkedAt": "2026-12-20T14:56:07Z"
   },
   "ai.zan.top": {
    "url": "https://status.zan.top/",
@@ -261,7 +261,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:32Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "llmhub.uk": {
    "url": "https://uptime-kuma.llmhub.uk/status/status",
@@ -272,7 +272,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:32Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "llmhub.ltd": {
    "url": "https://uptime-kuma.llmhub.uk/status/status",
@@ -283,7 +283,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:32Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "aodo.ai": {
    "url": "https://monitor.aodo.ai/",
@@ -414,15 +414,14 @@
    "checkedAt": "2026-12-08T05:39:33Z"
   },
   "68886868.xyz": {
-   "url": "https://status.68886868.xyz/status/api",
-   "engine": "uptime-kuma",
-   "title": "Status",
+   "url": "https://68886868.xyz/uptime",
+   "engine": "new-api-uptime",
+   "title": "68886868.xyz Uptime",
    "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:34Z"
+   "monitorCount": 53,
+   "upCount": 47,
+   "uptime24h": 79.14,
+   "checkedAt": "2026-12-19T21:39:37Z"
   },
   "api.68886868.xyz": {
    "url": "https://status.68886868.xyz/status/api",
@@ -433,7 +432,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:34Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "baiyulabs.com": {
    "url": "https://status.baiyulabs.com/",
@@ -455,23 +454,23 @@
    "url": "https://status.metarouters.org/",
    "engine": "uptime-kuma",
    "title": "MetaRouters 服务状态",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:35Z"
+   "status": "operational",
+   "monitorCount": 3,
+   "upCount": 3,
+   "uptime24h": 100.0,
+   "avgPingMs": 718,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "api-fast.metarouters.org": {
    "url": "https://status.metarouters.org/",
    "engine": "uptime-kuma",
    "title": "MetaRouters 服务状态",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:35Z"
+   "status": "operational",
+   "monitorCount": 3,
+   "upCount": 3,
+   "uptime24h": 100.0,
+   "avgPingMs": 718,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "api.bianxie.ai": {
    "url": "https://status.bianxie.ai/",
@@ -482,7 +481,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:35Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "code.bianxie.ai": {
    "url": "https://status.bianxie.ai/",
@@ -493,7 +492,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-10T18:50:11Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "us.bianxie.ai": {
    "url": "https://us.bianxie.ai/uptime",
@@ -514,7 +513,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:35Z"
+   "checkedAt": "2026-12-20T14:56:06Z"
   },
   "api.ipest.ai": {
    "url": "https://status.ipest.ai/",
@@ -525,7 +524,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:35Z"
+   "checkedAt": "2026-12-20T14:56:06Z"
   },
   "aimoniker.top": {
    "url": "https://status.aimoniker.top/",
@@ -587,23 +586,23 @@
    "url": "https://status.chuangyuan.org/",
    "engine": "uptime-kuma",
    "title": "创元服务状态",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:37Z"
+   "status": "operational",
+   "monitorCount": 2,
+   "upCount": 2,
+   "uptime24h": 100.0,
+   "avgPingMs": 46,
+   "checkedAt": "2026-12-20T14:56:12Z"
   },
   "api.chuangyuan.org": {
    "url": "https://status.chuangyuan.org/",
    "engine": "uptime-kuma",
    "title": "创元服务状态",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:37Z"
+   "status": "operational",
+   "monitorCount": 2,
+   "upCount": 2,
+   "uptime24h": 100.0,
+   "avgPingMs": 46,
+   "checkedAt": "2026-12-20T14:56:12Z"
   },
   "api.aruhub.com": {
    "url": "https://status.aruhub.com/status/default",
@@ -655,23 +654,23 @@
    "url": "https://status.banana2556.com/",
    "engine": "uptime-kuma",
    "title": "Banana API",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:38Z"
+   "status": "operational",
+   "monitorCount": 1,
+   "upCount": 1,
+   "uptime24h": 100.0,
+   "avgPingMs": 1078,
+   "checkedAt": "2026-12-20T14:56:06Z"
   },
   "banana2556.com": {
    "url": "https://status.banana2556.com/",
    "engine": "uptime-kuma",
    "title": "Banana API",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:38Z"
+   "status": "operational",
+   "monitorCount": 1,
+   "upCount": 1,
+   "uptime24h": 100.0,
+   "avgPingMs": 1078,
+   "checkedAt": "2026-12-20T14:56:06Z"
   },
   "aiportx.com": {
    "url": "https://status.aiportx.com/",
@@ -693,23 +692,23 @@
    "url": "https://status.fxisv.com/",
    "engine": "uptime-kuma",
    "title": "FXISV 服务状态",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:38Z"
+   "status": "operational",
+   "monitorCount": 3,
+   "upCount": 3,
+   "uptime24h": 100.0,
+   "avgPingMs": 722,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "api.fxisv.com": {
    "url": "https://status.fxisv.com/",
    "engine": "uptime-kuma",
    "title": "FXISV 服务状态",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:38Z"
+   "status": "operational",
+   "monitorCount": 3,
+   "upCount": 3,
+   "uptime24h": 100.0,
+   "avgPingMs": 722,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "dzzi.ai": {
    "url": "https://status.dzzi.ai/status/a",
@@ -720,7 +719,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:39Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "api.dzzi.ai": {
    "url": "https://api.dzzi.ai/uptime",
@@ -777,15 +776,14 @@
    "checkedAt": "2026-12-10T18:50:15Z"
   },
   "oairoute.com": {
-   "url": "https://status.oairoute.com/",
-   "engine": "uptime-kuma",
-   "title": "OAI​​Route Service Status",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:41Z"
+   "url": "https://api.oairoute.com/uptime",
+   "engine": "new-api-uptime",
+   "title": "oairoute.com Uptime",
+   "status": "operational",
+   "monitorCount": 8,
+   "upCount": 8,
+   "uptime24h": 99.95,
+   "checkedAt": "2026-12-15T17:58:38Z"
   },
   "api.oairoute.com": {
    "url": "https://status.oairoute.com/",
@@ -796,7 +794,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:41Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "api.nassaapi.xyz": {
    "url": "https://status.nassaapi.xyz/",
@@ -825,13 +823,13 @@
   "api.fuka.win": {
    "url": "https://status.fuka.win/status/api",
    "engine": "uptime-kuma",
-   "title": "API Status",
+   "title": "芙卡 · 模型状态",
    "status": "observed",
-   "monitorCount": null,
+   "monitorCount": 22,
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:41Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "synai996.space": {
    "url": "https://status.synai996.space/",
@@ -880,12 +878,12 @@
    "url": "https://status.nexifyrouter.com/",
    "engine": "uptime-kuma",
    "title": "NexifyRouter",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:42Z"
+   "status": "operational",
+   "monitorCount": 3,
+   "upCount": 3,
+   "uptime24h": 99.93,
+   "avgPingMs": 728,
+   "checkedAt": "2026-12-20T14:56:13Z"
   },
   "api.ssll.asia": {
    "url": "https://status.ssll.asia/",
@@ -954,18 +952,18 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:43Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "api.zectai.com": {
    "url": "https://status.zectai.com/",
    "engine": "uptime-kuma",
    "title": "Zect API",
    "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
+   "monitorCount": 2,
+   "upCount": 0,
+   "uptime24h": 0.0,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:43Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "api.constreet.cc": {
    "url": "https://status.constreet.cc/",
@@ -1011,23 +1009,23 @@
    "url": "https://status.woofapi.com/",
    "engine": "uptime-kuma",
    "title": "WoofAPI Status",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:43Z"
+   "status": "operational",
+   "monitorCount": 7,
+   "upCount": 7,
+   "uptime24h": 100.0,
+   "avgPingMs": 86,
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "woofapi.com": {
    "url": "https://status.woofapi.com/",
    "engine": "uptime-kuma",
    "title": "WoofAPI Status",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:43Z"
+   "status": "operational",
+   "monitorCount": 7,
+   "upCount": 7,
+   "uptime24h": 100.0,
+   "avgPingMs": 86,
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "api.nycatai.com": {
    "url": "https://status.nycatai.com/",
@@ -1100,7 +1098,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:46Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "api.klong.lat": {
    "url": "https://status.klong.lat/status/uptime",
@@ -1111,7 +1109,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:46Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "api.zero.cat": {
    "url": "https://status.zero.cat/",
@@ -1200,7 +1198,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:46Z"
+   "checkedAt": "2026-12-20T14:56:05Z"
   },
   "api2.laozhang.ai": {
    "url": "https://status.laozhang.ai/status/api",
@@ -1211,7 +1209,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-10T18:50:14Z"
+   "checkedAt": "2026-12-20T14:56:22Z"
   },
   "api.laozhang.ai": {
    "url": "https://status.laozhang.ai/status/api",
@@ -1222,18 +1220,17 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:47Z"
+   "checkedAt": "2026-12-20T14:56:22Z"
   },
   "api.oaibest.com": {
-   "url": "https://status.oaibest.com/status/ai",
-   "engine": "uptime-kuma",
-   "title": "Best AI Status",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:47Z"
+   "url": "https://api.oaibest.com/uptime",
+   "engine": "new-api-uptime",
+   "title": "api.oaibest.com Uptime",
+   "status": "operational",
+   "monitorCount": 7,
+   "upCount": 7,
+   "uptime24h": 100.0,
+   "checkedAt": "2026-12-18T18:45:57Z"
   },
   "oaibest.com": {
    "url": "https://api.oaibest.com/uptime",
@@ -1281,15 +1278,14 @@
    "checkedAt": "2026-12-10T18:50:22Z"
   },
   "gemai.cc": {
-   "url": "https://status.gemai.cc/status/api",
-   "engine": "uptime-kuma",
-   "title": "Uptime Kuma",
+   "url": "https://api.gemai.cc/uptime",
+   "engine": "new-api-uptime",
+   "title": "gemai.cc Uptime",
    "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:48Z"
+   "monitorCount": 49,
+   "upCount": 22,
+   "uptime24h": 44.74,
+   "checkedAt": "2026-12-15T17:55:07Z"
   },
   "api.gemai.cc": {
    "url": "https://status.gemai.cc/status/api",
@@ -1333,7 +1329,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:49Z"
+   "checkedAt": "2026-12-20T14:56:07Z"
   },
   "esa.ezaigc.cn": {
    "url": "https://status.ezaigc.cn/",
@@ -1344,7 +1340,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:49Z"
+   "checkedAt": "2026-12-20T14:56:07Z"
   },
   "us.anyroute.io": {
    "url": "https://status.anyroute.io/",
@@ -1468,12 +1464,12 @@
    "url": "https://status.computorail.com/",
    "engine": "uptime-kuma",
    "title": "Computorail",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:51Z"
+   "status": "operational",
+   "monitorCount": 4,
+   "upCount": 4,
+   "uptime24h": 100.0,
+   "avgPingMs": 183,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "deepspacecode.chat": {
    "url": "https://monitor.deepspacecode.chat/",
@@ -1492,7 +1488,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:52Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "zen-ai.top": {
    "url": "https://zen-ai.top/uptime",
@@ -1537,7 +1533,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:53Z"
+   "checkedAt": "2026-12-20T14:56:12Z"
   },
   "api.zetatechs.com": {
    "url": "https://status.zetatechs.com/en",
@@ -1588,7 +1584,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:55Z"
+   "checkedAt": "2026-12-20T14:56:13Z"
   },
   "ex.undyapi.com": {
    "url": "https://status.undyapi.com/status/undy",
@@ -1599,7 +1595,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:55Z"
+   "checkedAt": "2026-12-20T14:56:13Z"
   },
   "cf-myapi.redwind.top": {
    "url": "https://uptime.redwind.top/status/api",
@@ -1637,7 +1633,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:57Z"
+   "checkedAt": "2026-12-20T14:56:07Z"
   },
   "fk.wanxiaot.com": {
    "url": "https://status.wanxiaot.com/",
@@ -1664,7 +1660,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:58Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "hk.tokennova.cc": {
    "url": "https://status.tokennova.cc/status/tokenova-api",
@@ -1675,7 +1671,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:58Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "fwdapi.com": {
    "url": "https://status.fwdapi.com/status/api",
@@ -1686,7 +1682,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:39:59Z"
+   "checkedAt": "2026-12-20T14:56:17Z"
   },
   "api.wyzlab.ai": {
    "url": "https://status.wyzlab.ai/status/status",
@@ -1789,11 +1785,11 @@
    "engine": "uptime-kuma",
    "title": "MochiAPI 状态监控",
    "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:00Z"
+   "monitorCount": 3,
+   "upCount": 1,
+   "uptime24h": 33.33,
+   "avgPingMs": 601,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "jojatoken.com": {
    "url": "https://status.jojatoken.com/status/api",
@@ -1804,7 +1800,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:00Z"
+   "checkedAt": "2026-12-20T14:56:18Z"
   },
   "omnixai.cn": {
    "url": "https://status.omnixai.cn/status/services?tab=default-claude",
@@ -1815,7 +1811,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:00Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "vip.omnixai.cn": {
    "url": "https://status.omnixai.cn/status/services?tab=default-claude",
@@ -1826,7 +1822,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:00Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "mosshubs.com": {
    "url": "https://status.mosshubs.com/",
@@ -1917,7 +1913,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:11Z"
   },
   "us.prorisehub.com": {
    "url": "https://status.prorisehub.com/status/prorise-channels",
@@ -1928,7 +1924,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:11Z"
   },
   "sub2api.opensosen.com": {
    "url": "https://status.opensosen.com/",
@@ -1939,7 +1935,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "oneapi.opensosen.com": {
    "url": "https://status.opensosen.com/",
@@ -1950,7 +1946,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "newapi.opensosen.com": {
    "url": "https://status.opensosen.com/",
@@ -1961,7 +1957,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "kiosapi.com": {
    "url": "https://status.kiosapi.com/",
@@ -1972,18 +1968,18 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:12Z"
   },
   "modelgateway.co": {
    "url": "https://status.modelgateway.co/",
    "engine": "uptime-kuma",
    "title": "ModelGateway",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "status": "operational",
+   "monitorCount": 2,
+   "upCount": 2,
+   "uptime24h": 100.0,
+   "avgPingMs": 18,
+   "checkedAt": "2026-12-20T14:56:09Z"
   },
   "st.walkcoding.top": {
    "url": "https://monitor.walkcoding.top/",
@@ -2002,7 +1998,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:03Z"
+   "checkedAt": "2026-12-20T14:56:11Z"
   },
   "clipa.top": {
    "url": "https://status.clipa.top/status/status",
@@ -2180,11 +2176,11 @@
    "engine": "uptime-kuma",
    "title": "XTEM 服务状态",
    "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:10Z"
+   "monitorCount": 3,
+   "upCount": 1,
+   "uptime24h": 33.33,
+   "avgPingMs": 73,
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "yuveai.com": {
    "url": "https://status.yuveai.com/",
@@ -2211,7 +2207,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:11Z"
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "xuedaole.cn": {
    "url": "https://status.xuedaole.cn/",
@@ -2238,7 +2234,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-08T05:40:13Z"
+   "checkedAt": "2026-12-20T14:56:10Z"
   },
   "gua.guagua.uk": {
    "url": "https://gua.guagua.uk/uptime",
@@ -3312,7 +3308,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-15T16:46:07Z"
+   "checkedAt": "2026-12-20T14:56:10Z"
   },
   "ncncapi.top": {
    "url": "https://status.ncncapi.top/",
@@ -4060,7 +4056,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-15T18:06:58Z"
+   "checkedAt": "2026-12-20T14:56:04Z"
   },
   "api.lgdfort.com": {
    "url": "https://www.lgdfort.com/status/",
@@ -4074,12 +4070,12 @@
    "url": "https://status.supado.com/",
    "engine": "uptime-kuma",
    "title": "Supado Status",
-   "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-15T18:06:59Z"
+   "status": "operational",
+   "monitorCount": 3,
+   "upCount": 3,
+   "uptime24h": 100.0,
+   "avgPingMs": 3,
+   "checkedAt": "2026-12-20T14:56:08Z"
   },
   "bytecatcode.org": {
    "url": "https://status.bytecatcode.org/status/bytecat",
@@ -4090,7 +4086,7 @@
    "upCount": null,
    "uptime24h": null,
    "avgPingMs": null,
-   "checkedAt": "2026-12-15T18:07:00Z"
+   "checkedAt": "2026-12-20T14:56:11Z"
   },
   "api-cn.tokenkey.dev": {
    "url": "https://status.tokenkey.dev/",
@@ -5495,15 +5491,14 @@
    "checkedAt": "2026-12-18T19:19:00Z"
   },
   "api.maolaoapi.com": {
-   "url": "https://uptime.maolaoapi.com/status/default",
-   "engine": "uptime-kuma",
-   "title": "Uptime Kuma",
+   "url": "https://api.maolaoapi.com/uptime",
+   "engine": "new-api-uptime",
+   "title": "api.maolaoapi.com Uptime",
    "status": "observed",
-   "monitorCount": null,
-   "upCount": null,
-   "uptime24h": null,
-   "avgPingMs": null,
-   "checkedAt": "2026-12-18T19:17:51Z"
+   "monitorCount": 18,
+   "upCount": 14,
+   "uptime24h": 77.21,
+   "checkedAt": "2026-12-18T18:45:51Z"
   },
   "api.memefast.cc": {
    "url": "https://api.memefast.cc/uptime",

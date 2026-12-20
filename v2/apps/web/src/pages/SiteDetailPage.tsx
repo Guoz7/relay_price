@@ -75,7 +75,7 @@ import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
 import { SiteModelShowcaseGrid } from "../components/SiteModelShowcaseGrid";
 import { AuthenticityShieldPill, resolveAuthenticityShield } from "../components/StabilityMeter";
 import { getUnifiedRating } from "../components/StationIdentity";
-import { StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
+import { CHECKIN_TIP, fmtTokenShort, hasDailyCheckin, signupBonusFacts, StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 import { V3PageHeader, V3KpiStrip, V3WorkspaceFrame, V3Toolbar, V3SectionHeader, V3SegmentedControl, V3EmptyState } from "../components/V3Primitives";
 import { ScoreRingGauge, SevenGateBar, SevenDimSparkBars, LatencyBadge, OfficialPriceScaleBar, HeartbeatBarChart } from "../components/MarketDataVisuals";
 import { isRateGuarded } from "../components/PriceDisplay";
@@ -661,14 +661,13 @@ export function SiteDetailPage() {
 
   const payChips = translatePayMethods(bil.payMethods);
   const unitCnyRate = station.topupPrice != null && station.topupPrice > 0 ? station.topupPrice : 1;
-  const trialBonusCny =
-    typeof onb.newUserQuota === "number" && onb.newUserQuota > 0
-      ? Number(((onb.newUserQuota / 500000) * unitCnyRate).toFixed(2))
-      : null;
+  // Legacy public quota is a declaration in station credits, never an observed balance.
+  const legacyDeclaredUsd = typeof onb.newUserQuota === "number" ? onb.newUserQuota / 500_000 : undefined;
+  const { observed, declared, primary: gift } = signupBonusFacts(station.dossier?.signupBonus, legacyDeclaredUsd);
   const minTopupText = formatCnyQuotaAmount(bil.minTopup, unitCnyRate);
   const minTopupCny = parseMinTopupCny(bil.minTopup, unitCnyRate);
   const isHighMinTopup =
-    minTopupCny != null && minTopupCny >= 10 && trialBonusCny == null && !station.hasFree;
+    minTopupCny != null && minTopupCny >= 10 && !gift && !station.hasFree;
 
   const headerProtocols = (() => {
     const rawProtos: string[] = [];
@@ -822,6 +821,7 @@ export function SiteDetailPage() {
     | undefined;
   const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as SiteVerifItem[];
   const observations = (detailQ.data as { observations?: Evidence } | undefined)?.observations ?? null;
+  const weekTokens = fmtTokenShort(observations?.publicTelemetry?.weekTokens);
   const unifiedRating = getUnifiedRating(station.score, station.verifLevel, station.grade);
   const resolvedShield = resolveAuthenticityShield({
     verifLevel: station.verifLevel,
@@ -914,7 +914,7 @@ export function SiteDetailPage() {
     return (
       perfList.find((m) => {
         const mk = m.model.trim().toLowerCase();
-        return mk === s1 || mk === s2;
+        return Boolean(mk) && (mk === s1 || mk === s2);
       }) ?? null
     );
   };
@@ -932,18 +932,18 @@ export function SiteDetailPage() {
   };
   const renderModelPerfBadge = (slug?: string | null, canonical?: string | null) => {
     const hit = getModelPerf(slug, canonical);
-    if (!hit) return null;
-    const srTxt = hit.sr != null ? `24h ${Math.round(hit.sr)}%` : "";
-    const latTxt = hit.ttftSec != null ? `${hit.ttftSec}s` : "";
-    const tpsTxt = hit.tps != null ? `${Math.round(hit.tps)}t/s` : "";
-    const bits = [srTxt, latTxt, tpsTxt].filter(Boolean).join("·");
+    if (!hit || hit.reqs === 0) return null;
+    const srTxt = hit.sr != null && hit.sr > 0 && hit.sr <= 100 ? `${Number(hit.sr.toFixed(1))}%` : "";
+    const latTxt = hit.ttftSec != null && hit.ttftSec > 0 ? `${hit.ttftSec}s` : "";
+    const tpsTxt = hit.tps != null && hit.tps > 0 ? `${Number(hit.tps.toFixed(1))}t/s` : "";
+    const bits = [srTxt, latTxt, tpsTxt].filter(Boolean).join(" · ");
     if (!bits) return null;
     return (
       <span
-        className="inline-flex items-center whitespace-nowrap rounded bg-teal-50 px-1.5 py-[1px] text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/80 tnum"
-        title={`24h 模型实况：${bits}${hit.reqs != null ? ` (${hit.reqs}次样本)` : ""}`}
+        className="inline-block max-w-full truncate rounded bg-blue-50 px-1.5 py-[1px] font-mono text-[10px] font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80 tnum"
+        title={`本模型 24h 公开调用记录：${bits}${hit.reqs != null && hit.reqs > 0 ? ` · ${hit.reqs} 次样本` : ""}`}
       >
-        {bits}
+        本模型 24h {bits}
       </span>
     );
   };
@@ -1184,6 +1184,7 @@ export function SiteDetailPage() {
             更新 {formatRelativeTime(station.fetchedAt)}
             {loginGroupsCount > 0 && ` · 登录可选 ${loginGroupsCount} 组`}
             {verifiedCount > 0 && ` · Key 实测可调 ${verifiedCount} 款`}
+            {weekTokens && <span className="whitespace-nowrap" title="该站公开的一周 Token 消耗量，非网站访问热度"> · 周耗 {weekTokens}</span>}
           </span>
         } meta={<>
             <PartnerTierBadge tier={stationPartnerTier} />
@@ -1230,6 +1231,7 @@ export function SiteDetailPage() {
               </span>
             )}
             <AuthenticityShieldPill state={shieldState} compact onClick={() => setTab("evidence")} />
+            {gift && <span title={gift.title} className={`max-w-full truncate rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ring-1 tnum ${gift.chipCls}`}>{gift.label}</span>}
           </>} actions={<>
             <SmartGateActionButton
               passport={passport}
@@ -2245,9 +2247,9 @@ export function SiteDetailPage() {
                 {onb.registerEnabled === false && (
                   <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700">暂停注册</span>
                 )}
-                {onb.checkinEnabled && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    每日签到
+                {(hasDailyCheckin(station.dossier) || onb.checkinEnabled === true) && (
+                  <span title={CHECKIN_TIP} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    可日签
                   </span>
                 )}
                 {onb.affEnabled && (
@@ -2269,9 +2271,12 @@ export function SiteDetailPage() {
               {Array.isArray(onb.oauth) && onb.oauth.length > 0 && (
                 <div className="text-[11px] text-slate-500">快捷登录：{onb.oauth.join(" / ")}</div>
               )}
-              {trialBonusCny != null && (
-                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  新人赠送体验金：约 ¥{trialBonusCny}
+              {gift && (
+                <div className="text-[11px] text-slate-500 tnum dark:text-slate-400">
+                  体验金：
+                  {observed && <span title={observed.title} className={`font-mono font-semibold ${observed.textCls}`}>{observed.label}</span>}
+                  {observed && declared && " · "}
+                  {declared && <span title={declared.title} className={`font-mono font-medium ${declared.textCls}`}>{declared.label}</span>}
                 </div>
               )}
             </div>

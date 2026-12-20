@@ -145,10 +145,11 @@ async def _fetch_url(
 
 def _parse_kuma_preload(html_txt: str) -> tuple[str | None, int | None, str | None]:
     """Detect Uptime Kuma HTML and extract (slug, monitor_count, title)."""
-    if "uptime kuma" not in html_txt.lower() and "window.preloadData" not in html_txt:
+    if "uptime kuma" not in html_txt.lower() and "window.preloadData" not in html_txt and "/api/status-page/" not in html_txt:
         return None, None, None
+    m_manifest = re.search(r"/api/status-page/([a-zA-Z0-9_-]{1,64})/manifest\.json", html_txt)
     m_slug = re.search(r'"slug"\s*:\s*"([a-zA-Z0-9_-]{1,64})"', html_txt)
-    slug = m_slug.group(1) if m_slug else "default"
+    slug = m_manifest.group(1) if m_manifest else (m_slug.group(1) if m_slug else "default")
     m_title = re.search(r'"title"\s*:\s*"([^"]{1,80})"', html_txt)
     title = m_title.group(1) if m_title else None
     mon_ids = re.findall(r'"id"\s*:\s*\d+\s*,\s*"name"\s*:\s*"[^"]+"', html_txt)
